@@ -175,6 +175,12 @@ Everything below is done **as that user** (`su - antigem` or SSH in as `antigem`
 
 ---
 
+## Linux Rust server artifacts
+
+Use the **Linux server artifacts** Actions workflow on the same reviewed source revision as the Android app. It produces separate x86_64 and ARM64 glibc archives containing `agclio-local-bridge`, `agclio-runtime-core`, the source revision, and SHA-256 checksums. It does not build an APK or Go. Download the archive for the server's architecture from the authenticated workflow run; it is not automatically published.
+
+Extract and verify `SHA256SUMS` before installing. Both binaries must come from the same archive. Install them in a private directory (for example `~/.antigem/rust-server`) with mode 0700, then use the absolute/~/ path to `agclio-local-bridge` in Settings > Servers. Native glibc binaries are built on Ubuntu 22.04 x86_64 / Ubuntu 24.04 ARM64 respectively; older Linux distributions or musl systems may need a native source build. Existing servers can build the same two packages with the pinned Rust workspace locally. The app provisions the private `bridge.token` through SSH stdin on first launch; a conflicting existing token is rejected.
+
 ## Rust server migration: isolated deployment verification
 
 The Rust Bridge now supports a supervised Linux foreground process. This is a **public-service verification deployment**, not the complete replacement of the legacy SSH Agent server. The Android server manager still launches the legacy command line; do not change its default binary or point an existing Agent session at this verification instance.
@@ -205,7 +211,7 @@ The isolated HOME and distinct port prevent a verification process from competin
 
 ### Explicit Android SSH integration (Codex and externally supervised OpenCode v2)
 
-For a separate server configuration, install the matching Linux `agclio-local-bridge` and `agclio-runtime-core` binaries side by side, and install Codex CLI on the server. Configure the existing **Bridge binary on the server** field to the absolute path or `~/...` path ending in `agclio-local-bridge`; keep the legacy default unchanged for other Agent configurations. Place `bridge.token` beside the binaries, containing the same 12-character token as the app, mode 0600 and owned by the SSH user. Do not put the token in command-line arguments. Enable Codex, OpenCode, or both and choose SSH tunnel or loopback reverse proxy. Other Agent kinds still require the legacy deployment. The server requires tmux and curl.
+For a separate server configuration, install the matching Linux `agclio-local-bridge` and `agclio-runtime-core` binaries side by side, and install Codex CLI on the server. Configure the existing **Bridge binary on the server** field to the absolute path or `~/...` path ending in `agclio-local-bridge`; keep the legacy default unchanged for other Agent configurations. The app initializes `bridge.token` beside the binaries over authenticated SSH stdin at startup, with mode 0600 and SSH-user ownership. An existing token must match; it is never overwritten silently. Do not put the token in command-line arguments. Enable Codex, OpenCode, or both and choose SSH tunnel or loopback reverse proxy. Other Agent kinds still require the legacy deployment. The server requires tmux and curl.
 
 The app starts a dedicated `agclio-rust-bridge` tmux session using the existing Rust Codex stdio routes. It requires authenticated status, the tmux pane PID and the server-managed capability to match, and all enabled agents to pass their readiness checks. Shutdown is authenticated and confirmed; no legacy process or arbitrary port owner is killed. Do not switch a live legacy deployment without stopping it first. Codex restart uses the same authenticated SSH service lifecycle, and Codex attachments use its native Rust attachment endpoint. Fixed-plan shutdown waits for the runtime supervisor to exit. The server-managed fixed Codex plan also exposes the native Cloud CLI task endpoint, with bounded output, reviewed-patch digest validation and Runtime-owned subprocesses. Codex CLI install/update, other Agent backends, and complete remote business parity still require migration and real-server testing. This opt-in does not replace the legacy default.
 

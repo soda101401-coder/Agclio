@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 
@@ -268,11 +269,20 @@ object RemoteServerManager {
 
     internal fun q(text: String) = "'" + text.replace("'", "'\\''") + "'"
 
-    fun exec(s: Session, command: String, timeoutMs: Long = 30_000): Pair<Int, String> {
+    fun exec(s: Session, command: String, timeoutMs: Long = 30_000): Pair<Int, String> =
+        execWithInput(s, command, timeoutMs, null)
+
+    private fun execWithInput(s: Session, command: String, timeoutMs: Long, stdin: ByteArray?): Pair<Int, String> {
         val channel = s.openChannel("exec") as ChannelExec
         channel.setCommand("sh -c ${q(command)} 2>&1")
+        if (stdin != null) channel.setInputStream(ByteArrayInputStream(stdin))
         val input = channel.inputStream
-        channel.connect(10_000)
+        try {
+            channel.connect(10_000)
+        } catch (failure: Exception) {
+            channel.disconnect()
+            throw failure
+        }
         val out = ByteArrayOutputStream()
         val buf = ByteArray(4096)
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -410,7 +420,7 @@ object RemoteServerManager {
             "noexec" -> throw IllegalStateException("服务器上的桥接没有执行权限。请在服务器上运行：chmod +x $path")
             else -> {
                 val arch = exec(s, "uname -m").second.trim().ifBlank { "未知 CPU" }
-                val build = if (isRustBridgePath(path)) "Linux agclio-local-bridge ($arch)" else when (arch) {
+                val build = if (isRustBridgePath(path)) "Linux Rust 服务端套件（agclio-local-bridge + agclio-runtime-core，$arch；GitHub Actions: Linux server artifacts）" else when (arch) {
                     "x86_64", "amd64" -> "agy_ide_bridge_linux_amd64"
                     "aarch64", "arm64" -> "agy_ide_bridge_linux_arm64"
                     else -> "适用于 $arch 的 Linux 版本"
@@ -586,6 +596,32 @@ object RemoteServerManager {
         error("Rust 远程服务退出尚未确认；未强制结束其他进程。")
     }
 
+    /** Publish the token through SSH stdin, never in argv or logs. Refuse conflicting credentials. */
+    internal fun rustTokenInstallCommand(tokenPath: String): String {
+        require(tokenPath.startsWith("/") && !tokenPath.endsWith("/"))
+        return "set -eu; umask 077; token=${q(tokenPath)}; " +
+            "dir=\$(dirname -- \"\$token\"); test -d \"\$dir\"; " +
+            "stage=\$(mktemp \"\$dir/.bridge-token.XXXXXXXX\"); " +
+            "trap 'rm -f -- \"\$stage\"' EXIT; " +
+            "cat > \"\$stage\"; test \"\$(wc -c < \"\$stage\")\" -eq 12; chmod 600 \"\$stage\"; " +
+            "if [ ! -e \"\$token\" ] && [ ! -L \"\$token\" ]; then " +
+            "ln -T -- \"\$stage\" \"\$token\"; fi; " +
+            "test -f \"\$token\" && test ! -L \"\$token\" && " +
+            "test \"\$(stat -c %a -- \"\$token\")\" = 600 && " +
+            "test \"\$(stat -c %u -- \"\$token\")\" = \"\$(id -u)\" && " +
+            "cmp -s -- \"\$stage\" \"\$token\""
+    }
+
+    private fun prepareRustToken(s: Session, tokenPath: String) {
+        val secret = AuthPreferences.currentSecurityToken
+        check(secret.matches(Regex("[A-Za-z0-9]{12}"))) { "应用安全令牌无效。" }
+        val bytes = secret.toByteArray(Charsets.US_ASCII)
+        try {
+            val (code, _) = execWithInput(s, rustTokenInstallCommand(tokenPath), 10_000, bytes)
+            check(code == 0) { "无法安全初始化远程 bridge.token，或现有令牌与应用不一致。请检查服务器私有令牌文件。" }
+        } finally { bytes.fill(0) }
+    }
+
     private suspend fun startRustServer(context: Context, s: Session, force: Boolean) {
         val p = plan(context)
         check(p.bind == "127.0.0.1") { "Rust 远程服务仅支持 SSH 隧道或回环反向代理。" }
@@ -617,9 +653,8 @@ object RemoteServerManager {
         fun privateFile(path: String): String = "test -f ${q(path)} && test ! -L ${q(path)}" +
             " && test \"\$(stat -c %a ${q(path)})\" = 600" +
             " && test \"\$(stat -c %u ${q(path)})\" = \"\$(id -u)\""
-        check(exec(s, privateFile(token)).first == 0 &&
-            (codex == null || exec(s, "test -x ${q(core)}").first == 0)) {
-            "请准备权限 600 的 bridge.token（与应用令牌相同），Codex 还需要 agclio-runtime-core。"
+        check(codex == null || exec(s, "test -x ${q(core)}").first == 0) {
+            "请在 Rust 桥接目录安装同版本 Linux agclio-runtime-core。"
         }
         val opencodePassword = "$dir/opencode.password".takeIf { AgentKind.OPENCODE in enabled }
         val opencodePort = if (opencodePassword != null) {
@@ -645,6 +680,7 @@ object RemoteServerManager {
         check(!serverLoopbackHealthy(s, p.bridgePort) && !bridgeReachable()) {
             "当前端口或应用地址已有服务；请先停止旧服务，不会自动替换。"
         }
+        prepareRustToken(s, token)
         val command = "umask 077; export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\"; " +
             "cd ${q(home)} && " + rustLaunchCommand(bin, home, core, codex, token, p.bridgePort, opencodePort, opencodePassword) +
             " >> ${q(log)} 2>&1"

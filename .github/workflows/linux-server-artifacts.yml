@@ -1,0 +1,56 @@
+name: Linux server artifacts
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-server:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install workspace Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          test "$(uname -m)" = "${{ matrix.arch }}"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: linux-server-v1-${{ matrix.runner }}-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'native/local-bridge/**', 'native/runtime-core/**') }}
+          restore-keys: |
+            linux-server-v1-${{ matrix.runner }}-
+      - name: Build the two existing Rust packages
+        run: cargo build --locked --release --manifest-path native/Cargo.toml -p agclio-runtime-core -p agclio-local-bridge
+      - name: Test server-managed runtime and bridge
+        run: python3 native/local-bridge/smoke.py native/target/release/agclio-local-bridge native/target/release/agclio-runtime-core
+      - name: Package matched Linux executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/linux-server"
+          install -m 700 native/target/release/agclio-local-bridge "$RUNNER_TEMP/linux-server/"
+          install -m 700 native/target/release/agclio-runtime-core "$RUNNER_TEMP/linux-server/"
+          cd "$RUNNER_TEMP/linux-server"
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > SOURCE_REVISION
+          sha256sum agclio-local-bridge agclio-runtime-core SOURCE_REVISION > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          tar -czf "$RUNNER_TEMP/agclio-linux-${{ matrix.arch }}.tar.gz" agclio-local-bridge agclio-runtime-core SOURCE_REVISION SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agclio-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/agclio-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error

@@ -31,6 +31,17 @@ class BridgeModuleTest {
     }
 
     @Test
+    fun rustTokenUsesStdinAndAtomicNoClobberPublication() {
+        val command = RemoteServerManager.rustTokenInstallCommand("/home/user's dir/bridge.token")
+        assertTrue(command.contains(RemoteServerManager.q("/home/user's dir/bridge.token")))
+        assertTrue(command.contains("umask 077"))
+        assertTrue(command.contains("mktemp "))
+        assertTrue(command.contains("ln -T --"))
+        assertTrue(command.contains("cmp -s --"))
+        assertTrue(!command.contains("--token "))
+    }
+
+    @Test
     fun slashCommandsCache_hasBuiltInCommands() {
         assertTrue(SlashCommandsCache.BUILTIN_COMMANDS.isNotEmpty())
     }
