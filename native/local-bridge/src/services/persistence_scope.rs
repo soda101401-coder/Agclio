@@ -143,6 +143,20 @@ fn check_legacy_tmux(base:&Path)->io::Result<()>{
     }
 }
 
+// /proc/<pid>/stat's comm may contain spaces and right parentheses. Read
+// fields after the LAST right parenthesis; state is field 3 and starttime
+// is field 22. A zombie has already stopped executing, unlike an empty
+// cmdline (which alone is not evidence of exit).
+#[cfg(any(target_os="android",test))]
+fn process_stat(stat:&str)->io::Result<(&str,u32,u64)>{
+    let fields=stat.rsplit_once(')').ok_or_else(||invalid("invalid process stat"))?.1;
+    let mut fields=fields.split_whitespace();
+    let state=fields.next().filter(|s|s.len()==1).ok_or_else(||invalid("invalid process state"))?;
+    let parent=fields.next().and_then(|s|s.parse().ok()).ok_or_else(||invalid("invalid process parent"))?;
+    let start=fields.nth(17).and_then(|s|s.parse().ok()).ok_or_else(||invalid("invalid process start identity"))?;
+    Ok((state,parent,start))
+}
+
 // Legacy detached processes may outlive their socket and the application
 // upgrade. After taking every execution lease, independently inspect visible
 // same-UID processes. Never signal them or infer cleanup from missing sockets.
@@ -166,8 +180,7 @@ fn check_unowned_processes(base:&Path)->io::Result<()>{
         if !Path::new(first).canonicalize().is_ok_and(|path|path==core){break;}
         ancestors.insert(ancestor);
         let stat=fs::read_to_string(format!("/proc/{ancestor}/stat"))?;
-        ancestor=stat.rsplit_once(')').and_then(|(_,fields)|fields.split_whitespace().nth(1))
-            .and_then(|v|v.parse().ok()).ok_or_else(||invalid("cannot verify Runtime supervisor ancestry"))?;
+        ancestor=process_stat(&stat)?.1;
         if ancestor<=1{break;}
         // Stop at the first non-supervisor (normally the app JVM) on the
         // next iteration; never walk into the system zygote's ancestry.
@@ -183,11 +196,29 @@ fn check_unowned_processes(base:&Path)->io::Result<()>{
             Err(e)=>return Err(e),
         };
         if meta.uid()!=uid{continue;}
+        let stat=match fs::read_to_string(path.join("stat")){
+            Ok(stat)=>stat,
+            Err(e) if e.kind()==io::ErrorKind::NotFound=>continue,
+            Err(e)=>return Err(e),
+        };
+        let (state,_,start)=process_stat(&stat)?;
+        if matches!(state,"Z"|"X"|"x"){continue;}
         let cmd=match fs::read(path.join("cmdline")){
             Ok(cmd)=>cmd,
             Err(e) if e.kind()==io::ErrorKind::NotFound=>continue,
             Err(_)=>return Err(io::Error::new(io::ErrorKind::WouldBlock,"cannot verify same-UID process ownership; retry after stopping local tasks")),
         };
+        // Do not use an infrastructure exemption for a reused PID.
+        let observed=match fs::read_to_string(path.join("stat")){
+            Ok(stat)=>stat,
+            Err(e) if e.kind()==io::ErrorKind::NotFound=>continue,
+            Err(e)=>return Err(e),
+        };
+        let (state,_,observed_start)=process_stat(&observed)?;
+        if matches!(state,"Z"|"X"|"x"){continue;}
+        if observed_start!=start{
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"local process identity changed; retry restore"));
+        }
         let first=cmd.split(|b|*b==0).next().unwrap_or_default();
         let title=std::str::from_utf8(first).unwrap_or("");
         if ancestors.contains(&pid) && Path::new(title).canonicalize().is_ok_and(|path|path==core) {
@@ -271,6 +302,29 @@ pub(in crate::services) fn with_scope<T>(state:&SharedStoreState,headers:&Header
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn process_stat_distinguishes_zombies_and_preserves_identity(){
+        // fields 5 through 21 are seventeen values.
+        let suffix=std::iter::repeat_n("0",17).collect::<Vec<_>>().join(" ");
+        let running=format!("123 (agent ) worker) R 42 {suffix} 91823");
+        assert_eq!(process_stat(&running).unwrap(),("R",42,91823));
+        let zombie=format!("123 (agent) Z 42 {suffix} 91823");
+        assert_eq!(process_stat(&zombie).unwrap(),("Z",42,91823));
+        assert!(process_stat("123 (truncated) R 42").is_err());
+    }
+    #[test]
+    fn ordinary_project_admission_blocks_restore_until_worker_releases(){
+        let temp=tempfile::tempdir().unwrap();
+        let root=temp.path().canonicalize().unwrap().join("leases");
+        fs::create_dir_all(root.join("termux")).unwrap();
+        let writer=lock_file(root.parent().unwrap(),"linux-environment-admission-v1.lock",false).unwrap();
+        assert_eq!(exclusive_leases(&root,"termux").unwrap_err().kind(),io::ErrorKind::WouldBlock);
+        drop(writer);
+        let restore=exclusive_leases(&root,"termux").unwrap();
+        assert_eq!(lock_file(root.parent().unwrap(),"linux-environment-admission-v1.lock",false).unwrap_err().kind(),io::ErrorKind::WouldBlock);
+        drop(restore);
+        assert!(lock_file(root.parent().unwrap(),"linux-environment-admission-v1.lock",false).is_ok());
+    }
     #[test]
     fn restore_lease_survives_unrelated_descriptor_close(){
         let temp=tempfile::tempdir().unwrap();
