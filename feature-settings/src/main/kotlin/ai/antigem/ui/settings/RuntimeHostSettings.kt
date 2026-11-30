@@ -194,7 +194,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             message = stringResource(R.string.runtime_host_stop_one_hint) + "\n" + session.requestId,
             confirmLabel = stringResource(R.string.runtime_host_stop_one),
             dismissLabel = stringResource(R.string.linux_dns_cancel), destructive = true,
-            confirmEnabled = connected && !busy && status?.generation == session.generation &&
+            confirmEnabled = connected && !busy && status != null && status.generation == session.generation &&
                 status.sessions.any { it.requestId == session.requestId && it.phase.active },
             onDismiss = { stoppingSession = null }, onConfirm = {
                 stoppingSession = null
@@ -205,7 +205,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         DsConfirmDialog(title = stringResource(R.string.runtime_host_stop_all),
             confirmLabel = stringResource(R.string.runtime_host_stop_all), dismissLabel = stringResource(R.string.linux_dns_cancel),
             message = stringResource(R.string.runtime_host_stop_hint), destructive = true,
-            confirmEnabled = connected && !busy && status?.generation == generation && status.activeCount > 0,
+            confirmEnabled = connected && !busy && status != null && status.generation == generation && status.activeCount > 0,
             onDismiss = { stoppingAll = null }, onConfirm = {
                 stoppingAll = null
                 control { RuntimeHostClient.stopAll(app, generation) }
