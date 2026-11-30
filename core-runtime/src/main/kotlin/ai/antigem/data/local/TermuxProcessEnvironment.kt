@@ -247,9 +247,22 @@ internal object TermuxProcessEnvironment {
         backend: TermuxStdioBackend? = null
     ): LocalCommandResult = withContext(Dispatchers.IO) {
         val startTime = System.nanoTime()
-        val scriptFile = File(getBinDir(context), scriptName)
+        val scriptFile = try {
+            // Preparation writes to PREFIX; use the same environment ownership
+            // as the command that will execute the helper.
+            LinuxEnvironmentLease.useTermux(context).use {
+                TermuxBridgeAssets.prepareBundledHelper(context, scriptName)
+                    ?: File(getBinDir(context), scriptName)
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            val message = "Could not prepare script '$scriptName': ${failure.message}"
+            withContext(Dispatchers.Main) { onLogLine(message) }
+            return@withContext LocalCommandResult(1, message, elapsedRuntimeMillis(startTime))
+        }
 
-        if (!scriptFile.exists()) {
+        if (!scriptFile.isFile) {
             val msg = "❌ Error: Script '$scriptName' not found at ${scriptFile.absolutePath}!"
             withContext(Dispatchers.Main) { onLogLine(msg) }
             return@withContext LocalCommandResult(1, msg, elapsedRuntimeMillis(startTime))

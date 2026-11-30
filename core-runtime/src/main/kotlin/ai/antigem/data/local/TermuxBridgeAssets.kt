@@ -218,6 +218,12 @@ internal object TermuxBridgeAssets {
         target
     }
 
+    /** A direct backup/restore action may precede the first terminal launch
+     * after an APK upgrade. Refresh only its bundled helper, never arbitrary
+     * user scripts or an executable from the previous APK. */
+    internal fun prepareBundledHelper(context: Context, scriptName: String): File? =
+        if (scriptName in HELPER_SCRIPT_ASSETS) ensureBundledHelperScript(context, scriptName) else null
+
     /** Environment-owned scripts are installed independently of the legacy Bridge binary. */
     internal fun ensureBundledHelpers(context: Context) {
         for (scriptName in HELPER_SCRIPT_ASSETS) {
