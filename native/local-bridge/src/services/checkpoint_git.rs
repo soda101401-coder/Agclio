@@ -461,6 +461,46 @@ impl<'a> Store<'a>{
         self.finish_delete()?;
         Ok(dropped.len())
     }
+    // Only called under the existing HOME transaction lock, after recovery.
+    // Go's last refs and indices are caches, not user-visible checkpoints.
+    // Keep unknown refs (including orphan checkpoint refs) intact; they may
+    // be the only surviving copy of history after an interrupted migration.
+    fn reclaim_caches(&self)->Result<()>{
+        self.validate_live_refs()?;
+        let git=self.git(None,None);
+        let legacy_key=|key:&str|key=="root"||key.strip_prefix('u').is_some_and(|s|
+            s.len()==16&&s.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)));
+        // Require published Rust history before removing Go's warm caches.
+        // A legacy-only store may not yet have a complete migrated inventory.
+        let migrated=self.records.iter().any(|r|r["units"].as_array().is_some_and(|units|
+            !units.is_empty()&&units.iter().all(|u|u["skipped_complete"].as_bool()==Some(true))));
+        if migrated{
+            let refs=git.run(&["for-each-ref","--format=%(refname) %(objectname)","refs/antigem/last/"],b"")?;
+            for line in std::str::from_utf8(&refs).map_err(io::Error::other)?.lines(){
+                let (reference,object)=line.split_once(' ').ok_or_else(||invalid("invalid legacy cache reference"))?;
+                if reference.strip_prefix("refs/antigem/last/").is_some_and(legacy_key){
+                    git.run(&["update-ref","-d",reference,oid(object)?],b"")?;
+                }
+            }
+        }
+        for entry in fs::read_dir(self.dir.join("index"))?{
+            let entry=entry?;
+            let path=entry.path();
+            if path==self.scratch.0{continue;}
+            let name=entry.file_name();
+            let Some(name)=name.to_str()else{continue;};
+            if migrated&&legacy_key(name)&&entry.file_type()?.is_file(){
+                fs::remove_file(path)?;
+            }else if name.strip_prefix("rust-").is_some_and(valid_nonce)&&entry.file_type()?.is_dir(){
+                // Stale scratch indices from an interrupted Rust worker.
+                // There cannot be another active worker for this HOME.
+                fs::remove_dir_all(path)?;
+            }
+        }
+        git.run(&["-c","pack.threads=1","gc","--quiet","--prune=now"],b"")?;
+        Ok(())
+    }
+
     /// Retention runs only after the new checkpoint has a durable record/ref.
     /// Preserve the newest checkpoint and all undo copies younger than a day,
     /// including under storage pressure. Never delete a user's repository.
@@ -496,8 +536,7 @@ impl<'a> Store<'a>{
         // Reclaim dangling preview/snapshot objects before sacrificing any
         // retained records for a storage quota.
         if max_size>0&&tree_size(&self.dir)?>max_size{
-            self.validate_live_refs()?;
-            self.git(None,None).run(&["-c","pack.threads=1","gc","--quiet","--prune=now"],b"")?;
+            self.reclaim_caches()?;
         }
         for _ in 0..4{
             if max_size==0||tree_size(&self.dir)?<=max_size{break;}
@@ -860,12 +899,15 @@ fn apply_file(plan:&RestoreFile)->Result<()>{
 
 fn shown(unit:&str,file:&str)->String{if unit=="."{file.to_owned()}else{format!("{unit}/{file}")}}
 const RETIRED_PREFIX:&str=".rust-deleted-";
+fn valid_nonce(nonce:&str)->bool{
+    let Some((time,random))=nonce.split_once('-')else{return false;};
+    let hex=|s:&str|!s.is_empty()&&s.bytes().all(|b|b.is_ascii_hexdigit());
+    time.len()<=16&&hex(time)&&random.len()==32&&hex(random)
+}
 fn valid_retired_name(name:&str)->bool{
     let Some(rest)=name.strip_prefix(RETIRED_PREFIX)else{return false;};
     let Some((key,nonce))=rest.split_once('-')else{return false;};
-    let Some((time,random))=nonce.split_once('-')else{return false;};
-    let hex=|s:&str|!s.is_empty()&&s.bytes().all(|b|b.is_ascii_hexdigit());
-    key.len()==16&&hex(key)&&time.len()<=16&&hex(time)&&random.len()==32&&hex(random)
+    key.len()==16&&key.bytes().all(|b|b.is_ascii_hexdigit())&&valid_nonce(nonce)
 }
 fn retire_store(root:&Path,dir:&Path)->Result<PathBuf>{
     let projects=root.join(".antigem_bridge/checkpoints/projects");
@@ -929,6 +971,9 @@ pub(super) fn cleanup_projects(state:&SharedStoreState,settings:&Value)->Result<
             // max_by_key selects the last record when timestamps tie.
             let newest=store.records.iter().max_by_key(|r|r["time"].as_i64().unwrap_or(0))
                 .map(|r|field(r,"id").to_owned()).unwrap_or_default();
+            // Even without size limits or expired records, previews and
+            // interrupted snapshots leave unreachable objects behind.
+            store.reclaim_caches()?;
             store.retain(&newest)
         })();
         match result{
@@ -1192,6 +1237,19 @@ mod tests{
         let legacy_index=store.dir.join("index/root");
         fs::write(&legacy_index,b"legacy index").unwrap();
         let dir=store.dir.clone();
+        let stale=dir.join("index/rust-1234-0123456789abcdef0123456789abcdef");
+        fs::create_dir(&stale).unwrap();
+        let unknown=dir.join("index/unrecognized");
+        fs::write(&unknown,b"preserve").unwrap();
+        store.git(None,None).run(&["update-ref","refs/antigem/cp/orphan",&tree],b"").unwrap();
+        store.reclaim_caches().unwrap();
+        assert!(!legacy_index.exists());
+        assert!(!stale.exists());
+        assert!(unknown.exists());
+        assert!(store.scratch.0.exists());
+        assert!(store.git(None,None).run(&["rev-parse","--verify","refs/antigem/last/root"],b"").is_err());
+        assert!(store.git(None,None).run(&["rev-parse","--verify","refs/antigem/cp/orphan"],b"").is_ok());
+        store.validate_live_refs().unwrap();
         drop(store);
         let all=dispatch(&state,"delete",&json!({"project":project,"all":true})).unwrap();
         assert_eq!(all["result"]["deleted"],2);
