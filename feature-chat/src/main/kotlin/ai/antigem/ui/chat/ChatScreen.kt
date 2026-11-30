@@ -1334,6 +1334,7 @@ fun ChatScreen(
             systemConnectionState.isHubOnline && conversations.any { conv -> conv.id == it }
     }
     var nativeReviewOpen by remember(reviewConversationId, agyHubUrl) { mutableStateOf(false) }
+    var nativeTerminalsOpen by remember(reviewConversationId, agyHubUrl) { mutableStateOf(false) }
 
     // Create the header outside the drawer content so each lambda captures only its own dependencies.
     val chatTopBar: @Composable () -> Unit = {
@@ -1371,6 +1372,7 @@ fun ChatScreen(
             sessionUsage = activeSessionUsage,
             reportedUsage = activeReportedUsage,
             onOpenNativeReview = reviewConversationId?.let { { nativeReviewOpen = true } },
+            onOpenNativeTerminals = reviewConversationId?.let { { nativeTerminalsOpen = true } },
             onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
             enabledAgents = enabledAgents,
             newChatAgent = newChatAgent,
@@ -1528,6 +1530,9 @@ fun ChatScreen(
     ) {
         if (nativeReviewOpen && reviewConversationId != null) {
             AgyHubReviewDialog(reviewConversationId) { nativeReviewOpen = false }
+        }
+        if (nativeTerminalsOpen && reviewConversationId != null) {
+            AgyHubTerminalsSheet(reviewConversationId) { nativeTerminalsOpen = false }
         }
         Box(modifier = Modifier.fillMaxSize()) {
             ModalNavigationDrawer(

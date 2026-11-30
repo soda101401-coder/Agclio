@@ -181,6 +181,7 @@ internal fun ChatTopBar(
     sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
     reportedUsage: ai.antigem.domain.model.ReportedTokenUsage? = null,
     onOpenNativeReview: (() -> Unit)? = null,
+    onOpenNativeTerminals: (() -> Unit)? = null,
     onOpenLocalServerOutput: () -> Unit,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind> = emptySet(),
     newChatAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
@@ -613,6 +614,13 @@ internal fun ChatTopBar(
                         onOpenNativeReview?.let { open ->
                             ai.antigem.ui.designsystem.DsSettingsRow(title = "原生会话变更",
                                 icon = DsRoundedIcons.Diff, showChevron = true, onClick = {
+                                    onDismissSessionStats()
+                                    open()
+                                })
+                        }
+                        onOpenNativeTerminals?.let { open ->
+                            ai.antigem.ui.designsystem.DsSettingsRow(title = "原生终端",
+                                icon = DsRoundedIcons.Terminal, showChevron = true, onClick = {
                                     onDismissSessionStats()
                                     open()
                                 })
