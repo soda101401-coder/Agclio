@@ -52,7 +52,6 @@ jobs:
       - name: Build and test Rust execution core
         run: |
           set -euo pipefail
-          rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal --target aarch64-linux-android
           cargo build --locked --manifest-path native/runtime-core/Cargo.toml
           python3 native/runtime-core/smoke.py native/runtime-core/target/debug/agclio-runtime-core
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"

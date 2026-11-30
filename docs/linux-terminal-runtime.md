@@ -30,7 +30,7 @@ compileSdk 37.1、minSdk 37、targetSdk 28、NDK 28.2.13676358、ARM64 nativeLib
 
 四文件契约始终为 libagclio_proot.so、libagclio_proot_loader.so、libagclio_proot_talloc.so、libagclio_proot_shmem.so；各自角色、SONAME、DT_NEEDED 和 16KB 对齐由已有 verify_elf.py 检查。stable 使用 packages.tsv/SHA256SUMS；source 使用 provenance.json/SHA256SUMS、许可证、完整对应源码材料（bundle/sources）。不得混入另一来源的文件。
 
-**本次正式构建采用 enhanced，不再限制为隔离预览。** 正式 ARM64 release 的 Gradle 合并前校验要求当前锁定 source bundle，必须显式提供仓库外绝对 prootCandidateDir 与该次构建记录的 prootProvenanceSha256。发布工作流及本地 build_all_apks.sh 使用现有 build-proot-source.py 生成新目录并传入摘要；指定已构建外部目录也须重新校验。不得混入或回退 deb。正式变体不再禁用，不需要 isolatedRuntimePreview=true；应用 ID、签名、默认执行器和 SDK 配置保持既有约定。外部输入在打包期间必须不可变，正式脚本在 APK 生成后验证实际四文件及所有 PRoot provenance/license assets，保留对应源码归档。
+**本次正式构建采用 enhanced，不再限制为隔离预览。** 正式 ARM64 release 的 Gradle 合并前校验要求当前锁定 source bundle，必须显式提供仓库外绝对 prootCandidateDir 与该次构建记录的 prootProvenanceSha256。发布工作流使用现有 build-proot-source.py 生成新目录并传入摘要；本地 build_all_apks.sh 按实际源码输入摘要复用仓库外缓存，并以构建时独立记录的 provenance 摘要重新校验，缓存缺失才调用同一个 builder。指定已构建外部目录也须重新校验。不得混入或回退 deb。正式变体不再禁用，不需要 isolatedRuntimePreview=true；应用 ID、签名、默认执行器和 SDK 配置保持既有约定。外部输入在打包期间必须不可变，正式脚本在 APK 生成后验证实际四文件及所有 PRoot provenance/license assets，保留对应源码归档。
 
 手动验证命令（只在产物已存在并获准执行时使用）：
 

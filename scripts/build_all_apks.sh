@@ -55,18 +55,53 @@ if [[ "$ABI" == arm64 ]]; then
             exit 1
         fi
     done
-    # Build the selected locked source when no external bundle was staged.
-    # The builder refuses existing output directories and never falls back.
+    # Reuse a verified source bundle for this exact source identity. Keep the
+    # cache outside the checkout; the builder itself publishes atomically.
     if [[ -z "$PROOT_DIR" ]]; then
         sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
         ndk=${ANDROID_NDK_HOME:-"$sdk/ndk/28.2.13676358"}
-        proot_parent=$(mktemp -d "${TMPDIR:-/tmp}/agclio-proot.XXXXXXXX")
-        PROOT_DIR="$proot_parent/source"
-        python3 "$ROOT_DIR/scripts/build-proot-source.py" "$PROOT_DIR" --profile enhanced --ndk "$ndk" --jobs "$(nproc)"
+        cache_root=${AGCLIO_NATIVE_CACHE_DIR:-"${XDG_CACHE_HOME:-$HOME/.cache}/agclio/native"}
+        [[ "$cache_root" == /* ]] || { echo "Native cache must use an absolute path" >&2; exit 1; }
+        mkdir -p "$cache_root"
+        cache_root=$(cd "$cache_root" && pwd -P)
+        case "$cache_root/" in
+            "$ROOT_DIR/"*) echo "Native cache must be outside the checkout" >&2; exit 1 ;;
+        esac
+        cache_key=$(
+            cd "$ROOT_DIR"
+            {
+                printf '%s\n' 'enhanced-v1'
+                sha256sum native/proot/source-lock.json native/proot/talloc-cross-answers.txt \
+                    native/proot/patches/*.patch scripts/build-proot-source.py \
+                    scripts/verify-proot-bundle.py scripts/proot_source_identity.py \
+                    native/runtime-core/verify_elf.py
+                grep -E '^[[:space:]]*minSdk[[:space:]]*=' app/build.gradle.kts
+            } | sha256sum | cut -d ' ' -f 1
+        )
+        entry="$cache_root/proot-$cache_key"
+        command -v flock >/dev/null || { echo "Install flock or specify --proot-dir with a verified bundle" >&2; exit 1; }
+        (
+            flock -x 9
+            if [[ ! -e "$entry" ]]; then
+                stage=$(mktemp -d "$cache_root/.proot-stage.XXXXXXXX")
+                trap 'rm -rf -- "$stage"' EXIT
+                python3 "$ROOT_DIR/scripts/build-proot-source.py" "$stage/bundle" --profile enhanced --ndk "$ndk" --jobs "${AGCLIO_NATIVE_JOBS:-$(nproc)}"
+                sha256sum "$stage/bundle/assets/proot/provenance.json" | cut -d ' ' -f 1 > "$stage/provenance.sha256"
+                digest=$(<"$stage/provenance.sha256")
+                python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$stage/bundle" --profile enhanced --provenance-sha256 "$digest"
+                mv -T "$stage" "$entry"
+                trap - EXIT
+            else
+                echo "Reusing locked PRoot bundle: $entry"
+            fi
+        ) 9>"$entry.lock"
+        PROOT_DIR="$entry/bundle"
+        PROOT_DIGEST=$(<"$entry/provenance.sha256")
+    else
+        [[ "$PROOT_DIR" == /* ]] || { echo "PRoot source bundle must use an absolute path" >&2; exit 1; }
+        PROOT_DIGEST=${AGCLIO_PROOT_SHA256:-$(sha256sum "$PROOT_DIR/assets/proot/provenance.json" | cut -d ' ' -f 1)}
     fi
-    [[ "$PROOT_DIR" == /* ]] || { echo "PRoot source bundle must use an absolute path" >&2; exit 1; }
-    PROOT_DIGEST=$(sha256sum "$PROOT_DIR/assets/proot/provenance.json")
-    PROOT_DIGEST=${PROOT_DIGEST%% *}
+    # A cache hit is never an alternative to source/ELF verification.
     python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST"
     RUNTIME_LIBRARIES=(
         "$RUST_JNI_DIR/arm64-v8a/libagclio_runtime_core.so"
