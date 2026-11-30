@@ -393,7 +393,7 @@ fn remove_dir(path:&FsPath)->io::Result<()>{
         Err(e)=>Err(e),
     }
 }
-fn mutate(root:&FsPath,action:&str,req:Mutation)->io::Result<Value>{
+fn mutate(root:&FsPath,action:&str,req:Mutation,remote:bool)->io::Result<Value>{
     let id=&req.session;
     let source=locate(root,id)?;
     match action{
@@ -417,7 +417,7 @@ fn mutate(root:&FsPath,action:&str,req:Mutation)->io::Result<Value>{
         "fork"=>{
             let source=source.ok_or_else(||invalid("Claude transcript missing"))?;
             let new_id=req.new_id.as_deref().ok_or_else(||invalid("Claude fork identity required"))?;
-            owned(root,new_id)?;
+            if remote { remote_identity(new_id)?; } else { owned(root,new_id)?; }
             if new_id==id||locate(root,new_id)?.is_some(){return Err(invalid("Claude fork destination exists"));}
             let f=open_regular(&source)?;
             let len=f.metadata()?.len();
@@ -474,19 +474,27 @@ fn mutate(root:&FsPath,action:&str,req:Mutation)->io::Result<Value>{
     }
     Ok(json!({"success":true}))
 }
+fn remote_identity(id:&str)->io::Result<()>{
+    if !valid_session(id)||id!=id.to_ascii_lowercase(){return Err(invalid("Invalid Claude session identity"));}
+    Ok(())
+}
 async fn mutation(State(host):State<Host>,Path(action):Path<String>,Json(req):Json<Mutation>)->Response{
+    mutation_impl(host,action,req,false).await
+}
+async fn mutation_impl(host:Host,action:String,req:Mutation,remote:bool)->Response{
     let result=tokio::spawn(async move{
         let root=config_dir(&req.config_dir)?;
-        owned(&root,&req.session)?;
+        if remote {remote_identity(&req.session)?;} else {owned(&root,&req.session)?;}
         let mut sessions=host.sessions.lock().await;
-        if *host.shutdown.borrow(){return Err(invalid("Bridge stopping"));}
+        if *host.shutdown.borrow() || host.sealed.load(Ordering::Acquire) || host.cleanup_unknown.load(Ordering::Acquire){return Err(invalid("Claude owner unavailable or cleanup unconfirmed"));}
+        if remote && action=="fork" && sessions.get(&req.session).is_some_and(|i| !*i.reaped.borrow()) {return Err(invalid("Stop source Claude before forking"));}
         if matches!(action.as_str(),"rewind"|"delete"){
             if let Some(instance)=sessions.get(&req.session){instance.stop().await?;}
         }
         if action=="fork"&&req.new_id.as_ref().is_some_and(|id|sessions.contains_key(id)){return Err(invalid("Claude fork destination already bound"));}
         let id=req.session.clone();
         let forget=matches!(action.as_str(),"rewind"|"delete");
-        let out=tokio::task::spawn_blocking(move||mutate(&root,&action,req)).await.map_err(|_|invalid("Claude history mutation stopped"))??;
+        let out=tokio::task::spawn_blocking(move||mutate(&root,&action,req,remote)).await.map_err(|_|invalid("Claude history mutation stopped"))??;
         if forget{sessions.remove(&id);}
         Ok::<_,io::Error>(out)
     }).await;
@@ -514,10 +522,43 @@ async fn remote_history(State(host):State<Host>, axum::Extension(config):axum::E
     read_session(State(host), Json(SessionHistory { config_dir: config.config_dir, session: id })).await
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteMutation {title:Option<String>,before:Option<String>,new_id:Option<String>,archived:Option<bool>}
+
+async fn remote_mutation(State(host):State<Host>,axum::Extension(config):axum::Extension<super::remote::Config>,
+    Path((id,action)):Path<(String,String)>,Json(req):Json<RemoteMutation>)->Response{
+    if remote_identity(&id).is_err(){return fail(StatusCode::BAD_REQUEST,"Invalid Claude session identity");}
+    if action=="archive" {
+        let Some(archived)=req.archived else{return fail(StatusCode::BAD_REQUEST,"Missing archive state");};
+        let result=tokio::spawn(async move{
+            let _guard=host.sessions.lock().await;
+            if *host.shutdown.borrow() || host.sealed.load(Ordering::Acquire) || host.cleanup_unknown.load(Ordering::Acquire){
+                return Err(invalid("Claude owner unavailable"));
+            }
+            tokio::task::spawn_blocking(move||{
+                let root=config_dir(&config.config_dir)?;
+                let source=locate(&root,&id)?.ok_or_else(||invalid("Claude transcript missing"))?;
+                let project=source.parent().and_then(FsPath::file_name).and_then(|v|v.to_str())
+                    .ok_or_else(||invalid("Invalid Claude project"))?.to_owned();
+                let (_,expected_revision)=archive_read(&root)?;
+                archive_write(Archive{config_dir:root,project,session:id,archived,expected_revision})
+            }).await.map_err(|_|invalid("Archive update interrupted"))?
+        }).await;
+        return match result{Ok(Ok(v))=>response(StatusCode::OK,v),_=>fail(StatusCode::CONFLICT,"Claude archive update not confirmed")};
+    }
+    if !matches!(action.as_str(),"rename"|"rewind"|"fork"|"delete"){
+        return fail(StatusCode::NOT_FOUND,"Unsupported Claude history mutation");
+    }
+    mutation_impl(host,action,Mutation{config_dir:config.config_dir,session:id,
+        title:req.title,before:req.before,new_id:req.new_id},true).await
+}
+
 pub(super) fn remote_routes(config:super::remote::Config)->Router<Host> {
     Router::new()
         .route("/api/claude/sessions",get(remote_list))
         .route("/api/claude/sessions/{id}/history",get(remote_history))
+        .route("/api/claude/sessions/{id}/mutate/{action}",post(remote_mutation))
         .layer(axum::Extension(config))
 }
 

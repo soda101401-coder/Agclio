@@ -172,7 +172,9 @@ class ClaudeBridgeClient(
 
     private suspend fun nativeHistoryMutation(id: String, operation: String, args: org.json.JSONObject = org.json.JSONObject()): Result<BridgeSimpleResponse>? =
         try {
-            if (AuthPreferences.isRemoteEndpoint()) null
+            if (managedRemote()) call(Request.Builder().url(url("/sessions/$id/mutate/$operation"))
+                .post(args.toString().toRequestBody(jsonType)).build(), slowClient)
+            else if (AuthPreferences.isRemoteEndpoint()) null
             else nativeManage<BridgeSimpleResponse>(operation, args = args.put("id", id))
                 ?: Result.failure(IllegalStateException("Claude native history management unavailable."))
         } catch (cancelled: CancellationException) { throw cancelled }

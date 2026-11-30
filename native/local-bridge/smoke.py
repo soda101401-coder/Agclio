@@ -627,6 +627,23 @@ else:
             assert post(session + "/stop", {"generation": generation + 1})[0] == 409
             assert post(session + "/stop", {"generation": generation})[1]["reaped"]
             assert get(session + "/binding")[1]["reaped"]
+            project = next((root / ".claude/projects").iterdir())
+            session_id = session.rsplit("/", 1)[1]
+            transcript = project / (session_id + ".jsonl")
+            transcript.write_text(json.dumps({"type":"user","uuid":"22222222-2222-2222-2222-222222222222",
+                "sessionId":session_id,"cwd":directory,"message":{"role":"user","content":"fixture"}}) + "\n")
+            assert post(session + "/mutate/rename", {"title":"Native title"})[1]["success"]
+            assert "Native title" in transcript.read_text()
+            assert post(session + "/mutate/archive", {"archived":True})[1]["success"]
+            assert session_id in json.loads((root / ".claude/agy_archived.json").read_text())["sessions"]
+            fork = "33333333-3333-3333-3333-333333333333"
+            assert post(session + "/mutate/fork", {"new_id":fork,"title":"Fork title"})[1]["success"]
+            assert (project / (fork + ".jsonl")).is_file()
+            assert post("/api/claude/sessions/" + fork + "/mutate/delete", {})[1]["success"]
+            assert not (project / (fork + ".jsonl")).exists()
+            assert post(session + "/mutate/rewind", {"before":"22222222-2222-2222-2222-222222222222"})[1]["success"]
+            assert post(session + "/mutate/delete", {})[1]["success"]
+            assert not transcript.exists()
             assert post("/api/shutdown", {})[1]["success"]
             assert process.wait(timeout=3) == 0
     print("Native remote Claude lifecycle passed")
