@@ -50,6 +50,9 @@ object AgyCloud {
 
     data class CloudProject(val id: String, val name: String, val repos: List<RemoteResource>, val raw: Project)
 
+    data class CloudConnection(val id: String, val account: String, val state: String,
+        val connected: Boolean, val expired: Boolean, val canDisconnect: Boolean)
+
     data class CloudPlugin(
         val id: String,
         val name: String,
@@ -57,7 +60,9 @@ object AgyCloud {
         val logoUrl: String,
         val connected: Boolean,
         val expired: Boolean,
-        val account: String
+        val account: String,
+        val connections: List<CloudConnection> = emptyList(),
+        val origin: ResourceOrigin? = null
     )
 
     /** GitHub is not connected to the account's cloud agents yet (the repo list needs it). */
@@ -327,57 +332,93 @@ object AgyCloud {
             }
     }
 
-    suspend fun plugins(): Result<List<CloudPlugin>> = withContext(Dispatchers.IO) {
-        AgyLanguageService.ListRemotePlugins().executeSafely(ListRemotePluginsRequest(backend = BACKEND))
-            .map { r ->
-                r.plugins.map { p ->
-                    val live = p.connections.firstOrNull { it.state == RemoteAgentProxyPluginconnection_State.REMOTEAGENTPROXYPLUGINCONNECTION_STATE_CONNECTED }
-                    CloudPlugin(
-                        id = p.plugin_id,
-                        name = p.display_name.ifBlank { p.plugin_id },
-                        description = p.description,
-                        logoUrl = p.logo_uri,
-                        connected = live != null,
-                        expired = live == null && p.connections.any { it.state == RemoteAgentProxyPluginconnection_State.EXPIRED },
-                        account = (live ?: p.connections.firstOrNull())?.account.orEmpty()
-                    )
-                }
-            }
-            .recoverCatching { throw Exception(friendlyError(it.message)) }
+    private fun isConnected(value: exa.language_server_pb.PluginConnection) =
+        value.state == RemoteAgentProxyPluginconnection_State.REMOTEAGENTPROXYPLUGINCONNECTION_STATE_CONNECTED
+
+    private fun nativeConnections(plugin: exa.language_server_pb.PluginInfo): List<CloudConnection> {
+        val rows = plugin.connections
+        return rows.groupBy { it.connection_id }.values.mapNotNull { matches ->
+            val connection = matches.singleOrNull() ?: return@mapNotNull null
+            val account = connection.account
+            val active = isConnected(connection)
+            CloudConnection(connection.connection_id, account, connection.state.name, active,
+                connection.state == RemoteAgentProxyPluginconnection_State.EXPIRED,
+                active && connection.connection_id.isNotBlank() && account.isNotBlank() &&
+                    rows.count { it.account == account } == 1)
+        }
     }
 
-    /**
-     * Where to connect [pluginId] (e.g. "github"), as the Antigravity app opens it: the plugin's page on
-     * antigravity.google.com (the hub's `connect_uri`) through Google's account chooser with the email agy is signed in
-     * with, so the browser shows the page as that account (another account gets the site's Remote Control setup
-     * instead). Without a page, the service's own sign-in (`authorize_uri`), as the app falls back to.
-     */
-    suspend fun connectUrl(pluginId: String): Result<String> = withContext(Dispatchers.IO) {
-        AgyLanguageService.ListRemotePlugins().executeSafely(ListRemotePluginsRequest(backend = BACKEND))
-            .map { r ->
-                val p = r.plugins.firstOrNull { it.plugin_id == pluginId } ?: error("The hub doesn't list $pluginId for cloud agents.")
-                val page = p.connect_uri.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-                if (page == null) {
-                    p.authorize_uri.ifBlank { error("The hub gave no link to connect ${p.display_name.ifBlank { pluginId }}.") }
-                } else {
-                    val email = AgyLanguageService.GetUserStatus()
-                        .executeSafely(exa.language_server_pb.GetUserStatusRequest(metadata = exa.language_server_pb.Metadata()))
-                        .getOrNull()?.user_status?.email?.takeIf { it.isNotBlank() && it != "null" }
-                    if (email == null) page
-                    else android.net.Uri.parse("https://accounts.google.com/AccountChooser").buildUpon()
-                        .appendQueryParameter("Email", email)
-                        .appendQueryParameter("continue", page)
-                        .build().toString()
-                }
+    suspend fun plugins(): Result<List<CloudPlugin>> {
+        val origin = resourceOrigin()
+        return withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            val response = client.ListRemotePlugins().execute(ListRemotePluginsRequest(backend = BACKEND))
+            checkOrigin(origin)
+            response.plugins.groupBy { it.plugin_id }.values.mapNotNull { group ->
+                val p = group.singleOrNull() ?: return@mapNotNull null
+                if (p.plugin_id.isBlank()) return@mapNotNull null
+                val live = p.connections.firstOrNull(::isConnected)
+                CloudPlugin(p.plugin_id, p.display_name.ifBlank { p.plugin_id }, p.description, p.logo_uri,
+                    live != null,
+                    live == null && p.connections.any { it.state == RemoteAgentProxyPluginconnection_State.EXPIRED },
+                    live?.account.orEmpty(), nativeConnections(p), origin)
             }
-            .recoverCatching { throw Exception(friendlyError(it.message)) }
+        }
     }
 
-    suspend fun disconnectPlugin(plugin: CloudPlugin): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.DisconnectRemotePlugin()
-            .executeSafely(DisconnectRemotePluginRequest(backend = BACKEND, plugin_id = plugin.id, account = plugin.account))
-            .map { }
-            .recoverCatching { throw Exception(friendlyError(it.message)) }
+    private fun httpsUrl(value: String): android.net.Uri? {
+        val url = runCatching { android.net.Uri.parse(value) }.getOrNull() ?: return null
+        return url.takeIf { value.length in 1..8192 && it.scheme == "https" &&
+            !it.host.isNullOrBlank() && it.userInfo == null && (it.port == -1 || it.port == 443) }
+    }
+
+    /** The official Google account chooser is only used for Google's own
+     * Antigravity page. A provider's native HTTPS authorization URL is opened
+     * unchanged, without attaching our signed-in Google email. */
+    suspend fun connectUrl(pluginId: String, origin: ResourceOrigin = resourceOrigin()): Result<String> =
+        withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            val p = client.ListRemotePlugins().execute(ListRemotePluginsRequest(backend = BACKEND))
+                .plugins.singleOrNull { it.plugin_id == pluginId } ?: error("云端插件身份不明确")
+            val page = httpsUrl(p.connect_uri)?.takeIf { it.host == "antigravity.google.com" }
+            val destination = if (page != null) {
+                val email = client.GetUserStatus().execute(
+                    exa.language_server_pb.GetUserStatusRequest(metadata = exa.language_server_pb.Metadata()))
+                    .user_status?.email?.takeIf { it.isNotBlank() && it != "null" }
+                if (email == null) page.toString() else android.net.Uri.parse("https://accounts.google.com/AccountChooser")
+                    .buildUpon().appendQueryParameter("Email", email)
+                    .appendQueryParameter("continue", page.toString()).build().toString()
+            } else httpsUrl(p.authorize_uri)?.toString()
+                ?: error("未返回可确认的原生授权链接，请使用官方云端页面")
+            checkOrigin(origin)
+            destination
+        }
+
+    /** Disconnect one native account, not the first connection or the entire
+     * plugin. The RPC accepts account rather than connection ID, so require
+     * exact uniqueness and re-read the native list before and after mutation. */
+    suspend fun disconnectPlugin(plugin: CloudPlugin, connection: CloudConnection): Result<Unit> {
+        val origin = plugin.origin ?: return Result.failure(IllegalStateException("插件连接来源已失效"))
+        return withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            check(connection in plugin.connections && connection.canDisconnect)
+            val request = ListRemotePluginsRequest(backend = BACKEND)
+            val before = client.ListRemotePlugins().execute(request).plugins
+                .singleOrNull { it.plugin_id == plugin.id } ?: error("插件身份已变化")
+            val matches = before.connections.filter { it.account == connection.account }
+            check(matches.size == 1 && matches.single().connection_id == connection.id && isConnected(matches.single())) {
+                "原生账户连接已变化"
+            }
+            checkOrigin(origin)
+            client.DisconnectRemotePlugin().execute(DisconnectRemotePluginRequest(
+                backend = BACKEND, plugin_id = plugin.id, account = connection.account))
+            checkOrigin(origin)
+            val after = client.ListRemotePlugins().execute(request).plugins
+            check(after.count { it.plugin_id == plugin.id } <= 1)
+            check(after.singleOrNull { it.plugin_id == plugin.id }?.connections.orEmpty()
+                .none { it.account == connection.account && isConnected(it) }) { "断开尚未获原生确认" }
+            checkOrigin(origin)
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ preview

@@ -566,16 +566,22 @@ private fun CloudProjectEditor(
 private fun ConnectionsTab(modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
-    var plugins by remember { mutableStateOf<List<AgyCloud.CloudPlugin>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val origin = AgyCloud.resourceOrigin()
+    var plugins by remember(origin, owner.accountRevision) { mutableStateOf<List<AgyCloud.CloudPlugin>?>(null) }
+    var error by remember(origin) { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    var disconnecting by remember { mutableStateOf<AgyCloud.CloudPlugin?>(null) }
+    var disconnecting by remember(origin) { mutableStateOf<Pair<AgyCloud.CloudPlugin, AgyCloud.CloudConnection>?>(null) }
+    var disconnectBusy by remember(origin) { mutableStateOf(false) }
     // back from a sign-in in the browser: show the new state
     var connecting by remember { mutableStateOf(false) }
     OnAppResume { if (connecting) { connecting = false; reload++ } }
-    LaunchedEffect(reload) {
+    LaunchedEffect(origin, owner.accountRevision, reload) {
+        plugins = null
         error = null
-        AgyCloud.plugins().onSuccess { plugins = it }.onFailure { error = it.message }
+        AgyCloud.plugins().onSuccess {
+            if (AgyCloud.resourceOrigin() == origin) plugins = it
+        }.onFailure { error = "无法读取原生云端插件连接。" }
     }
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -590,39 +596,61 @@ private fun ConnectionsTab(modifier: Modifier) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
             items(plugins.orEmpty(), key = { it.id }) { p ->
                 Surface(shape = RoundedCornerShape(14.dp), color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(
-                                when {
-                                    p.connected -> "已连接" + (p.account.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
-                                    p.expired -> stringResource(R.string.agy_cloud_ui_expired_connect_again)
-                                    else -> stringResource(R.string.agy_cloud_ui_not_connected)
-                                },
-                                fontSize = 12.sp,
-                                color = if (p.connected) ai.antigem.theme.AppColors.success else subtle()
-                            )
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        if (p.description.isNotBlank()) Text(p.description, fontSize = 12.sp, color = subtle())
+                        if (p.connections.isEmpty()) Text("未返回可确认的账户连接", fontSize = 12.sp, color = subtle())
+                        p.connections.forEach { connection ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(connection.account.ifBlank { "账户未提供" }, fontSize = 13.sp)
+                                    Text(when {
+                                        connection.connected -> "已连接"
+                                        connection.expired -> "授权已过期"
+                                        else -> "原生状态："+connection.state
+                                    }, fontSize = 12.sp,
+                                        color = if (connection.connected) ai.antigem.theme.AppColors.success else subtle())
+                                }
+                                if (connection.canDisconnect) DsButton(
+                                    text = stringResource(R.string.agy_cloud_ui_disconnect), kind = DsButtonKind.TEXT,
+                                    contentColor = MaterialTheme.colorScheme.error, enabled = !disconnectBusy,
+                                    onClick = { disconnecting = p to connection })
+                            }
                         }
-                        if (p.connected) DsButton(text = stringResource(R.string.agy_cloud_ui_disconnect), kind = DsButtonKind.TEXT, contentColor = MaterialTheme.colorScheme.error, onClick = { disconnecting = p })
-                        else DsButton(text = if (p.expired) stringResource(R.string.chat_screen_reconnect) else stringResource(R.string.agy_cloud_ui_connect), kind = DsButtonKind.OUTLINE, onClick = { error = null; openConnect(scope, uri, p.id, onError = { error = it }) { connecting = true } })
+                        DsButton(text = if (p.connected) "管理或添加连接" else stringResource(R.string.agy_cloud_ui_connect),
+                            kind = DsButtonKind.OUTLINE, enabled = !disconnectBusy, onClick = {
+                                error = null
+                                scope.launch {
+                                    AgyCloud.connectUrl(p.id, origin).onSuccess { url ->
+                                        if (AgyCloud.resourceOrigin() == origin) {
+                                            runCatching { uri.openUri(url) }.onSuccess { connecting = true }
+                                                .onFailure { error = "无法打开官方授权页面" }
+                                        }
+                                    }.onFailure { error = "授权链接未获确认，请使用官方云端页面。" }
+                                }
+                            })
                     }
                 }
             }
         }
     }
-    disconnecting?.let { p ->
+    disconnecting?.let { (plugin, connection) ->
         DsConfirmDialog(
-            title = stringResource(R.string.agy_cloud_ui_disconnect_2, p.name.toString()),
-            message = stringResource(R.string.agy_cloud_ui_cloud_agents_can_no_longer_use_until, p.name.toString()),
+            title = "断开 "+plugin.name,
+            message = "仅断开 "+connection.account+" 的云端插件授权。使用此账户的云端任务可能受到影响。",
             confirmLabel = stringResource(R.string.agy_cloud_ui_disconnect),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            destructive = true,
+            destructive = true, confirmEnabled = !disconnectBusy,
             onDismiss = { disconnecting = null },
             onConfirm = {
+                disconnecting = null
+                disconnectBusy = true
                 scope.launch {
-                    AgyCloud.disconnectPlugin(p).onFailure { error = "无法断开：${it.message ?: "未知错误"}" }
-                    disconnecting = null
-                    reload++
+                    try {
+                        AgyCloud.disconnectPlugin(plugin, connection)
+                            .onFailure { error = "断开结果未获确认，请刷新核对。" }
+                        reload++
+                    } finally { disconnectBusy = false }
                 }
             }
         )
