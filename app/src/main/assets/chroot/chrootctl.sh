@@ -41,7 +41,6 @@ SLEEP=$(tool sleep)
 TAIL=$(tool tail)
 FIND=$(tool find)
 DU=$(tool du)
-CMP=$(tool cmp)
 BASE64=$(tool base64)
 TAR=$(tool tar)
 ENV=$(tool env)
@@ -56,8 +55,8 @@ NS1=""
 # ---------------------------------------------------------------- arguments
 CMD="$1"
 [ $# -gt 0 ] && shift
-ROOT=""; USER_NAME=""; AS_ROOT=0; CLEAN=0; CWD_B64=""; RUN_B64=""; DNS_ARG=""; TZ_ARG=""; BRIDGE_SRC=""
-TARGET=""; TERM_ARG="xterm-256color"; META_NAME=""; PID_ARG=""; EXTRA_PATH=""; EXEC_FILE=""
+ROOT=""; USER_NAME=""; AS_ROOT=0; CLEAN=0; CWD_B64=""; RUN_B64=""; DNS_ARG=""; TZ_ARG=""
+TARGET=""; TERM_ARG="xterm-256color"; META_NAME=""; PID_ARG=""; EXTRA_PATH=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --root) ROOT="$2"; shift 2;;
@@ -68,13 +67,11 @@ while [ $# -gt 0 ]; do
         --cmd) RUN_B64="$2"; shift 2;;
         --dns) DNS_ARG="$2"; shift 2;;
         --tz) TZ_ARG="$2"; shift 2;;
-        --bridge) BRIDGE_SRC="$2"; shift 2;;
         --path) TARGET="$2"; shift 2;;
         --term) TERM_ARG="$2"; shift 2;;
         --name) META_NAME="$2"; shift 2;;
         --pid) PID_ARG="$2"; shift 2;;
         --extra) EXTRA_PATH="$2"; shift 2;;
-        --file) EXEC_FILE="$2"; shift 2;;
         *) die "unknown option: $1";;
     esac
 done
@@ -506,15 +503,6 @@ write_exec_file() {  # $1 = uid, $2 = gid
     echo "/tmp/$name"
 }
 
-install_bridge() {
-    [ -f "$BRIDGE_SRC" ] || die "bridge not found: $BRIDGE_SRC"
-    dst="$ROOT/usr/local/bin/agy_ide_bridge"
-    mkdir -p "$ROOT/usr/local/bin"
-    if [ -f "$dst" ] && [ -n "$CMP" ] && $CMP -s "$BRIDGE_SRC" "$dst"; then echo "bridge=same"; return 0; fi
-    cp "$BRIDGE_SRC" "$dst.new" && chmod 755 "$dst.new" && mv -f "$dst.new" "$dst" || die "cannot install the bridge"
-    echo "bridge=updated"
-}
-
 write_file() {  # $1 path inside the rootfs (replaced, never followed if a symlink), stdin = content
     rm -f "$1"
     cat > "$1"
@@ -764,7 +752,6 @@ cmd_put_meta() {  # stdin = content of .antigem/manifest or .antigem/chroot.conf
 cmd_start() {
     read_conf
     mkdir -p "$RUN"
-    [ -n "$BRIDGE_SRC" ] && install_bridge
     if [ "$DNS_MODE" = custom ]; then write_resolv "$DNS_CUSTOM"
     elif [ -n "$DNS_ARG" ]; then write_resolv "$DNS_ARG"
     fi
@@ -801,27 +788,6 @@ cmd_exec() {
     # setsid -c only helps when su keeps its session
     [ "$sucmd" = "-c" ] && ctty=""
     exec $ENV -i PATH="$CPATH" TERM="$TERM_ARG" LANG=C.UTF-8 $pre $CHROOT "$ROOT" $ctty /bin/su -l "$USER_NAME" $sucmd ". $f"
-}
-
-cmd_bridge_start() {
-    read_conf
-    start_mounts
-    bridge_stop || die "old Bridge retirement not confirmed"
-    [ -n "$USER_NAME" ] && plain "$USER_NAME" || die "no --user given"
-    uid=$(user_field "$USER_NAME" 3) || die "there is no user $USER_NAME in the chroot"
-    gid=$(user_field "$USER_NAME" 4)
-    f=$(write_exec_file "$uid" "$gid") || exit 1
-    : > "$RUN/bridge.log"
-    $SETSID /system/bin/sh "$SELF" _bridge_run --root "$ROOT" --user "$USER_NAME" --file "$f" \
-        </dev/null >>"$RUN/bridge.log" 2>&1 &
-    i=0
-    while [ $i -lt 30 ]; do
-        bp=$(bridge_pid) && { echo "bridge=$bp"; return 0; }
-        $SLEEP 0.1
-        i=$((i + 1))
-    done
-    $TAIL -n 30 "$RUN/bridge.log" >&2
-    die "the bridge did not start"
 }
 
 cmd_status() {
@@ -993,16 +959,6 @@ cmd__mount() {
     do_mounts
 }
 
-cmd__bridge_run() {
-    bridge_identity=$(process_identity "$$") || die "cannot record Bridge identity"
-    printf '%s\n' "$bridge_identity" > "$RUN/bridge.identity" || die "cannot save Bridge identity"
-    echo $$ > "$RUN/bridge.pid" || die "cannot save Bridge PID"
-    leave_app_cgroup
-    read_conf
-    pre=$(ns_prefix) || exit 1
-    exec $ENV -i PATH="$CPATH" TERM=xterm-256color LANG=C.UTF-8 $pre $CHROOT "$ROOT" /bin/su -l "$USER_NAME" -c ". $EXEC_FILE"
-}
-
 [ "$(id -u)" = 0 ] || die "chrootctl must run as root"
 case "$CMD" in
     probe) cmd_probe;;
@@ -1018,7 +974,6 @@ case "$CMD" in
             put-meta) cmd_put_meta;;
             start) require_rootfs; cmd_start;;
             exec) require_rootfs; cmd_exec;;
-            bridge-start) require_rootfs; cmd_bridge_start;;
             bridge-stop) read_conf; bridge_stop || die "Bridge retirement not confirmed"; echo "bridge stopped";;
             bridge-log) exec $TAIL -n 400 -f "$RUN/bridge.log";;
             status) cmd_status;;
@@ -1031,7 +986,6 @@ case "$CMD" in
             delete) cmd_delete;;
             _holder) cmd__holder;;
             _mount) cmd__mount;;
-            _bridge_run) cmd__bridge_run;;
             *) die "unknown command: $CMD";;
         esac
         ;;
