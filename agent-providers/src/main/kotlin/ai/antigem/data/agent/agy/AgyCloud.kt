@@ -2,8 +2,6 @@ package ai.antigem.data.agent.agy
 
 import android.content.Context
 import android.content.SharedPreferences
-import ai.antigem.data.remote.services.AgyLanguageService
-import ai.antigem.data.remote.services.executeSafely
 import ai.antigem.data.remote.services.withAgyHubAccount
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
@@ -140,23 +138,40 @@ object AgyCloud {
 
     suspend fun refreshProjects(): Result<List<CloudProject>> = withContext(Dispatchers.IO) {
         if (!_enabled.value) return@withContext Result.success(emptyList())
+        val origin = resourceOrigin()
         _loading.value = true
         try {
-            // while the hub warms up (about a minute after it starts), try again quietly before showing an error
+            // Retry only the original account's read-only feature-flag probe.
+            // A failed or changed binding is not a warm-up response.
             var tries = 0
-            var res = AgyLanguageService.ListProjects().executeSafely(ListProjectsRequest(backend = BACKEND))
-            while (res.isFailure && isWarmingUp(res.exceptionOrNull()?.message) && tries < 30 && _enabled.value) {
+            suspend fun load() = withAgyHubAccount(origin.endpoint) { client ->
+                checkOrigin(origin)
+                val ids = client.ListProjects().execute(ListProjectsRequest(backend = BACKEND)).project_ids
+                val list = coroutineScope {
+                    ids.map { id -> async {
+                        checkOrigin(origin)
+                        val p = client.ReadProject().execute(ReadProjectRequest(id = id)).project
+                        p?.let { CloudProject(it.id.ifBlank { id }, it.name.ifBlank { "云端项目" }, repos(it), it) }
+                    } }.awaitAll().filterNotNull()
+                }.sortedByDescending { it.raw.updated_at?.seconds ?: 0L }
+                checkOrigin(origin)
+                list
+            }
+            var res = load()
+            while (res.isFailure && isWarmingUp(rpcMessage(res.exceptionOrNull())) &&
+                tries < 30 && _enabled.value && resourceOrigin() == origin) {
                 kotlinx.coroutines.delay(3_000L)
+                if (!_enabled.value || resourceOrigin() != origin) break
                 tries++
-                res = AgyLanguageService.ListProjects().executeSafely(ListProjectsRequest(backend = BACKEND))
+                res = load()
             }
             if (!_enabled.value) return@withContext Result.success(emptyList())
-            val ids = res
-                .getOrElse { e -> _error.value = friendlyError(e.message); return@withContext Result.failure(e) }
-                .project_ids
-            val list = coroutineScope {
-                ids.map { id -> async { read(id) } }.awaitAll().filterNotNull()
-            }.sortedByDescending { it.raw.updated_at?.seconds ?: 0L }
+            if (resourceOrigin() != origin)
+                return@withContext Result.failure(IllegalStateException("云端账户或 Hub 已变化，请重新打开项目。"))
+            val list = res.getOrElse { e ->
+                _error.value = friendlyError(rpcMessage(e))
+                return@withContext Result.failure(e)
+            }
             _projects.value = list
             val wasFailing = _error.value != null
             _error.value = null
@@ -167,11 +182,6 @@ object AgyCloud {
         } finally {
             _loading.value = false
         }
-    }
-
-    private suspend fun read(id: String): CloudProject? {
-        val p = AgyLanguageService.ReadProject().executeSafely(ReadProjectRequest(id = id)).getOrNull()?.project ?: return null
-        return CloudProject(p.id.ifBlank { id }, p.name.ifBlank { "云端项目" }, repos(p), p)
     }
 
     private fun repos(p: Project): List<RemoteResource> =
@@ -214,18 +224,34 @@ object AgyCloud {
     suspend fun rename(projectId: String, name: String): Result<Unit> = updateProject(projectId, rename = true) { it.copy(name = name.trim()) }
 
     private suspend fun updateProject(projectId: String, rename: Boolean = false, change: (Project) -> Project): Result<Unit> = withContext(Dispatchers.IO) {
-        val current = AgyLanguageService.ReadProject().executeSafely(ReadProjectRequest(id = projectId)).getOrNull()?.project
-            ?: return@withContext Result.failure(Exception("找不到这个项目。"))
-        AgyLanguageService.UpdateProject().executeSafely(UpdateProjectRequest(project = change(current), rename = rename))
-            .getOrElse { return@withContext Result.failure(Exception(friendlyError(it.message))) }
+        val origin = resourceOrigin()
+        withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            val current = checkNotNull(client.ReadProject().execute(ReadProjectRequest(id = projectId)).project) { "找不到这个项目。" }
+            check(current.id == projectId && current.backend_type == BACKEND)
+            checkOrigin(origin)
+            client.UpdateProject().execute(UpdateProjectRequest(project = change(current), rename = rename))
+            checkOrigin(origin)
+        }.getOrElse { return@withContext Result.failure(Exception(friendlyError(rpcMessage(it)), it)) }
+        if (!_enabled.value || resourceOrigin() != origin)
+            return@withContext Result.failure(IllegalStateException("云端账户或 Hub 已变化。"))
         refreshProjects()
         Result.success(Unit)
     }
 
     /** Deletes the project with its cloud chats (in Google's cloud). */
     suspend fun deleteProject(projectId: String): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.DeleteProject().executeSafely(DeleteProjectRequest(id = projectId))
-            .getOrElse { return@withContext Result.failure(Exception(friendlyError(it.message))) }
+        val origin = resourceOrigin()
+        withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            val project = checkNotNull(client.ReadProject().execute(ReadProjectRequest(id = projectId)).project)
+            check(project.id == projectId && project.backend_type == BACKEND)
+            checkOrigin(origin)
+            client.DeleteProject().execute(DeleteProjectRequest(id = projectId))
+            checkOrigin(origin)
+        }.getOrElse { return@withContext Result.failure(Exception(friendlyError(rpcMessage(it)), it)) }
+        if (!_enabled.value || resourceOrigin() != origin)
+            return@withContext Result.failure(IllegalStateException("云端账户或 Hub 已变化。"))
         if (_selectedProjectId.value == projectId) select(null)
         refreshProjects()
         Result.success(Unit)
@@ -322,10 +348,15 @@ object AgyCloud {
 
     /** The GitHub repos the account connected (on antigravity.google.com); [GitHubNotConnected] before that. */
     suspend fun githubRepos(): Result<List<RemoteResource>> = withContext(Dispatchers.IO) {
-        AgyLanguageService.ListAvailableResources().executeSafely(ListAvailableResourcesRequest(backend = BACKEND, type = "github"))
+        val origin = resourceOrigin()
+        withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            client.ListAvailableResources().execute(ListAvailableResourcesRequest(backend = BACKEND, type = "github"))
+                .also { checkOrigin(origin) }
+        }
             .map { r -> r.resources.sortedBy { it.display_name.lowercase() } }
             .recoverCatching { e ->
-                val m = e.message.orEmpty()
+                val m = rpcMessage(e).orEmpty()
                 // "cloud conversations are not enabled" = the hub is still starting, not a missing GitHub connection
                 if (!m.contains("not enabled", true) && (m.contains("FAILED_PRECONDITION", true) || m.contains("Precondition", true))) throw GitHubNotConnected()
                 throw Exception(friendlyError(m))
@@ -432,7 +463,10 @@ object AgyCloud {
         headers: Map<String, String> = emptyMap(),
         body: ByteArray? = null
     ): Result<FetchSandboxPortResponse> = withContext(Dispatchers.IO) {
-        AgyLanguageService.FetchSandboxPort().executeSafely(
+        val origin = resourceOrigin()
+        withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            client.FetchSandboxPort().execute(
             FetchSandboxPortRequest(
                 conversation_id = conversationId,
                 port = port,
@@ -441,10 +475,14 @@ object AgyCloud {
                 headers = headers.map { (k, v) -> SandboxHttpHeader(name = k, value_ = v) },
                 body = body?.toByteString() ?: okio.ByteString.EMPTY
             )
-        ).recoverCatching { throw Exception(friendlyError(it.message)) }
+            ).also { checkOrigin(origin) }
+        }.recoverCatching { throw Exception(friendlyError(rpcMessage(it)), it) }
     }
 
     // ------------------------------------------------------------------------------------------------ errors
+
+    private fun rpcMessage(error: Throwable?): String? =
+        generateSequence(error) { it.cause }.take(8).mapNotNull { it.message }.joinToString(": ").ifBlank { null }
 
     /** Google's limits and refusals in plain words (the hub passes their reason codes through). */
     fun friendlyError(raw: String?): String {
