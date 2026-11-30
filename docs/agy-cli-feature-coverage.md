@@ -76,7 +76,16 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 
 本轮额外接入：官方 ACP --disable-telemetry 启动参数；按 embeddedContext 能力声明发送用户已选择的小型 UTF-8 文本附件为 ACP resource 内容块（总计 1 MiB，不能嵌入者仍沿用现有路径方式，未声称所有格式/环境可访问）；官方合作伙伴插件市场安装入口。参考 https://antigravity.google/docs/ide/extensions/acp/ 、https://agentclientprotocol.com/protocol/v1/content 、https://antigravity.google/docs/marketplace/ 。
 
-子 Agent：ACP v1 由 Client 声明可选 clientCapabilities.subagents；没有对应的 Agent 初始化能力字段。Agent 可通过首个 subagent_update 公开子会话，以父会话外层 ID 与子会话 update.sessionId 建立归属。已有严格根会话 ID 绑定、配置/用量按已绑定会话过滤和历史工具归属整改；子会话注册、独立记录、权限/问答及 session_message 投影尚未实现，所以不提前声明 capability，也不假定 AGY 当前版本会公开子会话。子会话只能使用其实际声明的 cancel 控制，不能直接 session/load、resume 或 prompt。参考 https://agentclientprotocol.com/protocol/v1/subagents 。
+子 Agent：ACP v1 由 Client 声明可选 clientCapabilities.subagents；没有对应的 Agent 初始化能力字段。Agent 可通过首个 subagent_update 公开子会话，以父会话外层 ID 与子会话 update.sessionId 建立归属。已有严格根会话 ID 绑定、配置/用量按已绑定会话过滤和历史工具归属整改；ACP 子会话注册、实时独立事件、权限/问答及 session_message 投影尚未实现，所以不提前声明 capability，也不假定 AGY 当前版本会公开子会话。已额外接入独立于 ACP 子会话能力的本地只读子会话记录兼容入口：聊天附件操作菜单 → 子 Agent → 查看独立执行历史。它不调用 session/load、resume 或 prompt。子会话只能使用其实际声明的 cancel 控制，不能直接 session/load、resume 或 prompt。参考 https://agentclientprotocol.com/protocol/v1/subagents 。
+
+## AGY 原生子会话记录只读兼容
+
+- `AgyNativeChildHistory` 在当前 Rust 执行环境中按原生 UUID 定位父会话，仅检查已知默认数据布局 `.gemini/antigravity-cli/brain` 与 `.gemini/antigravity-acp/brain`；零匹配或多匹配均不猜测。自定义 data dir 尚未接入。
+- 以父会话自己的 `.system_generated/subagents/<child>.json` 和子会话自己的 `.system_generated/messages/*.json` 中 sender、sourceMetadata.tool.conversationId（若有）、原生 toolCall.id/name 一致性确认身份；支持 invoke_subagent 和有明确 action=add 的 swarm，不根据普通工具输出推定归属。未确认的记录不展示详情；当前仅支持直接子会话。
+- 只读读取已确认子会话的 `.system_generated/logs/transcript.jsonl` 或 transcript_full.jsonl，最多最近 64 KiB，区分截断及不可解析记录。限制身份扫描文件数量/大小，拒绝符号链接及歧义目录；当前路径检查为非原子 shell 检查，不声称能抵御并发路径置换。原生文件从不修改。
+- `AcpChatBackend.inspectAgyNativeChildren` 要求当前已连接的官方 AGY 根会话、确认账户及运行环境，读取前后核对连接版本、会话及账户，不支持未经验证的离线历史。前端 `AgyNativeChildHistorySheet` 复用公共底部面板，手动刷新列表及独立历史，显示原生存活/终止记录；ALIVE 不等于正在执行，实时活动仍未知。
+- 新增 `AgyNativeChildHistoryTest` 的身份关联、冲突、非法 ID、swarm action 与终止状态用例。尚未执行构建、测试或 AGY 1.5.18 真机验证。该兼容来源是 T3 Code 的 `AntigravityChildWork.ts` 及其测试，不是官方稳定的文件协议。
+- 下一阶段仍须实现 ACP 子会话事件注册、历史回放去重、子会话审批/问答、能力约束的取消，再接入受控 Statusline/Hooks 反馈，不重复开发本地只读兼容入口。
 
 ## 原生反馈面与社区实现核查（2026-11-30）
 
@@ -106,4 +115,4 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - https://github.com/agentclientprotocol/agent-client-protocol/tree/main/docs/protocol/v1
 - https://github.com/agentclientprotocol/acp-tck
 
-已接入结构化事件投影及原生扩展管理源码，移除旧工具探测、静态目录及第三方过滤协议。ACP 原生请求交接、历史工具回写、取消监管、根会话身份过滤及对应回归测试源码已接入。子 Agent、Statusline/Hooks、完整 MCP 实时状态、完整额度统计及 TUI 同会话交接尚未完成。未构建、未运行测试、未完成真机验收；不宣称 AGY 全功能已完成。
+已接入结构化事件投影及原生扩展管理源码，移除旧工具探测、静态目录及第三方过滤协议。ACP 原生请求交接、历史工具回写、取消监管、根会话身份过滤及对应回归测试源码已接入。子 Agent 原生记录的只读身份关联及独立历史入口已接入；ACP 实时子会话、Statusline/Hooks、完整 MCP 实时状态、完整额度统计及 TUI 同会话交接尚未完成。未构建、未运行测试、未完成真机验收；不宣称 AGY 全功能已完成。
