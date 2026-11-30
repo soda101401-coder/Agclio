@@ -186,6 +186,17 @@ internal object TermuxBridgeAssets {
         target
     }
 
+    /** Environment-owned scripts are installed independently of the legacy Bridge binary. */
+    internal fun ensureBundledHelpers(context: Context) {
+        for (scriptName in HELPER_SCRIPT_ASSETS) {
+            try {
+                ensureBundledHelperScript(context, scriptName)
+            } catch (e: Exception) {
+                Log.w(TAG, "$scriptName asset not extracted", e)
+            }
+        }
+    }
+
     private fun resolveExpectedBridgeSha256(context: Context): String? {
         cachedExpectedBridgeSha256?.let { return it }
         val fromAsset = runCatching {
@@ -259,13 +270,7 @@ internal object TermuxBridgeAssets {
                 }
             }
 
-            for (scriptName in HELPER_SCRIPT_ASSETS) {
-                try {
-                    ensureBundledHelperScript(context, scriptName)
-                } catch (e: Exception) {
-                    Log.w(TAG, "$scriptName asset not extracted", e)
-                }
-            }
+            ensureBundledHelpers(context)
 
             if (bridgeUpdated) {
                 val packageInfo = runCatching {

@@ -64,6 +64,7 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
     LocalEnvironmentManager.ensureGlibcEnvironment(context)
     LocalEnvironmentManager.ensureClaudeWrapper(context)
     LocalEnvironmentManager.ensureTermuxApiDispatcher(context)
+    TermuxBridgeAssets.ensureBundledHelpers(context)
     TermuxRelocation.ensurePackageHooks(context)
 
     val shellCandidates = listOf("login", "bash", "zsh", "fish", "sh").map { File(bin, it) }

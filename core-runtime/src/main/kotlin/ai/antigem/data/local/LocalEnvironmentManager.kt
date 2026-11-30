@@ -2543,6 +2543,7 @@ All files created here persist inside the application.
             }
         }
 
+        TermuxBridgeAssets.ensureBundledHelpers(context)
         TermuxRelocation.ensurePackageHooks(context)
     }
 
