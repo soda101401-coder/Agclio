@@ -1,0 +1,104 @@
+diff --git a/src/syscall/enter.c b/src/syscall/enter.c
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -3614,15 +3614,34 @@
+ 		 * RESOLVE_IN_ROOT changes which file is opened though, so it
+ 		 * is applied right here.  */
+ 		struct proot_open_how how = {};
+-		word_t how_size = peek_reg(tracee, CURRENT, SYSARG_4);
+-		if (how_size > sizeof(how))
+-			how_size = sizeof(how);
+-		status = read_data(tracee, &how, peek_reg(tracee, CURRENT, SYSARG_3), how_size);
+-		if (status < 0)
+-			break;
+-		set_sysnum(tracee, PR_openat);
+-		poke_reg(tracee, SYSARG_3, how.flags);
+-		poke_reg(tracee, SYSARG_4, how.mode);
+ 		word_t how_size = peek_reg(tracee, CURRENT, SYSARG_4);
+ 		bool strict = getenv("AGCLIO_STRICT_OPENAT2") != NULL;
+ 		/* Preserve upstream's IN_ROOT path by default; strict callers
+ 		 * request conservative refusal of unsupported semantics. */
+ 		if (strict && how_size != sizeof(how)) {
+ 			status = how_size < sizeof(how) ? -EINVAL : -E2BIG;
+ 			break;
+ 		}
+ 		if (how_size > sizeof(how))
+ 			how_size = sizeof(how);
+ 		status = read_data(tracee, &how, peek_reg(tracee, CURRENT, SYSARG_3), how_size);
+ 		if (status < 0)
+ 			break;
+ 		if (strict && (how.resolve != 0 || how.flags & ~(uint64_t)(O_ACCMODE | O_CREAT | O_EXCL |
+ 		    O_NOCTTY | O_TRUNC | O_APPEND | O_NONBLOCK | O_DSYNC | O_SYNC |
+ 		    O_DIRECT | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_PATH | O_TMPFILE |
+ 		    O_LARGEFILE | O_ASYNC) ||
+ 		    how.mode > 07777 || (how.mode != 0 && !(how.flags & O_CREAT) &&
+ 		    (how.flags & O_TMPFILE) != O_TMPFILE) ||
+ 		    ((how.flags & O_PATH) && (how.flags & ~(uint64_t)(O_PATH | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW))) ||
+ 		    ((how.flags & O_TMPFILE) == O_TMPFILE && (how.flags & O_ACCMODE) == O_RDONLY) ||
+ 		    (how.flags & O_ACCMODE) == O_ACCMODE)) {
+ 			status = -EOPNOTSUPP;
+ 			break;
+ 		}
+ 		set_sysnum(tracee, PR_openat);
+ 		poke_reg(tracee, SYSARG_3, how.flags);
+ 		poke_reg(tracee, SYSARG_4, how.mode);
+ 
+ 		status = resolve_openat2_in_root(tracee, how.flags, how.resolve);
+ 		if (status < 0)
+diff --git a/src/tracee/seccomp.c b/src/tracee/seccomp.c
+--- a/src/tracee/seccomp.c
++++ b/src/tracee/seccomp.c
+@@ -1,4 +1,5 @@
+-#include <errno.h>     /* E*, */
+ #include <errno.h>     /* E*, */
+ #include <stdlib.h> /* getenv */
+ #include <signal.h>    /* SIGSYS, */
+ #include <unistd.h>    /* getpgid, */
+ #include <utime.h>     /* utimbuf, */
+@@ -193,16 +194,36 @@
+ 		 * RESOLVE_IN_ROOT changes which file is opened though, so it
+ 		 * is applied right here (see resolve_openat2_in_root()).  */
+ 		struct proot_open_how how = {};
+-		word_t how_size = peek_reg(tracee, CURRENT, SYSARG_4);
+-		if (how_size > sizeof(how))
+-			how_size = sizeof(how);
+-		ret = read_data(tracee, &how, peek_reg(tracee, CURRENT, SYSARG_3), how_size);
+-		if (ret < 0) {
+-			set_result_after_seccomp(tracee, ret);
+-			break;
+-		}
+-
+-		if ((how.resolve & RESOLVE_IN_ROOT) != 0) {
+ 		word_t how_size = peek_reg(tracee, CURRENT, SYSARG_4);
+ 		bool strict = getenv("AGCLIO_STRICT_OPENAT2") != NULL;
+ 		/* Preserve upstream's IN_ROOT path by default; strict callers
+ 		 * request conservative refusal of unsupported semantics. */
+ 		if (strict && how_size != sizeof(how)) {
+ 			set_result_after_seccomp(tracee, how_size < sizeof(how) ? -EINVAL : -E2BIG);
+ 			break;
+ 		}
+ 		if (how_size > sizeof(how))
+ 			how_size = sizeof(how);
+ 		ret = read_data(tracee, &how, peek_reg(tracee, CURRENT, SYSARG_3), how_size);
+ 		if (ret < 0) {
+ 			set_result_after_seccomp(tracee, ret);
+ 			break;
+ 		}
+ 
+ 		if (strict && (how.resolve != 0 || how.flags & ~(uint64_t)(O_ACCMODE | O_CREAT | O_EXCL |
+ 		    O_NOCTTY | O_TRUNC | O_APPEND | O_NONBLOCK | O_DSYNC | O_SYNC |
+ 		    O_DIRECT | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_PATH | O_TMPFILE |
+ 		    O_LARGEFILE | O_ASYNC) ||
+ 		    how.mode > 07777 || (how.mode != 0 && !(how.flags & O_CREAT) &&
+ 		    (how.flags & O_TMPFILE) != O_TMPFILE) ||
+ 		    ((how.flags & O_PATH) && (how.flags & ~(uint64_t)(O_PATH | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW))) ||
+ 		    ((how.flags & O_TMPFILE) == O_TMPFILE && (how.flags & O_ACCMODE) == O_RDONLY) ||
+ 		    (how.flags & O_ACCMODE) == O_ACCMODE)) {
+ 			set_result_after_seccomp(tracee, -EOPNOTSUPP);
+ 			break;
+ 		}
+ 
+ 		if ((how.resolve & RESOLVE_IN_ROOT) != 0) {
+ 			set_original_regs_after_seccomp(tracee);
+ 			ret = resolve_openat2_in_root(tracee, how.flags, how.resolve);
+ 			if (ret < 0) {

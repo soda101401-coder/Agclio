@@ -54,8 +54,12 @@
       "0004",
       "0006",
       "0007",
+      "0008",
       "0009",
       "0010"
+    ],
+    "socket-review": [
+      "0005"
     ]
   },
   "patches": [
@@ -109,6 +113,23 @@
       "status": "rebased-source-only-unbuilt-unaccepted"
     },
     {
+      "id": "0005",
+      "file": "0005-unix-socket-address-length-upstream-candidate.patch",
+      "sha256": "b0c3d2518e3769ab8b7606d65989af2042e87a2b782f48de8ad0805df8f7a71d",
+      "base": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
+      "order": 5,
+      "requires": [],
+      "exclusive_with": [],
+      "files": [
+        "src/syscall/socket.c",
+        "src/syscall/enter.c"
+      ],
+      "activation": "socket-review profile only; overlaps upstream socket rewrite",
+      "changes_default_behavior": true,
+      "acceptance": "long bind/connect/rename, full sun_path, abstract/unnamed, sendto/sendmsg/sendmmsg and 32-bit socketcall; compare upstream alone",
+      "status": "rebased-source-only-unbuilt-unaccepted"
+    },
+    {
       "id": "0006",
       "file": "0006-strict-guest-chmod-upstream-candidate.patch",
       "sha256": "1c0e5190aacde4b1b9efc623ce0ab839e5e62cfe9213522eb73e198a7385a57f",
@@ -138,6 +159,23 @@
       "activation": "--ashmem-memfd optional extension",
       "changes_default_behavior": false,
       "acceptance": "guest-ipc-probe.c seals/mapping, helper reap, actual ashmem",
+      "status": "rebased-source-only-unbuilt-unaccepted"
+    },
+    {
+      "id": "0008",
+      "file": "0008-openat2-resolution-upstream-candidate.patch",
+      "sha256": "7ada42e92669940c24175fddafa99370b38df19fb2b866cf6971307bc69eba6c",
+      "base": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
+      "order": 8,
+      "requires": [],
+      "exclusive_with": [],
+      "files": [
+        "src/syscall/enter.c",
+        "src/tracee/seccomp.c"
+      ],
+      "activation": "AGCLIO_STRICT_OPENAT2 present; default retains upstream IN_ROOT and fd tracking",
+      "changes_default_behavior": false,
+      "acceptance": "normal and SIGSYS paths: default IN_ROOT/fd tracking unchanged; strict refuses unsupported resolution/flags/size",
       "status": "rebased-source-only-unbuilt-unaccepted"
     },
     {
