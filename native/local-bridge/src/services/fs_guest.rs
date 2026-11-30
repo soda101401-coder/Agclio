@@ -423,7 +423,7 @@ pub async fn write_termux(State(state):State<FsState>,Route(op):Route<String>,he
     write_home(state,op,headers,body,true).await
 }
 async fn write_home(state:FsState,op:String,headers:HeaderMap,body:Value,termux:bool)->Response{
-    if matches!(op.as_str(),"ide-save"|"ide-patch") {
+    if matches!(op.as_str(),"ide-save"|"ide-patch"|"ide-create"|"ide-delete"|"ide-rename"|"ide-copy") {
         let result=tokio::task::spawn_blocking(move||{
             if system_scope(&headers)?.is_some(){return Err(bad("system directories are read-only"));}
             read_scope(&state,&headers,termux,|root,prefix|{
@@ -432,6 +432,26 @@ async fn write_home(state:FsState,op:String,headers:HeaderMap,body:Value,termux:
                     let displayed=PathBuf::from(&req.path);
                     let path=writable_path(root,prefix,&req.path,false)?;
                     return Ok(super::fs::file_patch_under(root,&path,&displayed,req));
+                }
+                if matches!(op.as_str(),"ide-create"|"ide-delete"|"ide-rename"|"ide-copy") {
+                    let input=body.get(if op=="ide-copy" {"sourcePath"} else {"path"}).and_then(Value::as_str).ok_or_else(||bad("missing file path"))?;
+                    let path=writable_path(root,prefix,input,false)?;
+                    let displayed=PathBuf::from(input);
+                    return Ok(match op.as_str() {
+                        "ide-create"=>super::fs::file_create_under(root,&path,&displayed,serde_json::from_value(body).map_err(io::Error::other)?),
+                        "ide-delete"=>{
+                            let (parent,_,name)=parent_and_name(root,&path)?;
+                            fs_actions::remove_entry(&parent,std::ffi::OsStr::from_bytes(name.as_bytes()),0,&mut 100_000usize)?;
+                            result_response(Ok(json!({"success":true})))
+                        }
+                        "ide-rename"|"ide-copy"=>{
+                            let to=body.get(if op=="ide-copy" {"targetPath"} else {"newPath"}).and_then(Value::as_str).ok_or_else(||bad("missing destination"))?;
+                            let dest=writable_path(root,prefix,to,false)?;
+                            if op=="ide-copy" {super::fs::file_copy_under(root,&path,&dest,Path::new(to))}
+                            else {super::fs::file_rename_under(root,&path,&dest,Path::new(to))}
+                        }
+                        _=>return Err(bad("unsupported IDE mutation")),
+                    });
                 }
                 let req:super::fs::FileSaveReq=serde_json::from_value(body).map_err(io::Error::other)?;
                 if req.content.len()>16<<20{return Err(bad("file too large"));}

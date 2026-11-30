@@ -443,8 +443,12 @@ pub async fn file_create(State(state): State<FsState>, Json(req): Json<FileCreat
         Ok(path) => path,
         Err(error) => return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error}))).into_response(),
     };
+    file_create_under(&state.projects_dir,&path,&path,req)
+}
+
+pub(super) fn file_create_under(root:&Path,path:&Path,displayed:&Path,req:FileCreateReq)->Response {
     let result = (|| -> io::Result<()> {
-        let (parent,_,name) = super::fs_stream::parent_and_name(&state.projects_dir,&path)?;
+        let (parent,_,name) = super::fs_stream::parent_and_name(root,path)?;
         let target = OsStr::from_bytes(name.as_bytes());
         if req.is_dir {
             if unsafe { libc::mkdirat(parent.as_raw_fd(),name.as_ptr(),0o755) } != 0 {
@@ -458,7 +462,7 @@ pub async fn file_create(State(state): State<FsState>, Json(req): Json<FileCreat
         Ok(())
     })();
     match result {
-        Ok(()) => Json(json!({"success":true,"path":path.to_string_lossy()})).into_response(),
+        Ok(()) => Json(json!({"success":true,"path":displayed.to_string_lossy()})).into_response(),
         Err(error) => {
             let status = match error.kind() {
                 io::ErrorKind::AlreadyExists => StatusCode::CONFLICT,
@@ -521,9 +525,13 @@ pub struct FileRenameReq {
 pub async fn file_rename(State(state): State<FsState>, Json(req): Json<FileRenameReq>) -> Response {
     let from=match state.resolve_project_path(req.project.as_deref(),&req.old_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
     let to=match state.resolve_project_path(req.project.as_deref(),&req.new_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
+    file_rename_under(&state.projects_dir,&from,&to,&to)
+}
+
+pub(super) fn file_rename_under(root:&Path,from:&Path,to:&Path,displayed:&Path)->Response {
     let result=(|| -> io::Result<()> {
-        let (from_parent,_,from_name)=super::fs_stream::parent_and_name(&state.projects_dir,&from)?;
-        let (to_parent,_,to_name)=super::fs_stream::parent_and_name(&state.projects_dir,&to)?;
+        let (from_parent,_,from_name)=super::fs_stream::parent_and_name(root,from)?;
+        let (to_parent,_,to_name)=super::fs_stream::parent_and_name(root,to)?;
         if from == to {
             super::fs_stream::open_at(&from_parent,OsStr::from_bytes(from_name.as_bytes()),libc::O_RDONLY|libc::O_NONBLOCK,0)?;
             return Ok(());
@@ -531,7 +539,7 @@ pub async fn file_rename(State(state): State<FsState>, Json(req): Json<FileRenam
         super::fs_actions::rename_entry(&from_parent,&from_name,&to_parent,&to_name,false)
     })();
     match result {
-        Ok(())=>Json(json!({"success":true,"path":to.to_string_lossy()})).into_response(),
+        Ok(())=>Json(json!({"success":true,"path":displayed.to_string_lossy()})).into_response(),
         Err(error)=>{
             let status=match error.kind(){io::ErrorKind::AlreadyExists=>StatusCode::CONFLICT,io::ErrorKind::NotFound=>StatusCode::NOT_FOUND,io::ErrorKind::InvalidInput=>StatusCode::BAD_REQUEST,io::ErrorKind::PermissionDenied=>StatusCode::FORBIDDEN,_=>StatusCode::INTERNAL_SERVER_ERROR};
             (status,Json(json!({"success":false,"error":error.to_string()}))).into_response()
@@ -542,12 +550,18 @@ pub async fn file_rename(State(state): State<FsState>, Json(req): Json<FileRenam
 pub async fn file_copy(State(state): State<FsState>, Json(req): Json<FileRenameReq>) -> Response {
     let from=match state.resolve_project_path(req.project.as_deref(),&req.old_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
     let to=match state.resolve_project_path(req.project.as_deref(),&req.new_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
-    let result_path = to.clone();
-    let result=tokio::task::spawn_blocking(move || -> io::Result<()> {
-        let (source_parent,_,source_name)=super::fs_stream::parent_and_name(&state.projects_dir,&from)?;
+    match tokio::task::spawn_blocking(move || file_copy_under(&state.projects_dir,&from,&to,&to)).await {
+        Ok(response)=>response,
+        Err(error)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+    }
+}
+
+pub(super) fn file_copy_under(root:&Path,from:&Path,to:&Path,displayed:&Path)->Response {
+    let result=(|| -> io::Result<()> {
+        let (source_parent,_,source_name)=super::fs_stream::parent_and_name(root,from)?;
         let source=super::fs_stream::open_at(&source_parent,OsStr::from_bytes(source_name.as_bytes()),libc::O_RDONLY|libc::O_NONBLOCK,0)?;
         if !source.metadata()?.is_file() && !source.metadata()?.is_dir(){return Err(io::Error::new(io::ErrorKind::InvalidInput,"unsupported source type"));}
-        let (dest_parent,_,dest_name)=super::fs_stream::parent_and_name(&state.projects_dir,&to)?;
+        let (dest_parent,_,dest_name)=super::fs_stream::parent_and_name(root,to)?;
         if source.metadata()?.is_dir() && super::fs_actions::inside(&source,&dest_parent)? {
             return Err(io::Error::new(io::ErrorKind::InvalidInput,"cannot copy a directory into itself"));
         }
@@ -557,14 +571,13 @@ pub async fn file_copy(State(state): State<FsState>, Json(req): Json<FileRenameR
         super::fs_actions::copy_opened(source,&stage.dir,OsStr::new("payload"),0,&mut nodes,&mut bytes)?;
         let payload=std::ffi::CString::new("payload").expect("static payload name");
         super::fs_actions::rename_entry(&stage.dir,&payload,&dest_parent,&dest_name,false)
-    }).await;
+    })();
     match result {
-        Ok(Ok(()))=>Json(json!({"success":true,"path":result_path.to_string_lossy()})).into_response(),
-        Ok(Err(error))=>{
+        Ok(())=>Json(json!({"success":true,"path":displayed.to_string_lossy()})).into_response(),
+        Err(error)=>{
             let status=match error.kind(){io::ErrorKind::AlreadyExists=>StatusCode::CONFLICT,io::ErrorKind::NotFound=>StatusCode::NOT_FOUND,io::ErrorKind::InvalidInput=>StatusCode::BAD_REQUEST,io::ErrorKind::PermissionDenied=>StatusCode::FORBIDDEN,_=>StatusCode::INTERNAL_SERVER_ERROR};
             (status,Json(json!({"success":false,"error":error.to_string()}))).into_response()
         }
-        Err(error)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response()
     }
 }
 

@@ -300,6 +300,10 @@ object RustPublicServices {
             val operation = when (path) {
                 "/api/file/save" -> "ide-save"
                 "/api/file/patch" -> "ide-patch"
+                "/api/file/create", "/api/fs/mkdir" -> "ide-create"
+                "/api/file/delete" -> "ide-delete"
+                "/api/file/rename" -> "ide-rename"
+                "/api/file/copy" -> "ide-copy"
                 else -> throw IOException("此 HOME IDE 操作尚不支持。")
             }
             return scopedHomeMutation(context, request, operation, checkNotNull(request.header("X-Agclio-Home-Mutation")))
@@ -520,7 +524,7 @@ object RustPublicServices {
             .header(session.authHeaderName, "1").header("X-Agclio-Termux-Home-Identity", before).build()
     }
 
-    private val homeMutations = setOf("new", "rename", "chmod", "delete", "transfer", "compress", "extract", "ide-save", "ide-patch")
+    private val homeMutations = setOf("new", "rename", "chmod", "delete", "transfer", "compress", "extract", "ide-save", "ide-patch", "ide-create", "ide-delete", "ide-rename", "ide-copy")
 
     // Recognize only absolute paths under this application's native HOME.
     // Classification must not depend on the currently selected environment:
@@ -592,6 +596,11 @@ object RustPublicServices {
                 if (payload.optString("targetDir").isNotBlank()) mapField("targetDir")
             }
             "new" -> mapField("dir")
+            "ide-rename" -> mapField("path").also { mapField("newPath") }
+            "ide-copy" -> mapField("sourcePath").also { mapField("targetPath") }
+            "ide-create" -> mapField("path").also {
+                if (request.url.encodedPath == "/api/fs/mkdir") payload.put("isDir", true)
+            }
             else -> mapField("path")
         }
         val mapped = request.newBuilder().removeHeader("X-Agclio-Home-Mutation")
