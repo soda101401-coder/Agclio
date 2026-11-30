@@ -218,7 +218,6 @@ sealed class RuntimeEnvironment {
     internal class IndependentLinux(
         context: Context, val distro: LinuxTerminalRuntime, private val policy: LinuxExecPolicy,
         private val workspace: File? = null, private val bridge: File? = null,
-        private val bridgeHandoff: File? = null,
         tools: SharedTools.Binding? = null,
         private val preference: LinuxExecutorPreference = LinuxExecutorSelector.preference(policy),
         private val requirements: LinuxExecutorRequirements = LinuxExecutorRequirements(),
@@ -236,7 +235,7 @@ sealed class RuntimeEnvironment {
                     "Independent Linux environment changed; create a new runtime binding"
                 }
                 identity to (selection ?: LinuxEnvironmentManager.selectExecutor(context, distro, preference,
-                    requirements.copy(readOnlyMappings = requirements.readOnlyMappings || bridge != null || bridgeHandoff != null)))
+                    requirements.copy(readOnlyMappings = requirements.readOnlyMappings || bridge != null)))
                     .also { checkNotNull(it.selected) { it.reason } }
             }
         }
@@ -294,10 +293,6 @@ sealed class RuntimeEnvironment {
                 selectionIdentity = pinnedChoice.first)
         }
 
-        internal fun withBridgeHandoff(directory: File) =
-            IndependentLinux(context, distro, policy, workspace, checkNotNull(bridge), directory, tools,
-                preference, requirements, choice, pinnedChoice.first)
-
         internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateCliPaths.isEmpty() && tools.privateTools.isEmpty()) "-l" else "-i")
         override val capabilities get(): RuntimeCapabilities {
             val available = isInstalled && LinuxSystemBindings.hardlinkMetadata(
@@ -343,7 +338,7 @@ sealed class RuntimeEnvironment {
                 "This runtime is bound to another workspace"
             }
             return LinuxEnvironmentManager.launchPlan(context, distro,
-                request.copy(workspace = request.workspace ?: workspace), actualPolicy, tools, bridge, bridgeHandoff,
+                request.copy(workspace = request.workspace ?: workspace), actualPolicy, tools, bridge,
                 requirements)
         }
     }

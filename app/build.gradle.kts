@@ -446,7 +446,7 @@ val buildAgyIdeBridgeLinux = tasks.register<Exec>("buildAgyIdeBridgeLinux") {
 val deleteLegacyPackagedAssets = tasks.register<Delete>("deleteLegacyPackagedAssets") {
   val bin = layout.projectDirectory.dir("src/main/assets/bin")
   delete(
-    listOf("agy_ide_bridge", "agy_ide_bridge.xz", "agy_ide_bridge.sha256", "agy_ide_bridge_linux.xz")
+    listOf("agy_ide_bridge", "agy_ide_bridge.xz", "agy_ide_bridge.sha256", "agy_ide_bridge_linux", "agy_ide_bridge_linux.xz")
       .map { bin.file(it) },
     listOf("backup_bootstrap", "backup_chats", "restore_chats", "backup_projects", "restore_projects", "git_clone", "paseo-team")
       .map { bin.file(it) },
