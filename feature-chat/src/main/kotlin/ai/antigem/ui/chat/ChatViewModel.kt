@@ -188,15 +188,33 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()
         val cur = store.currentConversation.value
         if (cur == null || (cur.acpProvider == null && cur.agent !in agents)) startNewChat()
-        if (onlyIndependentAgentsChanged) return
-        // A local installation without a legacy executable cannot require a
-        // Go restart to apply the selected agents.
-        if (ai.antigem.data.local.LocalServerManager.rustHostAvailable(app) &&
-            !ai.antigem.data.local.LocalServerManager.hasServerScript(app) &&
-            AgentKind.AGY !in before && AgentKind.AGY !in agents) {
-            ai.antigem.data.local.LocalServerManager.initializeRustHost(app)
+        // Local Agent selection is applied to the individual native backends
+        // above. Only the Hub needs the shared manager to reconcile its selection.
+        // Never stop the Rust host or restart Android for a local Agent toggle.
+        if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+            val server = ai.antigem.data.local.LocalServerManager
+            if (firstChoice) {
+                server.autoStartOnAppLaunch(app)
+            } else if ((AgentKind.AGY in before) != (AgentKind.AGY in agents)) {
+                if (AgentKind.AGY in agents) {
+                    if (ai.antigem.data.local.RuntimeEnvironments.current(app).isInstalled) {
+                        server.startServer(app)
+                    }
+                } else {
+                    viewModelScope.launch {
+                        try {
+                            server.stopSelectedAgyHub()
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            agentUiHooks.onErrorMessage(failure.message ?: "AGY Hub 停止未确认。")
+                        }
+                    }
+                }
+            }
             return
         }
+        if (onlyIndependentAgentsChanged) return
         if (firstChoice) {
             // first launch: the server waited for this choice and now starts with it. If something started it already
             // (with the default agents, i.e. Antigravity only), restart it so the chosen agents run.
@@ -782,6 +800,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private data class SendOrigin(
         val conversationId: String?,
         val agent: AgentKind?,
+        val acpProvider: String?,
         val paseo: Boolean,
         val hostKey: String,
         val attachmentIds: Set<String>
@@ -799,6 +818,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return SendOrigin(
             conversationId = conv?.id,
             agent = conv?.agent,
+            acpProvider = conv?.acpProvider,
             paseo = paseo,
             hostKey = hostKey,
             attachmentIds = _attachments.value.map { it.id }.toSet()
@@ -867,6 +887,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (content.isBlank() && batchAttachments.isEmpty()) {
             return SendMessageResult.REJECTED
         }
+        if (origin.acpProvider != null) {
+            val record = origin.conversationId?.let { acpBackend.sessions.value[it] }
+            if (record?.transcript?.provider?.id != origin.acpProvider ||
+                store.currentConversation.value?.acpProvider != origin.acpProvider) {
+                agentUiHooks.onErrorMessage("ACP 会话归属已变化或记录不可用，请重新打开该会话。")
+                return SendMessageResult.REJECTED
+            }
+        }
         origin.conversationId?.let { id ->
             backendRegistry.controlBackend(id)?.let { backend ->
                 val nativeAgy = acpBackend.sessions.value[id]?.transcript?.provider?.id == "agy"
@@ -879,6 +907,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 return SendMessageResult.SUBMITTED
             }
         }
+        // A missing ACP binding must never turn an ACP prompt into a native request.
+        if (origin.acpProvider != null) return SendMessageResult.REJECTED
         if (origin.paseo) {
             val conv = store.currentConversation.value
             if (conv?.id?.startsWith("paseo-draft:") == true && conv.modelId.isBlank()) {
