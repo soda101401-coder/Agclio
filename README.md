@@ -7,7 +7,7 @@
 **面向 Android 的本地 AI 编程工作区：多智能体协同、原生 Linux 终端、代码编辑器、可控浏览器与移动端开发工具链，一站集成。**
 
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![Go](https://img.shields.io/badge/Bridge-Go-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
+[![Rust](https://img.shields.io/badge/Local%20Backend-Rust-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
 [![Releases](https://img.shields.io/github/v/release/Soda14615/Agclio?style=flat-square&label=Releases)](https://github.com/Soda14615/Agclio/releases)
 
@@ -71,6 +71,8 @@
 ---
 
 ## 模块化工程结构
+
+自研生产架构以 Kotlin + Rust 为目标：Kotlin 负责 Android UI、系统 API 与宿主生命周期，Rust 负责公共后端、Linux 运行管理、进程监管、协议、持久化和工具服务。本地 APK 不依赖 Go Bridge；旧远程服务源码仍保留，直至 Rust 远程部署与协议兼容完成验证。第三方原生组件、用户开发工具及必要构建验证脚本独立于自研生产语言约束。
 
 项目采用多模块 Gradle 架构，职责边界清晰：
 
