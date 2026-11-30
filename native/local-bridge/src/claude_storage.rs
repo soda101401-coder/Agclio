@@ -1,6 +1,8 @@
 //! Claude-specific native files. Preserve legacy provider metadata and native
 //! CLAUDE.md/auto-memory; shared application memory is a different service.
 use super::*;
+#[path = "claude_models.rs"]
+mod models;
 use sha2::{Digest,Sha256};
 use std::io::{Read,Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -142,9 +144,9 @@ async fn provider_list(State(_):State<Host>,Json(req):Json<Location>)->Response{
 }
 async fn provider_change(State(host):State<Host>,Json(req):Json<Change>)->Response{
     let result=tokio::spawn(async move{
-        let guard=host.sessions.lock().await;
+        let _guard=host.sessions.lock().await;
         if *host.shutdown.borrow(){return Err(invalid("Bridge stopping"));}
-        if guard.values().any(|i|!*i.reaped.borrow()){return Err(invalid("Stop active Rust Claude sessions before editing providers"));}
+        // Existing children keep their private launch overlay; edits apply on explicit restart/next bind.
         tokio::task::spawn_blocking(move||{
             if !provider_id(&req.id){return Err(invalid("Invalid provider id"));}
             let dir=root(&req.config_dir)?;
@@ -351,6 +353,7 @@ pub(super) fn routes()->Router<Host>{
     Router::new()
         .route("/api/local/claude/storage/providers/list",post(provider_list))
         .route("/api/local/claude/storage/providers/change",post(provider_change))
+        .merge(models::routes())
         .route("/api/local/claude/storage/memory",post(memory_route))
         .route("/api/local/claude/storage/auto-memory",post(auto_memory))
         .route("/api/local/claude/storage/auto-memory/delete",post(auto_delete))

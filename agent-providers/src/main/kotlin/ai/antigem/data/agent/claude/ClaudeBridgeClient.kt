@@ -237,10 +237,12 @@ class ClaudeBridgeClient(
 
     /** The provider's model list; [freeOnly] (OpenRouter) keeps free models that can call tools. */
     suspend fun fetchProviderModels(id: String, freeOnly: Boolean): Result<ClaudeFetchModelsResponse> =
-        call(Request.Builder().url(url("/providers/$id/fetch-models")).post(ClaudeJson.encodeToString(ClaudeFetchModelsRequest(freeOnly)).toRequestBody(jsonType)).build(), slowClient)
+        nativeManage<ClaudeFetchModelsResponse>("provider-fetch", args = org.json.JSONObject().put("id", id).put("free_only", freeOnly)) ?: call(Request.Builder().url(url("/providers/$id/fetch-models")).post(ClaudeJson.encodeToString(ClaudeFetchModelsRequest(freeOnly)).toRequestBody(jsonType)).build(), slowClient)
 
     /** The model list fetched with the editor form's values (saved or not). */
     suspend fun fetchFormModels(provider: ClaudeProvider, freeOnly: Boolean): Result<ClaudeFetchModelsResponse> {
+        nativeManage<ClaudeFetchModelsResponse>("provider-fetch", args = org.json.JSONObject()
+            .put("provider", org.json.JSONObject(ClaudeJson.encodeToString(provider))).put("free_only", freeOnly))?.let { return it }
         val json = buildJsonObject {
             ClaudeJson.encodeToJsonElement(ClaudeProvider.serializer(), provider).jsonObject.forEach { (k, v) -> put(k, v) }
             put("free_only", freeOnly)
@@ -253,10 +255,14 @@ class ClaudeBridgeClient(
         rustSession<BridgeSimpleResponse>(id) { it.control("restart") } ?: post("/sessions/$id/restart")
 
     /** Restarts the idle running chats of provider [id]. */
-    suspend fun restartProviderSessions(id: String): Result<ClaudeRestartProviderResponse> = post("/providers/$id/restart-sessions")
+    suspend fun restartProviderSessions(id: String): Result<ClaudeRestartProviderResponse> =
+        nativeManage<ClaudeRestartProviderResponse>("provider-restart", args = org.json.JSONObject().put("id", id))
+            ?: post("/providers/$id/restart-sessions")
 
     /** One tiny request to [model] with the form's values (saved or not), sent like the CLI would. */
     suspend fun testProvider(provider: ClaudeProvider, model: String): Result<ClaudeProviderTestResponse> {
+        nativeManage<ClaudeProviderTestResponse>("provider-test", args = org.json.JSONObject()
+            .put("provider", org.json.JSONObject(ClaudeJson.encodeToString(provider))).put("model", model))?.let { return it }
         val json = buildJsonObject {
             ClaudeJson.encodeToJsonElement(ClaudeProvider.serializer(), provider).jsonObject.forEach { (k, v) -> put(k, v) }
             put("model", model)
@@ -265,7 +271,7 @@ class ClaudeBridgeClient(
     }
 
     /** Moves the endpoint configured in settings.json into a provider (settings.json then uses the Claude login). */
-    suspend fun importSettingsProvider(): Result<ClaudeProviderResponse> = post("/providers/import-settings")
+    suspend fun importSettingsProvider(): Result<ClaudeProviderResponse> = nativeManage<ClaudeProviderResponse>("provider-import") ?: post("/providers/import-settings")
 
     private fun memoryQuery(scope: String, cwd: String?) =
         "/memory?scope=$scope" + (cwd?.let { "&cwd=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")

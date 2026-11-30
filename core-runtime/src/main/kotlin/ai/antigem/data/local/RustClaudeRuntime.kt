@@ -369,6 +369,16 @@ object RustClaudeRuntime {
                         else host.call("/api/local/claude/storage/memory", body.put("expected_revision", prior(key).getString("revision"))
                             .put("content", args.getString("content"))).also { remember(key, it) }
                     }
+                    "provider-fetch" -> host.call("/api/local/claude/storage/providers/fetch",
+                        args.put("config_dir", config.absolutePath), 100).getJSONObject("data")
+                    "provider-test" -> host.call("/api/local/claude/storage/providers/test",
+                        args.put("config_dir", config.absolutePath), 130)
+                    "provider-restart" -> host.call("/api/local/claude/storage/providers/restart",
+                        args.put("config_dir", config.absolutePath), 60)
+                    "provider-import" -> host.call("/api/local/claude/storage/providers/import", configBody).also {
+                        revisions.remove("settings")
+                        revisions.remove("providers")
+                    }
                     "providers" -> remember("providers", host.call("/api/local/claude/storage/providers/list", configBody))
                     "save-provider", "delete-provider" -> {
                         val old = prior("providers")
