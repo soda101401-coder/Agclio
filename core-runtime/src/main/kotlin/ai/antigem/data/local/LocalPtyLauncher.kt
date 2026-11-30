@@ -69,12 +69,15 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
 
     val shellCandidates = listOf("login", "bash", "zsh", "fish", "sh").map { File(bin, it) }
 
-    val configuredShell = forceShell?.let { name ->
-        File(bin, name).takeIf(File::exists) ?: File(name).takeIf(File::exists)
+    val configuredShell = forceShell?.takeIf { it.isNotBlank() }?.let { name ->
+        val requested = File(name)
+        val candidate = if (requested.isAbsolute) requested else File(bin, name)
+        require(candidate.isFile && candidate.canExecute()) { "Requested Termux shell is unavailable: $name" }
+        candidate
     }
     val shellBinary = (configuredShell
-        ?: shellCandidates.firstOrNull { it.exists() && it.canExecute() }
-        ?: shellCandidates.firstOrNull(File::exists))?.absolutePath ?: "/system/bin/sh"
+        ?: shellCandidates.firstOrNull { it.isFile && it.canExecute() })
+        ?.absolutePath ?: throw java.io.IOException("No executable Termux login shell; repair the environment")
 
     val envMap = LinkedHashMap<String, String>()
     try {
@@ -94,12 +97,15 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
 
     val isLoginShell = shellBinary != "/system/bin/sh"
     val processName = (if (isLoginShell) "-" else "") + File(shellBinary).name
-    val requestedDirectory = workingDirectory?.let(::File)
-    val cwd = requestedDirectory?.takeIf { it.isAbsolute && it.isDirectory && it.canExecute() }?.absolutePath
-        ?: home.absolutePath
+    val requestedDirectory = workingDirectory?.let(::File) ?: home
+    require(requestedDirectory.isAbsolute && requestedDirectory.isDirectory && requestedDirectory.canExecute()) {
+        "Termux working directory is unavailable: $requestedDirectory"
+    }
+    val cwd = requestedDirectory.absolutePath
     val shellArgs = if (!initialCommand.isNullOrBlank()) {
         if (execShellAfterCommand) {
-            arrayOf(processName, "-c", "$initialCommand; exec $shellBinary")
+            val quotedShell = "'" + shellBinary.replace("'", "'\\''") + "'"
+            arrayOf(processName, "-c", "$initialCommand\nexec $quotedShell")
         } else {
             arrayOf(processName, "-c", initialCommand)
         }
