@@ -242,7 +242,8 @@ class LocalPtySession(
                 require(executionId != null) { "Independent Linux PTY requires Rust supervision" }
                 environmentLease = preparedLinux?.claim(activeRuntime, workingDirectory)
                     ?: LinuxEnvironmentLease.use(context, linux.distro)
-            } else if (activeRuntime is RuntimeEnvironment.Termux && executionId != null) {
+            } else if (executionId != null &&
+                (activeRuntime is RuntimeEnvironment.Native || activeRuntime is RuntimeEnvironment.Termux)) {
                 // Admission is shared even for the tmux client. Its detached
                 // server is NOT covered by the client's cleanup receipt.
                 environmentLease = LinuxEnvironmentLease.useTermux(context)
@@ -266,7 +267,8 @@ class LocalPtySession(
                     environmentLease?.takeIf { persistentTerminalId == null }?.supervisorUseLock())
             } ?: baseLaunch
             if (persistentTerminalId == null) environmentLease?.arm("pty", checkNotNull(executionId),
-                if (linux == null) "termux" else preparedLinux?.executor ?: linux.executorSelection().executor?.id ?: "unknown")
+                if (activeRuntime is RuntimeEnvironment.Native) "android" else if (linux == null) "termux"
+                else preparedLinux?.executor ?: linux.executorSelection().executor?.id ?: "unknown")
             terminalSession = TerminalSession(
                 launch.executable,
                 launch.cwd,
@@ -1572,6 +1574,11 @@ object LocalTerminalManager {
                 }
             }
             return localCreation.withLock {
+                if (runtime is RuntimeEnvironment.Termux && hostedRecords.isEmpty() &&
+                    _sessions.value.isEmpty() && recovered != null && recovered.isEmpty() &&
+                    RustTerminalRuntime.persistentAvailable(runtime)) {
+                    withContext(Dispatchers.IO) { RustTerminalRuntime.ensurePersistentServer(runtime) }
+                }
                 withPreparedLinux(app, runtime.takeIf { hostedRecords.isEmpty() && _sessions.value.isEmpty() },
                     null, null) { prepared ->
                 if (_sessions.value.isNotEmpty()) return@withPreparedLinux _sessions.value
@@ -2015,6 +2022,9 @@ object LocalTerminalManager {
                 ) RustTerminalRuntime.newId() else null
                 try {
                     localCreation.withLock {
+                    if (persistentId != null && runtime is RuntimeEnvironment.Termux) {
+                        withContext(Dispatchers.IO) { RustTerminalRuntime.ensurePersistentServer(runtime) }
+                    }
                     withPreparedLinux(context.applicationContext, runtime, workingDir, initialCommand) { prepared ->
                     val newSession = LocalPtySession(
                     id = persistentId?.let { "session-$it" } ?: "session-$nextWinIndex-${java.util.UUID.randomUUID()}",

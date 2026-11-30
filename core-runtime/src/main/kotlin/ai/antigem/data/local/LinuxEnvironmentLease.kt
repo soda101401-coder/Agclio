@@ -72,7 +72,7 @@ internal object LinuxEnvironmentLease {
         directory(context, distro)
     }
 
-    /** Termux shares the existing execution lease root and durable ticket protocol. */
+    /** Termux and native Android share the host worktree and the same execution lease. */
     internal fun prepareTermuxPersistenceLease(context: Context): File = synchronized(lock) {
         directory(context, "termux")
     }
@@ -125,7 +125,7 @@ internal object LinuxEnvironmentLease {
             check(!closed && !armed)
             require(transport == "stdio" || transport == "pty")
             require(recordId.matches(Regex("[0-9a-f]{32}")))
-            require(executor in setOf("proot", "crest", "termux"))
+            require(executor in setOf("proot", "crest", "termux", "android"))
             check(unconfirmed(directory).isEmpty()) { "Unconfirmed prior execution; recover before launch" }
             val path = File(directory, ticket).toPath()
             val stage = File(directory, ".pending-$ticket").toPath()
@@ -166,6 +166,22 @@ internal object LinuxEnvironmentLease {
                 record.list()?.toSet() == setOf("environment-use", "claude-unstarted"))
             Files.delete(File(directory, ticket).toPath())
             close()
+        }
+
+        /** Failed launch or disconnected collector: release only against
+         * the exact native receipt, never against a missing process handle.
+         * An uncertain published ticket remains for exclusive recovery. */
+        internal fun finishFromRecord(context: Context, recordId: String, stdio: Boolean) {
+            val receipt = runCatching {
+                if (stdio) RustTerminalRuntime.inspectStdio(context, recordId)
+                else RustTerminalRuntime.inspect(context, recordId)
+            }.getOrNull()
+            synchronized(lock) {
+                if (closed) return@synchronized
+                val owned = liveTickets[File(directory, ticket).toPath()]
+                complete(owned?.id == recordId && owned.transport == (if (stdio) "stdio" else "pty") &&
+                    receipt?.confirmsCleanup(recordId, receipt.exitCode, stdio) == true)
+            }
         }
 
         /** Only call after the Rust supervisor has exited and its terminal
@@ -334,7 +350,7 @@ internal object LinuxEnvironmentLease {
         val lines = Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(513).decodeToString().lines() }
             .dropLastWhile { it.isEmpty() }
         require(lines.size == 3 && lines[0] in setOf("stdio", "pty") &&
-            lines[1].matches(Regex("[0-9a-f]{32}")) && lines[2] in setOf("proot", "crest", "termux"))
+            lines[1].matches(Regex("[0-9a-f]{32}")) && lines[2] in setOf("proot", "crest", "termux", "android"))
         return Ticket(lines[0], lines[1], lines[2])
     }
 

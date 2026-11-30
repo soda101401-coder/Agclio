@@ -68,16 +68,17 @@ object AndroidHostRuntime {
     }
 
     fun startStdio(context: Context, argv: List<String>, workingDir: String = context.filesDir.absolutePath,
-        redirectErrorStream: Boolean = false): RuntimeExecutionHandle = startStdio(context,
-        plan(context, RuntimeLaunchRequest(argv, workingDir)), redirectErrorStream, runtimeId = "app:android")
+        redirectErrorStream: Boolean = false): RuntimeExecutionHandle =
+        RuntimeEnvironments.native(context).start(RuntimeLaunchRequest(argv, workingDir,
+            redirectErrorStream = redirectErrorStream))
 
     internal fun startStdio(context: Context, plan: LocalPtyLaunch,
         redirectErrorStream: Boolean, recordId: String? = null, runtimeId: String? = null,
         owner: RuntimeExecutionOwner = RuntimeExecutionOwner(),
-        environmentLock: File? = null): RuntimeExecutionHandle =
+        environmentLock: File? = null, beforeLaunch: (() -> Unit)? = null): RuntimeExecutionHandle =
         RuntimeExecutions.start(recordId, runtimeId, owner) {
         RustProcessRuntime.start(context, listOf(plan.executable) + plan.args.drop(1), File(plan.cwd),
             plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
-            redirectErrorStream, true, recordId, environmentLock = environmentLock)
+            redirectErrorStream, true, recordId, environmentLock = environmentLock, beforeLaunch = beforeLaunch)
     }
 }

@@ -261,7 +261,7 @@ object RustCodexRuntime {
                 }
                 val session = LocalServerManager.ensureRustHost(context)
                 val lease = when (runtime) {
-                    is RuntimeEnvironment.Termux -> LinuxEnvironmentLease.useTermux(context)
+                    is RuntimeEnvironment.Termux, is RuntimeEnvironment.Native -> LinuxEnvironmentLease.useTermux(context)
                     is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentLease.use(context, runtime.distro)
                     else -> null
                 }
@@ -270,7 +270,8 @@ object RustCodexRuntime {
                 val generation = try {
                     if (lease != null && executionId != null) {
                         val executor = if (runtime is RuntimeEnvironment.IndependentLinux)
-                            checkNotNull(runtime.executorSelection().executor).id else "termux"
+                            checkNotNull(runtime.executorSelection().executor).id
+                        else if (runtime is RuntimeEnvironment.Native) "android" else "termux"
                         RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
                         lease.arm("stdio", executionId, executor)
                         armed = true
