@@ -156,7 +156,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                     destructive = installing,
                     onClick = {
                         if (installing) LocalCliJobs.cancel("agy")
-                        else if (LocalCliJobs.start(context, "agy", if (cliAvailable == true) "update" else "install", refreshLegacyBinding = false) == null)
+                        else if (LocalCliJobs.start(context, "agy", if (cliAvailable == true) "update" else "install") == null)
                             failure = "已有组件任务正在进行，请稍后重试。"
                     })
             }
