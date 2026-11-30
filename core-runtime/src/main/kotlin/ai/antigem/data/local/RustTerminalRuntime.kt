@@ -61,7 +61,7 @@ internal object RustTerminalRuntime {
     internal fun canPrune(snapshot: PersistedRuntimeExecution?, id: String): Boolean =
         snapshot != null && snapshot.id == id &&
             snapshot.cleanupConfirmed && snapshot.leaseInactive && snapshot.revision >= 3 &&
-            snapshot.transport in setOf("stdio-v1", "pty-v1", "terminal-v1") &&
+            snapshot.transport?.let { it in setOf("stdio-v1", "pty-v1", "terminal-v1") } == true &&
             snapshot.exitCode?.let { it in 0..255 && it != 125 &&
                 (snapshot.phase == RuntimeExecutionPhase.EXITED ||
                     snapshot.phase == RuntimeExecutionPhase.CANCELLED && it == 143) } == true
