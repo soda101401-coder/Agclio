@@ -252,7 +252,7 @@ class OpenCodeChatBackend(
 
     data class NativeRevertFile(val path: String, val additions: Long?, val deletions: Long?, val patch: String)
     data class NativeRevertState(val sessionId: String, val messageId: String, val files: List<NativeRevertFile>,
-        val unavailable: Boolean = false, val busy: Boolean = false)
+        val reviewId: String, val unavailable: Boolean = false, val busy: Boolean = false)
     private val _nativeRevert = MutableStateFlow<NativeRevertState?>(null)
     val nativeRevert = _nativeRevert.asStateFlow()
     private var revertScope: OpenCodeBridgeClient.McpLocation? = null
@@ -269,6 +269,13 @@ class OpenCodeChatBackend(
         }
         val revert = session.o("revert")
         val messageId = revert.str("messageID")
+        if (session["revert"] != null && session["revert"] != JsonNull && messageId.isNullOrBlank()) {
+            _nativeRevert.value?.takeIf { it.sessionId == id }?.let { _nativeRevert.value = it.copy(unavailable = true) }
+            return
+        }
+        val previous = _nativeRevert.value
+        val sameBoundary = previous?.sessionId == id && revertRecord == revert && client.sameServer(revertScope, scope)
+        val reviewId = if (sameBoundary) previous!!.reviewId else java.util.UUID.randomUUID().toString()
         revertScope = scope
         revertRecord = revert
         _nativeRevert.value = if (messageId == null) null else NativeRevertState(
@@ -276,7 +283,7 @@ class OpenCodeChatBackend(
                 val file = item.obj() ?: return@mapNotNull null
                 val path = file.str("file") ?: file.str("path") ?: return@mapNotNull null
                 NativeRevertFile(path, file.long("additions"), file.long("deletions"), file.str("patch").orEmpty())
-            }
+            }, reviewId = reviewId, busy = sameBoundary && previous?.busy == true
         )
     }
 
@@ -287,18 +294,22 @@ class OpenCodeChatBackend(
 
     /** Settle only the boundary the user reviewed. Never clear another client's
      * staged revert in response to a transport error or a failed stage. */
-    fun settleNativeRevert(sessionId: String, messageId: String, commit: Boolean) {
+    fun settleNativeRevert(sessionId: String, messageId: String, reviewId: String, commit: Boolean) {
         backendScope.launch(worker) {
             revertLock.withLock {
                 val state = _nativeRevert.value ?: return@withLock
                 val scope = revertScope ?: return@withLock
                 val expected = revertRecord ?: return@withLock
                 if (attachedId != sessionId || state.sessionId != sessionId || state.messageId != messageId ||
-                    state.unavailable || state.busy || transcript.isTurnActive) return@withLock
+                    state.reviewId != reviewId || state.unavailable || state.busy || transcript.isTurnActive) {
+                    _toasts.tryEmit("回退状态已变化或会话忙碌，请重新查看。")
+                    return@withLock
+                }
                 _nativeRevert.value = state.copy(busy = true)
                 try {
                     val current = client.get("/session/$sessionId", scope).getOrThrow().obj().o("data")
-                    if (attachedId != sessionId || current.o("revert") != expected) {
+                    if (attachedId != sessionId || current.str("id") != sessionId ||
+                        _nativeRevert.value?.reviewId != reviewId || transcript.isTurnActive || current.o("revert") != expected) {
                         publishNativeRevert(sessionId, scope, current)
                         _toasts.tryEmit("回退状态已变化，请重新查看。")
                         return@withLock
@@ -313,7 +324,7 @@ class OpenCodeChatBackend(
                     _toasts.tryEmit("无法确认回退状态：${failure.message}")
                     refreshNativeRevert(sessionId, scope)
                 } finally {
-                    _nativeRevert.value?.takeIf { it.sessionId == sessionId && it.messageId == messageId }
+                    _nativeRevert.value?.takeIf { it.sessionId == sessionId && it.reviewId == reviewId }
                         ?.let { _nativeRevert.value = it.copy(busy = false) }
                 }
             }
@@ -1419,13 +1430,20 @@ class OpenCodeChatBackend(
 
     private suspend fun revertTo(sid: String, messageId: String, restoreFiles: Boolean): Boolean = revertLock.withLock {
         val scope = client.mcpLocation(null)
+        // Stage can modify files immediately. Require a complete settlement
+        // protocol before starting a new native revert, never after staging.
+        if (scope.native && scope.connection?.operations?.containsAll(setOf(
+                "session.revert.stage", "session.revert.commit", "session.revert.clear")) != true) {
+            _toasts.tryEmit("当前 OpenCode 版本不支持完整的回退、确认和撤销流程。")
+            return@withLock false
+        }
         val current = client.get("/session/$sid", scope).getOrNull().obj().o("data")
         if (current?.str("id") != sid || attachedId != sid) {
             _toasts.tryEmit("无法确认当前会话状态，未执行回退。")
             return@withLock false
         }
         publishNativeRevert(sid, scope, current)
-        if (current.o("revert") != null) {
+        if (current["revert"] != null && current["revert"] != JsonNull) {
             _toasts.tryEmit("已有待确认回退，请先处理该回退。")
             return@withLock false
         }
@@ -1443,7 +1461,8 @@ class OpenCodeChatBackend(
         val expected = staged.getOrNull().obj().o("data")
         val after = client.get("/session/$sid", scope).getOrNull().obj().o("data")
         publishNativeRevert(sid, scope, after)
-        if (expected.str("messageID") != messageId || after.o("revert") != expected || attachedId != sid) {
+        if (expected.str("messageID") != messageId || after?.str("id") != sid ||
+            after.o("revert") != expected || attachedId != sid || transcript.isTurnActive) {
             _toasts.tryEmit("回退边界未确认或已变化，请检查待确认回退。")
             return@withLock false
         }
@@ -1453,7 +1472,14 @@ class OpenCodeChatBackend(
             _toasts.tryEmit("提交回退未确认：${committed.exceptionOrNull()?.message}。未自动撤销。")
             return@withLock false
         }
-        refreshNativeRevert(sid, scope)
+        // A successful HTTP response alone is not proof of settlement.
+        val settled = client.get("/session/$sid", scope).getOrNull().obj().o("data")
+        publishNativeRevert(sid, scope, settled)
+        if (settled?.str("id") != sid || attachedId != sid ||
+            (settled["revert"] != null && settled["revert"] != JsonNull)) {
+            _toasts.tryEmit("回退提交后的状态尚未确认，未继续发送或编辑消息。")
+            return@withLock false
+        }
         true
     }
 

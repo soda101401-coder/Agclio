@@ -132,8 +132,8 @@ fun OpenCodeInboxPanel(backend: OpenCodeChatBackend, sessionId: String?) {
 fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, running: Boolean) {
     val observed by backend.nativeRevert.collectAsState()
     val state = observed?.takeIf { it.sessionId == sessionId } ?: return
-    var review by remember(state.sessionId, state.messageId) { mutableStateOf(false) }
-    var confirmation by remember(state.sessionId, state.messageId) { mutableStateOf<Boolean?>(null) }
+    var review by remember(state.sessionId, state.reviewId) { mutableStateOf(false) }
+    var confirmation by remember(state.sessionId, state.reviewId, running, state.unavailable, state.busy) { mutableStateOf<Boolean?>(null) }
     val enabled = !running && !state.unavailable && !state.busy
     DsGroupedCard {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -180,7 +180,7 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, 
             onConfirm = {
                 confirmation = null
                 review = false
-                backend.settleNativeRevert(state.sessionId, state.messageId, commit)
+                if (enabled) backend.settleNativeRevert(state.sessionId, state.messageId, state.reviewId, commit)
             }
         )
     }

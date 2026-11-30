@@ -41,3 +41,7 @@
 ## 阶段十：原生回退安全与恢复
 
 复核 [官方 SessionRevert.stage/clear/commit](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/core/src/session/revert.ts) 及 [官方 Web 回退实现](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/app/src/session/revert.ts)：files=true 的 stage 已执行可逆文件恢复，不是社区历史 beta 文档所描述的只读预览。因此保留公共 Checkpoint 的预览入口，不为预览调用 stage。原有编辑/重试回退先确认原生会话没有其他暂存边界，绑定代次、阶段响应与当前边界相符才 commit；失败不自动 DELETE，避免清除其他客户端的回退。恢复时读取服务端 revert，订阅回退事件并在现有输入区提供待确认状态、文件差异（复用 Checkpoint DiffBlock）、显式确认/撤销。清除可能覆盖后续编辑，必须明确确认；读失败不当作清除。原生接口无 CAS，跨客户端在最后读取与 mutation 之间仍存在竞争窗口；未宣称原子防护。文件预览仍是服务返回的已暂存变更，不宣称原生非破坏性预览。未构建、未运行测试、未合并 main。
+
+## 阶段十一：回退事务前置能力与审阅边界
+
+核对官方 SessionRevert.stage/clear/commit（7badd5f1）：stage 会变更文件，clear 可能覆盖后续编辑，commit 只提交原生边界。新的独立 Rust 运行环境回退必须预先具备 stage、commit、clear 三项能力；缺任一项不发起 stage。待确认面板的审阅标识绑定完整原生 revert 记录和服务代次，记录变化时旧确认失效，即使 messageID 不变。拒绝格式异常的已有回退记录；提交成功后再次读取原生会话，未确认回退清除时不继续重试/编辑消息。仍非跨客户端原子 CAS；不改官方快照实现，不额外生成文件预览。未构建、未运行测试。
