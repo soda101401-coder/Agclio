@@ -543,8 +543,8 @@ object LocalServerManager {
 
     /**
      * Standalone Termux admission. Do not infer legacy retirement from an HTTP
-     * timeout, a 404 or merely a missing executable. Also exclude an active
-     * managed launch or a listener on the configured compatibility endpoint.
+     * timeout, a 404 or merely a missing executable. Confirm the old port and
+     * process identities. Native Hub startup/failure is not a legacy owner.
      * This is a snapshot; the native HOME owner lock remains the write authority.
      * Do not acquire operationLock here: callers hold the native service lock.
      */
@@ -552,13 +552,13 @@ object LocalServerManager {
         if (port !in 1..65535 || AuthPreferences.isRemoteEndpoint() ||
             RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux ||
             !TermuxBridgeAssets.definitelyAbsent(context)) return false
-        fun noTrackedLegacy(): Boolean =
-            activeJob?.isActive != true &&
-                (_status.value is LocalServerStatus.Idle || _status.value is LocalServerStatus.Stopped)
-        if (!noTrackedLegacy()) return false
+        val identity = RuntimeEnvironments.current(context).identity
+        fun ready(): Boolean =
+            !AuthPreferences.isRemoteEndpoint() &&
+                RuntimeEnvironments.current(context).identity == identity &&
+                TermuxBridgeAssets.definitelyAbsent(context)
         return runCatching {
-            compatibilityPortFree(port) && LegacyBridgeRetirement.processesAbsent(context) &&
-                noTrackedLegacy() && TermuxBridgeAssets.definitelyAbsent(context)
+            ready() && compatibilityPortFree(port) && LegacyBridgeRetirement.processesAbsent(context) && ready()
         }.getOrDefault(false)
     }
 
@@ -570,9 +570,7 @@ object LocalServerManager {
         fun ready(): Boolean =
             !AuthPreferences.isRemoteEndpoint() &&
                 RuntimeEnvironments.current(context).identity == runtime.identity &&
-                context.assets.list("bin")?.let { "agy_ide_bridge_linux.xz" !in it } == true &&
-                activeJob?.isActive != true &&
-                (_status.value is LocalServerStatus.Idle || _status.value is LocalServerStatus.Stopped)
+                context.assets.list("bin")?.let { "agy_ide_bridge_linux.xz" !in it } == true
         return runCatching {
             port in 1..65535 && ready() && compatibilityPortFree(port) &&
                 LegacyBridgeRetirement.processesAbsent(context) && ready()
