@@ -149,11 +149,12 @@ sealed class RuntimeEnvironment {
             val recordId = RustTerminalRuntime.newId()
             try {
                 val launch = plan(request)
-                beforeLaunch()
-                lease.arm("stdio", recordId,
-                    if (linux != null) checkNotNull(linux.executorSelection().executor).id else "android")
+                val executor = if (linux != null) checkNotNull(linux.executorSelection().executor).id else "android"
                 val execution = AndroidHostRuntime.startStdio(context, launch, request.redirectErrorStream, recordId, id, request.owner,
-                    environmentLock = lease.supervisorUseLock())
+                    environmentLock = lease.supervisorUseLock(), beforeLaunch = {
+                        beforeLaunch()
+                        lease.arm("stdio", recordId, executor)
+                    })
                 // A reader/collector can disconnect or cancel. Ownership is
                 // tied to the actual supervisor wait, not that caller.
                 run {
@@ -166,7 +167,7 @@ sealed class RuntimeEnvironment {
                 }
                 return execution
             } catch (failure: Exception) {
-                lease.close() // armed tickets remain on uncertain startup
+                lease.finishFromRecord(context, recordId, true)
                 throw failure
             }
         }

@@ -401,12 +401,15 @@ class RuntimeHostService : Service() {
             if (entry.stop || destroyed) { phase = RuntimeHostPhase.CANCELLED; return }
             val id = RustTerminalRuntime.newId()
             recordId = id
-            lease?.arm("pty", id, if (linux == null) "android" else executor)
             journal.write(entry.session.copy(executionId = id, executor = executor))
             val handle = RuntimeExecutions.start(id, runtime.id, RuntimeExecutionOwner(RuntimeExecutionRole.HOST_PTY)) {
                 RustProcessRuntime.start(this, listOf(plan.executable) + plan.args.drop(1), java.io.File(plan.cwd),
                     plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
-                    false, true, id, rows to cols, environmentLock = lease?.supervisorUseLock())
+                    false, true, id, rows to cols, environmentLock = lease?.supervisorUseLock(),
+                    beforeLaunch = {
+                        if (entry.stop || destroyed) throw CancellationException("Stopped before PTY launch")
+                        lease?.arm("pty", id, if (linux == null) "android" else executor)
+                    })
             }
             execution = handle
             entry.execution = handle
@@ -468,8 +471,7 @@ class RuntimeHostService : Service() {
             val finalCode = code
             val finalId = recordId
             runCatching {
-                lease?.complete(finalCode != null && finalId != null &&
-                    LinuxEnvironmentLease.confirmed(this, finalId, finalCode, false))
+                if (finalId != null) lease?.finishFromRecord(this, finalId, false) else lease?.close()
             }
             val finished = entry.session.copy(phase = phase, exitCode = finalCode, detail = detail,
                 executionId = finalId, executor = executor)
