@@ -14,8 +14,19 @@
     <string name="siwc_models">Query available models</string>
     <string name="siwc_no_models">No listed models for this account</string>
     <string name="siwc_usage">Manage usage</string>
-    <string name="siwc_scope">Preview account interface. Authorizes eligible cloud model requests; Codex native login and chat routing remain separate until integration.</string>
+    <string name="siwc_scope">Authorizes eligible ChatGPT model requests. Chat-only mode is separate from native Codex and does not use tools.</string>
     <string name="siwc_welcome_title">You\'re using your ChatGPT plan</string>
     <string name="siwc_welcome_body">Eligible AI requests use your ChatGPT plan or available credits. Manage usage in ChatGPT settings.</string>
     <string name="siwc_got_it">Got it</string>
+    <string name="siwc_direct_chat">ChatGPT · Chat only</string>
+    <string name="siwc_direct_chat_scope">Text conversation without local or hosted tools. Uses your authorized ChatGPT plan.</string>
+    <string name="siwc_direct_chat_temporary">This conversation stays in memory while the page is open. Closing it clears this session.</string>
+    <string name="siwc_direct_select_model">Select a model</string>
+    <string name="siwc_direct_stopped">Response stopped. Incomplete turns are not included in the next request.</string>
+    <string name="siwc_direct_incomplete">The response did not complete. Incomplete turns are not included in the next request.</string>
+    <string name="siwc_direct_new">New conversation</string>
+    <string name="siwc_direct_new_confirm">Clear this conversation and start a new one?</string>
+    <string name="siwc_direct_close_confirm">Close this temporary conversation? Its messages will be cleared.</string>
+    <string name="siwc_direct_close">Close conversation</string>
+    <string name="siwc_direct_usage">ChatGPT plan usage</string>
 </resources>

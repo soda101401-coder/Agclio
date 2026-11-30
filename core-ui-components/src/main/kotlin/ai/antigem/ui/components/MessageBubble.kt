@@ -73,7 +73,8 @@ fun MessageBubble(
     artifactsCount: Int = 0,
     summarizingModelName: String = "AI",
     pendingQueuedUserMessage: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    canRetry: Boolean = true
 ) {
     val context = LocalContext.current
 
@@ -258,6 +259,7 @@ fun MessageBubble(
                         onViewRawPayload = onViewRawPayload,
                         onShowArtifacts = onShowArtifacts,
                         artifactsCount = artifactsCount,
+                        canRetry = canRetry,
                         modifier = Modifier.padding(top = 6.dp)
                     )
                 }
