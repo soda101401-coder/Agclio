@@ -281,7 +281,8 @@ object LocalEnvironmentManager {
      */
     fun swapStagedPrefixIntoPlace(prefixDir: File, stagingDir: File, backupDir: File): Boolean {
         if (!stagingDir.isDirectory) return false
-        if (backupDir.exists() && !backupDir.deleteRecursively()) return false
+        // A remaining rollback directory belongs to an unfinished prior repair.
+        if (backupDir.exists()) return false
         val movedExisting = if (prefixDir.exists()) {
             if (!moveDirectory(prefixDir, backupDir)) return false
             true
@@ -304,11 +305,15 @@ object LocalEnvironmentManager {
         if (!backupDir.exists()) return false
         if (prefixDir.exists()) {
             val failedDir = File(prefixDir.parentFile ?: backupDir.parentFile, "usr.failed.${System.nanoTime()}")
-            if (moveDirectory(prefixDir, failedDir)) {
+            if (!moveDirectory(prefixDir, failedDir)) return false
+            if (moveDirectory(backupDir, prefixDir)) {
                 failedDir.deleteRecursively()
-            } else {
-                prefixDir.deleteRecursively()
+                return true
             }
+            // Keep both copies if restoration fails; never recursively delete
+            // the current prefix merely because its rename was unsuccessful.
+            moveDirectory(failedDir, prefixDir)
+            return false
         }
         return moveDirectory(backupDir, prefixDir)
     }
@@ -955,11 +960,29 @@ $builtInCase            |    *)
         return urls
     }
 
+    private val installGate = kotlinx.coroutines.sync.Mutex()
+
     suspend fun installLocalEnvironment(
         context: Context,
         authPreferences: AuthPreferences,
         requestedSource: BootstrapSource = BootstrapSource.Auto,
         requestedMode: InstallMode? = null
+    ): Boolean {
+        // Downloads, staging and rollback use fixed paths. Do not allow a
+        // second installation to overwrite the active transaction.
+        if (!installGate.tryLock()) return false
+        try {
+            return installLocalEnvironmentLocked(context, authPreferences, requestedSource, requestedMode)
+        } finally {
+            installGate.unlock()
+        }
+    }
+
+    private suspend fun installLocalEnvironmentLocked(
+        context: Context,
+        authPreferences: AuthPreferences,
+        requestedSource: BootstrapSource,
+        requestedMode: InstallMode?
     ): Boolean = withContext(Dispatchers.IO) {
         val source = requestedSource
         val appContext = context.applicationContext
@@ -978,6 +1001,14 @@ $builtInCase            |    *)
         val stagingDir = File(appContext.filesDir, "usr.staging")
         val backupDir = File(appContext.filesDir, "usr.rollback")
         var swappedFromBackup = false
+
+        if (backupDir.exists()) {
+            _installerState.value = LocalInstallerState.Error(
+                errorMessage = "检测到未完成的 Termux 回滚，请先恢复或确认保留的 usr.rollback 后再安装。",
+                canRetry = true
+            )
+            return@withContext false
+        }
 
         clearLogs()
         log("Starting installation: arch=$arch, source=${source.javaClass.simpleName}, mode=$effectiveMode, stagedSwap=$useStagedSwap")
@@ -1463,9 +1494,7 @@ $builtInCase            |    *)
             if (workPrefixDir.exists()) {
                 workPrefixDir.deleteRecursively()
             }
-            if (useStagedSwap && backupDir.exists()) {
-                backupDir.deleteRecursively()
-            }
+            check(!backupDir.exists()) { "Previous Termux rollback is pending" }
             workPrefixDir.mkdirs()
             workBinDir.mkdirs()
             workLibDir.mkdirs()
