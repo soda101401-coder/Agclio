@@ -1897,20 +1897,30 @@ $builtInCase            |    *)
                 swappedFromBackup = false
             }
 
-            // Save installation state in preferences; the environment just installed becomes the phone's runtime
-            // (an Ubuntu chroot stays installed and can be chosen again in Settings → Where agents run).
-            // Coming from the chroot: its bridge outlives the app, so it is stopped (and its terminals closed) first
-            val wasChroot = authPreferences.isChrootModeSync()
-            if (wasChroot) {
-                log("Stopping the Ubuntu chroot's bridge: the agents move to AntiGem's built-in environment…")
-                runCatching { LocalServerManager.stopServerCompletely() }
-                runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(appContext) }
-                runCatching { LocalTerminalManager.closeAll() }
+            // Installation is complete. Publish a changed local runtime only
+            // through the same native-owner gate as the connection settings.
+            // A remote connection is independent of this local installation.
+            val previousRuntime = RuntimeEnvironments.current(appContext)
+            val switchingLocalRuntime = !AuthPreferences.currentRemoteMode &&
+                previousRuntime.identity.type != RuntimeEnvironmentType.TERMUX
+            suspend fun selectTermux() {
+                if (previousRuntime is RuntimeEnvironment.Ubuntu && previousRuntime.install != null &&
+                    !AuthPreferences.currentRemoteMode) {
+                    val stopped = ai.antigem.data.local.chroot.ChrootManager.stopBridge(appContext, previousRuntime.install)
+                    check(stopped.ok) { stopped.message() }
+                }
+                ai.antigem.data.local.chroot.ChrootManager.useTermux(appContext)
+                authPreferences.setLocalToolsEnabled(true)
+                authPreferences.setTerminalToolEnabled(true)
             }
-            authPreferences.setEnvironmentType(ai.antigem.data.local.chroot.ChrootManager.ENV_TERMUX)
-            authPreferences.applyLocalRuntimeUrls(chroot = false)
-            authPreferences.setLocalToolsEnabled(true)
-            authPreferences.setTerminalToolEnabled(true)
+            if (switchingLocalRuntime) {
+                LocalServerManager.applyLocalRuntimeSelection { selectTermux() }
+                LocalTerminalManager.sessions.value
+                    .filter { !it.isSsh && it.runtime?.identity == previousRuntime.identity }
+                    .forEach { LocalTerminalManager.closeSession(it.id) }
+            } else if (!AuthPreferences.currentRemoteMode) {
+                selectTermux()
+            }
 
             _installerState.value = LocalInstallerState.Success(
                 message = appContext.getString(R.string.notification_rootfs_installed_state),
@@ -1919,10 +1929,12 @@ $builtInCase            |    *)
             )
             updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_installed), appContext.getString(R.string.notification_rootfs_installed_description), 100, ongoing = false, force = true)
             log("✅ Local environment ready and verified! Total space: ${getFormattedDiskSpace(appContext)}")
-            if (wasChroot && ai.antigem.data.agent.AgentPreferences.hasChosenSync(appContext)) {
-                LocalServerManager.startServer(appContext, forceRestart = true)
-            } else {
-                LocalServerManager.autoStartOnAppLaunch(appContext)
+            if (!AuthPreferences.currentRemoteMode) {
+                if (switchingLocalRuntime && ai.antigem.data.agent.AgentPreferences.hasChosenSync(appContext)) {
+                    LocalServerManager.startServer(appContext, forceRestart = true)
+                } else {
+                    LocalServerManager.autoStartOnAppLaunch(appContext)
+                }
             }
             return@withContext true
 
