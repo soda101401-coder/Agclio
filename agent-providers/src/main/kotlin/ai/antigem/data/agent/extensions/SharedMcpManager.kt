@@ -452,6 +452,11 @@ class SharedMcpManager(
     companion object {
         private val mutex = Mutex()
 
+        /** SIWC uses the same catalog, never native Agent projections or a second credentials store. */
+        internal suspend fun directCatalog(context: Context): List<SharedMcpDefinition> = withContext(Dispatchers.IO) {
+            mutex.withLock { loadCatalog(context.applicationContext) }
+        }
+
         private fun loadCatalog(context: Context): List<SharedMcpDefinition> {
             val file = AtomicFile(File(context.noBackupFilesDir, "shared-mcp.json"))
             val json = Json { ignoreUnknownKeys = false; encodeDefaults = true }

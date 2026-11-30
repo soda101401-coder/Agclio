@@ -36,6 +36,9 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
+    // Official MCP Kotlin client; Ktor version pinned to the SDK 0.15.0 source catalog.
+    implementation("io.modelcontextprotocol:kotlin-sdk-client:0.15.0")
+    implementation("io.ktor:ktor-client-cio:3.5.1")
     implementation("com.nimbusds:nimbus-jose-jwt:10.10")
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)

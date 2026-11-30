@@ -195,13 +195,13 @@ class SiwcAccounts private constructor(context: Context) {
      *  Only response.completed counts as success. No automatic model calls or tool injection. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun stream(id: String, model: String, history: List<SiwcMessage>, instructions: String? = null,
-        reasoning: SiwcReasoning? = null): Flow<JsonObject> =
+        reasoning: SiwcReasoning? = null, toolNamespaces: List<JsonObject> = emptyList()): Flow<JsonObject> =
         callbackFlow {
             val streamId = UUID.randomUUID().toString()
             val source = withContext(Dispatchers.IO) {
                 lock.withLock {
                     val token = checkNotNull(valid(id).accessToken)
-                    val request = SiwcProtocol.responseRequest(token, model, history, instructions, reasoning)
+                    val request = SiwcProtocol.responseRequest(token, model, history, instructions, reasoning, toolNamespaces)
                     EventSources.createFactory(SiwcProtocol.http).newEventSource(request, object : EventSourceListener() {
                         override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                             val event = runCatching { Json.parseToJsonElement(data) as? JsonObject }.getOrNull()
