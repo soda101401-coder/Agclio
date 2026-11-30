@@ -92,8 +92,12 @@ func checkSandboxBoundary(ctx context.Context, bwrap string) error {
 	script := `set -eu
 test "$(cat "$1")" = original
 if (printf changed > "$1") 2>/dev/null; then exit 11; fi
-test "$(readlink /proc/self/ns/mnt)" != "$2"
-test "$(readlink /proc/self/ns/net)" != "$3"
+mnt="$(readlink /proc/self/ns/mnt)"
+net="$(readlink /proc/self/ns/net)"
+test -n "$mnt"
+test "$mnt" != "$2"
+test -n "$net"
+test "$net" != "$3"
 printf agclio-boundary
 `
 	out, err := exec.CommandContext(ctx, bwrap, "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--ro-bind", dir, dir, "--", "/bin/sh", "-c", script, "agclio", canary, mountNS, netNS).Output()

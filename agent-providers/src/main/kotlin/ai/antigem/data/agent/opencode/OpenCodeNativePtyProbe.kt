@@ -63,6 +63,7 @@ internal object OpenCodeNativePtyProbe {
                     val snapshot = call("GET", "/pty/$owned", null)
                     if (identity(snapshot, title) != owned) {
                         reason = "Native PTY identity changed"
+                        id = null // Ownership no longer verified; do not remove another session.
                         break
                     }
                     code = exit(snapshot, owned, title)
