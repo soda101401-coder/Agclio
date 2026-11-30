@@ -201,7 +201,7 @@
     <string name="claude_settings_screen_loading_settings">"Loading settings…"</string>
     <string name="claude_settings_screen_sandbox_commands">"Sandbox commands"</string>
     <string name="claude_settings_screen_checking_whether_the_sandbox_can_run_on">"Checking whether the sandbox can run on this device…"</string>
-    <string name="claude_settings_screen_run_claude_s_shell_commands_in_an">"Run Claude's shell commands in an isolated container (no network, limited files). Commands that stay inside it run without asking."</string>
+    <string name="claude_settings_screen_run_claude_s_shell_commands_in_an">Sandbox prerequisites passed; actual isolation and approval rules are controlled by Claude Code.</string>
     <string name="claude_settings_screen_not_available_here_auto_mode_already_asks">"Not available here: %1$s. Auto mode already asks rarely."</string>
     <string name="claude_settings_screen_rules_use_the_cli_syntax_bash_npm">"Rules use the CLI syntax: Bash(npm test), Bash(git log *), Read(./src/**), Edit(docs/**), WebFetch(domain:github.com), mcp__server__tool. Deny wins over ask, ask wins over allow."</string>
     <string name="claude_settings_screen_add_a_rule">"Add a rule"</string>

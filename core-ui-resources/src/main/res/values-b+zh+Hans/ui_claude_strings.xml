@@ -201,7 +201,7 @@
     <string name="claude_settings_screen_loading_settings">"正在加载设置…"</string>
     <string name="claude_settings_screen_sandbox_commands">"沙箱命令"</string>
     <string name="claude_settings_screen_checking_whether_the_sandbox_can_run_on">"检查沙箱是否可以在此设备上运行…"</string>
-    <string name="claude_settings_screen_run_claude_s_shell_commands_in_an">"在隔离容器中运行 Claude 的 shell 命令（无网络，文件有限）。留在其中的命令无需询问即可运行。"</string>
+    <string name="claude_settings_screen_run_claude_s_shell_commands_in_an">沙箱前置检测通过；实际隔离及审批规则由 Claude Code 决定。</string>
     <string name="claude_settings_screen_not_available_here_auto_mode_already_asks">"此处不可用：%1$s。自动模式已经很少询问了。"</string>
     <string name="claude_settings_screen_rules_use_the_cli_syntax_bash_npm">规则使用 CLI 语法：Bash(npm test)、Bash(git log *)、Read(./src/**)、Edit(docs/**)、WebFetch(domain:github.com)、mcp__server__tool。拒绝优先于询问，询问优先于允许。</string>
     <string name="claude_settings_screen_add_a_rule">"添加规则"</string>

@@ -54,16 +54,24 @@ class ClaudeConfigManager(
         }
     }
 
-    /**
-     * Turns the command sandbox on or off in settings.json: commands then run in an isolated container and the
-     * ones that stay inside it are approved without asking.
-     */
+    /** Change only the explicit setting. Never turn on automatic approvals as a side effect. */
     fun setSandboxEnabled(enabled: Boolean) {
-        val cur = (_settings.value?.get("sandbox") as? JsonObject).orEmpty()
-        val next = cur + ("enabled" to JsonPrimitive(enabled)) +
-            (if (enabled && "autoAllowBashIfSandboxed" !in cur) mapOf("autoAllowBashIfSandboxed" to JsonPrimitive(true)) else emptyMap())
-        setValue("sandbox", JsonObject(next))
-        _sandbox.value = _sandbox.value?.copy(enabled = enabled)
+        val settings = _settings.value ?: return
+        if (enabled && _sandbox.value?.available != true) return
+        val cur = (settings["sandbox"] as? JsonObject).orEmpty()
+        val next = JsonObject(settings + ("sandbox" to JsonObject(cur + ("enabled" to JsonPrimitive(enabled)))))
+        scope.launch {
+            client.saveSettings(next).onSuccess {
+                if (it.success) {
+                    _settings.value = next
+                    _settingsError.value = null
+                    _sandbox.value = _sandbox.value?.copy(enabled = enabled)
+                    _messages.tryEmit("已保存")
+                    onSettingsChanged()
+                    loadSandbox()
+                } else _messages.tryEmit("保存失败：${it.error}")
+            }.onFailure { _messages.tryEmit("保存失败：${it.message}") }
+        }
     }
 
     fun loadSettings() {

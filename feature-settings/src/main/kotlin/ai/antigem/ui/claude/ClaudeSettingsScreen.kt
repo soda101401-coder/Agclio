@@ -472,7 +472,7 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
     var behavior by remember { mutableStateOf("allow") }
     if (settings == null) Hint(stringResource(R.string.claude_settings_screen_loading_settings))
 
-    // Claude Code's command sandbox: the safe way to have fewer prompts (Bypass is never used by this app)
+    // The bridge reports prerequisite evidence, not a guarantee of effective isolation.
     val sandbox by deps.config.sandbox.collectAsState()
     LaunchedEffect(Unit) { deps.config.loadSandbox() }
     SettingsContentCard {
@@ -489,7 +489,7 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
             }
             DsSwitch(
                 checked = sandbox?.enabled == true,
-                enabled = sandbox?.available == true,
+                enabled = settings != null && (sandbox?.available == true || sandbox?.enabled == true),
                 onCheckedChange = { deps.config.setSandboxEnabled(it) }
             )
         }

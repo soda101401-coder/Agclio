@@ -39,8 +39,8 @@ func (m *Manager) defaultPermissionMode() string {
 	return "auto"
 }
 
-// handleSandbox reports whether Claude Code's command sandbox can run here (bubblewrap + socat, and bubblewrap
-// actually able to start a container, which proot usually is not) and whether settings.json enables it.
+// handleSandbox reports conservative evidence for the legacy Linux bridge.
+// Successful helper startup alone is not sufficient on syscall-emulating runtimes.
 func (m *Manager) handleSandbox(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]interface{}{"success": true, "available": false}
 	var s struct {
@@ -64,18 +64,44 @@ func (m *Manager) handleSandbox(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "true").CombinedOutput()
-	if err != nil {
-		reason := strings.TrimSpace(string(out))
-		if reason == "" {
-			reason = err.Error()
-		}
-		resp["reason"] = "bubblewrap cannot create a sandbox here: " + reason
-		writeJSON(w, http.StatusOK, resp)
-		return
+	if err := checkSandboxBoundary(ctx, bwrap); err != nil {
+		resp["reason"] = err.Error()
+	} else {
+		resp["available"] = true
 	}
-	resp["available"] = true
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// Only disposable data is used. The namespace evidence is conservative and
+// is not a certification of Claude's effective policy, network or filesystem rules.
+func checkSandboxBoundary(ctx context.Context, bwrap string) error {
+	dir, err := os.MkdirTemp("", "agclio-claude-sandbox-")
+	if err != nil { return fmt.Errorf("cannot create sandbox diagnostic fixture") }
+	defer os.RemoveAll(dir)
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil { return fmt.Errorf("cannot resolve sandbox diagnostic fixture") }
+	canary := filepath.Join(dir, "canary")
+	if err := os.WriteFile(canary, []byte("original"), 0600); err != nil {
+		return fmt.Errorf("cannot write sandbox diagnostic fixture")
+	}
+	mountNS, err1 := os.Readlink("/proc/self/ns/mnt")
+	netNS, err2 := os.Readlink("/proc/self/ns/net")
+	if err1 != nil || err2 != nil || mountNS == "" || netNS == "" {
+		return fmt.Errorf("cannot verify host namespace identity")
+	}
+	script := `set -eu
+test "$(cat "$1")" = original
+if (printf changed > "$1") 2>/dev/null; then exit 11; fi
+test "$(readlink /proc/self/ns/mnt)" != "$2"
+test "$(readlink /proc/self/ns/net)" != "$3"
+printf agclio-boundary
+`
+	out, err := exec.CommandContext(ctx, bwrap, "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--ro-bind", dir, dir, "--", "/bin/sh", "-c", script, "agclio", canary, mountNS, netNS).Output()
+	actual, readErr := os.ReadFile(canary)
+	if err != nil || readErr != nil || string(actual) != "original" || string(out) != "agclio-boundary" {
+		return fmt.Errorf("bubblewrap read-only or namespace behavior could not be verified")
+	}
+	return nil
 }
 
 func (m *Manager) handleSettings(w http.ResponseWriter, r *http.Request) {
