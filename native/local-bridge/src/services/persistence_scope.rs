@@ -152,6 +152,26 @@ fn check_unowned_processes(base:&Path)->io::Result<()>{
         .and_then(|n|n.to_str()).ok_or_else(||invalid("missing application identity"))?.to_owned();
     let uid=unsafe{libc::geteuid()};
     let self_pid=std::process::id();
+    let core=PathBuf::from(std::env::var_os("AGCLIO_RUNTIME_CORE")
+        .ok_or_else(||invalid("runtime core is unavailable"))?).canonicalize()?;
+    // The bridge itself is a child of Runtime Core's outer/worker pair.
+    // Only its actual ancestor supervisors are infrastructure, not arbitrary
+    // processes with the same executable name or a different service record.
+    let mut ancestors=std::collections::BTreeSet::new();
+    let mut ancestor=unsafe{libc::getppid()} as u32;
+    for _ in 0..8{
+        if ancestor<=1 || ancestors.contains(&ancestor){break;}
+        let cmd=fs::read(format!("/proc/{ancestor}/cmdline"))?;
+        let first=cmd.split(|b|*b==0).next().and_then(|v|std::str::from_utf8(v).ok()).unwrap_or("");
+        if !Path::new(first).canonicalize().is_ok_and(|path|path==core){break;}
+        ancestors.insert(ancestor);
+        let stat=fs::read_to_string(format!("/proc/{ancestor}/stat"))?;
+        ancestor=stat.rsplit_once(')').and_then(|(_,fields)|fields.split_whitespace().nth(1))
+            .and_then(|v|v.parse().ok()).ok_or_else(||invalid("cannot verify Runtime supervisor ancestry"))?;
+        if ancestor<=1{break;}
+        // Stop at the first non-supervisor (normally the app JVM) on the
+        // next iteration; never walk into the system zygote's ancestry.
+    }
     for entry in fs::read_dir("/proc")?{
         let entry=entry?;
         let Some(pid)=entry.file_name().to_str().and_then(|n|n.parse::<u32>().ok()) else{continue;};
@@ -170,7 +190,13 @@ fn check_unowned_processes(base:&Path)->io::Result<()>{
         };
         let first=cmd.split(|b|*b==0).next().unwrap_or_default();
         let title=std::str::from_utf8(first).unwrap_or("");
-        let app_process=title==app || title.strip_prefix(&app).is_some_and(|rest|rest.starts_with(':'));
+        if ancestors.contains(&pid) && Path::new(title).canonicalize().is_ok_and(|path|path==core) {
+            if let Ok(exe)=fs::read_link(path.join("exe")){
+                if exe.canonicalize()?!=core{return Err(invalid("Runtime supervisor executable changed"));}
+            }
+            continue;
+        }
+        let app_process=title==app || title.strip_prefix(app.as_str()).is_some_and(|rest|rest.starts_with(':'));
         if app_process{
             // Android app-process exe can be inaccessible under SELinux.
             // If it is readable it must agree with the JVM identity.
@@ -194,8 +220,20 @@ fn check_unowned_processes(_base:&Path)->io::Result<()>{Ok(())}
 /// cleanup. Standalone remote bridges retain their independent contract.
 pub(in crate::services) fn acquire_restore(lease_root:&Path,selected:&str,base:&Path)->io::Result<Vec<fs::File>>{
     let guards=exclusive_leases(lease_root,selected)?;
-    check_legacy_tmux(base)?;
     check_unowned_processes(base)?;
+    if let Err(error)=check_legacy_tmux(base){
+        if error.kind()!=io::ErrorKind::WouldBlock{return Err(error);}
+        // All execution locks remain held. Reuse Runtime Core's exact
+        // socket inode and process validation; do not unlink blindly.
+        let core=std::env::var_os("AGCLIO_RUNTIME_CORE")
+            .ok_or_else(||invalid("runtime core is unavailable"))?;
+        let status=std::process::Command::new(core)
+            .arg("tmux-recover-socket-v1").arg(base)
+            .env_clear().stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status()?;
+        if !status.success(){return Err(error);}
+        check_legacy_tmux(base)?;
+    }
     Ok(guards)
 }
 

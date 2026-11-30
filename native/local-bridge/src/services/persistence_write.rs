@@ -434,6 +434,7 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
         if !unique_files.insert(typed.file.clone()){return Err(invalid("multiple chat IDs share one history file"));}
         chat_file(state,&typed)?;
     }
+    let mut reviewed_history=BTreeMap::new();
     let ids:Vec<String>=if route=="history/clear"{
         let ids:Vec<String>=object(&raw["chats"])?.keys().cloned().collect();
         if let Some(expected)=body.get("expected"){
@@ -445,11 +446,14 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
                 let revision=expected.get(id.as_str()).ok_or_else(conflict)?;
                 let entry=&raw["chats"][id.as_str()];
                 let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
-                let current=chat_value(state,id.as_str(),&typed)?;
+                let relative=format!("{MEM}/{}",typed.file);
+                let original=read(root,&relative)?.ok_or_else(conflict)?;
                 if field(revision,"file")!=typed.file || revision["updated"].as_i64()!=Some(typed.updated) ||
-                    revision["size"].as_u64()!=current["size"].as_u64() || revision["size"].as_u64().is_none(){
+                    revision["size"].as_u64()!=Some(original.len() as u64) ||
+                    field(revision,"text_sha256")!=hex::encode(sha2::Sha256::digest(original.as_bytes())){
                     return Err(conflict());
                 }
+                reviewed_history.insert(id.as_str().to_owned(),original);
             }
             visible.into_iter().cloned().collect()
         }else{ids}
@@ -507,6 +511,7 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
             object_mut(&mut raw["chats"])?.remove(id);
             let mut deletion=change(root,relative,None)?;
             if expected.is_some(){deletion.before=original;}
+            if let Some(reviewed)=reviewed_history.remove(id){deletion.before=Some(reviewed);}
             changes.push(deletion);
         }
     }
@@ -668,6 +673,9 @@ fn settings(state:&SharedStoreState)->Result<Value>{
         if defaults[k].as_u64().is_none(){return Err(invalid("invalid checkpoint limits"));}
     }
     Ok(defaults)
+}
+pub(in crate::services::mcp_memory) fn checkpoint_cleanup(state:&SharedStoreState)->Result<Option<Value>>{
+    checkpoint_git::cleanup_if_due(state,&settings(state)?)
 }
 pub(in crate::services::mcp_memory) fn settings_read(state:&SharedStoreState)->Result<Value>{
     Ok(json!({"success":true,"settings":settings(state)?}))
@@ -902,12 +910,17 @@ mod tests{
         let first="history/no-project/first.md";
         let second="history/no-project/second.md";
         history_import(&state,&json!({"archive":{"format":ARCHIVE_FORMAT,"entries":[row("first",first)]}})).unwrap();
-        let expected=json!({"first":{"file":first,"updated":2,"size":5}});
+        let digest=hex::encode(sha2::Sha256::digest(b"saved"));
+        let expected=json!({"first":{"file":first,"updated":2,"size":5,"text_sha256":digest}});
         history_import(&state,&json!({"archive":{"format":ARCHIVE_FORMAT,"entries":[row("second",second)]}})).unwrap();
         assert!(memory_write(&state,"history/clear",&json!({"expected":expected})).is_err());
         assert_eq!(raw_state(&state).unwrap()["chats"].as_object().unwrap().len(),2);
         assert_eq!(read(&state.home_dir,&format!("{MEM}/{first}")).unwrap().as_deref(),Some("saved"));
-        let updated=json!({"first":{"file":first,"updated":2,"size":5},"second":{"file":second,"updated":2,"size":5}});
+        let updated=json!({"first":{"file":first,"updated":2,"size":5,"text_sha256":digest},"second":{"file":second,"updated":2,"size":5,"text_sha256":digest}});
+        write(&state.home_dir,&format!("{MEM}/{first}"),Some("other")).unwrap();
+        assert!(memory_write(&state,"history/clear",&json!({"expected":updated})).is_err());
+        assert_eq!(read(&state.home_dir,&format!("{MEM}/{first}")).unwrap().as_deref(),Some("other"));
+        write(&state.home_dir,&format!("{MEM}/{first}"),Some("saved")).unwrap();
         assert_eq!(memory_write(&state,"history/clear",&json!({"expected":updated})).unwrap()["removed"],2);
         assert_eq!(raw_state(&state).unwrap()["excluded"].as_object().unwrap().len(),2);
     }

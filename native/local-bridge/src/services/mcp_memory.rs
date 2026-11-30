@@ -319,6 +319,38 @@ pub async fn memory_dispatch(
 // Checkpoints — legacy-compatible storage, supervised Git and restore leases.
 // ============================================================================
 
+// Run storage-only maintenance under the same HOME lease, immutable Git
+// binding and transaction lock used by the HTTP checkpoint routes.
+pub(super) fn checkpoint_maintenance(state:&SharedStoreState,binding:Option<std::sync::Arc<super::git_runtime::Binding>>)->io::Result<()>{
+    let mut headers=axum::http::HeaderMap::new();
+    if let Some(binding)=binding.as_ref(){
+        let (environment,identity)=binding.persistence_identity().ok_or_else(||io::Error::other("missing checkpoint maintenance identity"))?;
+        headers.insert("x-agclio-persistence-environment",environment.parse().map_err(io::Error::other)?);
+        headers.insert("x-agclio-persistence-home-identity",identity.parse().map_err(io::Error::other)?);
+    }else if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some(){
+        return Ok(());
+    }
+    persistence_scope::with_scope(state,&headers,false,|state|{
+        let env=headers.get("x-agclio-persistence-environment").and_then(|h|h.to_str().ok());
+        let identity=headers.get("x-agclio-persistence-home-identity").and_then(|h|h.to_str().ok());
+        // A never-used HOME has nothing to maintain.
+        match fs::symlink_metadata(state.checkpoints_root()){
+            Ok(meta) if meta.is_dir()=>{},
+            Ok(_)=>return Err(io::Error::other("invalid checkpoint storage")),
+            Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(()),
+            Err(e)=>return Err(e),
+        }
+        legacy_persistence::checkpoint_scope(state,binding,env,identity,||legacy_persistence::locked(state,||{
+            if let Some(result)=legacy_persistence::checkpoint_cleanup(state)?{
+                if let Some(errors)=result["errors"].as_array().filter(|v|!v.is_empty()){
+                    eprintln!("checkpoint maintenance: {} store(s) require attention",errors.len());
+                }
+            }
+            Ok(())
+        }))
+    })
+}
+
 pub async fn checkpoints_dispatch(
     State(state): State<SharedStoreState>,
     method: Method,

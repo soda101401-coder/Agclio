@@ -128,6 +128,7 @@ impl PublicServices {
             .with_state(git_runtime);
 
         let checkpoint_runtime=git_runtime::GitRuntime::new(self.projects_dir.clone());
+        checkpoint_runtime.start_checkpoint_maintenance(shared_state.clone());
         let checkpoint_router=Router::new()
             .route("/api/checkpoints/{*route}",any(mcp_memory::checkpoints_dispatch))
             .route_layer(axum::middleware::from_fn_with_state(checkpoint_runtime.clone(),git_runtime::GitRuntime::checkpoint_route))

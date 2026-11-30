@@ -6,6 +6,7 @@ import android.util.Log
 import ai.antigem.data.local.AppRuntimeProcesses
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeLaunchRequest
+import ai.antigem.data.local.RuntimeExecutionHandle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -391,15 +392,17 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         val startedAt = SystemClock.elapsedRealtime()
         // Same official foreground mode as the independent Linux launcher.
         // No detached daemon creation outside Runtime Core's owned tree.
-        val handle = withContext(Dispatchers.IO) {
-            selected.start(RuntimeLaunchRequest(
-                listOf("node", cli.absolutePath, "daemon", "run", "--home", paseoHome.absolutePath),
-                workingDirectory = selected.homePath,
-                environment = mapOf("PASEO_HOME" to paseoHome.absolutePath),
-                redirectErrorStream = true))
-        }
+        var launched: RuntimeExecutionHandle? = null
         var started = false
         try {
+            withContext(Dispatchers.IO) {
+                launched = selected.start(RuntimeLaunchRequest(
+                    listOf("node", cli.absolutePath, "daemon", "run", "--home", paseoHome.absolutePath),
+                    workingDirectory = selected.homePath,
+                    environment = mapOf("PASEO_HOME" to paseoHome.absolutePath),
+                    redirectErrorStream = true))
+            }
+            val handle = checkNotNull(launched)
             handle.process.outputStream.close()
             outputScope.launch {
                 runCatching { handle.process.inputStream.use { stream ->
@@ -420,7 +423,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
             }
             error("Paseo Daemon 启动后未发现匹配的进程锁和本机凭据。")
         } finally {
-            if (!started) handle.terminateTree()
+            if (!started) launched?.terminateTree()
         }
     }
 

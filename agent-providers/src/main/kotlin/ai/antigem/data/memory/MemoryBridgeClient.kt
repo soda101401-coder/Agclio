@@ -169,7 +169,8 @@ object MemoryBridgeClient {
         val updated: Long = 0,
         /** The user edited it: kept as is, the chat's new messages are added at the end. */
         val edited: Boolean = false,
-        val size: Long = 0
+        val size: Long = 0,
+        @SerialName("text_sha256") val textSha256: String? = null
     ) {
         val projectName get() = project.trimEnd('/').substringAfterLast('/')
     }
@@ -219,11 +220,13 @@ object MemoryBridgeClient {
             JSONObject().apply {
                 if (local) {
                     val chats = requireNotNull(expected) { "请先核对要清除的历史列表。" }
-                    require(chats.all { it.chatId.isNotBlank() && it.file.isNotBlank() && it.size >= 0 } &&
+                    require(chats.all { it.chatId.isNotBlank() && it.file.isNotBlank() && it.size >= 0 &&
+                        it.textSha256?.matches(Regex("[0-9a-f]{64}")) == true } &&
                         chats.map { it.chatId }.toSet().size == chats.size) { "Invalid history inventory" }
                     put("expected", JSONObject().apply {
                         chats.forEach { chat -> put(chat.chatId, JSONObject()
-                            .put("file", chat.file).put("updated", chat.updated).put("size", chat.size)) }
+                            .put("file", chat.file).put("updated", chat.updated).put("size", chat.size)
+                            .put("text_sha256", chat.textSha256)) }
                     })
                 }
             }

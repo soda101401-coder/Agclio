@@ -98,6 +98,17 @@ internal object LinuxEnvironmentLease {
         useDirectory(dir)
     }
 
+    /** Optional preflight for an explicit shared-worktree restore. This only
+     * recovers attested idle tickets. The Rust worker still acquires every
+     * exclusive guard again; this method is never an authorization receipt.
+     * Call off Main and before sending a mutation, not under a shared lease. */
+    internal fun prepareSharedRestore(context: Context) {
+        prepareTermuxPersistenceLease(context)
+        LinuxTerminalRuntime.entries.forEach { preparePersistenceLease(context, it) }
+        recoverTermuxTickets(context)
+        LinuxTerminalRuntime.entries.forEach { recoverTickets(context, it) }
+    }
+
     internal fun recoverTermuxTickets(context: Context) {
         val dir = directory(context, "termux")
         acquireMaintenanceDirectory(dir, allowTickets = true).use {
@@ -190,8 +201,8 @@ internal object LinuxEnvironmentLease {
             synchronized(lock) {
                 if (closed) return@synchronized
                 val owned = liveTickets[File(directory, ticket).toPath()]
-                complete(owned?.id == recordId && owned.transport == (if (stdio) "stdio" else "pty") &&
-                    receipt?.confirmsCleanup(recordId, receipt.exitCode, stdio) == true)
+                complete(owned != null && owned.id == recordId && owned.transport == (if (stdio) "stdio" else "pty") &&
+                    receipt?.let { it.confirmsCleanup(recordId, it.exitCode, stdio) } == true)
             }
         }
 

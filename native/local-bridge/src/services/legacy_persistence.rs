@@ -3,7 +3,7 @@
 use super::{collect_memories, SharedStoreState};
 #[path = "persistence_write.rs"]
 mod persistence_write;
-pub(super) use persistence_write::{checkpoint_scope, history_export, locked, memory_write, settings_read, checkpoint_project, checkpoint_projects, checkpoint_write};
+pub(super) use persistence_write::{checkpoint_scope, checkpoint_cleanup, history_export, locked, memory_write, settings_read, checkpoint_project, checkpoint_projects, checkpoint_write};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
@@ -155,7 +155,17 @@ pub(super) fn memory_read(state: &SharedStoreState, route: &str, query: &HashMap
             let mut chats = Vec::new();
             for (id, entry) in &saved.chats {
                 if saved.excluded.contains_key(id) { continue; }
-                chats.push(chat_value(state, id, entry)?);
+                let mut chat = chat_value(state, id, entry)?;
+                let mut file = fs::File::open(chat_file(state, entry)?)?;
+                let mut hash = sha2::Sha256::new();
+                let mut buffer = [0u8; 32768];
+                loop {
+                    let count = std::io::Read::read(&mut file, &mut buffer)?;
+                    if count == 0 { break; }
+                    hash.update(&buffer[..count]);
+                }
+                chat["text_sha256"] = json!(hex::encode(hash.finalize()));
+                chats.push(chat);
             }
             chats.sort_by_key(|c| std::cmp::Reverse(c["updated"].as_i64().unwrap_or(0)));
             Ok(json!({"success": true, "chats": chats}))
@@ -267,6 +277,9 @@ fn checkpoint_records(state: &SharedStoreState, input: &str) -> Result<Vec<Check
     }
     let mut records: Vec<CheckpointRecord> = json_file::<Option<Vec<CheckpointRecord>>>(&state.home_dir, &directory.join("records.json"))?
         .flatten().unwrap_or_default();
+    // Legacy records are appended oldest-first. Prefer the most recently
+    // published checkpoint when two records share a millisecond.
+    records.reverse();
     records.sort_by_key(|r| std::cmp::Reverse(r.time));
     Ok(records)
 }
