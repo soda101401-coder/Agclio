@@ -161,9 +161,18 @@ internal object TermuxProcessEnvironment {
         argv: List<String>,
         directory: File?,
         environment: Map<String, String>,
-        backendOwned: Boolean
+        backend: TermuxStdioBackend? = null
     ): RuntimeExecutionHandle {
-        if (backendOwned && context != null && directory != null &&
+        // A bound runtime must never silently switch to the bootstrap launcher.
+        if (backend != null) {
+            val app = requireNotNull(context)
+            val cwd = requireNotNull(directory) { "Termux working directory is unavailable" }
+            return RuntimeExecutions.start(runtimeId = "app:termux") {
+                backend.start(app, argv, cwd, environment, true)
+            }
+        }
+        // Installation and repair may execute before a complete prefix exists.
+        if (context != null && directory != null &&
             LocalEnvironmentManager.isTermuxInstalled(context) && TermuxStdioBackends.rustSelected(context)
         ) {
             return startStdioProcess(context, argv, directory, environment, redirectErrorStream = true)
@@ -185,7 +194,8 @@ internal object TermuxProcessEnvironment {
         workingDir: String? = null,
         customEnv: Map<String, String>? = null,
         timeoutSeconds: Long = 60,
-        onOutputLine: ((String) -> Unit)? = null
+        onOutputLine: ((String) -> Unit)? = null,
+        backend: TermuxStdioBackend? = null
     ): LocalCommandResult = withContext(Dispatchers.IO) {
         val startTime = System.nanoTime()
         val env = mutableMapOf<String, String>()
@@ -224,7 +234,7 @@ internal object TermuxProcessEnvironment {
 
         return@withContext try {
             require(timeoutSeconds > 0) { "Process timeout must be positive" }
-            val execution = startCommand(context, listOf(shellBinary, "-c", command), directory, env, backendOwned = true)
+            val execution = startCommand(context, listOf(shellBinary, "-c", command), directory, env, backend)
             collectRuntimeCommand(execution, startTime, timeoutSeconds, trimOutput = true) { onOutputLine?.invoke(it) }
         } catch (failure: CancellationException) {
             throw failure
@@ -242,7 +252,8 @@ internal object TermuxProcessEnvironment {
         context: Context,
         scriptName: String,
         args: List<String> = emptyList(),
-        onLogLine: (String) -> Unit
+        onLogLine: (String) -> Unit,
+        backend: TermuxStdioBackend? = null
     ): LocalCommandResult = withContext(Dispatchers.IO) {
         val startTime = System.nanoTime()
         val binDir = getBinDir(context)
@@ -266,19 +277,20 @@ internal object TermuxProcessEnvironment {
 
         runLiveCommand(
             context, listOf(liveShell(context), scriptFile.absolutePath) + args, startTime,
-            backendOwned = true, onLogLine = onLogLine
+            backend = backend, onLogLine = onLogLine
         )
     }
 
     suspend fun executeCommandLive(
         context: Context,
         command: String,
-        onLogLine: (String) -> Unit
+        onLogLine: (String) -> Unit,
+        backend: TermuxStdioBackend? = null
     ): LocalCommandResult = withContext(Dispatchers.IO) {
         // Long-lived services use their explicit foreground Runtime owner.
         // Ordinary live commands may not detach an untracked child tree.
         runLiveCommand(context, listOf(liveShell(context), "-c", command), System.nanoTime(),
-            backendOwned = true, onLogLine = onLogLine)
+            backend = backend, onLogLine = onLogLine)
     }
 
     private fun liveShell(context: Context): String {
@@ -292,23 +304,13 @@ internal object TermuxProcessEnvironment {
         context: Context,
         argv: List<String>,
         startNanos: Long,
-        backendOwned: Boolean,
+        backend: TermuxStdioBackend?,
         onLogLine: (String) -> Unit
     ): LocalCommandResult {
         val home = getHomeDir(context)
-        val bin = getBinDir(context)
-        val prefix = getPrefixDir(context)
-        val environment = mapOf(
-            "PREFIX" to prefix.absolutePath,
-            "HOME" to home.absolutePath,
-            "TMPDIR" to getTmpDir(context).absolutePath,
-            "PATH" to "${home.absolutePath}/.local/bin:${bin.absolutePath}:${prefix.absolutePath}/bin:/system/bin:/system/xbin",
-            "TERM" to "xterm-256color",
-            "COLORTERM" to "truecolor",
-            "LANG" to "en_US.UTF-8"
-        ).let { if (backendOwned) it else it + ("DEBIAN_FRONTEND" to "noninteractive") }
+        val environment = variables(context)
         return try {
-            val execution = startCommand(context, argv, home, environment, backendOwned)
+            val execution = startCommand(context, argv, home, environment, backend)
             collectRuntimeCommand(execution, startNanos, timeoutSeconds = null, trimOutput = false) {
                 withContext(Dispatchers.Main) { onLogLine(it) }
             }
