@@ -98,3 +98,9 @@ Codex 原生 MCP 状态读取不再把存在配置或空错误推断为已连接
 - Go 兼容安全请求头转换已实现为输入长度不变的内存操作：验证 12 位 token，保持 20 字节长度，支持旧头轮换与幂等处理，缺失或混合锚点时拒绝修改。新增 `agy_hub_image.rs`：按应用私有目录、OS 文件锁、真实 ELF 与已知 SHA-256 核实源文件，将补丁写到独立私有副本（完整写入后才赋执行权限、禁止覆盖既有文件、退出清理），共享 CLI 保持原样。Rust 管理器持有租约至 Runtime 退出，清理不明确时拒绝重绑；Go 尚不参与该锁，必须由 Android 显式交接。该副本准备仍未与真实启动计划连接，launcher/loader、Android 执行权限与组件版本来源待确认。新增 `agy_hub_feedback.rs` 并接入进程输出：双管道有界读取、原生 Google 登录 URL 校验/一次性读取/过期/进程退出清理、崩溃分类及输出统计，不保留原始日志或将 OAuth URL 写入日志。暂不挂载路由或改变 Android 生产选择：下一阶段须将私有镜像与实际启动计划、Go 所有权交接、登录请求关联、原生 RPC 就绪/恢复及兼容状态 API 接入现有 Rust 宿主。未启动第二个 Hub，保留 Go 生产管理路径和远程 Hub。源码测试已添加但未运行；未构建。
 
 - Rust 宿主已新增显式预览路由 `/api/local/agy/hub/{bind,stop,status,probe,diagnostics,login-url}`，仅在独立已认证 host 且设置 `AGCLIO_AGY_HUB_PREVIEW_DIR` 时挂载。复用已有宿主鉴权及关闭信号；绑定时核对原生 Hub 参数、准备私有 ELF、替换启动计划的直接可执行文件并持有镜像/租约至 Runtime 退出。所有响应禁止缓存，代次校验，CSRF 仍只是候选、`rpcReady=false`。不替换 `/api/status` 或旧 Go 路由；当前 Android 生产未启用此环境变量，需先完成 Go 交接。仅支持直接 ELF，不接管 Linux loader/wrapper；异常宿主退出后的私有副本清理仍待补充。未构建、未测试。
+
+### 公共文件服务：IDE 搜索与项目模板
+
+- `/api/search` 独立于 `/api/fs/search`，使用已有 regex 依赖匹配 UTF-8 内容，返回 IdeApiClient 所需 `path/lineNumber/lineText` 数组；RustPublicServices 映射共享项目路径。限制文件大小、扫描和返回量，跳过符号链接；未复刻 ripgrep 的 gitignore 规则，取消/截断提示尚未接入前端。
+- `/api/projects/create` 接入空项目及 Python、Node、Web、C++、Kotlin 模板，共享项目树内自定义父目录；拒绝覆盖现有项目，原子保存自定义项目登记。外部目录及 Guest 私有目录仍未开放。
+- 完整 `/api/fs/*`、二进制流、公共附件/Artifact、Git clone/凭据及其他调用方仍待完成契约适配、权限、进度和取消。保留 Go 路由。未构建、未运行测试。

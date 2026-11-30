@@ -277,7 +277,7 @@ fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-fn atomic_save(path: &Path, content: &[u8]) -> io::Result<()> {
+pub(super) fn atomic_save(path: &Path, content: &[u8]) -> io::Result<()> {
     let parent = path.parent().ok_or_else(|| io::Error::other("missing parent"))?;
     fs::create_dir_all(parent)?;
     let mode = fs::metadata(path).map(|m| m.permissions().mode() & 0o777).unwrap_or(0o644);
@@ -599,6 +599,95 @@ pub async fn file_copy(State(state): State<FsState>, Json(req): Json<FileRenameR
             Json(json!({"success": false, "error": e.to_string()})),
         )
             .into_response(),
+    }
+}
+
+// Resolve only the shared host tree; refuse symlink components.
+pub(super) fn shared_project_path(root: &Path, input: &Path) -> io::Result<PathBuf> {
+    let denied = || io::Error::new(io::ErrorKind::PermissionDenied, "path outside shared projects or symbolic link");
+    let canonical = root.canonicalize()?;
+    let relative = input.strip_prefix(root).or_else(|_| input.strip_prefix(&canonical)).map_err(|_| denied())?;
+    let mut path = canonical.clone();
+    for component in relative.components() {
+        let Component::Normal(name) = component else { return Err(denied()); };
+        path.push(name);
+        if fs::symlink_metadata(&path)?.file_type().is_symlink() { return Err(denied()); }
+    }
+    Ok(path)
+}
+
+#[derive(Deserialize)]
+pub struct ContentSearchQuery {
+    #[serde(alias = "q")]
+    query: String,
+    #[serde(default, alias = "dir")]
+    path: Option<String>,
+    #[serde(default = "default_search_limit")]
+    limit: usize,
+}
+
+pub async fn content_search(State(state): State<FsState>, Query(q): Query<ContentSearchQuery>) -> Response {
+    let root = match shared_project_path(&state.projects_dir, q.path.as_deref().map(Path::new).unwrap_or(&state.projects_dir)) {
+        Ok(path) if path.is_dir() => path,
+        _ => return (StatusCode::BAD_REQUEST, Json(json!({"error": "invalid shared project directory"}))).into_response(),
+    };
+    if q.query.trim().is_empty() || q.query.len() > 4096 {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": "invalid search pattern"}))).into_response();
+    }
+    let pattern = match regex::RegexBuilder::new(&q.query).size_limit(2 << 20).build() {
+        Ok(pattern) => pattern,
+        Err(e) => return (StatusCode::BAD_REQUEST, Json(json!({"error": e.to_string()}))).into_response(),
+    };
+    let limit = q.limit.clamp(1, 500);
+    let result = tokio::task::spawn_blocking(move || {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut matches = Vec::new();
+        let mut pending = vec![root.clone()];
+        let mut visited = 0usize;
+        let mut budget = 64usize << 20;
+        let mut truncated = false;
+        'walk: while let Some(dir) = pending.pop() {
+            if shared_project_path(&root, &dir).is_err() || fs::symlink_metadata(&dir).map(|m| !m.is_dir()).unwrap_or(true) { continue; }
+            let Ok(entries) = fs::read_dir(dir) else { continue };
+            for entry in entries.flatten() {
+                visited += 1;
+                if visited > 20_000 || budget == 0 || matches.len() == limit {
+                    truncated = true;
+                    break 'walk;
+                }
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if name.starts_with('.') || matches!(name.as_ref(), "node_modules" | "target" | "build") { continue; }
+                let path = entry.path();
+                let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+                if meta.is_dir() { pending.push(path); continue; }
+                if !meta.is_file() || meta.len() > 1 << 20 { continue; }
+                let Ok(file) = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&path) else { continue };
+                if !file.metadata().map(|m| m.is_file()).unwrap_or(false) { continue; }
+                let mut bytes = Vec::new();
+                let cap = budget.min((1 << 20) + 1);
+                if file.take(cap as u64).read_to_end(&mut bytes).is_err() { continue; }
+                budget -= bytes.len();
+                if bytes.len() == cap { truncated = true; continue; }
+                if bytes.contains(&0) { continue; }
+                let Ok(content) = std::str::from_utf8(&bytes) else { continue };
+                for (i, line) in content.lines().enumerate() {
+                    if pattern.is_match(line) {
+                        matches.push(json!({"path": path.to_string_lossy(), "lineNumber": i + 1, "lineText": line.trim()}));
+                        if matches.len() == limit { truncated = true; break 'walk; }
+                    }
+                }
+            }
+        }
+        (matches, truncated)
+    }).await;
+    match result {
+        Ok((matches, truncated)) => {
+            let mut response = Json(matches).into_response();
+            if truncated { response.headers_mut().insert("X-Search-Truncated", axum::http::HeaderValue::from_static("true")); }
+            response
+        }
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "search interrupted"}))).into_response(),
     }
 }
 

@@ -62,7 +62,7 @@ impl PublicServices {
             .route("/api/file/delete", post(fs::file_delete))
             .route("/api/file/rename", post(fs::file_rename))
             .route("/api/file/copy", post(fs::file_copy))
-            .route("/api/search", get(fs::file_search))
+            .route("/api/search", get(fs::content_search))
             .route("/api/upload", post(fs::upload_base64))
             .route("/api/fs/roots", get(fs::fs_roots))
             .route("/api/fs/browse", get(fs::fs_browse))

@@ -32,7 +32,7 @@ object RustPublicServices {
 
     fun active(): Boolean = app?.let(::managesLocal) == true
 
-    private val reads = setOf("/api/health", "/api/projects", "/api/tree", "/api/file/read", "/api/fs/browse")
+    private val reads = setOf("/api/health", "/api/projects", "/api/tree", "/api/file/read", "/api/fs/browse", "/api/search")
     private val writes = setOf("/api/projects/add", "/api/projects/remove", "/api/projects/create",
         "/api/file/save", "/api/file/patch", "/api/file/create", "/api/file/delete", "/api/file/rename", "/api/file/copy", "/api/fs/mkdir")
 
@@ -83,7 +83,7 @@ object RustPublicServices {
             // Existing IDE tree and file reader use the legacy response shape.
             if (path in setOf("/api/tree", "/api/file/read", "/api/fs/browse")) target.setQueryParameter("android_compat", "true")
             when (path) {
-                "/api/tree", "/api/fs/browse" -> {
+                "/api/tree", "/api/fs/browse", "/api/search" -> {
                     val dir = url.queryParameter("dir") ?: url.queryParameter("path") ?: root
                     target.removeAllQueryParameters("dir").setQueryParameter("path", projectPath(context, dir, true))
                 }
@@ -102,17 +102,17 @@ object RustPublicServices {
                 throw IOException("无效请求参数。", e)
             }
             if (path == "/api/projects/create") {
-                // The Rust project endpoint currently creates an empty project.
-                // Reject unsupported templates or custom parents, never silently ignore them.
                 val template = payload.optString("template")
-                if (template !in setOf("", "empty", "blank")) throw IOException("此项目模板尚未迁移。")
+                if (template !in setOf("", "empty", "blank", "python", "node", "web", "cpp", "kotlin"))
+                    throw IOException("不支持的项目模板。")
                 val parent = payload.optString("path")
-                if (parent.isNotBlank() && projectPath(context, parent, true) != root)
-                    throw IOException("暂仅支持在共享项目根目录创建项目。")
+                val mapped = if (parent.isBlank()) root else projectPath(context, parent, true)
+                payload.put("path", mapped)
                 val name = payload.optString("name").trim()
                 if (name.isEmpty() || name == "." || name == ".." || '/' in name || '\\' in name)
                     throw IOException("无效项目名称。")
-                projectPath(context, File(root, name).absolutePath, false)
+                val targetDir = if (File(mapped).name == name && mapped != root) File(mapped) else File(mapped, name)
+                projectPath(context, targetDir.absolutePath, false)
             } else {
                 val keys = when (path) {
                     "/api/file/rename" -> listOf("path", "newPath")
