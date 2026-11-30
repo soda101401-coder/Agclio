@@ -133,6 +133,17 @@ class TermuxRelocationTest {
         }
     }
 
+    @Test
+    fun packageRelocationDoesNotInvokeLegacyBridge() {
+        val prefix = "/data/data/ai.antigcn/files/usr"
+        val script = TermuxRelocation.relocateScript(prefix, "ai.antigcn")
+        assertEquals(false, script.contains("agy_ide_bridge"))
+        assertEquals(false, script.contains("antigem-relocate-debs/1"))
+        assertEquals(true, script.contains("dpkg-deb -R"))
+        assertEquals(true, script.contains("--apt"))
+        assertEquals(true, script.contains("*/cache/apt/archives/*"))
+    }
+
     /** The dpkg wrapper, run in sh with a fake dpkg (records its arguments) and a fake relocator (records its input). */
     private class WrapperRun(val dir: File) {
         val prefix = File(dir, "usr").apply { File(this, "bin").mkdirs(); File(this, "tmp").mkdirs() }

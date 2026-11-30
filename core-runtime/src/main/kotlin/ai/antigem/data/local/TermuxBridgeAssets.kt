@@ -203,7 +203,6 @@ internal object TermuxBridgeAssets {
     /**
      * Unpacks the APK's authoritative IDE bridge (and helper scripts) on demand using SHA-256 verification and atomic
      * replacement. Returns `true` if `usr/bin/agy_ide_bridge` was newly written or updated, `false` if already identical.
-     * Also called by TermuxRelocation: the bridge holds the fast .deb relocator (`antigem-relocate-debs/1`) its hooks run.
      */
     private val bridgeUnpackLock = Any()
 

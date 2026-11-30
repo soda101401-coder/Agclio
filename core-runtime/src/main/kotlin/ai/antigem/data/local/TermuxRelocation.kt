@@ -44,8 +44,6 @@ object TermuxRelocation {
     private val KEPT_SUFFIXES: List<ByteArray> = listOf(".termuxam", ".x11.").map { it.toByteArray(Charsets.US_ASCII) }
     private val LOOKAHEAD = KEPT_SUFFIXES.maxOf { it.size }
     private const val CHUNK = 256 * 1024
-    /** The bridge's relocate-debs marker (Capability in agy_ide_bridge/pkg/relocate): the hook runs it only when found. */
-    private const val FAST_RELOCATOR_MARKER = "antigem-relocate-debs/1"
     private const val SLASH = '/'.code.toByte()
 
     data class Stats(var files: Int = 0, var patchedFiles: Int = 0, var links: Int = 0)
@@ -236,13 +234,6 @@ object TermuxRelocation {
         val prefix = "/data/data/$pkg/files/usr"
         val relocator = "$prefix/libexec/antigem/relocate-debs"
         try {
-            // the bridge holds the fast .deb relocator (relocate-debs) these hooks run: unpacked here too, so it always
-            // comes from the same app version as them
-            TermuxBridgeAssets.ensureBridgeBinary(context)
-        } catch (e: Exception) {
-            Log.w(TAG, "bridge unpack failed (the shell relocator is used): ${e.message}")
-        }
-        try {
             writeIfChanged(File(prefixDir, "libexec/antigem/relocate-debs"), relocateScript(prefix, pkg), executable = true)
             writeIfChanged(
                 File(prefixDir, "etc/apt/apt.conf.d/99antigem-relocate"),
@@ -377,8 +368,6 @@ object TermuxRelocation {
     /** relocate-debs: rewrites the .debs whose paths it reads on stdin, in place (used by the apt hook and the dpkg wrapper). */
     fun relocateScript(prefix: String, pkg: String): String {
         val skipped = SKIPPED_EXTENSIONS.joinToString("|") { "*.$it" }
-        val fastKeep = KEPT_SUFFIXES.joinToString(" ") { "--keep '${String(it, Charsets.US_ASCII)}'" }
-        val fastSkip = SKIPPED_EXTENSIONS.joinToString(",")
         val oldRegex = TERMUX_PACKAGE.replace(".", "\\.")
         // [KEPT_SUFFIXES] become "\x01om.termux<suffix>" (same length) first, and back after the rewrite
         val placeholder = "\\x01" + TERMUX_PACKAGE.drop(1)
@@ -400,13 +389,6 @@ object TermuxRelocation {
             |umask 022
             |TMP="${'$'}{TMPDIR:-$prefix/tmp}"
             |SED_PROG='$sedProg'
-            |# The fast relocator (the IDE bridge's relocate-debs: one pass per package, several packages at once) when this
-            |# bridge has it: its marker text is in the file (an older bridge is never run, it would start its server).
-            |# This script's own code below is the fallback.
-            |FAST='$prefix/bin/agy_ide_bridge'
-            |if [ -x "${'$'}FAST" ] && grep -qa '$FAST_RELOCATOR_MARKER' "${'$'}FAST" 2>/dev/null; then
-            |    exec "${'$'}FAST" relocate-debs --from "${'$'}OLD" --to "${'$'}NEW" $fastKeep --skip-ext '$fastSkip' "${'$'}@"
-            |fi
             |APT_MODE=0
             |[ "${'$'}{1:-}" = "--apt" ] && APT_MODE=1
             |
