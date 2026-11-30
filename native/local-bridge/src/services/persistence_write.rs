@@ -361,9 +361,10 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     let mut changes=Vec::new();
     let mut dirs=BTreeSet::new();
     let mut edited=None;
+    let expected=if route=="history/clear"{None}else{body.get("expected")};
     for id in &ids{
         let Some(entry)=raw["chats"].get(id).cloned() else {
-            if route=="history/delete" {
+            if route=="history/delete" && expected.is_none() {
                 object_mut(&mut raw["excluded"])?.insert(id.clone(),json!(now()));
                 continue;
             }
@@ -374,6 +375,19 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
         let relative=format!("{MEM}/{}",typed.file);
         let dir=typed.file.split('/').nth(1).ok_or_else(||invalid("invalid history directory"))?.to_owned();
         dirs.insert(dir);
+        // Bind a UI edit/removal to the exact archived revision it displayed.
+        // Keep these same bytes as the transaction before-image, rather than
+        // adopting a later external edit when change() reads the target.
+        let original=if let Some(expected)=expected{
+            use sha2::Digest as _;
+            let original=read(root,&relative)?.ok_or_else(||missing("saved chat not found"))?;
+            if raw["excluded"].get(id).is_some() || !expected.is_object() ||
+                field(expected,"file")!=typed.file || expected["updated"].as_i64()!=Some(typed.updated) ||
+                field(expected,"text_sha256")!=hex::encode(sha2::Sha256::digest(original.as_bytes())) {
+                return Err(io::Error::new(io::ErrorKind::WouldBlock,"history revision conflict; reopen before editing"));
+            }
+            Some(original)
+        }else{None};
         if route=="history/save"{
             if raw["excluded"].get(id).is_some(){return Err(invalid("history is excluded"));}
             let text=body.get("text").and_then(Value::as_str).ok_or_else(||input("missing text"))?;
@@ -387,13 +401,17 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
             entry["edited"]=json!(true);
             entry["updated"]=json!(now());
             object_mut(&mut raw["chats"])?.insert(id.clone(),entry.clone());
-            changes.push(change(root,relative,Some(text))?);
+            let mut writing=change(root,relative,Some(text))?;
+            if expected.is_some(){writing.before=original;}
+            changes.push(writing);
             edited=Some((id.clone(),entry));
         }else{
             // Keep the tombstone, even though legacy auto-sync remains disabled.
             object_mut(&mut raw["excluded"])?.insert(id.clone(),json!(now()));
             object_mut(&mut raw["chats"])?.remove(id);
-            changes.push(change(root,relative,None)?);
+            let mut deletion=change(root,relative,None)?;
+            if expected.is_some(){deletion.before=original;}
+            changes.push(deletion);
         }
     }
     for dir in dirs{
@@ -511,7 +529,9 @@ fn history_import(state:&SharedStoreState,body:&Value)->Result<Value>{
         // path. No attempt to infer an account or map to an unrelated project.
         dirs.insert(typed.file.split('/').nth(1).ok_or_else(||invalid("invalid history directory"))?.to_owned());
         object_mut(&mut raw["chats"])?.insert(id.to_owned(),entry);
-        changes.push(change(root,relative,Some(text.to_owned()))?);
+        let writing=change(root,relative,Some(text.to_owned()))?;
+        if writing.before.is_some(){return Err(io::Error::new(io::ErrorKind::WouldBlock,"archive history filename appeared during import"));}
+        changes.push(writing);
         imported+=1;
     }
     if imported>0{
@@ -709,6 +729,25 @@ mod tests{
         bad["archive"]["entries"][0]["text"]=json!("different");
         assert!(history_import(&state,&bad).is_err());
         assert_eq!(read(&state.home_dir,".antigem/memory/history/no-project/saved.md").unwrap().as_deref(),Some(text));
+    }
+
+    #[test]
+    fn history_revision_rejects_stale_edits_and_deletes(){
+        use sha2::Digest as _;
+        let home=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:home.path().to_path_buf()};
+        let text="# Saved\n";
+        let file="history/no-project/saved.md";
+        let entry=json!({"file":file,"title":"Saved","agent":"codex","project":"",
+            "started":1,"updated":2,"edited":false});
+        let archive=json!({"format":ARCHIVE_FORMAT,"entries":[{"chat_id":"legacy-id","entry":entry,
+            "text":text,"sha1":hex::encode(Sha1::digest(text.as_bytes()))}]});
+        history_import(&state,&json!({"archive":archive})).unwrap();
+        let expected=json!({"file":file,"updated":2,"text_sha256":hex::encode(sha2::Sha256::digest(text.as_bytes()))});
+        memory_write(&state,"history/save",&json!({"chat_id":"legacy-id","text":"new","expected":expected})).unwrap();
+        assert!(memory_write(&state,"history/save",&json!({"chat_id":"legacy-id","text":"stale","expected":expected})).is_err());
+        assert!(memory_write(&state,"history/delete",&json!({"chat_id":"legacy-id","expected":expected})).is_err());
+        assert_eq!(read(&state.home_dir,&format!("{MEM}/{file}")).unwrap().as_deref(),Some("new\n"));
     }
 
     #[test]
