@@ -3,6 +3,7 @@ mod codex_account;
 mod codex_attachment;
 mod codex_stdio;
 mod codex_host;
+mod claude_stdio;
 mod agy_hub;
 mod agy_hub_owner;
 mod agy_hub_image;
@@ -237,6 +238,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let host_core = env::var_os("AGCLIO_RUNTIME_CORE");
+    let claude_preview = env::var_os("AGCLIO_CLAUDE_PREVIEW").as_deref() == Some(std::ffi::OsStr::new("1"));
+    if claude_preview && host_core.is_none() {
+        return Err("Claude preview requires the authenticated Rust host".into());
+    }
     // Explicit staging opt-in. The production Android host does not set this yet.
     let agy_hub_preview = env::var_os("AGCLIO_AGY_HUB_PREVIEW_DIR").map(PathBuf::from);
     if agy_hub_preview.is_some() && host_core.is_none() {
@@ -331,6 +336,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if host_core.is_some() {
         capabilities.extend(["codex-stdio", "codex-dynamic-binding", "git-runtime-binding"]);
         if agy_hub_preview.is_some() { capabilities.push("agy-hub-preview"); }
+        if claude_preview { capabilities.push("claude-stream-preview"); }
     }
     if opencode.is_some() {
         capabilities.push("opencode-proxy");
@@ -387,6 +393,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         } else if let Some(core) = host_core {
             let core = PathBuf::from(core);
             protected = protected.merge(codex_host::routes(core.clone(), shutdown_requested.subscribe())?);
+            if claude_preview {
+                protected = protected.merge(claude_stdio::routes(core.clone(), shutdown_requested.subscribe())?);
+            }
             if let Some(directory) = agy_hub_preview {
                 protected = protected.merge(agy_hub_host::routes(core, directory, shutdown_requested.subscribe())?);
             }
