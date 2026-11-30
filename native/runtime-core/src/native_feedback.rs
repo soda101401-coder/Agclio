@@ -179,7 +179,8 @@ fn text_diagnostics(text: &str) -> Map<String, Value> {
     }
     let mut metadata = Map::new();
     for key in ["quotaResetTimeStamp", "quotaResetDelay", "retryDelay"] {
-        if let Some(value) = text.rsplit_once(&format!("{key}:")).and_then(|(_, tail)| tail.trim_start().split_whitespace().next())
+        let marker = format!("{key}:");
+        if let Some(value) = text.rsplit_once(marker.as_str()).and_then(|(_, tail)| tail.trim_start().split_whitespace().next())
             .map(|s| s.trim_end_matches([']', ',', ';', '.'])) {
             if if key == "quotaResetTimeStamp" { recovery_stamp(value) } else { recovery_delay(value) } {
                 metadata.insert(key.into(), json!(value));

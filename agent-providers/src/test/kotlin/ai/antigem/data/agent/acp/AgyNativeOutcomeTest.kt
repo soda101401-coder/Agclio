@@ -27,6 +27,8 @@ class AgyNativeOutcomeTest {
         assertEquals(Instant.ofEpochSecond(63), quota?.resetAt)
         assertEquals(AgyFailureKind.RATE_LIMIT, AgyNativeOutcomeReader.stop("ERROR",
             Json.parseToJsonElement("""{"code":429,"metadata":{"retryDelay":"2s"}}"""), 0)?.kind)
+        assertEquals(AgyFailureKind.RATE_LIMIT, AgyNativeOutcomeReader.stop("ERROR",
+            Json.parseToJsonElement("""{"reason":"rate_limit_exceeded"}"""), 0)?.kind)
     }
     @Test fun permissionDoesNotLogOutAndUnknownRefusalIsNotQuota() {
         assertEquals(AgyFailureKind.PERMISSION, AgyNativeOutcomeReader.rpc(Json.parseToJsonElement("""{"code":403}"""), 0).kind)

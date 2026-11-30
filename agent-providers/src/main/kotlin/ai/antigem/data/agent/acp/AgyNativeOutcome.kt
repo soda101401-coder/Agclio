@@ -112,7 +112,7 @@ internal object AgyNativeOutcomeReader {
         } else null
         val kind = when {
             explicitQuota -> AgyFailureKind.QUOTA
-            resource -> AgyFailureKind.RATE_LIMIT
+            resource || "RATE_LIMIT_EXCEEDED" in reasons || "TOO_MANY_REQUESTS" in reasons -> AgyFailureKind.RATE_LIMIT
             401 in codes || "UNAUTHENTICATED" in reasons -> AgyFailureKind.AUTH
             403 in codes || "PERMISSION_DENIED" in reasons -> AgyFailureKind.PERMISSION
             "MODEL_NOT_FOUND" in reasons || "MODEL_UNAVAILABLE" in reasons -> AgyFailureKind.MODEL
