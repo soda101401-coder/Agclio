@@ -272,7 +272,7 @@ class OpenCodeChatBackend(
     /** Verify actual server state before resuming a session in its native TUI. */
     suspend fun verifyNativeTuiHandoff(id: String): Result<Unit> = withContext(worker) {
         runCatching {
-            check(isCurrentNativeSession(id) && id in createdSnapshot()) {
+            check(isCurrentNativeSession(id) && id in created) {
                 "OpenCode 会话尚未建立或已切换。"
             }
             val location = client.mcpLocation(null)
@@ -294,7 +294,7 @@ class OpenCodeChatBackend(
     /** Native active context, not the full history or the provider's final prompt. */
     suspend fun readNativeContext(id: String): Result<NativeContextSnapshot> = withContext(worker) {
         runCatching {
-            check(isCurrentNativeSession(id) && id in createdSnapshot()) { "当前会话尚未建立或已切换。" }
+            check(isCurrentNativeSession(id) && id in created) { "当前会话尚未建立或已切换。" }
             val location = client.mcpLocation(null)
             val data = client.get("/session/$id/context", location).getOrThrow().obj().a("data")
                 ?: error("OpenCode 未返回原生上下文列表。")
@@ -444,7 +444,7 @@ class OpenCodeChatBackend(
     private val transcript = OpenCodeTranscript()
     private var attachedId: String? = null
     /** Sessions that exist on the server (a new chat exists only in the app until its first message). */
-    private val created = HashSet<String>()
+    private val created = java.util.Collections.synchronizedSet(HashSet<String>())
     private val running = HashSet<String>()
     private val localConversations = LinkedHashMap<String, Conversation>()
     private var loopJob: Job? = null
@@ -574,7 +574,7 @@ class OpenCodeChatBackend(
             localConversations.clear()
             lastServerList = emptyList()
             running.clear()
-            synchronized(created) { created.clear() }
+            created.clear()
             runCatching { ai.antigem.data.local.RustOpenCodeRuntime.stopIfDisabled(application) }
         }
     }
@@ -796,14 +796,12 @@ class OpenCodeChatBackend(
             val pick = prefs.model.value.takeIf { p -> list.any { it.id == p } }
                 ?: defaultModelId?.takeIf { d -> list.any { it.id == d } }
                 ?: list.firstOrNull()?.id.orEmpty()
-            if (store.currentConversation.value?.agent != AgentKind.OPENCODE || store.currentConversation.value?.id !in createdSnapshot()) {
+            if (store.currentConversation.value?.agent != AgentKind.OPENCODE || store.currentConversation.value?.id !in created) {
                 _selectedModelId.value = pick
                 _variant.value = rememberedVariant(pick)
             }
         }
     }
-
-    private fun createdSnapshot(): Set<String> = synchronized(created) { created.toSet() }
 
     fun refreshAgents() {
         backendScope.launch {
@@ -883,7 +881,7 @@ class OpenCodeChatBackend(
             if (!same) {
                 running.clear()
                 lastServerList = emptyList()
-                synchronized(created) { created.clear() }
+                created.clear()
             }
             sessionListScope = scope
             // A failed active-status request is not evidence that all turns stopped.
@@ -892,8 +890,9 @@ class OpenCodeChatBackend(
                 running.addAll(active.keys)
             }
             val merged = if (snapshot.complete) list else (list + lastServerList).distinctBy { it.id }
-            synchronized(created) { merged.forEach { created.add(it.id) } }
-            localConversations.keys.removeAll(merged.map { it.id }.toSet())
+            val listedIds = merged.mapTo(HashSet()) { it.id }
+            created.addAll(listedIds)
+            localConversations.keys.removeAll(listedIds)
             publishConversations(merged)
         }
     }
@@ -966,7 +965,7 @@ class OpenCodeChatBackend(
     /** The folder of the fresh chat (nothing sent yet). */
     fun setWorkspaceOfNewChat(path: String) {
         val conv = store.currentConversation.value ?: return
-        if (conv.agent != AgentKind.OPENCODE || conv.id in createdSnapshot() || path.isBlank()) return
+        if (conv.agent != AgentKind.OPENCODE || conv.id in created || path.isBlank()) return
         store.currentConversation.value = conv.copy(workspaceUri = if (path.startsWith("file://")) path else "file://$path")
     }
 
@@ -991,7 +990,7 @@ class OpenCodeChatBackend(
             permissionScope = null
             formScope = null
             transcript.reset(id)
-            synchronized(created) { created.add(id) }
+            created.add(id)
             reload(id)
             _isLoadingConversation.value = false
         }
@@ -1073,7 +1072,7 @@ class OpenCodeChatBackend(
     /** Everything that may have been missed while the event stream was down. */
     private suspend fun resync() {
         refreshSessions()
-        attachedId?.takeIf { it in createdSnapshot() }?.let { reload(it) }
+        attachedId?.takeIf { it in created }?.let { reload(it) }
     }
 
     override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
@@ -1118,7 +1117,7 @@ class OpenCodeChatBackend(
             lastActivityAt = System.currentTimeMillis()
             startWatchdog()
             emitNow()
-            if (conv.id !in createdSnapshot()) {
+            if (conv.id !in created) {
                 localConversations[conv.id] = updated
                 running.add(conv.id)
                 publishConversations()
@@ -1134,7 +1133,7 @@ class OpenCodeChatBackend(
                     fail(msgId, "无法启动 OpenCode 聊天", r.exceptionOrNull())
                     return@launch
                 }
-                synchronized(created) { created.add(conv.id) }
+                created.add(conv.id)
             } else {
                 running.add(conv.id)
                 publishConversations()
@@ -1218,7 +1217,7 @@ class OpenCodeChatBackend(
 
     override fun deleteConversation(id: String) {
         backendScope.launch {
-            val existed = id in createdSnapshot()
+            val existed = id in created
             val r = if (existed) client.api("DELETE", "/session/$id") else Result.success(JsonNull)
             if (r.isFailure) {
                 _toasts.tryEmit("无法删除聊天：${r.exceptionOrNull()?.message}")
@@ -1227,7 +1226,7 @@ class OpenCodeChatBackend(
             backendScope.launch(worker) {
                 localConversations.remove(id)
                 lastServerList = lastServerList.filter { it.id != id }
-                synchronized(created) { created.remove(id) }
+                created.remove(id)
                 publishConversations()
             }
             if (store.currentConversation.value?.id == id) startNewChat()
@@ -1306,7 +1305,7 @@ class OpenCodeChatBackend(
     /** Archives / unarchives a chat (`PATCH /session/{id}` with `archived`); the session.(un)archived event refreshes the list. */
     override fun setArchived(id: String, archived: Boolean) {
         backendScope.launch {
-            if (id !in createdSnapshot()) return@launch
+            if (id !in created) return@launch
             client.api("PATCH", "/session/$id", buildJsonObject { put("archived", archived) })
                 .onSuccess { refreshSessions() }
                 .onFailure { _toasts.tryEmit("无法${if (archived) "归档" else "取消归档"}聊天：${it.message}") }
@@ -1503,7 +1502,7 @@ class OpenCodeChatBackend(
         prefs.setModel(modelId)
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE } ?: return
         store.currentConversation.value = conv.copy(modelId = modelId)
-        if (conv.id !in createdSnapshot()) return
+        if (conv.id !in created) return
         val ref = modelRefJson(modelId, _variant.value) ?: return
         backendScope.launch {
             client.post("/session/${conv.id}/model", buildJsonObject { put("model", ref) })
@@ -1520,7 +1519,7 @@ class OpenCodeChatBackend(
         _variant.value = variant
         prefs.setVariant(modelId, variant)
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE } ?: return
-        if (conv.id !in createdSnapshot()) return
+        if (conv.id !in created) return
         val ref = modelRefJson(modelId, variant) ?: return
         backendScope.launch {
             client.post("/session/${conv.id}/model", buildJsonObject { put("model", ref) })
@@ -1547,7 +1546,7 @@ class OpenCodeChatBackend(
         _agent.value = agentId
         prefs.setAgent(agentId)
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE } ?: return
-        if (conv.id !in createdSnapshot()) return
+        if (conv.id !in created) return
         backendScope.launch {
             client.post("/session/${conv.id}/agent", buildJsonObject { put("agent", agentId) })
                 .onFailure { _toasts.tryEmit("无法切换到 $agentId：${it.message}") }
@@ -1558,7 +1557,7 @@ class OpenCodeChatBackend(
     fun setPermissionMode(mode: String) {
         prefs.setPermissionMode(mode)
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE } ?: return
-        if (conv.id !in createdSnapshot()) return
+        if (conv.id !in created) return
         backendScope.launch {
             client.api("PATCH", "/session/${conv.id}", buildJsonObject { put("permissions", rules(mode, _agent.value) ?: JsonArray(emptyList())) })
                 .onFailure { _toasts.tryEmit("无法更改审批设置：${it.message}") }

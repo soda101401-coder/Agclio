@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -253,7 +254,7 @@ class CodexChatBackend(
      */
     @Volatile private var wantedId: String? = null
     /** Threads that exist in Codex (a new chat exists only in the app until its first message). */
-    private val created = HashSet<String>()
+    private val created = java.util.Collections.synchronizedSet(HashSet<String>())
     private val running = HashSet<String>()
     private val directoryPreferences = application.getSharedPreferences("codex_working_directories", android.content.Context.MODE_PRIVATE)
     private val localConversations = LinkedHashMap<String, Conversation>()
@@ -334,7 +335,7 @@ class CodexChatBackend(
                 running.clear()
                 shadows.clear()
                 sentTo.clear()
-                synchronized(created) { created.clear() }
+                created.clear()
                 lastSeq = -1L
                 eventGeneration = null
                 pendingSnapshotNextSeq = 0L
@@ -624,7 +625,7 @@ class CodexChatBackend(
                         val cur = _selectedModelId.value
                         if (cur.isBlank() || list.none { it.id == cur }) {
                             val conv = store.currentConversation.value
-                            if (conv?.agent != AgentKind.CODEX || conv.id !in createdSnapshot()) {
+                            if (conv?.agent != AgentKind.CODEX || conv.id !in created) {
                                 _selectedModelId.value = prefs.model.value.takeIf { p -> list.any { it.id == p } }
                                     ?: list.firstOrNull { it.isDefault }?.id ?: list.firstOrNull()?.id.orEmpty()
                             }
@@ -651,8 +652,6 @@ class CodexChatBackend(
         }
     }
 
-    private fun createdSnapshot(): Set<String> = synchronized(created) { created.toSet() }
-
     suspend fun refreshThreads() {
         val base = listOf("cli", "vscode", "exec", "appServer")
         // subAgentThreadSpawn: agents a chat spawned, nested under it in the sidebar (review / compact threads stay out).
@@ -670,12 +669,14 @@ class CodexChatBackend(
         }).getOrNull()
         val list = res.obj().a("data").orEmpty().mapNotNull { conversationOf(it.obj(), false) } +
             archived.obj().a("data").orEmpty().mapNotNull { conversationOf(it.obj(), true) }
-        val active = res.obj().a("data").orEmpty().mapNotNull { it.obj() }.filter { it.o("status").str("type") == "active" }.mapNotNull { it.str("id") }
-        backendScope.launch(worker) {
-            synchronized(created) { list.forEach { created.add(it.id) } }
-            running.removeAll { it !in active && list.any { c -> c.id == it } }
+        val active = res.obj().a("data").orEmpty().mapNotNull { it.obj() }
+            .filter { it.o("status").str("type") == "active" }.mapNotNull { it.str("id") }.toSet()
+        val listedIds = list.mapTo(HashSet()) { it.id }
+        withContext(worker) {
+            created.addAll(listedIds)
+            running.removeAll { it !in active && it in listedIds }
             running.addAll(active)
-            localConversations.keys.removeAll(list.map { it.id }.toSet())
+            localConversations.keys.removeAll(listedIds)
             publishConversations(list)
         }
     }
@@ -762,7 +763,7 @@ class CodexChatBackend(
     /** The folder of the fresh chat (nothing sent yet). */
     fun setWorkspaceOfNewChat(path: String) {
         val conv = store.currentConversation.value ?: return
-        if (conv.agent != AgentKind.CODEX || conv.id in createdSnapshot() || path.isBlank()) return
+        if (conv.agent != AgentKind.CODEX || conv.id in created || path.isBlank()) return
         store.currentConversation.value = conv.copy(workspaceUri = if (path.startsWith("file://")) path else "file://$path")
     }
 
@@ -795,7 +796,7 @@ class CodexChatBackend(
 
     private fun saveWorkingDirectory(conversation: Conversation) {
         val directory = conversation.workingDirectory ?: return
-        if (conversation.id !in createdSnapshot()) return
+        if (conversation.id !in created) return
         directoryPreferences.edit()
             .putString("cwd:${conversation.id}", directory)
             .putString("workspace:${conversation.id}", conversation.workspaceUri)
@@ -852,7 +853,7 @@ class CodexChatBackend(
             if (id.startsWith("codex-new-")) {
                 emitNow()
             } else {
-                synchronized(created) { created.add(id) }
+                created.add(id)
                 loadingHistory = true
                 try {
                     reload(id, restoreChoices = true)
@@ -980,7 +981,7 @@ class CodexChatBackend(
             }
             if (wantedId != conv.id || store.currentConversation.value?.id != conv.id) return@launch
             if (attachedId != conv.id) switchTo(conv.id)
-            val isNew = conv.id !in createdSnapshot()
+            val isNew = conv.id !in created
             val busy = !isNew && transcript.isTurnActive
             val requestedMode = selectedMode
             permissionScopeError(conv, requestedMode)?.let {
@@ -1123,7 +1124,7 @@ class CodexChatBackend(
 
     /** A new chat got its thread id: the app's temporary id is replaced everywhere (on [worker]). */
     private fun remap(tempId: String, threadId: String) {
-        synchronized(created) { created.add(threadId) }
+        created.add(threadId)
         val local = localConversations.remove(tempId)
         if (attachedId == tempId) {
             attachedId = threadId
@@ -1182,7 +1183,7 @@ class CodexChatBackend(
      * This is a conservative preflight, not an exclusive ownership lease. */
     suspend fun verifyNativeTuiHandoff(threadId: String): Result<Unit> = runCatching {
         requireCurrentCodexThread(threadId)
-        check(threadId in createdSnapshot()) { "当前会话尚未创建。" }
+        check(threadId in created) { "当前会话尚未创建。" }
         fun requireIdle(raw: JsonElement) {
             val thread = raw.obj().o("thread")
             check(thread.str("id") == threadId) { "无法确认当前 Codex 会话身份。" }
@@ -1258,7 +1259,7 @@ class CodexChatBackend(
 
     override fun deleteConversation(id: String) {
         backendScope.launch {
-            if (id in createdSnapshot()) {
+            if (id in created) {
                 val r = client.rpc("thread/delete", buildJsonObject { put("threadId", id) })
                 if (r.isFailure) {
                     _toasts.tryEmit("无法删除聊天：${r.exceptionOrNull()?.message}")
@@ -1269,7 +1270,7 @@ class CodexChatBackend(
                 localConversations.remove(id)
                 directoryPreferences.edit().remove("cwd:$id").remove("workspace:$id").apply()
                 lastServerList = lastServerList.filter { it.id != id }
-                synchronized(created) { created.remove(id) }
+                created.remove(id)
                 publishConversations()
             }
             if (store.currentConversation.value?.id == id) startNewChat()
@@ -1278,7 +1279,7 @@ class CodexChatBackend(
 
     override fun forkConversation(id: String) {
         backendScope.launch {
-            if (id !in createdSnapshot()) return@launch
+            if (id !in created) return@launch
             client.rpc("thread/fork", buildJsonObject { put("threadId", id); put("excludeTurns", true) })
                 .onSuccess { res ->
                     val newId = res.obj().o("thread").str("id")
@@ -1291,7 +1292,7 @@ class CodexChatBackend(
 
     override fun renameConversation(id: String, title: String) {
         backendScope.launch {
-            if (id !in createdSnapshot()) {
+            if (id !in created) {
                 backendScope.launch(worker) {
                     localConversations[id]?.let { localConversations[id] = it.copy(title = title) }
                     publishConversations()
@@ -1308,7 +1309,7 @@ class CodexChatBackend(
     /** Archives / unarchives a chat. */
     override fun setArchived(id: String, archived: Boolean) {
         backendScope.launch {
-            if (id !in createdSnapshot()) return@launch
+            if (id !in created) return@launch
             client.rpc(if (archived) "thread/archive" else "thread/unarchive", buildJsonObject { put("threadId", id) })
                 .onSuccess { refreshThreads() }
                 .onFailure { _toasts.tryEmit("无法${if (archived) "归档" else "取消归档"}聊天：${it.message}") }
@@ -1556,7 +1557,7 @@ class CodexChatBackend(
                 val isObjective = !isStatus && !isPause && !isResume && !isClear && !isBudget
                 if (isObjective && arg.isBlank()) { fail("请输入目标"); return@launch }
                 val binding = client.captureLocalBinding()
-                if (id !in createdSnapshot()) {
+                if (id !in created) {
                     if (!isObjective) {
                         if (isStatus) publishGoal(id, null)
                         if (!quiet) _toasts.tryEmit("当前聊天没有目标。使用 /goal 目标 创建。")
@@ -2036,7 +2037,7 @@ class CodexChatBackend(
         val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo }?.id
             ?: error("请先打开一个本地 Codex 会话。")
         requireCurrentCodexThread(id)
-        check(attachedId == id && id in createdSnapshot()) { "请先连接当前原生会话。" }
+        check(attachedId == id && id in created) { "请先连接当前原生会话。" }
         val binding = requireNotNull(client.captureLocalBinding()) { "原生记忆查询需要本地 Codex 服务。" }
         val accountBefore = account.value
         val storageScope = ai.antigem.data.memory.MemoryBridgeClient.storageScope()
@@ -2059,7 +2060,7 @@ class CodexChatBackend(
     suspend fun nativeBackgroundTerminals(threadId: String, binding: RustCodexRuntime.Binding? = null): Result<List<NativeBackgroundTerminal>> = runCatching {
         val pinned = binding ?: client.captureLocalBinding()
         requireCurrentCodexThread(threadId)
-        if (threadId !in createdSnapshot()) return@runCatching emptyList()
+        if (threadId !in created) return@runCatching emptyList()
         val values = linkedMapOf<String, NativeBackgroundTerminal>()
         val seen = mutableSetOf<String>()
         var cursor: String? = null
@@ -2101,7 +2102,7 @@ class CodexChatBackend(
 
     suspend fun cleanNativeBackgroundTerminals(threadId: String): Result<Unit> = runCatching {
         requireCurrentCodexThread(threadId)
-        check(threadId in createdSnapshot()) { "当前会话尚未创建" }
+        check(threadId in created) { "当前会话尚未创建" }
         client.rpc("thread/backgroundTerminals/clean", buildJsonObject {
             put("threadId", threadId)
         }).getOrThrow()
@@ -2157,7 +2158,7 @@ class CodexChatBackend(
     /** Read-only discovery independent of the sidebar's recent-thread limit. */
     suspend fun nativeChildren(parentId: String): Result<NativeChildInventory> = runCatching {
         requireCurrentCodexThread(parentId)
-        if (parentId !in createdSnapshot()) return@runCatching NativeChildInventory(emptyList(), false)
+        if (parentId !in created) return@runCatching NativeChildInventory(emptyList(), false)
         val children = linkedMapOf<String, NativeChild>()
         var truncated = false
         for (archived in listOf(false, true)) {
@@ -2424,7 +2425,7 @@ class CodexChatBackend(
                 // the task itself goes out as a normal message, now in plan mode
                 else backendScope.launch(Dispatchers.Main) { sendMessage(arg) }
             }
-            "/fork" -> if (conv.id in createdSnapshot()) forkConversation(conv.id) else _toasts.tryEmit("请先发送消息：目前还没有内容可复制。")
+            "/fork" -> if (conv.id in created) forkConversation(conv.id) else _toasts.tryEmit("请先发送消息：目前还没有内容可复制。")
             "/stop" -> stopStreaming()
             else -> return false
         }
@@ -2435,7 +2436,7 @@ class CodexChatBackend(
     fun compact() {
         val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id ?: return
         backendScope.launch(worker) {
-            if (id !in createdSnapshot()) { _toasts.tryEmit("暂无可压缩的内容。"); return@launch }
+            if (id !in created) { _toasts.tryEmit("暂无可压缩的内容。"); return@launch }
             if (transcript.isTurnActive) { _toasts.tryEmit("请先等待回复完成"); return@launch }
             _isStreaming.value = true
             client.rpc("thread/compact/start", buildJsonObject { put("threadId", id) })
@@ -2451,7 +2452,7 @@ class CodexChatBackend(
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
         backendScope.launch(worker) {
             if (transcript.isTurnActive) { _toasts.tryEmit("请先等待回复完成"); return@launch }
-            val id = if (conv.id in createdSnapshot()) conv.id else createThread(conv) ?: return@launch
+            val id = if (conv.id in created) conv.id else createThread(conv) ?: return@launch
             _isStreaming.value = true
             client.rpc("review/start", buildJsonObject {
                 put("threadId", id)
@@ -2551,7 +2552,7 @@ class CodexChatBackend(
     private val _mcpAuthEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val mcpAuthEvents: SharedFlow<Unit> = _mcpAuthEvents
 
-    private fun mcpThreadId(): String? = attachedId?.takeIf { it in createdSnapshot() }
+    private fun mcpThreadId(): String? = attachedId?.takeIf { it in created }
 
     /** Read all pages of the native status snapshot. A returned row is not proof of connection. */
     suspend fun mcpList(): Result<List<McpServer>> = runCatching {
@@ -3003,7 +3004,7 @@ class CodexChatBackend(
      * history: only the title instructions and the first message (plus the tool text every Codex thread carries).
      */
     private fun requestTitleOnce(threadId: String) {
-        if (threadId !in createdSnapshot()) return
+        if (threadId !in created) return
         val prompts = transcript.prompts()
         if (prompts.size != 1 || !titleAsked.add(threadId)) return
         val raw = prompts.first()
@@ -3089,7 +3090,7 @@ class CodexChatBackend(
         _effectivePermission.value = null
         invalidateNativeChildren(wantedId)
         scheduleRefresh()
-        attachedId?.takeIf { it in createdSnapshot() }?.let { reload(it) }
+        attachedId?.takeIf { it in created }?.let { reload(it) }
     }
 
     private fun scheduleRefresh() {
