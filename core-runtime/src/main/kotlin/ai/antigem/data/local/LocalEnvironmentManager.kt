@@ -1018,6 +1018,7 @@ $builtInCase            |    *)
         val stagingDir = File(appContext.filesDir, "usr.staging")
         val backupDir = File(appContext.filesDir, "usr.rollback")
         var swappedFromBackup = false
+        var extractionLease: java.io.Closeable? = null
 
         if (backupDir.exists()) {
             _installerState.value = LocalInstallerState.Error(
@@ -1488,6 +1489,14 @@ $builtInCase            |    *)
                 tempZipFile
             }
 
+            // Extraction can write both the prefix and the real HOME (including
+            // backup restores). Admit it before touching either, not just at swap.
+            LinuxEnvironmentLease.recoverTermuxTickets(appContext)
+            extractionLease = LinuxEnvironmentLease.maintenanceDirectory(
+                LinuxEnvironmentLease.prepareTermuxPersistenceLease(appContext)
+            )
+            check(!backupDir.exists()) { "Previous Termux rollback is pending" }
+
             // STEP 2: Extract verified bootstrap archive
             // When repairing/upgrading an existing environment, extract into usr.staging first so the live usr/
             // remains untouched until the new environment passes pre-swap validation.
@@ -1509,9 +1518,8 @@ $builtInCase            |    *)
             updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_extracting_start), appContext.getString(R.string.notification_rootfs_preparing_dirs), 0, force = true)
 
             if (workPrefixDir.exists()) {
-                workPrefixDir.deleteRecursively()
+                check(workPrefixDir.deleteRecursively()) { "Cannot clear Termux extraction target" }
             }
-            check(!backupDir.exists()) { "Previous Termux rollback is pending" }
             workPrefixDir.mkdirs()
             workBinDir.mkdirs()
             workLibDir.mkdirs()
@@ -1816,9 +1824,7 @@ $builtInCase            |    *)
                     return@withContext false
                 }
                 log("Staged environment verified ($stagedSizeStr); swapping into usr/ with rollback backup...")
-                if (!withTermuxPrefixMaintenance(appContext) {
-                        swapStagedPrefixIntoPlace(prefixDir, stagingDir, backupDir)
-                    }) {
+                if (!swapStagedPrefixIntoPlace(prefixDir, stagingDir, backupDir)) {
                     val errorMsg = "无法切换运行环境。请停止正在运行的 Termux 任务或确认旧进程已退出后重试；保留现有数据。"
                     log("❌ $errorMsg")
                     stagingDir.deleteRecursively()
@@ -1828,6 +1834,11 @@ $builtInCase            |    *)
                 }
                 swappedFromBackup = true
             }
+
+            // Package hooks and shell verification launch their own processes.
+            // Release exclusive extraction ownership before entering that phase.
+            extractionLease?.close()
+            extractionLease = null
 
             // STEP 3: Configure Shell Profiles & Environment
             log("Configuring shell profiles (.bashrc) and directory permissions...")
@@ -1943,7 +1954,9 @@ $builtInCase            |    *)
             if (stagingDir.exists()) {
                 stagingDir.deleteRecursively()
             }
-            if (swappedFromBackup && rollbackInstalledPrefix(appContext, prefixDir, backupDir)) {
+            if (swappedFromBackup && (if (extractionLease != null)
+                    rollbackPrefixSwap(prefixDir, backupDir)
+                else rollbackInstalledPrefix(appContext, prefixDir, backupDir))) {
                 log("↩ Rolled back to previous working usr/ after unexpected installation error")
             } else if (!hadExistingInstall) {
                 cleanupFailedInstall(appContext, authPreferences)
@@ -1953,7 +1966,10 @@ $builtInCase            |    *)
                 errorMessage = appContext.getString(R.string.notification_rootfs_failed_with_reason, e.localizedMessage ?: e.message),
                 canRetry = true
             )
+            if (e is CancellationException) throw e
             return@withContext false
+        } finally {
+            extractionLease?.close()
         }
     }
 
