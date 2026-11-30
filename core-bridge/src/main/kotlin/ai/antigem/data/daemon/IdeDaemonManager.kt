@@ -274,13 +274,19 @@ object IdeDaemonManager {
     }
 
     fun renameTab(oldPath: String, newPath: String, newName: String) {
+        fun remap(path: String): String? = when {
+            path == oldPath -> newPath
+            path.startsWith(oldPath.trimEnd('/') + "/") -> newPath.trimEnd('/') + path.removePrefix(oldPath.trimEnd('/'))
+            else -> null
+        }
         _openTabs.value = _openTabs.value.map { tab ->
-            if (tab.path == oldPath) {
-                tab.copy(path = newPath, name = newName)
+            val mapped = remap(tab.path)
+            if (mapped != null && !tab.isDiff) {
+                tab.copy(path = mapped, name = if (tab.path == oldPath) newName else tab.name)
             } else tab
         }
-        if (_activeTabPath.value == oldPath) {
-            _activeTabPath.value = newPath
+        _activeTabPath.value?.let { active ->
+            remap(active)?.let { _activeTabPath.value = it }
         }
     }
 

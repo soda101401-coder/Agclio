@@ -308,6 +308,7 @@ object RustPublicServices {
             }
             return scopedHomeMutation(context, request, operation, checkNotNull(request.header("X-Agclio-Home-Mutation")))
         }
+        if (scopedMutation) throw IOException("HOME 所属范围已切换。")
         val read = request.method == "GET" && path in reads
         val write = request.method == "POST" && path in writes
         if (!read && !write) return null
@@ -636,7 +637,7 @@ object RustPublicServices {
                 else -> throw IOException("无效 HOME 范围。")
             }
         }
-        if (homeMarker != null) return scopedHomeMutation(context, request, path.removePrefix("/api/fs/"), homeMarker)
+        if (homeMarker != null && request.method == "POST") return scopedHomeMutation(context, request, path.removePrefix("/api/fs/"), homeMarker)
         if (request.method in setOf("GET", "HEAD") &&
             (inputPath?.startsWith("/@agclio-guest/") == true ||
                 path == "/api/fs/roots" && RuntimeEnvironments.current(context) is RuntimeEnvironment.IndependentLinux)) {
@@ -645,8 +646,9 @@ object RustPublicServices {
         if (RuntimeEnvironments.current(context) is RuntimeEnvironment.Termux &&
             request.method in setOf("GET","HEAD") &&
             (path == "/api/fs/roots" || inputPath != null && inputPath != "~" && isReadOnlyTermuxPath(inputPath))) {
-            return termuxHomeRoute(context, request, path.removePrefix("/api/fs/").replace("archive/list", "archive-list"), inputPath)
+            return termuxHomeRoute(context, request, path.removePrefix("/api/fs/").replace("archive/list", "archive-list"), inputPath, homeMarker)
         }
+        if (homeMarker != null) throw IOException("HOME 所属范围已切换。")
         val reads = setOf("/api/fs/roots", "/api/fs/browse", "/api/fs/stat", "/api/fs/search", "/api/fs/raw", "/api/fs/archive/list")
         val writes = setOf("/api/fs/new", "/api/fs/rename", "/api/fs/chmod", "/api/fs/delete", "/api/fs/transfer", "/api/fs/compress", "/api/fs/extract")
         val jsonWrite = request.method == "POST" && path in writes

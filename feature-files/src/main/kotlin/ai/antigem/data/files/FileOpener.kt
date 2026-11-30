@@ -34,8 +34,11 @@ object FileOpener {
     /** Prepare a real readable file for native viewers. A fresh bridge copy avoids stale same-size builds. */
     suspend fun materialize(context: Context, path: String, size: Long = -1, local: Boolean = false, onProgress: (Float) -> Unit = {}): Result<File> {
         val source = File(path)
-        val file = if (local || FileExplorerApi.isLocallyReadable(path)) {
+        val shared = if (local) null else ai.antigem.data.local.RustPublicServices.sharedReadableFile(path)
+        val file = if (local) {
             source
+        } else if (shared != null) {
+            shared
         } else {
             trimCache(context)
             val dir = File(cacheDir(context), java.util.UUID.randomUUID().toString()).apply { mkdirs() }

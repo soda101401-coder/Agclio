@@ -1263,7 +1263,7 @@ fun FileExplorer(
                     if (r.ok) {
                         renameTarget = null
                         val newPath = r.path ?: "${parentOf(e.path)}/$name"
-                        if (!e.isDir) IdeDaemonManager.renameTab(e.path, newPath, name)
+                        IdeDaemonManager.renameTab(e.path, newPath, name)
                         reload()
                         snack(context.getString(R.string.workspace_file_renamed, name))
                         null

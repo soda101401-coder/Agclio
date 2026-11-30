@@ -132,7 +132,9 @@ object FileExplorerApi {
 
     /** True when the bridge runs on this phone and the app can read the file itself (no download needed). */
     fun isLocallyReadable(path: String): Boolean =
-        !AuthPreferences.isRemoteEndpoint() && runCatching { File(path).let { it.isFile && it.canRead() } }.getOrDefault(false)
+        ai.antigem.data.local.RustPublicServices.sharedReadableFile(path)?.let { shared ->
+            runCatching { File(path).canonicalFile == shared.canonicalFile }.getOrDefault(false)
+        } == true
 
     private fun errorOf(code: Int, body: String?): String {
         val msg = runCatching { JSONObject(body ?: "").optString("error") }.getOrNull().orEmpty()
