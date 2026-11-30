@@ -14,7 +14,7 @@ object RuntimeBridgeHooks {
     const val DEFAULT_CODEX_BIN = "codex"
 
     // Read-only native RPC probe. No OAuth tokens or credential files.
-    class AgyAuthObservation(val loggedIn: Boolean, val accountIdentity: String?)
+    data class AgyAuthObservation(val loggedIn: Boolean, val accountIdentity: String?)
     @Volatile var verifyAgyHubRpc: (String, String, String) -> AgyAuthObservation? = { _, _, _ -> null }
 
     @Volatile var agyTasksRunning: () -> Boolean = { true }

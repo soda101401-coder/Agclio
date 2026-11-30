@@ -49,11 +49,11 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
     val rustOwned = LocalServerManager.ownsAgyHub()
     val remoteOwned = ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy()
     val accountRevision = LocalServerManager.agyHubPreviewStatus.value.accountRevision
-    val executionRevision = ai.antigem.data.remote.AgyAccounts.executionGeneration
     val rust = if (rustOwned) LocalServerManager.currentAgyHubRpcBinding()
         ?: error("Rust Hub RPC not verified") else null
     val remote = if (remoteOwned) AgyBridgeService.instance.currentRemoteHubBinding()
         ?: error("Remote Rust Hub RPC not verified") else null
+    val executionRevision = ai.antigem.data.remote.AgyAccounts.executionGeneration
     if (strictAccount && remote?.auth?.loggedIn == true)
         check(!remote.auth.accountIdentity.isNullOrBlank()) { "Remote Hub account identity not verified" }
     fun verify() {

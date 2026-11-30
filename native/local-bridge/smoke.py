@@ -931,7 +931,17 @@ fn main() {
             code, cleared = accounts(second, "clear", "second@example.invalid", force=True)
             assert code == 200 and not cleared["result"]["current"]["signedIn"]
             assert not live.exists()
-            assert binding()[0] != second[0]
+            last = binding()
+            assert last[0] != second[0]
+            assert request(port, "/api/shutdown", auth, "POST")[0] == 200
+            assert process.wait(timeout=8) == 0
+        with start(binary, "--server-managed", "--token-file", str(token),
+                   "--home-dir", directory, "--agy-hub", core, str(cli), hub_port,
+                   env=dict(os.environ, HOME=directory)) as (port, process):
+            restarted = binding()
+            assert restarted[0] not in {first[0], second[0], last[0]}, "Hub generation reused across service restart"
+            assert post("/api/agy/hub/probe", {"generation":last[0]})[0] == 409
+            assert accounts(last, "state")[0] == 409
             assert request(port, "/api/shutdown", auth, "POST")[0] == 200
             assert process.wait(timeout=8) == 0
         assert hashlib.sha256(cli.read_bytes()).hexdigest() == original
