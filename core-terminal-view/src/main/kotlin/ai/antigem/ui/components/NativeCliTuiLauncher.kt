@@ -231,7 +231,12 @@ object NativeCliTuiLauncher {
                     ai.antigem.data.local.AgyStatuslineLease.prepare(context, agyTarget?.second ?: binaryOverride, targetDir)
                 else null
                 try {
-                val launchCommand = buildLaunchCommand(
+                val launchCommand = if (agyTarget != null) {
+                    val args = feedback?.settingsJson?.let { listOf("--settings", it) }.orEmpty()
+                    val command = RuntimeEnvironments.nativeCliPtyCommand(agyTarget.first, agyTarget.second, args)
+                    val directory = targetDir?.let { "cd ${shellQuote(it)} && " }.orEmpty()
+                    CLI_EXTRA_PATH + directory + "{ $command; }"
+                } else buildLaunchCommand(
                     agent = agent,
                     sessionId = effectiveSessionId,
                     workingDir = codexDir ?: targetDir,
