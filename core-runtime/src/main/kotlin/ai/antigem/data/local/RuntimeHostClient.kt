@@ -1,0 +1,222 @@
+package ai.antigem.data.local
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Message
+import android.os.Messenger
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Main-process connection. A lost response is unknown, never an implicit retry.
+ * Connection callbacks run off the main thread because legacy launch planning
+ * has synchronous DNS callers. The service performs disk/process work off main. */
+object RuntimeHostClient {
+    private val lock = Any()
+    private val callbacks = Executors.newSingleThreadExecutor()
+    private val thread = HandlerThread("runtime-client").apply { start() }
+    private val pending = ConcurrentHashMap<String, CompletableFuture<Bundle>>()
+    private val _snapshot = MutableStateFlow<RuntimeHostSnapshot?>(null)
+    val snapshot = _snapshot.asStateFlow()
+    private val _connected = MutableStateFlow(false)
+    val connected = _connected.asStateFlow()
+    private val _dns = MutableStateFlow<Map<LinuxTerminalRuntime, LinuxDnsState>>(emptyMap())
+    val dns = _dns.asStateFlow()
+    private var connection: Connection? = null
+
+    private class Connection(val context: Context) : ServiceConnection {
+        val ready = CompletableFuture<Messenger>()
+        var remote: Messenger? = null
+        val reply = Messenger(object : Handler(thread.looper) {
+            override fun handleMessage(msg: Message) {
+                synchronized(lock) {
+                    if (connection !== this@Connection || msg.sendingUid != android.os.Process.myUid()) return
+                    val data = msg.data.apply { classLoader = RuntimeHostSnapshot::class.java.classLoader }
+                    if (data.getInt("version") != RuntimeHostProtocol.VERSION) return
+                    when (msg.what) {
+                        RuntimeHostProtocol.REPLY -> data.getString("token")?.let { pending.remove(it)?.complete(data) }
+                        RuntimeHostProtocol.SNAPSHOT -> {
+                            _snapshot.value = data.getSerializable("snapshot", RuntimeHostSnapshot::class.java)
+                        }
+                        RuntimeHostProtocol.DNS_STATE -> {
+                            val distro = LinuxTerminalRuntime.entries.firstOrNull { it.name == data.getString("distro") } ?: return
+                            val state = data.getSerializable("state", LinuxDnsState::class.java)
+                            _dns.value = if (state == null) _dns.value - distro else _dns.value + (distro to state)
+                        }
+                    }
+                }
+            }
+        })
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            synchronized(lock) {
+                if (connection !== this) return
+                try {
+                    val endpoint = Messenger(binder)
+                    binder.linkToDeath({ disconnected(this, "Runtime service died") }, 0)
+                    remote = endpoint
+                    endpoint.send(Message.obtain(null, RuntimeHostProtocol.REGISTER).apply {
+                        replyTo = reply
+                        data = RuntimeHostProtocol.envelope()
+                    })
+                    _connected.value = true
+                    ready.complete(endpoint)
+                } catch (failure: Exception) {
+                    disconnected(this, failure.message ?: "Runtime service connection failed")
+                }
+            }
+        }
+        override fun onServiceDisconnected(name: ComponentName) = disconnected(this, "Runtime service disconnected")
+        override fun onBindingDied(name: ComponentName) = disconnected(this, "Runtime service binding died")
+        override fun onNullBinding(name: ComponentName) = disconnected(this, "Runtime service refused binding")
+    }
+
+    private fun disconnected(value: Connection, detail: String) {
+        synchronized(lock) {
+            if (connection !== value) return
+            connection = null
+            _connected.value = false
+            value.ready.completeExceptionally(IOException(detail))
+            pending.values.forEach { it.completeExceptionally(IOException(detail)) }
+            pending.clear()
+            _snapshot.value = _snapshot.value?.let { old ->
+                old.copy(foreground = false, wakeHeld = false, activeCount = 0,
+                    sessions = old.sessions.map { if (it.phase.active) it.copy(phase = RuntimeHostPhase.LOST,
+                        detail = detail) else it })
+            }
+            _dns.value = emptyMap()
+            value.remote = null
+            runCatching { value.context.unbindService(value) }
+        }
+    }
+
+    private fun endpoint(context: Context): Connection {
+        val selected = synchronized(lock) {
+            connection ?: Connection(context.applicationContext).also {
+                connection = it
+                try {
+                    check(it.context.bindService(Intent(it.context, RuntimeHostService::class.java),
+                        Context.BIND_AUTO_CREATE, callbacks, it)) { "Runtime service unavailable" }
+                } catch (failure: Exception) {
+                    disconnected(it, failure.message ?: "Could not bind runtime service")
+                }
+            }
+        }
+        try { selected.ready.get(8, TimeUnit.SECONDS) }
+        catch (failure: Exception) {
+            disconnected(selected, "Runtime service connection not confirmed")
+            throw IOException("Runtime service connection not confirmed", failure)
+        }
+        return selected
+    }
+
+    internal fun call(context: Context, what: Int, data: Bundle = RuntimeHostProtocol.envelope(),
+        seconds: Long = 20): Bundle {
+        val c = endpoint(context)
+        val token = checkNotNull(data.getString("token"))
+        val answer = CompletableFuture<Bundle>()
+        synchronized(lock) {
+            check(connection === c) { "Runtime service disconnected" }
+            pending[token] = answer
+            try {
+                checkNotNull(c.remote).send(Message.obtain(null, what).apply {
+                    replyTo = c.reply
+                    this.data = data
+                })
+            } catch (failure: Exception) {
+                pending.remove(token)
+                throw IOException("Runtime request delivery unknown; not retried", failure)
+            }
+        }
+        try {
+            val result = answer.get(seconds, TimeUnit.SECONDS)
+            result.getString("error")?.let { throw IOException(it) }
+            return result
+        } catch (failure: java.util.concurrent.TimeoutException) {
+            throw IOException("Runtime request result unknown; not retried", failure)
+        } finally { pending.remove(token) }
+    }
+
+    fun connect(context: Context): RuntimeHostSnapshot =
+        checkNotNull(call(context, RuntimeHostProtocol.QUERY).getSerializable("snapshot", RuntimeHostSnapshot::class.java))
+            .also { observed -> synchronized(lock) {
+                check(connection?.remote != null) { "Runtime service disconnected" }
+                // REGISTER precedes QUERY on the same Messenger. The
+                // subscription is authoritative and must belong to this generation.
+                check(_snapshot.value?.generation == observed.generation) { "Runtime generation not confirmed" }
+            } }
+
+    fun inspect(context: Context, requestId: String): RuntimeHostSession? =
+        call(context, RuntimeHostProtocol.QUERY, RuntimeHostProtocol.envelope().apply {
+            putString("requestId", requestId)
+        }).getSerializable("session", RuntimeHostSession::class.java)
+
+    internal fun unregisterDns(distro: LinuxTerminalRuntime) {
+        val app = synchronized(lock) { connection?.context } ?: return
+        dnsCall(app, distro, "unregister")
+    }
+
+    /** Invoke only from a visible user action, after connect. No automatic replay. */
+    fun start(context: Context, command: String, distro: LinuxTerminalRuntime? = null,
+        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT): String {
+        require(command.isNotBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
+        val current = checkNotNull(snapshot.value) { "Connect to runtime service first" }
+        check(synchronized(lock) { connection?.remote != null }) { "Runtime service disconnected" }
+        val id = UUID.randomUUID().toString()
+        context.startForegroundService(Intent(context, RuntimeHostService::class.java).apply {
+            action = RuntimeHostProtocol.START
+            putExtra("version", RuntimeHostProtocol.VERSION)
+            putExtra("generation", current.generation)
+            putExtra("requestId", id)
+            putExtra("command", command)
+            putExtra("distro", distro?.name)
+            putExtra("policy", policy.name)
+        })
+        return id
+    }
+
+    fun stop(context: Context, requestId: String) {
+        val generation = checkNotNull(snapshot.value).generation
+        call(context, RuntimeHostProtocol.STOP, RuntimeHostProtocol.envelope().apply {
+            putString("generation", generation)
+            putString("requestId", requestId)
+        })
+    }
+
+    /** Explicit global stop only; a normal UI exit just disconnects. */
+    fun stopAll(context: Context) {
+        call(context, RuntimeHostProtocol.STOP_ALL)
+    }
+
+    fun disconnect() {
+        synchronized(lock) {
+            val old = connection ?: return
+            runCatching {
+                old.remote?.send(Message.obtain(null, RuntimeHostProtocol.UNREGISTER).apply {
+                    replyTo = old.reply
+                    data = RuntimeHostProtocol.envelope()
+                })
+            }
+            disconnected(old, "UI disconnected; service execution status unknown")
+        }
+    }
+
+    internal fun dnsCall(context: Context, distro: LinuxTerminalRuntime, operation: String,
+        servers: List<String>? = null, policy: LinuxExecPolicy? = null): Bundle =
+        call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
+            putString("distro", distro.name)
+            putString("operation", operation)
+            putStringArrayList("servers", servers?.let { ArrayList(it) })
+            putString("policy", policy?.name)
+        }, if (operation == "inspect") 90 else 20)
+}

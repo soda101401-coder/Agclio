@@ -121,6 +121,7 @@ class LocalPtySession(
         }
 
     private val sessionScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    @Volatile private var environmentLease: LinuxEnvironmentLease.Use? = null
 
     private var jschSession: Session? = null
     private var sshChannel: ChannelExec? = null
@@ -173,6 +174,12 @@ class LocalPtySession(
             val safeRows = if (ptyRows > 0) ptyRows else if (LocalTerminalManager.lastKnownRows > 0) LocalTerminalManager.lastKnownRows else 24
 
             val activeRuntime = checkNotNull(this.runtime)
+            val linux = activeRuntime as? RuntimeEnvironment.IndependentLinux
+            if (linux != null) {
+                require(executionId != null) { "Independent Linux PTY requires Rust supervision" }
+                environmentLease = LinuxEnvironmentLease.use(context, linux.distro)
+            }
+            try {
             val baseLaunch = when (activeRuntime) {
                 is RuntimeEnvironment.Native -> activeRuntime.plan(RuntimeLaunchRequest(
                     initialCommand?.let { listOf("/system/bin/sh", "-c", it) } ?: listOf("/system/bin/sh", "-i"),
@@ -189,6 +196,8 @@ class LocalPtySession(
                 else RustTerminalRuntime.launch(activeRuntime as RuntimeEnvironment.Termux, baseLaunch, it,
                     persistentTerminalId, restoringTerminal)
             } ?: baseLaunch
+            environmentLease?.arm("pty", checkNotNull(executionId),
+                checkNotNull(linux).executorSelection().executor?.id ?: "unknown")
             terminalSession = TerminalSession(
                 launch.executable,
                 launch.cwd,
@@ -200,6 +209,12 @@ class LocalPtySession(
             try {
                 terminalSession.updateSize(safeCols, safeRows, 0, 0)
             } catch (_: Exception) {
+                // A failed native startup has uncertain ownership; keep ticket.
+            }
+            } catch (failure: Exception) {
+                environmentLease?.close()
+                environmentLease = null
+                throw failure
             }
         }
     }
@@ -865,6 +880,14 @@ class LocalPtySession(
 
     override fun onSessionFinished(finishedSession: TerminalSession) {
         if (!isSsh) {
+            val lease = environmentLease
+            environmentLease = null
+            if (lease != null) {
+                val code = finishedSession.exitStatus
+                Thread({
+                    lease.complete(LinuxEnvironmentLease.confirmed(context, checkNotNull(executionId), code, false))
+                }, "linux-pty-lease").apply { isDaemon = true; start() }
+            }
             _exitCode.value = finishedSession.exitStatus
             notifySessionClosed(if (finishedSession.exitStatus != 0)
                 "进程退出码：${finishedSession.exitStatus}" else null)
@@ -1021,6 +1044,12 @@ class LocalPtySession(
             val pid = terminalSession.pid
             if (executionId != null) {
                 if (pid > 0 && terminalSession.isRunning) android.os.Process.sendSignal(pid, 15)
+                else if (pid <= 0) {
+                    // No reliable native exit callback after an incomplete startup.
+                    // Release only the in-process reference, retain uncertainty ticket.
+                    environmentLease?.close()
+                    environmentLease = null
+                }
                 return
             }
             if (pid > 0) {
@@ -1448,7 +1477,9 @@ object LocalTerminalManager {
         val runtime = if (target is HostTerminalTarget.Linux) withContext(Dispatchers.IO) {
             val linux = RuntimeEnvironment.IndependentLinux(app, target.distro, target.policy, target.workspace)
             val cwd = if (target.workspace == null) "/root" else "/workspace"
-            linux.plan(RuntimeLaunchRequest(linux.terminalArgv(), cwd))
+            LinuxEnvironmentLease.use(app, target.distro).use {
+                linux.plan(RuntimeLaunchRequest(linux.terminalArgv(), cwd))
+            }
             linux
         } else null
         if (_sessions.value.any { it.id == id && !it.isExited.value }) {

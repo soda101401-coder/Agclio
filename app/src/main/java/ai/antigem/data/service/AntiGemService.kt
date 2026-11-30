@@ -304,6 +304,8 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     private fun actionStopService() {
         Log.d(TAG, "actionStopService: Force-killing all background processes and stopping service")
         actionReleaseWakeLock()
+        // Existing Termux/UI exit controls only the old process-owned work.
+        // Service-owned commands have their own explicit stop actions.
         try {
             ai.antigem.data.local.LocalServerManager.forceKillAll()
         } catch (e: Exception) {

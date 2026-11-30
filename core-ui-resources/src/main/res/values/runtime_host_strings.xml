@@ -1,0 +1,22 @@
+<resources>
+    <string name="runtime_host_title">Independent background commands</string>
+    <string name="runtime_host_boundary">Noninteractive commands only. Leaving the UI does not stop them. Existing terminal tabs and Agent sessions keep their current owner.</string>
+    <string name="runtime_host_status">Service PID %1$d · Active %2$d · Foreground %3$s · WakeLock %4$s</string>
+    <string name="runtime_host_disconnected">Service disconnected; current execution status unknown</string>
+    <string name="runtime_host_refresh">Refresh service connection and status</string>
+    <string name="runtime_host_stop_all">Stop all independent commands</string>
+    <string name="runtime_host_start">Run in background</string>
+    <string name="runtime_host_command">Shell command</string>
+    <string name="runtime_host_command_hint">The selected environment runs this command once, without interactive stdin. Output is a bounded tail, not terminal history.</string>
+    <string name="runtime_host_stop_hint">Stop every command owned by the independent runtime service. Existing Termux and Agent sessions are not affected.</string>
+    <string name="runtime_host_pending">Request submitted, awaiting acknowledgement: %1$s</string>
+    <string name="runtime_host_request_unknown">Request outcome unconfirmed; not automatically retried</string>
+    <string name="runtime_host_starting">Starting</string>
+    <string name="runtime_host_running">Running</string>
+    <string name="runtime_host_stopping">Stopping</string>
+    <string name="runtime_host_exited">Exited normally</string>
+    <string name="runtime_host_nonzero">Nonzero exit</string>
+    <string name="runtime_host_cancelled">Cancelled</string>
+    <string name="runtime_host_failed">Startup failed</string>
+    <string name="runtime_host_unknown">Lost or unknown</string>
+</resources>

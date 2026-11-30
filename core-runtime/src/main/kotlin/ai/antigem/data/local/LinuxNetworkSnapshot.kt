@@ -21,7 +21,7 @@ data class LinuxNetworkSnapshot(
     val ipv4: Boolean = false,
     val ipv6: Boolean = false,
     val excludedServers: Int = 0
-) {
+) : java.io.Serializable {
     val status: LinuxNetworkStatus get() = when {
         present == false -> LinuxNetworkStatus.OFFLINE
         present == null -> LinuxNetworkStatus.UNKNOWN

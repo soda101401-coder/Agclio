@@ -26,7 +26,8 @@ data class PersistedRuntimeExecution(
 
 class RuntimeExecutionHandle internal constructor(
     val id: UUID,
-    private val handle: RuntimeStdioProcess
+    private val handle: RuntimeStdioProcess,
+    val persistedId: String? = null
 ) : RuntimeStdioProcess {
     override val process: Process get() = handle.process
     private val stopping = AtomicBoolean()
@@ -51,11 +52,11 @@ object RuntimeExecutions {
     private val live = mutableMapOf<UUID, RuntimeExecutionHandle>()
     private var closing = false
 
-    internal fun start(launch: () -> RuntimeStdioProcess): RuntimeExecutionHandle {
+    internal fun start(recordId: String? = null, launch: () -> RuntimeStdioProcess): RuntimeExecutionHandle {
         synchronized(lock) {
             if (closing) throw IOException("Runtime is shutting down")
         }
-        val handle = RuntimeExecutionHandle(UUID.randomUUID(), launch())
+        val handle = RuntimeExecutionHandle(UUID.randomUUID(), launch(), recordId)
         val accepted = synchronized(lock) {
             if (closing) false else {
                 live.values.removeAll { !it.process.isAlive }

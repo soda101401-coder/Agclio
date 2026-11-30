@@ -17,10 +17,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 enum class LinuxNetworkCheck { PASSED, FAILED, NO_DATA, MISSING, SKIPPED, STALE, TIMEOUT }
-data class LinuxNetworkObservation(val status: LinuxNetworkCheck, val detail: String = "", val rcode: Int? = null)
+data class LinuxNetworkObservation(val status: LinuxNetworkCheck, val detail: String = "", val rcode: Int? = null) : java.io.Serializable
 data class LinuxNetworkReport(val configuration: LinuxDnsConfiguration, val network: LinuxNetworkSnapshot,
     val systemA: LinuxNetworkObservation, val systemAAAA: LinuxNetworkObservation,
-    val guestDns: LinuxNetworkObservation, val https: LinuxNetworkObservation)
+    val guestDns: LinuxNetworkObservation, val https: LinuxNetworkObservation) : java.io.Serializable
 
 /** Explicit diagnostics, not a DNS forwarding service. Never issue raw port-53
  * requests from the Android side; use the current default system resolver. */

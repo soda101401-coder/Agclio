@@ -73,6 +73,15 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, installed: List<Linu
         } ?: stringResource(R.string.linux_dns_unknown), icon = DsRoundedIcons.Terminal,
             enabled = !busy, showChevron = true, onClick = { selected = distro; report = null; error = null })
     }
+    if (state == null) {
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Terminal,
+                enabled = !busy, showChevron = false, onClick = {
+                    val target = selected
+                    apply { withContext(Dispatchers.IO) { LinuxEnvironmentManager.refreshDns(context, target) } }
+                })
+        }
+    }
     state?.let { s ->
         val net = s.network
         val networkLabel = stringResource(when (net.status) {

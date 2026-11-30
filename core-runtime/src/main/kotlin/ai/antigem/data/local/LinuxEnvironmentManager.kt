@@ -48,22 +48,38 @@ object LinuxEnvironmentManager {
     private val jobs = mutableMapOf<LinuxTerminalRuntime, Job>()
     private val _states = MutableStateFlow<Map<LinuxTerminalRuntime, LinuxInstallStatus>>(emptyMap())
     val states = _states.asStateFlow()
-    val dnsStates get() = LinuxGuestDns.states
+    val dnsStates get() = RuntimeHostClient.dns
+
+    private fun dnsState(context: Context, distro: LinuxTerminalRuntime, operation: String,
+        servers: List<String>? = null): LinuxDnsState = if (RuntimeHostService.isRuntimeProcess(context)) {
+        when (operation) {
+            "prepare" -> LinuxGuestDns.prepare(context, distro)
+            "configure" -> LinuxGuestDns.configure(context, distro, servers)
+            "guest" -> LinuxGuestDns.guest(context, distro)
+            "takeover" -> LinuxGuestDns.takeover(context, distro, servers)
+            "restore" -> LinuxGuestDns.restore(context, distro)
+            else -> error("Unknown DNS operation")
+        }
+    } else checkNotNull(RuntimeHostClient.dnsCall(context, distro, operation, servers)
+        .getSerializable("state", LinuxDnsState::class.java))
 
     /** null restores automatic DNS; existing guest-owned configuration is never adopted implicitly. */
     fun setDnsServers(context: Context, distro: LinuxTerminalRuntime, servers: List<String>?): LinuxDnsState =
-        LinuxGuestDns.configure(context, distro, servers)
-
-    fun refreshDns(context: Context, distro: LinuxTerminalRuntime) = LinuxGuestDns.prepare(context, distro)
-    fun useGuestDns(context: Context, distro: LinuxTerminalRuntime) = LinuxGuestDns.guest(context, distro)
+        dnsState(context, distro, "configure", servers)
+    fun refreshDns(context: Context, distro: LinuxTerminalRuntime) = dnsState(context, distro, "prepare")
+    fun useGuestDns(context: Context, distro: LinuxTerminalRuntime) = dnsState(context, distro, "guest")
     fun takeOverDns(context: Context, distro: LinuxTerminalRuntime, servers: List<String>? = null) =
-        LinuxGuestDns.takeover(context, distro, servers)
-    fun restoreDns(context: Context, distro: LinuxTerminalRuntime) = LinuxGuestDns.restore(context, distro)
-    fun unregisterDns(distro: LinuxTerminalRuntime) = LinuxGuestDns.unregister(distro)
-    fun stopDnsObservation() = LinuxGuestDns.stop()
+        dnsState(context, distro, "takeover", servers)
+    fun restoreDns(context: Context, distro: LinuxTerminalRuntime) = dnsState(context, distro, "restore")
+    fun unregisterDns(distro: LinuxTerminalRuntime) = RuntimeHostClient.unregisterDns(distro)
+    fun stopDnsObservation() = RuntimeHostClient.disconnect()
 
     suspend fun inspectNetwork(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): LinuxNetworkReport =
-        LinuxNetworkDiagnostics.inspect(context, distro, policy)
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            if (RuntimeHostService.isRuntimeProcess(context)) LinuxNetworkDiagnostics.inspect(context, distro, policy)
+            else checkNotNull(RuntimeHostClient.dnsCall(context, distro, "inspect", policy = policy)
+                .getSerializable("report", LinuxNetworkReport::class.java))
+        }
 
     private val http = OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS).build()
@@ -88,7 +104,9 @@ object LinuxEnvironmentManager {
     }
 
     suspend fun prepareCliReuse(context: Context, distro: LinuxTerminalRuntime) =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SharedCliReuse.prepare(context, distro) }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            LinuxEnvironmentLease.use(context, distro).use { SharedCliReuse.prepare(context, distro) }
+        }
 
     // Installation is independent of the currently packaged compatibility executor.
     fun canInstall(): Boolean = Build.SUPPORTED_ABIS.contains("arm64-v8a")
@@ -125,7 +143,7 @@ object LinuxEnvironmentManager {
             update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING))
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    provision(app, distro)
+                    LinuxEnvironmentLease.maintenance(app, distro).use { provision(app, distro) }
                     update(distro, LinuxInstallStatus(LinuxInstallPhase.READY, 100))
                 } catch (cancelled: CancellationException) {
                     update(distro, LinuxInstallStatus(LinuxInstallPhase.CANCELLED))
@@ -457,7 +475,9 @@ object LinuxEnvironmentManager {
         requirements: LinuxExecutorRequirements = LinuxExecutorRequirements()): LinuxExecutorSelection {
         val availability = executorAvailability(context, distro)
         val root = rootfs(context, distro)
-        return LinuxExecutorSelector.select(availability, preference, requirements) { executor ->
+        val lease = if (availability.rootfsInstalled) LinuxEnvironmentLease.use(context, distro) else null
+        return try {
+            LinuxExecutorSelector.select(availability, preference, requirements) { executor ->
             var hostReady: Boolean? = null
             try {
                 if (LinuxSystemBindings.hardlinkMetadata(root) != LinuxSystemBindings.HardlinkMetadata.CLEAR)
@@ -538,6 +558,7 @@ object LinuxEnvironmentManager {
                     detail = failure.message?.take(1024), hostReady = hostReady)
             }
         }
+        } finally { lease?.close() }
     }
 
     private fun prootPlan(
@@ -622,7 +643,7 @@ object LinuxEnvironmentManager {
         val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) "/root" else "/workspace"
         val projects = sharedProjects(context)
         // Both executors read the same guest file. Do not bind a resolver inode.
-        LinuxGuestDns.prepare(context, distro)
+        refreshDns(context, distro)
         val guestEnv = buildMap {
             put("HOME", "/root")
             put("PATH", tools.path(GUEST_PATH))

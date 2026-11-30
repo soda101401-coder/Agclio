@@ -35,6 +35,9 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // The private runtime process starts only Android host execution and
+        // DNS. No Bridge, Agent, preference singleton, database or app jobs.
+        if (ai.antigem.data.local.RuntimeHostService.isRuntimeProcess(this)) return
         // a crash opens the crash screen (with the report) instead of the app just vanishing
         ai.antigem.crash.CrashHandler.install(this)
         // the crash screen's own process needs none of the startup below

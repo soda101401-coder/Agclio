@@ -248,6 +248,17 @@
             android:name="ai.antigem.data.agent.AgentLiveUpdateDismissReceiver"
             android:exported="false" />
 
+        <!-- Private execution owner. Termux service and its public contract stay unchanged. -->
+        <service
+            android:name="ai.antigem.data.local.RuntimeHostService"
+            android:process=":runtime"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User initiated local runtime command execution" />
+        </service>
+
         <!-- Termux Service (termux-wake-lock, termux-wake-unlock, termux-service-stop) -->
         <service
             android:name="${applicationId}.app.TermuxService"

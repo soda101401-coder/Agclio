@@ -26,7 +26,7 @@ data class LinuxDnsState(
     val resolver: LinuxResolverStatus = LinuxResolverStatus.UNKNOWN,
     val originalSaved: Boolean = false,
     val requestedServers: List<String> = emptyList()
-)
+) : java.io.Serializable
 
 /** App-context observer. Session/service ownership can later be moved without
  * changing resolver files or selecting a different execution backend. */
@@ -165,6 +165,15 @@ internal object LinuxGuestDns {
         _states.value = _states.value - distro
         if (tracked.isEmpty()) stopLocked()
     }
+    /** Read the latest service reference set while holding the DNS lock.
+     * A delayed reconcile must not remove a newly registered environment. */
+    fun retainOnly(desired: () -> Set<LinuxTerminalRuntime>) = synchronized(lock) {
+        val keep = desired()
+        tracked.retainAll(keep)
+        _states.value = _states.value.filterKeys { it in tracked }
+        if (tracked.isEmpty() && callback != null) stopLocked()
+    }
+
     fun stop() = synchronized(lock) {
         tracked.clear()
         _states.value = emptyMap()
@@ -187,6 +196,7 @@ internal object LinuxGuestDns {
 
     fun prepare(context: Context, distro: LinuxTerminalRuntime): LinuxDnsState = synchronized(lock) {
         val app = context.applicationContext
+        check(RuntimeHostService.isRuntimeProcess(app)) { "DNS writer belongs to the runtime process" }
         prune(app)
         require(LinuxEnvironmentManager.installed(app, distro)) { "Linux environment not installed" }
         tracked.add(distro)
@@ -203,6 +213,7 @@ internal object LinuxGuestDns {
 
     fun configure(context: Context, distro: LinuxTerminalRuntime, servers: List<String>?): LinuxDnsState = synchronized(lock) {
         val app = context.applicationContext
+        check(RuntimeHostService.isRuntimeProcess(app)) { "DNS writer belongs to the runtime process" }
         require(LinuxEnvironmentManager.installed(app, distro)) { "Linux environment not installed" }
         require(LinuxGuestDnsFiles.ownership(LinuxEnvironmentManager.rootfs(app, distro)) ==
             LinuxGuestDnsFiles.Result.MANAGED) { "Guest owns resolver; explicit takeover required" }
@@ -211,6 +222,7 @@ internal object LinuxGuestDns {
     }
 
     fun guest(context: Context, distro: LinuxTerminalRuntime): LinuxDnsState = synchronized(lock) {
+        check(RuntimeHostService.isRuntimeProcess(context)) { "DNS writer belongs to the runtime process" }
         require(LinuxEnvironmentManager.installed(context, distro)) { "Linux environment not installed" }
         save(context, distro, "guest")
         prepare(context, distro)
@@ -219,6 +231,7 @@ internal object LinuxGuestDns {
     /** Explicit user operation. Save original bytes/link first, then adopt. */
     fun takeover(context: Context, distro: LinuxTerminalRuntime, servers: List<String>?): LinuxDnsState = synchronized(lock) {
         val app = context.applicationContext
+        check(RuntimeHostService.isRuntimeProcess(app)) { "DNS writer belongs to the runtime process" }
         require(LinuxEnvironmentManager.installed(app, distro)) { "Linux environment not installed" }
         val manual = normalize(servers)
         tracked.add(distro)
@@ -233,6 +246,7 @@ internal object LinuxGuestDns {
     }
 
     fun restore(context: Context, distro: LinuxTerminalRuntime): LinuxDnsState = synchronized(lock) {
+        check(RuntimeHostService.isRuntimeProcess(context)) { "DNS writer belongs to the runtime process" }
         require(LinuxEnvironmentManager.installed(context, distro)) { "Linux environment not installed" }
         // Persist Guest mode first so even an interrupted restore cannot
         // automatically adopt an originally absent resolver again.

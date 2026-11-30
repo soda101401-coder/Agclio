@@ -1,0 +1,72 @@
+package ai.antigem.data.local
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+
+/** Small bounded metadata history. No argv, environment or output is stored.
+ * A prior owner generation never establishes a live execution. */
+internal class RuntimeHostJournal(context: Context) {
+    private val lock = Any()
+    private val dir = File(context.noBackupFilesDir.canonicalFile, "runtime-host-v1")
+    private fun ensureDirectory() {
+        require(dir.mkdir() || Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS))
+        require(dir.canonicalFile == dir.absoluteFile)
+    }
+
+    fun write(session: RuntimeHostSession) = synchronized(lock) {
+        ensureDirectory()
+        require(RuntimeHostProtocol.validId(session.requestId) && RuntimeHostProtocol.validId(session.generation))
+        val data = JSONObject().put("requestId", session.requestId).put("generation", session.generation)
+            .put("environment", session.environment).put("executor", session.executor)
+            .put("servicePid", session.servicePid).put("phase", session.phase.name)
+            .put("executionId", session.executionId ?: JSONObject.NULL)
+            .put("exitCode", session.exitCode ?: JSONObject.NULL)
+            .toString()
+        val path = File(dir, session.requestId + ".json").toPath()
+        val temp = Files.createTempFile(dir.toPath(), ".record-", ".tmp")
+        try {
+            Files.writeString(temp, data)
+            java.nio.channels.FileChannel.open(temp, java.nio.file.StandardOpenOption.WRITE).use { it.force(true) }
+            Files.move(temp, path, ATOMIC_MOVE, REPLACE_EXISTING)
+        } finally { Files.deleteIfExists(temp) }
+        // Retention only of service metadata, never of Rust execution/lease evidence.
+        records().drop(64).forEach { candidate ->
+            val old = read(candidate)
+            if (old != null && (old.generation != session.generation || !old.phase.active))
+                Files.deleteIfExists(candidate.toPath())
+        }
+    }
+
+    private fun records(): List<File> = dir.listFiles()?.filter {
+        it.name.endsWith(".json") && RuntimeHostProtocol.validId(it.name.removeSuffix(".json")) &&
+            Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) && it.length() in 1..8192
+    }?.sortedByDescending { it.lastModified() }.orEmpty()
+
+    private fun read(file: File): RuntimeHostSession? = runCatching {
+        val value = JSONObject(Files.newInputStream(file.toPath(), NOFOLLOW_LINKS).use {
+            it.readNBytes(8193).also { bytes -> require(bytes.size <= 8192) }.decodeToString()
+        })
+        val id = value.getString("requestId")
+        require(id == file.name.removeSuffix(".json"))
+        val generation = value.getString("generation")
+        require(RuntimeHostProtocol.validId(generation))
+        RuntimeHostSession(id, generation, value.getString("environment").take(128),
+            value.getString("executor").take(64), value.getInt("servicePid"),
+            RuntimeHostPhase.valueOf(value.getString("phase")),
+            value.optString("executionId").takeUnless { value.isNull("executionId") },
+            if (value.isNull("exitCode")) null else value.getInt("exitCode"))
+    }.getOrNull()
+
+    fun previous(generation: String): List<RuntimeHostSession> = synchronized(lock) {
+        ensureDirectory()
+        records().take(64).mapNotNull(::read).filter { it.generation != generation }.map {
+            if (it.phase.active) it.copy(phase = RuntimeHostPhase.LOST, detail = "Previous service generation; cleanup unconfirmed")
+            else it
+        }
+    }
+}

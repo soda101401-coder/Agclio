@@ -17,6 +17,16 @@ internal object RustTerminalRuntime {
     fun newId(): String = UUID.randomUUID().toString().replace("-", "")
 
     private fun records(context: Context) = File(context.filesDir, "runtime-pty")
+    private fun stdioRecords(context: Context) = File(context.filesDir, "runtime-stdio")
+
+    fun createStdioRecord(context: Context, id: String): File {
+        require(idPattern.matches(id))
+        val root = stdioRecords(context)
+        if (!root.mkdirs() && !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS))
+            throw IOException("Could not create stdio record directory")
+        require(root.canonicalFile == File(context.filesDir.canonicalFile, root.name))
+        return File(root, id).also { Os.mkdir(it.absolutePath, 448) }
+    }
 
     // A missing or unreadable snapshot is unknown, never proof of termination.
     internal fun canPrune(snapshot: PersistedRuntimeExecution?, id: String): Boolean =
@@ -137,11 +147,14 @@ internal object RustTerminalRuntime {
             .take(64).map { it.name }.toList()
 
     /** Fresh process status, including a lost lease after an app or supervisor restart. */
-    fun inspect(context: Context, id: String): PersistedRuntimeExecution? {
+    fun inspect(context: Context, id: String): PersistedRuntimeExecution? = inspectIn(context, records(context), id)
+    fun inspectStdio(context: Context, id: String): PersistedRuntimeExecution? = inspectIn(context, stdioRecords(context), id)
+
+    private fun inspectIn(context: Context, root: File, id: String): PersistedRuntimeExecution? {
         require(idPattern.matches(id))
         val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute) ?: return null
-        val directory = File(records(context), id)
-        if (!Files.isDirectory(records(context).toPath(), NOFOLLOW_LINKS) || !validRecord(directory)) return null
+        val directory = File(root, id)
+        if (!Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) || !validRecord(directory)) return null
         val process = ProcessBuilder(binary.absolutePath, "session-status-v1", directory.absolutePath)
             .redirectErrorStream(true).apply { environment().clear() }.start()
         try {

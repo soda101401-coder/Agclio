@@ -1,0 +1,442 @@
+package ai.antigem.data.local
+
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.PowerManager
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
+
+/** Private :runtime process. Owns only explicitly submitted noninteractive
+ * commands, and the one Android/Guest DNS writer. Rust remains the reaper. */
+class RuntimeHostService : Service() {
+    private val generation = UUID.randomUUID().toString()
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val claims = RuntimeHostRequests()
+    private val clients = LinkedHashMap<IBinder, Pair<Messenger, IBinder.DeathRecipient>>()
+    private val jobs = LinkedHashMap<String, Entry>()
+    private val journal by lazy { RuntimeHostJournal(this) }
+    private val dnsDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private var foreground = false
+    private var startedId = 0
+    @Volatile private var destroyed = false
+    private val clientEnvironments = mutableMapOf<IBinder, MutableSet<LinuxTerminalRuntime>>()
+    private val inspections = mutableMapOf<IBinder, MutableSet<Job>>()
+    private val desiredDns = java.util.concurrent.atomic.AtomicReference<Set<LinuxTerminalRuntime>>(emptySet())
+    private var wake: PowerManager.WakeLock? = null
+    private var dnsJob: Job? = null
+    private var lastDns = emptyMap<LinuxTerminalRuntime, LinuxDnsState>()
+
+    private class Entry(@Volatile var session: RuntimeHostSession, val distro: LinuxTerminalRuntime? = null) {
+        @Volatile var execution: RuntimeExecutionHandle? = null
+        @Volatile var stop = false
+        @Volatile var active = true
+    }
+
+    private val messenger = Messenger(object : Handler(Looper.getMainLooper()) {
+        override fun handleMessage(msg: Message) {
+            if (msg.sendingUid != android.os.Process.myUid() || destroyed) return
+            val reply = msg.replyTo ?: return
+            val data = msg.data.apply { classLoader = RuntimeHostSnapshot::class.java.classLoader }
+            if (data.getInt("version") != RuntimeHostProtocol.VERSION) return
+            try {
+                when (msg.what) {
+                    RuntimeHostProtocol.REGISTER -> {
+                        addClient(reply)
+                        sendSnapshot(reply)
+                        lastDns.forEach { (distro, state) -> sendDns(reply, distro, state) }
+                    }
+                    RuntimeHostProtocol.UNREGISTER -> removeClient(reply.binder)
+                    RuntimeHostProtocol.QUERY -> respond(reply, data) {
+                        putSerializable("snapshot", current())
+                        putSerializable("session", data.getString("requestId")?.let { jobs[it]?.session })
+                    }
+                    RuntimeHostProtocol.STOP -> {
+                        require(data.getString("generation") == generation) { "Service generation changed" }
+                        val id = checkNotNull(data.getString("requestId"))
+                        checkNotNull(jobs[id]) { "Unknown execution; not restarted" }.let(::stopEntry)
+                        respond(reply, data) {}
+                    }
+                    RuntimeHostProtocol.STOP_ALL -> {
+                        jobs.values.filter { it.active }.forEach(::stopEntry)
+                        respond(reply, data) {}
+                    }
+                    RuntimeHostProtocol.DNS -> dnsRequest(reply, data)
+                }
+            } catch (failure: Exception) {
+                respond(reply, data) { putString("error", failure.message.orEmpty().take(512)) }
+            }
+        }
+    })
+
+    override fun onCreate() {
+        super.onCreate()
+        check(isRuntimeProcess(this)) { "Runtime service must run in :runtime" }
+        scope.launch {
+            val previous = runCatching { journal.previous(generation) }.getOrDefault(emptyList())
+            main.post {
+                if (!destroyed) {
+                    previous.asReversed().forEach { record ->
+                        jobs.putIfAbsent(record.requestId, Entry(record).apply { active = false })
+                    }
+                    publish()
+                }
+            }
+        }
+        dnsJob = scope.launch {
+            LinuxGuestDns.states.collect { observed ->
+                main.post {
+                    if (!destroyed) {
+                        val removed = lastDns.keys - observed.keys
+                        lastDns = observed
+                        clients.values.toList().forEach { (client, _) ->
+                            removed.forEach { sendDns(client, it, null) }
+                            observed.forEach { (distro, state) -> sendDns(client, distro, state) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent): IBinder = messenger.binder
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startedId = startId
+        if (intent?.action == RuntimeHostProtocol.NOTIFICATION_STOP) {
+            jobs.values.filter { it.active }.forEach(::stopEntry)
+            idleIfNeeded()
+            return START_NOT_STICKY
+        }
+        // A foreground-service start must be promoted promptly, even if its
+        // generation is stale. No command starts before successful promotion.
+        try {
+            promote()
+            requireNotNull(intent)
+            require(intent.action == RuntimeHostProtocol.START)
+            require(intent.getIntExtra("version", 0) == RuntimeHostProtocol.VERSION)
+            require(intent.getStringExtra("generation") == generation) { "Old service generation; command not replayed" }
+            val id = checkNotNull(intent.getStringExtra("requestId"))
+            require(RuntimeHostProtocol.validId(id))
+            if (claims.contains(id)) { publish(); idleIfNeeded(); return START_NOT_STICKY }
+            val command = checkNotNull(intent.getStringExtra("command"))
+            require(command.isNotBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
+            val distro = intent.getStringExtra("distro")?.let(LinuxTerminalRuntime::valueOf)
+            val policy = LinuxExecPolicy.valueOf(checkNotNull(intent.getStringExtra("policy")))
+            require(jobs.values.count { it.active } < RuntimeHostProtocol.MAX_ACTIVE) { "Active command limit reached" }
+            require(claims.claim(id)) { "Request history full; reconnect to a fresh service after stopping it" }
+            val entry = Entry(RuntimeHostSession(id, generation, distro?.container ?: "android",
+                if (distro == null) "Android" else if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest",
+                android.os.Process.myPid(), RuntimeHostPhase.STARTING), distro)
+            jobs[id] = entry
+            reconcileDns()
+            publish()
+            scope.launch { execute(entry, command, distro, policy) }
+        } catch (failure: Exception) {
+            val id = intent?.getStringExtra("requestId")
+            if (id != null && RuntimeHostProtocol.validId(id) && !claims.contains(id) &&
+                intent?.getStringExtra("generation") == generation && claims.claim(id)) {
+                jobs[id] = Entry(RuntimeHostSession(id, generation, "unknown", "unknown",
+                    android.os.Process.myPid(), RuntimeHostPhase.FAILED, detail = failure.message.orEmpty().take(512)))
+                    .apply { active = false }
+            }
+            publish()
+            idleIfNeeded()
+        }
+        return START_NOT_STICKY
+    }
+
+    private suspend fun execute(entry: Entry, command: String, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy) {
+        val tail = RuntimeHostTail()
+        var handle: RuntimeExecutionHandle? = null
+        var outcome = RuntimeHostPhase.FAILED
+        var code: Int? = null
+        var detail: String? = null
+        try {
+            journal.write(entry.session)
+            if (entry.stop || destroyed) { outcome = RuntimeHostPhase.CANCELLED; return }
+            val runtime = if (distro == null) RuntimeEnvironments.native(this)
+                else RuntimeEnvironments.independentLinux(this, distro, policy)
+            val shell = if (distro == null) "/system/bin/sh" else "/bin/sh"
+            val execution = (runtime as RuntimeEnvironment.Owned).startOwned(
+                RuntimeLaunchRequest(listOf(shell, "-c", command), redirectErrorStream = true),
+                recordNative = true, beforeLaunch = {
+                    if (entry.stop || destroyed) throw CancellationException("Stopped before command launch")
+                })
+            handle = execution
+            entry.execution = execution
+            main.post {
+                entry.session = entry.session.copy(phase = if (entry.stop) RuntimeHostPhase.STOPPING else RuntimeHostPhase.STARTING,
+                    executionId = execution.persistedId ?: execution.id.toString())
+                publish()
+            }
+            // Persist the native registration ID without persisting the command.
+            journal.write(entry.session.copy(executionId = execution.persistedId ?: execution.id.toString()))
+            if (entry.stop || destroyed) execution.terminateTree()
+            val process = execution.process
+            process.outputStream.close()
+            // Drain bounded chunks, not collectRuntimeCommand's full transcript.
+            val buffer = ByteArray(4096)
+            val input = process.inputStream
+            var lastUpdate = 0L
+            var lastProbe = 0L
+            var runningObserved = false
+            while (process.isAlive || input.available() > 0) {
+                if (entry.stop || destroyed) execution.terminateTree()
+                val probeAt = android.os.SystemClock.elapsedRealtime()
+                if (!runningObserved && !entry.stop && probeAt - lastProbe >= 500) {
+                    lastProbe = probeAt
+                    val registered = execution.persistedId?.let { id ->
+                        runCatching { RustTerminalRuntime.inspectStdio(this, id) }.getOrNull()
+                    }
+                    if (registered?.phase == RuntimeExecutionPhase.RUNNING) {
+                        runningObserved = true
+                        main.post {
+                            if (entry.active && !entry.stop) {
+                                entry.session = entry.session.copy(phase = RuntimeHostPhase.RUNNING)
+                                publish()
+                            }
+                        }
+                    }
+                }
+                val available = input.available()
+                if (available <= 0) { delay(25); continue }
+                val count = input.read(buffer, 0, minOf(available, buffer.size))
+                if (count > 0) tail.append(String(buffer, 0, count, Charsets.UTF_8))
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastUpdate >= 500) {
+                    lastUpdate = now
+                    val output = tail.toString()
+                    main.post {
+                        if (entry.active) { entry.session = entry.session.copy(outputTail = output); publish() }
+                    }
+                }
+            }
+            code = process.waitFor()
+            val observed = execution.persistedId?.let { id ->
+                runCatching { RustTerminalRuntime.inspectStdio(this, id) }.getOrNull()
+            }
+            outcome = when {
+                code == 125 || observed == null || observed.exitCode != code -> RuntimeHostPhase.LOST
+                observed.phase == RuntimeExecutionPhase.CANCELLED -> RuntimeHostPhase.CANCELLED
+                observed.phase != RuntimeExecutionPhase.EXITED -> RuntimeHostPhase.LOST
+                code == 0 -> RuntimeHostPhase.EXITED
+                else -> RuntimeHostPhase.NONZERO
+            }
+            if (outcome == RuntimeHostPhase.LOST) detail = "Supervisor completion not confirmed"
+            else if (code != null && code >= 128 && outcome == RuntimeHostPhase.NONZERO)
+                detail = "Exit code alone cannot distinguish signal from explicit exit"
+        } catch (failure: Exception) {
+            detail = failure.message.orEmpty().take(512)
+            outcome = if (handle != null) RuntimeHostPhase.LOST else
+                if (entry.stop && failure is CancellationException) RuntimeHostPhase.CANCELLED else RuntimeHostPhase.FAILED
+        } finally {
+            handle?.let { owned ->
+                val p = owned.process
+                if (p.isAlive) {
+                    runCatching { owned.terminateTree() }
+                    // Do not release foreground ownership while cleanup is pending.
+                    withContext(NonCancellable) {
+                        while (p.isAlive && !destroyed) delay(100)
+                    }
+                }
+                runCatching { p.inputStream.close() }
+                runCatching { p.errorStream.close() }
+                runCatching { p.outputStream.close() }
+            }
+            val output = tail.toString()
+            val finished = entry.session.copy(phase = outcome, exitCode = code, detail = detail, outputTail = output,
+                executionId = handle?.persistedId ?: entry.session.executionId)
+            val saved = runCatching { journal.write(finished) }.isSuccess
+            main.post {
+                entry.active = false
+                entry.session = if (saved) finished else finished.copy(detail = listOfNotNull(finished.detail,
+                    "Service metadata write failed").joinToString("; "))
+                reconcileDns()
+                publish()
+                idleIfNeeded()
+            }
+        }
+    }
+
+    private fun stopEntry(entry: Entry) {
+        if (!entry.active) return
+        entry.stop = true
+        entry.session = entry.session.copy(phase = RuntimeHostPhase.STOPPING)
+        entry.execution?.let { execution -> scope.launch { runCatching { execution.terminateTree() } } }
+        publish()
+    }
+
+    private fun addClient(client: Messenger) {
+        val binder = client.binder
+        if (binder in clients) return
+        require(clients.size < 8) { "Too many runtime clients" }
+        val death = IBinder.DeathRecipient { main.post { removeClient(binder) } }
+        binder.linkToDeath(death, 0)
+        clients[binder] = client to death
+        clientEnvironments[binder] = mutableSetOf()
+    }
+    private fun removeClient(binder: IBinder) {
+        clients.remove(binder)?.let { runCatching { binder.unlinkToDeath(it.second, 0) } }
+        clientEnvironments.remove(binder)
+        inspections.remove(binder)?.forEach { it.cancel() }
+        reconcileDns()
+        // Client death is not cancellation of its foreground jobs.
+    }
+
+    private fun reconcileDns() {
+        desiredDns.set(clientEnvironments.values.flatten().toSet() +
+            jobs.values.filter { it.active }.mapNotNull { it.distro })
+        if (!destroyed) scope.launch { LinuxGuestDns.retainOnly { desiredDns.get() } }
+    }
+    private fun send(client: Messenger, what: Int, data: Bundle) {
+        try { client.send(Message.obtain(null, what).apply { this.data = data }) }
+        catch (_: Exception) { removeClient(client.binder) }
+    }
+    private fun respond(client: Messenger, request: Bundle, fill: Bundle.() -> Unit) =
+        send(client, RuntimeHostProtocol.REPLY, RuntimeHostProtocol.envelope(request.getString("token").orEmpty()).apply(fill))
+    private fun current() = RuntimeHostSnapshot(generation, android.os.Process.myPid(), foreground, wake?.isHeld == true,
+        jobs.values.count { it.active }, jobs.values.toList().asReversed().sortedByDescending { it.active }.take(8).map { it.session })
+    private fun sendSnapshot(client: Messenger) = send(client, RuntimeHostProtocol.SNAPSHOT,
+        RuntimeHostProtocol.envelope().apply { putSerializable("snapshot", current()) })
+    private fun sendDns(client: Messenger, distro: LinuxTerminalRuntime, state: LinuxDnsState?) =
+        send(client, RuntimeHostProtocol.DNS_STATE, RuntimeHostProtocol.envelope().apply {
+            putString("distro", distro.name); putSerializable("state", state)
+        })
+
+    private fun dnsRequest(reply: Messenger, data: Bundle) {
+        val distro = LinuxTerminalRuntime.valueOf(checkNotNull(data.getString("distro")))
+        val operation = data.getString("operation")
+        val servers = data.getStringArrayList("servers")
+        require(servers == null || servers.size <= 3 && servers.all { it.length <= 128 })
+        val binder = reply.binder
+        require(binder in clients) { "Runtime client is not registered" }
+        if (operation == "unregister") {
+            clientEnvironments[binder]?.remove(distro)
+            reconcileDns()
+            respond(reply, data) {}
+            return
+        }
+        clientEnvironments[binder]?.add(distro)
+        reconcileDns()
+        if (operation == "inspect") require(inspections.values.sumOf { it.size } < 4) { "Too many inspections" }
+        val work = scope.launch(if (operation == "inspect") Dispatchers.IO else dnsDispatcher,
+            start = CoroutineStart.LAZY) {
+            val result = runCatching {
+                Bundle().apply {
+                    if (operation == "inspect") {
+                        putSerializable("report", LinuxNetworkDiagnostics.inspect(this@RuntimeHostService, distro,
+                            LinuxExecPolicy.valueOf(checkNotNull(data.getString("policy")))))
+                    } else {
+                        val state = when (operation) {
+                            "prepare" -> LinuxGuestDns.prepare(this@RuntimeHostService, distro)
+                            "configure" -> LinuxGuestDns.configure(this@RuntimeHostService, distro, servers)
+                            "guest" -> LinuxGuestDns.guest(this@RuntimeHostService, distro)
+                            "takeover" -> LinuxGuestDns.takeover(this@RuntimeHostService, distro, servers)
+                            "restore" -> LinuxGuestDns.restore(this@RuntimeHostService, distro)
+                            else -> error("Unknown DNS operation")
+                        }
+                        putSerializable("state", state)
+                    }
+                }
+            }
+            main.post {
+                if (!destroyed && binder in clients) respond(reply, data) {
+                    result.fold({ putAll(it) }, { putString("error", it.message.orEmpty().take(512)) })
+                }
+                reconcileDns()
+            }
+        }
+        if (operation == "inspect") {
+            inspections.getOrPut(binder) { mutableSetOf() }.add(work)
+            work.invokeOnCompletion { main.post { inspections[binder]?.remove(work) } }
+        }
+        work.start()
+    }
+
+    private fun promote() {
+        val manager = checkNotNull(getSystemService(NotificationManager::class.java))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL,
+            getString(ai.antigem.core.runtime.R.string.runtime_host_notification_channel), NotificationManager.IMPORTANCE_LOW))
+        if (!foreground) {
+            startForeground(NOTIFICATION, notification())
+            foreground = true
+        }
+    }
+
+    private fun notification(): Notification {
+        val stop = PendingIntent.getService(this, 1, Intent(this, RuntimeHostService::class.java).apply {
+            action = RuntimeHostProtocol.NOTIFICATION_STOP
+        }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(getString(ai.antigem.core.runtime.R.string.runtime_host_notification_title))
+            .setContentText(getString(ai.antigem.core.runtime.R.string.runtime_host_notification_count, jobs.values.count { it.active }))
+            .setOngoing(true).addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,
+                getString(ai.antigem.core.runtime.R.string.runtime_host_notification_stop), stop).build()).build()
+    }
+
+    private fun syncWake() {
+        val needed = foreground && jobs.values.any { it.active }
+        runCatching {
+            if (needed) {
+                if (wake == null) wake = checkNotNull(getSystemService(PowerManager::class.java))
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Agclio:runtime").apply { setReferenceCounted(false) }
+                if (wake?.isHeld != true) wake?.acquire()
+            } else if (wake?.isHeld == true) wake?.release()
+        }
+    }
+
+    private fun publish() {
+        if (destroyed) return
+        syncWake()
+        if (foreground) runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION, notification()) }
+        clients.values.toList().forEach { sendSnapshot(it.first) }
+    }
+
+    private fun idleIfNeeded() {
+        if (jobs.values.any { it.active }) return
+        if (foreground) { stopForeground(STOP_FOREGROUND_REMOVE); foreground = false }
+        syncWake()
+        publish()
+        if (startedId != 0) { stopSelfResult(startedId); startedId = 0 }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) { super.onTaskRemoved(rootIntent) }
+
+    override fun onDestroy() {
+        destroyed = true
+        val interrupted = jobs.values.any { it.active } || inspections.values.any { it.isNotEmpty() }
+        jobs.values.forEach { it.stop = true; runCatching { it.execution?.terminateTree() } }
+        scope.cancel()
+        LinuxGuestDns.stop()
+        clients.keys.toList().forEach(::removeClient)
+        runCatching { if (wake?.isHeld == true) wake?.release() }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+        // A destroyed service with work cannot leave a live parent PID behind.
+        // Only this private process exits; the existing Rust parent guard
+        // remains the final cleanup path. Idle bound-only instances need not exit.
+        if (interrupted) android.os.Process.killProcess(android.os.Process.myPid())
+    }
+
+    companion object {
+        private const val CHANNEL = "agclio-runtime"
+        private const val NOTIFICATION = 8807
+        fun isRuntimeProcess(context: Context): Boolean =
+            Application.getProcessName() == context.packageName + ":runtime"
+    }
+}

@@ -45,7 +45,8 @@ internal object RustProcessRuntime {
         workingDir: File,
         environment: Map<String, String>,
         redirectErrorStream: Boolean,
-        ownedTree: Boolean
+        ownedTree: Boolean,
+        recordId: String? = null
     ): RuntimeStdioProcess {
         require(argv.isNotEmpty() && File(argv.first()).isAbsolute) { "An absolute host executable is required" }
         require(workingDir.isAbsolute && workingDir.isDirectory) { "Missing host working directory" }
@@ -57,7 +58,8 @@ internal object RustProcessRuntime {
             .toString().toByteArray(Charsets.UTF_8)
         require(request.size <= MAX_REQUEST_BYTES) { "Rust runtime launch request is too large" }
 
-        val process = startSupervisor(context, workingDir, redirectErrorStream)
+        val record = recordId?.let { RustTerminalRuntime.createStdioRecord(context, it) }
+        val process = startSupervisor(context, workingDir, redirectErrorStream, record)
         val handle = RustStdioProcess(process)
         try {
             // The control frame is consumed once. From this point the pipes carry raw CLI stdio.
@@ -73,12 +75,13 @@ internal object RustProcessRuntime {
         }
     }
 
-    private fun startSupervisor(context: Context, workingDir: File, mergeStreams: Boolean): Process {
+    private fun startSupervisor(context: Context, workingDir: File, mergeStreams: Boolean, record: File? = null): Process {
         val binary = executable(context)?.takeIf { it.canExecute() }
             ?: throw IOException("Rust runtime core is unavailable in this APK")
         val nonce = UUID.randomUUID().toString().replace("-", "")
         val parentPid = android.os.Process.myPid().toString()
-        val builder = ProcessBuilder(binary.absolutePath, "stdio-v1", nonce, parentPid)
+        val builder = ProcessBuilder(listOf(binary.absolutePath, "stdio-v1", nonce, parentPid) +
+            listOfNotNull(record?.absolutePath))
             .directory(workingDir)
             .redirectErrorStream(mergeStreams)
         builder.environment().clear()

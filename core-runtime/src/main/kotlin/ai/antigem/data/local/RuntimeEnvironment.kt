@@ -119,7 +119,35 @@ sealed class RuntimeEnvironment {
         abstract fun plan(request: RuntimeLaunchRequest): LocalPtyLaunch
 
         final override fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle =
-            AndroidHostRuntime.startStdio(context, plan(request), request.redirectErrorStream)
+            startOwned(request)
+
+        internal fun startOwned(request: RuntimeLaunchRequest, recordNative: Boolean = false,
+            beforeLaunch: () -> Unit = {}): RuntimeExecutionHandle {
+            val linux = this as? IndependentLinux
+            val lease = linux?.let { LinuxEnvironmentLease.use(context, it.distro) }
+            val recordId = if (lease != null || recordNative) RustTerminalRuntime.newId() else null
+            try {
+                val launch = plan(request)
+                beforeLaunch()
+                if (lease != null) lease.arm("stdio", checkNotNull(recordId),
+                    checkNotNull(linux).executorSelection().executor?.id ?: "unknown")
+                val execution = AndroidHostRuntime.startStdio(context, launch, request.redirectErrorStream, recordId)
+                if (lease != null) {
+                    // A reader/collector can disconnect or cancel. Ownership is
+                    // tied to the actual supervisor wait, not that caller.
+                    Thread({
+                        try {
+                            val code = execution.process.waitFor()
+                            lease.complete(LinuxEnvironmentLease.confirmed(context, checkNotNull(recordId), code, true))
+                        } catch (_: Exception) { lease.close() }
+                    }, "linux-stdio-lease").apply { isDaemon = true; start() }
+                }
+                return execution
+            } catch (failure: Exception) {
+                lease?.close() // armed tickets remain on uncertain startup
+                throw failure
+            }
+        }
 
         final override fun startStdioProcess(
             argv: List<String>, workingDir: String, overrides: Map<String, String>, redirectErrorStream: Boolean
@@ -178,9 +206,11 @@ sealed class RuntimeEnvironment {
         // PRoot projections may require disk IO. Resolve at first execution,
         // not while rendering settings or querying the runtime identity.
         private val choice: LinuxExecutorSelection by lazy {
-            (selection ?: LinuxEnvironmentManager.selectExecutor(context, distro, preference,
-                requirements.copy(readOnlyMappings = requirements.readOnlyMappings || bridge != null || bridgeHandoff != null)))
-                .also { checkNotNull(it.selected) { it.reason } }
+            LinuxEnvironmentLease.use(context, distro).use {
+                (selection ?: LinuxEnvironmentManager.selectExecutor(context, distro, preference,
+                    requirements.copy(readOnlyMappings = requirements.readOnlyMappings || bridge != null || bridgeHandoff != null)))
+                    .also { checkNotNull(it.selected) { it.reason } }
+            }
         }
         internal fun executorSelection(): LinuxExecutorSelection = choice
         private val actualPolicy: LinuxExecPolicy get() =
@@ -189,9 +219,11 @@ sealed class RuntimeEnvironment {
             check(LinuxSystemBindings.hardlinkMetadata(LinuxEnvironmentManager.rootfs(context, distro)) ==
                 LinuxSystemBindings.HardlinkMetadata.CLEAR) { "Rootfs hardlink metadata is incompatible" }
             val chosen = actualPolicy
-            (tools ?: SharedTools.binding(context, distro, chosen)).also {
-                require(it.compatibleWith(chosen, distro.libc)) { "Shared component binding is incompatible" }
-                it.requireComponents(requirements)
+            LinuxEnvironmentLease.use(context, distro).use {
+                (tools ?: SharedTools.binding(context, distro, chosen)).also {
+                    require(it.compatibleWith(chosen, distro.libc)) { "Shared component binding is incompatible" }
+                    it.requireComponents(requirements)
+                }
             }
         }
         override val identity = RuntimeEnvironmentIdentity("app:linux:${distro.container}", RuntimeEnvironmentType.INDEPENDENT_LINUX)
@@ -210,8 +242,10 @@ sealed class RuntimeEnvironment {
             }
             return selected
         }
-        internal fun prepareManagedAgy(): String? = tools.cliMount("agy")?.let {
-            ManagedCliProjection.prepare(context, distro, it, "managed-hub", "agy")
+        internal fun prepareManagedAgy(): String? = LinuxEnvironmentLease.use(context, distro).use {
+            tools.cliMount("agy")?.let { mount ->
+                ManagedCliProjection.prepare(context, distro, mount, "managed-hub", "agy")
+            }
         }
 
         internal fun withBridge(executable: File): IndependentLinux {
@@ -388,9 +422,15 @@ object RuntimeEnvironments {
     fun initialize(context: Context) = ChrootManager.init(context.applicationContext)
 
     fun onAppExit(context: Context) {
-        LinuxGuestDns.stop()
-        RuntimeExecutions.onAppExit()
-        current(context).onAppExit()
+        // UI exit releases only this process's connection and legacy executions.
+        // The private runtime service has its own registry and observer.
+        try {
+            RuntimeExecutions.onAppExit()
+            current(context).onAppExit()
+        } finally {
+            if (RuntimeHostService.isRuntimeProcess(context)) LinuxGuestDns.stop()
+            else RuntimeHostClient.disconnect()
+        }
     }
 
     /** Phone runtime for local Bridge and terminal sessions. Remote connections are independent. */
@@ -450,11 +490,6 @@ object RuntimeEnvironments {
 
     /** OpenCode serve, native TUI and ACP use the same kernel-exec policy.
      * The selected distro and user settings are unchanged; no fallback to Crest. */
-    /** If an app-managed release is installed, use its exact launch snapshot or report a binding error.
-     * A user-installed CLI remains available when no managed release exists. */
-    fun resolveManagedCli(runtime: RuntimeEnvironment, id: String): String? =
-        (runtime as? RuntimeEnvironment.IndependentLinux)?.resolveManagedCli(id)
-
     fun openCodeExecution(context: Context, runtime: RuntimeEnvironment, workspace: File? = null): RuntimeEnvironment {
         val distro = independentDistro(runtime) ?: return runtime
         return independentLinux(context, distro, LinuxExecPolicy.KERNEL_EXEC, workspace)

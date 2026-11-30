@@ -1,0 +1,22 @@
+<resources>
+    <string name="runtime_host_title">独立后台命令</string>
+    <string name="runtime_host_boundary">仅非交互命令。退出界面不会停止此处任务；现有终端和 Agent 会话仍使用原有监管方式。</string>
+    <string name="runtime_host_status">服务 PID %1$d · 活跃 %2$d · 前台 %3$s · WakeLock %4$s</string>
+    <string name="runtime_host_disconnected">服务未连接，当前执行状态未知</string>
+    <string name="runtime_host_refresh">刷新服务连接及状态</string>
+    <string name="runtime_host_stop_all">停止全部独立命令</string>
+    <string name="runtime_host_start">后台执行</string>
+    <string name="runtime_host_command">Shell 命令</string>
+    <string name="runtime_host_command_hint">所选环境只执行一次该命令，不提供交互输入。仅保留有限输出尾部，不是完整终端历史。</string>
+    <string name="runtime_host_stop_hint">停止独立服务持有的全部命令，不影响旧 Termux 与 Agent 会话。</string>
+    <string name="runtime_host_pending">已提交请求，等待确认：%1$s</string>
+    <string name="runtime_host_request_unknown">请求结果未确认，不自动重发</string>
+    <string name="runtime_host_starting">启动中</string>
+    <string name="runtime_host_running">运行中</string>
+    <string name="runtime_host_stopping">停止中</string>
+    <string name="runtime_host_exited">正常退出</string>
+    <string name="runtime_host_nonzero">非零退出</string>
+    <string name="runtime_host_cancelled">已取消</string>
+    <string name="runtime_host_failed">启动失败</string>
+    <string name="runtime_host_unknown">监管中断或未知</string>
+</resources>
