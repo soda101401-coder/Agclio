@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  statuses: write
 
 concurrency:
   group: agclio-incremental-build-check
@@ -21,16 +20,15 @@ jobs:
     env:
       BASE_SHA: 19e7af6edb749cedf749d159fb28e22bca0ea9c9
       WORKSPACE_SHA: b0158f3f219f1486c8730b8185c57eabc3a9f388
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Mark cloud check running
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=incremental-build-check -f description="Cloud configuration and compilation" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Merge pinned parallel development inputs locally
+        id: integrate
         run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$BASE_SHA" "$WORKSPACE_SHA"
           git config user.name "Agclio CI"
           git config user.email "ci@users.noreply.github.com"
           git merge --no-edit "$BASE_SHA"
@@ -40,7 +38,7 @@ jobs:
       - name: Shell and Python syntax
         run: |
           set -euo pipefail
-          bash -n scripts/build-rust-android.sh scripts/build-crest-executor.sh scripts/build_all_apks.sh
+          for script in scripts/build-rust-android.sh scripts/build-crest-executor.sh scripts/build_all_apks.sh; do bash -n "$script"; done
           python3 -m py_compile scripts/verify-proot-bundle.py
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -70,7 +68,7 @@ jobs:
         run: ./gradlew :app:compileDebugKotlin --console=plain --max-workers=2
       - name: Rust Workspace compiler check
         id: rust
-        if: always() && !cancelled()
+        if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}
         run: |
           set -euo pipefail
           rustup show active-toolchain
@@ -88,4 +86,4 @@ jobs:
           if [[ "$JOB_STATUS" == success && "$CONFIG" == success && "$KOTLIN" == success && "$RUST" == success ]]; then state=success; fi
           desc="Gradle: $CONFIG; Kotlin: $KOTLIN; Rust: $RUST"
           printf '%s\n' "$desc" >> "$GITHUB_STEP_SUMMARY"
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=incremental-build-check -f description="$desc" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          printf 'Result: %s\n' "$state" >> "$GITHUB_STEP_SUMMARY"
