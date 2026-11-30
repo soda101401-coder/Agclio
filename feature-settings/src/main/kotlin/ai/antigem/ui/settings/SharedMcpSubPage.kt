@@ -46,6 +46,11 @@ internal fun SharedMcpSubPage(
         SharedMcpManager(context, agy, claude, codex, openCode, agents)
     }
     val scope = rememberCoroutineScope()
+    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+    val projectPath = project?.path?.takeIf { it.isNotBlank() }
+    val nativeAgy = usesNativeAgySettings()
+    var workspaceScope by remember(projectPath, nativeAgy) { mutableStateOf(false) }
+    val agyWorkspace = projectPath.takeIf { nativeAgy && workspaceScope }
     var snapshot by remember { mutableStateOf<SharedMcpSnapshot?>(null) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -55,7 +60,7 @@ internal fun SharedMcpSubPage(
     var expanded by remember { mutableStateOf<String?>(null) }
     var showPresets by remember { mutableStateOf(false) }
 
-    suspend fun refresh() { snapshot = manager.snapshot() }
+    suspend fun refresh() { snapshot = manager.snapshot(agyWorkspace) }
     fun perform(action: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -72,7 +77,8 @@ internal fun SharedMcpSubPage(
             }
         }
     }
-    LaunchedEffect(manager) {
+    LaunchedEffect(manager, agyWorkspace) {
+        snapshot = null
         busy = true
         try { refresh() }
         catch (cancelled: CancellationException) { throw cancelled }
@@ -81,6 +87,12 @@ internal fun SharedMcpSubPage(
     }
 
     SettingsSubPage(title = stringResource(R.string.shared_mcp_title), onBack = onDismiss) {
+        if (nativeAgy) {
+            DsSlidingSelector(options = listOf(DsSegmentOption(false, "AGY 全局"), DsSegmentOption(true, "AGY 工作区")),
+                selected = workspaceScope, onSelect = { if (!busy && (!it || projectPath != null)) workspaceScope = it }, equalWidth = true)
+            DsHintBanner(text = if (agyWorkspace == null) "AGY 分配写入官方全局 MCP 文件；其他 Agent 的作用域不变。"
+                else "AGY 分配写入当前工作区 .agents/mcp_config.json；其他 Agent 的作用域不变。")
+        }
         DsSettingsGroup(3) { index ->
             when (index) {
                 0 -> DsSettingsRow(title = stringResource(R.string.shared_mcp_add), icon = DsRoundedIcons.Add,
@@ -117,7 +129,7 @@ internal fun SharedMcpSubPage(
                         DsSettingsRow(title = agentName(agent), subtitle = label, trailing = {
                             DsSwitch(checked = state == SharedMcpState.ASSIGNED || state == SharedMcpState.PENDING_SESSION || state == SharedMcpState.MISSING,
                                 enabled = !busy && state in listOf(SharedMcpState.OFF, SharedMcpState.ASSIGNED, SharedMcpState.PENDING_SESSION, SharedMcpState.MISSING),
-                                onCheckedChange = { next -> perform { manager.assign(def.id, agent, next) } })
+                                onCheckedChange = { next -> perform { manager.assign(def.id, agent, next, agyWorkspace) } })
                         })
                     }
                     if (def.assignments.isEmpty()) {

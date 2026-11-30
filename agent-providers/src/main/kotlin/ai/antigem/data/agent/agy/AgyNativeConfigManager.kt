@@ -149,6 +149,10 @@ class AgyNativeConfigManager(context: Context) {
         }
     }
 
+    /** Edit one member against an already inspected native revision. */
+    suspend fun patch(expected: AgyNativeConfigSnapshot, path: List<String>, value: JsonElement?): AgyNativeConfigSnapshot =
+        save(expected, AgyConfigPatch.change(expected.kind, expected.text, path, value))
+
     suspend fun inspect(kind: AgyNativeConfigKind): AgyNativeConfigSnapshot = inspect(AgyNativeConfigTarget(kind))
 
     suspend fun inspect(target: AgyNativeConfigTarget): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {

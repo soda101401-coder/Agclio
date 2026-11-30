@@ -3,6 +3,11 @@ package ai.antigem.data.agent.extensions
 import android.content.Context
 import android.util.AtomicFile
 import ai.antigem.data.agent.agy.AgyMcpManager
+import ai.antigem.data.agent.agy.AgyNativeConfigManager
+import ai.antigem.data.agent.agy.AgyNativeConfigKind
+import ai.antigem.data.agent.agy.AgyNativeConfigTarget
+import ai.antigem.data.agent.agy.AgyNativeConfigSnapshot
+import ai.antigem.data.agent.agy.validateNativeAgyConfig
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.claude.ClaudeMcpAddRequest
@@ -68,6 +73,7 @@ class SharedMcpManager(
     private val enabledAgents: Set<AgentKind>
 ) {
     private val app = context.applicationContext
+    private val nativeAgy = AgyNativeConfigManager(app)
     private val file = AtomicFile(File(app.noBackupFilesDir, "shared-mcp.json"))
     private val json = Json { ignoreUnknownKeys = false; encodeDefaults = true }
 
@@ -109,6 +115,30 @@ class SharedMcpManager(
         AgentKind.OPENCODE -> openCode != null
     }
 
+    private suspend fun nativeAgySnapshot(workspace: String?): AgyNativeConfigSnapshot =
+        nativeAgy.inspect(AgyNativeConfigTarget(AgyNativeConfigKind.MCP, workspace = workspace))
+
+    private fun nativeAgyKey(scope: String, snapshot: AgyNativeConfigSnapshot) =
+        "$scope|AGY|native|${snapshot.path}"
+
+    private fun nativeAgyEntries(snapshot: AgyNativeConfigSnapshot): Map<String, Native> =
+        (validateNativeAgyConfig(snapshot.kind, snapshot.text)["mcpServers"] as? JsonObject).orEmpty()
+            .mapValues { Native(it.value as? JsonObject) }
+
+    private fun nativeAgyExpected(def: SharedMcpDefinition) = nativeMcpConfig(def, AgentKind.AGY)
+
+    private fun nativeAgyState(def: SharedMcpDefinition, scope: String, snapshot: AgyNativeConfigSnapshot?): SharedMcpState {
+        if (snapshot == null) return SharedMcpState.UNAVAILABLE
+        val tracked = nativeAgyKey(scope, snapshot) in def.assignments
+        val legacy = snapshot.target.workspace == null && agyAcpAssignment(scope) in def.assignments
+        val entry = nativeAgyEntries(snapshot)[def.nativeName]?.config
+        return when {
+            entry == null -> if (tracked || legacy) SharedMcpState.MISSING else SharedMcpState.OFF
+            tracked && matchesMcpConfig(nativeAgyExpected(def), entry) -> SharedMcpState.ASSIGNED
+            else -> SharedMcpState.CONFLICT
+        }
+    }
+
     private suspend fun agyConfig(): JsonObject =
         Json.parseToJsonElement(IdeApiClient.getMcpConfig() ?: error("AGY configuration unavailable")).jsonObject
 
@@ -145,7 +175,7 @@ class SharedMcpManager(
         }
     }
 
-    suspend fun snapshot(): SharedMcpSnapshot = withContext(Dispatchers.IO) {
+    suspend fun snapshot(agyWorkspace: String? = null): SharedMcpSnapshot = withContext(Dispatchers.IO) {
         mutex.withLock {
             val defs = load()
             if (defs.isEmpty()) return@withLock SharedMcpSnapshot(defs, emptyMap())
@@ -160,12 +190,16 @@ class SharedMcpManager(
                     }
                 }.mapValues { it.value.await() }
             }
+            val native = if (scope != null && available(AgentKind.AGY) && agyAcpSelected()) try {
+                nativeAgySnapshot(agyWorkspace)
+            } catch (cancelled: CancellationException) { throw cancelled }
+              catch (_: Exception) { null } else null
             if (scope != null) checkScope(scope)
             SharedMcpSnapshot(defs, defs.associate { def ->
                 def.id to AgentKind.entries.associateWith { agent ->
                     when {
                         scope == null -> SharedMcpState.UNAVAILABLE
-                        agent == AgentKind.AGY && agyAcpSelected() -> SharedMcpState.UNAVAILABLE
+                        agent == AgentKind.AGY && agyAcpSelected() -> nativeAgyState(def, scope, native)
                         else -> state(def, agent, scope, configs[agent])
                     }
                 }
@@ -205,19 +239,49 @@ class SharedMcpManager(
         }
     }
 
-    suspend fun assign(id: String, agent: AgentKind, enable: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun assign(id: String, agent: AgentKind, enable: Boolean, agyWorkspace: String? = null) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val scope = scopeId()
             val list = load()
             val def = list.single { it.id == id }
             if (agent == AgentKind.AGY && agyAcpSelected()) {
-                check(!enable) {
-                    "AGY 由 CLI 原生管理 MCP，请使用 /mcp 或原生 mcp_config.json。"
-                }
+                check(available(agent))
+                val before = nativeAgySnapshot(agyWorkspace)
                 checkScope(scope)
                 check(agyAcpSelected()) { "AGY protocol changed; reopen shared MCP settings" }
-                val key = agyAcpAssignment(scope)
-                save(list.map { if (it.id == id) def.copy(assignments = def.assignments - key) else it })
+                val key = nativeAgyKey(scope, before)
+                val legacy = agyAcpAssignment(scope).takeIf { agyWorkspace == null }
+                val entry = nativeAgyEntries(before)[def.nativeName]?.config
+                val expected = nativeAgyExpected(def)
+                fun record(attached: Boolean) {
+                    val retained = if (legacy == null) def.assignments else def.assignments - legacy
+                    val next = if (attached) retained + key else retained - key
+                    save(list.map { if (it.id == id) def.copy(assignments = next) else it })
+                }
+                if (enable) {
+                    if (entry != null) {
+                        check(key in def.assignments && matchesMcpConfig(expected, entry)) {
+                            "Native MCP name conflict; no configuration overwritten"
+                        }
+                    } else {
+                        // Persist intent before creation; interrupted writes remain visible as MISSING.
+                        record(true)
+                        checkScope(scope)
+                        val after = nativeAgy.patch(before, listOf("mcpServers", def.nativeName), expected)
+                        check(nativeAgyEntries(after)[def.nativeName]?.config == expected)
+                    }
+                    record(true)
+                } else {
+                    if (entry != null) {
+                        // Refuse to remove user-added or changed fields, including tool settings.
+                        check(key in def.assignments && entry == expected) {
+                            "Native MCP has been customized; remove or reconcile it in native settings first"
+                        }
+                        val after = nativeAgy.patch(before, listOf("mcpServers", def.nativeName), null)
+                        check(def.nativeName !in nativeAgyEntries(after))
+                    }
+                    record(false)
+                }
                 return@withLock
             }
             check(agent != AgentKind.AGY || !agyOtherAcpSelected()) { "Custom ACP provider is not the native AGY target" }
