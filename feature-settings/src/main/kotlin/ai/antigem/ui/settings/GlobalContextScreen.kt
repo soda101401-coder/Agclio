@@ -270,6 +270,7 @@ private fun NativeGlobalContextRuntimePage(
     var preview by remember(target, nativeEntries) { mutableStateOf<NativeGlobalContextPublisher.Preview?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember(target) { mutableStateOf<String?>(null) }
+    var messageTone by remember(target) { mutableStateOf(DsStatusTone.NEUTRAL) }
     var confirm by remember(target, nativeEntries) { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var observations by remember(nativeEntries, revision) { mutableStateOf<Map<NativeGlobalContextTarget, NativeGlobalContextObservation>>(emptyMap()) }
@@ -285,13 +286,14 @@ private fun NativeGlobalContextRuntimePage(
         }
     }
     fun inspect(remove: Boolean) {
+        if (busy) return
         busy = true
         preview = null
         message = null
         scope.launch {
             try { preview = publisher.preview(target, remove, expectedRuntimeId = runtimeId) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (failure: Exception) { message = failure.message ?: "读取失败。" }
+            catch (failure: Exception) { messageTone = DsStatusTone.DANGER; message = failure.message ?: "读取失败。" }
             finally { busy = false }
         }
     }
@@ -302,24 +304,35 @@ private fun NativeGlobalContextRuntimePage(
         }
         ai.antigem.ui.designsystem.DsHintBanner(text = "仅同步标记为原生文件的启用指令，当前 ${entries.count { it.nativeOnly && it.enabled && it.text.isNotBlank() }} 条。不包含应用内置提示、每轮指令或历史。原生文件可被同一运行环境的其他 CLI 使用，不能视为账户隔离。")
         ai.antigem.ui.designsystem.DsHintBanner(text = "此处管理默认用户级路径；自定义配置、CLI 启动参数及真实加载状态以原生客户端为准。每个目标独立发布；停用、修改、删除指令后请重新同步已发布目标。")
-        DsSectionHeader("原生指令同步状态")
-        Text("当前运行环境 · 按实际文件核验，不代表 CLI 已加载", style = AntiGemDesign.typography.rowSubtitle)
+        DsSectionHeader("原生指令同步状态", subtitle = "当前运行环境 · 按实际文件核验，不代表 CLI 已加载")
+        if (checking && !busy) ai.antigem.ui.designsystem.DsLoadingRow("正在核验各目标文件…")
         DsSettingsGroup(NativeGlobalContextTarget.entries.size) { index ->
             val destination = NativeGlobalContextTarget.entries[index]
             val observation = observations[destination]
             val state = observation?.state
             val label = if (observation?.diagnostic != null && state != NativeGlobalContextState.UNAVAILABLE)
                 "${state?.label.orEmpty()} · 加载路径待确认" else state?.label ?: "核验中"
-            DsSettingsRow(title = destination.label,
-                subtitle = observation?.diagnostic ?: observation?.path,
-                trailingText = label, showChevron = true, enabled = !busy,
-                onClick = { target = destination })
+            Column(Modifier.fillMaxWidth()) {
+                DsSettingsRow(title = destination.label,
+                    subtitle = label, showChevron = true, enabled = !busy,
+                    onClick = { target = destination })
+                observation?.let { item ->
+                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        item.path?.let { SelectionContainer { Text(it, style = AntiGemDesign.typography.rowSubtitle) } }
+                        item.diagnostic?.let { ai.antigem.ui.designsystem.DsHintBanner(text = it,
+                            tone = if (state == NativeGlobalContextState.UNAVAILABLE) DsStatusTone.DANGER else DsStatusTone.WARNING) }
+                    }
+                }
+            }
         }
         DsButton(text = if (checking && !busy) "重新核验全部" else "刷新同步状态",
             kind = DsButtonKind.TEXT, enabled = !busy, onClick = { revision++ })
         DsSectionHeader("同步目标")
-        SettingsSegments(NativeGlobalContextTarget.entries.map { it to it.label }, target,
-            { if (!busy) target = it })
+        ai.antigem.ui.designsystem.DsSlidingSelector(
+            options = NativeGlobalContextTarget.entries.map { ai.antigem.ui.designsystem.DsSegmentOption(it, it.label) },
+            selected = target, onSelect = { if (!busy) target = it },
+            enabled = !busy, modifier = Modifier.fillMaxWidth())
         DsButton(text = "预览同步", enabled = !busy, onClick = { inspect(false) })
         DsButton(text = "预览撤销此目标", kind = DsButtonKind.TEXT, enabled = !busy, onClick = { inspect(true) })
         preview?.let { p ->
@@ -332,25 +345,27 @@ private fun NativeGlobalContextRuntimePage(
             if (!p.changed) Text("受管内容已一致，无需写入。")
         }
         if (busy) ai.antigem.ui.designsystem.DsLoadingRow("正在核对原生指令…")
-        message?.let { ai.antigem.ui.designsystem.DsHintBanner(text = it) }
+        message?.let { ai.antigem.ui.designsystem.DsHintBanner(text = it, tone = messageTone) }
     }
     if (confirm) DsConfirmDialog(title = "同步原生全局指令",
         message = "仅替换目标文件中的 Agclio 管理区块，保留其他用户指令。原生 CLI 可能需要重新启动或新建会话才能生效。",
-        confirmLabel = "写入", dismissLabel = "取消", onDismiss = { confirm = false },
+        confirmLabel = "写入", dismissLabel = "取消", confirmEnabled = !busy && preview?.changed == true, onDismiss = { confirm = false },
         onConfirm = {
             confirm = false
             val p = preview
-            if (p != null) {
+            if (!busy && p?.changed == true) {
                 busy = true
                 scope.launch {
                     try {
                         val result = publisher.publish(p)
                         preview = null
+                        messageTone = DsStatusTone.SUCCESS
                         message = "已保存并核对 ${result.path}；实际加载由 CLI 确认。"
                         revision++
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (failure: Exception) {
                         preview = null
+                        messageTone = DsStatusTone.DANGER
                         message = failure.message ?: "同步失败，请重新预览。"
                         revision++
                     } finally { busy = false }

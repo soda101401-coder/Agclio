@@ -141,19 +141,20 @@ internal fun AgyNativeConfigScreen(
                         DsSettingsRow(title = "编辑原生配置", expanded = showEditor,
                             onClick = { showEditor = !showEditor })
                         DsExpandableContent(expanded = showEditor) {
-                            if (kind.skill && !state.exists) Text("按官方格式添加 YAML frontmatter（description 必填）及 Markdown 指令。",
-                                style = MaterialTheme.typography.bodySmall)
-                            else if (kind.named && kind.markdown && !state.exists) Text("按官方规则格式添加 YAML frontmatter 和 trigger。",
-                                style = MaterialTheme.typography.bodySmall)
-                            else if (!kind.markdown) Text("配置可能包含密钥，请勿共享。",
-                                style = MaterialTheme.typography.bodySmall)
-                            DsTextField(value = draft, onValueChange = { draft = it; saved = false },
-                                enabled = !busy, singleLine = false, minLines = 8, maxLines = 22,
-                                placeholder = if (kind.markdown) "Markdown" else "{}")
-                            DsActionPair(secondaryLabel = "重新读取", primaryLabel = "保存",
-                                onSecondary = { if (draft != state.text) confirmReload = true else perform(false) },
-                                onPrimary = { confirmSave = true },
-                                primaryEnabled = !busy && draft != state.text, secondaryEnabled = !busy)
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (kind.skill && !state.exists) Text("按官方格式添加 YAML frontmatter（description 必填）及 Markdown 指令。",
+                                    style = MaterialTheme.typography.bodySmall)
+                                else if (kind.named && kind.markdown && !state.exists) Text("按官方规则格式添加 YAML frontmatter 和 trigger。",
+                                    style = MaterialTheme.typography.bodySmall)
+                                else if (!kind.markdown) DsHintBanner(text = "配置可能包含密钥，请勿共享。", tone = DsStatusTone.WARNING)
+                                DsTextField(value = draft, onValueChange = { draft = it; saved = false },
+                                    enabled = !busy, singleLine = false, minLines = 8, maxLines = 22,
+                                    placeholder = if (kind.markdown) "Markdown" else "{}")
+                                DsActionPair(secondaryLabel = "重新读取", primaryLabel = "保存",
+                                    onSecondary = { if (draft != state.text) confirmReload = true else perform(false) },
+                                    onPrimary = { confirmSave = true },
+                                    primaryEnabled = !busy && draft != state.text, secondaryEnabled = !busy)
+                            }
                         }
                     }
                 }

@@ -615,13 +615,13 @@ private fun ProjectMemoryIndexPanel(
     val entries = memories.filter { it.isProject && it.project == project && it.id.isNotBlank() }
     var destination by remember(project, storageScope) { mutableStateOf(ai.antigem.data.memory.ProjectMemoryTarget.SHARED) }
     var selected by remember(project, storageScope, destination) { mutableStateOf<Set<String>>(emptySet()) }
-    var loaded by remember(project, storageScope, destination) { mutableStateOf(false) }
-    var missingRefs by remember(project, storageScope, destination) { mutableStateOf(0) }
-    var preview by remember(project, storageScope, destination) { mutableStateOf<ai.antigem.data.memory.ProjectMemoryDistributor.Preview?>(null) }
+    var loaded by remember(project, storageScope, destination, memories) { mutableStateOf(false) }
+    var missingRefs by remember(project, storageScope, destination, memories) { mutableStateOf(0) }
+    var preview by remember(project, storageScope, destination, memories) { mutableStateOf<ai.antigem.data.memory.ProjectMemoryDistributor.Preview?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var saved by remember { mutableStateOf<String?>(null) }
-    var confirm by remember { mutableStateOf(false) }
+    var saved by remember(destination) { mutableStateOf<String?>(null) }
+    var confirm by remember(destination, memories) { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var inventory by remember(project, storageScope, memories, revision) {
         mutableStateOf<List<ai.antigem.data.memory.ProjectMemoryIndexObservation>?>(null)
@@ -645,6 +645,7 @@ private fun ProjectMemoryIndexPanel(
         try {
             val snapshot = distributor.inspect(project, storageScope, destination)
             val refs = ai.antigem.data.memory.ProjectMemoryIndex.references(snapshot.text)
+            ensureActive()
             selected = entries.filter {
                 runCatching { ai.antigem.data.memory.ProjectMemoryIndex.reference(it, project) in refs }.getOrDefault(false)
             }.map { it.id }.toSet()
@@ -675,7 +676,7 @@ private fun ProjectMemoryIndexPanel(
             },
             selected = destination,
             onSelect = { if (!busy) { saved = null; destination = it } },
-            equalWidth = true,
+            enabled = !busy, equalWidth = true,
             modifier = Modifier.fillMaxWidth()
         )
         DsSectionHeader("分配状态")
@@ -689,10 +690,10 @@ private fun ProjectMemoryIndexPanel(
                     showChevron = true, enabled = !busy, onClick = { destination = item.target })
             }
         } else if (inventoryError != null) DsHintBanner(text = inventoryError.orEmpty(), tone = DsStatusTone.DANGER)
-        else Text("正在核验各目标索引…", style = AntiGemDesign.typography.rowSubtitle)
-        DsButton(text = "刷新分配状态", kind = DsButtonKind.TEXT, enabled = !busy, onClick = { revision++ })
-        if (!loaded && !busy) DsButton(text = "重新读取索引", onClick = { revision++ })
-        if (missingRefs > 0) DsHintBanner(text = "有 $missingRefs 条已发布引用没有匹配现存记忆；再次发布将清除它们。")
+        else if (!busy) DsLoadingRow("正在核验各目标索引…")
+        DsButton(text = if (loaded) "刷新分配状态" else "重新读取索引", kind = DsButtonKind.TEXT,
+            enabled = !busy, onClick = { loaded = false; preview = null; saved = null; revision++ })
+        if (loaded && missingRefs > 0) DsHintBanner(text = "有 $missingRefs 条已发布引用没有匹配现存记忆；再次发布将清除它们。", tone = DsStatusTone.WARNING)
         if (entries.isNotEmpty()) {
             DsSettingsGroup(entries.size) { index ->
                 val memory = entries[index]
@@ -744,19 +745,19 @@ private fun ProjectMemoryIndexPanel(
         }
         if (busy) DsLoadingRow("正在核对项目及记忆文件…")
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        saved?.let { DsHintBanner(text = it) }
+        saved?.let { DsHintBanner(text = it, tone = DsStatusTone.SUCCESS) }
     }
     if (confirm) {
         DsConfirmDialog(
             title = "更新项目知识索引",
             message = "以本次选中的引用替换 Agclio 管理区块。原有用户指令和记忆正文不变。空选择将移除已发布的引用；不会自动提交 Git。",
             confirmLabel = "发布",
-            dismissLabel = "取消",
+            dismissLabel = "取消", confirmEnabled = !busy && loaded && preview?.hasChanges == true,
             onDismiss = { confirm = false },
             onConfirm = {
                 confirm = false
                 val p = preview
-                if (p != null) {
+                if (!busy && loaded && p?.hasChanges == true) {
                     busy = true
                     error = null
                     scope.launch {
