@@ -606,12 +606,7 @@ internal fun ServersSubScreen(
             }
         }
         if (!remote && !phoneChroot && phoneLinux == null) {
-            TermuxStdioBackendSettings(authPrefs, cardBg, enabled = !applying &&
-                !AuthPreferences.currentRemoteMode && RuntimeEnvironments.current(context).identity.type == ai.antigem.data.local.RuntimeEnvironmentType.TERMUX) {
-                saveFeedback = "执行后端已保存，旧服务已停止。重新打开应用以连接新后端。"
-                saveIsError = false
-                showRestartDialog = true
-            }
+            TermuxStdioBackendSettings(cardBg)
         }
         if (!remote && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             val allFilesGranted by rememberStoragePermission()

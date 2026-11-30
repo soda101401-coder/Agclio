@@ -208,9 +208,9 @@
     <string name="agclio_skills_installing">Downloading and installing…</string>
     <string name="agclio_extensions_scope">Shared skills are downloaded once and enabled per Agent. Shared MCP servers are assigned per Agent. Agent-specific configurations remain independent.</string>
     <string name="termux_execution_backend">Termux stdio backend</string>
-    <string name="termux_backend_default">Default execution path</string>
+    <string name="termux_backend_default">Android launcher · development ABI only</string>
     <string name="termux_backend_checking">Checking the Rust kernel…</string>
     <string name="termux_backend_unavailable">Rust kernel unavailable in this APK</string>
-    <string name="termux_backend_new_processes">Experimental · applies to new Termux stdio processes</string>
-    <string name="termux_backend_check_failed">The Rust kernel could not start. Go remains selected.</string>
+    <string name="termux_backend_new_processes">Rust supervisor for new Termux stdio processes</string>
+    <string name="termux_backend_check_failed">The Rust kernel could not start.</string>
 </resources>

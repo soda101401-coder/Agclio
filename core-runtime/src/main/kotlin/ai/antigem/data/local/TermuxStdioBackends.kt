@@ -1,6 +1,6 @@
 package ai.antigem.data.local
 
-import ai.antigem.data.preferences.AuthPreferences
+import android.os.Build
 import android.content.Context
 import java.io.File
 
@@ -23,8 +23,11 @@ object TermuxStdioBackends {
 
     internal fun selected(rust: Boolean): TermuxStdioBackend = if (rust) RustStdioBackend else legacy
 
-    internal fun rustSelected(context: Context): Boolean =
-        AuthPreferences.getInstance(context).useRustStdioSync()
+    /** Production ARM64 always uses the Rust supervisor. Old UI preferences
+     * cannot opt out of native ownership. The Android process launcher is
+     * retained for unsupported development ABIs, not as a Go Bridge fallback. */
+    fun rustSelected(context: Context): Boolean =
+        Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" || rustPackaged(context)
 
     internal fun rustExecutable(context: Context): File? =
         RustProcessRuntime.executable(context)?.takeIf(File::canExecute)

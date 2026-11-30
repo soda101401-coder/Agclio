@@ -208,9 +208,9 @@
     <string name="agclio_skills_installing">正在下载并安装…</string>
     <string name="agclio_extensions_scope">共享技能只下载一次，按 Agent 启用；共享 MCP 按 Agent 分配。各 Agent 的专属配置保持独立。</string>
     <string name="termux_execution_backend">Termux 标准输入输出后端</string>
-    <string name="termux_backend_default">默认执行路径</string>
+    <string name="termux_backend_default">Android 原生启动器 · 仅开发架构</string>
     <string name="termux_backend_checking">正在检查 Rust 内核…</string>
     <string name="termux_backend_unavailable">此 APK 未提供可用的 Rust 内核</string>
-    <string name="termux_backend_new_processes">实验性 · 适用于新启动的 Termux stdio 进程</string>
-    <string name="termux_backend_check_failed">Rust 内核启动失败，仍使用 Go。</string>
+    <string name="termux_backend_new_processes">新启动的 Termux stdio 进程由 Rust 内核监管</string>
+    <string name="termux_backend_check_failed">Rust 内核启动失败。</string>
 </resources>
