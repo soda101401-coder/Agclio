@@ -13,7 +13,7 @@ use std::{
     collections::HashSet,
     fs::{self, OpenOptions},
     io::{self, Read, Write},
-    os::unix::fs::OpenOptionsExt,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
@@ -49,6 +49,47 @@ fn revision(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
+// Match SharedMcpDefinition's Kotlin schema. A native transport is only
+// projected after validation; do not accept invalid catalog data at the host boundary.
+fn valid_transport(item: &Value) -> bool {
+    let Some(fields) = item.as_object() else { return false; };
+    if fields.keys().any(|k| !matches!(k.as_str(), "id" | "name" | "url" | "headers" | "command" | "env" | "assignments")) {
+        return false;
+    }
+    let url = match fields.get("url") {
+        Some(v) => match v.as_str() { Some(s) => s, None => return false },
+        None => "",
+    };
+    let command = match fields.get("command") {
+        Some(v) => match v.as_array() {
+            Some(a) if a.iter().all(Value::is_string) => Some(a),
+            _ => return false,
+        },
+        None => None,
+    };
+    for key in ["headers", "env"] {
+        if fields.get(key).is_some_and(|v| !v.as_object().is_some_and(|m| m.values().all(Value::is_string))) {
+            return false;
+        }
+    }
+    let empty_map = |key: &str| fields.get(key).and_then(Value::as_object).is_none_or(|m| m.is_empty());
+    if url.trim().is_empty() {
+        return command.and_then(|a| a.first()).and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty()) && empty_map("headers");
+    }
+    if !command.is_none_or(|a| a.is_empty()) || !empty_map("env") ||
+        url.chars().any(|ch| ch.is_whitespace() || ch.is_control() || ch == '\\') {
+        return false;
+    }
+    let authority = match url.strip_prefix("http://").or_else(|| url.strip_prefix("https://")) {
+        Some(s) => s.split(['/', '?', '#']).next().unwrap_or_default(),
+        None => return false,
+    };
+    if authority.is_empty() || authority.contains('@') { return false; }
+    url::Url::parse(url).is_ok_and(|u| u.host_str().is_some_and(|host| !host.is_empty())
+        && u.username().is_empty() && u.password().is_none())
+}
+
 fn validate(value: &Value) -> io::Result<()> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid shared MCP catalog");
     let list = value.as_array().ok_or_else(invalid)?;
@@ -67,7 +108,9 @@ fn validate(value: &Value) -> io::Result<()> {
         {
             return Err(invalid());
         }
-        if item.get("assignments").is_some_and(|a| !a.is_array()) { return Err(invalid()); }
+        if item.get("assignments").is_some_and(|a| !a.is_array()) || !valid_transport(item) {
+            return Err(invalid());
+        }
     }
     Ok(())
 }
@@ -76,7 +119,7 @@ fn load(path: &Path) -> io::Result<(Value, String)> {
     let bytes = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path) {
         Ok(file) => {
             let metadata = file.metadata()?;
-            if !metadata.is_file() || metadata.len() > MAX_BYTES {
+            if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() > MAX_BYTES {
                 return Err(io::Error::other("Invalid catalog file"));
             }
             let mut bytes = Vec::new();
@@ -141,6 +184,29 @@ async fn write(State(state): State<Catalog>, Json(update): Json<Update>) -> Resp
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn transport_validation_rejects_mixed_or_malformed_config() {
+        let base = json!({"id":"1234567890abcdef1234567890abcdef","name":"test","url":"https://example.com/mcp",
+            "headers":{"Authorization":"Bearer example"}});
+        assert!(validate(&json!([base.clone()])).is_ok());
+        for (key, value) in [
+            ("url", json!("https://@example.com/mcp")),
+            ("url", json!("file:///tmp/mcp")),
+            ("headers", json!({"Authorization":42})),
+            ("env", json!({"SECRET":"x"})),
+            ("command", json!(["tool"])),
+            ("unknown", json!(true)),
+        ] {
+            let mut next = base.clone();
+            next[key] = value;
+            assert!(validate(&json!([next])).is_err(), "{key}");
+        }
+        let mut local = json!({"id":"1234567890abcdef1234567890abcdef","name":"test","command":["tool"],"env":{"TOKEN":"example"}});
+        assert!(validate(&json!([local.clone()])).is_ok());
+        local["command"] = json!([" "]);
+        assert!(validate(&json!([local])).is_err());
+    }
+
     #[test]
     fn preserves_existing_catalog_and_rejects_stale_or_corrupt_updates() {
         let dir = tempfile::tempdir().unwrap();

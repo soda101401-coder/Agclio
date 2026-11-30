@@ -33,7 +33,7 @@ RustLocalBridge.Session 使用启动 nonce 作为本次宿主代次；认证 /ap
 
 ## AGY 原生插件安装
 
-Google 官方文档 https://antigravity.google/docs/plugins?app=antigravity 已列出 `agy plugin install https://github.com/<owner>/<repo>` 及 `agy plugin list --json`。本地仓库根链接走现有 AgyNativePluginManager 的串行管理、原生运行环境和安装后列表核验；不新增插件执行器，不通过 AI 提示词代替安装，失败后不自动重试 Go。远程保留旧 Go 接口。本地指定分支/子目录使用现有 Android 下载、Rust 有界归档解包暂存及 AGY 官方本地目录安装，保留原 ref 和路径语义。
+Google 官方文档 https://antigravity.google/docs/plugins?app=antigravity 已列出 `agy plugin install https://github.com/<owner>/<repo>` 及 `agy plugin list --json`。本地仓库根链接走现有 AgyNativePluginManager 的串行管理、原生运行环境和安装后列表核验；不新增插件执行器，不通过 AI 提示词代替安装，失败后不自动重试 Go。远程与 root chroot 保留旧 Go 接口。Termux/独立 Linux 指定分支/子目录使用现有 Android 下载、Rust 有界归档解包暂存及 AGY 官方本地目录安装，保留原 ref 和路径语义。
 
 ## Go 入口与 Android 调用方清单
 
@@ -58,4 +58,8 @@ Google 官方文档 https://antigravity.google/docs/plugins?app=antigravity 已�
 
 ## AGY 指定来源安装
 
-参考 https://antigravity.google/docs/marketplace 及原 Go installAgyPlugin。指定 ref/子目录沿用 Skills 归档下载与解析，在选定 Agent HOME 的私有 .agclio/plugin-staging/<token>/<原目录名> 暂存，保持环境租约及宿主绑定直至原生 `agy plugin install <local-path>` 和列表核验完成；通过同一认证宿主清理临时目录。直接 argv 使用既有 Rust stdio 进程监管，不再走 shell 拼接。异常退出/宿主更换时可能留下隔离暂存目录，未自动跨代次删除；root chroot 的非根链接暂不支持新暂存路径。未构建、未运行测试或 CLI 实测。
+参考 https://antigravity.google/docs/marketplace 及原 Go installAgyPlugin。指定 ref/子目录沿用 Skills 归档下载与解析，在选定 Agent HOME 的私有 .agclio/plugin-staging/<token>/<原目录名> 暂存，保持环境租约及宿主绑定直至原生 `agy plugin install <local-path>` 和列表核验完成；通过同一认证宿主清理临时目录。直接 argv 使用既有 Rust stdio 进程监管，不再走 shell 拼接。异常退出/宿主更换时可能留下隔离暂存目录，未自动跨代次删除；root chroot 保留旧 Go 安装入口。未构建、未运行测试或 CLI 实测。
+
+## 公共 MCP 目录边界校验
+
+Rust 目录服务补齐与 Kotlin SharedMcpDefinition 一致的字段类型、命令/HTTP transport 互斥及 URL 基本检查，拒绝非 HTTP(S)、用户信息、混合 transport、非法字段和硬链接目录文件。原 ID、分配、headers/env 及旧默认字段仍兼容，失败不覆盖原目录；错误不返回配置内容。没有迁移原生 Agent 认证或改变凭据格式。独立 Keystore 凭据存储需定义旧 APK 回退和原生配置投影的兼容策略，暂不改写现有用户凭据。源码回归用例未执行。

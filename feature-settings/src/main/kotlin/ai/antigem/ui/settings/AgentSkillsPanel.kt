@@ -41,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.skills.AgentSkillDto
 import ai.antigem.data.agent.agy.AgyNativePluginManager
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.preferences.AuthPreferences
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
@@ -445,9 +447,11 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
         output = null
         scope.launch {
             val input = source.trim()
-            val result = if (AuthPreferences.isRemoteEndpoint()) {
-                // Remote Go remains compatible. Never retry a native request
-                // through another backend after dispatch.
+            val runtimeType = RuntimeEnvironments.current(context).identity.type
+            val result = if (AuthPreferences.isRemoteEndpoint() ||
+                runtimeType == RuntimeEnvironmentType.UBUNTU_CHROOT) {
+                // Existing rooted chroot and remote Go remain compatible.
+                // Never retry a native request through another backend after dispatch.
                 AgentSkillsClient.installAgyPlugin(input)
             } else {
                 runCatching { manager.installRepository(input) }.onSuccess {
