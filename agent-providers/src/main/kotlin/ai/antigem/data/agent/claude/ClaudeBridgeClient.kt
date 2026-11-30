@@ -114,30 +114,26 @@ class ClaudeBridgeClient(
             Result.failure(failure)
         }
 
-    fun ownsRustChat(id: String) = RustClaudeRuntime.routesNativeChat(id)
+    fun ownsRustChat(id: String) = !AuthPreferences.isRemoteEndpoint()
 
     suspend fun history(sessionId: String, full: Boolean = false): Result<ClaudeHistoryResponse> {
-        val retired = try { RustClaudeRuntime.routesNativeChat(sessionId) || RustClaudeRuntime.nativeManagerRetired() }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { return Result.failure(failure) }
-        if (retired) {
-            try {
-                val binding = RustClaudeRuntime.recoverBinding(sessionId)
-                if (binding != null) return Result.success(ClaudeJson.decodeFromString<ClaudeHistoryResponse>(binding.history(full)))
-                nativeManage<ClaudeHistoryResponse>("offline-history", args = org.json.JSONObject().put("id", sessionId))?.let { return it }
-                if (RustClaudeRuntime.routesNativeChat(sessionId)) return Result.failure(IllegalStateException("Claude native history unavailable."))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                return Result.failure(failure)
-            }
+        if (AuthPreferences.isRemoteEndpoint())
+            return get("/sessions/$sessionId/history" + if (full) "?full=1" else "")
+        return try {
+            val binding = RustClaudeRuntime.recoverBinding(sessionId)
+            if (binding != null) Result.success(ClaudeJson.decodeFromString<ClaudeHistoryResponse>(binding.history(full)))
+            else nativeManage<ClaudeHistoryResponse>("offline-history", args = org.json.JSONObject().put("id", sessionId))
+                ?: Result.failure(IllegalStateException("Claude native history unavailable."))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
         }
-        return get("/sessions/$sessionId/history" + if (full) "?full=1" else "")
     }
 
     private suspend fun nativeHistoryMutation(id: String, operation: String, args: org.json.JSONObject = org.json.JSONObject()): Result<BridgeSimpleResponse>? =
         try {
-            if (!RustClaudeRuntime.routesNativeChat(id) && !RustClaudeRuntime.nativeManagerRetired()) null
+            if (AuthPreferences.isRemoteEndpoint()) null
             else nativeManage<BridgeSimpleResponse>(operation, args = args.put("id", id))
                 ?: Result.failure(IllegalStateException("Claude native history management unavailable."))
         } catch (cancelled: CancellationException) { throw cancelled }
@@ -152,7 +148,8 @@ class ClaudeBridgeClient(
 
     private suspend fun nativeStop(id: String, restart: Boolean): Result<BridgeSimpleResponse>? {
         return try {
-            if (!RustClaudeRuntime.routesNativeChat(id) && !RustClaudeRuntime.nativeManagerRetired()) return null
+            if (AuthPreferences.isRemoteEndpoint()) return null
+            check(RustClaudeRuntime.routesNativeChat(id) || RustClaudeRuntime.nativeManagerRetired()) { "Claude 旧管理器尚未完成退役。" }
             Result.success(ClaudeJson.decodeFromString<BridgeSimpleResponse>(RustClaudeRuntime.stopIdleOrBound(id, restart)))
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { Result.failure(failure) }
