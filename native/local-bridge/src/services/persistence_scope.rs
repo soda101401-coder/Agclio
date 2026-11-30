@@ -87,7 +87,7 @@ fn exclusive_leases(lease_root:&Path,selected:&str)->io::Result<Vec<fs::File>>{
     for entry in fs::read_dir(lease_root)?{
         let entry=entry?;
         let id=entry.file_name().into_string().map_err(|_|invalid("invalid environment lease name"))?;
-        if !distro(&id)||!entry.file_type()?.is_dir(){return Err(invalid("invalid environment lease directory"));}
+        if (id!="termux"&&!distro(&id))||!entry.file_type()?.is_dir(){return Err(invalid("invalid environment lease directory"));}
         ids.insert(id);
     }
     let mut held=Vec::new();
@@ -171,6 +171,19 @@ mod tests{
         assert_eq!(lock_file(root,"use.lock",true).unwrap_err().kind(),io::ErrorKind::WouldBlock);
         drop(reader);
         assert!(lock_file(root,"use.lock",true).is_ok());
+    }
+    #[test]
+    fn linux_restore_conflicts_with_termux_execution_lease(){
+        let temp=tempfile::tempdir().unwrap();
+        let root=temp.path().canonicalize().unwrap();
+        for id in ["termux","agclio-test"]{fs::create_dir(root.join(id)).unwrap();}
+        let running=lock_file(&root.join("termux"),"use.lock",false).unwrap();
+        assert_eq!(exclusive_leases(&root,"agclio-test").unwrap_err().kind(),io::ErrorKind::WouldBlock);
+        drop(running);
+        let held=exclusive_leases(&root,"agclio-test").unwrap();
+        assert_eq!(lock_file(&root.join("termux"),"use.lock",false).unwrap_err().kind(),io::ErrorKind::WouldBlock);
+        drop(held);
+        assert!(lock_file(&root.join("termux"),"use.lock",false).is_ok());
     }
     #[test]
     fn guest_mapping_never_uses_host_home_or_other_distro(){
