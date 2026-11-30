@@ -1888,7 +1888,7 @@ fun ChatScreen(
                 onRestoreChat = if (isReadOnlyChat || isAcpChat || isPaseoChat) null else {
                     {
                         val active = viewModel.currentConversation.value
-                        if (active?.id != conversationId || ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(active.workspaceUri) != path) {
+                        if (active == null || active.id != conversationId || ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(active.workspaceUri) != path) {
                             AppToastHelper.showToast("对话所属项目已切换，未回退对话。", ChatToastType.ERROR)
                         } else {
                             viewModel.revertAndEditLastUserMessage(msg) { restoredText ->
