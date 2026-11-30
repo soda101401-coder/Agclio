@@ -1490,6 +1490,88 @@ class CodexChatBackend(
         NativePolicy(profiles, restrictions, featureRequirements, diagnostics)
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
+    data class NativeRemoteStatus(val status: String, val serverName: String, val environmentId: String?)
+    data class NativeRemoteClient(val id: String, val name: String, val device: String?, val platform: String?, val lastSeen: Long?)
+
+    // Pairing artifacts are short-lived secrets: do not use a data class or persist/log them.
+    class NativeRemotePairing internal constructor(
+        val manualCode: String, val environmentId: String, val expiresAt: Long
+    )
+
+    private fun parseNativeRemoteStatus(raw: JsonElement): NativeRemoteStatus {
+        val status = raw.obj().str("status") ?: error("Invalid remote control status")
+        return NativeRemoteStatus(status, raw.obj().str("serverName").orEmpty(), raw.obj().str("environmentId"))
+    }
+
+    suspend fun nativeRemoteStatus(): Result<NativeRemoteStatus> =
+        client.rpc("remoteControl/status/read").mapCatching { parseNativeRemoteStatus(it) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    /** Explicit host-side control only; never enable on connection or app launch. */
+    suspend fun setNativeRemoteEnabled(enabled: Boolean): Result<NativeRemoteStatus> =
+        client.rpc(if (enabled) "remoteControl/enable" else "remoteControl/disable",
+            buildJsonObject { put("ephemeral", false) })
+            .mapCatching { parseNativeRemoteStatus(it) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    suspend fun nativeRemotePairing(): Result<NativeRemotePairing> = runCatching {
+        val status = nativeRemoteStatus().getOrThrow()
+        check(status.status == "connected" && !status.environmentId.isNullOrBlank()) { "Remote control is not connected." }
+        val raw = client.rpc("remoteControl/pairing/start", buildJsonObject { put("manualCode", true) }).getOrThrow().obj()
+        val id = raw.str("environmentId") ?: error("Missing pairing environment")
+        check(id == status.environmentId) { "Remote environment changed. Refresh and retry." }
+        val code = raw.str("manualPairingCode")?.takeIf { it.isNotBlank() } ?: error("No manual pairing code returned.")
+        val expires = raw.long("expiresAt") ?: error("Missing pairing expiration")
+        check(expires > System.currentTimeMillis() / 1000) { "Pairing code has expired." }
+        NativeRemotePairing(code, id, expires)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    suspend fun nativeRemotePairingClaimed(pairing: NativeRemotePairing): Result<Boolean> = runCatching {
+        check(pairing.expiresAt > System.currentTimeMillis() / 1000) { "Pairing code has expired." }
+        val status = nativeRemoteStatus().getOrThrow()
+        check(status.status == "connected" && status.environmentId == pairing.environmentId) { "Remote environment changed." }
+        client.rpc("remoteControl/pairing/status", buildJsonObject {
+            put("manualPairingCode", pairing.manualCode)
+        }).getOrThrow().obj().str("claimed")?.toBooleanStrictOrNull() ?: error("Invalid pairing status")
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    suspend fun nativeRemoteClients(environmentId: String): Result<List<NativeRemoteClient>> = runCatching {
+        val status = nativeRemoteStatus().getOrThrow()
+        check(status.status == "connected" && status.environmentId == environmentId) { "Remote environment changed." }
+        val devices = linkedMapOf<String, NativeRemoteClient>()
+        val seen = mutableSetOf<String>()
+        var cursor: String? = null
+        repeat(10) {
+            val raw = client.rpc("remoteControl/client/list", buildJsonObject {
+                put("environmentId", environmentId)
+                put("limit", 100)
+                cursor?.let { put("cursor", it) }
+            }).getOrThrow().obj()
+            val page = raw.a("data") ?: error("Invalid remote device list")
+            check(page.size <= 100) { "Unexpected remote device page size" }
+            for (entry in page.mapNotNull { it.obj() }) {
+                val id = entry.str("clientId") ?: continue
+                devices[id] = NativeRemoteClient(id, entry.str("displayName") ?: id,
+                    entry.str("deviceModel") ?: entry.str("deviceType"), entry.str("platform"), entry.long("lastSeenAt"))
+            }
+            val next = raw.str("nextCursor")
+            if (next.isNullOrBlank() || next == "null") return@runCatching devices.values.toList()
+            check(seen.add(next)) { "Repeated device pagination cursor" }
+            cursor = next
+        }
+        error("Device discovery exceeded 10 pages")
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    suspend fun revokeNativeRemoteClient(environmentId: String, clientId: String): Result<Unit> = runCatching {
+        val status = nativeRemoteStatus().getOrThrow()
+        check(status.status == "connected" && status.environmentId == environmentId) { "Remote environment changed." }
+        client.rpc("remoteControl/client/revoke", buildJsonObject {
+            put("environmentId", environmentId)
+            put("clientId", clientId)
+        }).getOrThrow()
+        Unit
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
     private var skillsJob: Job? = null
 
     data class NativeSkill(

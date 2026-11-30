@@ -64,4 +64,6 @@
     <string name="codex_hooks_subtitle">Native lifecycle hooks and trust</string>
     <string name="codex_features_title">Native features</string>
     <string name="codex_features_subtitle">Experimental features and effective policy</string>
+    <string name="codex_remote_control_title">Remote control</string>
+    <string name="codex_remote_control_subtitle">Official host pairing and connected devices</string>
 </resources>

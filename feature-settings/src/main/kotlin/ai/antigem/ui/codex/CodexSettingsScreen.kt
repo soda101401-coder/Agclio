@@ -93,6 +93,7 @@ enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     SKILLS(R.string.agent_settings_skills, R.string.agent_settings_add_skills_from_github_update_or_remove_them),
     HOOKS(R.string.codex_hooks_title, R.string.codex_hooks_subtitle),
     FEATURES(R.string.codex_features_title, R.string.codex_features_subtitle),
+    REMOTE_CONTROL(R.string.codex_remote_control_title, R.string.codex_remote_control_subtitle),
     SERVER(R.string.codex_settings_screen_server_install, R.string.agent_settings_install_update_and_restart_codex)
 }
 
@@ -120,7 +121,8 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                     if (state == CodexState.READY && account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" } ?: "已登录" else state.label,
                     agentStatusColor(state)),
                 row(CodexSettingsPage.USAGE, DsRoundedIcons.Usage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" }),
-                row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud)
+                row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud),
+                row(CodexSettingsPage.REMOTE_CONTROL, DsRoundedIcons.Security)
             ),
             listOf(
                 row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security, codexModeLabel(mode)),
@@ -145,6 +147,10 @@ fun CodexSettingsScreen(
     backend: CodexChatBackend,
     page: CodexSettingsPage = CodexSettingsPage.ACCOUNT
 ) {
+    if (page == CodexSettingsPage.REMOTE_CONTROL) {
+        CodexRemoteControlPage(backend)
+        return
+    }
     if (page == CodexSettingsPage.CLOUD) {
         CodexCloudSettings(backend)
         return
