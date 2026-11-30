@@ -152,7 +152,16 @@ object LocalServerManager {
                         val result = runCatching {
                             check(previous.selectionMatches(context) && isCurrentRustHost(previous.session))
                             check(!isBusy()) { "AGY is running a task" }
-                            operation(home)
+                            try {
+                                previous.session.agyHubRequest("reserve-store", previous.generation)
+                                check(previous.selectionMatches(context) && isCurrentRustHost(previous.session))
+                                operation(home)
+                            } finally {
+                                // Release even after a lost reservation response.
+                                // If release cannot be confirmed, the Rust host
+                                // refuses another bind while the reservation remains.
+                                previous.session.agyHubRequest("release-store", previous.generation)
+                            }
                         }
                         // Always attempt to rebind once, never repeat an archive mutation.
                         val resumed = try {
