@@ -67,6 +67,13 @@ class LinuxSystemManagementTest {
         assertTrue(report.diagnostics.contains("Permission denied"))
     }
 
+    @Test fun inodeAccountingDoesNotCountHardlinkAliasesTwice() {
+        val seen = LinuxSystemStorage.InodeSet()
+        assertTrue(seen.add(1, 42))
+        assertFalse(seen.add(1, 42))
+        assertTrue(seen.add(2, 42))
+    }
+
     @Test fun storageScopesAreDisjointAndExternalMountsExcluded() {
         val category = LinuxSystemStorage::category
         assertEquals(LinuxSystemStorage.Category.HOME, category("root/.config/a"))

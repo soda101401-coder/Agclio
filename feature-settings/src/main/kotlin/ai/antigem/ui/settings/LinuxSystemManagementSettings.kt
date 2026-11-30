@@ -62,6 +62,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     val navigator = LocalAppNavigator.current
     val scope = rememberCoroutineScope()
     var work by remember { mutableStateOf<Job?>(null) }
+    var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<LinuxSystemManagement.Observation?>(null) }
     var ports by remember { mutableStateOf<LinuxSystemManagement.PortReport?>(null) }
@@ -86,7 +87,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             try { block() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { error = failure.message ?: failure.javaClass.simpleName }
-            finally { work = null }
+            finally { work = null; submitting = false }
         }
         work = job
         job.start()
@@ -259,7 +260,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     }
     if (busy) {
         DsLoadingRow(stringResource(R.string.linux_system_reading))
-        action(stringResource(R.string.linux_maintenance_cancel), true) { work?.cancel() }
+        if (!submitting) action(stringResource(R.string.linux_maintenance_cancel), true) { work?.cancel() }
     }
     if (actions.isNotEmpty()) DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
         val item = actions[index]
@@ -293,6 +294,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             confirmEnabled = !activePackage && !busy && requested == null,
             onDismiss = { confirmation = null }, onConfirm = {
                 confirmation = null
+                submitting = true
                 perform { requested = LinuxSystemManagement.startPackage(context, distro, policy, request) }
             }, content = {
                 request.preview?.let { Text(it.output.take(24000), style = AntiGemDesign.typography.rowSubtitle) }

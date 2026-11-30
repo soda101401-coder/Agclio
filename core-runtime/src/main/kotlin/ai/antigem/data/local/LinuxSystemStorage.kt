@@ -24,6 +24,10 @@ object LinuxSystemStorage {
     private const val MAX_ENTRIES = 350_000
     private const val MAX_SCAN_MS = 30_000L
     private data class Inode(val device: Long, val inode: Long)
+    internal class InodeSet {
+        private val seen = HashSet<Inode>()
+        fun add(device: Long, inode: Long): Boolean = seen.add(Inode(device, inode))
+    }
     private class BudgetReached : RuntimeException()
 
     private val projections = listOf("opt/agclio/kernel-cli", "opt/agclio/kernel-tools", "opt/agclio/managed-hub")
@@ -54,7 +58,7 @@ object LinuxSystemStorage {
         val started = SystemClock.elapsedRealtime()
         val totals = linkedMapOf<Category, Usage>()
         val warnings = mutableListOf<String>()
-        val seen = HashSet<Inode>()
+        val seen = InodeSet()
         var visited = 0
         var complete = true
         fun check() {
@@ -75,7 +79,7 @@ object LinuxSystemStorage {
             fun count(path: Path, category: Category) {
                 val stat = Os.lstat(path.toString())
                 require(stat.st_dev == device)
-                if (!seen.add(Inode(stat.st_dev, stat.st_ino))) return
+                if (!seen.add(stat.st_dev, stat.st_ino)) return
                 val old = totals[category] ?: Usage()
                 val regular = (stat.st_mode and 61440) == 32768
                 totals[category] = Usage(old.logicalBytes + if (regular) stat.st_size.coerceAtLeast(0) else 0,

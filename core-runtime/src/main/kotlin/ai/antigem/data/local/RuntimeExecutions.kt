@@ -30,7 +30,8 @@ data class RuntimeExecutionStatus(
     val runtimeId: String? = null,
     val persistedId: String? = null,
     val stopRequested: Boolean = false,
-    val owner: RuntimeExecutionOwner = RuntimeExecutionOwner()
+    val owner: RuntimeExecutionOwner = RuntimeExecutionOwner(),
+    val registeredAt: Long? = null
 )
 
 data class PersistedRuntimeExecution(
@@ -60,6 +61,7 @@ class RuntimeExecutionHandle internal constructor(
 ) : RuntimeStdioProcess {
     override val process: Process get() = handle.process
     private val stopping = AtomicBoolean()
+    private val registeredAt = System.currentTimeMillis()
 
     fun status(): RuntimeExecutionStatus {
         val code = try {
@@ -67,11 +69,11 @@ class RuntimeExecutionHandle internal constructor(
         } catch (_: IllegalThreadStateException) {
             val requested = stopping.get()
             return RuntimeExecutionStatus(id, if (requested) RuntimeExecutionPhase.STOPPING else RuntimeExecutionPhase.RUNNING,
-                runtimeId = runtimeId, persistedId = persistedId, stopRequested = requested, owner = owner)
+                runtimeId = runtimeId, persistedId = persistedId, stopRequested = requested, owner = owner, registeredAt = registeredAt)
         }
         // This is the transport process exit, not proof that every descendant
         // was reaped. Native registration remains the source for that phase.
-        return RuntimeExecutionStatus(id, RuntimeExecutionPhase.EXITED, code, runtimeId, persistedId, stopping.get(), owner)
+        return RuntimeExecutionStatus(id, RuntimeExecutionPhase.EXITED, code, runtimeId, persistedId, stopping.get(), owner, registeredAt)
     }
 
     override fun terminateTree() {
