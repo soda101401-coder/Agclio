@@ -203,7 +203,10 @@ internal object TermuxBridgeAssets {
     private fun ensureBundledHelperScript(context: Context, scriptName: String): File = synchronized(bridgeUnpackLock) {
         require(scriptName in HELPER_SCRIPT_ASSETS) { "Unknown bundled helper script: $scriptName" }
         val target = File(LocalEnvironmentManager.getBinDir(context), scriptName)
-        val script = context.assets.open("bin/$scriptName").bufferedReader().use { it.readText() }
+        val script = if (scriptName == "backup_projects") {
+            val executable = RustLocalBridge.componentExecutable(context).absolutePath.replace("'", "'\\''")
+            "#!/usr/bin/env bash\nexec '$executable' project-backup \"\$@\"\n"
+        } else context.assets.open("bin/$scriptName").bufferedReader().use { it.readText() }
         val bash = File(target.parentFile, "bash").absolutePath
         val bytes = if (script.startsWith("#!/usr/bin/env bash\n")) {
             ("#!$bash\n" + script.substringAfter('\n')).toByteArray()

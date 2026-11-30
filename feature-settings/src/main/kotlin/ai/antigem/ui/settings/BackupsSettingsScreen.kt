@@ -1249,10 +1249,7 @@ private fun ScriptExecutionDialog(
             isRunning = true
             logs.clear()
             logs.add("⚡ Initializing ${info.scriptName}...")
-            val result = RuntimeEnvironments.appRuntime(context).executeScriptLive(
-                scriptName = info.scriptName,
-                args = info.args
-            ) { line ->
+            val onLine: (String) -> Unit = { line ->
                 val trimmed = line.trim()
                 val isProgressBar = (trimmed.startsWith("[") || trimmed.contains("%")) && trimmed.contains("/")
                 val prevIsProgressBar = logs.isNotEmpty() && logs.last().let { (it.trim().startsWith("[") || it.contains("%")) && it.contains("/") }
@@ -1260,6 +1257,27 @@ private fun ScriptExecutionDialog(
                     logs[logs.size - 1] = line
                 } else {
                     logs.add(line)
+                }
+            }
+            val result = try {
+                if (info.scriptName == "backup_projects") {
+                    val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.appRuntime(context))
+                    runtime.executeArgvLive(
+                        listOf(ai.antigem.data.local.RustLocalBridge.componentExecutable(context).absolutePath,
+                            "project-backup") + info.args,
+                        onLine = { line -> kotlinx.coroutines.withContext(Dispatchers.Main.immediate) { onLine(line) } },
+                    )
+                } else RuntimeEnvironments.appRuntime(context).executeScriptLive(info.scriptName, info.args, onLine)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val message = failure.message ?: "Execution failed"
+                onLine(message)
+                ai.antigem.data.local.LocalCommandResult(1, message, 0L)
+            } finally {
+                if (info.scriptName == "backup_projects" && info.args.size == 4 && info.args[2] == "--paths-file") {
+                    val targets = File(info.args[3])
+                    if (targets.parentFile == context.cacheDir && targets.name.startsWith("backup_targets_")) targets.delete()
                 }
             }
             exitCode = result.exitCode

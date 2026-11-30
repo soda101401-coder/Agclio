@@ -535,7 +535,7 @@ androidComponents {
             dependsOn(deleteLegacyPackagedAssets)
             from(rootProject.layout.projectDirectory.dir("scripts")) {
                 include(
-                    "backup_bootstrap.sh", "backup_chats.sh", "restore_chats.sh", "backup_projects.sh",
+                    "backup_bootstrap.sh", "backup_chats.sh", "restore_chats.sh",
                     "restore_projects.sh", "paseo-team.sh",
                 )
                 rename { it.removeSuffix(".sh") }
