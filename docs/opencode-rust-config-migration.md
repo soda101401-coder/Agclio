@@ -133,3 +133,7 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 ## 构建前收口：执行后端切换与启动异常
 
 复核 TermuxStdioBackendSettings 与 ServersSettingsScreen：旧即时写 preference 会使 OpenCode native/Go 路由先切换而旧服务仍在运行，造成 ownership 410 失败。改为复用 applyLocalRuntimeSelection 停止旧服务、确认原生清理、保存偏好及现有重新打开应用提示；仅在实际当前 Termux 本地环境可操作，异常展示原因，不提前显示已切换。Rust OpenCode 启动在 supervisor 返回 handle 前失败时尝试凭原生 receipt 恢复所有权；复用活跃绑定同时核对实际 executable 与当前 host。未构建、未运行测试。
+
+## 本地 Go 退役调用链对齐
+
+核对第三组将 OpenCodeBridgeClient.usesRustRuntime 改为所有本地请求走 Rust 后，移除 RustOpenCodeRuntime 对旧全局 stdio 选择偏好的限制，Termux 的 OpenCode 受管进程明确绑定 Rust 执行器；旧 Go Bridge 如仍随包存在，仍须通过退役证明，不回退本地 Go manager。启动前复用 Android 的 glibc 准备逻辑，避免纯 Rust 安装依赖 Go Bridge.prepare 才能补齐运行库。远程协议保留，未改变其他 Agent/终端偏好或 APK 打包。未构建、未运行测试。

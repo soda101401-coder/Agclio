@@ -366,8 +366,7 @@ object RustOpenCodeRuntime {
         if (!LocalServerManager.rustHostAvailable(context)) return false
         val runtime = RuntimeEnvironments.current(context)
         return RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC ||
-            (runtime is RuntimeEnvironment.Termux && TermuxStdioBackends.rustSelected(context) &&
-                TermuxStdioBackends.rustPackaged(context))
+            (runtime is RuntimeEnvironment.Termux && TermuxStdioBackends.rustPackaged(context))
     }
 
     private fun requireTermuxHandoff(runtime: RuntimeEnvironment.Termux) {
@@ -402,7 +401,11 @@ object RustOpenCodeRuntime {
         check(managesLocal(context)) { "Independent OpenCode is unavailable for this connection" }
         check(isAgentEnabled(context)) { "OpenCode is disabled in Agent settings" }
         val selected = RuntimeEnvironments.current(context)
-        val runtime = RuntimeEnvironments.openCodeExecution(context, selected)
+        // The local client now always uses Rust. Do not gate its owned server
+        // on the legacy stdio preference for unrelated terminal processes.
+        val runtime = if (selected is RuntimeEnvironment.Termux)
+            RuntimeEnvironment.Termux(context.applicationContext, rust = true)
+        else RuntimeEnvironments.openCodeExecution(context, selected)
         check(runtime.isInstalled && runtime.supportsStdio) {
             "OpenCode 需要兼容的运行环境及 Rust 执行器。"
         }
@@ -677,6 +680,11 @@ object RustOpenCodeRuntime {
             val record = if (runtime is RuntimeEnvironment.Termux) RustTerminalRuntime.newId() else null
             val handle = if (runtime is RuntimeEnvironment.Termux && record != null) {
                 val file = java.io.File(executable)
+                if (TermuxProcessEnvironment.isGlibcExecutable(file)) {
+                    check(LocalEnvironmentManager.ensureGlibcEnvironment(app)) {
+                        "Termux glibc 运行库尚未准备完成。"
+                    }
+                }
                 val glibc = TermuxProcessEnvironment.glibcStdioPlan(app, file, argv.drop(1))
                 val launchEnv = (TermuxProcessEnvironment.variables(app) + runtime.processEnvironmentDefaults() + env).toMutableMap()
                 glibc?.sanitize(launchEnv)
