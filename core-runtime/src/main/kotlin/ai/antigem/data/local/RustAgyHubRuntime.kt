@@ -21,7 +21,28 @@ internal object RustAgyHubRuntime {
         val framedToken: String,
     )
 
-    class Binding(val session: RustLocalBridge.Session, val generation: Long) {
+    class Binding(
+        val session: RustLocalBridge.Session,
+        val generation: Long,
+        val plan: Plan,
+    ) {
+        /** Never populate the legacy/global CSRF cache from a preview. */
+        fun verifyRpc(): Boolean? {
+            if (AuthPreferences.isRemoteEndpoint() ||
+                AuthPreferences.currentFramedHeader != AuthPreferences.buildFramedHeader(plan.framedToken)) return null
+            val before = status()
+            if (before.optString("phase") != "starting" || before.optInt("port") != plan.port) return null
+            val candidate = probe().optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } ?: return null
+            val loggedIn = RuntimeBridgeHooks.verifyAgyHubRpc("http://127.0.0.1:"+plan.port,
+                AuthPreferences.buildFramedHeader(plan.framedToken), candidate) ?: return null
+            val after = probe()
+            if (after.optString("csrfCandidate") != candidate ||
+                status().optString("phase") != "starting" ||
+                AuthPreferences.isRemoteEndpoint() ||
+                AuthPreferences.currentFramedHeader != AuthPreferences.buildFramedHeader(plan.framedToken)) return null
+            return loggedIn
+        }
+
         fun status(): JSONObject = session.agyHubStatus().also {
             check(it.optLong("generation", -1L) == generation) { "Hub binding changed" }
         }
@@ -91,5 +112,5 @@ internal object RustAgyHubRuntime {
     } catch (_: java.io.IOException) { false }
 
     fun bind(session: RustLocalBridge.Session, plan: Plan): Binding =
-        Binding(session, session.bindAgyHub(plan))
+        Binding(session, session.bindAgyHub(plan), plan)
 }

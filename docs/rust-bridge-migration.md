@@ -116,3 +116,5 @@ Rust standalone 路由现在直接读取既有 `.antigem_bridge/memory/state.jso
 - `FileExplorerApi` 普通请求和独立传输客户端通过 `ExplorerRequest` 接入既有宿主，当前仅无 Go 的独立 Linux 共享项目树；远程连接继续使用其原协议。`roots/browse/stat/search` 对齐 Android 返回字段，文件名搜索支持相对路径、隐藏项、仅文件、结果上限与截断标记。目录详情暂不递归统计，明确 partial；搜索后台扫描有上限但未实现客户端断开后立即停止。
 - `/api/fs/raw` 与 `/api/fs/upload` 采用 Axum 二进制流，目录描述符逐级 O_NOFOLLOW，下载按打开时文件大小发送，短读报错；上传 8 GiB 上限、同目录独占临时文件、完成后按 rename/overwrite/fail 原子发布，错误/请求丢弃清理。Android 保留上传和下载字节反馈，下载校验长度且原子替换，取消检查仍不保证立即中断阻塞网络读取。`/attachments/**`、`/artifacts/**` 复用流式读取，尚未全面接通 Android 调用方。
 - 批量移动复制删除、权限修改、归档及 Guest 私有目录仍待迁移，未开放其他路径。保留 Android PhoneSource 和 Go 兼容路由。未构建、未运行测试。
+
+- Android 预览绑定新增只读原生 `GetAuthStatus` 验证（复用 Wire 生成协议和原有请求头，独立无代理、无重试、无重定向连接），Rust 归属/CSRF 候选探测前后比对同一代次与 token；有明确 AuthResult 才标记 READY，已登录与未登录分开表达，失败不保留旧登录状态。新增独立预览状态流及按 1s/10s 轮询、三次未确认标记不可达、退出终止观察。此为 Android 侧预览判断，Rust HTTP 路由仍不宣称 RPC 就绪；不写入正式 Hub 状态或 CSRF 缓存，不自动重启或退回 Go。尚未实测 Android proc、真实 CLI 或认证，未构建。

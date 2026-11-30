@@ -61,6 +61,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
             hubPort = BuildConfig.HUB_PORT
         )
         ai.antigem.data.local.RuntimeBridgeHooks.apply {
+            verifyAgyHubRpc = ai.antigem.data.remote.services.AgyHubPreviewVerification::verify
             fastHttpClient = { ai.antigem.data.remote.AgyBridgeService.instance.fastClient }
             isBridgeOffline = { ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState.value is ai.antigem.data.remote.SystemConnectionState.Offline }
             notifyLocalStopped = { ai.antigem.data.remote.AgyBridgeService.instance.notifyLocalStopped() }

@@ -13,6 +13,10 @@ object RuntimeBridgeHooks {
     const val DEFAULT_OPENCODE_BIN = "opencode"
     const val DEFAULT_CODEX_BIN = "codex"
 
+    // Read-only, native RPC probe; null is unconfirmed, false is logged out.
+    // Registered by the app layer to avoid a core-runtime -> core-bridge cycle.
+    @Volatile var verifyAgyHubRpc: (String, String, String) -> Boolean? = { _, _, _ -> null }
+
     @Volatile var fastHttpClient: () -> OkHttpClient = { OkHttpClient() }
     @Volatile var isBridgeOffline: () -> Boolean = { true }
     @Volatile var notifyLocalStopped: () -> Unit = {}
