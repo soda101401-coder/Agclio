@@ -4,6 +4,8 @@
 mod control;
 #[path = "claude_history.rs"]
 mod native_history;
+#[path = "claude_feedback.rs"]
+mod feedback;
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, State},
     http::{header, StatusCode},
@@ -66,6 +68,7 @@ struct Launch {
     effort: Option<String>,
     // Host mapping of the native project transcript directory, never inferred from guest cwd.
     transcript_dir: Option<PathBuf>,
+    attachments: Option<feedback::AttachmentMapping>,
 }
 
 impl Launch {
@@ -95,6 +98,9 @@ impl Launch {
                 return Err(invalid("Invalid Claude resume checkpoint"));
             }
             argv.extend(["--resume-session-at".into(),at.clone()]);
+        }
+        if let Some(mapping)=&self.attachments {
+            argv.extend(["--add-dir".into(),mapping.guest_path(id)?]);
         }
         if let Some(model) = &self.model {
             if model.is_empty() || model.starts_with('-') || model.contains('\0') {
@@ -128,7 +134,9 @@ struct Stream {
     pending: BTreeSet<String>,
     seen_requests: BTreeSet<String>,
     // IDs of outstanding client control requests, independent of CLI request IDs.
-    outbound: BTreeSet<String>,
+    outbound: BTreeMap<String,String>,
+    seen_outbound: BTreeSet<String>,
+    feedback: feedback::Feedback,
     initialized: bool,
     session_id: Option<String>,
     open_prompts: VecDeque<String>,
@@ -142,7 +150,7 @@ struct Stream {
 impl Stream {
     fn new() -> Self {
         Self { live:true, next:0, bytes:0, replay:VecDeque::new(),
-            pending:BTreeSet::new(), seen_requests:BTreeSet::new(), outbound:BTreeSet::new(), initialized:false, session_id:None, open_prompts:VecDeque::new(),
+            pending:BTreeSet::new(), seen_requests:BTreeSet::new(), outbound:BTreeMap::new(), seen_outbound:BTreeSet::new(), feedback:feedback::Feedback::default(), initialized:false, session_id:None, open_prompts:VecDeque::new(),
             seen_prompts:BTreeSet::new(), anonymous:0, saw_lifecycle:false,
             exit_code:None, reason:None }
     }
@@ -155,15 +163,19 @@ impl Stream {
                 if self.pending.len() >= MAX_PENDING || self.seen_requests.len() >= 16384 || !self.seen_requests.insert(id.to_owned()) {
                     return Err(invalid("Claude control request overflow or duplicate"));
                 }
+                self.feedback.pending_insert(id,&v)?;
                 self.pending.insert(id.to_owned());
             }
             Some("control_cancel_request") => {
                 let id = request_id(&v["request_id"])?;
                 self.pending.remove(id);
+                self.feedback.pending_remove(id);
             }
             Some("control_response") => {
                 let id = request_id(&v["response"]["request_id"])?;
-                self.outbound.remove(id);
+                if let Some(kind)=self.outbound.remove(id) {
+                    self.feedback.response(&kind,&v);
+                }
             }
             Some("system") if v["subtype"] == "init" => {
                 if let Some(expected) = &self.session_id {
@@ -182,6 +194,7 @@ impl Stream {
             Some(_) => {}
             None => return Err(invalid("Missing Claude event type")),
         }
+        self.feedback.observe(&v);
         self.replay.push_back((self.next, bytes, v));
         self.next += 1;
         self.bytes += bytes;
@@ -221,10 +234,13 @@ impl Stream {
             }
             Some("control_request") => {
                 let id = request_id(&frame["request_id"])?;
-                if frame["request"]["subtype"].as_str().is_none()
-                    || self.outbound.len() >= MAX_PENDING || !self.outbound.insert(id.to_owned()) {
+                let kind=frame["request"]["subtype"].as_str().filter(|s|!s.is_empty()&&s.len()<=128)
+                    .ok_or_else(||invalid("Invalid Claude control subtype"))?;
+                if self.outbound.len()>=MAX_PENDING || self.seen_outbound.len()>=16384
+                    || !self.seen_outbound.insert(id.to_owned()) {
                     return Err(invalid("Invalid or duplicate Claude control request"));
                 }
+                self.outbound.insert(id.to_owned(),kind.to_owned());
             }
             Some("control_response") => {
                 let response = &frame["response"];
@@ -233,6 +249,7 @@ impl Stream {
                     || !self.pending.remove(id) {
                     return Err(invalid("Claude approval is absent, cancelled or already answered"));
                 }
+                self.feedback.pending_remove(id);
             }
             _ => return Err(invalid("Unsupported Claude input frame")),
         }
@@ -260,6 +277,7 @@ struct Instance {
     reaped: watch::Receiver<bool>,
     changed: watch::Sender<u64>,
     history: Option<Transcript>,
+    attachments: Option<feedback::AttachmentMapping>,
 }
 
 async fn terminate(child: &mut Child) -> io::Result<std::process::ExitStatus> {
@@ -306,7 +324,9 @@ impl Instance {
             native_history::validate_resume(&plan,id)?;
         }
         let history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
-        Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history).await
+        let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history).await?;
+        instance.attachments=plan.attachments;
+        Ok(instance)
     }
 
     async fn spawn(core:&FsPath, cwd:PathBuf, frame:Vec<u8>, session_id:Option<String>, history:Option<Transcript>) -> io::Result<Self> {
@@ -321,7 +341,7 @@ impl Instance {
         let mut stream = Stream::new();
         stream.session_id = session_id;
         let instance = Self { generation:generation(), stream:Arc::new(Mutex::new(stream)),
-            writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history };
+            writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history, attachments:None };
         let owner = instance.clone();
         tokio::spawn(async move {
             let mut line = Vec::new();
@@ -351,6 +371,7 @@ impl Instance {
                 let mut s = owner.stream.lock().await;
                 s.live = false;
                 s.pending.clear();
+                s.feedback.close();
                 s.outbound.clear();
                 s.open_prompts.clear();
                 s.anonymous = 0;
@@ -654,6 +675,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/local/claude/{id}/forget",post(forget))
         .layer(DefaultBodyLimit::max(MAX_FRAME+256*1024))
         .merge(native_history::routes())
+        .merge(feedback::routes())
         .with_state(host)
         .merge(controls))
 }
