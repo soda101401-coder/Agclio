@@ -428,7 +428,11 @@ object RustOpenCodeRuntime {
     private fun resolve(runtime: RuntimeEnvironment, managedVersion: String?): String? {
         if (runtime is RuntimeEnvironment.Termux) return resolveTermux(runtime, managedVersion)
         check(runtime is RuntimeEnvironment.IndependentLinux)
-        val managed = runtime.sharedCliPath("opencode")
+        // Use the same release binding contract as other native agents.
+        // A selected but unusable managed release is not permission to run an old PATH entry.
+        val managed = try {
+            runtime.resolveManagedCli("opencode")
+        } catch (_: IOException) { return null }
         if (managed != null || managedVersion != null) return managed
         return try {
             runtime.resolveExecutable("opencode", runtime.homePath, environment(runtime))
@@ -604,7 +608,7 @@ object RustOpenCodeRuntime {
     suspend fun status(context: Context): Status = withContext(Dispatchers.IO) {
         lock.withLock {
             val runtime = selected(context)
-            val version = SharedTools.portableCliVersion(context, "opencode")
+            val version = SharedTools.configuredCliVersion(context, "opencode")
             val binary = resolve(runtime, version)
             val binding = active
             val running = binding != null && binding.runtime == runtime.identity &&
@@ -645,7 +649,7 @@ object RustOpenCodeRuntime {
         lock.withLock {
             val app = context.applicationContext
             val runtime = selected(app)
-            val version = SharedTools.portableCliVersion(app, "opencode")
+            val version = SharedTools.configuredCliVersion(app, "opencode")
             val executable = resolve(runtime, version) ?: error(if (version != null)
                 "已选 OpenCode 版本与当前运行环境不兼容；请检查组件和运行环境。" else "请先安装 OpenCode CLI。")
             active?.let {
