@@ -42,6 +42,7 @@ private fun SiwcAccountPage(onBack: () -> Unit) {
     var revokeUnconfirmed by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf<SiwcAccount?>(null) }
     var welcome by remember { mutableStateOf(false) }
+    var directAccount by remember { mutableStateOf<SiwcAccount?>(null) }
 
     fun open(url: String) {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -119,8 +120,12 @@ private fun SiwcAccountPage(onBack: () -> Unit) {
                     destructive = true, enabled = !busy, onClick = { confirmSignOut = account })
             }
         }
-        if (active?.planUsage == true) DsSettingsGroup(1) {
-            DsSettingsRow(title = stringResource(R.string.siwc_models), trailingText = models?.size?.toString(),
+        if (active?.planUsage == true) DsSettingsGroup(2) { index ->
+            if (index == 0) DsSettingsRow(title = stringResource(R.string.siwc_direct_chat),
+                subtitle = stringResource(R.string.siwc_direct_chat_scope),
+                icon = DsRoundedIcons.Model, showChevron = true, enabled = !busy,
+                onClick = { directAccount = active })
+            else DsSettingsRow(title = stringResource(R.string.siwc_models), trailingText = models?.size?.toString(),
                 icon = DsRoundedIcons.Refresh, enabled = !busy,
                 onClick = { run { models = accounts.models(active.id) } })
         }
@@ -134,6 +139,9 @@ private fun SiwcAccountPage(onBack: () -> Unit) {
             DsSettingsRow(title = stringResource(R.string.siwc_usage), icon = DsRoundedIcons.External, showChevron = true,
                 onClick = { try { open(SiwcAccounts.USAGE_URL) } catch (_: Exception) { failure = "browser_unavailable" } })
         }
+    }
+    directAccount?.let { account ->
+        SiwcDirectChatDialog(account, onDismiss = { directAccount = null })
     }
     confirmSignOut?.let { account ->
         DsConfirmDialog(title = stringResource(R.string.accounts_ui_sign_out),

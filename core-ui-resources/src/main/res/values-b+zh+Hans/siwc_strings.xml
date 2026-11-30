@@ -14,8 +14,19 @@
     <string name="siwc_models">查询可用模型</string>
     <string name="siwc_no_models">此账户暂无可显示的模型</string>
     <string name="siwc_usage">管理用量</string>
-    <string name="siwc_scope">账户接口预览。授权可用的云端模型请求；Codex 原生登录与聊天调用尚未接入此账户。</string>
+    <string name="siwc_scope">授权符合条件的 ChatGPT 模型请求。纯聊天与 Codex 原生登录独立，不使用工具。</string>
     <string name="siwc_welcome_title">已授权 ChatGPT 套餐</string>
     <string name="siwc_welcome_body">符合条件的 AI 请求使用你的 ChatGPT 套餐或可用 credits。可在 ChatGPT 设置中管理用量。</string>
     <string name="siwc_got_it">知道了</string>
+    <string name="siwc_direct_chat">ChatGPT · 纯聊天</string>
+    <string name="siwc_direct_chat_scope">无本地或云端工具的文字对话，使用已授权的 ChatGPT 套餐。</string>
+    <string name="siwc_direct_chat_temporary">当前对话仅在页面打开期间保留于内存，关闭后清除。</string>
+    <string name="siwc_direct_select_model">选择模型</string>
+    <string name="siwc_direct_stopped">已停止回复，未完成的轮次不会加入下次请求。</string>
+    <string name="siwc_direct_incomplete">回复未完成，未完成的轮次不会加入下次请求。</string>
+    <string name="siwc_direct_new">新建对话</string>
+    <string name="siwc_direct_new_confirm">清空当前对话并新建对话？</string>
+    <string name="siwc_direct_close_confirm">关闭临时对话？此会话的消息将被清除。</string>
+    <string name="siwc_direct_close">关闭对话</string>
+    <string name="siwc_direct_usage">ChatGPT 套餐用量</string>
 </resources>

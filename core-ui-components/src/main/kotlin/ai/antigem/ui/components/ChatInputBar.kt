@@ -112,7 +112,9 @@ fun ChatInputBar(
     onComposerWidthChanged: ((Int) -> Unit)? = null,
     composerActions: (@Composable () -> Unit)? = null,
     contextAtTop: Boolean = false,
-    workspaceAction: (@Composable () -> Unit)? = null
+    workspaceAction: (@Composable () -> Unit)? = null,
+    showAttachmentButton: Boolean = true,
+    allowQueueWhileStreaming: Boolean = true
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -550,7 +552,7 @@ fun ChatInputBar(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // [+] Attachment Button (+ -> × feedback when popover is open)
-                        Surface(
+                        if (showAttachmentButton) Surface(
                             onClick = onAttachClick,
                             shape = CircleShape,
                             color = if (isAttachmentMenuOpen) highContrastBg else composerControlFill,
@@ -583,7 +585,7 @@ fun ChatInputBar(
                             ) { workspaceAction() }
                         }
 
-                        val showStop = isStreaming && (!canSend || showStopWhileSending)
+                        val showStop = isStreaming && (!canSend || showStopWhileSending || !allowQueueWhileStreaming)
                         if (showStop) {
                             Surface(
                                 onClick = onStopStreaming,
@@ -600,9 +602,9 @@ fun ChatInputBar(
                                     )
                                 }
                             }
-                            if (canSend) Spacer(Modifier.width(8.dp))
+                            if (canSend && allowQueueWhileStreaming) Spacer(Modifier.width(8.dp))
                         }
-                        if (!showStop || canSend) {
+                        if (!showStop || (canSend && allowQueueWhileStreaming)) {
                             // A background task is activity, not a warning. Its status is shown
                             // by the shared activity row and optional composer glow, not the send color.
                             val sendBtnColor = if (!isAuth || !isOnline || attachmentsBusy)

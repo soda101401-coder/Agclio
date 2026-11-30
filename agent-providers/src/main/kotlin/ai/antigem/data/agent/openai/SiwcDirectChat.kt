@@ -1,0 +1,194 @@
+package ai.antigem.data.agent.openai
+
+import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.domain.model.AiModel
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.ModelFamily
+import ai.antigem.domain.model.TokenUsage
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.serialization.json.*
+
+/** Tool-free, account-pinned Responses conversation. Reuses the shared message/session model.
+ * All actions and state publications belong to the UI scope (Main). No CLI/bridge dependency.
+ * Only completed turns enter subsequent requests; canceled and failed turns are UI-only.
+ */
+class SiwcDirectChat(
+    private val accounts: SiwcAccounts,
+    val account: SiwcAccount,
+    private val scope: CoroutineScope,
+) {
+    init { require(account.connected && account.planUsage) }
+    private val store = ChatSessionStore()
+    val messages = store.messages.asStateFlow()
+    private val _models = MutableStateFlow<List<AiModel>>(emptyList())
+    val models = _models.asStateFlow()
+    private val _modelId = MutableStateFlow("")
+    val modelId = _modelId.asStateFlow()
+    private val _loading = MutableStateFlow(false)
+    val loading = _loading.asStateFlow()
+    private val _streaming = MutableStateFlow(false)
+    val streaming = _streaming.asStateFlow()
+    private val _error = MutableStateFlow<String?>(null)
+    val error = _error.asStateFlow()
+    private val _notice = MutableStateFlow<Notice?>(null)
+    val notice = _notice.asStateFlow()
+    enum class Notice { STOPPED, INCOMPLETE }
+
+    private var conversation = Conversation(agent = AgentKind.CODEX)
+    private val completed = mutableListOf<SiwcMessage>()
+    private var turn: Job? = null
+
+    fun refreshModels() {
+        if (_loading.value || _streaming.value) return
+        _loading.value = true
+        _error.value = null
+        scope.launch {
+            try {
+                val state = accounts.state()
+                if (state.accounts.none { it.id == account.id && it.connected && it.planUsage })
+                    throw SiwcException("plan_usage_not_enabled")
+                val list = accounts.models(account.id).map {
+                    AiModel(id = it.slug, displayName = it.displayName, family = ModelFamily.OTHER,
+                        supportsThinking = false, key = it.slug, baseName = it.displayName, supportsImages = false)
+                }
+                _models.value = list
+                if (list.none { it.id == _modelId.value }) _modelId.value = list.firstOrNull()?.id.orEmpty()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: SiwcException) { _error.value = failure.code; _models.value = emptyList(); _modelId.value = "" }
+            catch (_: Exception) { _error.value = "model_catalog_failed"; _models.value = emptyList(); _modelId.value = "" }
+            finally { _loading.value = false }
+        }
+    }
+
+    fun selectModel(id: String) {
+        if (!_streaming.value && !_loading.value && _models.value.any { it.id == id }) _modelId.value = id
+    }
+
+    fun newConversation() {
+        if (_streaming.value) return
+        conversation = Conversation(agent = AgentKind.CODEX)
+        completed.clear()
+        store.messages.value = emptyList()
+        _error.value = null
+        _notice.value = null
+    }
+
+    fun send(content: String): Boolean {
+        val text = content.trim()
+        val model = _modelId.value
+        if (text.isBlank() || _streaming.value || _loading.value || _models.value.none { it.id == model }) return false
+        val input = completed.toList() + SiwcMessage("user", text)
+        val user = ChatMessage(conversationId = conversation.id, role = MessageRole.USER, content = text, modelId = model)
+        val assistant = ChatMessage(conversationId = conversation.id, role = MessageRole.ASSISTANT, content = "",
+            modelId = model, isStreaming = true)
+        store.messages.value = store.messages.value + listOf(user, assistant)
+        _streaming.value = true
+        _error.value = null
+        _notice.value = null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val accumulator = SiwcTextResponse()
+            var success = false
+            fun publish(usage: TokenUsage? = null, streaming: Boolean = true) {
+                store.messages.update { messages ->
+                    messages.map { message ->
+                        if (message.id != assistant.id) message
+                        else message.copy(content = accumulator.text, thoughtText = accumulator.summary.takeIf(String::isNotBlank),
+                            isStreaming = streaming, tokenUsage = usage, modelId = model)
+                    }
+                }
+            }
+            try {
+                accounts.stream(account.id, model, input).collect { event ->
+                    accumulator.accept(event)
+                    publish()
+                }
+                if (!accumulator.completed || accumulator.text.isBlank()) throw SiwcException("incomplete_response")
+                completed.add(SiwcMessage("user", text))
+                completed.add(SiwcMessage("assistant", accumulator.text))
+                success = true
+                publish(accumulator.usage, streaming = false)
+            } catch (cancelled: CancellationException) {
+                _notice.value = Notice.STOPPED
+                throw cancelled
+            } catch (failure: SiwcException) {
+                _error.value = failure.code
+                _notice.value = Notice.INCOMPLETE
+                if (failure.code in setOf("signed_out", "reauthorization_required", "plan_usage_not_enabled")) {
+                    _models.value = emptyList()
+                    _modelId.value = ""
+                }
+            } catch (_: Exception) {
+                _error.value = "inference_failed"
+                _notice.value = Notice.INCOMPLETE
+            } finally {
+                if (!success) {
+                    if (accumulator.text.isBlank() && accumulator.summary.isBlank())
+                        store.messages.update { list -> list.filterNot { it.id == assistant.id } }
+                    else publish(streaming = false)
+                }
+                _streaming.value = false
+            }
+        }
+        turn = job
+        job.start()
+        return true
+    }
+
+    fun stop() { turn?.cancel() }
+}
+
+/** Only mapped text and public reasoning-summary events. No tool invocation or raw event persistence. */
+internal class SiwcTextResponse {
+    private val output = StringBuilder()
+    private val reasoning = StringBuilder()
+    val text get() = output.toString()
+    val summary get() = reasoning.toString()
+    var completed = false
+        private set
+    var usage: TokenUsage? = null
+        private set
+
+    fun accept(event: JsonObject) {
+        check(!completed) { "event_after_completion" }
+        when (event.string("type")) {
+            "response.output_text.delta", "response.refusal.delta" -> output.append(event.string("delta").orEmpty())
+            "response.reasoning_summary_text.delta" -> reasoning.append(event.string("delta").orEmpty())
+            "response.completed" -> {
+                val response = event["response"] as? JsonObject ?: throw SiwcException("invalid_completion")
+                val parts = (response["output"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                    .filter { it.string("type") == "message" && it.string("role") == "assistant" }
+                    .flatMap { (it["content"] as? JsonArray).orEmpty().mapNotNull { part -> part as? JsonObject } }
+                    .mapNotNull { part ->
+                        when (part.string("type")) {
+                            "output_text" -> part.string("text")
+                            "refusal" -> part.string("refusal")
+                            else -> null
+                        }
+                    }
+                if (parts.isNotEmpty()) { output.clear(); output.append(parts.joinToString("\n")) }
+                val data = response["usage"] as? JsonObject
+                val input = data?.number("input_tokens")
+                val emitted = data?.number("output_tokens")
+                val total = data?.number("total_tokens")
+                if (input != null && emitted != null && total != null) {
+                    val cached = (data["input_tokens_details"] as? JsonObject)?.number("cached_tokens")
+                        ?.coerceIn(0, input) ?: 0
+                    val thinking = (data["output_tokens_details"] as? JsonObject)?.number("reasoning_tokens")
+                        ?.coerceIn(0, emitted) ?: 0
+                    usage = TokenUsage(promptTokens = input - cached, cachedTokens = cached, outputTokens = emitted,
+                        totalTokens = total, reasoningTokens = thinking, requestCount = 1)
+                }
+                completed = true
+            }
+        }
+    }
+
+    private fun JsonObject.string(key: String): String? =
+        (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+    private fun JsonObject.number(key: String): Int? =
+        (get(key) as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }
+}
