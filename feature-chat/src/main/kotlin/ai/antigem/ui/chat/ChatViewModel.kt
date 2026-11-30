@@ -106,7 +106,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     private val isAcpActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.ACP
     val activeAcp = combine(store.currentConversation, acpBackend.sessions) { conv, sessions ->
-        conv?.id?.let(sessions::get)
+        conv?.takeIf { it.acpProvider != null && !it.paseo }?.id?.let(sessions::get)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -248,17 +248,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private fun <T> routed(
         agy: StateFlow<T>, claude: StateFlow<T>, openCode: StateFlow<T>, codex: StateFlow<T>,
         paseo: StateFlow<T>? = null,
-        acpFallback: T? = null,
-        acp: ((ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T)? = null,
+        acpFallback: T,
+        acp: (ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T,
     ): StateFlow<T> {
         val nativeFlows = listOf(agy, claude, openCode, codex)
         return store.currentConversation.flatMapLatest { conversation ->
             val id = conversation?.id
             when {
-                conversation?.acpProvider != null && id != null && acp != null ->
+                conversation?.acpProvider != null && id != null ->
                     acpBackend.sessions.map { sessions ->
                         val session = sessions[id]
-                        if (session != null) acp(session) else acpFallback ?: nativeFlows[backendRegistry.nativeIndex(conversation.agent)].value
+                        if (session != null) acp(session) else acpFallback
                     }
                 conversation?.paseo == true && paseo != null -> paseo
                 else -> nativeFlows[backendRegistry.nativeIndex(conversation?.agent)]
@@ -268,8 +268,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     private fun <T> routedNative(
         select: (ai.antigem.data.agent.AgentChatBackend) -> StateFlow<T>,
-        acp: ((ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T)? = null,
-    ): StateFlow<T> = routed(select(agyBackend), select(claudeBackend), select(openCodeBackend), select(codexBackend), acp = acp)
+        acpFallback: T,
+        acp: (ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T,
+    ): StateFlow<T> = routed(select(agyBackend), select(claudeBackend), select(openCodeBackend), select(codexBackend), acpFallback = acpFallback, acp = acp)
 
     private val noQueued = MutableStateFlow<List<ai.antigem.domain.model.QueuedMessage>>(emptyList())
 
@@ -291,8 +292,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val hasReceivedInitialSync = agyBackend.hasReceivedInitialSync
     val isConversationsLoading = agyBackend.isConversationsLoading
     val artifacts = agyBackend.artifacts
-    val pendingApprovals = routed(agyBackend.pendingApprovals, agyBackend.pendingApprovals, agyBackend.pendingApprovals, agyBackend.pendingApprovals, acp = { emptyList() })
-    val isStreaming = routed(agyBackend.isStreaming, claudeBackend.isStreaming, openCodeBackend.isStreaming, codexBackend.isStreaming, paseoBackend.isStreaming, acp = { it.generating })
+    val pendingApprovals = combine(store.currentConversation, agyBackend.pendingApprovals) { conversation, pending ->
+        if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.NATIVE &&
+            conversation?.agent == AgentKind.AGY) pending else emptyList()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val isStreaming = routed(agyBackend.isStreaming, claudeBackend.isStreaming, openCodeBackend.isStreaming, codexBackend.isStreaming, paseoBackend.isStreaming, acpFallback = false, acp = { it.generating })
     private val paseoContextState = combine(store.currentConversation, paseoBackend.usage) { conversation, usage ->
         val value = conversation?.takeIf { it.paseo }?.id?.let(usage::get)
         fun metric(tokens: Long?): ai.antigem.domain.model.MetricValue<Int> =
@@ -367,10 +371,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             selectConversation(conv.id)
         }
     }
-    val availableModels = routedNative({ it.availableModels }, acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
-    val enabledModels = routed(agyBackend.enabledModels, claudeBackend.availableModels, openCodeBackend.availableModels, codexBackend.availableModels, acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
-    val isRefreshingModels = routedNative({ it.isRefreshingModels }, acp = { it.connecting })
-    val selectedModelId = routedNative({ it.selectedModelId }, acp = { acpBackend.controls(it.transcript.conversation.id)?.modelId.orEmpty() })
+    val availableModels = routedNative({ it.availableModels }, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
+    val enabledModels = routed(agyBackend.enabledModels, claudeBackend.availableModels, openCodeBackend.availableModels, codexBackend.availableModels, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
+    val isRefreshingModels = routedNative({ it.isRefreshingModels }, acpFallback = true, acp = { it.connecting })
+    val selectedModelId = routedNative({ it.selectedModelId }, acpFallback = "", acp = { acpBackend.controls(it.transcript.conversation.id)?.modelId.orEmpty() })
     val preferredModelName = agyBackend.preferredModelName
     /**
      * Claude's plan limits as the model pill's quota: the 5-hour limit, or the weekly one (the user's choice in the
@@ -415,9 +419,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             )
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val quotas = routed(agyBackend.quotas, claudeQuotas, noQuotas, codexQuotas, acp = { emptyList() })
+    val quotas = routed(agyBackend.quotas, claudeQuotas, noQuotas, codexQuotas, acpFallback = emptyList(), acp = { emptyList() })
     val quotaSummary = agyBackend.quotaSummary
-    val isLoadingConversation = routed(agyBackend.isLoadingConversation, claudeBackend.isLoadingConversation, openCodeBackend.isLoadingConversation, codexBackend.isLoadingConversation, acp = { it.busy && it.transcript.messages.isEmpty() })
+    val isLoadingConversation = routed(agyBackend.isLoadingConversation, claudeBackend.isLoadingConversation, openCodeBackend.isLoadingConversation, codexBackend.isLoadingConversation, acpFallback = true, acp = { it.busy && it.transcript.messages.isEmpty() })
     val bridgeStatusMessage = agyBackend.bridgeStatusMessage
     val isServerOnline = agyBackend.isServerOnline
     val isReconnecting = agyBackend.isReconnecting
@@ -498,8 +502,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             if (active.isEmpty()) reasons else reasons + "ACP Agent 正在运行：${active.take(3).joinToString { it.transcript.conversation.title }}"
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val isCurrentChatActivelyRunning = routed(agyBackend.isCurrentChatActivelyRunning, claudeBackend.isCurrentChatActivelyRunning, openCodeBackend.isCurrentChatActivelyRunning, codexBackend.isCurrentChatActivelyRunning, paseoBackend.isStreaming, acp = { it.busy && !it.connecting })
-    val isCurrentChatBackgroundActive = routed(agyBackend.isCurrentChatBackgroundActive, alwaysFalse, alwaysFalse, alwaysFalse, acp = { false })
+    val isCurrentChatActivelyRunning = routed(agyBackend.isCurrentChatActivelyRunning, claudeBackend.isCurrentChatActivelyRunning, openCodeBackend.isCurrentChatActivelyRunning, codexBackend.isCurrentChatActivelyRunning, paseoBackend.isStreaming, acpFallback = false, acp = { it.busy && !it.connecting })
+    val isCurrentChatBackgroundActive = routed(agyBackend.isCurrentChatBackgroundActive, alwaysFalse, alwaysFalse, alwaysFalse, acpFallback = false, acp = { false })
     fun terminateInstance(conversationId: String) {
         if (backendRegistry.ownsAcp(conversationId)) acpBackend.cancel(conversationId)
         else if (allConversations.value.any { it.id == conversationId && it.paseo }) paseoBackend.stopAgent(conversationId)
@@ -1062,7 +1066,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun stopStreaming() = backendRegistry.stopStreaming(store.currentConversation.value)
 
     /** Messages sent while the agent was working, waiting to be delivered (queued-messages card). */
-    val queuedMessages = routed(agyBackend.queuedMessages, claudeBackend.queuedMessages, noQueued, codexBackend.queuedMessages, paseoBackend.queuedMessages, acp = { emptyList() })
+    val queuedMessages = routed(agyBackend.queuedMessages, claudeBackend.queuedMessages, noQueued, codexBackend.queuedMessages, paseoBackend.queuedMessages, acpFallback = emptyList(), acp = { emptyList() })
     fun sendQueuedNow(id: String) { if (isAcpActive) return; if (isCodexActive) codexBackend.sendQueuedNow(id) else if (isClaudeActive) claudeBackend.sendQueuedNow(id) else if (!isOpenCodeActive) agyBackend.sendQueuedNow(id) }
     fun deleteQueued(id: String) { if (isAcpActive) return; if (isCodexActive) codexBackend.deleteQueued(id) else if (!isClaudeActive && !isOpenCodeActive) agyBackend.deleteQueued(id) }
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {
@@ -1194,7 +1198,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** Antigravity's chat state (shared store); Claude Code keeps its own, see [messages]. */
     private val _messages = store.messages
     /** Messages of the chat on screen, from the agent that owns it. */
-    override val messages: StateFlow<List<ChatMessage>> = routed(_messages, claudeBackend.messages, openCodeBackend.messages, codexBackend.messages, _messages, acp = { it.transcript.messages })
+    override val messages: StateFlow<List<ChatMessage>> = routed(_messages, claudeBackend.messages, openCodeBackend.messages, codexBackend.messages, _messages, acpFallback = emptyList(), acp = { it.transcript.messages })
 
     // ==================== PROJECT CHECKPOINTS ====================
 
@@ -1647,7 +1651,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     private val _conversationError = store.conversationError
-    val conversationError: StateFlow<String?> = routed(_conversationError, claudeBackend.conversationError, openCodeBackend.conversationError, codexBackend.conversationError, paseoBackend.error, acp = { it.error })
+    val conversationError: StateFlow<String?> = routed(_conversationError, claudeBackend.conversationError, openCodeBackend.conversationError, codexBackend.conversationError, paseoBackend.error, acpFallback = null, acp = { it.error })
 
 
     // Lightweight in-memory per-conversation drafts (not persisted to disk).
