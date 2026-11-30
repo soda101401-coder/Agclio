@@ -510,6 +510,26 @@ object RuntimeEnvironments {
         else -> null
     }
 
+    /** Shell launch for an already resolved native CLI in a PTY.
+     * Termux uses the same verified glibc loader and environment sanitation as stdio.
+     * The guest's native loader remains responsible in independent Linux.
+     */
+    suspend fun nativeCliPtyCommand(runtime: RuntimeEnvironment, executable: String,
+        arguments: List<String> = emptyList()): String = withContext(Dispatchers.IO) {
+        fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+        val plan = (runtime as? RuntimeEnvironment.Termux)?.let {
+            TermuxProcessEnvironment.glibcStdioPlan(it.context, File(executable), arguments)
+        }
+        buildString {
+            if (plan != null) {
+                append("unset LD_PRELOAD LD_AUDIT; ")
+                plan.audit?.let { append("export LD_AUDIT=").append(quote(it)).append("; ") }
+            }
+            append("exec ")
+            append((plan?.argv ?: (listOf(executable) + arguments)).joinToString(" ", transform = ::quote))
+        }
+    }
+
     fun supportsManagedAgy(context: Context, runtime: RuntimeEnvironment): Boolean =
         LocalCliJobs.available(context) && runtime.isInstalled && runtime.supportsStdio &&
             (runtime is RuntimeEnvironment.Termux ||
