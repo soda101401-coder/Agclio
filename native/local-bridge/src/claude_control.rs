@@ -1,6 +1,8 @@
 //! Claude-only management commands. Reuse the session transport and Runtime
 //! owned-tree handshake, without a persistent second service or model prompts.
 use super::*;
+#[path = "claude_config.rs"]
+mod config;
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
@@ -261,9 +263,11 @@ async fn login_cancel(State(host):State<ControlHost>,Path(id):Path<u64>)->Respon
 // Official non-interactive CLI commands. Bounded stdout, discarded stderr,
 // actual native exit status, no model call or shell interpolation.
 async fn cli(host:&ControlHost,plan:&Plan,args:&[&str],deadline:Duration)->io::Result<(i32,Vec<u8>)> {
+    cli_with_input(host,plan,args,None,deadline).await
+}
+async fn cli_with_input(host:&ControlHost,plan:&Plan,args:&[&str],stdin:Option<Vec<u8>>,deadline:Duration)->io::Result<(i32,Vec<u8>)> {
     let frame=plan.frame(args)?;
-    let (mut child,input,reader,mut errors)=launch_runtime(&host.core,&plan.cwd,&frame).await?;
-    drop(input);
+    let (mut child,mut input,reader,mut errors)=launch_runtime(&host.core,&plan.cwd,&frame).await?;
     let drain=tokio::spawn(async move {
         let mut buf=[0u8;4096];
         while let Ok(n)=errors.read(&mut buf).await {if n==0 {break;}}
@@ -272,7 +276,13 @@ async fn cli(host:&ControlHost,plan:&Plan,args:&[&str],deadline:Duration)->io::R
     let mut bytes=Vec::new();
     let result=tokio::select! {
         result=timeout(deadline,async {
-            bounded.read_to_end(&mut bytes).await?;
+            let write=async move {
+                if let Some(data)=stdin { input.write_all(&data).await?; }
+                input.shutdown().await?;
+                Ok::<(),io::Error>(())
+            };
+            let read=async { bounded.read_to_end(&mut bytes).await.map(|_|()) };
+            tokio::try_join!(write,read)?;
             if bytes.len()>1024*1024 {return Err(invalid("Claude command output too large"));}
             child.wait().await?.code().ok_or_else(||invalid("Claude command terminated by signal"))
         })=>result.map_err(|_|invalid("Claude command timed out")).and_then(|r|r),
@@ -327,6 +337,7 @@ pub(super) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Rec
         .route("/api/local/claude/control/login",post(login_start))
         .route("/api/local/claude/control/login/{id}",get(login_state).delete(login_cancel))
         .route("/api/local/claude/control/login/{id}/code",post(login_code))
+        .merge(config::routes())
         .layer(DefaultBodyLimit::max(256*1024))
         .with_state(host)
 }
