@@ -238,6 +238,9 @@ struct Unit{
     path:String,tree:String,
     #[serde(default)] head:String,
     #[serde(default,deserialize_with="null_default")] skipped:Vec<String>,
+    // Go capped this list at 200. Missing means the historical list may
+    // have been truncated; new Rust snapshots retain every skipped path.
+    #[serde(default)] skipped_complete:bool,
 }
 struct Store<'a>{
     state:&'a SharedStoreState,project:String,disk:Option<PathBuf>,relative:String,dir:PathBuf,shadow:PathBuf,
@@ -376,7 +379,7 @@ impl<'a> Store<'a>{
                 Ok(format!("{branch}@{}",&sha[..10]))
             })().unwrap_or_default();
             skipped.sort();
-            units.push(Unit{path:rel,tree,head,skipped});
+            units.push(Unit{path:rel,tree,head,skipped,skipped_complete:true});
         }
         Ok(units)
     }
@@ -652,6 +655,12 @@ impl<'a> Store<'a>{
                 }
                 let full=safe_file(&abs,name)?;
                 let present=match fs::symlink_metadata(&full){Ok(_)=>true,Err(e) if e.kind()==io::ErrorKind::NotFound=>false,Err(e)=>return Err(e)};
+                let uncertain_legacy_delete=pair[0]=="D"&&!before.skipped_complete&&before.skipped.len()>=200;
+                if uncertain_legacy_delete{
+                    kept.push(path.clone());
+                    warnings.push(json!({"kind":"kept","text":format!("{path} may have been omitted from a truncated legacy skipped-file list; leave unchanged.")}));
+                    continue;
+                }
                 if (pair[0]=="D"&&before.skipped.iter().any(|x|x==name))||(pair[0]=="A"&&present){
                     kept.push(path.clone());warnings.push(json!({"kind":"kept","text":format!("{path} is not safely captured on both sides; leave unchanged.")}));continue;
                 }
@@ -836,12 +845,14 @@ fn apply_file(plan:&RestoreFile)->Result<()>{
         if safe_file(&plan.root,&plan.relative)?!=full||!matches_disk(&full,plan.expected.as_ref())?{
             return Err(io::Error::new(io::ErrorKind::WouldBlock,"file changed before replacement; left unchanged"));
         }
-        if plan.expected.is_none(){
-            // For recreation, never replace a concurrently created file.
-            fs::hard_link(&temp,&full)?;
-            fs::remove_file(&temp)?;
-        }else{fs::rename(&temp,&full)?;}
-        fs::File::open(parent)?.sync_all()
+        // Use the same descriptor-anchored, no-replace rename as the
+        // public file manager. Android shared storage may reject hard links
+        // even when an atomic rename is supported.
+        let dir=crate::services::fs_actions::open_directory(&plan.root,parent)?;
+        let src=std::ffi::CString::new(temp.file_name().unwrap().as_bytes()).map_err(io::Error::other)?;
+        let dst=std::ffi::CString::new(full.file_name().unwrap().as_bytes()).map_err(io::Error::other)?;
+        crate::services::fs_actions::rename_entry(&dir,&src,&dir,&dst,plan.expected.is_some())?;
+        dir.sync_all()
     })();
     if result.is_err(){let _=fs::remove_file(&temp);}
     result
@@ -1036,6 +1047,42 @@ mod tests{
         assert!(!p.join("nested/old.txt").exists());
         assert_eq!(fs::read_to_string(p.join("nested/new.txt")).unwrap(),"new");
         assert!(p.join("nested/.git").is_dir());
+    }
+    #[test]
+    fn truncated_legacy_skip_list_does_not_delete_unrecorded_files(){
+        let home=tempfile::tempdir().unwrap();
+        let project=tempfile::tempdir().unwrap();
+        let p=project.path().canonicalize().unwrap();
+        assert!(Command::new("git").args(["init","-q"]).current_dir(&p).status().unwrap().success());
+        fs::write(p.join("known.txt"),"before").unwrap();
+        let state=SharedStoreState{home_dir:home.path().canonicalize().unwrap()};
+        write(&state.home_dir,SETTINGS,Some(r#"{"mode":"all"}"#)).unwrap();
+        let first=dispatch(&state,"turn",&json!({"project":p})).unwrap();
+        let id=first["result"]["checkpoint"]["id"].as_str().unwrap();
+        let store=Store::open(&state,p.to_str().unwrap().to_owned(),settings(&state).unwrap(),false).unwrap();
+        let mut record=store.find(id).unwrap().clone();
+        record["units"][0].as_object_mut().unwrap().remove("skipped_complete");
+        record["units"][0]["skipped"]=json!((0..200).map(|n|format!("large-{n}")).collect::<Vec<_>>());
+        fs::write(p.join("unknown.txt"),"could be a formerly oversized file").unwrap();
+        fs::write(p.join("known.txt"),"after").unwrap();
+        let current=store.snapshot().unwrap();
+        let preview=store.preview(&record,&current).unwrap();
+        assert_eq!(preview["deleted"],0);
+        assert_eq!(preview["modified"],1);
+        assert!(preview["kept"].as_array().unwrap().iter().any(|p|p=="unknown.txt"));
+        let current_record=store.find(id).unwrap();
+        assert_eq!(store.preview(current_record,&current).unwrap()["deleted"],1);
+    }
+    #[test]
+    fn recreation_uses_no_replace_and_preserves_new_file(){
+        let root=tempfile::tempdir().unwrap();
+        let plan=RestoreFile{root:root.path().canonicalize().unwrap(),relative:"restored.txt".into(),
+            shown:"restored.txt".into(),expected:None,desired:Some(Blob{mode:"100644".into(),data:b"saved".to_vec()})};
+        apply_file(&plan).unwrap();
+        assert_eq!(fs::read(root.path().join("restored.txt")).unwrap(),b"saved");
+        fs::write(root.path().join("restored.txt"),b"new").unwrap();
+        assert!(apply_file(&plan).is_err());
+        assert_eq!(fs::read(root.path().join("restored.txt")).unwrap(),b"new");
     }
     #[test]
     fn missing_shadow_never_reinitializes_existing_history(){
