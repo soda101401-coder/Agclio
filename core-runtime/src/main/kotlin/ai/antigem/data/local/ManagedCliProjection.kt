@@ -90,7 +90,9 @@ internal object ManagedCliProjection {
                     val dest = stage.resolve(sourcePath.relativize(file))
                     if (attrs.isSymbolicLink) {
                         val link = Files.readSymbolicLink(file)
-                        require(!link.isAbsolute && file.parent.resolve(link).normalize().startsWith(sourcePath)) {
+                        require(!link.isAbsolute &&
+                            file.parent.resolve(link).normalize().startsWith(sourcePath) &&
+                            file.toFile().canonicalFile.toPath().startsWith(sourcePath)) {
                             "Unsafe component symlink: $file"
                         }
                         Files.createSymbolicLink(dest, link)
@@ -119,6 +121,25 @@ internal object ManagedCliProjection {
         }
     }
 
+    /** A private executable may have been modified without changing its size
+     * or mtime. Compare bounded chunks instead of loading the entire CLI. */
+    private fun samePayload(source: File, target: File): Boolean =
+        source.inputStream().buffered().use { left ->
+            target.inputStream().buffered().use { right ->
+                val first = ByteArray(64 * 1024)
+                val second = ByteArray(first.size)
+                while (true) {
+                    val count = left.readNBytes(first, 0, first.size)
+                    val other = right.readNBytes(second, 0, second.size)
+                    if (count != other) return false
+                    if (count == 0) return true
+                    for (i in 0 until count) if (first[i] != second[i]) return false
+                }
+                @Suppress("UNREACHABLE_CODE")
+                false
+            }
+        }
+
     internal fun materialize(root: File, source: File, target: File, fresh: Boolean) {
         val base = root.canonicalFile
         if (!target.absoluteFile.toPath().startsWith(base.toPath()) ||
@@ -132,7 +153,7 @@ internal object ManagedCliProjection {
         if (parent.canonicalFile != parent.absoluteFile) throw IOException("Redirected CLI projection directory")
         if (!fresh && Files.isRegularFile(target.toPath(), NOFOLLOW_LINKS) &&
             target.canExecute() && target.length() == source.length() &&
-            target.lastModified() == source.lastModified()) return
+            target.lastModified() == source.lastModified() && samePayload(source, target)) return
 
         // Atomic independent copy, never a hard link or writable bind to the source.
         val temp = Files.createTempFile(parent.toPath(), ".cli-", ".tmp").toFile()
