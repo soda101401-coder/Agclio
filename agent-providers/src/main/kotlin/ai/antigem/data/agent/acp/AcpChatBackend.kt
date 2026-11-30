@@ -1042,12 +1042,18 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         } else List(prepared.size) { null }
         require(text.isNotBlank() || prepared.isNotEmpty()) { "请输入消息或选择受支持的附件" }
         // Keep slash commands byte-for-byte native. The transcript still stores the user's own text.
-        val contextKey = "acp:${current.runtimeId}:${current.provider.id}:$id:${current.conversation.sessionId}"
+        val accountKey = current.accountIdentity?.let {
+            java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray(Charsets.UTF_8))
+                .joinToString("") { byte -> "%02x".format(byte.toInt() and 255) }
+        }.orEmpty()
+        val contextKey = "acp:${current.runtimeId}:${current.provider.id}:$id:${current.conversation.sessionId}:$accountKey"
+        val localFacts = current.runtimeId == RuntimeEnvironments.current(app).id && !AuthPreferences.isRemoteEndpoint()
         val context = if (text.isNotBlank() && !text.trimStart().startsWith("/")) {
             ai.antigem.data.context.GlobalContext.prepare(
                 contextKey,
                 !current.continuationPending && current.messages.any { it.role == MessageRole.USER },
-                text
+                text,
+                includeBuiltIn = localFacts
             )
         } else text to null
         val blocks = buildJsonArray {
@@ -1145,7 +1151,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             client.prompt(current.conversation.sessionId, blocks)
         }
         if (result.str("stopReason") == "end_turn") {
-            context.second?.let { ai.antigem.data.context.GlobalContext.markSent(contextKey, it) }
+            context.second?.let { ai.antigem.data.context.GlobalContext.markAccepted(contextKey, it, includeBuiltIn = localFacts) }
         }
         transcriptStore.append(id, buildJsonObject { put("method", "session/prompt"); put("result", result) })
         change(id, persist = true) {

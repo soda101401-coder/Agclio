@@ -224,6 +224,8 @@ class ClaudeChatBackend(
     private var replayDeadline: Job? = null
     // messages sent while Claude was replying, not delivered yet: chat id → (uuid → entry); kept across chat switches
     private val queuedByChat = HashMap<String, LinkedHashMap<String, ai.antigem.domain.model.QueuedMessage>>()
+    // Worker-owned, bounded native command UUIDs; no optimistic acceptance.
+    private val contextReceipts = LinkedHashMap<String, Pair<String, (String) -> Unit>>()
     private var loopJob: Job? = null
     private val titleRefreshes = HashMap<String, Job>()
 
@@ -298,17 +300,20 @@ class ClaudeChatBackend(
         }
     }
 
-    override fun sendMessage(content: String) {
+    override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
+
+    override fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) {
         val atts = store.attachments.value
         if (content.isBlank() && atts.isEmpty()) return
         val conv = store.currentConversation.value ?: return
         if (conv.agent != AgentKind.CLAUDE) return
         if (ClaudeTranscript.isSubagentId(conv.id)) { _controlMessages.tryEmit("子智能体聊天只能查看"); return }
         store.attachments.value = emptyList()
-        sendPrompt(conv, content.trim(), atts)
+        sendPrompt(conv, content.trim(), atts, onAccepted)
     }
 
-    private fun sendPrompt(conv: Conversation, text: String, atts: List<ChatAttachment>) {
+    private fun sendPrompt(conv: Conversation, text: String, atts: List<ChatAttachment>,
+        onAccepted: ((String) -> Unit)? = null) {
         val displayText = text.ifBlank { if (atts.any { it.isImage }) "Image" else "Attachment" }
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
             val first = ai.antigem.data.remote.PromptExpansion.collapse(displayText).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
@@ -340,6 +345,7 @@ class ClaudeChatBackend(
                 return@launch
             }
             if (prepared.getOrThrow()) {
+                contextReceipts.clear()
                 socketJob?.cancel()
                 socketJob = null
                 socket?.close()
@@ -347,6 +353,10 @@ class ClaudeChatBackend(
                 outbox.clear()
                 lastSeq = -1
                 processLive = false
+            }
+            if (onAccepted != null) {
+                contextReceipts[uuid] = conv.id to onAccepted
+                while (contextReceipts.size > 128) contextReceipts.remove(contextReceipts.keys.first())
             }
             if (processLive && transcript.isTurnActive) {
                 // Claude is replying: the CLI queues it (command_lifecycle "queued") and delivers it at the next tool
@@ -1479,6 +1489,21 @@ class ClaudeChatBackend(
                     }
                     "user" -> data?.get("uuid")?.jsonPrimitive?.contentOrNull?.let { dequeue(attachedId, it) }
                 }
+                // Only matching native UUIDs confirm the exact submitted prompt.
+                val receiptId = when (type) {
+                    "user" -> data?.get("uuid")?.jsonPrimitive?.contentOrNull
+                    "command_lifecycle" -> if (data?.get("state")?.jsonPrimitive?.contentOrNull in setOf("started", "completed"))
+                        data?.get("command_uuid")?.jsonPrimitive?.contentOrNull else null
+                    else -> null
+                }
+                receiptId?.let { uuid ->
+                    contextReceipts[uuid]?.takeIf { it.first == attachedId }?.let { (id, receipt) ->
+                        contextReceipts.remove(uuid)
+                        receipt(id)
+                    }
+                }
+                if (type == "command_lifecycle" && data?.get("state")?.jsonPrimitive?.contentOrNull == "cancelled")
+                    data?.get("command_uuid")?.jsonPrimitive?.contentOrNull?.let { contextReceipts.remove(it) }
                 val replayTarget = replayUntilSeq
                 if (replayTarget != null) {
                     // old output being replayed while the chat opens: no side effects, show it once at the end.
@@ -1535,8 +1560,7 @@ class ClaudeChatBackend(
                             endCompactingNotice()
                             // the chat's first message (with the app's global context) was summarized away: resend it next time
                             ai.antigem.data.context.GlobalContext.forget(attachedId ?: store.currentConversation.value?.id)
-                            // and the Agent memory text with it
-                            ai.antigem.data.memory.AgentMemory.forget(attachedId ?: store.currentConversation.value?.id)
+                            contextReceipts.clear()
                         }
                     }
                 }
@@ -1671,6 +1695,7 @@ class ClaudeChatBackend(
     }
 
     private fun detachLocked() {
+        contextReceipts.clear()
         socketJob?.cancel()
         socketJob = null
         socket?.close()

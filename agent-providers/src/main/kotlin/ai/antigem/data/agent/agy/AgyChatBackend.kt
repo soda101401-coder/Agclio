@@ -1556,7 +1556,9 @@ class AgyChatBackend(
     }
 
 
-    override fun sendMessage(content: String) {
+    override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
+
+    override fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) {
         if (content.isBlank() && _attachments.value.isEmpty()) return
 
         val state = systemConnectionState.value
@@ -1702,7 +1704,8 @@ class AgyChatBackend(
                 mediaItems = mediaList,
                 promptText = finalPrompt,
                 queued = queued,
-                clientMessageId = clientMessageId
+                clientMessageId = clientMessageId,
+                onAccepted = onAccepted
             )
         }
     }
@@ -1944,7 +1947,8 @@ class AgyChatBackend(
         promptText: String? = null,
         // queued for after the current work: no reply placeholder, it shows in the queued-messages card
         queued: Boolean = false,
-        clientMessageId: String? = null
+        clientMessageId: String? = null,
+        onAccepted: ((String) -> Unit)? = null
     ) {
         _bridgeStatusMessage.value = null
 
@@ -2131,6 +2135,7 @@ class AgyChatBackend(
                 }
 
                 if (sendRes.isSuccess) {
+                    if (!queued) onAccepted?.invoke(conv.id)
                     isPromptInFlight = false
                 } else if (queued) {
                     failQueued(sendRes.exceptionOrNull()?.message ?: "Failed to send message")

@@ -43,6 +43,9 @@ interface AgentChatBackend {
     fun startNewChat()
     fun selectConversation(id: String)
     fun sendMessage(content: String)
+    /** Native acceptance of this exact prompt, not optimistic UI or a local queue entry.
+     * Unsupported or uncertain delivery must leave the callback uncalled. */
+    fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) = sendMessage(content)
     fun stopStreaming()
     fun detach()
     fun deleteConversation(id: String)

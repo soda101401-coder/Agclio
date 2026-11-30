@@ -50,6 +50,22 @@ class PromptExpansionTest {
         }
     }
 
+    @Test fun outdatedReceiptCannotMarkNewInstructionsDelivered() {
+        val gc = ai.antigem.data.context.GlobalContext
+        val entry = ai.antigem.data.context.GlobalContext.Entry(title = "receipt", text = "old receipt")
+        val key = "receipt-test:" + java.util.UUID.randomUUID()
+        gc.upsert(entry)
+        try {
+            val old = checkNotNull(gc.prepare(key, true, "first", includeBuiltIn = false).second)
+            gc.upsert(entry.copy(text = "new receipt"))
+            gc.markAccepted(key, old, includeBuiltIn = false)
+            val current = gc.prepare(key, true, "next", includeBuiltIn = false)
+            assertTrue(current.first.contains("new receipt"))
+            gc.markAccepted(key, checkNotNull(current.second), includeBuiltIn = false)
+            assertEquals(null, gc.prepare(key, true, "next", includeBuiltIn = false).second)
+        } finally { gc.delete(entry.id); gc.forget(key) }
+    }
+
     @Test fun nativeInstructionsAreNotInjectedIntoAppMessages() {
         val gc = ai.antigem.data.context.GlobalContext
         val native = ai.antigem.data.context.GlobalContext.Entry(title = "native", text = "native-file-only-test", nativeOnly = true)

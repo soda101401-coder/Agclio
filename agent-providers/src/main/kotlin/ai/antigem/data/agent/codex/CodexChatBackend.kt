@@ -927,7 +927,9 @@ class CodexChatBackend(
         }
     }
 
-    override fun sendMessage(content: String) {
+    override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
+
+    override fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) {
         val atts = store.attachments.value
         if (content.isBlank() && atts.isEmpty()) return
         val conv = store.currentConversation.value ?: return
@@ -1091,6 +1093,7 @@ class CodexChatBackend(
                 CodexPreferences.putPermissionParams(this, mode, forTurn = true)
                 collaborationMode()?.let { put("collaborationMode", it) }
             }, binding = binding)
+            if (r.isSuccess && sameService()) onAccepted(threadId)
             if (r.isSuccess && requestedTier != null)
                 _nativeServiceTierChoice.compareAndSet(requestedTier, null)
             if (r.isFailure) {
@@ -1143,12 +1146,8 @@ class CodexChatBackend(
         if (cur?.id == tempId) store.currentConversation.value = cur.copy(id = threadId, sessionId = threadId)
         localConversations[threadId] = (local ?: cur ?: Conversation(id = threadId, agent = AgentKind.CODEX)).copy(id = threadId, sessionId = threadId)
         localConversations[threadId]?.let(::saveWorkingDirectory)
-        // the app's context went with the first message, which the temporary id was marked for
-        val gc = ai.antigem.data.context.GlobalContext
-        if (gc.firstMessageBody() != null) {
-            gc.markSent(threadId, gc.fingerprint())
-            gc.forget(tempId)
-        }
+        // thread/start only creates the thread. Delivery is confirmed by turn/start.
+        ai.antigem.data.context.GlobalContext.forget(tempId)
         // files copied for the first message were kept under the temporary id
         ai.antigem.data.files.AttachedFiles.moveCopies(application, tempId, threadId)
         publishConversations()

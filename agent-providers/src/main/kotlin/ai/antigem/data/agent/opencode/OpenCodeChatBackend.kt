@@ -1071,7 +1071,9 @@ class OpenCodeChatBackend(
         attachedId?.takeIf { it in createdSnapshot() }?.let { reload(it) }
     }
 
-    override fun sendMessage(content: String) {
+    override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
+
+    override fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) {
         val atts = store.attachments.value
         if (content.isBlank() && atts.isEmpty()) return
         val conv = store.currentConversation.value ?: return
@@ -1164,6 +1166,7 @@ class OpenCodeChatBackend(
                 if (slashName != null && slashName in skillIds) put("skills", buildJsonArray { add(buildJsonObject { put("id", slashName) }) })
             })
             if (r.isFailure) fail(msgId, "OpenCode 没有接收这条消息", r.exceptionOrNull())
+            else if (!busy) onAccepted(conv.id)
         }
     }
 

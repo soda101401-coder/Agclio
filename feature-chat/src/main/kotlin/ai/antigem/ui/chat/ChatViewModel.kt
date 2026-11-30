@@ -890,7 +890,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     val gc = ai.antigem.data.context.GlobalContext
                     val (prompt, fp) = gc.prepare("paseo:$server:$id", hasEarlier, content, includeBuiltIn = false)
                     prompt to { acceptedId: String ->
-                        fp?.let { gc.markSent("paseo:$server:$acceptedId", it) }
+                        fp?.let { gc.markAccepted("paseo:$server:$acceptedId", it, includeBuiltIn = false) }
                     }
                 }
             }.isSuccess
@@ -906,14 +906,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             else listOf(typed, ai.antigem.data.files.AttachedFiles.block(refs)).filter { it.isNotBlank() }.joinToString("\n\n")
         if (expanded.isBlank()) return SendMessageResult.REJECTED
         rememberCopies(chatId, refs, origin)
+        val gc = ai.antigem.data.context.GlobalContext
+        val localFacts = currentConversation.value?.isCloud != true &&
+            !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+        val nativeSlash = content.trimStart().startsWith("/")
+        val (prompt, fp) = if (nativeSlash) expanded to null else
+            gc.prepare(chatId, messages.value.any { it.role == MessageRole.USER }, expanded, includeBuiltIn = localFacts)
         return if (runCatching {
-            dispatch(withGlobalContext(chatId, expanded, origin), origin)
+            backendRegistry.backendOf(origin.agent).sendMessageWithReceipt(prompt) { acceptedId ->
+                if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
+                    gc.markAccepted(acceptedId, fp, includeBuiltIn = localFacts)
+            }
         }.isSuccess) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
-    }
-
-    private fun dispatch(prompt: String, origin: SendOrigin = currentSendOrigin()) {
-        if (origin.paseo) paseoBackend.sendMessage(prompt)
-        else backendRegistry.backendOf(origin.agent).sendMessage(prompt)
     }
 
     /** The copies a sent message uses are kept under its chat (a new chat once it has its id), so deleting the chat deletes them. */
@@ -938,26 +942,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }?.id?.let { ai.antigem.data.files.AttachedFiles.rememberCopies(app, it, refs) }
         }
     }
-    /** Settings → Agents → Global context, hidden in front of the message; a new chat is remembered once it has its id. */
-    private fun withGlobalContext(
-        chatId: String?,
-        text: String,
-        origin: SendOrigin = currentSendOrigin()
-    ): String {
-        val hasEarlier = messages.value.any { m -> m.role == MessageRole.USER }
-        val (prompt, fingerprint) = ai.antigem.data.context.GlobalContext.wrap(chatId, hasEarlier, text)
-        if (fingerprint != null && chatId.isNullOrBlank()) {
-            viewModelScope.launch {
-                kotlinx.coroutines.withTimeoutOrNull(120_000) {
-                    currentConversation.first {
-                        it != null && it.id.isNotBlank() && it.agent == origin.agent && it.paseo == origin.paseo
-                    }
-                }?.id?.let { ai.antigem.data.context.GlobalContext.markSent(it, fingerprint) }
-            }
-        }
-        return prompt
-    }
-
     /** Editing the first message drops the hidden context with it: send it again with the next message. */
     private fun forgetContextIfFirst(targetId: String) {
         val firstUser = messages.value.firstOrNull { it.role == MessageRole.USER } ?: return

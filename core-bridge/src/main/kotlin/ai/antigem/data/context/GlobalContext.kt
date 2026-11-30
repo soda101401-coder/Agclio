@@ -163,7 +163,16 @@ object GlobalContext {
     }
 
     /** Changes whenever the first-message context changes. */
-    fun fingerprint(): String = Integer.toHexString((firstMessageBody() ?: "").hashCode())
+    private fun digest(body: String?): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(body.orEmpty().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+
+    fun fingerprint(includeBuiltIn: Boolean = true): String = digest(firstMessageBody(includeBuiltIn))
+
+    /** A late receipt for obsolete instructions must not overwrite the current delivery marker. */
+    fun markAccepted(chatId: String, fp: String, includeBuiltIn: Boolean = true) {
+        if (fp == fingerprint(includeBuiltIn)) markSent(chatId, fp)
+    }
 
     /**
      * A normal chat message with the hidden context in front. [chatId]: the chat on screen (blank for a new one);
@@ -186,7 +195,7 @@ object GlobalContext {
         includeBuiltIn: Boolean = true
     ): Pair<String, String?> {
         val first = firstMessageBody(includeBuiltIn)
-        val fp = Integer.toHexString((first ?: "").hashCode())
+        val fp = digest(first)
         val known = chatId?.takeIf { it.isNotBlank() }?.let { id -> synchronized(sent) { sent[id] } }
         val sendFirst = first != null && (!hasEarlierMessages || known != fp)
         val every = everyMessageBody()
