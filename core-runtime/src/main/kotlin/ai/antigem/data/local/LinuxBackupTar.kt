@@ -83,6 +83,7 @@ internal object LinuxBackupTar {
         rejectMountedTree(root)
         val device = Os.lstat(root.toString()).st_dev
         val groups = mutableMapOf<Inode, Group>()
+        val directoryStats = mutableMapOf<Path, android.system.StructStat>()
         var entries = 0
         var bytes = 0L
         val buffer = ByteArray(64 * 1024)
@@ -107,16 +108,30 @@ internal object LinuxBackupTar {
             Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                     check()
-                    if (dir == root) return FileVisitResult.CONTINUE
+                    if (dir == root) {
+                        directoryStats[dir] = Os.lstat(dir.toString())
+                        return FileVisitResult.CONTINUE
+                    }
                     val n = root.relativize(dir).toString()
                     if (excluded(n)) return FileVisitResult.SKIP_SUBTREE
                     // Empty legacy backing is not data; nonempty is rejected by caller.
                     if (n == ".l2s") return FileVisitResult.SKIP_SUBTREE
                     name(n); add()
+                    directoryStats[dir] = Os.lstat(dir.toString())
                     put(dir, "$n/", TarConstants.LF_DIR)
                     tar.closeArchiveEntry()
                     return FileVisitResult.CONTINUE
                 }
+                override fun postVisitDirectory(dir: Path, exc: java.io.IOException?): FileVisitResult {
+                    if (exc != null) throw exc
+                    check()
+                    val before = directoryStats.remove(dir) ?: error("Untracked guest directory")
+                    val after = Os.lstat(dir.toString())
+                    require(before.st_dev == after.st_dev && before.st_ino == after.st_ino &&
+                        before.st_mtime == after.st_mtime) { "Guest directory changed during backup" }
+                    return FileVisitResult.CONTINUE
+                }
+
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                     check()
                     val n = root.relativize(file).toString()
@@ -309,17 +324,24 @@ internal object LinuxBackupTar {
                     e.linkFlag == TarConstants.LF_NORMAL || e.linkFlag == TarConstants.LF_OLDNORM -> {
                         require(e.size in 0..(expected.bytes - bytes))
                         seen[n] = 'f'
-                        Files.newOutputStream(path, java.nio.file.StandardOpenOption.CREATE_NEW).buffered().use { out ->
+                        Files.createFile(path)
+                        java.io.RandomAccessFile(path.toFile(), "rw").use { out ->
                             var remaining = e.size
                             while (remaining > 0) {
                                 check()
                                 val count = tar.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
                                 require(count > 0) { "Truncated tar file" }
-                                out.write(buffer, 0, count)
+                                // Dense tar representation preserves logical bytes. Recreate
+                                // zero extents as holes where the destination FS supports it.
+                                if ((0 until count).all { buffer[it] == 0.toByte() })
+                                    out.seek(out.filePointer + count)
+                                else out.write(buffer, 0, count)
                                 remaining -= count
                                 bytes += count
                                 progress(bytes)
                             }
+                            out.setLength(e.size)
+                            out.fd.sync()
                         }
                         Os.chmod(path.toString(), mode)
                         Files.setLastModifiedTime(path, FileTime.fromMillis(time))
