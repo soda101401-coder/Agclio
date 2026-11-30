@@ -188,7 +188,7 @@ internal object LinuxCompatibility {
         val handle = try {
             lease?.arm("stdio", checkNotNull(recordId), checkNotNull(executor).id)
             AndroidHostRuntime.startStdio(context, plan, true, recordId,
-                runtimeId = distro?.let { "linux:" + it.container },
+                runtimeId = distro?.let { "app:linux:" + it.container },
                 environmentLock = lease?.supervisorUseLock())
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             lease?.close()
