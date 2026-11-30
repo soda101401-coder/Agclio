@@ -210,18 +210,21 @@ object RustClaudeRuntime {
     }
 
     /**
-     * First admission of a new independent Linux environment without a Go
-     * executable. Do not infer retirement for an imported/used environment
-     * merely because its port is down. Exclusive environment maintenance
-     * proves that no managed guest execution or unconfirmed ticket remains.
+     * Admit standalone Termux after checking the old endpoint and stream
+     * writers. For independent Linux, only a fresh environment can be
+     * admitted until a verified upgrade handoff is available.
      */
     private fun admitFreshGuestWithoutGo(context: Context): Boolean {
         val runtime = selected(context) ?: return false
         if (runtime is RuntimeEnvironment.Termux) {
             val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
-            if (!LocalServerManager.standaloneTermuxWithoutLegacy(context, port) ||
-                ownerPrefs(context).all.isNotEmpty()) return false
-            if (!freshClaudeStorage(context, runtime)) return false
+            if (!LocalServerManager.standaloneTermuxWithoutLegacy(context, port)) return false
+            // The previous Go shutdown sends SIGINT without waiting for all
+            // stream-json children. Existing transcripts are valid Rust inputs,
+            // but must never be adopted while an old writer may still be alive.
+            if (!termuxClaudeWritersAbsent()) return false
+            if (selected(context)?.identity != runtime.identity ||
+                !LocalServerManager.standaloneTermuxWithoutLegacy(context, port)) return false
             check(ownerPrefs(context).edit().putBoolean("manager_retired_v1", true).commit())
             return true
         }
@@ -242,6 +245,19 @@ object RustClaudeRuntime {
         }
     }
 
+    private fun termuxClaudeWritersAbsent(): Boolean {
+        if (File("/proc").listFiles() == null) return false
+        return AppRuntimeProcesses.list().none { process ->
+            val title = process.title()
+            if (title == null) return@none AppRuntimeProcesses.find(process.pid) != null
+            val args = title.split('\u0000')
+            val bridge = args.firstOrNull()?.substringAfterLast('/') == "agy_ide_bridge"
+            fun stream(flag: String): Boolean = args.any { it == "$flag=stream-json" } ||
+                args.zipWithNext().any { (key, value) -> key == flag && value == "stream-json" }
+            bridge || stream("--input-format") && stream("--output-format")
+        }
+    }
+
     private fun freshClaudeStorage(context: Context, runtime: RuntimeEnvironment): Boolean {
         val home = hostHome(context, runtime)
         val config = File(home, ".claude")
@@ -256,8 +272,8 @@ object RustClaudeRuntime {
 
     private fun managerRetiredLocked(context: Context): Boolean {
         // A previously confirmed retirement does not require a live Go HTTP
-        // endpoint once its assets are gone. New admission still requires
-        // the existing standalone checks; imported data is not proof.
+        // endpoint once its assets are gone. New admission requires the
+        // standalone checks, not merely the existence or absence of transcripts.
         if (!LocalServerManager.hasServerScript(context)) {
             if (!retired(context)) admitFreshGuestWithoutGo(context)
         } else {
