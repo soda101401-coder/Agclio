@@ -128,7 +128,10 @@ object LinuxEnvironmentManager {
             !Files.isDirectory(dir.resolve("rootfs"), NOFOLLOW_LINKS) ||
             !Files.isRegularFile(marker, NOFOLLOW_LINKS) ||
             Files.size(marker) !in 1..256) null
-        else Files.readString(marker).trim().takeIf { LinuxSystemBindings.validInstalledImage(it, distro.image) }
+        else Files.readString(marker).trim().takeIf {
+            LinuxSystemBindings.validInstalledImage(it, distro.image) &&
+                (!LinuxInstalledImageReceipt.present(dir) || LinuxInstalledImageReceipt.read(dir, distro) == it)
+        }
     }.getOrNull()
 
     fun installed(context: Context, distro: LinuxTerminalRuntime): Boolean =
@@ -309,9 +312,8 @@ object LinuxEnvironmentManager {
             update(distro, LinuxInstallStatus(LinuxInstallPhase.VERIFYING))
             require(rootfsProblem(root.toFile(), distro) == null) { rootfsProblem(root.toFile(), distro) ?: "Invalid guest" }
             LinuxGuestDnsFiles.writePolicy(root.toFile(), null)
-            Files.writeString(stage.resolve("image"), distro.image + "\n", java.nio.file.StandardOpenOption.CREATE_NEW)
-            java.nio.channels.FileChannel.open(stage.resolve("image"), java.nio.file.StandardOpenOption.WRITE, NOFOLLOW_LINKS)
-                .use { it.force(true) }
+            LinuxInstalledImageReceipt.create(stage, distro, distro.image)
+            LinuxInstalledImageReceipt.writeMarker(stage, distro.image)
             currentCoroutineContext().ensureActive()
         }
     }
@@ -372,7 +374,13 @@ object LinuxEnvironmentManager {
             val transaction = LinuxMaintenanceTransaction.describe(app, distro)
             val exists = !Files.notExists(location(app, distro).toPath(), NOFOLLOW_LINKS)
             val problem = if (!exists || admission.state != "IDLE" || transaction != null) null
-                else if (image == null) "Installation marker missing or invalid; image origin cannot be inferred"
+                else if (image == null) {
+                    val dir = location(app, distro).toPath()
+                    if (Files.notExists(dir.resolve("image"), NOFOLLOW_LINKS) &&
+                        runCatching { LinuxInstalledImageReceipt.read(dir, distro) }.isSuccess)
+                        "Installation marker missing; verified provenance available for repair"
+                    else "Installation marker or provenance invalid; image origin cannot be inferred"
+                }
                 else rootfsProblem(rootfs(app, distro), distro)
                     ?: LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)).takeIf {
                         it != LinuxSystemBindings.HardlinkMetadata.CLEAR
@@ -396,7 +404,15 @@ object LinuxEnvironmentManager {
     /** Repair only app-owned generated system paths; never rebuild a guest
      * or infer its original image from a modified filesystem. */
     private fun repairManaged(context: Context, distro: LinuxTerminalRuntime) {
-        require(installedImage(context, distro) != null) { "Missing trusted image marker; manual recovery required" }
+        val env = location(context, distro).toPath()
+        val marker = env.resolve("image")
+        val existing = installedImage(context, distro)
+        val image = existing ?: run {
+            require(Files.notExists(marker, NOFOLLOW_LINKS)) {
+                "Existing image marker or provenance is invalid; manual recovery required"
+            }
+            LinuxInstalledImageReceipt.read(env, distro)
+        }
         val root = rootfs(context, distro)
         require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR)
         require(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) &&
@@ -408,6 +424,9 @@ object LinuxEnvironmentManager {
         }
         LinuxSystemBindings.prepareGuestDevices(root)
         require(rootfsProblem(root, distro) == null) { rootfsProblem(root, distro) ?: "Guest damage requires manual recovery" }
+        if (!LinuxInstalledImageReceipt.present(env))
+            LinuxInstalledImageReceipt.create(env, distro, image)
+        if (existing == null) LinuxInstalledImageReceipt.writeMarker(env, image)
         // DNS is repaired by its existing explicit ownership-aware operations
         // after the maintenance writer gate is released.
     }

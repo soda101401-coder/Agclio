@@ -177,6 +177,8 @@ internal class LinuxMaintenanceTransaction private constructor(
                 val marker = destination.resolve("image")
                 require(Files.isRegularFile(marker, NOFOLLOW_LINKS) && Files.size(marker) in 1..256 &&
                     Files.readString(marker).trim() == recordedImage &&
+                    (!LinuxInstalledImageReceipt.present(destination) ||
+                        LinuxInstalledImageReceipt.read(destination, distro) == recordedImage) &&
                     LinuxRootfsIdentity.incompatibility(destination.resolve("rootfs").toFile(), distro.libc) == null) {
                     "Committed candidate no longer validates; preserve previous environment"
                 }
