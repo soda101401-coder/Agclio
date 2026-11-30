@@ -27,7 +27,12 @@ warn() { printf '警告: %s\n' "$*" >&2; }
 mkdir -p -m 700 "$root"
 mkdir -p "$tmpd" 2>/dev/null || tmpd="$root"
 diagnostics="$(mktemp -d "$tmpd/paseo-team.XXXXXXXX")"
-trap 'rm -rf "$diagnostics"' EXIT
+install_stage=""
+cleanup() {
+  if [[ -n "$install_stage" ]]; then rm -rf -- "$install_stage"; fi
+  rm -rf -- "$diagnostics"
+}
+trap cleanup EXIT
 pty_out="$diagnostics/pty-out"
 pty_reason="$diagnostics/pty-reason"
 
@@ -84,13 +89,19 @@ require_paseo() {
 run_paseo() { node --disable-warning=DEP0040 "$paseo" "$@"; }
 
 core_check() {
-  node - "$runtime" <<\JS
+  node - "$runtime" "${1:-}" <<\JS
 const { createRequire } = require("node:module");
 const path = require("node:path");
 const fs = require("node:fs");
 const runtime = process.argv[2];
 const cliPkg = path.join(runtime, "node_modules", "@getpaseo", "cli", "package.json");
 if (!fs.existsSync(cliPkg)) { console.error("缺少 @getpaseo/cli"); process.exit(1); }
+const expected = process.argv[3];
+const actual = JSON.parse(fs.readFileSync(cliPkg, "utf8")).version;
+if (expected && actual !== expected) {
+  console.error("Paseo 版本不匹配: " + actual + " != " + expected);
+  process.exit(1);
+}
 const cliRequire = createRequire(cliPkg);
 const serverEntry = cliRequire.resolve("@getpaseo/server");
 const load = createRequire(serverEntry);
@@ -318,16 +329,16 @@ do_install() {
     fail "Paseo 正在运行；请先 paseo-team stop，再切换运行时"
   fi
   mkdir -p -m 700 "$root/runtimes"
-  if [[ -f "$dest/.verified-install" ]]; then
+  if [[ -f "$dest/.verified-install" && ! -L "$dest" && ! -L "$dest/.verified-install" ]]; then
     runtime="$dest"
     paseo="$runtime/node_modules/@getpaseo/cli/bin/paseo"
-    core_check || fail "现有版本核心检查未通过，不会覆盖，请先查看 doctor 日志"
+    core_check "$target" || fail "现有版本核心检查未通过，不会覆盖，请先查看 doctor 日志"
     run_paseo --version || fail "现有版本 CLI 已损坏"
     info "已安装 $target，复用现有目录"
   else
-    [[ ! -e "$dest" ]] || fail "$dest 已有未完成目录，拒绝覆盖。请先检查并手工处理。"
-    stage="$root/runtimes/.stage-$target-$$"
-    mkdir -p -m 700 "$stage"
+    [[ ! -e "$dest" && ! -L "$dest" ]] || fail "$dest 已有未完成目录，拒绝覆盖。请先检查并手工处理。"
+    install_stage="$(mktemp -d "$root/runtimes/.stage-$target.XXXXXXXX")"
+    stage="$install_stage"
     node - "$stage/package.json" "$target" "$pty_version" <<\JS
 const fs = require("node:fs");
 const [file, version, ptyVersion] = process.argv.slice(2);
@@ -342,7 +353,7 @@ JS
     npm install --prefix "$stage" --no-audit --no-fund || fail "npm 安装失败，旧运行时未更改；请检查原始 npm 错误"
     runtime="$stage"
     paseo="$runtime/node_modules/@getpaseo/cli/bin/paseo"
-    core_check || fail "核心模块检查失败，旧运行时未更改"
+    core_check "$target" || fail "核心模块检查失败，旧运行时未更改"
     run_paseo --version || fail "CLI 启动检查失败，旧运行时未更改"
     if pty_check; then
       printf 'PTY_OK %s\n' "$(cat "$pty_out")" > "$stage/.pty-status"
@@ -353,7 +364,9 @@ JS
     fi
     touch "$stage/.verified-install"
     chmod 600 "$stage/.verified-install"
-    mv "$stage" "$dest" || fail "运行时安装移动失败"
+    # Never nest a candidate inside an existing published version.
+    mv -T "$stage" "$dest" || fail "运行时安装移动失败"
+    install_stage=""
   fi
   activate_runtime "$dest"
 }
