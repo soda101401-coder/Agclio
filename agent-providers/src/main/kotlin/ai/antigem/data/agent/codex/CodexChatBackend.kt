@@ -12,7 +12,7 @@ import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.agent.observeCliJob
-import ai.antigem.data.agent.claude.isBridgeUnreachable
+import ai.antigem.data.agent.claude.BridgeStartup
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.dbl
 import ai.antigem.data.agent.opencode.long
@@ -129,7 +129,7 @@ class CodexChatBackend(
     override val sessionUsage: StateFlow<SessionUsageSummary> = _sessionUsage.asStateFlow()
 
     /** A turn of the chat on screen is running (also while it waits for an approval). */
-    val isCurrentChatActivelyRunning: StateFlow<Boolean> = _isStreaming.asStateFlow()
+    val isCurrentChatActivelyRunning: StateFlow<Boolean> = isStreaming
 
     private val _state = MutableStateFlow(CodexState.CHECKING)
     val state: StateFlow<CodexState> = _state.asStateFlow()
@@ -386,15 +386,10 @@ class CodexChatBackend(
     suspend fun refreshStatus(showProgress: Boolean = false) {
         if (showProgress && _state.value != CodexState.READY) _state.value = CodexState.CHECKING
         val usesRust = client.usesRustRuntime()
-        var result = client.status()
-        while (!usesRust && result.exceptionOrNull()?.isBridgeUnreachable() == true &&
-            ai.antigem.data.agent.claude.BridgeStartup.isStartingUp()
-        ) {
+        val result = BridgeStartup.readStatus(retry = !usesRust, onWaiting = {
             if (_state.value != CodexState.READY) _state.value = CodexState.CHECKING
-            delay(2_000)
-            result = client.status()
-        }
-        if (!usesRust && result.isSuccess) ai.antigem.data.agent.claude.BridgeStartup.markReached()
+        }, read = client::status)
+        if (!usesRust && result.isSuccess) BridgeStartup.markReached()
         result
             .onSuccess { st ->
                 _status.value = st

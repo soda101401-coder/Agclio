@@ -6,6 +6,9 @@ import ai.antigem.data.local.RustClaudeSessionBinding
 import kotlinx.coroutines.CancellationException
 import ai.antigem.data.remote.AgyBridgeService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.buffer
@@ -451,6 +454,22 @@ fun Throwable.isBridgeUnreachable(): Boolean =
 object BridgeStartup {
     private val appStart = System.currentTimeMillis()
     @Volatile private var reached = false
+
+    /** Retry only during the existing bridge startup grace period, never on native runtime calls. */
+    internal suspend fun <T> readStatus(
+        retry: Boolean = true,
+        onWaiting: () -> Unit = {},
+        read: suspend () -> Result<T>,
+    ): Result<T> {
+        var result = read()
+        while (retry && result.exceptionOrNull()?.isBridgeUnreachable() == true && isStartingUp()) {
+            onWaiting()
+            delay(2_000)
+            result = read()
+        }
+        currentCoroutineContext().ensureActive()
+        return result
+    }
 
     fun markReached() {
         reached = true

@@ -435,7 +435,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /**
      * Keeps the screen on while an agent is running.
      */
-    private val nonPaseoGenerationOrTaskActive: StateFlow<Boolean> = combine(
+    private val nativeGenerationOrTaskActive = combine(
         agyBackend.isAnyGenerationOrTaskActive,
         claudeBackend.isCurrentChatActivelyRunning,
         claudeBackend.conversations,
@@ -447,9 +447,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     ) { agy, claudeTurn, claudeChats, openCodeOrCodex ->
         agy || claudeTurn || claudeChats.any { it.isRunning } || openCodeOrCodex
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val isAnyGenerationOrTaskActive: StateFlow<Boolean> = combine(nonPaseoGenerationOrTaskActive, paseoBackend.conversations) { active, paseo ->
-        active || paseo.any { it.isRunning }
+    }
+    val isAnyGenerationOrTaskActive: StateFlow<Boolean> = combine(
+        nativeGenerationOrTaskActive, paseoBackend.conversations, acpBackend.sessions,
+    ) { active, paseo, acp ->
+        active || paseo.any { it.isRunning } || acp.values.any { it.busy }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /**
@@ -460,7 +462,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         combine(agyBackend.conversations, agyBackend.activeInstances, ::Pair),
         combine(claudeBackend.isCurrentChatActivelyRunning, claudeBackend.currentConversation, ::Pair),
         claudeBackend.conversations,
-    ) { (agyChats, instances), (claudeTurn, current), claudeChats ->
+        combine(openCodeBackend.isCurrentChatActivelyRunning, openCodeBackend.conversations, ::Pair),
+        combine(codexBackend.isCurrentChatActivelyRunning, codexBackend.conversations, ::Pair),
+    ) { (agyChats, instances), (claudeTurn, current), claudeChats, (openCodeTurn, openCodeSessions), (codexTurn, codexSessions) ->
         fun names(titles: List<String>): String {
             val shown = titles.map { "“${it.ifBlank { getApplication<Application>().getString(R.string.main_ui_untitled_chat) }.take(40)}”" }.take(2).joinToString(", ")
             return if (titles.size > 2) getApplication<Application>().getString(R.string.main_ui_and_more, shown, titles.size - 2) else shown
@@ -478,12 +482,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val claudeOthers = claudeChats.filter { it.isRunning && it.id != claudeOpen?.id }
             if (claudeOthers.isNotEmpty()) add(getApplication<Application>().getString(R.string.main_ui_claude_is_working_in, names(claudeOthers.map { it.title })))
             if (claudeTurn && claudeOpen == null && claudeOthers.isEmpty()) add(getApplication<Application>().getString(R.string.main_ui_claude_is_replying))
-            val openCodeChats = openCodeBackend.conversations.value.filter { it.isRunning }
+            val openCodeChats = openCodeSessions.filter { it.isRunning }
             if (openCodeChats.isNotEmpty()) add(getApplication<Application>().getString(R.string.main_ui_opencode_is_working_in, names(openCodeChats.map { it.title })))
-            else if (openCodeBackend.isCurrentChatActivelyRunning.value) add(getApplication<Application>().getString(R.string.main_ui_opencode_is_replying))
-            val codexChats = codexBackend.conversations.value.filter { it.isRunning }
+            else if (openCodeTurn) add(getApplication<Application>().getString(R.string.main_ui_opencode_is_replying))
+            val codexChats = codexSessions.filter { it.isRunning }
             if (codexChats.isNotEmpty()) add(getApplication<Application>().getString(R.string.main_ui_codex_is_working_in, names(codexChats.map { it.title })))
-            else if (codexBackend.isCurrentChatActivelyRunning.value) add(getApplication<Application>().getString(R.string.main_ui_codex_is_replying))
+            else if (codexTurn) add(getApplication<Application>().getString(R.string.main_ui_codex_is_replying))
         }
     }.combine(paseoBackend.conversations) { reasons, paseo ->
             val active = paseo.filter { it.isRunning }

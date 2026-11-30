@@ -16,7 +16,7 @@ import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.ToolCall
-import ai.antigem.data.agent.claude.isBridgeUnreachable
+import ai.antigem.data.agent.claude.BridgeStartup
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -119,7 +119,7 @@ class OpenCodeChatBackend(
     override val sessionUsage: StateFlow<SessionUsageSummary> = _sessionUsage.asStateFlow()
 
     /** A turn of the chat on screen is running (also while it waits for an approval). */
-    val isCurrentChatActivelyRunning: StateFlow<Boolean> = _isStreaming.asStateFlow()
+    val isCurrentChatActivelyRunning: StateFlow<Boolean> = isStreaming
 
     private val _state = MutableStateFlow(OpenCodeState.CHECKING)
     val state: StateFlow<OpenCodeState> = _state.asStateFlow()
@@ -625,15 +625,10 @@ class OpenCodeChatBackend(
     suspend fun refreshStatus(showProgress: Boolean = false) {
         if (showProgress && _state.value != OpenCodeState.READY) _state.value = OpenCodeState.CHECKING
         val native = client.usesRustRuntime()
-        var result = client.status()
-        while (!native && result.exceptionOrNull()?.isBridgeUnreachable() == true &&
-            ai.antigem.data.agent.claude.BridgeStartup.isStartingUp()
-        ) {
+        val result = BridgeStartup.readStatus(retry = !native, onWaiting = {
             if (_state.value != OpenCodeState.READY) _state.value = OpenCodeState.CHECKING
-            delay(2_000)
-            result = client.status()
-        }
-        if (!native && result.isSuccess) ai.antigem.data.agent.claude.BridgeStartup.markReached()
+        }, read = client::status)
+        if (!native && result.isSuccess) BridgeStartup.markReached()
         result
             .onSuccess { st ->
                 _status.value = st

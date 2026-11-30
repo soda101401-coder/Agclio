@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.AgentKind
@@ -1314,9 +1315,8 @@ class ClaudeChatBackend(
             }
             val openId = store.currentConversation.value?.id
             val openRunning = _isTurnActive.value
-            _conversations.value = (locals + fromBridge)
+            _conversations.value = mergeAgentConversations(locals, fromBridge)
                 .map { if (it.id == openId) it.copy(isRunning = it.isRunning || openRunning) else it }
-                .sortedByDescending { it.updatedAt }
             val cur = store.currentConversation.value
             if (cur != null && cur.agent == AgentKind.CLAUDE) {
                 fromBridge.find { it.id == cur.id }?.let { fresh ->
@@ -1783,7 +1783,7 @@ class ClaudeChatBackend(
     private fun upsertLocal(conv: Conversation) {
         val inBridge = _conversations.value.any { it.id == conv.id }
         if (!inBridge) synchronized(localConversations) { localConversations[conv.id] = conv }
-        _conversations.value = (listOf(conv) + _conversations.value.filter { it.id != conv.id }).sortedByDescending { it.updatedAt }
+        _conversations.value = mergeAgentConversations(listOf(conv), _conversations.value)
     }
 
     private fun defaultWorkspaceUri(): String {

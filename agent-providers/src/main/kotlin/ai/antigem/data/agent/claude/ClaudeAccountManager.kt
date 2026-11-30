@@ -73,13 +73,7 @@ class ClaudeAccountManager(
         statusJob?.cancel()
         _checking.value = true
         statusJob = scope.launch {
-            var result = client.status()
-            // right after launch the local server is still coming up: keep "Checking…" and look again
-            while (result.exceptionOrNull()?.isBridgeUnreachable() == true && BridgeStartup.isStartingUp()) {
-                delay(2_000)
-                if (!isActive) return@launch
-                result = client.status()
-            }
+            val result = BridgeStartup.readStatus(read = client::status)
             if (!isActive) return@launch
             if (result.isSuccess || result.exceptionOrNull() is ClaudeBridgeOutdatedException) BridgeStartup.markReached()
             result
