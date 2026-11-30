@@ -178,6 +178,8 @@ object LocalServerManager {
         _rustHostStatus.value = LocalServerStatus.Stopping
         rustHost = null
         try {
+            runCatching { RustClaudeRuntime.confirmHostRetirement(session) }
+                .onFailure { Log.w(TAG, "Claude cleanup receipt unavailable", it) }
             session.close()
             _rustHostStatus.value = LocalServerStatus.Stopped()
         } catch (failure: Exception) {

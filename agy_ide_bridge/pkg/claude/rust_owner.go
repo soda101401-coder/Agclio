@@ -40,31 +40,38 @@ func (m *Manager) claimRustSession(w http.ResponseWriter, id string) {
     s := m.Session(id)
     s.mu.Lock()
     defer s.mu.Unlock()
-    if s.cmd != nil || len(s.lines) != 0 {
-        fail("Go session still has execution or replay state")
+    if s.cmd != nil {
+        writeJSON(w, http.StatusOK, map[string]interface{}{"success":true,"owner":"go","reason":"live"})
         return
     }
     if m.rustOwnsSession(id) {
         fail("Session already claimed; inspect existing Rust binding")
         return
     }
-    // Automatic transfer is only for a fresh app UUID, never an existing
-    // transcript potentially in use by an independently launched TUI.
+    // Explicit app send may transfer a stopped Go session. External TUI
+    // writers are outside this manager; the user must not resume the same UUID concurrently.
     entries, err := os.ReadDir(m.ProjectsDir())
     if err != nil && !os.IsNotExist(err) {
         fail("Cannot inspect native Claude project directories")
         return
     }
+    matches := 0
     for _, project := range entries {
         if !project.IsDir() { continue }
-        _, err := os.Lstat(filepath.Join(m.ProjectsDir(), project.Name(), id+".jsonl"))
-        if !os.IsNotExist(err) {
-            fail("Existing session needs explicit owner handoff")
+        info, err := os.Lstat(filepath.Join(m.ProjectsDir(), project.Name(), id+".jsonl"))
+        if os.IsNotExist(err) { continue }
+        if err != nil || !info.Mode().IsRegular() {
+            fail("Invalid native session transcript")
             return
         }
+        matches++
+    }
+    if matches > 1 {
+        fail("Ambiguous native session transcript")
+        return
     }
     if _, pending := m.rewindPoint(id); pending {
-        fail("Pending legacy rewind requires migration")
+        writeJSON(w, http.StatusOK, map[string]interface{}{"success":true,"owner":"go","reason":"pending_rewind"})
         return
     }
     root := m.rustOwnerRoot()

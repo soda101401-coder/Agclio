@@ -23,7 +23,7 @@ use std::{
     io,
     path::{Path as FsPath, PathBuf},
     process::Stdio,
-    sync::{Arc, atomic::{AtomicU64, Ordering}},
+    sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
@@ -406,8 +406,10 @@ impl Instance {
             owner.writer.lock().await.take();
             drop(_overlay);
             if let Ok(status) = result {
-                owner.stream.lock().await.exit_code = status.code();
-                done.send_replace(true);
+                let mut stream=owner.stream.lock().await;
+                stream.exit_code=status.code();
+                if status.code().is_some_and(|code|code!=125) { done.send_replace(true); }
+                else { stream.reason=Some("cleanup_unconfirmed"); }
             } else {
                 owner.stream.lock().await.reason = Some("cleanup_unconfirmed");
             }
@@ -469,6 +471,8 @@ impl Instance {
 struct Host {
     core: Arc<PathBuf>,
     sessions: Arc<Mutex<BTreeMap<String, Instance>>>,
+    sealed: Arc<AtomicBool>,
+    cleanup_unknown: Arc<AtomicBool>,
     shutdown: watch::Receiver<bool>,
 }
 
@@ -495,23 +499,46 @@ impl Host {
     }
     async fn bind(&self, id: String, plan: Launch) -> io::Result<Value> {
         let mut sessions = self.sessions.lock().await;
-        if *self.shutdown.borrow() { return Err(invalid("Bridge stopping")); }
+        if *self.shutdown.borrow() || self.sealed.load(Ordering::Acquire) { return Err(invalid("Claude host stopping")); }
         if let Some(old) = sessions.get(&id) {
             if !*old.reaped.borrow() { return Err(invalid("Previous Claude generation not reaped")); }
         } else if sessions.len() >= MAX_SESSIONS {
-            return Err(invalid("Claude preview session capacity reached"));
+            // Only evict completed generations whose native transcript is present.
+            let candidate=sessions.iter().find(|(_,i)| *i.reaped.borrow() && i.history.as_ref().is_some_and(|h|h.open().is_ok())).map(|(id,_)|id.clone());
+            if let Some(id)=candidate {sessions.remove(&id);} else {return Err(invalid("Claude active session capacity reached"));}
         }
         if let Some(source)=plan.fork_from.as_ref() {
             if sessions.get(source).is_some_and(|i| !*i.reaped.borrow()) {
                 return Err(invalid("Stop the source Claude session before forking"));
             }
         }
-        let instance = Instance::start(&self.core,&id,plan).await?;
+        let instance = match Instance::start(&self.core,&id,plan).await {
+            Ok(instance)=>instance,
+            Err(error)=>{self.cleanup_unknown.store(true,Ordering::Release);return Err(error);}
+        };
         let mut snapshot = instance.stream.lock().await.snapshot(instance.generation,*instance.reaped.borrow());
         snapshot["success"]=json!(true);
         snapshot["historyOffset"]=json!(instance.history_offset());
         sessions.insert(id,instance);
         Ok(snapshot)
+    }
+}
+
+/// Seal the chat owner before draining so a concurrent bind cannot invalidate the receipt.
+async fn quiesce(State(host): State<Host>) -> Response {
+    let result=tokio::spawn(async move {
+        let sessions={
+            let sessions=host.sessions.lock().await;
+            host.sealed.store(true,Ordering::Release);
+            sessions.values().cloned().collect::<Vec<_>>()
+        };
+        for instance in &sessions {instance.stop.send_replace(true);}
+        let stopped=futures_util::future::join_all(sessions.iter().map(Instance::stop)).await;
+        !host.cleanup_unknown.load(Ordering::Acquire) && stopped.iter().all(Result::is_ok)
+    }).await;
+    match result {
+        Ok(true)=>response(StatusCode::OK,json!({"success":true,"sealed":true,"reaped":true})),
+        _=>fail(StatusCode::CONFLICT,"Claude supervisor cleanup not confirmed"),
     }
 }
 
@@ -718,7 +745,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
 ) -> io::Result<Router<S>> {
     if !core.is_absolute() || !core.is_file() { return Err(invalid("Invalid Runtime Core")); }
     let controls = control::routes(core.clone(),shutdown.clone());
-    let host = Host { core:Arc::new(core), sessions:Arc::new(Mutex::new(BTreeMap::new())), shutdown };
+    let host = Host { core:Arc::new(core), sessions:Arc::new(Mutex::new(BTreeMap::new())), sealed:Arc::new(AtomicBool::new(false)), cleanup_unknown:Arc::new(AtomicBool::new(false)), shutdown };
     let owner = host.clone();
     tokio::spawn(async move {
         crate::wait_for_shutdown(owner.shutdown.clone()).await;
@@ -727,6 +754,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     });
     Ok(Router::new()
         .route("/api/local/claude/inventory",get(inventory))
+        .route("/api/local/claude/quiesce",post(quiesce))
         .route("/api/local/claude/{id}/bind",post(bind))
         .route("/api/local/claude/{id}/binding",get(binding))
         .route("/api/local/claude/{id}/send",post(send))

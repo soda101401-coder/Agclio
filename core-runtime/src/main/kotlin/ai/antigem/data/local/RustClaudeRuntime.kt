@@ -56,14 +56,27 @@ object RustClaudeRuntime {
     private fun ownerPrefs(context: Context) =
         context.getSharedPreferences("claude_rust_session_owners_v1", Context.MODE_PRIVATE)
 
+    private fun retiredHosts(context: Context) =
+        context.getSharedPreferences("claude_rust_clean_hosts_v1", Context.MODE_PRIVATE)
+
+    // Called before the shared Host is closed. No gate acquisition here: the
+    // caller holds the Host lock, and native quiesce itself seals new binds.
+    internal fun confirmHostRetirement(host: RustLocalBridge.Session) {
+        val context = app ?: return
+        if ("claude-stream-preview" !in host.capabilities || !host.isAlive) return
+        val receipt = host.call("/api/local/claude/quiesce", JSONObject(), 20)
+        check(receipt.optBoolean("sealed") && receipt.optBoolean("reaped"))
+        check(retiredHosts(context).edit().putBoolean(host.generation, true).commit())
+    }
+
     /**
-     * Explicit first-send boundary. Existing Go chats are deliberately not
-     * transferred; a transport reconnect must never invoke this operation.
+     * Explicit send boundary. Stopped legacy chats may transfer; live Go
+     * chats remain on their owner. Reconnect never invokes this operation.
      * Returns true only when a new native generation was bound.
      */
     suspend fun prepareSend(id: String, options: JSONObject, existing: Boolean): Boolean {
         val context = app ?: return false
-        if (!ownsChat(id) && (existing || !acceptsNewChats(context))) return false
+        if (!ownsChat(id) && !acceptsNewChats(context)) return false
         return withContext(Dispatchers.IO) {
             gate.withLock {
                 check(selected(context) != null) { "Claude Rust 运行环境已变化。" }
@@ -72,8 +85,14 @@ object RustClaudeRuntime {
                 val prefs = ownerPrefs(context)
                 if (ownsChat(id)) {
                     check(selected(context) != null) { "Rust Claude 会话需要原运行环境。" }
-                    check(prefs.getString(id, null) == host.generation) {
-                        "Claude 原 Host 已变化，需确认旧进程清理后才能恢复；未重发消息。"
+                    val previous = prefs.getString(id, null)
+                    if (previous != host.generation) {
+                        check(previous != null && retiredHosts(context).getBoolean(previous, false) &&
+                            marker(context, id)?.isDirectory == true) {
+                            "Claude 原 Host 清理未确认；未重新发送消息。"
+                        }
+                        bindings.remove(id)
+                        check(prefs.edit().putString(id, host.generation).commit())
                     }
                     val state = host.call("/api/local/claude/$id/binding")
                     if (state.optBoolean("exists")) {
@@ -84,8 +103,9 @@ object RustClaudeRuntime {
                             return@withLock false
                         }
                         check(state.optBoolean("reaped")) { "Claude 旧进程清理尚未确认。" }
-                    } else if (bindings.containsKey(id)) {
-                        error("Claude binding disappeared; explicit recovery required.")
+                    } else {
+                        // A reaped generation may have been evicted by Rust.
+                        bindings.remove(id)
                     }
                 } else {
                     val legacy = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
@@ -109,11 +129,16 @@ object RustClaudeRuntime {
                     claimedChats.add(id)
                     val request = Request.Builder().url("$legacy/api/claude/sessions/$id/handoff")
                         .header(token, "true").post("{}".toRequestBody("application/json".toMediaType())).build()
-                    http.newCall(request).execute().use { resp ->
-                        check(resp.isSuccessful && JSONObject(resp.body?.string().orEmpty()).optString("owner") == "rust") {
-                            "Claude Go 所有权交接失败；未发送消息。"
-                        }
+                    val owner = http.newCall(request).execute().use { resp ->
+                        check(resp.isSuccessful) { "Claude Go 所有权交接失败；未发送消息。" }
+                        JSONObject(resp.body?.string().orEmpty()).optString("owner")
                     }
+                    if (owner == "go" && marker(context, id)?.exists() == false) {
+                        check(prefs.edit().remove(id).commit())
+                        claimedChats.remove(id)
+                        return@withLock false
+                    }
+                    check(owner == "rust") { "Claude 所有权交接未确认。" }
                     check(marker(context, id)?.isDirectory == true) { "Rust 所有权标记未确认。" }
                 }
                 check(marker(context, id)?.isDirectory == true) { "Rust 所有权标记未确认。" }
