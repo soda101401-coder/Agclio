@@ -71,7 +71,8 @@ fun ChatTelemetryContent(
     contextState: ContextWindowState = ContextWindowState.EMPTY,
     sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
     activeTurnUsage: TurnUsageStats? = null,
-    reportedUsage: ai.antigem.domain.model.ReportedTokenUsage? = null
+    reportedUsage: ai.antigem.domain.model.ReportedTokenUsage? = null,
+    nativeContextActions: (@Composable () -> Unit)? = null
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale.US)
     val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
@@ -201,6 +202,8 @@ fun ChatTelemetryContent(
                             TelemetryKeyValueRow("  ${group.name}", "${numberFormat.format(group.tokens)} tokens")
                         }
                     }
+
+                    nativeContextActions?.invoke()
 
                     // Section 2: Active / Latest Turn
                     if (resolvedTurnUsage != null) {

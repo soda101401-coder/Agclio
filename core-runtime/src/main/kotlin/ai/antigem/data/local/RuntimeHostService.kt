@@ -70,12 +70,15 @@ class RuntimeHostService : Service() {
                         val id = checkNotNull(data.getString("requestId"))
                         val entry = checkNotNull(jobs[id]) { "Unknown execution; not restarted" }
                         require(entry.session.generation == generation) { "Execution belongs to an earlier service generation" }
+                        require(entry.session.packageAction == null || !entry.active) {
+                            "Package transaction cannot be safely interrupted; wait for native completion"
+                        }
                         stopEntry(entry)
                         respond(reply, data) {}
                     }
                     RuntimeHostProtocol.STOP_ALL -> {
                         require(data.getString("generation") == generation) { "Service generation changed" }
-                        jobs.values.filter { it.active && it.session.generation == generation }.forEach(::stopEntry)
+                        jobs.values.filter { it.active && it.session.generation == generation && it.session.packageAction == null }.forEach(::stopEntry)
                         respond(reply, data) {}
                     }
                     RuntimeHostProtocol.DNS -> dnsRequest(reply, data)
@@ -139,9 +142,19 @@ class RuntimeHostService : Service() {
             require(RuntimeHostProtocol.validId(id))
             if (claims.contains(id)) { publish(); idleIfNeeded(); return START_NOT_STICKY }
             val interactive = intent.getBooleanExtra("pty", false)
+            val packageAction = intent.getStringExtra("packageAction")?.let(LinuxSystemManagement.Action::valueOf)
+            val packageName = intent.getStringExtra("packageName").orEmpty()
+            val packageTargetIdentity = intent.getStringExtra("packageTargetIdentity")
             val command = intent.getStringExtra("command")
             if (!interactive) require(!command.isNullOrBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
             val distro = intent.getStringExtra("distro")?.let(LinuxTerminalRuntime::valueOf)
+            if (packageAction != null) {
+                require(!interactive && distro != null && command == LinuxSystemManagement.packageCommand(distro, packageAction, packageName))
+                require(packageTargetIdentity != null && packageTargetIdentity.matches(Regex("-?[0-9]+:-?[0-9]+")))
+                require(jobs.values.none { it.active && it.distro == distro && it.session.packageAction != null }) {
+                    "Another managed package transaction is active"
+                }
+            }
             val rows = intent.getIntExtra("rows", 24)
             val cols = intent.getIntExtra("cols", 80)
             val cwd = intent.getStringExtra("cwd")
@@ -155,14 +168,15 @@ class RuntimeHostService : Service() {
                 android.os.Process.myPid(), RuntimeHostPhase.STARTING,
                 kind = if (!interactive) RuntimeHostKind.COMMAND else
                     if (distro == null) RuntimeHostKind.ANDROID_PTY else RuntimeHostKind.LINUX_PTY,
-                rows = rows, cols = cols), distro)
+                rows = rows, cols = cols, packageAction = packageAction?.name,
+                packageName = packageName.takeIf { packageAction != null }), distro)
             if (interactive) entry.pty = RuntimeHostPty()
             jobs[id] = entry
             reconcileDns()
             publish()
             scope.launch {
                 if (interactive) executePty(entry, checkNotNull(entry.pty), distro, policy, cwd, rows, cols)
-                else execute(entry, checkNotNull(command), distro, policy)
+                else execute(entry, checkNotNull(command), distro, policy, packageTargetIdentity)
             }
         } catch (failure: Exception) {
             val id = intent?.getStringExtra("requestId")
@@ -178,7 +192,8 @@ class RuntimeHostService : Service() {
         return START_NOT_STICKY
     }
 
-    private suspend fun execute(entry: Entry, command: String, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy) {
+    private suspend fun execute(entry: Entry, command: String, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy,
+        packageTargetIdentity: String? = null) {
         val tail = RuntimeHostTail()
         var handle: RuntimeExecutionHandle? = null
         var outcome = RuntimeHostPhase.FAILED
@@ -195,6 +210,9 @@ class RuntimeHostService : Service() {
                     owner = RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)),
                 recordNative = true, beforeLaunch = {
                     if (entry.stop || destroyed) throw CancellationException("Stopped before command launch")
+                    if (entry.session.packageAction != null) require(
+                        LinuxMaintenanceTransaction.environmentIdentity(this, checkNotNull(distro)) == packageTargetIdentity
+                    ) { "Environment changed after package confirmation" }
                 })
             handle = execution
             entry.execution = execution
@@ -250,7 +268,7 @@ class RuntimeHostService : Service() {
                 runCatching { RustTerminalRuntime.inspectStdio(this, id) }.getOrNull()
             }
             outcome = when {
-                code == 125 || observed == null || observed.exitCode != code -> RuntimeHostPhase.LOST
+                observed == null || !observed.confirmsCleanup(execution.persistedId, code, true) -> RuntimeHostPhase.LOST
                 observed.phase == RuntimeExecutionPhase.CANCELLED -> RuntimeHostPhase.CANCELLED
                 observed.phase != RuntimeExecutionPhase.EXITED -> RuntimeHostPhase.LOST
                 code == 0 -> RuntimeHostPhase.EXITED
@@ -353,7 +371,7 @@ class RuntimeHostService : Service() {
             val handle = RuntimeExecutions.start(id, runtime.id, RuntimeExecutionOwner(RuntimeExecutionRole.HOST_PTY)) {
                 RustProcessRuntime.start(this, listOf(plan.executable) + plan.args.drop(1), java.io.File(plan.cwd),
                     plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
-                    false, true, id, rows to cols)
+                    false, true, id, rows to cols, environmentLock = lease?.supervisorUseLock())
             }
             execution = handle
             entry.execution = handle
@@ -388,7 +406,7 @@ class RuntimeHostService : Service() {
             } finally { probe.cancel() }
             val observed = runCatching { RustTerminalRuntime.inspect(this, id) }.getOrNull()
             phase = when {
-                code == 125 || observed == null || observed.exitCode != code -> RuntimeHostPhase.LOST
+                observed == null || !observed.confirmsCleanup(id, code, false) -> RuntimeHostPhase.LOST
                 observed.phase == RuntimeExecutionPhase.CANCELLED -> RuntimeHostPhase.CANCELLED
                 observed.phase != RuntimeExecutionPhase.EXITED -> RuntimeHostPhase.LOST
                 code == 0 -> RuntimeHostPhase.EXITED
@@ -435,7 +453,7 @@ class RuntimeHostService : Service() {
     }
 
     private fun stopEntry(entry: Entry) {
-        if (!entry.active) return
+        if (!entry.active || entry.session.packageAction != null) return
         entry.stop = true
         entry.session = entry.session.copy(phase = RuntimeHostPhase.STOPPING)
         entry.execution?.let { execution -> scope.launch { runCatching { execution.terminateTree() } } }

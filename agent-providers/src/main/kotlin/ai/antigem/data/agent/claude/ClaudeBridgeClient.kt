@@ -2,6 +2,7 @@ package ai.antigem.data.agent.claude
 
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustClaudeRuntime
+import ai.antigem.data.local.RustClaudeSessionBinding
 import kotlinx.coroutines.CancellationException
 import ai.antigem.data.remote.AgyBridgeService
 import kotlinx.coroutines.Dispatchers
@@ -86,65 +87,144 @@ class ClaudeBridgeClient(
         return get(if (q.isEmpty()) "/info" else "/info?$q")
     }
 
-    suspend fun logout(): Result<BridgeSimpleResponse> = post("/auth/logout")
+    suspend fun logout(): Result<BridgeSimpleResponse> = nativeManage<BridgeSimpleResponse>("logout") ?: post("/auth/logout")
 
-    suspend fun listSessions(): Result<ClaudeSessionListResponse> =
-        get("/sessions")
+    suspend fun listSessions(): Result<ClaudeSessionListResponse> {
+        val native = nativeManage<ClaudeSessionListResponse>("history-list") ?: return get("/sessions")
+        // Legacy sessions still need the Go live-state overlay.
+        val legacy = get<ClaudeSessionListResponse>("/sessions")
+        return native.map { result ->
+            val old = legacy.getOrNull()?.sessions.orEmpty().associateBy { it.id }
+            val ids = result.sessions.map { it.id }.toSet()
+            result.copy(sessions = result.sessions.map { row ->
+                if (RustClaudeRuntime.ownsChat(row.id)) row else old[row.id] ?: row
+            } + old.values.filter { it.id !in ids && !RustClaudeRuntime.ownsChat(it.id) })
+        }
+    }
 
     /**
      * A chat's transcript. [full]: everything written so far, also while its process is live (for reading a chat
      * without attaching to it); otherwise a live process' part is left to the session's event stream.
      */
-    suspend fun history(sessionId: String, full: Boolean = false): Result<ClaudeHistoryResponse> =
-        get("/sessions/$sessionId/history" + if (full) "?full=1" else "")
+    private suspend inline fun <reified T> rustSession(id: String, crossinline call: suspend (RustClaudeSessionBinding) -> String): Result<T>? {
+        if (!RustClaudeRuntime.ownsChat(id)) return null
+        return try {
+            Result.success(ClaudeJson.decodeFromString<T>(call(checkNotNull(RustClaudeRuntime.chatBinding(id)))))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+    }
+
+    private fun <T> unsupportedRustMutation(id: String): Result<T>? =
+        if (RustClaudeRuntime.ownsChat(id)) Result.failure(IllegalStateException("Claude Rust 会话尚不支持此管理操作。")) else null
+
+    suspend fun prepareSend(id: String, spawn: BridgeConfigFrame, existing: Boolean): Result<Boolean> =
+        try {
+            Result.success(RustClaudeRuntime.prepareSend(id, org.json.JSONObject(ClaudeJson.encodeToString(spawn)), existing))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+
+    fun ownsRustChat(id: String) = RustClaudeRuntime.ownsChat(id)
+
+    suspend fun history(sessionId: String, full: Boolean = false): Result<ClaudeHistoryResponse> {
+        if (RustClaudeRuntime.ownsChat(sessionId)) {
+            try {
+                val binding = RustClaudeRuntime.recoverBinding(sessionId)
+                if (binding != null) return Result.success(ClaudeJson.decodeFromString<ClaudeHistoryResponse>(binding.history(full)))
+                nativeManage<ClaudeHistoryResponse>("offline-history", args = org.json.JSONObject().put("id", sessionId))?.let { return it }
+                // Legacy read only when the selected runtime is unavailable.
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                return Result.failure(failure)
+            }
+        }
+        return get("/sessions/$sessionId/history" + if (full) "?full=1" else "")
+    }
+
+    private suspend fun nativeHistoryMutation(id: String, operation: String, args: org.json.JSONObject = org.json.JSONObject()): Result<BridgeSimpleResponse>? =
+        if (!RustClaudeRuntime.ownsChat(id)) null else nativeManage<BridgeSimpleResponse>(operation, args = args.put("id", id))
+            ?: unsupportedRustMutation<BridgeSimpleResponse>(id)
 
     suspend fun rename(sessionId: String, title: String): Result<BridgeSimpleResponse> =
-        post("/sessions/$sessionId/title", ClaudeJson.encodeToString(ClaudeTitleRequest(title)))
+        nativeHistoryMutation(sessionId, "rename", org.json.JSONObject().put("title", title)) ?: post("/sessions/$sessionId/title", ClaudeJson.encodeToString(ClaudeTitleRequest(title)))
 
     /** Archives / unarchives a chat (the bridge keeps the list; the transcript is untouched). */
     suspend fun archive(sessionId: String, archived: Boolean): Result<BridgeSimpleResponse> =
-        post("/sessions/$sessionId/archive", ClaudeJson.encodeToString(ClaudeArchiveRequest(archived)))
+        (if (RustClaudeRuntime.ownsChat(sessionId)) nativeManage<BridgeSimpleResponse>("archive", args = org.json.JSONObject().put("id", sessionId).put("archived", archived))
+            ?: unsupportedRustMutation<BridgeSimpleResponse>(sessionId) else null) ?: post("/sessions/$sessionId/archive", ClaudeJson.encodeToString(ClaudeArchiveRequest(archived)))
 
-    suspend fun kill(sessionId: String): Result<BridgeSimpleResponse> = post("/sessions/$sessionId/kill")
+    suspend fun kill(sessionId: String): Result<BridgeSimpleResponse> =
+        rustSession<BridgeSimpleResponse>(sessionId) { it.control("stop") } ?: post("/sessions/$sessionId/kill")
 
     /** Cuts the chat right before the prompt [beforeUuid]; the next message continues from there. */
     suspend fun rewind(sessionId: String, beforeUuid: String): Result<BridgeSimpleResponse> =
-        post("/sessions/$sessionId/rewind", ClaudeJson.encodeToString(ClaudeRewindRequest(beforeUuid)))
+        nativeHistoryMutation(sessionId, "rewind", org.json.JSONObject().put("before", beforeUuid)) ?: post("/sessions/$sessionId/rewind", ClaudeJson.encodeToString(ClaudeRewindRequest(beforeUuid)))
 
     /** Copies the chat under [newId] (written to disk right away). */
     suspend fun fork(sessionId: String, newId: String, title: String): Result<BridgeSimpleResponse> =
-        post("/sessions/$sessionId/fork", ClaudeJson.encodeToString(ClaudeForkRequest(newId, title)))
+        nativeHistoryMutation(sessionId, "fork", org.json.JSONObject().put("new_id", newId).put("title", title)) ?: post("/sessions/$sessionId/fork", ClaudeJson.encodeToString(ClaudeForkRequest(newId, title)))
 
     suspend fun delete(sessionId: String): Result<BridgeSimpleResponse> =
-        call(Request.Builder().url(url("/sessions/$sessionId")).delete().build())
+        nativeHistoryMutation(sessionId, "delete") ?: call(Request.Builder().url(url("/sessions/$sessionId")).delete().build())
 
     suspend fun usage(refresh: Boolean = false): Result<ClaudeUsageResponse> =
         rustRead<ClaudeUsageResponse>("usage") ?: get(if (refresh) "/usage?refresh=1" else "/usage")
 
     // ---- login
     suspend fun startLogin(method: String): Result<ClaudeLoginResponse> =
-        post("/auth/login", ClaudeJson.encodeToString(ClaudeLoginStartRequest(method)))
+        nativeManage<ClaudeLoginResponse>("login-start", args = org.json.JSONObject().put("method", method))
+            ?: post("/auth/login", ClaudeJson.encodeToString(ClaudeLoginStartRequest(method)))
 
-    suspend fun loginState(loginId: String): Result<ClaudeLoginResponse> = get("/auth/login/$loginId")
+    // Rust login IDs are numeric; legacy Go uses UUIDs. Never dispatch a
+    // callback to a different backend after runtime/host selection changes.
+    private suspend inline fun <reified T> nativeLogin(operation: String, id: String, code: String? = null): Result<T>? {
+        if (id.toLongOrNull() == null) return null
+        return nativeManage<T>(operation, args = org.json.JSONObject().put("id", id).apply {
+            if (code != null) put("code", code)
+        }) ?: Result.failure(IllegalStateException("Claude 登录运行环境已变化，请重新登录。"))
+    }
+
+    suspend fun loginState(loginId: String): Result<ClaudeLoginResponse> =
+        nativeLogin<ClaudeLoginResponse>("login-state", loginId) ?: get("/auth/login/$loginId")
 
     suspend fun submitLoginCode(loginId: String, code: String): Result<ClaudeLoginResponse> =
-        post("/auth/login/$loginId/code", ClaudeJson.encodeToString(ClaudeLoginCodeRequest(code)))
+        nativeLogin<ClaudeLoginResponse>("login-code", loginId, code)
+            ?: post("/auth/login/$loginId/code", ClaudeJson.encodeToString(ClaudeLoginCodeRequest(code)))
 
     suspend fun cancelLogin(loginId: String): Result<BridgeSimpleResponse> =
-        call(Request.Builder().url(url("/auth/login/$loginId")).delete().build())
+        nativeLogin<BridgeSimpleResponse>("login-cancel", loginId)
+            ?: call(Request.Builder().url(url("/auth/login/$loginId")).delete().build())
 
     // ---- configuration
+    private suspend inline fun <reified T> nativeManage(operation: String, cwd: String? = null, args: org.json.JSONObject = org.json.JSONObject()): Result<T>? =
+        try {
+            val raw = RustClaudeRuntime.manage(operation, cwd, args) ?: return null
+            Result.success(ClaudeJson.decodeFromString<T>(raw))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+
     suspend fun settings(): Result<ClaudeSettingsResponse> =
-        rustRead<ClaudeSettingsResponse>("settings") ?: get("/settings")
+        nativeManage<ClaudeSettingsResponse>("settings") ?: get("/settings")
 
     suspend fun saveSettings(settings: kotlinx.serialization.json.JsonObject): Result<BridgeSimpleResponse> =
-        call(Request.Builder().url(url("/settings")).put(ClaudeJson.encodeToString(ClaudeSettingsPut(settings)).toRequestBody(jsonType)).build())
+        nativeManage<BridgeSimpleResponse>("save-settings", args = org.json.JSONObject().put("settings", org.json.JSONObject(settings.toString()))) ?: call(Request.Builder().url(url("/settings")).put(ClaudeJson.encodeToString(ClaudeSettingsPut(settings)).toRequestBody(jsonType)).build())
 
     // ---- custom providers
-    suspend fun providers(): Result<ClaudeProvidersResponse> = get("/providers")
+    suspend fun providers(): Result<ClaudeProvidersResponse> = nativeManage<ClaudeProvidersResponse>("providers") ?: get("/providers")
 
     /** Adds [provider] (blank id) or updates it. */
     suspend fun saveProvider(provider: ClaudeProvider): Result<ClaudeProviderResponse> {
+        nativeManage<ClaudeProviderResponse>("save-provider", args = org.json.JSONObject().put("id", provider.id)
+            .put("provider", org.json.JSONObject(ClaudeJson.encodeToString(provider))))?.let { return it }
         val body = ClaudeJson.encodeToString(provider).toRequestBody(jsonType)
         return call(
             if (provider.id.isBlank()) Request.Builder().url(url("/providers")).post(body).build()
@@ -153,14 +233,16 @@ class ClaudeBridgeClient(
     }
 
     suspend fun deleteProvider(id: String): Result<BridgeSimpleResponse> =
-        call(Request.Builder().url(url("/providers/$id")).delete().build())
+        nativeManage<BridgeSimpleResponse>("delete-provider", args = org.json.JSONObject().put("id", id)) ?: call(Request.Builder().url(url("/providers/$id")).delete().build())
 
     /** The provider's model list; [freeOnly] (OpenRouter) keeps free models that can call tools. */
     suspend fun fetchProviderModels(id: String, freeOnly: Boolean): Result<ClaudeFetchModelsResponse> =
-        call(Request.Builder().url(url("/providers/$id/fetch-models")).post(ClaudeJson.encodeToString(ClaudeFetchModelsRequest(freeOnly)).toRequestBody(jsonType)).build(), slowClient)
+        nativeManage<ClaudeFetchModelsResponse>("provider-fetch", args = org.json.JSONObject().put("id", id).put("free_only", freeOnly)) ?: call(Request.Builder().url(url("/providers/$id/fetch-models")).post(ClaudeJson.encodeToString(ClaudeFetchModelsRequest(freeOnly)).toRequestBody(jsonType)).build(), slowClient)
 
     /** The model list fetched with the editor form's values (saved or not). */
     suspend fun fetchFormModels(provider: ClaudeProvider, freeOnly: Boolean): Result<ClaudeFetchModelsResponse> {
+        nativeManage<ClaudeFetchModelsResponse>("provider-fetch", args = org.json.JSONObject()
+            .put("provider", org.json.JSONObject(ClaudeJson.encodeToString(provider))).put("free_only", freeOnly))?.let { return it }
         val json = buildJsonObject {
             ClaudeJson.encodeToJsonElement(ClaudeProvider.serializer(), provider).jsonObject.forEach { (k, v) -> put(k, v) }
             put("free_only", freeOnly)
@@ -169,13 +251,18 @@ class ClaudeBridgeClient(
     }
 
     /** Stops the chat's process (when idle); its next message starts one with the current settings. */
-    suspend fun restartSession(id: String): Result<BridgeSimpleResponse> = post("/sessions/$id/restart")
+    suspend fun restartSession(id: String): Result<BridgeSimpleResponse> =
+        rustSession<BridgeSimpleResponse>(id) { it.control("restart") } ?: post("/sessions/$id/restart")
 
     /** Restarts the idle running chats of provider [id]. */
-    suspend fun restartProviderSessions(id: String): Result<ClaudeRestartProviderResponse> = post("/providers/$id/restart-sessions")
+    suspend fun restartProviderSessions(id: String): Result<ClaudeRestartProviderResponse> =
+        nativeManage<ClaudeRestartProviderResponse>("provider-restart", args = org.json.JSONObject().put("id", id))
+            ?: post("/providers/$id/restart-sessions")
 
     /** One tiny request to [model] with the form's values (saved or not), sent like the CLI would. */
     suspend fun testProvider(provider: ClaudeProvider, model: String): Result<ClaudeProviderTestResponse> {
+        nativeManage<ClaudeProviderTestResponse>("provider-test", args = org.json.JSONObject()
+            .put("provider", org.json.JSONObject(ClaudeJson.encodeToString(provider))).put("model", model))?.let { return it }
         val json = buildJsonObject {
             ClaudeJson.encodeToJsonElement(ClaudeProvider.serializer(), provider).jsonObject.forEach { (k, v) -> put(k, v) }
             put("model", model)
@@ -184,22 +271,25 @@ class ClaudeBridgeClient(
     }
 
     /** Moves the endpoint configured in settings.json into a provider (settings.json then uses the Claude login). */
-    suspend fun importSettingsProvider(): Result<ClaudeProviderResponse> = post("/providers/import-settings")
+    suspend fun importSettingsProvider(): Result<ClaudeProviderResponse> = nativeManage<ClaudeProviderResponse>("provider-import") ?: post("/providers/import-settings")
 
     private fun memoryQuery(scope: String, cwd: String?) =
         "/memory?scope=$scope" + (cwd?.let { "&cwd=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
 
-    suspend fun memory(scope: String, cwd: String? = null): Result<ClaudeMemoryResponse> = get(memoryQuery(scope, cwd))
+    suspend fun memory(scope: String, cwd: String? = null): Result<ClaudeMemoryResponse> =
+        nativeManage<ClaudeMemoryResponse>("memory", cwd, org.json.JSONObject().put("scope", scope)) ?: get(memoryQuery(scope, cwd))
 
     suspend fun saveMemory(scope: String, cwd: String?, content: String): Result<BridgeSimpleResponse> =
-        call(Request.Builder().url(url(memoryQuery(scope, cwd))).put(ClaudeJson.encodeToString(ClaudeMemoryPut(content)).toRequestBody(jsonType)).build())
+        nativeManage<BridgeSimpleResponse>("save-memory", cwd, org.json.JSONObject().put("scope", scope).put("content", content)) ?: call(Request.Builder().url(url(memoryQuery(scope, cwd))).put(ClaudeJson.encodeToString(ClaudeMemoryPut(content)).toRequestBody(jsonType)).build())
 
     private fun autoMemoryQuery(cwd: String?) = "/memory/auto" + (cwd?.let { "?cwd=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
 
     /** Notes Claude saved by itself for the project [cwd] (null = the default workspace). */
-    suspend fun autoMemory(cwd: String?): Result<ClaudeAutoMemoryResponse> = get(autoMemoryQuery(cwd))
+    suspend fun autoMemory(cwd: String?): Result<ClaudeAutoMemoryResponse> =
+        nativeManage<ClaudeAutoMemoryResponse>("auto-memory", cwd) ?: get(autoMemoryQuery(cwd))
 
     suspend fun deleteAutoMemory(cwd: String?, name: String): Result<BridgeSimpleResponse> {
+        nativeManage<BridgeSimpleResponse>("delete-auto-memory", cwd, org.json.JSONObject().put("name", name))?.let { return it }
         val q = autoMemoryQuery(cwd) + (if (cwd == null) "?" else "&") + "name=" + java.net.URLEncoder.encode(name, "UTF-8")
         return call(Request.Builder().url(url(q)).delete().build())
     }
@@ -207,9 +297,11 @@ class ClaudeBridgeClient(
     suspend fun mcpServers(cwd: String? = null): Result<ClaudeMcpResponse> =
         rustRead<ClaudeMcpResponse>("mcp", cwd) ?: get("/mcp" + (cwd?.let { "?cwd=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""))
 
-    suspend fun addMcpServer(req: ClaudeMcpAddRequest): Result<ClaudeCommandOutput> = post("/mcp", ClaudeJson.encodeToString(req))
+    suspend fun addMcpServer(req: ClaudeMcpAddRequest): Result<ClaudeCommandOutput> =
+        nativeManage<ClaudeCommandOutput>("mcp-add", req.cwd, org.json.JSONObject(ClaudeJson.encodeToString(req))) ?: post("/mcp", ClaudeJson.encodeToString(req))
 
     suspend fun removeMcpServer(name: String, scope: String?, cwd: String?): Result<ClaudeCommandOutput> {
+        nativeManage<ClaudeCommandOutput>("mcp-remove", cwd, org.json.JSONObject().put("name", name).put("scope", scope.orEmpty()))?.let { return it }
         val q = buildString {
             append("/mcp?name=").append(java.net.URLEncoder.encode(name, "UTF-8"))
             scope?.let { append("&scope=").append(it) }
@@ -218,11 +310,12 @@ class ClaudeBridgeClient(
         return call(Request.Builder().url(url(q)).delete().build())
     }
 
-    suspend fun plugins(): Result<ClaudePluginsResponse> = get("/plugins")
+    suspend fun plugins(): Result<ClaudePluginsResponse> = nativeManage<ClaudePluginsResponse>("plugins") ?: get("/plugins")
 
     /** action: install | uninstall | enable | disable | update | marketplace-add | marketplace-remove | marketplace-update */
     suspend fun pluginAction(action: String, body: ClaudePluginAction): Result<ClaudeCommandOutput> =
-        post("/plugins/$action", ClaudeJson.encodeToString(body))
+        nativeManage<ClaudeCommandOutput>("plugin", args = org.json.JSONObject().put("action", action).put("body", org.json.JSONObject(ClaudeJson.encodeToString(body))))
+            ?: post("/plugins/$action", ClaudeJson.encodeToString(body))
 
     suspend fun cliJob(): Result<ClaudeCliJobResponse> = get("/cli/job")
 
@@ -230,7 +323,8 @@ class ClaudeBridgeClient(
     suspend fun saveAttachment(sessionId: String, name: String, mimeType: String, base64: String): Result<ClaudeSavedAttachment> =
         call(Request.Builder().url(url("/attachments")).post(ClaudeJson.encodeToString(ClaudeAttachmentSave(sessionId, name, mimeType, base64)).toRequestBody(jsonType)).build(), slowClient)
 
-    suspend fun sandbox(): Result<ClaudeSandboxInfo> = call(Request.Builder().url(url("/sandbox")).get().build(), slowClient)
+    suspend fun sandbox(): Result<ClaudeSandboxInfo> = nativeManage<ClaudeSandboxInfo>("sandbox")
+        ?: call(Request.Builder().url(url("/sandbox")).get().build(), slowClient)
 
     /** action: install | update */
     suspend fun startCliJob(action: String): Result<ClaudeCliJobResponse> = post("/cli/$action")
@@ -246,7 +340,73 @@ class ClaudeBridgeClient(
      * Attaches to a session's WebSocket. Frames with `seq >= since` still in the bridge buffer are replayed first
      * (`since = -1`: no replay). Spawn options apply when the bridge starts the process for the first message.
      */
-    fun connect(sessionId: String, since: Long, spawn: BridgeConfigFrame): Flow<ClaudeSocketEvent> = callbackFlow {
+    fun connect(sessionId: String, since: Long, spawn: BridgeConfigFrame): Flow<ClaudeSocketEvent> =
+        if (RustClaudeRuntime.ownsChat(sessionId)) connectRust(sessionId, since) else connectLegacy(sessionId, since, spawn)
+
+    private fun connectRust(sessionId: String, since: Long): Flow<ClaudeSocketEvent> = callbackFlow {
+        val binding = try {
+            checkNotNull(RustClaudeRuntime.chatBinding(sessionId))
+        } catch (failure: Exception) {
+            trySend(ClaudeSocketEvent.Closed(failure.message, terminal = true))
+            close()
+            return@callbackFlow
+        }
+        val terminal = java.util.concurrent.atomic.AtomicBoolean(false)
+        val listener = object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (!binding.isCurrent()) {
+                    webSocket.cancel()
+                    trySend(ClaudeSocketEvent.Closed("Claude Rust binding changed", terminal = true))
+                    close()
+                    return
+                }
+                trySend(ClaudeSocketEvent.Opened(ClaudeSocket(webSocket, binding::isCurrent)))
+            }
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (!binding.isCurrent()) {
+                    webSocket.cancel()
+                    trySend(ClaudeSocketEvent.Closed("Claude Rust binding changed", terminal = true))
+                    close()
+                    return
+                }
+                val frame = try {
+                    ClaudeJson.decodeFromString<BridgeFrame>(text)
+                } catch (_: Exception) {
+                    terminal.set(true)
+                    webSocket.cancel()
+                    trySend(ClaudeSocketEvent.Closed("Invalid Claude Rust stream frame", terminal = true))
+                    close()
+                    return
+                }
+                if (frame.type == "bridge_error" || frame.type == "bridge_state" && frame.event == "exited") terminal.set(true)
+                if (trySend(ClaudeSocketEvent.Frame(frame)).isFailure) {
+                    webSocket.cancel()
+                    close(IllegalStateException("Claude Rust receive queue closed"))
+                }
+            }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, null)
+            }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                trySend(ClaudeSocketEvent.Closed(null, terminal.get()))
+                close()
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                trySend(ClaudeSocketEvent.Closed(t.message.takeUnless { terminal.get() }, terminal.get() || !binding.isCurrent() || response?.code in setOf(401, 403, 404, 409)))
+                close()
+            }
+        }
+        val ws = try {
+            binding.connect(since, listener)
+        } catch (failure: Exception) {
+            trySend(ClaudeSocketEvent.Closed(failure.message, terminal = true))
+            close()
+            return@callbackFlow
+        }
+        awaitClose { ws.close(1000, null) }
+    }.buffer(Channel.UNLIMITED)
+
+    private fun connectLegacy(sessionId: String, since: Long, spawn: BridgeConfigFrame): Flow<ClaudeSocketEvent> = callbackFlow {
         val httpUrl = url("/session").toHttpUrl().newBuilder()
             .addQueryParameter("id", sessionId)
             .addQueryParameter("since", since.toString())
@@ -318,8 +478,8 @@ class ClaudeBridgeOutdatedException(
     message: String = "正在运行的桥接服务还不支持 Claude Code，重启本地服务加载新版本。"
 ) : IllegalStateException(message)
 
-class ClaudeSocket internal constructor(private val ws: WebSocket) {
-    fun send(text: String): Boolean = ws.send(text)
+class ClaudeSocket internal constructor(private val ws: WebSocket, private val current: () -> Boolean = { true }) {
+    fun send(text: String): Boolean = current() && ws.send(text)
     fun close() {
         ws.close(1000, null)
     }
@@ -328,5 +488,5 @@ class ClaudeSocket internal constructor(private val ws: WebSocket) {
 sealed interface ClaudeSocketEvent {
     data class Opened(val socket: ClaudeSocket) : ClaudeSocketEvent
     data class Frame(val frame: BridgeFrame) : ClaudeSocketEvent
-    data class Closed(val error: String?) : ClaudeSocketEvent
+    data class Closed(val error: String?, val terminal: Boolean = false) : ClaudeSocketEvent
 }

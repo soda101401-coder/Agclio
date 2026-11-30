@@ -2,6 +2,7 @@ pub mod fs;
 mod fs_stream;
 mod fs_actions;
 mod fs_archive;
+mod fs_guest;
 pub mod git;
 mod git_runtime;
 pub mod mcp_memory;
@@ -70,6 +71,8 @@ impl PublicServices {
             .route("/api/search", get(fs::content_search))
             .route("/api/upload", post(fs::upload_base64).layer(axum::extract::DefaultBodyLimit::max(24 * 1024 * 1024)))
             .route("/api/fs/roots", get(fs::fs_roots))
+            .route("/api/fs/guest/{operation}", get(fs_guest::read))
+            .route("/api/fs/termux/{operation}", get(fs_guest::read_termux))
             .route("/api/fs/browse", get(fs::fs_browse))
             .route("/api/fs/stat", get(fs::fs_stat))
             .route("/api/fs/mkdir", post(fs::fs_mkdir))
@@ -118,14 +121,17 @@ impl PublicServices {
             .route("/api/local/git/bind", post(git_runtime::GitRuntime::bind))
             .with_state(git_runtime);
 
+        let checkpoint_runtime=git_runtime::GitRuntime::new(self.projects_dir.clone());
+        let checkpoint_router=Router::new()
+            .route("/api/checkpoints/{*route}",any(mcp_memory::checkpoints_dispatch))
+            .route_layer(axum::middleware::from_fn_with_state(checkpoint_runtime.clone(),git_runtime::GitRuntime::checkpoint_route))
+            .with_state(shared_state.clone());
+        let checkpoint_binding_router=Router::new()
+            .route("/api/local/checkpoint/git/bind",post(git_runtime::GitRuntime::bind_checkpoint)).with_state(checkpoint_runtime);
         let shared_router = Router::new()
             .route("/api/mcp/config", any(mcp_memory::mcp_config))
             .route("/api/memory/{*route}", any(mcp_memory::memory_dispatch)
                 .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
-            .route(
-                "/api/checkpoints/{*route}",
-                any(mcp_memory::checkpoints_dispatch),
-            )
             .route(
                 "/api/agent-skills/{*route}",
                 any(mcp_memory::skills_dispatch),
@@ -142,6 +148,8 @@ impl PublicServices {
             .merge(git_router)
             .merge(git_binding_router)
             .merge(shared_router)
+            .merge(checkpoint_router)
+            .merge(checkpoint_binding_router)
             .merge(shared_mcp::routes())
             .merge(skills_catalog::routes(self.home_dir))
             .merge(ws_router)

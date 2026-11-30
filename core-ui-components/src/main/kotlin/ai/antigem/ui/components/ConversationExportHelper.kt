@@ -43,11 +43,12 @@ object ConversationExportHelper {
         format: ExportFormat,
         activeMessages: List<ChatMessage>? = null,
         agyHubClient: AgyHubClient = AgyHubClient(),
-        snackbarHostState: SnackbarHostState? = null
+        snackbarHostState: SnackbarHostState? = null,
+        allowAgyFallback: Boolean = true
     ) = withContext(Dispatchers.IO) {
         try {
-            val messages: List<ChatMessage> = if (!activeMessages.isNullOrEmpty()) {
-                activeMessages
+            val messages: List<ChatMessage> = if (!allowAgyFallback || !activeMessages.isNullOrEmpty()) {
+                activeMessages.orEmpty()
             } else {
                 // Fetch trajectory steps from hub and parse
                 val stepsRes = agyHubClient.getCascadeTrajectorySteps(conversationId)
@@ -108,6 +109,21 @@ object ConversationExportHelper {
         }
     }
 
+    /** Reuse the existing Downloads export path, preserving native JSON verbatim. */
+    suspend fun saveNativeJson(context: Context, title: String, content: String, sanitized: Boolean): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                // Sanitized names must not reveal the original conversation title.
+                val name = if (sanitized) "opencode_redacted" else title.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    .take(40).trim('.').ifBlank { "opencode" }
+                val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val (uri, _, savedName) = saveToAntiGemExports(context, "${name}_${stamp}_${java.util.UUID.randomUUID()}.json",
+                    content, "application/json")
+                check(uri != null) { "无法保存原生会话归档。" }
+                savedName
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        }
+
     private fun openFile(context: Context, uri: Uri, mimeType: String) {
         try {
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -147,14 +163,18 @@ object ConversationExportHelper {
                 val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                 val itemUri = resolver.insert(collection, contentValues) ?: return Triple(null, mimeType, fileName)
 
-                resolver.openOutputStream(itemUri)?.use { out ->
-                    out.write(bytes)
-                    out.flush()
+                try {
+                    checkNotNull(resolver.openOutputStream(itemUri)).use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    }
+                    contentValues.clear()
+                    contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    check(resolver.update(itemUri, contentValues, null, null) == 1)
+                } catch (failure: Exception) {
+                    runCatching { resolver.delete(itemUri, null, null) }
+                    throw failure
                 }
-
-                contentValues.clear()
-                contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                resolver.update(itemUri, contentValues, null, null)
 
                 return Triple(itemUri, mimeType, fileName)
             } else {

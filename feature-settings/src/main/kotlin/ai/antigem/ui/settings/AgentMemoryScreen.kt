@@ -78,7 +78,7 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
  * while legacy auto-injection and auto-sync are paused pending the new Memory Core.
  */
 @Composable
-fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
+fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (() -> Unit)? = null, onOpenCodexMemory: (() -> Unit)? = null) {
     val storageScope = remember { MemoryBridgeClient.storageScope() }
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -92,6 +92,8 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
     var searching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<MemoryBridgeClient.SearchResult?>(null) }
+
+    var publishProject by remember { mutableStateOf<String?>(null) }
 
     // A memory with a blank id is a new one.
     var editing by remember { mutableStateOf<MemoryBridgeClient.Memory?>(null) }
@@ -120,9 +122,17 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
         searching = false
     }
 
-    val knownProjects = remember(memories) {
-        memories.filter { it.isProject && it.project.isNotBlank() }.map { it.project }.distinct()
+    val activeProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+    val knownProjects = remember(memories, activeProject?.path) {
+        (memories.filter { it.isProject && it.project.isNotBlank() }.map { it.project } +
+            listOfNotNull(activeProject?.path?.takeIf { it.startsWith("/") && it != "/" })).distinct()
             .sortedBy { it.trimEnd('/').substringAfterLast('/').lowercase() }
+    }
+
+    val publishing = publishProject
+    if (publishing != null) {
+        ProjectMemoryIndexPanel(publishing, memories, storageScope) { publishProject = null }
+        return
     }
 
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal)) {
@@ -137,6 +147,42 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                     title = stringResource(R.string.agent_memory_screen_saved_chats),
                     icon = DsRoundedIcons.History, showChevron = true, onClick = onOpenHistory
                 )
+            }
+        }
+
+        if (onOpenClaudeMemory != null) {
+            Spacer(Modifier.height(AntiGemDesign.spacing.md))
+            DsSettingsGroup(1) {
+                DsSettingsRow(
+                    title = "Claude Code 原生记忆",
+                    subtitle = "查看原生指令、自动记忆及复制到公共项目记忆",
+                    icon = DsRoundedIcons.Memory,
+                    showChevron = true,
+                    onClick = onOpenClaudeMemory
+                )
+            }
+        }
+
+        if (onOpenCodexMemory != null) {
+            Spacer(Modifier.height(AntiGemDesign.spacing.md))
+            DsSettingsGroup(1) {
+                DsSettingsRow(
+                    title = "Codex 原生记忆",
+                    subtitle = "原生记忆状态与当前会话摘要",
+                    icon = DsRoundedIcons.Memory,
+                    showChevron = true,
+                    onClick = onOpenCodexMemory
+                )
+            }
+        }
+
+        if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() && !loading && loadError == null && knownProjects.isNotEmpty()) {
+            Spacer(Modifier.height(AntiGemDesign.spacing.md))
+            GroupHeader("项目知识分发", "公共及各 Agent 原生索引")
+            DsSettingsGroup(knownProjects.size) { index ->
+                val project = knownProjects[index]
+                DsSettingsRow(title = project, icon = DsRoundedIcons.Memory, showChevron = true,
+                    onClick = { publishProject = project })
             }
         }
 
@@ -212,14 +258,14 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                 .sortedBy { it.first().projectName.lowercase() }
 
             if (always.isNotEmpty()) {
-                GroupHeader("始终", "每个聊天都会完整带上这些")
+                GroupHeader("固定记忆", "旧版自动注入已停用，可手动管理")
                 DsSettingsGroup(always.size) { index ->
                     val m = always[index]
                     MemoryCard(m, onClick = { editing = m })
                 }
             }
             if (global.isNotEmpty()) {
-                GroupHeader("全局", "相关时会在任何项目中列出")
+                GroupHeader("全局", "公共知识 · 不自动发送")
                 DsSettingsGroup(global.size) { index ->
                     val m = global[index]
                     MemoryCard(m, onClick = { editing = m })
@@ -270,7 +316,9 @@ private fun ErrorText(text: String) {
 private fun MemoryCard(m: MemoryBridgeClient.Memory, onClick: () -> Unit) {
     DsSettingsRow(
         title = m.name.ifBlank { stringResource(R.string.agclio_chat_untitled) },
-        subtitle = m.description.trim().takeIf { it.isNotBlank() },
+        subtitle = listOfNotNull(m.description.trim().takeIf { it.isNotBlank() },
+            m.nativeOrigin?.let { origin -> origin.label + " 原生导入" + if (origin.isEdited(m.text)) " · 已编辑" else "" })
+            .joinToString(" · ").takeIf { it.isNotBlank() },
         trailingText = if (m.isAlways) stringResource(R.string.agclio_chat_memory_always) else null,
         showChevron = true,
         onClick = onClick
@@ -354,6 +402,12 @@ private fun MemoryEditor(
         canSave = !saving && name.isNotBlank() && text.isNotBlank() && (!oneProject || project.isNotBlank())
     ) {
         Column(Modifier.fillMaxWidth()) {
+            memory.nativeOrigin?.let { origin ->
+                DsHintBanner(text = "${origin.label} 原生导入 · ${origin.kind}\n" +
+                    (if (origin.isEdited(memory.text)) "公共副本已编辑；不覆盖原生来源。" else "公共副本与导入片段一致。") +
+                    "\n来源版本：${origin.revision.take(12)}；并非账户归属证明。")
+                Spacer(Modifier.height(10.dp))
+            }
             DsTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -477,3 +531,152 @@ private fun savedBy(agent: String): String? = when {
 /** "18 Nov 2026", or null when the bridge sent no time. */
 private fun formatDay(ms: Long): String? =
     if (ms <= 0) null else SimpleDateFormat("yyyy年M月d日", Locale.getDefault()).format(Date(ms))
+
+/** Explicit per-project publication; preserve all user-owned instructions. */
+@Composable
+private fun ProjectMemoryIndexPanel(
+    project: String,
+    memories: List<MemoryBridgeClient.Memory>,
+    storageScope: String,
+    onClose: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val distributor = remember(context) { ai.antigem.data.memory.ProjectMemoryDistributor(context) }
+    val scope = rememberCoroutineScope()
+    val entries = memories.filter { it.isProject && it.project == project && it.id.isNotBlank() }
+    var destination by remember(project, storageScope) { mutableStateOf(ai.antigem.data.memory.ProjectMemoryTarget.SHARED) }
+    var selected by remember(project, storageScope, destination) { mutableStateOf<Set<String>>(emptySet()) }
+    var loaded by remember(project, storageScope, destination) { mutableStateOf(false) }
+    var missingRefs by remember(project, storageScope, destination) { mutableStateOf(0) }
+    var preview by remember(project, storageScope, destination) { mutableStateOf<ai.antigem.data.memory.ProjectMemoryDistributor.Preview?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saved by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf(false) }
+    var revision by remember { mutableIntStateOf(0) }
+    LaunchedEffect(project, storageScope, destination, revision) {
+        busy = true
+        loaded = false
+        preview = null
+        error = null
+        try {
+            val snapshot = distributor.inspect(project, storageScope, destination)
+            val refs = ai.antigem.data.memory.ProjectMemoryIndex.references(snapshot.text)
+            selected = entries.filter {
+                runCatching { ai.antigem.data.memory.ProjectMemoryIndex.reference(it, project) in refs }.getOrDefault(false)
+            }.map { it.id }.toSet()
+            missingRefs = refs.size - selected.size
+            loaded = true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.message ?: "无法读取现有索引。"
+        } finally { busy = false }
+    }
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DsSettingsGroup(1) {
+            DsSettingsRow(title = "返回公共记忆", enabled = !busy, onClick = onClose)
+        }
+        Text(project, style = AntiGemDesign.typography.rowSubtitle)
+        DsHintBanner(text = "仅更新目标原生文件的 Agclio 管理区块，不复制正文。公共：AGENTS.md；AGY：GEMINI.md；Claude：.claude/rules/agclio-project-memory.md；OpenCode：原生 instructions。专属索引与公共索引避免重复分配；分配不是文件访问权限。文件名可能随 Git 公开。")
+        if (destination == ai.antigem.data.memory.ProjectMemoryTarget.CLAUDE) {
+            DsHintBanner(text = "Claude 专属规则不会替换 CLAUDE.md。公共 AGENTS.md 是否加载取决于 CLI 版本和原生设置；旧版可在现有 CLAUDE.md 中使用 @AGENTS.md 引用。")
+        }
+        if (destination == ai.antigem.data.memory.ProjectMemoryTarget.OPENCODE) {
+            DsHintBanner(text = "仅追加专属索引路径到官方 instructions。保留用户原有条目；撤销时清空索引，保留路径注册。CLI 的配置发现和实际加载仍由原生服务决定。")
+        }
+        ai.antigem.ui.designsystem.DsSlidingSelector(
+            options = ai.antigem.data.memory.ProjectMemoryTarget.entries.map {
+                ai.antigem.ui.designsystem.DsSegmentOption(it, it.label, enabled = !busy)
+            },
+            selected = destination,
+            onSelect = { if (!busy) { saved = null; destination = it } },
+            equalWidth = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (!loaded && !busy) DsButton(text = "重新读取索引", onClick = { revision++ })
+        if (missingRefs > 0) DsHintBanner(text = "有 $missingRefs 条已发布引用没有匹配现存记忆；再次发布将清除它们。")
+        if (entries.isNotEmpty()) {
+            DsSettingsGroup(entries.size) { index ->
+                val memory = entries[index]
+                DsSettingsRow(
+                    title = memory.name,
+                    subtitle = memory.description.take(120),
+                    enabled = !busy && loaded,
+                    trailing = {
+                        DsSwitch(checked = memory.id in selected, enabled = !busy && loaded, onCheckedChange = { enabled ->
+                            selected = if (enabled) selected + memory.id else selected - memory.id
+                            preview = null
+                            saved = null
+                        })
+                    }
+                )
+            }
+        }
+        DsButton(text = "预览选中引用（${selected.size}）", enabled = !busy && loaded, onClick = {
+            busy = true
+            error = null
+            preview = null
+            saved = null
+            scope.launch {
+                try {
+                    preview = distributor.preview(project, entries.filter { it.id in selected }, storageScope, destination)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    error = failure.message ?: "无法预览项目指令。"
+                } finally { busy = false }
+            }
+        })
+        preview?.let { p ->
+            Text("目标：${p.target.path}", style = AntiGemDesign.typography.rowSubtitle)
+            Text("原管理区块", style = AntiGemDesign.typography.rowTitle)
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(p.beforeBlock ?: "无", style = AntiGemDesign.typography.codeBlock)
+            }
+            Text("新的管理区块", style = AntiGemDesign.typography.rowTitle)
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(p.afterBlock ?: "移除全部已发布引用", style = AntiGemDesign.typography.codeBlock)
+            }
+            p.registration?.let {
+                Text("追加原生 instructions 注册：${it.path}", style = AntiGemDesign.typography.rowSubtitle)
+                Text(".opencode/agclio-project-memory.md", style = AntiGemDesign.typography.codeBlock)
+            }
+            DsButton(text = "确认发布", enabled = !busy && p.hasChanges, onClick = { confirm = true })
+        }
+        if (busy) DsLoadingRow("正在核对项目及记忆文件…")
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        saved?.let { DsHintBanner(text = it) }
+    }
+    if (confirm) {
+        DsConfirmDialog(
+            title = "更新项目知识索引",
+            message = "以本次选中的引用替换 Agclio 管理区块。原有用户指令和记忆正文不变。空选择将移除已发布的引用；不会自动提交 Git。",
+            confirmLabel = "发布",
+            dismissLabel = "取消",
+            onDismiss = { confirm = false },
+            onConfirm = {
+                confirm = false
+                val p = preview
+                if (p != null) {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        try {
+                            val result = distributor.publish(p)
+                            saved = "已更新 ${result.path}；后续原生会话按 CLI 规则加载。"
+                            preview = null
+                            missingRefs = 0
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "发布失败，请重新预览。"
+                            preview = null
+                        } finally { busy = false }
+                    }
+                }
+            }
+        )
+    }
+}

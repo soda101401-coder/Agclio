@@ -52,6 +52,8 @@ var upgrader = websocket.Upgrader{
 func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/claude"), "/")
 	switch {
+	case path == "/session-owner" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "handoff_v1": m.rustHandoffEnabled()})
 	case path == "/session":
 		m.serveSessionWS(w, r)
 	case path == "/voice":
@@ -108,6 +110,18 @@ func (m *Manager) handleSessionREST(w http.ResponseWriter, r *http.Request, rest
 		}
 	} else if !sessionIDRe.MatchString(id) {
 		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "error": "invalid session id"})
+		return
+	}
+	if action == "handoff" && r.Method == http.MethodPost {
+		m.claimRustSession(w, id)
+		return
+	}
+	// Keep read-only history compatible while Rust owns execution. Mutations
+	// must not race the durable handoff or touch a Rust-owned transcript.
+	m.ownerMu.RLock()
+	defer m.ownerMu.RUnlock()
+	if r.Method != http.MethodGet && m.rustOwnsSession(id) {
+		writeJSON(w, http.StatusConflict, map[string]interface{}{"success": false, "error": "Claude session belongs to Rust"})
 		return
 	}
 	switch {
@@ -210,6 +224,10 @@ func (m *Manager) handleSessionREST(w http.ResponseWriter, r *http.Request, rest
 			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "error": "new_id required"})
 			return
 		}
+		if m.rustOwnsSession(body.NewID) {
+			writeJSON(w, http.StatusConflict, map[string]interface{}{"success": false, "error": "destination belongs to Rust"})
+			return
+		}
 		if err := m.ForkSession(id, body.NewID, strings.TrimSpace(body.Title)); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "error": err.Error()})
 			return
@@ -276,6 +294,10 @@ func (m *Manager) serveSessionWS(w http.ResponseWriter, r *http.Request) {
 	id := q.Get("id")
 	if !sessionIDRe.MatchString(id) {
 		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "error": "invalid session id"})
+		return
+	}
+	if m.rustOwnsSession(id) {
+		writeJSON(w, http.StatusConflict, map[string]interface{}{"success": false, "error": "Claude session belongs to Rust"})
 		return
 	}
 	since, err := strconv.ParseInt(q.Get("since"), 10, 64)

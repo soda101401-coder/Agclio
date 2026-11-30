@@ -4,11 +4,11 @@
     <string name="runtime_host_status">服务 PID %1$d · 活跃 %2$d · 前台 %3$s · WakeLock %4$s</string>
     <string name="runtime_host_disconnected">服务未连接，当前执行状态未知</string>
     <string name="runtime_host_refresh">刷新服务连接及状态</string>
-    <string name="runtime_host_stop_all">停止全部服务任务</string>
+    <string name="runtime_host_stop_all">停止可中断服务任务</string>
     <string name="runtime_host_start">后台执行</string>
     <string name="runtime_host_command">Shell 命令</string>
     <string name="runtime_host_command_hint">所选环境只执行一次该命令，不提供交互输入。仅保留有限输出尾部，不是完整终端历史。</string>
-    <string name="runtime_host_stop_hint">停止当前服务实例持有的全部后台命令与持久终端，不影响其他所有者的任务。</string>
+    <string name="runtime_host_stop_hint">停止当前服务实例中可中断的后台命令与持久终端，不中断软件包事务，不影响其他所有者。</string>
     <string name="runtime_host_pending">已提交请求，等待确认：%1$s</string>
     <string name="runtime_host_request_unknown">请求结果未确认，不自动重发</string>
     <string name="runtime_host_starting">启动中</string>

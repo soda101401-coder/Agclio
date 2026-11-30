@@ -296,6 +296,11 @@ fun FileExplorer(
     }
 
     suspend fun load(target: String, pushFrom: String?): Boolean {
+        if (inDialog && (target.startsWith("/@agclio-guest/") ||
+                ai.antigem.data.local.RustPublicServices.isReadOnlyTermuxPath(target))) {
+            snack("运行环境 HOME 当前为只读浏览，请选择共享项目目录。")
+            return false
+        }
         loading = true
         val res = try { src().list(target) } finally { loading = false }
         res.onSuccess { l ->
@@ -1062,7 +1067,9 @@ fun FileExplorer(
 
     if (placesOpen) {
         PlacesSheet(
-            roots = roots, projects = projects, recent = ExplorerPrefs.recentFolders(), currentPath = path,
+            roots = if (inDialog) roots.filter { it.kind !in setOf("guest-home", "termux-home") } else roots,
+            projects = projects, recent = ExplorerPrefs.recentFolders().filterNot { inDialog &&
+                (it.startsWith("/@agclio-guest/") || ai.antigem.data.local.RustPublicServices.isReadOnlyTermuxPath(it)) }, currentPath = path,
             onPick = { placesOpen = false; go(it) }, onDismiss = { placesOpen = false }
         )
     }

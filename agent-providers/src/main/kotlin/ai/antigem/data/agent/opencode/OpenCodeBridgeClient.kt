@@ -31,6 +31,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -176,7 +178,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     private suspend fun execute(
         request: Request, binding: RustOpenCodeRuntime.Connection? = null,
         nativeHttp: OkHttpClient = directClient,
-        scopedNative: Boolean? = null
+        scopedNative: Boolean? = null,
+        maxResponseBytes: Long? = null
     ): String = withContext(Dispatchers.IO) {
         val path = request.url.encodedPath
         val native = scopedNative ?: usesRustRuntime()
@@ -212,7 +215,11 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val call = if (direct) nativeHttp.newCall(directRequest(request, binding ?: nativeSession()))
             else client.newCall(request)
         readCall(call) { resp ->
-            val text = resp.body?.string().orEmpty()
+            val text = if (maxResponseBytes != null) {
+                val bytes = resp.peekBody(maxResponseBytes + 1).bytes()
+                require(bytes.size.toLong() <= maxResponseBytes) { "OpenCode 响应超过读取上限。" }
+                bytes.toString(Charsets.UTF_8)
+            } else resp.body?.string().orEmpty()
             val isJson = text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
             if (resp.code == 404 && !isJson) throw OpenCodeUnavailableException("这个服务器还不支持 OpenCode，请更新并重启服务器。", outdated = true)
             if (resp.code == 503 && text.contains("\"disabled\":true")) {
@@ -235,6 +242,9 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val binding = requireNotNull(RustOpenCodeRuntime.activeConnection(nativeContext())) {
             "OpenCode server is not running"
         }
+        check(binding.operations.containsAll(setOf("pty.create", "pty.get", "pty.remove"))) {
+            "当前 OpenCode 未声明完整的原生 PTY 诊断能力。"
+        }
         val probeHttp = directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
         return OpenCodeNativePtyProbe.inspect(binding.generation, call = { method, path, body ->
             val rb = body?.let { OpenCodeJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
@@ -251,6 +261,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val binding = requireNotNull(RustOpenCodeRuntime.activeConnection(context)) {
             "OpenCode server is not running"
         }
+        check(binding.operations.containsAll(RustOpenCodeRuntime.nativePtyManagementOperations +
+            RustOpenCodeRuntime.nativePtySocketOperations)) { "当前 OpenCode 未声明完整的原生 PTY 交互能力。" }
         val probeHttp = directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
         suspend fun call(method: String, path: String, body: kotlinx.serialization.json.JsonObject?): JsonElement {
             val rb = body?.let { OpenCodeJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
@@ -267,6 +279,35 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
     }
 
+    /** Use the existing local v2 binding, without starting or replacing a server.
+     * The native location response supplies the canonical directory. */
+    suspend fun nativePtyManager(directory: String? = null): OpenCodePtyManager {
+        val location = mcpLocation(directory)
+        check(location.native && location.connection != null) { "OpenCode native service is not running" }
+        check(location.connection.operations.containsAll(RustOpenCodeRuntime.nativePtyManagementOperations +
+            RustOpenCodeRuntime.nativePtySocketOperations)) { "当前 OpenCode 版本未声明完整的原生终端协议。" }
+        val first = api("GET", "/pty", location = location).getOrThrow()
+        val canonical = OpenCodePtyProtocol.directory(first)
+        val pinned = McpLocation(canonical, location.base, location.native, location.runtimeId, location.connection)
+        checkLocation(pinned, requireRunning = true)
+        val binding = checkNotNull(location.connection)
+        return OpenCodePtyManager(canonical, binding.generation, connect = { id, listener ->
+            checkLocation(pinned, requireRunning = true)
+            val target = (pinned.base + "/api/opencode/x/pty/$id/connect-token").toHttpUrl()
+                .newBuilder().addQueryParameter("location[directory]", canonical).build()
+            val tokenRequest = Request.Builder().url(target).header("x-opencode-ticket", "1")
+                .post("{}".toRequestBody(jsonType)).build()
+            val response = OpenCodeJson.parseToJsonElement(execute(tokenRequest, binding,
+                directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build(), scopedNative = true))
+            val ticket = OpenCodePtyProtocol.ticket(response, canonical)
+            checkLocation(pinned, requireRunning = true)
+            val request = RustOpenCodeRuntime.nativePtySocketRequest(nativeContext(), binding, id, canonical, ticket)
+            directClient.newWebSocket(request, listener)
+        }) { method, route, body ->
+            api(method, route, body, pinned).getOrThrow()
+        }
+    }
+
     // ---- OpenCode API (relayed)
 
     /** Location-owned operations must not jump to another runtime generation or server. */
@@ -276,7 +317,11 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         internal val native: Boolean,
         internal val runtimeId: String?,
         internal val connection: RustOpenCodeRuntime.Connection?
-    )
+    ) {
+        val isNative: Boolean get() = native
+        val isNativeConnected: Boolean get() = native && connection != null
+        fun supportsNativeOperation(id: String): Boolean = native && connection?.operations?.contains(id) == true
+    }
 
     suspend fun mcpLocation(directory: String?): McpLocation = withContext(Dispatchers.IO) {
         require(directory == null || (directory.startsWith("/") && '\u0000' !in directory))
@@ -311,6 +356,48 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     }
 
     /** One request to OpenCode's `/api{path}`; the JSON answer (JsonNull for an empty one). */
+    // Optional native operations are gated by the authenticated schema of the
+    // actual server generation. Older remote bridges keep their existing wire path.
+    private fun optionalOperation(method: String, path: String): String? {
+        val p = path.substringBefore('?').split('/').filter { it.isNotEmpty() }
+        if (p.size >= 3 && p[0] == "session") {
+            return when {
+                p.size == 3 && p[2] == "context" && method == "GET" -> "session.context"
+                p.size == 3 && p[2] == "compact" && method == "POST" -> "session.compact"
+                p.size == 3 && p[2] == "inbox" && method == "GET" -> "session.inbox.list"
+                p.size == 4 && p[2] == "inbox" && method == "DELETE" -> "session.inbox.cancel"
+                p.size == 4 && p[2] == "inbox" && method == "PATCH" -> "session.inbox.update"
+                p.size == 4 && p[2] == "revert" && p[3] == "stage" && method == "POST" -> "session.revert.stage"
+                p.size == 3 && p[2] == "revert" && method == "DELETE" -> "session.revert.clear"
+                p.size == 4 && p[2] == "revert" && p[3] == "commit" && method == "POST" -> "session.revert.commit"
+                else -> null
+            }
+        }
+        return when {
+            p == listOf("pty") && method == "GET" -> "pty.list"
+            p == listOf("pty") && method == "POST" -> "pty.create"
+            p.size == 2 && p[0] == "pty" && method == "GET" -> "pty.get"
+            p.size == 2 && p[0] == "pty" && method == "PUT" -> "pty.update"
+            p.size == 2 && p[0] == "pty" && method == "DELETE" -> "pty.remove"
+            p.size == 3 && p[0] == "pty" && p[2] == "connect-token" && method == "POST" -> "pty.connect.token"
+            p.size == 3 && p[0] == "pty" && p[2] == "connect" && method == "GET" -> "pty.connect"
+            p == listOf("experimental", "session", "import") && method == "POST" -> "experimental.session.import"
+            p == listOf("mcp") && method == "GET" -> "mcp.list"
+            p == listOf("mcp", "resource") && method == "GET" -> "mcp.resource.catalog"
+            p == listOf("permission", "saved") && method == "GET" -> "permission.saved.list"
+            p.size == 3 && p[0] == "permission" && p[1] == "saved" && method == "PATCH" -> "permission.saved.update"
+            p.size == 3 && p[0] == "permission" && p[1] == "saved" && method == "DELETE" -> "permission.saved.remove"
+            p.size == 4 && p[0] == "experimental" && p[1] == "mcp" && method == "POST" ->
+                when (p[3]) {
+                    "connect" -> "experimental.mcp.connect"
+                    "disconnect" -> "experimental.mcp.disconnect"
+                    else -> null
+                }
+            p.size == 2 && p[0] == "integration" && method == "GET" -> "integration.get"
+            else -> null
+        }
+    }
+
     suspend fun api(method: String, path: String, body: JsonElement? = null,
         location: McpLocation? = null): Result<JsonElement> = runCatching {
         if (location != null) checkLocation(location, requireRunning = true)
@@ -321,8 +408,13 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
         val target = (location?.base?.let { "$it/api/opencode/x$path" } ?: url("/x$path")).toHttpUrl()
             .newBuilder().apply { location?.directory?.let { addQueryParameter("location[directory]", it) } }.build()
-        val text = execute(Request.Builder().url(target).method(method, rb).build(), location?.connection,
-            scopedNative = location?.native)
+        val native = location?.native ?: usesRustRuntime()
+        val binding = if (native) location?.connection ?: nativeSession() else null
+        val operation = optionalOperation(method, path)
+        if (binding != null && operation != null && operation !in binding.operations)
+            error("当前 OpenCode 版本未声明此能力：$operation。")
+        val text = execute(Request.Builder().url(target).method(method, rb).build(), binding,
+            scopedNative = native)
         if (location != null) checkLocation(location, requireRunning = true)
         if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
     }.onFailure { if (it is CancellationException) throw it }
@@ -348,7 +440,9 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             if (next.isNullOrBlank()) return@runCatching CursorPage(items.values.toList(), true)
             if (page.isEmpty() || !seen.add(next)) return@runCatching CursorPage(items.values.toList(), false)
             val route = path.substringBefore('?')
-            nextPath = "$route?cursor=${java.net.URLEncoder.encode(next, "UTF-8")}"
+            // The cursor owns filters/order; limit is a separate request option.
+            val limit = path.substringAfter('?', "").split('&').firstOrNull { it.startsWith("limit=") }
+            nextPath = "$route?cursor=${java.net.URLEncoder.encode(next, "UTF-8")}" + (limit?.let { "&$it" } ?: "")
         }
         CursorPage(items.values.toList(), false)
     }.onFailure { if (it is CancellationException) throw it }
@@ -580,6 +674,123 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     /** One MCP server as Settings shows it. [saved]: added from the app (it can be removed there). */
     data class McpServer(val name: String, val saved: Boolean, val config: JsonObject?, val status: String?, val error: String?,
         val integrationId: String? = null, val title: String? = null)
+
+    data class OpenCodeMcpResource(
+        val server: String, val name: String, val uri: String,
+        val description: String? = null, val mimeType: String? = null
+    )
+    data class OpenCodeMcpResourceTemplate(
+        val server: String, val name: String, val uriTemplate: String,
+        val description: String? = null, val mimeType: String? = null
+    )
+    data class OpenCodeMcpResourceCatalog(
+        val resources: List<OpenCodeMcpResource>,
+        val templates: List<OpenCodeMcpResourceTemplate>
+    )
+
+    /** Read the native resource catalogue; this is discovery only, not resource content. */
+    suspend fun mcpResourceCatalog(location: McpLocation): Result<OpenCodeMcpResourceCatalog> =
+        get("/mcp/resource", location).mapCatching { response ->
+            val data = response.obj().o("data") ?: error("OpenCode 未返回 MCP 资源目录。")
+            val rawResources = data.a("resources") ?: error("OpenCode MCP 资源目录缺少 resources。")
+            require(rawResources.size <= 2000) { "MCP 资源目录超过安全读取上限。" }
+            val resources = rawResources.mapIndexed { index, raw ->
+                val item = raw.obj() ?: error("MCP 资源记录 #${index + 1} 无效。")
+                OpenCodeMcpResource(
+                    server = item.str("server").orEmpty(),
+                    name = item.str("name")?.takeIf { it.isNotBlank() } ?: error("MCP 资源缺少名称。"),
+                    uri = item.str("uri")?.takeIf { it.isNotBlank() } ?: error("MCP 资源缺少 URI。"),
+                    description = item.str("description"),
+                    mimeType = item.str("mimeType")
+                )
+            }
+            val rawTemplates = data.a("templates").orEmpty()
+            require(rawTemplates.size <= 2000) { "MCP 资源模板目录超过安全读取上限。" }
+            val templates = rawTemplates.mapIndexed { index, raw ->
+                val item = raw.obj() ?: error("MCP 资源模板 #${index + 1} 无效。")
+                OpenCodeMcpResourceTemplate(
+                    server = item.str("server").orEmpty(),
+                    name = item.str("name")?.takeIf { it.isNotBlank() } ?: error("MCP 资源模板缺少名称。"),
+                    uriTemplate = item.str("uriTemplate")?.takeIf { it.isNotBlank() } ?: error("MCP 资源模板缺少 URI 模板。"),
+                    description = item.str("description"),
+                    mimeType = item.str("mimeType")
+                )
+            }
+            OpenCodeMcpResourceCatalog(resources, templates)
+        }.onFailure { if (it is CancellationException) throw it }
+
+    data class OpenCodeSavedPermission(
+        val id: String, val projectId: String, val action: String, val resource: String
+    )
+
+    suspend fun savedPermissions(location: McpLocation): Result<List<OpenCodeSavedPermission>> =
+        get("/permission/saved", location).mapCatching { response ->
+            val entries = response.obj().a("data") ?: error("OpenCode 未返回已保存权限规则。")
+            require(entries.size <= 2000) { "已保存权限规则超过安全读取上限。" }
+            entries.mapIndexed { index, raw ->
+                val item = raw.obj() ?: error("权限规则 #${index + 1} 无效。")
+                OpenCodeSavedPermission(
+                    id = item.str("id")?.takeIf { it.isNotBlank() } ?: error("权限规则缺少 ID。"),
+                    projectId = item.str("projectID")?.takeIf { it.isNotBlank() } ?: error("权限规则缺少项目身份。"),
+                    action = item.str("action")?.takeIf { it.isNotBlank() } ?: error("权限规则缺少操作。"),
+                    resource = item.str("resource").orEmpty()
+                )
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun updateSavedPermission(
+        id: String, action: String, resource: String, location: McpLocation
+    ): Result<Unit> = api("PATCH", "/permission/saved/${segment(id)}", buildJsonObject {
+        put("action", kotlinx.serialization.json.JsonPrimitive(action))
+        put("resource", kotlinx.serialization.json.JsonPrimitive(resource))
+    }, location).mapCatching { response ->
+        val updated = response.obj().o("data") ?: error("OpenCode 未确认权限规则更新。")
+        check(updated.str("id") == id && updated.str("action") == action && updated.str("resource") == resource) {
+            "OpenCode 返回的权限规则与提交内容不一致。"
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun removeSavedPermission(id: String, location: McpLocation): Result<Unit> =
+        api("DELETE", "/permission/saved/${segment(id)}", location = location).map { }
+
+    /** Server-generated projected transcript; never reconstruct from display messages. */
+    internal suspend fun exportNativeSession(id: String, sanitize: Boolean, location: McpLocation): Result<String> = runCatching {
+        check(location.native && location.connection?.operations?.contains("experimental.session.export") == true) {
+            "当前原生 OpenCode 版本未声明兼容的会话导出接口。"
+        }
+        verifyLocation(location)
+        val target = "${location.base}/api/opencode/x/experimental/session/${segment(id)}/export"
+            .toHttpUrl().newBuilder().addQueryParameter("sanitize", sanitize.toString()).build()
+        val text = execute(Request.Builder().url(target).get().build(), location.connection,
+            scopedNative = true, maxResponseBytes = 16L * 1024 * 1024)
+        val data = OpenCodeJson.parseToJsonElement(text).obj().o("data") ?: error("OpenCode 未返回原生会话归档。")
+        check(data.o("info").str("id") == id && data.a("messages") != null) {
+            "OpenCode 原生会话归档身份或结构不匹配。"
+        }
+        verifyLocation(location)
+        text
+    }.onFailure { if (it is CancellationException) throw it }
+
+    internal suspend fun importNativeSession(
+        info: JsonObject, messages: kotlinx.serialization.json.JsonArray, destination: String, location: McpLocation
+    ): Result<String> = runCatching {
+        check(location.native && location.connection?.operations?.contains("experimental.session.import") == true) {
+            "当前原生 OpenCode 版本未声明兼容的会话导入接口。"
+        }
+        val id = info.str("id") ?: error("归档缺少会话 ID。")
+        require(destination.startsWith("/") && '\u0000' !in destination)
+        val payload = buildJsonObject {
+            put("info", info)
+            put("messages", messages)
+            put("location", buildJsonObject { put("directory", JsonPrimitive(destination)) })
+        }
+        require(payload.toString().toByteArray(Charsets.UTF_8).size <= 16 * 1024 * 1024) { "导入请求超过 16 MiB 上限。" }
+        val result = post("/experimental/session/import", payload, location).getOrThrow().obj().o("data")
+        check(result.str("id") == id && result.o("location").str("directory") == destination) {
+            "导入后的会话或目标位置尚未确认，请刷新历史检查，不要直接重试。"
+        }
+        id
+    }.onFailure { if (it is CancellationException) throw it }
 
     /** Runtime-only controls, deliberately distinct from persisted app assignments. */
     suspend fun setMcpConnected(name: String, enabled: Boolean, location: McpLocation): Result<Unit> =

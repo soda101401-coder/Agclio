@@ -30,7 +30,8 @@ data class RuntimeExecutionStatus(
     val runtimeId: String? = null,
     val persistedId: String? = null,
     val stopRequested: Boolean = false,
-    val owner: RuntimeExecutionOwner = RuntimeExecutionOwner()
+    val owner: RuntimeExecutionOwner = RuntimeExecutionOwner(),
+    val registeredAt: Long? = null
 )
 
 data class PersistedRuntimeExecution(
@@ -41,7 +42,15 @@ data class PersistedRuntimeExecution(
     val transport: String? = null,
     val cleanupConfirmed: Boolean = false,
     val leaseInactive: Boolean = false
-)
+) {
+    /** Outer-supervisor cleanup proof is independent of the guest exit result.
+     * Code 125 remains reserved until the native protocol can distinguish it. */
+    internal fun confirmsCleanup(expectedId: String?, code: Int?, stdio: Boolean): Boolean =
+        expectedId != null && id == expectedId && code != null && exitCode == code &&
+            code in 0..255 && code != 125 && cleanupConfirmed && leaseInactive && revision >= 3 &&
+            (if (stdio) transport == "stdio-v1" else transport in setOf("terminal-v1", "pty-v1")) &&
+            (phase == RuntimeExecutionPhase.EXITED || phase == RuntimeExecutionPhase.CANCELLED && code == 143)
+}
 
 class RuntimeExecutionHandle internal constructor(
     val id: UUID,
@@ -52,6 +61,7 @@ class RuntimeExecutionHandle internal constructor(
 ) : RuntimeStdioProcess {
     override val process: Process get() = handle.process
     private val stopping = AtomicBoolean()
+    private val registeredAt = System.currentTimeMillis()
 
     fun status(): RuntimeExecutionStatus {
         val code = try {
@@ -59,11 +69,11 @@ class RuntimeExecutionHandle internal constructor(
         } catch (_: IllegalThreadStateException) {
             val requested = stopping.get()
             return RuntimeExecutionStatus(id, if (requested) RuntimeExecutionPhase.STOPPING else RuntimeExecutionPhase.RUNNING,
-                runtimeId = runtimeId, persistedId = persistedId, stopRequested = requested, owner = owner)
+                runtimeId = runtimeId, persistedId = persistedId, stopRequested = requested, owner = owner, registeredAt = registeredAt)
         }
         // This is the transport process exit, not proof that every descendant
         // was reaped. Native registration remains the source for that phase.
-        return RuntimeExecutionStatus(id, RuntimeExecutionPhase.EXITED, code, runtimeId, persistedId, stopping.get(), owner)
+        return RuntimeExecutionStatus(id, RuntimeExecutionPhase.EXITED, code, runtimeId, persistedId, stopping.get(), owner, registeredAt)
     }
 
     override fun terminateTree() {

@@ -3,7 +3,7 @@
 use super::{collect_memories, SharedStoreState};
 #[path = "persistence_write.rs"]
 mod persistence_write;
-pub(super) use persistence_write::{history_export, locked, memory_write, settings_read, checkpoint_project, checkpoint_projects, checkpoint_write};
+pub(super) use persistence_write::{checkpoint_scope, history_export, locked, memory_write, settings_read, checkpoint_project, checkpoint_projects, checkpoint_write};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};

@@ -112,16 +112,27 @@ fun GitSourceControlView(
 
     // Error / Detailed Output Modal State
     var executionError by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var lastStatusError by remember { mutableStateOf<String?>(null) }
 
     fun refreshGitData() {
         val projPath = activeProject?.path ?: return
         scope.launch {
             val s = GitApiClient.getStatus(projPath)
             status = s
-            if (s != null && s.isGitRepo) {
+            if (!s?.error.isNullOrBlank()) {
+                val error = s?.error ?: "Git status read failed"
+                if (lastStatusError != error && executionError == null) {
+                    executionError = Pair("Git status read failed", error)
+                }
+                lastStatusError = error
+                branches = emptyList()
+                commitLogs = emptyList()
+            } else if (s != null && s.isGitRepo) {
+                lastStatusError = null
                 branches = GitApiClient.getBranches(projPath)
                 commitLogs = GitApiClient.getLog(projPath, 20)
             } else {
+                lastStatusError = null
                 branches = emptyList()
                 commitLogs = emptyList()
             }
@@ -1042,7 +1053,7 @@ fun GitSourceControlView(
                 val untrackedPaths = status?.untrackedFiles?.map { it.path } ?: emptyList()
                 scope.launch {
                     isOperating = true
-                    GitApiClient.discard(projPath, untrackedPaths)
+                    if (untrackedPaths.isNotEmpty()) GitApiClient.discard(projPath, untrackedPaths)
                     refreshGitData()
                     isOperating = false
                 }

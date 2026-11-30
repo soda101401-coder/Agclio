@@ -139,11 +139,11 @@ object GlobalContext {
     }
 
     /** The first-message context of a normal chat, or null when there is nothing to send. */
-    fun firstMessageBody(): String? {
+    fun firstMessageBody(includeBuiltIn: Boolean = true): String? {
         val parts = mutableListOf<String>()
-        if (_builtInEnabled.value) parts += builtInText()
+        if (includeBuiltIn && _builtInEnabled.value) parts += builtInText()
         // Settings → STEM & diagrams: the extra blocks this chat renders.
-        ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = canReadAppFiles)?.let { parts += it }
+        if (includeBuiltIn) ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = canReadAppFiles)?.let { parts += it }
         val own = active().filter { !it.everyMessage }
         if (own.isNotEmpty()) parts += "## The user's own instructions\n" + entriesBlock(own)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
@@ -165,8 +165,22 @@ object GlobalContext {
      * included, its fingerprint (record it with [markSent] once the chat id is known).
      */
     fun wrap(chatId: String?, hasEarlierMessages: Boolean, text: String): Pair<String, String?> {
-        val first = firstMessageBody()
-        val fp = fingerprint()
+        val prepared = prepare(chatId, hasEarlierMessages, text)
+        if (prepared.second != null && !chatId.isNullOrBlank()) markSent(chatId, prepared.second!!)
+        return prepared
+    }
+
+    /** Prepare without mutating delivery state. Protocol adapters mark only after native acceptance.
+     *  Remote runtimes whose filesystem capabilities are unknown receive only explicit user instructions.
+     */
+    fun prepare(
+        chatId: String?,
+        hasEarlierMessages: Boolean,
+        text: String,
+        includeBuiltIn: Boolean = true
+    ): Pair<String, String?> {
+        val first = firstMessageBody(includeBuiltIn)
+        val fp = Integer.toHexString((first ?: "").hashCode())
         val known = chatId?.takeIf { it.isNotBlank() }?.let { id -> synchronized(sent) { sent[id] } }
         val sendFirst = first != null && (!hasEarlierMessages || known != fp)
         val every = everyMessageBody()
@@ -186,8 +200,7 @@ object GlobalContext {
                 append(every)
             }
         }
-        if (sendFirst && !chatId.isNullOrBlank()) markSent(chatId, fp)
-        return (PromptExpansion.hidden(note) + text) to (if (sendFirst) fp else null)
+        return (PromptExpansion.labeled("", note) + text) to (if (sendFirst) fp else null)
     }
 
     fun markSent(chatId: String, fp: String) {

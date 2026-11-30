@@ -48,6 +48,7 @@ object MemoryBridgeClient {
         val source: String = "",
         val path: String = ""
     ) {
+        val nativeOrigin get() = NativeMemoryOrigin.parse(source)
         val isAlways get() = mode == "always"
         val isProject get() = scope == "project"
         val name get() = file.removeSuffix(".md")
@@ -233,10 +234,11 @@ object MemoryBridgeClient {
         (it["root"]?.jsonPrimitive?.contentOrNull.orEmpty()) to it.field<List<Memory>>("memories").orEmpty()
     }
 
-    suspend fun save(id: String?, file: String, scope: String, project: String?, mode: String, description: String, text: String, storageScope: String = storageScope()): Result<Memory> {
+    suspend fun save(id: String?, file: String, scope: String, project: String?, mode: String, description: String, text: String, storageScope: String = storageScope(), origin: NativeMemoryOrigin? = null): Result<Memory> {
         val body = JSONObject()
             .put("id", id.orEmpty()).put("file", file).put("scope", scope).put("project", project.orEmpty())
             .put("mode", mode).put("description", description).put("text", text)
+        if (origin != null) body.put("source", origin.encoded)
         return post("/save", body, scope = storageScope).mapCatching { it.field<Memory>("memory") ?: error("The bridge sent no memory back") }
     }
 

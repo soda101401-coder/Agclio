@@ -124,9 +124,12 @@ object GitApiClient {
                 .build()
 
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
                 val bodyStr = response.body?.string() ?: return@withContext null
                 val json = JSONObject(bodyStr)
+                if (!response.isSuccessful || !json.optBoolean("success", true)) {
+                    val error = json.optString("error").ifBlank { "Git status read failed (" + response.code + ")" }
+                    return@withContext GitStatusResponse(isGitRepo = true, error = error)
+                }
 
                 val isGitRepo = json.optBoolean("isGitRepo", true)
                 val staged = parseFileList(json.optJSONArray("stagedFiles"), staged = true)
@@ -274,6 +277,10 @@ object GitApiClient {
                 if (!response.isSuccessful) return@withContext emptyList()
                 val bodyStr = response.body?.string() ?: return@withContext emptyList()
                 val json = JSONObject(bodyStr)
+                if (!response.isSuccessful || !json.optBoolean("success", true)) {
+                    Log.e(TAG, "getBranches failed: ${json.optString("error").ifBlank { response.code.toString() }}")
+                    return@withContext emptyList()
+                }
                 val arr = json.optJSONArray("branches") ?: return@withContext emptyList()
                 val list = mutableListOf<GitBranchInfo>()
                 for (i in 0 until arr.length()) {
@@ -549,6 +556,10 @@ object GitApiClient {
                 if (!response.isSuccessful) return@withContext emptyList()
                 val bodyStr = response.body?.string() ?: return@withContext emptyList()
                 val json = JSONObject(bodyStr)
+                if (!response.isSuccessful || !json.optBoolean("success", true)) {
+                    Log.e(TAG, "getLog failed: ${json.optString("error").ifBlank { response.code.toString() }}")
+                    return@withContext emptyList()
+                }
                 val arr = json.optJSONArray("commits") ?: return@withContext emptyList()
                 val list = mutableListOf<GitCommitLog>()
                 for (i in 0 until arr.length()) {
@@ -585,6 +596,7 @@ object GitApiClient {
                 if (!response.isSuccessful) return@withContext null
                 val bodyStr = response.body?.string() ?: return@withContext null
                 val json = JSONObject(bodyStr)
+                if (!response.isSuccessful || !json.optBoolean("success", true)) return@withContext null
                 val filesArr = json.optJSONArray("changedFiles") ?: JSONArray()
                 val changedFiles = mutableListOf<GitCommitFileChange>()
                 for (i in 0 until filesArr.length()) {

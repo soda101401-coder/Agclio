@@ -28,6 +28,8 @@ internal class RuntimeHostJournal(context: Context) {
             .put("exitCode", session.exitCode ?: JSONObject.NULL)
             .put("kind", session.kind.name).put("rows", session.rows).put("cols", session.cols)
             .put("startedAt", session.startedAt)
+            .put("packageAction", session.packageAction ?: JSONObject.NULL)
+            .put("packageName", session.packageName ?: JSONObject.NULL)
             .toString()
         val path = File(dir, session.requestId + ".json").toPath()
         val temp = Files.createTempFile(dir.toPath(), ".record-", ".tmp")
@@ -64,7 +66,9 @@ internal class RuntimeHostJournal(context: Context) {
             if (value.isNull("exitCode")) null else value.getInt("exitCode"),
             kind = RuntimeHostKind.valueOf(value.optString("kind", "COMMAND")),
             rows = value.optInt("rows", 24), cols = value.optInt("cols", 80),
-            startedAt = value.optLong("startedAt", 0))
+            startedAt = value.optLong("startedAt", 0),
+            packageAction = value.optString("packageAction").takeUnless { value.isNull("packageAction") },
+            packageName = value.optString("packageName").takeUnless { value.isNull("packageName") })
     }.getOrNull()
 
     fun previous(generation: String): List<RuntimeHostSession> = synchronized(lock) {

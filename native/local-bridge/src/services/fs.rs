@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
+    ffi::OsStr,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     sync::atomic::{AtomicU64, Ordering},
-    os::unix::fs::PermissionsExt,
+    os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::PermissionsExt}},
     path::{Component, Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -56,10 +57,10 @@ impl FsState {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct FsItemNode {
-    name: String,
-    path: String,
-    is_dir: bool,
+pub(super) struct FsItemNode {
+    pub(super) name: String,
+    pub(super) path: String,
+    pub(super) is_dir: bool,
     size: u64,
     mod_time: i64,
     hidden: bool,
@@ -69,7 +70,7 @@ struct FsItemNode {
     mode: Option<String>,
 }
 
-fn node_from_path(path: &Path) -> Option<FsItemNode> {
+pub(super) fn node_from_path(path: &Path) -> Option<FsItemNode> {
     let meta = fs::symlink_metadata(path).ok()?;
     let mod_time = meta
         .modified()
@@ -123,49 +124,31 @@ struct TreeNode {
     children: Option<Vec<TreeNode>>,
 }
 
-fn build_tree(dir: &Path, depth: usize, count: &mut usize) -> Vec<TreeNode> {
-    if depth == 0 || *count > 5000 {
-        return Vec::new();
-    }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut items: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-    items.sort_by(|a, b| {
-        let ad = a.is_dir();
-        let bd = b.is_dir();
-        bd.cmp(&ad).then_with(|| a.file_name().cmp(&b.file_name()))
-    });
+fn fd_path(dir: &File) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
+}
 
+fn build_tree(root: &Path, dir: &Path, depth: usize, count: &mut usize) -> Vec<TreeNode> {
+    if depth == 0 || *count > 5000 { return Vec::new(); }
+    let Ok(fd) = super::fs_actions::open_directory(root, dir) else { return Vec::new(); };
+    let Ok(entries) = fs::read_dir(fd_path(&fd)) else { return Vec::new(); };
+    let mut items: Vec<(std::ffi::OsString, fs::Metadata)> = entries.flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let meta = fs::symlink_metadata(fd_path(&fd).join(&name)).ok()?;
+            Some((name, meta))
+        }).collect();
+    items.sort_by(|(an,am),(bn,bm)| bm.is_dir().cmp(&am.is_dir()).then_with(|| an.cmp(bn)));
     let mut nodes = Vec::new();
-    for path in items {
-        if *count > 5000 {
-            break;
-        }
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if matches!(name.as_str(), ".git" | "node_modules" | "target" | ".gradle") {
-            continue;
-        }
-        let Ok(meta) = fs::symlink_metadata(&path) else {
-            continue;
-        };
+    for (name, meta) in items {
+        if *count >= 5000 { break; }
+        let Some(label) = name.to_str() else { continue; };
+        if matches!(label, ".git" | "node_modules" | "target" | ".gradle") { continue; }
+        let path = dir.join(&name);
+        let is_dir = meta.is_dir() && !meta.file_type().is_symlink();
         *count += 1;
-        let is_dir = meta.is_dir();
-        let children = if is_dir && depth > 1 {
-            Some(build_tree(&path, depth - 1, count))
-        } else {
-            None
-        };
-        nodes.push(TreeNode {
-            name,
-            path: path.to_string_lossy().into_owned(),
-            is_dir,
-            size: meta.len(),
-            children,
-        });
+        let children = if is_dir && depth > 1 { Some(build_tree(root, &path, depth - 1, count)) } else { None };
+        nodes.push(TreeNode { name: label.to_owned(), path: path.to_string_lossy().into_owned(), is_dir, size: meta.len(), children });
     }
     nodes
 }
@@ -182,7 +165,7 @@ pub async fn file_tree(State(state): State<FsState>, Query(q): Query<TreeQuery>)
         }
     };
     let mut count = 0;
-    let tree = build_tree(&root, q.depth.min(6), &mut count);
+    let tree = build_tree(&state.projects_dir, &root, q.depth.min(6), &mut count);
     if q.android_compat {
         return Json(tree).into_response();
     }
@@ -205,58 +188,39 @@ pub struct FileReadQuery {
 
 pub async fn file_read(State(state): State<FsState>, Query(q): Query<FileReadQuery>) -> Response {
     let path = match state.resolve_project_path(q.project.as_deref(), &q.path) {
-        Ok(p) => p,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": e})),
-            )
-                .into_response()
-        }
+        Ok(path) => path,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
     };
-    let read = File::open(&path).and_then(|file| {
+    let read = super::fs_stream::open_regular(&state.projects_dir, &path).and_then(|file| {
         let mut bytes = Vec::new();
         file.take((16 << 20) + 1).read_to_end(&mut bytes)?;
         Ok(bytes)
     });
     match read {
+        Ok(bytes) if bytes.len() > 16 << 20 =>
+            (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({"success":false,"error":"file too large"}))).into_response(),
         Ok(bytes) => {
-            if bytes.len() > 16 << 20 {
-                return (
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    Json(json!({"success": false, "error": "file too large"})),
-                )
-                    .into_response();
-            }
             if q.android_compat {
                 let mime = guess_mime(&path);
-                let category = if mime.starts_with("image/") { "image" }
-                    else if mime.starts_with("audio/") { "audio" }
-                    else if mime.starts_with("video/") { "video" }
-                    else if mime == "application/pdf" { "pdf" }
-                    else if std::str::from_utf8(&bytes).is_ok() && !bytes.contains(&0) { "text" }
-                    else { "binary" };
+                let category = if mime.starts_with("image/") {"image"}
+                    else if mime.starts_with("audio/") {"audio"}
+                    else if mime.starts_with("video/") {"video"}
+                    else if mime == "application/pdf" {"pdf"}
+                    else if std::str::from_utf8(&bytes).is_ok() && !bytes.contains(&0) {"text"}
+                    else {"binary"};
                 return Response::builder()
-                    .header(header::CONTENT_TYPE, if category == "text" { "text/plain; charset=utf-8" } else { mime })
-                    .header("X-File-Category", category)
-                    .header("X-File-Mime", mime)
-                    .body(Body::from(bytes))
-                    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+                    .header(header::CONTENT_TYPE, if category == "text" {"text/plain; charset=utf-8"} else {mime})
+                    .header("X-File-Category", category).header("X-File-Mime", mime)
+                    .body(Body::from(bytes)).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
             }
-            let content = String::from_utf8_lossy(&bytes).into_owned();
-            Json(json!({
-                "success": true,
-                "path": path.to_string_lossy(),
-                "content": content,
-                "size": bytes.len(),
-            }))
-            .into_response()
+            Json(json!({"success":true,"path":path.to_string_lossy(),"content":String::from_utf8_lossy(&bytes),"size":bytes.len()})).into_response()
         }
-        Err(e) => (
-            StatusCode::NOT_FOUND,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
+        Err(error) => {
+            let status = if error.kind()==io::ErrorKind::NotFound {StatusCode::NOT_FOUND}
+                else if error.kind()==io::ErrorKind::PermissionDenied {StatusCode::FORBIDDEN}
+                else {StatusCode::BAD_REQUEST};
+            (status,Json(json!({"success":false,"error":error.to_string()}))).into_response()
+        }
     }
 }
 
@@ -299,48 +263,89 @@ pub(super) fn atomic_save(path: &Path, content: &[u8]) -> io::Result<()> {
     result
 }
 
+enum AtomicSaveResult { Saved, Conflict(Option<Vec<u8>>) }
+
+fn atomic_save_under(root: &Path, path: &Path, content: &[u8], expected_hash: Option<&str>, force: bool)
+    -> io::Result<AtomicSaveResult> {
+    let (parent, _, name) = super::fs_stream::parent_and_name(root, path)?;
+    let target = OsStr::from_bytes(name.as_bytes());
+    let existing = super::fs_stream::open_at(&parent, target, libc::O_RDONLY | libc::O_NONBLOCK, 0);
+    let mode = match existing {
+        Ok(mut file) => {
+            let meta = file.metadata()?;
+            if !meta.is_file() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "target is not a regular file")); }
+            let mode = meta.permissions().mode() & 0o777;
+            if !force {
+                if let Some(expected) = expected_hash {
+                    let mut bytes = Vec::new();
+                    file.take((16 << 20) + 1).read_to_end(&mut bytes)?;
+                    if bytes.len() > 16 << 20 { return Err(io::Error::new(io::ErrorKind::InvalidData, "conflict file exceeds editor limit")); }
+                    if !digest(&bytes).eq_ignore_ascii_case(expected) {
+                        return Ok(AtomicSaveResult::Conflict(Some(bytes)));
+                    }
+                }
+            }
+            mode
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            if !force && expected_hash.is_some() { return Ok(AtomicSaveResult::Conflict(None)); }
+            0o644
+        }
+        Err(error) => return Err(error),
+    };
+    let temporary = format!(".agclio-save-{}-{}", std::process::id(), TEMP_ID.fetch_add(1, Ordering::Relaxed));
+    let temp_name = std::ffi::CString::new(temporary.as_str()).expect("generated temporary name");
+    let mut file = super::fs_stream::open_at(&parent, OsStr::new(&temporary),
+        libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600)?;
+    let result = (|| {
+        file.set_permissions(fs::Permissions::from_mode(mode))?;
+        file.write_all(content)?;
+        file.sync_all()?;
+        let rc = unsafe { libc::renameat(parent.as_raw_fd(), temp_name.as_ptr(), parent.as_raw_fd(), name.as_ptr()) };
+        if rc != 0 { return Err(io::Error::last_os_error()); }
+        if unsafe { libc::fsync(parent.as_raw_fd()) } != 0 { return Err(io::Error::last_os_error()); }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        unsafe { libc::unlinkat(parent.as_raw_fd(), temp_name.as_ptr(), 0); }
+        return Err(error);
+    }
+    Ok(AtomicSaveResult::Saved)
+}
+
+fn conflict_response(bytes: Option<Vec<u8>>, removed_message: &str) -> Response {
+    match bytes {
+        Some(bytes) => (StatusCode::CONFLICT, Json(json!({
+            "status":"conflict","error":"CONFLICT","message":"File on disk has been modified externally",
+            "diskHash":digest(&bytes),"diskContent":String::from_utf8_lossy(&bytes)
+        }))).into_response(),
+        None => (StatusCode::CONFLICT, Json(json!({
+            "status":"conflict","error":"CONFLICT","message":removed_message,"diskHash":"","diskContent":""
+        }))).into_response(),
+    }
+}
+
 pub async fn file_save(State(state): State<FsState>, Json(req): Json<FileSaveReq>) -> Response {
     let path = match state.resolve_project_path(req.project.as_deref(), &req.path) {
-        Ok(p) => p,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": e})),
-            )
-                .into_response()
-        }
+        Ok(path) => path,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
     };
     let _guard = FILE_WRITES.lock().unwrap_or_else(|e| e.into_inner());
-    if !req.force {
-        if let Some(expected) = req.expected_hash.as_deref().filter(|v| !v.is_empty()) {
-            match fs::read(&path) {
-                Ok(bytes) if digest(&bytes).eq_ignore_ascii_case(expected) => {},
-                Ok(bytes) => return (StatusCode::CONFLICT, Json(json!({
-                    "status": "conflict", "error": "CONFLICT",
-                    "message": "File on disk has been modified externally",
-                    "diskHash": digest(&bytes), "diskContent": String::from_utf8_lossy(&bytes)
-                }))).into_response(),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => return (StatusCode::CONFLICT, Json(json!({
-                    "status": "conflict", "error": "CONFLICT",
-                    "message": "File on disk was removed", "diskHash": "", "diskContent": ""
-                }))).into_response(),
-                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))).into_response(),
-            }
+    let expected = req.expected_hash.as_deref().filter(|value| !value.is_empty());
+    match atomic_save_under(&state.projects_dir, &path, req.content.as_bytes(), expected, req.force) {
+        Ok(AtomicSaveResult::Saved) => Json(json!({
+            "success":true,"path":path.to_string_lossy(),"size":req.content.len(),"hash":digest(req.content.as_bytes())
+        })).into_response(),
+        Ok(AtomicSaveResult::Conflict(bytes)) => conflict_response(bytes, "File on disk was removed"),
+        Err(error) => {
+            let status = match error.kind() {
+                io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
+                io::ErrorKind::PermissionDenied => StatusCode::FORBIDDEN,
+                io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData => StatusCode::BAD_REQUEST,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            (status,Json(json!({"success":false,"error":error.to_string()}))).into_response()
         }
-    }
-    match atomic_save(&path, req.content.as_bytes()) {
-        Ok(()) => Json(json!({
-            "success": true,
-            "path": path.to_string_lossy(),
-            "size": req.content.len(),
-            "hash": digest(req.content.as_bytes()),
-        }))
-        .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
     }
 }
 
@@ -364,48 +369,40 @@ pub struct FilePatchReq {
 
 pub async fn file_patch(State(state): State<FsState>, Json(req): Json<FilePatchReq>) -> Response {
     let path = match state.resolve_project_path(req.project.as_deref(), &req.path) {
-        Ok(p) => p,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": e})),
-            )
-                .into_response()
-        }
+        Ok(path) => path,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
     };
     let _guard = FILE_WRITES.lock().unwrap_or_else(|e| e.into_inner());
-    let content = match fs::read_to_string(&path) {
-        Ok(c) => c,
-        Err(e) => {
-            return (
-                StatusCode::NOT_FOUND,
-                Json(json!({"success": false, "error": e.to_string()})),
-            )
-                .into_response()
-        }
+    let mut bytes = Vec::new();
+    let mut file = match super::fs_stream::open_regular(&state.projects_dir, &path) {
+        Ok(file) => file,
+        Err(error) => return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     };
-    let updated = match (req.start_line, req.end_line, req.replacement, req.old_text, req.new_text) {
-        (Some(start), Some(end), Some(replacement), None, None) => {
+    if let Err(error) = file.take((16 << 20) + 1).read_to_end(&mut bytes) {
+        return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response();
+    }
+    if bytes.len() > 16 << 20 { return (StatusCode::PAYLOAD_TOO_LARGE,Json(json!({"success":false,"error":"file too large"}))).into_response(); }
+    let content = match String::from_utf8(bytes.clone()) {
+        Ok(content) => content,
+        Err(_) => return (StatusCode::UNSUPPORTED_MEDIA_TYPE,Json(json!({"success":false,"error":"file is not UTF-8 text"}))).into_response(),
+    };
+    let updated = match (req.start_line,req.end_line,req.replacement,req.old_text,req.new_text) {
+        (Some(start),Some(end),Some(replacement),None,None) => {
             let mut lines: Vec<&str> = content.split('\n').collect();
-            if start == 0 || start > end || end > lines.len() {
-                return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid line range"}))).into_response();
+            if start==0 || start>end || end>lines.len() {
+                return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":"invalid line range"}))).into_response();
             }
-            lines.splice(start - 1..end, replacement.split('\n'));
+            lines.splice(start-1..end,replacement.split('\n'));
             lines.join("\n")
         }
-        (None, None, None, Some(old), Some(new)) if !old.is_empty() && content.contains(&old) =>
-            content.replacen(&old, &new, 1),
-        (None, None, None, Some(_), Some(_)) =>
-            return (StatusCode::CONFLICT, Json(json!({"success": false, "error": "target text not found"}))).into_response(),
-        _ => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid patch parameters"}))).into_response(),
+        (None,None,None,Some(old),Some(new)) if !old.is_empty() && content.contains(&old) => content.replacen(&old,&new,1),
+        (None,None,None,Some(_),Some(_)) => return (StatusCode::CONFLICT,Json(json!({"success":false,"error":"target text not found"}))).into_response(),
+        _ => return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":"invalid patch parameters"}))).into_response(),
     };
-    match atomic_save(&path, updated.as_bytes()) {
-        Ok(()) => Json(json!({"success": true, "path": path.to_string_lossy()})).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
+    match atomic_save_under(&state.projects_dir,&path,updated.as_bytes(),Some(&digest(&bytes)),false) {
+        Ok(AtomicSaveResult::Saved) => Json(json!({"success":true,"path":path.to_string_lossy()})).into_response(),
+        Ok(AtomicSaveResult::Conflict(disk)) => conflict_response(disk,"File on disk was removed"),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     }
 }
 
@@ -423,31 +420,35 @@ pub struct FileCreateReq {
 
 pub async fn file_create(State(state): State<FsState>, Json(req): Json<FileCreateReq>) -> Response {
     let path = match state.resolve_project_path(req.project.as_deref(), &req.path) {
-        Ok(p) => p,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": e})),
-            )
-                .into_response()
-        }
+        Ok(path) => path,
+        Err(error) => return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error}))).into_response(),
     };
-    let res = if req.is_dir {
-        fs::create_dir_all(&path)
-    } else {
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
+    let result = (|| -> io::Result<()> {
+        let (parent,_,name) = super::fs_stream::parent_and_name(&state.projects_dir,&path)?;
+        let target = OsStr::from_bytes(name.as_bytes());
+        if req.is_dir {
+            if unsafe { libc::mkdirat(parent.as_raw_fd(),name.as_ptr(),0o755) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        } else {
+            let mut file = super::fs_stream::open_at(&parent,target,libc::O_WRONLY|libc::O_CREAT|libc::O_EXCL,0o644)?;
+            file.write_all(req.content.unwrap_or_default().as_bytes())?;
+            file.sync_all()?;
         }
-        OpenOptions::new().write(true).create_new(true).open(&path)
-            .and_then(|mut file| file.write_all(req.content.unwrap_or_default().as_bytes()))
-    };
-    match res {
-        Ok(()) => Json(json!({"success": true, "path": path.to_string_lossy()})).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
+        Ok(())
+    })();
+    match result {
+        Ok(()) => Json(json!({"success":true,"path":path.to_string_lossy()})).into_response(),
+        Err(error) => {
+            let status = match error.kind() {
+                io::ErrorKind::AlreadyExists => StatusCode::CONFLICT,
+                io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
+                io::ErrorKind::InvalidInput => StatusCode::BAD_REQUEST,
+                io::ErrorKind::PermissionDenied => StatusCode::FORBIDDEN,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            (status,Json(json!({"success":false,"error":error.to_string()}))).into_response()
+        }
     }
 }
 
@@ -462,50 +463,28 @@ pub struct FileDeleteReq {
 }
 
 pub async fn file_delete(State(state): State<FsState>, Json(req): Json<FileDeleteReq>) -> Response {
-    let mut targets = req.paths;
-    if let Some(p) = req.path {
-        targets.push(p);
-    }
-    if targets.is_empty() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"success": false, "error": "missing path"})),
-        )
-            .into_response();
-    }
-    for t in targets {
-        let path = match state.resolve_project_path(req.project.as_deref(), &t) {
-            Ok(p) => p,
-            Err(e) => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({"success": false, "error": e})),
-                )
-                    .into_response()
-            }
-        };
-        if path == Path::new("/") {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(json!({"success": false, "error": "refusing to delete root"})),
-            )
-                .into_response();
+    let mut targets=req.paths;
+    if let Some(path)=req.path { targets.push(path); }
+    if targets.is_empty() { return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":"missing path"}))).into_response(); }
+    if targets.len()>1000 { return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":"too many paths"}))).into_response(); }
+    let project = req.project.clone();
+    let result=tokio::task::spawn_blocking(move || -> io::Result<()> {
+        let mut budget=100_000usize;
+        for target in targets {
+            let path=state.resolve_project_path(project.as_deref(),&target).map_err(|e|io::Error::new(io::ErrorKind::InvalidInput,e))?;
+            let (parent,_,name)=super::fs_stream::parent_and_name(&state.projects_dir,&path)?;
+            super::fs_actions::remove_entry(&parent,OsStr::from_bytes(name.as_bytes()),0,&mut budget)?;
         }
-        let res = match fs::symlink_metadata(&path) {
-            Ok(m) if m.is_dir() => fs::remove_dir_all(&path),
-            Ok(_) => fs::remove_file(&path),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e),
-        };
-        if let Err(e) = res {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"success": false, "error": e.to_string()})),
-            )
-                .into_response();
+        Ok(())
+    }).await;
+    match result {
+        Ok(Ok(()))=>Json(json!({"success":true})).into_response(),
+        Ok(Err(error))=>{
+            let status=match error.kind(){io::ErrorKind::NotFound=>StatusCode::NOT_FOUND,io::ErrorKind::InvalidInput=>StatusCode::BAD_REQUEST,io::ErrorKind::PermissionDenied=>StatusCode::FORBIDDEN,_=>StatusCode::INTERNAL_SERVER_ERROR};
+            (status,Json(json!({"success":false,"error":error.to_string()}))).into_response()
         }
+        Err(error)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     }
-    Json(json!({"success": true})).into_response()
 }
 
 #[derive(Deserialize)]
@@ -520,179 +499,52 @@ pub struct FileRenameReq {
 }
 
 pub async fn file_rename(State(state): State<FsState>, Json(req): Json<FileRenameReq>) -> Response {
-    let from = match state.resolve_project_path(req.project.as_deref(), &req.old_path) {
-        Ok(p) => p,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": e})),
-            )
-                .into_response()
+    let from=match state.resolve_project_path(req.project.as_deref(),&req.old_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
+    let to=match state.resolve_project_path(req.project.as_deref(),&req.new_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
+    let result=(|| -> io::Result<()> {
+        let (from_parent,_,from_name)=super::fs_stream::parent_and_name(&state.projects_dir,&from)?;
+        let (to_parent,_,to_name)=super::fs_stream::parent_and_name(&state.projects_dir,&to)?;
+        if from == to {
+            super::fs_stream::open_at(&from_parent,OsStr::from_bytes(from_name.as_bytes()),libc::O_RDONLY|libc::O_NONBLOCK,0)?;
+            return Ok(());
         }
-    };
-    let to = match state.resolve_project_path(req.project.as_deref(), &req.new_path) {
-        Ok(p) => p,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": e})),
-            )
-                .into_response()
+        super::fs_actions::rename_entry(&from_parent,&from_name,&to_parent,&to_name,false)
+    })();
+    match result {
+        Ok(())=>Json(json!({"success":true,"path":to.to_string_lossy()})).into_response(),
+        Err(error)=>{
+            let status=match error.kind(){io::ErrorKind::AlreadyExists=>StatusCode::CONFLICT,io::ErrorKind::NotFound=>StatusCode::NOT_FOUND,io::ErrorKind::InvalidInput=>StatusCode::BAD_REQUEST,io::ErrorKind::PermissionDenied=>StatusCode::FORBIDDEN,_=>StatusCode::INTERNAL_SERVER_ERROR};
+            (status,Json(json!({"success":false,"error":error.to_string()}))).into_response()
         }
-    };
-    if let Some(parent) = to.parent() {
-        let _ = fs::create_dir_all(parent);
     }
-    match fs::rename(&from, &to) {
-        Ok(()) => Json(json!({"success": true, "path": to.to_string_lossy()})).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
-    }
-}
-
-fn copy_recursive(src: &Path, dst: &Path) -> io::Result<()> {
-    let meta = fs::symlink_metadata(src)?;
-    if meta.file_type().is_symlink() || fs::symlink_metadata(dst).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(io::Error::other("copying through symlinks is not supported"));
-    }
-    if meta.is_dir() {
-        fs::create_dir_all(dst)?;
-        for entry in fs::read_dir(src)? {
-            let entry = entry?;
-            copy_recursive(&entry.path(), &dst.join(entry.file_name()))?;
-        }
-    } else {
-        if let Some(parent) = dst.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::copy(src, dst)?;
-    }
-    Ok(())
 }
 
 pub async fn file_copy(State(state): State<FsState>, Json(req): Json<FileRenameReq>) -> Response {
-    let from = match state.resolve_project_path(req.project.as_deref(), &req.old_path) {
-        Ok(p) => p,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": e})),
-            )
-                .into_response()
+    let from=match state.resolve_project_path(req.project.as_deref(),&req.old_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
+    let to=match state.resolve_project_path(req.project.as_deref(),&req.new_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
+    let result_path = to.clone();
+    let result=tokio::task::spawn_blocking(move || -> io::Result<()> {
+        let (source_parent,_,source_name)=super::fs_stream::parent_and_name(&state.projects_dir,&from)?;
+        let source=super::fs_stream::open_at(&source_parent,OsStr::from_bytes(source_name.as_bytes()),libc::O_RDONLY|libc::O_NONBLOCK,0)?;
+        if !source.metadata()?.is_file() && !source.metadata()?.is_dir(){return Err(io::Error::new(io::ErrorKind::InvalidInput,"unsupported source type"));}
+        let (dest_parent,_,dest_name)=super::fs_stream::parent_and_name(&state.projects_dir,&to)?;
+        if source.metadata()?.is_dir() && super::fs_actions::inside(&source,&dest_parent)? {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput,"cannot copy a directory into itself"));
         }
-    };
-    let to = match state.resolve_project_path(req.project.as_deref(), &req.new_path) {
-        Ok(p) => p,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": e})),
-            )
-                .into_response()
-        }
-    };
-    if to.starts_with(&from) {
-        return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "cannot copy into the source"}))).into_response();
-    }
-    match copy_recursive(&from, &to) {
-        Ok(()) => Json(json!({"success": true, "path": to.to_string_lossy()})).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
-    }
-}
-
-// Resolve only the shared host tree; refuse symlink components.
-pub(super) fn shared_project_path(root: &Path, input: &Path) -> io::Result<PathBuf> {
-    let denied = || io::Error::new(io::ErrorKind::PermissionDenied, "path outside shared projects or symbolic link");
-    let canonical = root.canonicalize()?;
-    let relative = input.strip_prefix(root).or_else(|_| input.strip_prefix(&canonical)).map_err(|_| denied())?;
-    let mut path = canonical.clone();
-    for component in relative.components() {
-        let Component::Normal(name) = component else { return Err(denied()); };
-        path.push(name);
-        if fs::symlink_metadata(&path)?.file_type().is_symlink() { return Err(denied()); }
-    }
-    Ok(path)
-}
-
-#[derive(Deserialize)]
-pub struct ContentSearchQuery {
-    #[serde(alias = "q")]
-    query: String,
-    #[serde(default, alias = "dir")]
-    path: Option<String>,
-    #[serde(default = "default_search_limit")]
-    limit: usize,
-}
-
-pub async fn content_search(State(state): State<FsState>, Query(q): Query<ContentSearchQuery>) -> Response {
-    let root = match shared_project_path(&state.projects_dir, q.path.as_deref().map(Path::new).unwrap_or(&state.projects_dir)) {
-        Ok(path) if path.is_dir() => path,
-        _ => return (StatusCode::BAD_REQUEST, Json(json!({"error": "invalid shared project directory"}))).into_response(),
-    };
-    if q.query.trim().is_empty() || q.query.len() > 4096 {
-        return (StatusCode::BAD_REQUEST, Json(json!({"error": "invalid search pattern"}))).into_response();
-    }
-    let pattern = match regex::RegexBuilder::new(&q.query).size_limit(2 << 20).build() {
-        Ok(pattern) => pattern,
-        Err(e) => return (StatusCode::BAD_REQUEST, Json(json!({"error": e.to_string()}))).into_response(),
-    };
-    let limit = q.limit.clamp(1, 500);
-    let result = tokio::task::spawn_blocking(move || {
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut matches = Vec::new();
-        let mut pending = vec![root.clone()];
-        let mut visited = 0usize;
-        let mut budget = 64usize << 20;
-        let mut truncated = false;
-        'walk: while let Some(dir) = pending.pop() {
-            if shared_project_path(&root, &dir).is_err() || fs::symlink_metadata(&dir).map(|m| !m.is_dir()).unwrap_or(true) { continue; }
-            let Ok(entries) = fs::read_dir(dir) else { continue };
-            for entry in entries.flatten() {
-                visited += 1;
-                if visited > 20_000 || budget == 0 || matches.len() == limit {
-                    truncated = true;
-                    break 'walk;
-                }
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
-                if name.starts_with('.') || matches!(name.as_ref(), "node_modules" | "target" | "build") { continue; }
-                let path = entry.path();
-                let Ok(meta) = fs::symlink_metadata(&path) else { continue };
-                if meta.is_dir() { pending.push(path); continue; }
-                if !meta.is_file() || meta.len() > 1 << 20 { continue; }
-                let Ok(file) = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&path) else { continue };
-                if !file.metadata().map(|m| m.is_file()).unwrap_or(false) { continue; }
-                let mut bytes = Vec::new();
-                let cap = budget.min((1 << 20) + 1);
-                if file.take(cap as u64).read_to_end(&mut bytes).is_err() { continue; }
-                budget -= bytes.len();
-                if bytes.len() == cap { truncated = true; continue; }
-                if bytes.contains(&0) { continue; }
-                let Ok(content) = std::str::from_utf8(&bytes) else { continue };
-                for (i, line) in content.lines().enumerate() {
-                    if pattern.is_match(line) {
-                        matches.push(json!({"path": path.to_string_lossy(), "lineNumber": i + 1, "lineText": line.trim()}));
-                        if matches.len() == limit { truncated = true; break 'walk; }
-                    }
-                }
-            }
-        }
-        (matches, truncated)
+        let stage=super::fs_actions::Stage::new(&dest_parent)?;
+        let mut nodes=100_000usize;
+        let mut bytes=8u64<<30;
+        super::fs_actions::copy_opened(source,&stage.dir,OsStr::new("payload"),0,&mut nodes,&mut bytes)?;
+        let payload=std::ffi::CString::new("payload").expect("static payload name");
+        super::fs_actions::rename_entry(&stage.dir,&payload,&dest_parent,&dest_name,false)
     }).await;
     match result {
-        Ok((matches, truncated)) => {
-            let mut response = Json(matches).into_response();
-            if truncated { response.headers_mut().insert("X-Search-Truncated", axum::http::HeaderValue::from_static("true")); }
-            response
+        Ok(Ok(()))=>Json(json!({"success":true,"path":result_path.to_string_lossy()})).into_response(),
+        Ok(Err(error))=>{
+            let status=match error.kind(){io::ErrorKind::AlreadyExists=>StatusCode::CONFLICT,io::ErrorKind::NotFound=>StatusCode::NOT_FOUND,io::ErrorKind::InvalidInput=>StatusCode::BAD_REQUEST,io::ErrorKind::PermissionDenied=>StatusCode::FORBIDDEN,_=>StatusCode::INTERNAL_SERVER_ERROR};
+            (status,Json(json!({"success":false,"error":error.to_string()}))).into_response()
         }
-        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "search interrupted"}))).into_response(),
+        Err(error)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response()
     }
 }
 
@@ -713,52 +565,156 @@ fn explorer_search_limit() -> usize { 300 }
 fn default_search_limit() -> usize { 100 }
 
 pub async fn file_search(State(state): State<FsState>, Query(q): Query<SearchQuery>) -> Response {
-    let root = match shared_project_path(&state.projects_dir, q.path.as_deref().map(Path::new).unwrap_or(&state.projects_dir)) {
-        Ok(p) if p.is_dir() => p,
-        _ => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid shared project directory"}))).into_response(),
+    let project_root = match state.projects_dir.canonicalize() {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     };
-    let needle = q.query.trim().to_lowercase();
-    let max_results = q.limit.clamp(1, 2000);
-    let include_hidden = q.hidden == Some(1);
-    let files_only = q.files == Some(1);
-    let result = tokio::task::spawn_blocking(move || {
-        let mut results = Vec::new();
-        let mut stack = vec![root.clone()];
-        let mut visited = 0usize;
-        let mut truncated = false;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let root = q.path.as_deref().map(PathBuf::from).unwrap_or_else(|| project_root.clone());
+    if let Err(error) = super::fs_actions::open_directory(&project_root,&root) {
+        return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response();
+    }
+    let needle=q.query.trim().to_lowercase();
+    let max_results=q.limit.clamp(1,2000);
+    let include_hidden=q.hidden==Some(1);
+    let files_only=q.files==Some(1);
+    let result=tokio::task::spawn_blocking(move || {
+        let mut results=Vec::new();
+        let mut stack=vec![root.clone()];
+        let mut visited=0usize;
+        let mut truncated=false;
+        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(8);
         if !needle.is_empty() {
-            'walk: while let Some(dir) = stack.pop() {
-                if shared_project_path(&root, &dir).is_err() { continue; }
-                let Ok(entries) = fs::read_dir(&dir) else { continue };
+            'walk: while let Some(dir)=stack.pop() {
+                let fd=match super::fs_actions::open_directory(&project_root,&dir) {
+                    Ok(fd)=>fd,
+                    Err(_) if dir!=root=>continue,
+                    Err(_)=>break,
+                };
+                let base=fd_path(&fd);
+                let Ok(entries)=fs::read_dir(&base) else {continue};
                 for entry in entries.flatten() {
-                    visited += 1;
-                    if visited > 100_000 || std::time::Instant::now() >= deadline || results.len() >= max_results {
-                        truncated = true;
+                    if visited>=100_000 || std::time::Instant::now()>=deadline || results.len()>=max_results {
+                        truncated=true;
                         break 'walk;
                     }
-                    let path = entry.path();
-                    let name = entry.file_name().to_string_lossy().into_owned();
-                    if !include_hidden && name.starts_with('.') { continue; }
-                    let Ok(meta) = fs::symlink_metadata(&path) else { continue; };
-                    if meta.is_dir() && !matches!(name.as_str(), ".git" | ".gradle" | "node_modules" | "target" | "build") {
-                        stack.push(path.clone());
+                    visited+=1;
+                    let name=entry.file_name();
+                    let Some(label)=name.to_str() else {continue};
+                    if !include_hidden && label.starts_with('.') {continue}
+                    let entry_path=base.join(&name);
+                    let Ok(meta)=fs::symlink_metadata(&entry_path) else {continue};
+                    let display=dir.join(&name);
+                    let is_dir=meta.is_dir() && !meta.file_type().is_symlink();
+                    if is_dir && !matches!(label,".git"|".gradle"|"node_modules"|"target"|"build") {
+                        stack.push(display.clone());
                     }
-                    let matched = if needle.contains('/') {
-                        path.strip_prefix(&root).map(|p| p.to_string_lossy().to_lowercase().contains(&needle)).unwrap_or(false)
-                    } else { name.to_lowercase().contains(&needle) };
-                    if matched && (!files_only || !meta.is_dir()) {
-                        if let Some(node) = node_from_path(&path) { results.push(node); }
+                    let matched=if needle.contains('/') {
+                        display.strip_prefix(&root).map(|p|p.to_string_lossy().to_lowercase().contains(&needle)).unwrap_or(false)
+                    } else {label.to_lowercase().contains(&needle)};
+                    if matched && (!files_only || !is_dir) {
+                        if let Some(mut node)=node_from_path(&entry_path) {
+                            node.path=display.to_string_lossy().into_owned();
+                            results.push(node);
+                        }
                     }
                 }
             }
         }
-        results.sort_by(|a,b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-        (results, truncated)
+        results.sort_by(|a,b|b.is_dir.cmp(&a.is_dir).then_with(||a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        (results,truncated)
     }).await;
     match result {
-        Ok((items, truncated)) => Json(json!({"success": true, "items": items, "truncated": truncated})).into_response(),
-        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"success": false, "error": "search interrupted"}))).into_response(),
+        Ok((items,truncated))=>Json(json!({"success":true,"items":items,"truncated":truncated})).into_response(),
+        Err(_)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":"search interrupted"}))).into_response(),
+    }
+}
+
+
+#[derive(Deserialize)]
+pub struct ContentSearchQuery {
+    #[serde(alias = "q")]
+    query: String,
+    #[serde(default, alias = "dir")]
+    path: Option<String>,
+    #[serde(default = "default_search_limit")]
+    limit: usize,
+}
+
+pub async fn content_search(State(state): State<FsState>, Query(q): Query<ContentSearchQuery>) -> Response {
+    let project_root = match state.projects_dir.canonicalize() {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":error.to_string()}))).into_response(),
+    };
+    let root = q.path.as_deref().map(PathBuf::from).unwrap_or_else(||project_root.clone());
+    if let Err(error)=super::fs_actions::open_directory(&project_root,&root) {
+        return (StatusCode::BAD_REQUEST,Json(json!({"error":"invalid shared project directory","detail":error.to_string()}))).into_response();
+    }
+    if q.query.trim().is_empty() || q.query.len()>4096 {
+        return (StatusCode::BAD_REQUEST,Json(json!({"error":"invalid search pattern"}))).into_response();
+    }
+    let pattern=match regex::RegexBuilder::new(&q.query).size_limit(2<<20).build() {
+        Ok(pattern)=>pattern,
+        Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"error":error.to_string()}))).into_response(),
+    };
+    let limit=q.limit.clamp(1,500);
+    let result=tokio::task::spawn_blocking(move || {
+        let mut matches=Vec::new();
+        let mut pending=vec![root.clone()];
+        let mut visited=0usize;
+        let mut budget=64usize<<20;
+        let mut truncated=false;
+        'walk: while let Some(dir)=pending.pop() {
+            let fd=match super::fs_actions::open_directory(&project_root,&dir) {
+                Ok(fd)=>fd,
+                Err(_) if dir!=root=>continue,
+                Err(_)=>break,
+            };
+            let base=fd_path(&fd);
+            let Ok(entries)=fs::read_dir(&base) else {continue};
+            for entry in entries.flatten() {
+                if visited>=20_000 || budget==0 || matches.len()>=limit {
+                    truncated=true;
+                    break 'walk;
+                }
+                visited+=1;
+                let name=entry.file_name();
+                let Some(label)=name.to_str() else {continue};
+                if label.starts_with('.') || matches!(label,"node_modules"|"target"|"build") {continue;}
+                let entry_path=base.join(&name);
+                let Ok(meta)=fs::symlink_metadata(&entry_path) else {continue};
+                let display=dir.join(&name);
+                let is_dir=meta.is_dir() && !meta.file_type().is_symlink();
+                if is_dir {
+                    pending.push(display);
+                    continue;
+                }
+                if !meta.is_file() || meta.len()>1<<20 {continue;}
+                let Ok(file)=super::fs_stream::open_at(&fd,&name,libc::O_RDONLY|libc::O_NONBLOCK,0) else {continue};
+                if !file.metadata().map(|m|m.is_file()).unwrap_or(false){continue;}
+                let cap=budget.min((1<<20)+1);
+                let mut bytes=Vec::new();
+                if file.take(cap as u64).read_to_end(&mut bytes).is_err(){continue;}
+                budget=budget.saturating_sub(bytes.len());
+                if bytes.len()==cap {truncated=true;continue;}
+                if bytes.contains(&0){continue;}
+                let Ok(content)=std::str::from_utf8(&bytes) else {continue};
+                for (line_number,line) in content.lines().enumerate() {
+                    if pattern.is_match(line) {
+                        matches.push(json!({"path":display.to_string_lossy(),"lineNumber":line_number+1,"lineText":line.trim()}));
+                        if matches.len()>=limit {truncated=true;break 'walk;}
+                    }
+                }
+            }
+        }
+        (matches,truncated)
+    }).await;
+    match result {
+        Ok((matches,truncated))=>{
+            let mut response=Json(matches).into_response();
+            if truncated {response.headers_mut().insert("X-Search-Truncated",axum::http::HeaderValue::from_static("true"));}
+            response
+        }
+        Err(_)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":"search interrupted"}))).into_response(),
     }
 }
 
@@ -847,67 +803,63 @@ pub struct PathQuery {
 }
 
 pub async fn fs_browse(State(state): State<FsState>, Query(q): Query<PathQuery>) -> Response {
-    let dir = q
-        .path
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| state.projects_dir.clone());
-    let dir = match shared_project_path(&state.projects_dir, &dir) {
-        Ok(dir) if dir.is_dir() => dir,
-        _ => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid shared project directory"}))).into_response(),
+    let root=match state.projects_dir.canonicalize(){Ok(root)=>root,Err(error)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+    let dir=q.path.filter(|s|!s.trim().is_empty()).map(PathBuf::from).unwrap_or_else(||root.clone());
+    let fd=match super::fs_actions::open_directory(&root,&dir) {
+        Ok(fd)=>fd,
+        Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     };
-    let entries = match fs::read_dir(&dir) {
-        Ok(e) => e,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": e.to_string()})),
-            )
-                .into_response()
-        }
+    let base=fd_path(&fd);
+    let entries=match fs::read_dir(&base) {
+        Ok(entries)=>entries,
+        Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     };
-    let mut items: Vec<FsItemNode> = entries
-        .flatten()
-        .filter_map(|e| node_from_path(&e.path()))
-        .collect();
-    items.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
-    let parent = dir.parent().filter(|p| p.starts_with(&state.projects_dir))
-        .map(|p| p.to_string_lossy().into_owned());
-    let home = &state.projects_dir;
+    let mut items:Vec<FsItemNode>=entries.flatten().filter_map(|entry|{
+        let name=entry.file_name();
+        let mut node=node_from_path(&base.join(&name))?;
+        node.path=dir.join(&name).to_string_lossy().into_owned();
+        Some(node)
+    }).collect();
+    items.sort_by(|a,b|b.is_dir.cmp(&a.is_dir).then_with(||a.name.cmp(&b.name)));
+    let parent=dir.parent().filter(|p|p.starts_with(&root)).map(|p|p.to_string_lossy().into_owned());
     Json(json!({
-        "success": true,
-        "path": dir.to_string_lossy(),
-        "parent": parent,
-        "currentPath": dir.to_string_lossy(),
-        "parentPath": parent,
-        "homePath": home.to_string_lossy(),
-        "directories": items.iter().filter(|item| item.is_dir).collect::<Vec<_>>(),
-        "items": items,
-    }))
-    .into_response()
+        "success":true,"path":dir.to_string_lossy(),"parent":parent,"currentPath":dir.to_string_lossy(),
+        "parentPath":parent,"homePath":root.to_string_lossy(),
+        "directories":items.iter().filter(|item|item.is_dir).collect::<Vec<_>>(),"items":items
+    })).into_response()
 }
 
 pub async fn fs_stat(State(state): State<FsState>, Query(q): Query<PathQuery>) -> Response {
-    let Some(p) = q.path else { return StatusCode::BAD_REQUEST.into_response(); };
-    let path = match shared_project_path(&state.projects_dir, Path::new(&p)) {
-        Ok(path) => path,
-        Err(e) => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": e.to_string()}))).into_response(),
+    let Some(input)=q.path else{return StatusCode::BAD_REQUEST.into_response()};
+    let root=match state.projects_dir.canonicalize(){Ok(root)=>root,Err(error)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+    let path=PathBuf::from(input);
+    let (meta,node)=if path==root {
+        let fd=match super::fs_actions::open_directory(&root,&root){Ok(fd)=>fd,Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+        let meta=match fd.metadata(){Ok(meta)=>meta,Err(error)=>return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+        let Some(mut node)=node_from_path(&root) else{return StatusCode::NOT_FOUND.into_response()};
+        node.path=root.to_string_lossy().into_owned();
+        (meta,node)
+    } else {
+        let (parent,_,name)=match super::fs_stream::parent_and_name(&root,&path) {
+            Ok(value)=>value,
+            Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+        };
+        let entry=fd_path(&parent).join(OsStr::from_bytes(name.as_bytes()));
+        let meta=match fs::symlink_metadata(&entry){Ok(meta)=>meta,Err(error)=>return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+        let Some(mut node)=node_from_path(&entry) else{return StatusCode::NOT_FOUND.into_response()};
+        node.path=path.to_string_lossy().into_owned();
+        (meta,node)
     };
-    let Some(node) = node_from_path(&path) else { return StatusCode::NOT_FOUND.into_response(); };
-    let meta = match fs::symlink_metadata(&path) {
-        Ok(m) => m,
-        Err(_) => return StatusCode::NOT_FOUND.into_response(),
-    };
-    let mode = meta.permissions().mode() & 0o777;
-    let mut result = serde_json::to_value(&node).unwrap_or_else(|_| json!({}));
-    if let Some(obj) = result.as_object_mut() {
-        obj.insert("success".into(), json!(true));
-        obj.insert("modeOctal".into(), json!(format!("{mode:04o}")));
-        obj.insert("mime".into(), json!(if meta.is_dir() { "inode/directory" } else { guess_mime(&path) }));
-        obj.insert("readable".into(), json!(mode & 0o400 != 0));
-        obj.insert("writable".into(), json!(mode & 0o200 != 0));
-        obj.insert("executable".into(), json!(!meta.is_dir() && mode & 0o100 != 0));
-        obj.insert("partial".into(), json!(meta.is_dir()));
+    let mode=meta.permissions().mode()&0o777;
+    let mut result=serde_json::to_value(&node).unwrap_or_else(|_|json!({}));
+    if let Some(obj)=result.as_object_mut(){
+        obj.insert("success".into(),json!(true));
+        obj.insert("modeOctal".into(),json!(format!("{mode:04o}")));
+        obj.insert("mime".into(),json!(if meta.is_dir(){"inode/directory"}else{guess_mime(&path)}));
+        obj.insert("readable".into(),json!(mode&0o400!=0));
+        obj.insert("writable".into(),json!(mode&0o200!=0));
+        obj.insert("executable".into(),json!(!meta.is_dir()&&mode&0o100!=0));
+        obj.insert("partial".into(),json!(meta.is_dir()));
     }
     Json(result).into_response()
 }
@@ -917,41 +869,31 @@ pub struct MkdirReq {
     pub path: String,
 }
 
-pub async fn fs_mkdir(Json(req): Json<MkdirReq>) -> Response {
-    match fs::create_dir_all(&req.path) {
-        Ok(()) => Json(json!({"success": true, "path": req.path})).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct ChmodReq {
-    pub path: String,
-    pub mode: String,
-}
-
-pub async fn fs_chmod(Json(req): Json<ChmodReq>) -> Response {
-    let parsed = u32::from_str_radix(req.mode.trim().trim_start_matches('0'), 8)
-        .or_else(|_| u32::from_str_radix(req.mode.trim(), 8));
-    let Ok(mode) = parsed else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"success": false, "error": "invalid octal mode"})),
-        )
-            .into_response();
-    };
-    match fs::set_permissions(&req.path, fs::Permissions::from_mode(mode)) {
-        Ok(()) => Json(json!({"success": true})).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
-    }
+pub async fn fs_mkdir(State(state): State<FsState>, Json(req): Json<MkdirReq>) -> Response {
+    use super::fs_stream::{c_name, open_at};
+    use std::{os::fd::AsRawFd, os::unix::fs::OpenOptionsExt};
+    let result = (|| -> io::Result<serde_json::Value> {
+        let root = state.projects_dir.canonicalize()?;
+        let input = Path::new(&req.path);
+        let relative = input.strip_prefix(&state.projects_dir).or_else(|_| input.strip_prefix(&root))
+            .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "directory outside shared projects"))?;
+        if relative.as_os_str().is_empty() || relative.components().any(|c| !matches!(c, Component::Normal(_))) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid directory path"));
+        }
+        let mut dir = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(&root)?;
+        for part in relative.components() {
+            let Component::Normal(name) = part else { unreachable!() };
+            let c = c_name(name)?;
+            let rc = unsafe { libc::mkdirat(dir.as_raw_fd(), c.as_ptr(), 0o755) };
+            if rc != 0 {
+                let err = io::Error::last_os_error();
+                if err.kind() != io::ErrorKind::AlreadyExists { return Err(err); }
+            }
+            dir = open_at(&dir, name, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
+        }
+        Ok(json!({"success": true, "path": root.join(relative)}))
+    })();
+    super::fs_actions::result_response(result)
 }
 
 pub async fn serve_attachment(State(state): State<FsState>, AxumPath(rel): AxumPath<String>, headers: HeaderMap) -> Response {

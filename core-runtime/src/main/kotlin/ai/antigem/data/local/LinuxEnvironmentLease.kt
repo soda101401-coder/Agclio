@@ -15,12 +15,15 @@ import java.nio.file.StandardOpenOption.WRITE
 
 /** JVM fcntl locks, not PRoot-Distro flock or Rust session lease files.
  * One channel per inode per process (closing any fcntl descriptor can release
- * process locks). The process-owner lock temporarily excludes other launch
- * processes while shared component projection is still process-local.
+ * process locks). Execution owners share owner/use; maintenance holds both
+ * exclusively. Each durable ticket has an independent live-owner POSIX lock.
  * Unknown persisted execution tickets fail closed after process death. */
 internal object LinuxEnvironmentLease {
     private val lock = Any()
     private val holders = mutableMapOf<File, Holder>()
+    // Never reopen a ticket inode locked in this JVM. Closing ANY descriptor
+    // for it would release its POSIX lock. Read local metadata from this map.
+    private val liveTickets = mutableMapOf<java.nio.file.Path, Ticket>()
 
     private class Holder(val use: HeldLock, val owner: HeldLock?, val exclusive: Boolean,
         val tickets: MutableSet<String> = mutableSetOf(), var refs: Int = 1)
@@ -33,7 +36,11 @@ internal object LinuxEnvironmentLease {
         val channel = FileChannel.open(file.toPath(), setOf(CREATE, READ, WRITE, NOFOLLOW_LINKS))
         try {
             val obtained = channel.tryLock(0L, Long.MAX_VALUE, shared)
-                ?: throw IOException("Independent Linux environment is in use")
+                ?: throw IOException(when (file.name) {
+                    "owner.lock" -> "Independent Linux environment has another execution or maintenance owner"
+                    "dns.lock" -> "Independent Linux resolver writer is in use"
+                    else -> "Independent Linux environment is in use"
+                })
             if (shared && !obtained.isShared) {
                 obtained.release()
                 throw IOException("Filesystem does not support shared environment leases")
@@ -63,25 +70,62 @@ internal object LinuxEnvironmentLease {
         directory(context, distro)
     }
 
+    private val stagedTicketName = Regex("\\.pending-execution-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+    // A staged file cannot authorize a launch: the owner must first publish
+    // its locked, fully written inode under the final execution name.
+    private fun isStagedTicket(directory: File, name: String): Boolean =
+        stagedTicketName.matches(name) && Files.isRegularFile(File(directory, name).toPath(), NOFOLLOW_LINKS)
+
     private fun outstanding(directory: File): Set<String> =
         checkNotNull(directory.list()) { "Cannot inspect environment leases" }
-            .filter { it != "use.lock" && it != "owner.lock" && it != "dns.lock" }.toSet()
+            .filter { it != "use.lock" && it != "owner.lock" && it != "dns.lock" && !isStagedTicket(directory, it) }.toSet()
+
+    /** Called only with both environment locks held exclusively. */
+    private fun discardUnpublishedTickets(directory: File) {
+        checkNotNull(directory.list()).filter { isStagedTicket(directory, it) }.forEach {
+            Files.deleteIfExists(File(directory, it).toPath())
+        }
+    }
 
     class Use internal constructor(private val directory: File, private val ticket: String) : Closeable {
         private var armed = false
+        private var ticketLock: HeldLock? = null
         private var closed = false
+        internal fun supervisorUseLock(): File = synchronized(lock) {
+            check(!closed)
+            File(directory, "use.lock").canonicalFile
+        }
         /** Record before the supervisor startup handoff. Do not erase on uncertainty. */
         fun arm(transport: String, recordId: String, executor: String) = synchronized(lock) {
             check(!closed && !armed)
             require(transport == "stdio" || transport == "pty")
             require(recordId.matches(Regex("[0-9a-f]{32}")))
+            require(executor in setOf("proot", "crest"))
+            check(unconfirmed(directory).isEmpty()) { "Unconfirmed prior execution; recover before launch" }
             val path = File(directory, ticket).toPath()
-            FileChannel.open(path, setOf(CREATE_NEW, WRITE, NOFOLLOW_LINKS)).use { channel ->
+            val stage = File(directory, ".pending-$ticket").toPath()
+            val channel = FileChannel.open(stage, setOf(CREATE_NEW, READ, WRITE, NOFOLLOW_LINKS))
+            try {
+                val held = channel.tryLock() ?: throw IOException("Cannot claim execution ticket")
+                ticketLock = HeldLock(channel, held)
                 val data = java.nio.ByteBuffer.wrap("$transport\n$recordId\n$executor\n".toByteArray())
                 while (data.hasRemaining()) channel.write(data)
                 channel.force(true)
+                // Link the completed locked inode atomically without replacing
+                // another ticket. POSIX locks belong to the inode, not its name.
+                Files.createLink(path, stage)
+                liveTickets[path] = Ticket(transport, recordId, executor)
+                armed = true
+            } catch (failure: Exception) {
+                // arm has not returned; no supervisor may have been launched.
+                // A published ticket, if any, stays protected conservatively.
+                try { ticketLock?.close() ?: channel.close() } finally { ticketLock = null }
+                throw failure
+            } finally {
+                // Crash leftovers are removed under exclusive maintenance.
+                runCatching { Files.deleteIfExists(stage) }
             }
-            armed = true
         }
         /** Only call after the Rust supervisor has exited and its terminal
          * status matches. A 125 exit is reserved/ambiguous and not proof. */
@@ -96,7 +140,11 @@ internal object LinuxEnvironmentLease {
             closed = true
             val holder = checkNotNull(holders[directory])
             holder.tickets.remove(ticket)
-            release(directory, holder)
+            liveTickets.remove(File(directory, ticket).toPath())
+            try { ticketLock?.close() } finally {
+                ticketLock = null
+                release(directory, holder)
+            }
         }
     }
 
@@ -123,15 +171,15 @@ internal object LinuxEnvironmentLease {
         val ticket = "execution-" + java.util.UUID.randomUUID().toString()
         if (existing != null) {
             check(!existing.exclusive) { "Environment maintenance is active" }
-            check(outstanding(dir).all { it in existing.tickets }) { "Unconfirmed prior execution; maintenance/reuse requires verification" }
+            check(unconfirmed(dir).isEmpty()) { "Unconfirmed prior execution; maintenance/reuse requires verification" }
             existing.refs++
             existing.tickets.add(ticket)
         } else {
-            val owner = acquire(File(dir, "owner.lock"), false)
+            val owner = acquire(File(dir, "owner.lock"), true)
             var use: HeldLock? = null
             try {
                 use = acquire(File(dir, "use.lock"), true)
-                check(outstanding(dir).isEmpty()) { "Unconfirmed prior execution; maintenance/reuse requires verification" }
+                check(unconfirmed(dir).isEmpty()) { "Unconfirmed prior execution; maintenance/reuse requires verification" }
                 holders[dir] = Holder(use, owner, false, mutableSetOf(ticket))
             } catch (failure: Exception) {
                 try { use?.close() } finally { owner.close() }
@@ -173,23 +221,73 @@ internal object LinuxEnvironmentLease {
     internal data class Admission(val state: String, val tickets: List<String>)
 
     fun admission(context: Context, distro: LinuxTerminalRuntime): Admission = synchronized(lock) {
-        val dir = directory(context, distro)
-        val tickets = outstanding(dir).sorted()
+        admissionDirectory(directory(context, distro))
+    }
+
+    internal fun admissionDirectory(dir: File): Admission = synchronized(lock) {
         val local = holders[dir]
         if (local != null) return@synchronized Admission(
-            if (local.exclusive) "MAINTENANCE" else "IN_USE", tickets.filterNot { it in local.tickets })
+            if (local.exclusive) "MAINTENANCE" else "IN_USE",
+            unconfirmed(dir))
         // Never open a second fcntl descriptor for a lock held in this process.
+        // Contended listings are advisory; only a listing under both exclusive
+        // locks can prove that no unconfirmed ticket remains. A pre-lock
+        // listing could miss a ticket armed by a process that then exited.
         val owner = try { acquire(File(dir, "owner.lock"), false) }
-        catch (_: Exception) { return@synchronized Admission("IN_USE_OR_MAINTENANCE", tickets) }
+        catch (_: Exception) {
+            // A foreign shared owner is not maintenance. Acquire a compatible
+            // read admission briefly to distinguish the two, without claiming
+            // an idle state or stopping any execution.
+            return@synchronized try {
+                acquire(File(dir, "owner.lock"), true).use {
+                    acquire(File(dir, "use.lock"), true).use {
+                        Admission("IN_USE", unconfirmed(dir))
+                    }
+                }
+            } catch (_: Exception) {
+                Admission("IN_USE_OR_MAINTENANCE", outstanding(dir).sorted())
+            }
+        }
         try {
             val use = try { acquire(File(dir, "use.lock"), false) }
-            catch (_: Exception) { return@synchronized Admission("IN_USE_OR_MAINTENANCE", tickets) }
-            use.use { Admission(if (tickets.isEmpty()) "IDLE" else "UNCONFIRMED", tickets) }
+            catch (_: Exception) {
+                return@synchronized Admission("IN_USE_OR_MAINTENANCE", outstanding(dir).sorted())
+            }
+            use.use {
+                val tickets = outstanding(dir).sorted()
+                Admission(if (tickets.isEmpty()) "IDLE" else "UNCONFIRMED", tickets)
+            }
         } finally { owner.close() }
     }
 
     private data class Ticket(val transport: String, val id: String, val executor: String)
+
+    /** A valid foreign ticket is live only while its exact inode is locked
+     * by another JVM. A released lock is never cleanup proof; native recovery
+     * still needs an inactive session lease and outer-supervisor attestation.
+     * Publication exposes only the completely written, already locked inode. */
+    private fun unconfirmed(directory: File): List<String> = outstanding(directory).sorted().filter { name ->
+        val path = File(directory, name).toPath()
+        if (path in liveTickets) return@filter false
+        if (Files.notExists(path, NOFOLLOW_LINKS)) return@filter false
+        val live = runCatching {
+            require(name.matches(Regex("execution-[0-9a-f-]{36}")) && Files.isRegularFile(path, NOFOLLOW_LINKS))
+            FileChannel.open(path, setOf(READ, WRITE, NOFOLLOW_LINKS)).use { channel ->
+                val acquired = channel.tryLock()
+                if (acquired != null) {
+                    acquired.release()
+                    false
+                } else {
+                    readTicket(path) // malformed locked tickets are still unknown
+                    true
+                }
+            }
+        }.getOrDefault(false)
+        !live && !Files.notExists(path, NOFOLLOW_LINKS)
+    }
+
     private fun readTicket(path: java.nio.file.Path): Ticket {
+        synchronized(lock) { liveTickets[path]?.let { return it } }
         require(path.fileName.toString().matches(Regex("execution-[0-9a-f-]{36}")) &&
             Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) in 1..512)
         val lines = Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(513).decodeToString().lines() }
@@ -204,18 +302,13 @@ internal object LinuxEnvironmentLease {
         else RustTerminalRuntime.inspect(context, ticket.id)
 
     private fun canRecover(ticket: Ticket, record: PersistedRuntimeExecution?): Boolean =
-        record != null && record.id == ticket.id && record.cleanupConfirmed && record.leaseInactive &&
-            record.revision >= 3 &&
-            (if (ticket.transport == "stdio") record.transport == "stdio-v1"
-             else record.transport in setOf("terminal-v1", "pty-v1")) &&
-            (record.phase == RuntimeExecutionPhase.CANCELLED && record.exitCode == 143 ||
-                record.phase == RuntimeExecutionPhase.EXITED && record.exitCode != null && record.exitCode in 0..127 && record.exitCode != 125)
+        record?.confirmsCleanup(ticket.id, record.exitCode, ticket.transport == "stdio") == true
 
     /** Do not prune evidence while any distribution ticket references it.
      * Unknown or malformed ticket files conservatively retain evidence. */
     fun hasExecutionTicket(context: Context, id: String): Boolean = synchronized(lock) {
         LinuxTerminalRuntime.entries.any { distro ->
-            val dir = File(context.noBackupFilesDir, "linux-environment-leases-v1/${distro.container}")
+            val dir = File(context.noBackupFilesDir.canonicalFile, "linux-environment-leases-v1/${distro.container}")
             if (Files.notExists(dir.toPath(), NOFOLLOW_LINKS)) false
             else runCatching {
                 require(dir.canonicalFile == dir.absoluteFile && Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS))
@@ -250,9 +343,11 @@ internal object LinuxEnvironmentLease {
 
     /** A worker's terminal record does not by itself prove that the outer Rust
      * subreaper completed its final descendant cleanup. */
-    fun diagnoseTickets(context: Context, distro: LinuxTerminalRuntime): List<String> = synchronized(lock) {
+    fun diagnoseTickets(context: Context, distro: LinuxTerminalRuntime,
+        names: List<String>? = null): List<String> = synchronized(lock) {
         val dir = directory(context, distro)
-        outstanding(dir).sorted().take(64).map { name ->
+        val present = outstanding(dir)
+        (names?.filter { it in present } ?: present.sorted()).take(64).map { name ->
             val path = File(dir, name).toPath()
             runCatching {
                 require(name.matches(Regex("execution-[0-9a-f-]{36}")) &&
@@ -274,6 +369,7 @@ internal object LinuxEnvironmentLease {
         var use: HeldLock? = null
         try {
             use = acquire(File(dir, "use.lock"), false)
+            discardUnpublishedTickets(dir)
             check(allowTickets || outstanding(dir).isEmpty()) { "Unconfirmed prior execution; maintenance refused" }
             val holder = Holder(use, owner, true)
             holders[dir] = holder
@@ -290,8 +386,6 @@ internal object LinuxEnvironmentLease {
     fun confirmed(context: Context, id: String, code: Int, stdio: Boolean): Boolean =
         if (code == 125) false else runCatching {
             val record = if (stdio) RustTerminalRuntime.inspectStdio(context, id) else RustTerminalRuntime.inspect(context, id)
-            record != null && record.id == id && record.exitCode == code &&
-                (record.phase == RuntimeExecutionPhase.CANCELLED ||
-                    record.phase == RuntimeExecutionPhase.EXITED && code in 0..127)
+            record?.confirmsCleanup(id, code, stdio) == true
         }.getOrDefault(false)
 }

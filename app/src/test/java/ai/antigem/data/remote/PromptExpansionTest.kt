@@ -22,6 +22,34 @@ class PromptExpansionTest {
         assertEquals("please /fix the \"login\" <crash>", PromptExpansion.collapse(sent))
     }
 
+    @Test fun contextPreparationDoesNotMarkDeliveryAndKeepsUserText() {
+        val gc = ai.antigem.data.context.GlobalContext
+        val entry = ai.antigem.data.context.GlobalContext.Entry(title = "test rule", text = "public test instruction")
+        val every = ai.antigem.data.context.GlobalContext.Entry(title = "every turn", text = "standing test instruction", everyMessage = true)
+        val key = "test-context:" + java.util.UUID.randomUUID()
+        gc.upsert(entry)
+        gc.upsert(every)
+        try {
+            val (prompt, fp) = gc.prepare(key, true, "hello", includeBuiltIn = false)
+            assertTrue(prompt.contains(entry.text))
+            assertTrue(prompt.contains(every.text))
+            assertTrue(!prompt.contains("Where you run"))
+            assertEquals("hello", PromptExpansion.collapse(prompt))
+            assertEquals(fp, gc.prepare(key, true, "hello", includeBuiltIn = false).second)
+            gc.markSent(key, checkNotNull(fp))
+            val next = gc.prepare(key, true, "next", includeBuiltIn = false)
+            assertEquals(null, next.second)
+            assertTrue(!next.first.contains(entry.text))
+            assertTrue(next.first.contains(every.text))
+            gc.upsert(entry.copy(text = "updated test instruction"))
+            assertTrue(gc.prepare(key, true, "next", includeBuiltIn = false).first.contains("updated test instruction"))
+        } finally {
+            gc.delete(entry.id)
+            gc.delete(every.id)
+            gc.forget(key)
+        }
+    }
+
     @Test fun unknownCommandsAndPathsAreLeftAlone() {
         CustomSlashCommands.save(CustomSlashCommand("usr", expansion = "x"))
         listOf("/compact", "see /usr/bin", "a/usr").forEach { assertEquals(it, PromptExpansion.expand(it)) }

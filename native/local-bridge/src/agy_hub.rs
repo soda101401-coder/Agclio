@@ -349,7 +349,7 @@ async fn record_cleanup_confirmed(core: &Path, directory: &Path, code: Option<i3
         && status["revision"].as_u64().is_some_and(|v| v >= 3)
         && status["exit_code"].as_i64() == Some(i64::from(code))
         && ((status["phase"] == "cancelled" && code == 143)
-            || (status["phase"] == "exited" && (0..=127).contains(&code)))
+            || (status["phase"] == "exited" && (0..=255).contains(&code) && code != 125))
         && status["cleanup_confirmed"] == true && status["lease_inactive"] == true
 }
 

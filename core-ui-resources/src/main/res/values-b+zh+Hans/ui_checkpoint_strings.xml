@@ -43,4 +43,9 @@
     <string name="agclio_history_export_markdown">导出已保存的 Markdown</string>
     <string name="agclio_history_export_complete">历史记录已导出。</string>
     <string name="agclio_history_export_failed">无法导出历史记录。</string>
+    <string name="agclio_history_archive_import">导入归档</string>
+    <string name="agclio_history_archive_export">导出归档</string>
+    <string name="agclio_history_archive_confirm">导入到当前历史存储？不会覆盖已有记录，发生冲突时停止导入。</string>
+    <string name="agclio_history_archive_import_result">已导入 %1$d 条，已有 %2$d 条。</string>
+    <string name="agclio_history_archive_failed">历史归档操作失败。</string>
 </resources>

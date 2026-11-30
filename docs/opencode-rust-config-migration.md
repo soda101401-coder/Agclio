@@ -16,7 +16,7 @@
 
 ## 阶段五：原生 MCP 连接与认证
 
-基于 335dc63，核对官方 OpenCode dev 7badd5f 的 [MCP protocol](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/mcp.ts)、[MCP schema](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/schema/src/mcp.ts) 与 [官方 Web 客户端](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/app/src/providers/connect/mcp.tsx)。使用 location[directory] 与原生 experimental connect/disconnect，不修改持久分配；MCP 认证通过服务返回 integrationID 获取原生 integration，复用既有 OAuth/表单登录页。原生操作绑定当前 Rust 代次，远程检查连接地址；禁止按名称猜 integrationID。不把 HTTP 成功当作 MCP 已连接，重新读取服务状态。复用现有 SSE 的 mcp.status/tools/resources.changed 事件及重连通知，页面显示工作区、未知状态及连接操作。旧无相关 API 的服务会显示错误，不回落 v1。未补资源目录详情、跨工作区持久启停、原生工具列表；远程地址相同的服务更换尚无代次证明。未构建、未运行测试、未合并 main。
+基于 335dc63，核对官方 OpenCode dev 7badd5f 的 [MCP protocol](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/mcp.ts)、[MCP schema](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/schema/src/mcp.ts) 与 [官方 Web 客户端](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/app/src/providers/connect/mcp.tsx)。使用 location[directory] 与原生 experimental connect/disconnect，不修改持久分配；MCP 认证通过服务返回 integrationID 获取原生 integration，复用既有 OAuth/表单登录页。原生操作绑定当前 Rust 代次，远程检查连接地址；禁止按名称猜 integrationID。不把 HTTP 成功当作 MCP 已连接，重新读取服务状态。复用现有 SSE 的 mcp.status/tools/resources.changed 事件及重连通知，页面显示工作区、未知状态及连接操作。旧无相关 API 的服务会显示错误，不回落 v1。资源目录详情已在阶段十四接入；跨工作区持久启停仍待公共配置管理层完成。原生工具清单没有稳定公开 REST 接口，继续由 OpenCode 内部工具注册表管理；远程地址相同的服务更换尚无代次证明。未构建、未运行测试、未合并 main。
 
 阶段五静态复核：跨模块 nullable integrationID 使用本地快照；运行态操作明确锁定所选传输，不因远程/本地切换而改走另一条路径；认证轮询识别位置代次失效并结束，运行态动作完成后刷新。未构建或运行测试。
 
@@ -29,3 +29,67 @@
 ## 阶段七：会话/子 Agent 与原生任务所有权
 
 基于 d4573c6。对照 [官方 Session v2 协议](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/session.ts)、[社区 OpenCode Mobile 功能映射](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/docs/opencode-command-feature-map.md) 和 [v2 迁移矩阵](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/docs/opencode2-port-matrix.md)（后者是历史 beta 文档，接口以当前官方为准）。统一原生 cursor 分页读取，保留 parentID，不再分别截断根/子列表；最多 20 页并补读最多 64 个不在窗口内的活跃 session，部分结果不抹掉同一服务此前缓存。绑定当前服务代次，防止跨环境分页混用；导出读取最多 50 页，未完整则提示而非导出截断结果。取消 Android 的 90 秒自动 interrupt 和三次重试强制 interrupt（包括后台子会话）；仅观察原生重试与等待状态，用户仍可主动停止。现有 SSE 与子会话树复用，不增设任务调度器。仍需验收分页边界和真机重连；inbox、回退预览及资源目录另阶段补齐。未构建、未运行测试、未合并 main。
+
+## 阶段八：原生 Inbox 恢复及控制
+
+参考 [官方 Inbox 定义](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/schema/src/session-inbox.ts) 与 [社区实际 ChatInboxViewModel](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/native/feature/chat/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/chat/inbox/presentation/ChatInboxViewModel.kt)。重连/打开历史及 inbox/execution 事件后从原生 GET /session/{id}/inbox 恢复真实待处理条目；在现有输入区显示独立的原生待处理列表，按服务代次和会话绑定用户消息的提前发送（PATCH delivery=steer）、取消（DELETE）及再读取。不复建社区设备离线队列，不代替 CLI 调度；读取失败保留已有状态并停止操作。分页保留 limit 参数，更新原本固定三次重试的测试断言。未构建、未运行测试、未合并 main；真实 Inbox 与旧 transcript 乐观消息的展示去重及跨客户端并发仍待设备验证。
+
+## 阶段九：原生协议能力协商
+
+对照 [社区实际 OC2 driver validate_openapi](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/engine/phone/src/opencode2.rs) 与官方 v2 协议源文件，独立 Linux 启动在原有 /api/info 身份检查之后，对同一私有认证端点读取 /openapi.json（8 MiB 上限），按精确路径、方法及 operationId 验证基本会话协议；不符合时拒绝发布连接。已验证的原生操作集合绑定服务代次；Inbox、回退、MCP 控制等可选能力在调用前检查，不按版本号推断，不回退 Go 或 v1。旧远程和非原生环境兼容路径保留。当前已对 MCP 列表和资源目录补充关键响应结构校验，其余能力仍未覆盖全部请求/响应 schema，也不将所有未声明功能从 UI 隐藏；CLI 版本及实际 schema 需真机核验。未构建、未运行测试、未合并 main。
+
+## 阶段十：原生回退安全与恢复
+
+复核 [官方 SessionRevert.stage/clear/commit](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/core/src/session/revert.ts) 及 [官方 Web 回退实现](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/app/src/session/revert.ts)：files=true 的 stage 已执行可逆文件恢复，不是社区历史 beta 文档所描述的只读预览。因此保留公共 Checkpoint 的预览入口，不为预览调用 stage。原有编辑/重试回退先确认原生会话没有其他暂存边界，绑定代次、阶段响应与当前边界相符才 commit；失败不自动 DELETE，避免清除其他客户端的回退。恢复时读取服务端 revert，订阅回退事件并在现有输入区提供待确认状态、文件差异（复用 Checkpoint DiffBlock）、显式确认/撤销。清除可能覆盖后续编辑，必须明确确认；读失败不当作清除。原生接口无 CAS，跨客户端在最后读取与 mutation 之间仍存在竞争窗口；未宣称原子防护。文件预览仍是服务返回的已暂存变更，不宣称原生非破坏性预览。未构建、未运行测试、未合并 main。
+
+## 阶段十一：回退事务前置能力与审阅边界
+
+核对官方 SessionRevert.stage/clear/commit（7badd5f1）：stage 会变更文件，clear 可能覆盖后续编辑，commit 只提交原生边界。新的独立 Rust 运行环境回退必须预先具备 stage、commit、clear 三项能力；缺任一项不发起 stage。待确认面板的审阅标识绑定完整原生 revert 记录和服务代次，记录变化时旧确认失效，即使 messageID 不变。拒绝格式异常的已有回退记录；提交成功后再次读取原生会话，未确认回退清除时不继续重试/编辑消息。仍非跨客户端原子 CAS；不改官方快照实现，不额外生成文件预览。未构建、未运行测试。
+
+## 阶段十二：关键请求结构协商
+
+复核官方 [session 协议](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/session.ts)、[permission 协议](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/permission.ts)、社区 [OC2 driver](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/engine/phone/src/opencode2.rs)。在 Rust 原生运行环境现有 Android 启动握手中，除 operationId 外核对回退 messageID/files、Inbox delivery 枚举、审批 decision/message 结构；支持文档内 schema 引用及 anyOf/oneOf，无法证明的结构不开放能力。尤其不允许把未声明 files 布尔字段的 stage 作为仅历史回退。审批 reply 纳入核心契约；旧 reply 字段不猜测映射。此处仍由现有 Kotlin 启动协调层探测，Rust 维持认证转发职责；并非 Rust 内新增独立探测器。未覆盖全部 OpenAPI 请求响应、未构建或运行测试，真实发行版 schema 仍需核验。
+
+## 阶段十三：原生上下文和主动压缩
+
+对照官方 session.context / session.compact 及 PublicSessionMessage 定义（7badd5f1）。共享上下文用量面板增加可刷新原生记录数量及最近 20 条简短预览，不将原生消息列表冒充最终模型输入，也不改写原有 token 统计。主动压缩仅在已协商能力的原生服务开放，绑定已读取快照的服务代次及会话；确认当前空闲、无待处理 inbox、无暂存回退后提交带唯一 ID 的 native compact 请求，验证 compaction 回应；由原生 Inbox 和事件呈现执行，不自动重试、不模拟提示词。尚无跨客户端原子锁；不保证队列执行成功，需实际服务和 UI 验证。未构建、未运行测试。
+
+
+## 阶段十四：OpenCode 原生 MCP 资源目录与工具发现边界
+
+依据 OpenCode 当前官方 packages/protocol/src/groups/mcp.ts、packages/schema/src/mcp.ts：
+- GET /api/mcp 返回服务器连接状态。
+- GET /api/mcp/resource 返回资源目录；当前 schema 包含 resources 与 templates。
+- 当前公开 HTTP MCP 路由没有 tools/list 或资源内容读取路由。OpenCode 内部 McpResourceTools.Plugin 提供 list_mcp_resources / read_mcp_resource，由原生 Agent 工具系统调用，不应由 Android 另建 MCP Client 模拟。
+
+社区 OpenCode Mobile Next 的 OC2 Oc2Mcp 也只接入服务器状态、资源目录及 connect/disconnect；其协议矩阵确认 /api/mcp/resource 是资源目录映射，未提供独立工具目录或 OAuth 兼容接口。
+
+Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源目录按 MCP 事件版本变更刷新。工具清单明确标注 API 边界，不伪造工具数、Schema 或工具可用状态。能力协商同时检查 mcp.list 与 mcp.resource.catalog 的实际响应 envelope 和关键字段；旧版本缺少模板字段时按空列表兼容。资源内容读取继续由 OpenCode 原生 Agent 工具完成。
+
+参考：
+- https://github.com/anomalyco/opencode/blob/aae0bc81a85ce1bc09fe71e70dcd245b3440ab20/packages/protocol/src/groups/mcp.ts
+- https://github.com/anomalyco/opencode/blob/1da00e92a3ea947f5fdc2ad551b78c802f2cf94b/packages/schema/src/mcp.ts
+- https://github.com/anomalyco/opencode/blob/9cf20e4a1f1201d33a816c8c7913e605d5f332be/packages/core/src/tool/plugin/mcp-resource.ts
+- https://github.com/Eslamasabry/opencode-mobile-next/blob/e42a1425e14e3ea68c5cb3be73eef1c0db3ea085/native/protocol/oc2/src/commonMain/kotlin/io/github/eslamasabry/oc/protocol/oc2/live/Oc2Mcp.kt
+- https://github.com/Eslamasabry/opencode-mobile-next/blob/9aea530249b93798edb71cf8d08feb6c3f37643a/docs/opencode2-port-matrix.md
+
+
+## 阶段十五：项目级原生权限规则管理
+
+核对 OpenCode 当前官方 permission group、PermissionSaved schema/service/handler：GET /api/permission/saved 按当前 location 的 projectID 返回项目级已保存规则；PATCH /api/permission/saved/{id} 只允许修改 action/resource；DELETE /api/permission/saved/{id} 撤销。没有独立 create 路由，规则由审批时选择 always 写入；Config.Info.permissions 可读取，但当前公开 config.update 仅支持 shell，不能把全局/项目配置写入误作规则编辑接口。
+
+在 OpenCode 默认设置页保留原有 Ask/Auto/Default 会话权限模式，并增加项目级已保存规则面板。面板读取当前项目的 saved permissions，支持编辑操作/资源匹配和显式确认撤销；空 resource 显示为全部资源。没有 create 假入口，新增仍通过原生审批的 always 决策。修改/删除按当前服务代次绑定，响应失败或冲突保留原记录并提示。能力协商新增 permission.saved.list/update/remove，并核对列表/更新响应字段与 204 删除响应；旧版本缺失某项能力时禁用对应操作，不回退 Go/v1。未构建、未运行测试。
+
+参考：
+- https://github.com/anomalyco/opencode/blob/16b96db34f749c33aaac4d794c10a7da4d46b4f6/packages/protocol/src/groups/permission.ts
+- https://github.com/anomalyco/opencode/blob/29a31d0ca4b5f995ee500a9baa6988f0fcc88917/packages/schema/src/permission-saved.ts
+- https://github.com/anomalyco/opencode/blob/58cd16bb6c8472c9c31da247fcc4943100f6d11f/packages/core/src/permission/saved.ts
+- https://github.com/Eslamasabry/opencode-mobile-next/blob/48a5f946d7f8c74d477d7ed739557faa99345ae1/native/feature/servers/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/servers/ui/SavedPermissionsScreen.kt
+
+## 阶段十六：原生会话 JSON 导出与公共分享隔离
+
+复用历史菜单及 ConversationExportHelper。依据当前官方 [Session API](https://github.com/anomalyco/opencode/blob/dev/packages/protocol/src/groups/session.ts)、[SessionTransfer](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/session/transfer.ts) 与社区 [导出验证](https://github.com/Eslamasabry/opencode-mobile-next/blob/master/docs/verification/export-beta-18600.md)，接入 GET /api/experimental/session/{sessionID}/export，operationId 为 experimental.session.export（不是旧 beta 路径）。核对 sanitize query 及 data.info/messages，绑定原生会话列表所在服务代次，限制响应 16 MiB，保留完整官方 envelope。脱敏与原始 JSON 分别明确确认，脱敏文件名不包含原始标题；不宣称可恢复工作区、快照或子会话树。公共 Markdown/HTML/分享收到非 AGY 会话时不再回退 AGY Hub/Go 归档，即使历史读取失败或空列表；AGY 原路径保留。复用 Downloads 写入并处理流失败及 pending 文件清理。未构建、未运行测试。原生导入及跨项目移动仍待目标选择与原生状态核验。
+
+## 阶段十七：原生会话导入
+
+按 [官方 SessionTransfer](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/session/transfer.ts)、[协议](https://github.com/anomalyco/opencode/blob/dev/packages/protocol/src/groups/session.ts) 与 [社区双服务验证](https://github.com/Eslamasabry/opencode-mobile-next/blob/master/docs/verification/import-beta-18600.md) 接入 POST /api/experimental/session/import。复用现有历史过滤器、SAF 文件选择、工作区项目入口与确认组件；OpenCode 历史筛选下新增导入。接受官方 data envelope 或裸 info/messages，保留原生字段和 ID，16 MiB 上限，审阅目标为当前选中项目的运行环境路径，提交前再核对目标和服务代次。提示父会话先导入、权限配置可信来源、脱敏不可还原及工作区文件/快照不随导入恢复。由官方服务负责冲突、解码及事务；不复制数据库、不自动生成 ID、不自动重试、不切换正在使用的聊天。响应身份和位置核验后刷新原生历史。未构建、未运行测试，跨项目移动另处理。

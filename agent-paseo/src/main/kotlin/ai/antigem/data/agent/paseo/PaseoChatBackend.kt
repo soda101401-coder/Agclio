@@ -754,7 +754,12 @@ class PaseoChatBackend(
         }
     }
 
-    fun sendMessage(text: String, activeTurnBehavior: String? = null, attachments: List<ChatAttachment> = emptyList()) {
+    fun sendMessage(
+        text: String,
+        activeTurnBehavior: String? = null,
+        attachments: List<ChatAttachment> = emptyList(),
+        prepareContext: ((serverId: String, conversationId: String) -> Pair<String, (String) -> Unit>)? = null
+    ) {
         val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
         if (text.isBlank() && attachments.isEmpty()) return
         if (conv.id.startsWith("paseo-draft:") && paseoAgentKind(conv.paseoProvider)?.let(::teamProviderId) != null) {
@@ -780,6 +785,10 @@ class PaseoChatBackend(
                 val server = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
                 val uploaded = files.map { uploadAttachment(it, server) }
                 check(client.connected && client.serverId == server) { "Paseo 连接已切换，请重新发送。" }
+                // Do not change native slash commands or active-turn steering.
+                val context = if (activeTurnBehavior == null && text.isNotBlank() && !text.trimStart().startsWith("/"))
+                    prepareContext?.invoke(server, conv.id) else null
+                val wireText = context?.first ?: text
                 if (conv.id.startsWith("paseo-draft:")) {
                     if (paseoAgentKind(conv.paseoProvider)?.let(::teamProviderId) != null) {
                         check(orchestrationEnabled()) { "Paseo 协作工具未启用，请在设置中开启后重试。" }
@@ -795,7 +804,7 @@ class PaseoChatBackend(
                     createAgent(
                         title = "Paseo Agent",
                         cwd = conv.workspaceUri.removePrefix("file://"),
-                        prompt = text,
+                        prompt = wireText,
                         settings = profile?.toAgentSettings() ?: selectedSettings(conv.paseoProvider, conv.modelId),
                         requestedWorkspaceId = conv.paseoWorkspaceId,
                         idempotencyKey = conv.id,
@@ -804,6 +813,7 @@ class PaseoChatBackend(
                         attachments = uploaded,
                         onCreated = { created ->
                             agentId = created.id
+                            context?.second?.invoke(agentId)
                             onDraftPromoted?.invoke(conv.id, agentId)
                             _submissions.update { current ->
                                 if (submission.id in current) {
@@ -813,12 +823,13 @@ class PaseoChatBackend(
                         }
                     )
                 } else {
-                    val response = client.sendPrompt(agentId, text, messageId = submission.id, activeTurnBehavior = activeTurnBehavior, images = images, attachments = uploaded)
+                    val response = client.sendPrompt(agentId, wireText, messageId = submission.id, activeTurnBehavior = activeTurnBehavior, images = images, attachments = uploaded)
                     val payload = response.optJSONObject("payload") ?: response
                     check(payload.optBoolean("accepted", false)) {
                         payload.optString("error").ifBlank { "Paseo 未接受消息" }
                     }
                     val isQueued = payload.optString("deliveryStatus") == "queued"
+                    if (!isQueued) context?.second?.invoke(agentId)
                     _submissions.update { current ->
                         val pending = current[submission.id] ?: return@update current
                         current + (submission.id to pending.copy(serverId = server, accepted = true, queued = isQueued))

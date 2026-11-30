@@ -1915,6 +1915,154 @@ class CodexChatBackend(
         }
     }
 
+    data class NativeMemoryStatus(val consolidatedThreads: Int, val ready: Boolean)
+    data class NativeMemorySummary(
+        val threadId: String, val summary: String?,
+        internal val generation: Long, internal val account: CodexAccount?,
+        val storageScope: String
+    )
+
+    data class NativeMemorySettings(
+        val useMemories: Boolean?, val generateMemories: Boolean?, val featureEnabled: Boolean?,
+        internal val configFile: String, internal val version: String,
+        internal val generation: Long, internal val account: CodexAccount?
+    )
+    data class NativeMemorySettingsWrite(val settings: NativeMemorySettings, val overridden: Boolean)
+
+    private fun verifyMemoryBinding(binding: RustCodexRuntime.Binding, expectedAccount: CodexAccount?) {
+        check(!AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode &&
+            account.value == expectedAccount &&
+            RustCodexRuntime.activeGeneration(application) == binding.generation) {
+            "Codex 账号或服务已切换，请重新读取。"
+        }
+    }
+
+    private suspend fun readMemorySettings(binding: RustCodexRuntime.Binding): NativeMemorySettings {
+        val expectedAccount = account.value
+        verifyMemoryBinding(binding, expectedAccount)
+        val response = client.rpc("config/read", buildJsonObject { put("includeLayers", true) },
+            timeoutMs = 10_000, binding = binding).getOrThrow().obj() ?: error("Invalid config response")
+        val config = response["config"] as? JsonObject ?: error("Missing effective config")
+        val memory = config["memories"] as? JsonObject
+        val feature = nativeFeatures(binding).getOrThrow().singleOrNull { it.name == "memories" }
+        check(memory != null || feature != null) { "当前 Codex 未声明原生记忆配置能力。" }
+        val user = response.a("layers")?.mapNotNull { it.obj() }?.singleOrNull { layer ->
+            val name = layer.o("name")
+            name.str("type") == "user" && (name["profile"] == null || name["profile"] == JsonNull) &&
+                layer.str("disabledReason").isNullOrBlank()
+        } ?: error("当前服务未返回可确认的用户配置层。")
+        val file = user.o("name").str("file")?.takeIf { it.startsWith("/") } ?: error("Invalid user config path")
+        val version = user.str("version")?.takeIf { it.isNotBlank() } ?: error("Missing config version")
+        fun flag(key: String): Boolean? {
+            val value = memory?.get(key) ?: return null
+            if (value == JsonNull) return null
+            return (value as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()
+                ?: error("Invalid memory config flag")
+        }
+        verifyMemoryBinding(binding, expectedAccount)
+        return NativeMemorySettings(flag("use_memories"), flag("generate_memories"), feature?.enabled,
+            file, version, binding.generation, expectedAccount)
+    }
+
+    suspend fun nativeMemorySettings(): Result<NativeMemorySettings> = runCatching {
+        val binding = requireNotNull(client.captureLocalBinding()) { "原生记忆设置需要本地 Codex 服务。" }
+        readMemorySettings(binding)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    /** Same official config edit keys as /memories; change only the explicitly selected flag. */
+    suspend fun setNativeMemorySetting(expected: NativeMemorySettings, generate: Boolean, enabled: Boolean):
+        Result<NativeMemorySettingsWrite> = runCatching {
+        val binding = requireNotNull(client.captureLocalBinding()) { "原生记忆设置需要本地 Codex 服务。" }
+        check(binding.generation == expected.generation) { "Codex 服务已切换，请重新读取。" }
+        verifyMemoryBinding(binding, expected.account)
+        val current = readMemorySettings(binding)
+        check(current == expected) { "原生记忆配置已变化，请重新读取。" }
+        val response = client.rpc("config/batchWrite", buildJsonObject {
+            put("filePath", expected.configFile)
+            put("expectedVersion", expected.version)
+            put("reloadUserConfig", true)
+            put("edits", buildJsonArray {
+                add(buildJsonObject {
+                    put("keyPath", if (generate) "memories.generate_memories" else "memories.use_memories")
+                    put("value", enabled)
+                    put("mergeStrategy", "replace")
+                })
+            })
+        }, timeoutMs = 10_000, binding = binding).getOrThrow().obj()
+        val status = response.str("status")
+        check(status == "ok" || status == "okOverridden") { "配置写入结果未知，请重新读取。" }
+        verifyMemoryBinding(binding, expected.account)
+        val after = readMemorySettings(binding)
+        NativeMemorySettingsWrite(after, status == "okOverridden" ||
+            (if (generate) after.generateMemories else after.useMemories) != enabled)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    /** Explicitly reviewed excerpts are global passive notes, not inferred project knowledge. */
+    suspend fun shareNativeMemoryExcerpt(expected: NativeMemorySummary, excerpt: String): Result<Boolean> = runCatching {
+        val memory = ai.antigem.data.memory.MemoryBridgeClient
+        val text = excerpt.trim()
+        require(text.isNotBlank() && text.toByteArray(Charsets.UTF_8).size <= 32 * 1024 &&
+            expected.summary?.contains(text) == true) { "请选择原始摘要中的非空片段（最多 32 KiB）。" }
+        check(expected.account != null && account.value == expected.account &&
+            !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode &&
+            memory.storageScope() == expected.storageScope) { "无法确认当前本地账户及公共记忆环境。" }
+        val fresh = nativeMemorySummary().getOrThrow()
+        check(fresh == expected) { "原生摘要或会话已变化，请重新读取并确认。" }
+        val notes = memory.list(expected.storageScope).getOrThrow().second
+        val binding = requireNotNull(client.captureLocalBinding())
+        check(binding.generation == expected.generation && memory.storageScope() == expected.storageScope)
+        verifyMemoryBinding(binding, expected.account)
+        requireCurrentCodexThread(expected.threadId)
+        val origin = ai.antigem.data.memory.NativeMemoryOrigin.capture(
+            "codex", "summary", expected.threadId, checkNotNull(expected.summary), text)
+        if (origin.alreadyImported(notes, null)) return@runCatching false
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        val saved = memory.save(id = null, file = "codex-memory-" + hash.take(24) + ".md",
+            scope = "global", project = null, mode = "passive",
+            description = "Codex 原生记忆摘要 · 已审核片段 · 会话 ${expected.threadId}",
+            text = text, storageScope = expected.storageScope,
+            origin = origin).getOrThrow()
+        check(!saved.isProject && !saved.isAlways && saved.text.trim() == text) { "公共记忆保存结果异常，请核对。" }
+        ai.antigem.data.memory.AgentMemory.changed()
+        true
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    /** Read the official experimental API only. Never create or resume a thread just to inspect memory. */
+    suspend fun nativeMemoryStatus(): Result<NativeMemoryStatus> = runCatching {
+        val binding = requireNotNull(client.captureLocalBinding()) { "原生记忆查询需要本地 Codex 服务。" }
+        val accountBefore = account.value
+        val response = client.rpc("memory/status", buildJsonObject {}, timeoutMs = 10_000, binding = binding).getOrThrow()
+        check(account.value == accountBefore && client.captureLocalBinding()?.generation == binding.generation) {
+            "Codex 账号或服务已切换，请重新查询。"
+        }
+        val raw = response.obj() ?: error("Invalid memory status response")
+        val count = raw.long("v2ConsolidatedThreads")?.takeIf { it in 0..Int.MAX_VALUE.toLong() }
+            ?: error("Invalid consolidated thread count")
+        val ready = raw.str("v2Ready")?.toBooleanStrictOrNull() ?: error("Invalid memory readiness")
+        NativeMemoryStatus(count.toInt(), ready)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    suspend fun nativeMemorySummary(): Result<NativeMemorySummary> = runCatching {
+        val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo }?.id
+            ?: error("请先打开一个本地 Codex 会话。")
+        requireCurrentCodexThread(id)
+        check(attachedId == id && id in createdSnapshot()) { "请先连接当前原生会话。" }
+        val binding = requireNotNull(client.captureLocalBinding()) { "原生记忆查询需要本地 Codex 服务。" }
+        val accountBefore = account.value
+        val response = client.rpc("thread/memory/read", buildJsonObject { put("threadId", id) },
+            timeoutMs = 10_000, binding = binding).getOrThrow()
+        requireCurrentCodexThread(id)
+        check(attachedId == id && account.value == accountBefore &&
+            client.captureLocalBinding()?.generation == binding.generation) { "Codex 账号或服务已切换，请重新查询。" }
+        val raw = response.obj() ?: error("Invalid memory summary response")
+        val value = raw["summary"] ?: error("Missing memory summary")
+        val summary = if (value == JsonNull) null else (value as? JsonPrimitive)
+            ?.takeIf { it.isString }?.content ?: error("Invalid memory summary")
+        NativeMemorySummary(id, summary, binding.generation, accountBefore,
+            ai.antigem.data.memory.MemoryBridgeClient.storageScope())
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
     /** Native thread-owned background sessions only; do not resume stored history merely to list processes. */
     suspend fun nativeBackgroundTerminals(threadId: String, binding: RustCodexRuntime.Binding? = null): Result<List<NativeBackgroundTerminal>> = runCatching {
         val pinned = binding ?: client.captureLocalBinding()

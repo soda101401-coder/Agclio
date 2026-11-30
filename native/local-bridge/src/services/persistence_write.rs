@@ -1,9 +1,10 @@
 //! Transactional manual persistence on the explicitly selected standalone HOME.
-//! Go must be stopped before transferring ownership: its old implementation
-//! does not participate in the Rust advisory lock.
+//! Updated Go holds the same lock for its entire service lifetime. Older
+//! binaries still require an explicit, verified ownership handoff.
 use super::*;
 #[path = "checkpoint_git.rs"]
 mod checkpoint_git;
+pub(in crate::services::mcp_memory) use checkpoint_git::checkpoint_scope;
 use serde::Serialize;
 use std::{io::Write, os::fd::AsRawFd, os::unix::fs::{DirBuilderExt, OpenOptionsExt}, sync::atomic::{AtomicU64, Ordering}};
 
@@ -145,7 +146,16 @@ pub(in crate::services::mcp_memory) fn locked<T>(state:&SharedStoreState, action
     let p=target(&state.home_dir,Path::new(".antigem_bridge/.rust-persistence.lock"),true)?;
     let f=fs::OpenOptions::new().create(true).write(true).mode(0o600)
         .custom_flags(libc::O_NOFOLLOW).open(p)?;
-    if unsafe {libc::flock(f.as_raw_fd(),libc::LOCK_EX)}!=0 {return Err(io::Error::last_os_error());}
+    let started=std::time::Instant::now();
+    loop {
+        if unsafe {libc::flock(f.as_raw_fd(),libc::LOCK_EX|libc::LOCK_NB)}==0 {break;}
+        let error=io::Error::last_os_error();
+        if error.kind()!=io::ErrorKind::WouldBlock && error.kind()!=io::ErrorKind::Interrupted {return Err(error);}
+        if started.elapsed()>=std::time::Duration::from_secs(3){
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"persistence store is busy or still owned by legacy Go"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
     // The scanner must not follow a redirected .antigem ancestor.
     target(&state.home_dir,Path::new(".antigem/memory/INDEX.md"),false)?;
     recover(&state.home_dir)?;
@@ -203,6 +213,25 @@ fn index_text(items:&[Value])->String {
 fn memory_values(state:&SharedStoreState)->Result<Vec<Value>> {
     collect_memories(&state.memory_root())?.into_iter().map(|m|serde_json::to_value(m).map_err(io::Error::other)).collect()
 }
+// A reviewed native import can set provenance only at creation. Old source
+// strings remain readable and edits retain their original provenance.
+fn native_memory_source<'a>(body:&'a Value,id:&str,text:&str,mode:&str)->Result<&'a str>{
+    let Some(value)=body.get("source") else {return Ok("");};
+    let source=value.as_str().ok_or_else(||input("invalid memory source"))?;
+    if source.is_empty(){return Ok("");}
+    let parts:Vec<_>=source.split(':').collect();
+    let hash=|s:&str| s.len()==64 && s.bytes().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if !id.is_empty() || mode!="passive" || parts.len()!=6 || parts[0]!="native-v1" ||
+        !matches!((parts[1],parts[2]),("agy","rule"|"skill"|"instructions")|("claude","auto-memory")|("codex","summary")) ||
+        !parts[3..].iter().all(|s|hash(s)) {
+        return Err(input("invalid native memory provenance"));
+    }
+    let normalized=text.replace("\r\n","\n");
+    use sha2::Digest as _;
+    let digest=hex::encode(sha2::Sha256::digest(normalized.trim().as_bytes()));
+    if digest!=parts[5]{return Err(input("native memory excerpt checksum mismatch"));}
+    Ok(source)
+}
 fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
     let root=&state.home_dir;
     let mut items=memory_values(state)?;
@@ -242,7 +271,8 @@ fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
     let mut description=one_line(field(body,"description"));
     if description.is_empty(){description=text.lines().find(|s|!s.trim().is_empty()).unwrap_or("").trim().chars().take(120).collect();}
     let mode=match field(body,"mode") {"always"|"pinned"|"default"|"always-on"=>"always",_=>"passive"};
-    let source=old.as_ref().map(|m|field(m,"source")).unwrap_or("");
+    let imported_source=native_memory_source(body,id,text,mode)?;
+    let source=old.as_ref().map(|m|field(m,"source")).unwrap_or(imported_source);
     let value=json!({"id":new_id,"file":file,"scope":scope,"project":project,"project_dir":dir,
         "mode":mode,"description":description,"text":text,"updated":updated,"agent":"user","source":source,"path":root.join(&dest)});
     let mut rendered=String::from("---\n");
@@ -490,8 +520,9 @@ pub(in crate::services::mcp_memory) fn settings_read(state:&SharedStoreState)->R
 fn project_status(settings:&Value,project:&str)->Result<Value>{
     let decision=settings["projects"].get(project).and_then(Value::as_str).unwrap_or("");
     let mode=field(settings,"mode");
-    let exists=Path::new(project).is_dir();
-    let is_git=if exists{
+    let disk=match checkpoint_git::project_disk(project){Ok(p)=>Some(p),Err(e) if e.kind()==io::ErrorKind::Unsupported=>None,Err(e)=>return Err(e)};
+    let exists=disk.as_ref().is_some_and(|p|p.is_dir());
+    let is_git=if exists&&std::env::var_os("AGCLIO_RUNTIME_CORE").is_some(){checkpoint_git::host_is_git(disk.as_ref().unwrap())?}else if exists{
         let status=std::process::Command::new("git").args(["-C",project,"rev-parse","--is-inside-work-tree"])
             .env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE").output()?;
         status.status.success() && status.stdout.starts_with(b"true")
@@ -629,6 +660,26 @@ pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,
 mod tests{
     use super::*;
     #[test]
+    fn history_archive_roundtrip_and_conflict_does_not_overwrite(){
+        let home=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:home.path().to_path_buf()};
+        let text="# Saved\n\nOriginal content\n";
+        let entry=json!({"file":"history/no-project/saved.md","title":"Saved","agent":"codex",
+            "project":"","started":1,"updated":2,"turns":1,"edited":false});
+        let archive=json!({"format":ARCHIVE_FORMAT,"entries":[{"chat_id":"legacy-id","entry":entry,
+            "text":text,"sha1":hex::encode(Sha1::digest(text.as_bytes()))}]});
+        let body=json!({"archive":archive});
+        assert_eq!(history_import(&state,&body).unwrap()["imported"],1);
+        assert_eq!(history_import(&state,&body).unwrap()["unchanged"],1);
+        let exported=history_export(&state,&HashMap::new()).unwrap();
+        assert_eq!(exported["archive"],body["archive"]);
+        let mut bad=body.clone();
+        bad["archive"]["entries"][0]["text"]=json!("different");
+        assert!(history_import(&state,&bad).is_err());
+        assert_eq!(read(&state.home_dir,".antigem/memory/history/no-project/saved.md").unwrap().as_deref(),Some(text));
+    }
+
+    #[test]
     fn journal_recovers_partial_commit_and_rejects_external_edits(){
         let tmp=tempfile::tempdir().unwrap();
         let root=tmp.path();
@@ -645,6 +696,20 @@ mod tests{
         write(root,&a,Some("external")).unwrap();
         assert!(recover(root).is_err());
         assert_eq!(read(root,&a).unwrap().as_deref(),Some("external"));
+    }
+    #[test]
+    fn native_import_provenance_survives_user_edits(){
+        use sha2::Digest as _;
+        let tmp=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:tmp.path().into()};
+        let hash=hex::encode(sha2::Sha256::digest(b"lesson"));
+        let source=format!("native-v1:agy:rule:{hash}:{hash}:{hash}");
+        let saved=memory_write(&state,"save",&json!({"file":"lesson","scope":"global","text":"lesson","source":source})).unwrap();
+        assert_eq!(saved["memory"]["source"].as_str(),Some(source.as_str()));
+        let edited=memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","scope":"global","text":"edited"})).unwrap();
+        assert_eq!(edited["memory"]["source"].as_str(),Some(source.as_str()));
+        assert!(memory_write(&state,"save",&json!({"file":"invalid","text":"different","source":source})).is_err());
+        assert!(memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"lesson","source":source})).is_err());
     }
     #[test]
     fn manual_memory_roundtrip_retains_format_and_index(){

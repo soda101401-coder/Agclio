@@ -888,8 +888,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 agentUiHooks.onErrorMessage("请先选择当前 Paseo 服务支持的模型。")
                 return SendMessageResult.REJECTED
             }
+            val hasEarlier = messages.value.any { it.role == MessageRole.USER }
             val dispatched = runCatching {
-                paseoBackend.sendMessage(content, paseoTurnBehavior, batchAttachments)
+                paseoBackend.sendMessage(content, paseoTurnBehavior, batchAttachments) { server, id ->
+                    val gc = ai.antigem.data.context.GlobalContext
+                    val (prompt, fp) = gc.prepare("paseo:$server:$id", hasEarlier, content, includeBuiltIn = false)
+                    prompt to { acceptedId: String ->
+                        fp?.let { gc.markSent("paseo:$server:$acceptedId", it) }
+                    }
+                }
             }.isSuccess
             if (!dispatched) return SendMessageResult.REJECTED
             val sentIds = batchAttachments.map { it.id }.toSet()
@@ -1360,8 +1367,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return
         }
         val id = newAttachmentId()
-        val folder = "${ai.antigem.data.files.AttachedFiles.UPLOADS_DIR}/${UUID.randomUUID().toString().replace("-", "").take(16)}"
-        val safeName = fileName.replace('/', '_').replace('\u0000', '_').trim().ifBlank { "attachment" }.take(200)
+        val folder = ai.antigem.data.files.AttachedFiles.newUploadFolder(UUID.randomUUID().toString().replace("-", "").take(16))
+        val sharedUpload = !folder.startsWith(ai.antigem.data.files.AttachedFiles.UPLOADS_DIR + "/")
+        val safeName = fileName.map { c -> if (c == '/' || c == '\\' || c == '\u0060' || c.isISOControl()) '_' else c }
+            .joinToString("").trim().take(80).let { if (it.isBlank() || it == "." || it == "..") "attachment" else it }
         _attachments.value = _attachments.value + ChatAttachment(
             id = id,
             name = fileName,
@@ -1379,7 +1388,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val result = ai.antigem.data.files.FileExplorerApi.upload(
                 input = { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("无法读取该文件") },
                 length = -1,
-                targetPath = "$folder/$safeName"
+                targetPath = "$folder/$safeName",
+                conflict = if (sharedUpload) "fail" else "rename"
             ) { sent ->
                 sentTotal = sent
                 if (fileSize > 0) {
@@ -1390,9 +1400,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     }
                 }
             }
-            val path = result.path
+            // Rust returns its host path; the prompt must contain the
+            // selected runtime's path. Reserved uploads use conflict=fail.
+            val path = result.path?.let { if (sharedUpload) "$folder/$safeName" else it }
             if (result.ok && !path.isNullOrBlank()) {
-                val size = if (fileSize > 0) fileSize else sentTotal
+                val size = sentTotal
                 _attachments.update { list -> list.map { if (it.id == id) it.copy(path = path, size = size) else it } }
             } else if (isActive) {
                 _attachments.update { list -> list.filter { it.id != id } }

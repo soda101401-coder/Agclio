@@ -186,6 +186,223 @@ class OpenCodeChatBackend(
     private val _mcpRevision = MutableStateFlow(0L)
     val mcpRevision = _mcpRevision.asStateFlow()
 
+    data class NativeInboxItem(val id: String, val type: String, val delivery: String, val text: String)
+    data class NativeInboxState(val sessionId: String? = null, val items: List<NativeInboxItem> = emptyList(),
+        val unavailable: Boolean = false, val busyId: String? = null)
+    private val _nativeInbox = MutableStateFlow(NativeInboxState())
+    val nativeInbox = _nativeInbox.asStateFlow()
+    private var inboxScope: OpenCodeBridgeClient.McpLocation? = null
+    private var inboxReadSequence = 0L
+    private var inboxRefreshJob: Job? = null
+
+    private suspend fun refreshNativeInbox(id: String, capturedScope: OpenCodeBridgeClient.McpLocation? = null) {
+        val scope = capturedScope ?: client.mcpLocation(null)
+        val sequence = ++inboxReadSequence
+        val result = client.get("/session/$id/inbox", scope)
+        if (sequence != inboxReadSequence || attachedId != id) return
+        val data = result.getOrNull().obj().a("data")
+        if (data == null) {
+            // A read error is not proof that queued work has been delivered.
+            if (_nativeInbox.value.sessionId == id)
+                _nativeInbox.value = _nativeInbox.value.copy(unavailable = true)
+            return
+        }
+        val items = data.mapNotNull { element ->
+            val item = element.obj() ?: return@mapNotNull null
+            val itemId = item.str("id") ?: return@mapNotNull null
+            if (item.str("sessionID")?.let { it != id } == true) return@mapNotNull null
+            val type = item.str("type") ?: return@mapNotNull null
+            NativeInboxItem(itemId, type, item.str("delivery").orEmpty(),
+                item.o("payload").str("text") ?: item.o("payload").str("description").orEmpty())
+        }
+        inboxScope = scope
+        _nativeInbox.value = NativeInboxState(id, items, busyId = _nativeInbox.value.busyId.takeIf {
+            _nativeInbox.value.sessionId == id
+        })
+    }
+
+    private fun scheduleInboxRefresh(id: String) {
+        inboxRefreshJob?.cancel()
+        inboxRefreshJob = backendScope.launch(worker) {
+            delay(180)
+            if (attachedId == id) refreshNativeInbox(id)
+        }
+    }
+
+    fun changeNativeInbox(sessionId: String, itemId: String, delivery: String?) {
+        backendScope.launch(worker) {
+            val snapshot = _nativeInbox.value
+            val scope = inboxScope ?: return@launch
+            if (attachedId != sessionId || snapshot.sessionId != sessionId || snapshot.unavailable ||
+                snapshot.busyId != null || snapshot.items.none { it.id == itemId && it.type == "user" }) return@launch
+            require(delivery == null || delivery in setOf("queue", "steer"))
+            val itemSegment = java.net.URLEncoder.encode(itemId, "UTF-8").replace("+", "%20")
+            val route = "/session/$sessionId/inbox/$itemSegment"
+            _nativeInbox.value = snapshot.copy(busyId = itemId)
+            try {
+                val result = if (delivery == null) client.api("DELETE", route, location = scope)
+                    else client.api("PATCH", route, buildJsonObject { put("delivery", delivery) }, scope)
+                result.onFailure { _toasts.tryEmit("无法修改待处理消息：${it.message}") }
+                if (attachedId == sessionId) refreshNativeInbox(sessionId, scope)
+            } finally {
+                if (_nativeInbox.value.sessionId == sessionId) _nativeInbox.value = _nativeInbox.value.copy(busyId = null)
+            }
+        }
+    }
+
+    data class NativeContextEntry(val type: String, val preview: String)
+    class NativeContextSnapshot internal constructor(
+        val sessionId: String, val count: Int, val entries: List<NativeContextEntry>,
+        val canCompact: Boolean, internal val location: OpenCodeBridgeClient.McpLocation
+    )
+    private val _nativeCompactionRequest = MutableStateFlow<String?>(null)
+    val nativeCompactionRequest = _nativeCompactionRequest.asStateFlow()
+
+    private fun isCurrentNativeSession(id: String): Boolean =
+        attachedId == id && store.currentConversation.value?.let { it.id == id && it.agent == AgentKind.OPENCODE } == true
+
+    /** Native active context, not the full history or the provider's final prompt. */
+    suspend fun readNativeContext(id: String): Result<NativeContextSnapshot> = withContext(worker) {
+        runCatching {
+            check(isCurrentNativeSession(id) && id in createdSnapshot()) { "当前会话尚未建立或已切换。" }
+            val location = client.mcpLocation(null)
+            val data = client.get("/session/$id/context", location).getOrThrow().obj().a("data")
+                ?: error("OpenCode 未返回原生上下文列表。")
+            client.verifyLocation(location)
+            check(isCurrentNativeSession(id)) { "会话已切换。" }
+            val entries = data.map { item ->
+                val record = item.obj() ?: error("原生上下文记录无效。")
+                val type = record.str("type") ?: error("原生上下文记录缺少类型。")
+                NativeContextEntry(type, (record.str("text") ?: record.str("summary")
+                    ?: record.str("description") ?: "").take(240))
+            }
+            NativeContextSnapshot(id, entries.size, entries.takeLast(20),
+                location.native && location.connection?.operations?.containsAll(
+                    setOf("session.compact", "session.inbox.list")) == true, location)
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    /** Let OpenCode queue and execute its own summary; do not synthesize a prompt. */
+    fun requestNativeCompaction(snapshot: NativeContextSnapshot) {
+        backendScope.launch(worker) {
+            val id = snapshot.sessionId
+            if (!snapshot.canCompact || !isCurrentNativeSession(id) || _nativeCompactionRequest.value != null) return@launch
+            _nativeCompactionRequest.value = id
+            try {
+                val location = snapshot.location
+                client.verifyLocation(location)
+                val active = client.get("/session/active", location).getOrThrow().obj().o("data")
+                    ?: error("无法确认原生任务状态。")
+                val inbox = client.get("/session/$id/inbox", location).getOrThrow().obj().a("data")
+                    ?: error("无法确认原生待处理任务。")
+                val session = client.get("/session/$id", location).getOrThrow().obj().o("data")
+                    ?: error("无法确认原生会话状态。")
+                check(session.str("id") == id && (session["revert"] == null || session["revert"] == JsonNull) &&
+                    isCurrentNativeSession(id) && !transcript.isTurnActive && !active.containsKey(id) &&
+                    inbox.isEmpty()) { "会话忙碌或有待处理回退/任务，请稍后再试。" }
+                val requestId = newId("msg", descending = false)
+                val response = client.post("/session/$id/compact", buildJsonObject {
+                    put("id", requestId)
+                    put("delivery", "steer")
+                }, location).getOrThrow().obj().o("data")
+                check(response.str("id") == requestId && response.str("type") == "compaction") {
+                    "压缩请求结果未确认，请检查原生待处理任务。"
+                }
+                _toasts.tryEmit("OpenCode 已接收压缩任务，等待原生执行。")
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                _toasts.tryEmit("压缩请求未确认：${failure.message}。请检查待处理任务，不会自动重试。")
+            } finally {
+                try {
+                    if (isCurrentNativeSession(id)) refreshNativeInbox(id, snapshot.location)
+                } finally {
+                    _nativeCompactionRequest.value = null
+                }
+            }
+        }
+    }
+
+    data class NativeRevertFile(val path: String, val additions: Long?, val deletions: Long?, val patch: String)
+    data class NativeRevertState(val sessionId: String, val messageId: String, val files: List<NativeRevertFile>,
+        val reviewId: String, val unavailable: Boolean = false, val busy: Boolean = false)
+    private val _nativeRevert = MutableStateFlow<NativeRevertState?>(null)
+    val nativeRevert = _nativeRevert.asStateFlow()
+    private var revertScope: OpenCodeBridgeClient.McpLocation? = null
+    private var revertRecord: JsonObject? = null
+    private val revertLock = Mutex()
+    private var revertRefreshJob: Job? = null
+
+    // Only a successful session read is authoritative about the staged boundary.
+    private fun publishNativeRevert(id: String, scope: OpenCodeBridgeClient.McpLocation, session: JsonObject?) {
+        if (attachedId != id) return
+        if (session == null || session.str("id") != id) {
+            _nativeRevert.value?.takeIf { it.sessionId == id }?.let { _nativeRevert.value = it.copy(unavailable = true) }
+            return
+        }
+        val revert = session.o("revert")
+        val messageId = revert.str("messageID")
+        if (session["revert"] != null && session["revert"] != JsonNull && messageId.isNullOrBlank()) {
+            _nativeRevert.value?.takeIf { it.sessionId == id }?.let { _nativeRevert.value = it.copy(unavailable = true) }
+            return
+        }
+        val previous = _nativeRevert.value
+        val sameBoundary = previous?.sessionId == id && revertRecord == revert && client.sameServer(revertScope, scope)
+        val reviewId = if (sameBoundary) previous!!.reviewId else java.util.UUID.randomUUID().toString()
+        revertScope = scope
+        revertRecord = revert
+        _nativeRevert.value = if (messageId == null) null else NativeRevertState(
+            id, messageId, revert.a("files").orEmpty().mapNotNull { item ->
+                val file = item.obj() ?: return@mapNotNull null
+                val path = file.str("file") ?: file.str("path") ?: return@mapNotNull null
+                NativeRevertFile(path, file.long("additions"), file.long("deletions"), file.str("patch").orEmpty())
+            }, reviewId = reviewId, busy = sameBoundary && previous?.busy == true
+        )
+    }
+
+    private suspend fun refreshNativeRevert(id: String, scope: OpenCodeBridgeClient.McpLocation) {
+        val info = client.get("/session/$id", scope).getOrNull().obj().o("data")
+        publishNativeRevert(id, scope, info)
+    }
+
+    /** Settle only the boundary the user reviewed. Never clear another client's
+     * staged revert in response to a transport error or a failed stage. */
+    fun settleNativeRevert(sessionId: String, messageId: String, reviewId: String, commit: Boolean) {
+        backendScope.launch(worker) {
+            revertLock.withLock {
+                val state = _nativeRevert.value ?: return@withLock
+                val scope = revertScope ?: return@withLock
+                val expected = revertRecord ?: return@withLock
+                if (attachedId != sessionId || state.sessionId != sessionId || state.messageId != messageId ||
+                    state.reviewId != reviewId || state.unavailable || state.busy || transcript.isTurnActive) {
+                    _toasts.tryEmit("回退状态已变化或会话忙碌，请重新查看。")
+                    return@withLock
+                }
+                _nativeRevert.value = state.copy(busy = true)
+                try {
+                    val current = client.get("/session/$sessionId", scope).getOrThrow().obj().o("data")
+                    if (attachedId != sessionId || current.str("id") != sessionId ||
+                        _nativeRevert.value?.reviewId != reviewId || transcript.isTurnActive || current.o("revert") != expected) {
+                        publishNativeRevert(sessionId, scope, current)
+                        _toasts.tryEmit("回退状态已变化，请重新查看。")
+                        return@withLock
+                    }
+                    val result = if (commit) client.post("/session/$sessionId/revert/commit", location = scope)
+                        else client.api("DELETE", "/session/$sessionId/revert", location = scope)
+                    result.onFailure { _toasts.tryEmit("回退操作未确认：${it.message}") }
+                    refreshNativeRevert(sessionId, scope)
+                    if (attachedId == sessionId) reload(sessionId)
+                } catch (failure: Exception) {
+                    if (failure is kotlinx.coroutines.CancellationException) throw failure
+                    _toasts.tryEmit("无法确认回退状态：${failure.message}")
+                    refreshNativeRevert(sessionId, scope)
+                } finally {
+                    _nativeRevert.value?.takeIf { it.sessionId == sessionId && it.reviewId == reviewId }
+                        ?.let { _nativeRevert.value = it.copy(busy = false) }
+                }
+            }
+        }
+    }
+
     fun mcpDirectory(conversation: Conversation?): String? =
         conversation?.takeIf { it.agent == AgentKind.OPENCODE }?.let { workspacePath(it) }
 
@@ -326,6 +543,8 @@ class OpenCodeChatBackend(
 
     /** Leaves the chat on screen (another agent's chat opens). */
     override fun detach() {
+        _nativeInbox.value = NativeInboxState()
+        _nativeRevert.value = null
         _isStreaming.value = false
         _isLoadingConversation.value = false
         _pendingPermissions.value = emptyList()
@@ -681,6 +900,8 @@ class OpenCodeChatBackend(
     // ------------------------------------------------------------------ AgentChatBackend
 
     override fun startNewChat() {
+        _nativeInbox.value = NativeInboxState()
+        _nativeRevert.value = null
         val id = newId("ses", descending = true)
         val conv = Conversation(
             id = id,
@@ -717,6 +938,8 @@ class OpenCodeChatBackend(
     }
 
     override fun selectConversation(id: String) {
+        _nativeInbox.value = NativeInboxState()
+        _nativeRevert.value = null
         val conv = _conversations.value.find { it.id == id }
             ?: Conversation(id = id, title = "OpenCode 聊天", sessionId = id, agent = AgentKind.OPENCODE)
         store.currentConversation.value = conv
@@ -760,7 +983,10 @@ class OpenCodeChatBackend(
         val forms = client.get("/session/$id/form", scope).getOrNull().obj().a("data")?.mapNotNull { it.obj() }
         try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return }
         if (attachedId != id) return
-        if (!history.complete) _notice.value = "已加载最近的 2000 条以内消息，历史尚未全部读取。"
+        if (!history.complete) _conversationError.value = "历史尚未全部读取，当前仅显示最近一部分消息。"
+        refreshNativeInbox(id, scope)
+        if (attachedId != id) return
+        try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return }
         // a turn started while this was loading (a message sent right after the last reply): the snapshot is older than
         // what is on screen, and the turn's end loads it again
         if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return
@@ -776,6 +1002,7 @@ class OpenCodeChatBackend(
             transcript.addForm(OpenCodeTranscript.Form(fid, id, f.str("title").orEmpty(), f.a("fields").orEmpty().mapNotNull { it.obj() },
                 f.o("metadata") ?: JsonObject(emptyMap())))
         }
+        publishNativeRevert(id, scope, sessionInfo)
         sessionInfo?.let { s ->
             OpenCodeTranscript.modelRef(s.o("model"))?.let {
                 _selectedModelId.value = it
@@ -1039,6 +1266,63 @@ class OpenCodeChatBackend(
         }
     }
 
+    /** Export only from the generation that supplied the listed session identity. */
+    suspend fun exportNativeSession(id: String, sanitize: Boolean): Result<String> = withContext(worker) {
+        runCatching {
+            val scope = client.mcpLocation(null)
+            check(client.sameServer(sessionListScope, scope) && lastServerList.any { it.id == id }) {
+                "会话列表已失效或该会话尚未建立，请刷新后重试。"
+            }
+            client.exportNativeSession(id, sanitize, scope).getOrThrow()
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    /** The reviewed payload and destination remain bound to one native generation. */
+    class NativeImportReview internal constructor(
+        val id: String, val title: String, val messageCount: Int, val parentId: String?,
+        val directory: String, val carriesPermissions: Boolean,
+        internal val info: JsonObject, internal val messages: kotlinx.serialization.json.JsonArray,
+        internal val location: OpenCodeBridgeClient.McpLocation
+    ) {
+        internal val submitted = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+
+    private fun nativeImportDirectory(): String? = defaultWorkspaceUri().removePrefix("file://")
+        .takeIf { it.startsWith("/") }
+        ?.let { ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(application, it) }
+
+    suspend fun prepareNativeImport(text: String): Result<NativeImportReview> = withContext(worker) {
+        runCatching {
+            val location = client.mcpLocation(null)
+            check(location.native && location.connection?.operations?.contains("experimental.session.import") == true) {
+                "当前 OpenCode 版本不支持原生会话导入。"
+            }
+            val directory = nativeImportDirectory() ?: error("请先通过现有工作区入口选择目标项目。")
+            require(text.toByteArray(Charsets.UTF_8).size <= 16 * 1024 * 1024) { "归档超过 16 MiB 上限。" }
+            val root = OpenCodeJson.parseToJsonElement(text).obj() ?: error("不是 OpenCode JSON 归档。")
+            val data = if (root.containsKey("data")) root.o("data") ?: error("归档 data 无效。") else root
+            val info = data.o("info") ?: error("归档缺少会话信息。")
+            val messages = data.a("messages") ?: error("归档缺少原生消息。")
+            val id = info.str("id")?.takeIf { it.isNotBlank() } ?: error("归档缺少会话 ID。")
+            require(messages.all { it is JsonObject }) { "归档包含无效消息记录。" }
+            client.verifyLocation(location)
+            check(nativeImportDirectory() == directory) { "目标工作区已切换，请重新选择文件。" }
+            NativeImportReview(id, info.str("title").orEmpty(), messages.size, info.str("parentID"),
+                directory, info["permissions"] != null && info["permissions"] != JsonNull, info, messages, location)
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    suspend fun confirmNativeImport(review: NativeImportReview): Result<String> = withContext(worker) {
+        runCatching {
+            client.verifyLocation(review.location)
+            check(nativeImportDirectory() == review.directory) { "目标工作区已切换，请重新审阅。" }
+            check(review.submitted.compareAndSet(false, true)) { "该审阅已经提交，请先刷新原生历史。" }
+            val id = client.importNativeSession(review.info, review.messages, review.directory, review.location).getOrThrow()
+            scheduleRefresh()
+            id
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
     /** Messages of a chat that is not open (export / share from the sidebar). */
     suspend fun loadMessages(id: String): List<ChatMessage> {
         val scope = client.mcpLocation(null)
@@ -1250,7 +1534,10 @@ class OpenCodeChatBackend(
             if (prompt == null || prompt.local) { _toasts.tryEmit("此处没有可重试的内容"); return@launch }
             if (!revertTo(sid, prompt.id, restoreFiles = false)) return@launch
             reload(sid)
-            withContextMain { sendMessage(prompt.text) }
+            withContextMain {
+                if (store.currentConversation.value?.id == sid && store.currentConversation.value?.agent == AgentKind.OPENCODE)
+                    sendMessage(prompt.text)
+            }
         }
     }
 
@@ -1263,21 +1550,66 @@ class OpenCodeChatBackend(
             if (prompt == null || prompt.local) { _toasts.tryEmit("此消息暂时无法编辑"); return@launch }
             if (!revertTo(sid, prompt.id, restoreFiles)) return@launch
             reload(sid)
-            withContextMain { onRestored(prompt.text) }
+            withContextMain {
+                if (store.currentConversation.value?.id == sid && store.currentConversation.value?.agent == AgentKind.OPENCODE)
+                    onRestored(prompt.text)
+            }
         }
     }
 
-    private suspend fun revertTo(sid: String, messageId: String, restoreFiles: Boolean): Boolean {
+    private suspend fun revertTo(sid: String, messageId: String, restoreFiles: Boolean): Boolean = revertLock.withLock {
+        val scope = client.mcpLocation(null)
+        // Stage can modify files immediately. Require a complete settlement
+        // protocol before starting a new native revert, never after staging.
+        if (scope.native && scope.connection?.operations?.containsAll(setOf(
+                "session.revert.stage", "session.revert.commit", "session.revert.clear")) != true) {
+            _toasts.tryEmit("当前 OpenCode 版本不支持完整的回退、确认和撤销流程。")
+            return@withLock false
+        }
+        val current = client.get("/session/$sid", scope).getOrNull().obj().o("data")
+        if (current?.str("id") != sid || attachedId != sid) {
+            _toasts.tryEmit("无法确认当前会话状态，未执行回退。")
+            return@withLock false
+        }
+        publishNativeRevert(sid, scope, current)
+        if (current["revert"] != null && current["revert"] != JsonNull) {
+            _toasts.tryEmit("已有待确认回退，请先处理该回退。")
+            return@withLock false
+        }
+        // Stage with files=true actually restores files in current v2. It is
+        // not a read-only preview. Only an explicit restoreFiles request may do it.
         val staged = client.post("/session/$sid/revert/stage", buildJsonObject {
             put("messageID", messageId)
             put("files", restoreFiles)
-        })
-        val committed = if (staged.isSuccess) client.post("/session/$sid/revert/commit") else staged
-        committed.onFailure {
-            client.api("DELETE", "/session/$sid/revert")
-            _toasts.tryEmit("无法在聊天中回退：${it.message}")
+        }, scope)
+        if (staged.isFailure) {
+            refreshNativeRevert(sid, scope)
+            _toasts.tryEmit("回退阶段未确认：${staged.exceptionOrNull()?.message}，请检查原生回退状态。")
+            return@withLock false
         }
-        return committed.isSuccess
+        val expected = staged.getOrNull().obj().o("data")
+        val after = client.get("/session/$sid", scope).getOrNull().obj().o("data")
+        publishNativeRevert(sid, scope, after)
+        if (expected.str("messageID") != messageId || after?.str("id") != sid ||
+            after.o("revert") != expected || attachedId != sid || transcript.isTurnActive) {
+            _toasts.tryEmit("回退边界未确认或已变化，请检查待确认回退。")
+            return@withLock false
+        }
+        val committed = client.post("/session/$sid/revert/commit", location = scope)
+        if (committed.isFailure) {
+            refreshNativeRevert(sid, scope)
+            _toasts.tryEmit("提交回退未确认：${committed.exceptionOrNull()?.message}。未自动撤销。")
+            return@withLock false
+        }
+        // A successful HTTP response alone is not proof of settlement.
+        val settled = client.get("/session/$sid", scope).getOrNull().obj().o("data")
+        publishNativeRevert(sid, scope, settled)
+        if (settled?.str("id") != sid || attachedId != sid ||
+            (settled["revert"] != null && settled["revert"] != JsonNull)) {
+            _toasts.tryEmit("回退提交后的状态尚未确认，未继续发送或编辑消息。")
+            return@withLock false
+        }
+        true
     }
 
     private suspend fun withContextMain(block: () -> Unit) = kotlinx.coroutines.withContext(Dispatchers.Main) { block() }
@@ -1313,6 +1645,17 @@ class OpenCodeChatBackend(
             }
         }
         if (sid == null || sid != attachedId) return
+        if (type.startsWith("session.revert.")) {
+            revertRefreshJob?.cancel()
+            revertRefreshJob = backendScope.launch(worker) {
+                delay(180)
+                revertLock.withLock {
+                    if (attachedId == sid) reload(sid)
+                }
+            }
+        }
+        if (type.startsWith("session.inbox.") || type == "session.execution.started" ||
+            type.startsWith("session.execution.") || type == "session.idle") scheduleInboxRefresh(sid)
         lastActivityAt = System.currentTimeMillis()
         if (type == "session.execution.started") {
             turnStartedAt = System.nanoTime()

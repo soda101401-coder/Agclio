@@ -92,7 +92,7 @@ object LinuxEnvironmentManager {
     private const val MAX_EXPANDED = 2L * 1024 * 1024 * 1024
     private const val MAX_ENTRIES = 250_000
 
-    private fun base(context: Context) = File(context.filesDir, "linux-runtimes")
+    private fun base(context: Context) = File(context.filesDir.canonicalFile, "linux-runtimes")
     private fun location(context: Context, distro: LinuxTerminalRuntime) = File(base(context), distro.container)
     internal fun rootfs(context: Context, distro: LinuxTerminalRuntime) = File(location(context, distro), "rootfs")
 
@@ -128,7 +128,10 @@ object LinuxEnvironmentManager {
             !Files.isDirectory(dir.resolve("rootfs"), NOFOLLOW_LINKS) ||
             !Files.isRegularFile(marker, NOFOLLOW_LINKS) ||
             Files.size(marker) !in 1..256) null
-        else Files.readString(marker).trim().takeIf { LinuxSystemBindings.validInstalledImage(it, distro.image) }
+        else Files.readString(marker).trim().takeIf {
+            LinuxSystemBindings.validInstalledImage(it, distro.image) &&
+                (!LinuxInstalledImageReceipt.present(dir) || LinuxInstalledImageReceipt.read(dir, distro) == it)
+        }
     }.getOrNull()
 
     fun installed(context: Context, distro: LinuxTerminalRuntime): Boolean =
@@ -142,8 +145,44 @@ object LinuxEnvironmentManager {
         maintain(context, distro, LinuxMaintenanceOperation.INSTALL)
 
     fun maintain(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation,
-        expectedIdentity: String? = null) =
+        expectedIdentity: String? = null) {
+        require(operation != LinuxMaintenanceOperation.RESTORE) { "Use a validated backup restore" }
         maintain(context, distro, operation, automatic = false, expectedIdentity = expectedIdentity)
+    }
+
+    /** Candidate preparation is cancellable. Publication is synchronous and
+     * uses the same durable journal and exclusive gates as reset/delete. */
+    internal suspend fun restoreBackup(context: Context, distro: LinuxTerminalRuntime,
+        expectedIdentity: String?, image: String, prepare: suspend (Path) -> Unit,
+        onCommit: () -> Unit) {
+        val app = context.applicationContext
+        require(canInstall()) { "Linux ARM64 is required" }
+        LinuxEnvironmentLease.maintenance(app, distro).use {
+            require(LinuxMaintenanceTransaction.environmentIdentity(app, distro) == expectedIdentity) {
+                "Environment changed after confirmation; inspect and confirm again"
+            }
+            if (expectedIdentity != null) require(LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) ==
+                LinuxSystemBindings.HardlinkMetadata.CLEAR) { "Unsupported target hardlink metadata" }
+            val txn = LinuxMaintenanceTransaction.begin(app, distro, LinuxMaintenanceOperation.RESTORE, image)
+            val cleanup: (LinuxMaintenanceOperation) -> Unit = { cleanupCommitted(app, distro, it) }
+            try {
+                prepare(txn.stage)
+                val root = txn.stage.resolve("rootfs").toFile()
+                require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR)
+                require(rootfsProblem(root, distro) == null) { rootfsProblem(root, distro) ?: "Invalid guest" }
+                LinuxInstalledImageReceipt.create(txn.stage, distro, image, fromBackup = true)
+                LinuxInstalledImageReceipt.writeMarker(txn.stage, image)
+                currentCoroutineContext().ensureActive()
+                onCommit()
+                currentCoroutineContext().ensureActive()
+                txn.publish(::deleteStage, cleanup)
+            } catch (failure: Exception) {
+                runCatching { LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage, cleanup) }
+                    .onFailure(failure::addSuppressed)
+                throw failure
+            }
+        }
+    }
 
     /** Startup only resumes already-authorized, identifiable journal work.
      * Never replays downloads, starts a guest, or clears an uncertain ticket. */
@@ -195,7 +234,7 @@ object LinuxEnvironmentManager {
                                     LinuxMaintenanceOperation.REPAIR -> repairManaged(app, distro)
                                     LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET -> provision(app, distro, txn.stage)
                                     LinuxMaintenanceOperation.DELETE -> Unit
-                                    LinuxMaintenanceOperation.RECOVER -> error("Unexpected recovery operation")
+                                    LinuxMaintenanceOperation.RECOVER, LinuxMaintenanceOperation.RESTORE -> error("Use the dedicated recovery/restore entry")
                                 }
                                 // Cancel and commit admission use the same lock. After this
                                 // point publication/recovery cannot be interrupted by UI cancellation.
@@ -309,9 +348,8 @@ object LinuxEnvironmentManager {
             update(distro, LinuxInstallStatus(LinuxInstallPhase.VERIFYING))
             require(rootfsProblem(root.toFile(), distro) == null) { rootfsProblem(root.toFile(), distro) ?: "Invalid guest" }
             LinuxGuestDnsFiles.writePolicy(root.toFile(), null)
-            Files.writeString(stage.resolve("image"), distro.image + "\n", java.nio.file.StandardOpenOption.CREATE_NEW)
-            java.nio.channels.FileChannel.open(stage.resolve("image"), java.nio.file.StandardOpenOption.WRITE, NOFOLLOW_LINKS)
-                .use { it.force(true) }
+            LinuxInstalledImageReceipt.create(stage, distro, distro.image)
+            LinuxInstalledImageReceipt.writeMarker(stage, distro.image)
             currentCoroutineContext().ensureActive()
         }
     }
@@ -319,7 +357,7 @@ object LinuxEnvironmentManager {
     /** Only paths belonging to this exact distro; never follow a cache symlink
      * or remove unidentified entries in the image cache. */
     private fun cleanupCommitted(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation) {
-        if (operation !in setOf(LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE)) return
+        if (operation !in setOf(LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.RESTORE)) return
         fun ownedDirectory(baseName: String): File? {
             val base = File(context.cacheDir.canonicalFile, baseName)
             val dir = File(base, distro.container)
@@ -372,7 +410,13 @@ object LinuxEnvironmentManager {
             val transaction = LinuxMaintenanceTransaction.describe(app, distro)
             val exists = !Files.notExists(location(app, distro).toPath(), NOFOLLOW_LINKS)
             val problem = if (!exists || admission.state != "IDLE" || transaction != null) null
-                else if (image == null) "Installation marker missing or invalid; image origin cannot be inferred"
+                else if (image == null) {
+                    val dir = location(app, distro).toPath()
+                    if (Files.notExists(dir.resolve("image"), NOFOLLOW_LINKS) &&
+                        runCatching { LinuxInstalledImageReceipt.read(dir, distro) }.isSuccess)
+                        "Installation marker missing; verified provenance available for repair"
+                    else "Installation marker or provenance invalid; image origin cannot be inferred"
+                }
                 else rootfsProblem(rootfs(app, distro), distro)
                     ?: LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)).takeIf {
                         it != LinuxSystemBindings.HardlinkMetadata.CLEAR
@@ -388,15 +432,28 @@ object LinuxEnvironmentManager {
                 image != distro.image -> "OLD_IMAGE"
                 else -> "INSTALLED"
             }
-            EnvironmentReport(state, image, distro.image, admission.state, transaction ?: problem,
-                if (admission.state == "UNCONFIRMED") LinuxEnvironmentLease.diagnoseTickets(app, distro) else emptyList(),
+            val sourceDetail = if (image != null) runCatching {
+                LinuxInstalledImageReceipt.source(location(app, distro).toPath(), distro)
+            }.getOrNull()?.takeIf { it == "backup-unverified" }?.let {
+                "Restored backup: base image is declared by the archive, not independently verified OCI provenance"
+            } else null
+            EnvironmentReport(state, image, distro.image, admission.state, transaction ?: problem ?: sourceDetail,
+                if (admission.tickets.isNotEmpty()) LinuxEnvironmentLease.diagnoseTickets(app, distro, admission.tickets) else emptyList(),
                 runCatching { LinuxMaintenanceTransaction.environmentIdentity(app, distro) }.getOrNull())
         }
 
     /** Repair only app-owned generated system paths; never rebuild a guest
      * or infer its original image from a modified filesystem. */
     private fun repairManaged(context: Context, distro: LinuxTerminalRuntime) {
-        require(installedImage(context, distro) != null) { "Missing trusted image marker; manual recovery required" }
+        val env = location(context, distro).toPath()
+        val marker = env.resolve("image")
+        val existing = installedImage(context, distro)
+        val image = existing ?: run {
+            require(Files.notExists(marker, NOFOLLOW_LINKS)) {
+                "Existing image marker or provenance is invalid; manual recovery required"
+            }
+            LinuxInstalledImageReceipt.read(env, distro)
+        }
         val root = rootfs(context, distro)
         require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR)
         require(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) &&
@@ -408,6 +465,9 @@ object LinuxEnvironmentManager {
         }
         LinuxSystemBindings.prepareGuestDevices(root)
         require(rootfsProblem(root, distro) == null) { rootfsProblem(root, distro) ?: "Guest damage requires manual recovery" }
+        if (!LinuxInstalledImageReceipt.present(env))
+            LinuxInstalledImageReceipt.create(env, distro, image)
+        if (existing == null) LinuxInstalledImageReceipt.writeMarker(env, image)
         // DNS is repaired by its existing explicit ownership-aware operations
         // after the maintenance writer gate is released.
     }
@@ -744,6 +804,7 @@ object LinuxEnvironmentManager {
         val root = rootfs(context, distro)
         val lease = if (availability.rootfsInstalled) LinuxEnvironmentLease.use(context, distro) else null
         return try {
+            LinuxPreparationGate.withLock(context, distro) {
             LinuxExecutorSelector.select(availability, preference, requirements) { executor ->
             var hostReady: Boolean? = null
             try {
@@ -775,7 +836,7 @@ object LinuxEnvironmentManager {
                 }
                 var capabilities = emptyMap<String, String>()
                 val mode = if (executor == LinuxExecutor.CREST) {
-                    LinuxCompatibility.crestMode(context, root, binary) { fileBacked ->
+                    LinuxCompatibility.crestMode(context, root, binary, distro = distro) { fileBacked ->
                         val args = buildList {
                             add(binary.absolutePath)
                             if (fileBacked) add("--file-backed")
@@ -789,7 +850,7 @@ object LinuxEnvironmentManager {
                     val loader = binaries[1]
                     LinuxSystemBindings.prepareGuestDevices(root)
                     val identity = LinuxSystemBindings.guestIdentity(root, mapOf("PATH" to GUEST_PATH, "TERM" to "xterm-256color"))
-                    val compatible = LinuxCompatibility.prootMode(context, root, binary, loader) { mode, backing, probe ->
+                    val compatible = LinuxCompatibility.prootMode(context, root, binary, loader, distro = distro) { mode, backing, probe ->
                         prootPlan(context, root, probe, "", "", "/", identity, mode, distro.libc,
                             isolatedProbe = true, hardlinkBacking = backing)
                     }
@@ -825,6 +886,7 @@ object LinuxEnvironmentManager {
                     detail = failure.message?.take(1024), hostReady = hostReady)
             }
         }
+            }
         } finally { lease?.close() }
     }
 
@@ -888,7 +950,7 @@ object LinuxEnvironmentManager {
         context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
         policy: LinuxExecPolicy, tools: SharedTools.Binding, bridge: File? = null, bridgeHandoff: File? = null,
         requirements: LinuxExecutorRequirements = LinuxExecutorRequirements()
-    ): LocalPtyLaunch {
+    ): LocalPtyLaunch = LinuxPreparationGate.withLock(context, distro) {
         require(installed(context, distro) && RustProcessRuntime.packaged(context)) {
             "Linux environment or host supervisor unavailable"
         }
@@ -946,12 +1008,12 @@ object LinuxEnvironmentManager {
             val nodeEnvironment = tools.privateTools[SharedTool.NODE]?.let { guest ->
                 val binary = "$guest/bin/node"
                 LinuxCompatibility.nodeEnvironment(context, root, executor, File(root, binary.removePrefix("/")), binary,
-                    mode, SharedTool.NODE in requirements.sharedTools) { probe, flags ->
+                    mode, SharedTool.NODE in requirements.sharedTools, distro = distro) { probe, flags ->
                     prootPlan(context, root, probe, "", projects, identity.getValue("HOME"), identity + flags, compatibility, distro.libc)
                 }
             }.orEmpty()
             val cwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
-            return prootPlan(context, root, command, workspace, projects, cwd,
+            return@withLock prootPlan(context, root, command, workspace, projects, cwd,
                 finalIdentity + nodeEnvironment + request.environment, compatibility, distro.libc)
         }
         val crest = distro.crestExecutable(context)
@@ -981,10 +1043,10 @@ object LinuxEnvironmentManager {
         val node = tools.mounts.firstOrNull { it.guest == tools.guestRoot(SharedTool.NODE) }
         val nodeEnvironment = node?.let {
             LinuxCompatibility.nodeEnvironment(context, root, crest, File(it.source, "bin/node"), "${it.guest}/bin/node",
-                mode, SharedTool.NODE in requirements.sharedTools) { probe, flags ->
+                mode, SharedTool.NODE in requirements.sharedTools, distro = distro) { probe, flags ->
                 crestPlan(probe, guestEnv + flags, "/root", "")
             }
         }.orEmpty()
-        return crestPlan(command, guestEnv + nodeEnvironment + request.environment, guestCwd, workspace)
+        crestPlan(command, guestEnv + nodeEnvironment + request.environment, guestCwd, workspace)
     }
 }

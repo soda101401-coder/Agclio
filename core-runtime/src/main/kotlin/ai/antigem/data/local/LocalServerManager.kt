@@ -13,6 +13,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import org.json.JSONObject
 
 sealed class LocalServerStatus {
     object Idle : LocalServerStatus()
@@ -360,6 +361,8 @@ object LocalServerManager {
         _rustHostStatus.value = LocalServerStatus.Stopping
         rustHost = null
         try {
+            runCatching { RustClaudeRuntime.confirmHostRetirement(session) }
+                .onFailure { Log.w(TAG, "Claude cleanup receipt unavailable", it) }
             session.close()
             _rustHostStatus.value = LocalServerStatus.Stopped()
         } catch (failure: Exception) {
@@ -716,6 +719,8 @@ object LocalServerManager {
             (environment is RuntimeEnvironment.Termux || environment is RuntimeEnvironment.IndependentLinux)
         val bridgeEnvironment = foreground.launchEnvironment +
             (if (retireSkills) mapOf("AGCLIO_DISABLE_AGENT_SKILLS" to "1") else emptyMap()) +
+            (if (environment is RuntimeEnvironment.Termux && RustClaudeRuntime.acceptsNewChats(appContext))
+                mapOf("AGCLIO_CLAUDE_HANDOFF" to "1") else emptyMap()) +
             (endpointPath?.let { mapOf("AGCLIO_OPENCODE_ENDPOINT_FILE" to it) } ?: emptyMap()) +
             (if (environment is RuntimeEnvironment.Termux) mapOf(
                 "AGCLIO_AGY_HUB_OWNER_DIR" to RustAgyHubRuntime.ownerDirectory(appContext).absolutePath
@@ -1006,7 +1011,7 @@ object LocalServerManager {
             // A concurrent Codex poll must not bind the old runtime again
             // between stopping the process and saving the new selection.
             RustCodexRuntime.applyRuntimeSelection {
-                RustOpenCodeRuntime.applyRuntimeSelection(apply)
+                RustOpenCodeRuntime.applyRuntimeSelection { RustClaudeRuntime.applyRuntimeSelection(apply) }
             }
         }
     }

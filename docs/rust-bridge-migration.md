@@ -54,7 +54,7 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 | /api/fs/{browse,mkdir,roots,stat,new,rename,chmod,transfer,delete,compress,extract,archive/list,search,raw,upload} | FileExplorerApi | 待迁移；需覆盖二进制流、权限、路径、符号链接、归档安全。 |
 | /api/tree, /api/file/{read,save,patch,create,delete,rename,copy}, /api/search, /api/upload, /artifacts/**, /attachments/** | IdeApiClient、文件及附件客户端 | 无 Go 的独立 Linux 已接通共享项目内 IDE 文件树、读写、行补丁、创建、删除、重命名、复制及目录浏览；全局搜索、上传、附件和完整文件管理器仍待迁移。保存支持哈希冲突及原子替换。 |
 | /api/git/{status,init,clone,config,branches,checkout,branch/create,stage,unstage,discard,commit,push,pull,stash,stash/pop,diff,log,commit/details,commit/diff,commit/content} | GitApiClient | 无 Go 的独立 Linux 已接通现有 GitApiClient 请求：通过宿主认证绑定执行计划，以绑定代次匹配请求，调用 Runtime Core 执行所选环境 Git；clone 和其他调用方未迁移，真实仓库、推拉及凭据未验收。 |
-| /api/checkpoints/{settings,project,projects,history,turn,bind,lookup,preview,restore,diff,delete} | ProjectCheckpoints | 待迁移存储和恢复；不重建既有历史。 |
+| /api/checkpoints/{settings,project,projects,history,turn,bind,lookup,preview,restore,diff,delete} | ProjectCheckpoints | Rust 已实现 standalone 全部主要操作；无 Go 独立 Linux 的共享项目接入除 restore 外的全部主要操作。Host 恢复、并发协调、构建/设备验收及所有权切换待完成。 |
 | /api/memory/{context,sync,applied,undo,list,save,delete,search,history/list,history/get,history/save,history/delete,history/clear} | MemoryBridgeClient | 待核对本地历史/记忆的现行产品策略及存储兼容性。 |
 | /api/mcp/config, /api/agent-skills/** | MCP 配置、AgentSkillsClient、各 Agent 配置页 | 待迁移共享配置、来源记录、下载、安装、更新、移除及 AGY 插件动作。 |
 | component-tool | SharedTools、LocalCliJobs、RustCodexRuntime | Android 宿主通过一次性 component-tool 执行库存、选择、清缓存、下载、版本查询与 CLI 安装，共用同一目录和文件锁；不再启动或连接公共服务。HTTP 安装任务由 Android 拦截，SharedTools 与 LocalCliJobs 复用 ComponentTasks 任务注册、取消及独立安装进程；进度、取消、更新和实际安装仍待验收。 |
@@ -186,6 +186,58 @@ restore 预检旧树与当前树的 literal blob、权限和文件类型，先�
 ### Rust 公共历史归档
 
 新增 GET /api/memory/history/export（可选 chat_id）及 POST /api/memory/history/import，使用 agclio-history-v1 JSON 封装原会话 ID、旧 metadata、Markdown 原文及 SHA-1 内容完整性校验。只读已保存且未排除的历史，不包含账户凭据、原生会话数据库或 applied before-image；导入不恢复 Agent 原生会话、不重启自动注入。Rust 校验大小、身份、路径、校验值及重复，完全一致跳过，冲突/墓碑/孤立文件拒绝整批，现有数据不覆盖。复用既有事务、目录和 INDEX。上限 16 MiB/2048 条；已接入 Android 客户端方法及本地路由，尚未增加归档文件选择 UI，未构建测试。
+
+历史页已增加批量 JSON 归档导入/导出入口：Android SAF 读写用户指定文件，限制 16 MiB，导入前确认并携带页面存储范围；Rust 负责归档内容和事务。旧 Go/不支持归档的远程服务返回明确错误，未静默模拟。新增往返/重复/校验失败 fixture，未运行、未构建。
+
+### Guest HOME 公共只读入口
+- 复用 persistence_scope 发行版/HOME dev:ino 身份及 Linux maintenance/use.lock；新增 `/api/fs/guest/{operation}`（roots/browse/stat/search/raw），根列表展示 Linux HOME，只读虚拟路径 `/@agclio-guest/<distro>/<dev:ino>/root`，不暴露宿主 rootfs 路径，不允许旧发行版/重置前路径映射到新 HOME。目录浏览和文件打开复用描述符约束，搜索限时/限量；文件流复用 Range。租约保护打开及目录/搜索过程，下载继续读取已打开 fd（不阻塞整个环境维护）。选择器排除虚拟根，不把它用作 Agent/项目路径。暂不支持 Guest HOME 写入、IDE 编辑、跨目录移动或任意 Guest 根挂载；共享项目保持原路径及读写能力。未构建、未运行测试。
+
+### Checkpoint Host Git 接入准备
+
+复用现有 GitRuntime stdio-v1/owned_tree，将内部监督执行抽取为二进制 stdin/stdout 路径，普通 Git 继续保持文本返回；Checkpoint 独立 binding 携带环境 ID/HOME identity，使用 guest env 执行 Git 专用变量，保持输入输出与超时上限。该能力尚未挂载 Checkpoint 绑定/业务路由，Android 未切换，Go 仍保留。未构建测试。
+
+### 实际聊天大附件链路
+- 核查 ChatViewModel.startCopy → FileExplorerApi.upload：旧目标 ~/.antigem/uploads 不在 Rust 公共共享根内。独立 Linux 无 Go 改为 `/opt/agclio/projects/.antigem/uploads/<16hex>/<name>`，复用既有共享挂载和上传生命周期标记；Rust 仅为该明确的目录结构按描述符建立缺失父目录，原子无覆盖发布，最大 8 GiB，返回宿主路径而聊天引用使用已知 Guest 路径。Android 保留原有进度及删除流程，上传改为 OkHttp one-shot + coroutine cancel Call；远端及旧 Termux 路径保留，Paseo/ACP 私有上传不变。旧 Base64 API 保留兼容，不作为大附件链路。历史旧路径不迁移。取消和服务端发布的竞争、跨连接清理以及真实设备验证仍待处理。未构建、未运行测试。
+
+### Checkpoint Android Host 接入（非恢复操作）
+
+独立 Linux 无 Go 模式下，ProjectCheckpoints 请求复用 Memory HOME identity/环境维护锁，并使用独立的 GitRuntime 绑定代次，运行时 `env` 内设置独立 GIT_DIR/WORK_TREE/INDEX，保留 guest project 原身份与 SHA-1。共享项目真实磁盘路径和 guest HOME 双向映射，拒绝任意 guest-private 项目写入。设置、history、lookup、bind 不需要 Git 进程；project/projects/turn/preview/diff/delete 经明确选择的 Git 运行计划。不允许 Host restore，须另行完成工作区写入并发协调和实际设备验收。旧 Go 环境与远程仍保留，尚未退出 Go 生产依赖。未构建或运行测试。
+
+Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、响应范围复核与必要返回字段检查；普通 Git 与 Checkpoint Git 绑定入口分别验证计划类型。没有移除 Go 启动/打包，现有 Go 环境继续兼容。未构建、未运行测试。
+
+### 公共路由收口核查
+- 对照 Go main.go 的文件/IDE/项目/Git 路由与 Rust services/mod.rs、Android 调用方：公共基础路由均已有 Rust 对应实现；旧 HTTP clone 本地不使用（LocalGitClone），远端兼容仍保留。修复遗漏的 `/api/fs/mkdir` 描述符递归创建边界，删除无路由旧 chmod 实现。项目注册保留名称、兼容旧 Rust 字符串数组和共享根范围内的 Go projects.json（原文件不修改；外部项目不导入，损坏 JSON 不覆盖）。Git discard 按原生 tracked restore / 指定 untracked clean 区分，批量未暂存修改只恢复工作树，空 untracked 列表不触发全量恢复；不清理 ignored 或强删嵌套仓库。
+- Go git_status_changed 事件未发现 Android 消费者，GitSourceControlView 已每 3 秒刷新状态且显式操作后刷新；不为无实际消费者增加一套通知系统。保留旧 Go 源码供 Termux/远端兼容，整机 Go 退役仍取决于运行环境和其他 Agent 负责人。Guest HOME 只读、跨设备移动和流式 Git 日志为增强项，不阻塞当前共享项目基础服务迁移。未构建、未运行测试。
+
+### 公共持久化 Go 所有权退役准备
+
+更新后的 Go 在初始化 Memory/Checkpoint 管理器前获取同 HOME `.antigem_bridge/.rust-persistence.lock` 独占 flock 并持有至退出；`--no-persistence` 或 `AGCLIO_DISABLE_PERSISTENCE=1` 不构造两管理器、不开启旧清理线程，认证路由返回 410 与 `X-Agclio-Persistence-Owner: rust-v1`、generation、home。锁冲突返回 409，不影响其他 Go 服务。Go 不接受尚有 Rust 事务/删除日志的目录；Rust 等待锁最多 3s 后明确返回冲突。旧二进制不具备该契约，必须通过认证所有权证明再切换；本轮不启用 Android 启动开关，不移除 Go。新增所有权 fixture 未运行，未构建。
+
+### Android Host 恢复接入
+
+恢复请求经 checkpoint 独立 Git binding 与选定 HOME；APP 预备所有已知发行版 lease 目录，Rust 在阻塞工作线程对所有既有发行版获取 owner/use 排他 POSIX 锁并检查未确认 execution ticket 和维护 journal，直至恢复结束。运行中的独立 Linux Agent/终端拒绝恢复，不自动停止任务；现有恢复前撤销快照、逐文件核对及原子写入机制继续复用。UI 阻止已知同项目其他任务活跃时文件恢复，部分恢复不触发聊天回退或显示撤销成功。该锁仅约束参与现有 Linux 租约机制的执行路径，不保证其他 Termux/远程/外部进程或未参加租约的宿主调用无写入，仍需用户停止外部编辑；非全工作区事务。仅无 Go 独立 Linux 共享项目路径启用，未编译与真机验收；未开启 Go 持久化禁用开关。
+
+### Termux 公共服务接管（共享项目范围）
+- 已安装 Termux 且现有 Rust stdio 开关启用、Rust 宿主及执行器可用时，复用公共文件/IDE/项目/附件路由；不以旧 Go 二进制是否存在为条件，其他 Agent 可继续兼容 Go。独立 Linux 原接管规则保持不变，远程和旧 Termux 模式保留。Termux roots 使用宿主共享根，拒绝旧 Guest 私有虚拟路径；聊天大附件使用实际 Termux 共享项目路径，不再把 Guest mount 写入提示。
+- Git 复用现有 generation/bind/stdio-v1，Termux 使用原生 Bionic Git、原 HOME/PREFIX/PATH/环境变量和宿主 canonical projects 根；Rust 只额外接受与实际共享根精确相同的 native root，不扩大 checkpoint binding。Clone 复用已有原子发布，处理宿主别名。Memory/Checkpoint 仍由原 Guest 专用所有权条件独立决定，不随公共文件接管切换。旧 HOME 私有目录、历史附件和外部项目尚未完成独立于 Go 的访问；无自动删除/迁移或隐式绕过。未构建、未运行测试。
+
+- Termux 原 HOME 只读兼容：复用 Guest HOME 的描述符读取、浏览、详情、限量搜索及 Range 下载，固定 app files/home 根并验证 dev:ino，保留实际宿主路径及旧 `~/.antigem/uploads` 文件。文件管理根列表展示 Termux HOME；项目/附件选择器不开放该只读根。共享项目的写入、Git、归档及上传仍走原公共服务。未开放任意宿主目录或旧 HOME 写入，未迁移历史数据。未构建、未运行测试。
+
+### IDE 文件接口安全收口与 Git 错误透传
+- `/api/file/*` 旧 IDE 兼容路由改用共享根目录 fd-relative `openat(O_NOFOLLOW)`、`renameat2(RENAME_NOREPLACE)` 和已有安全删除/复制暂存实现。读、写、patch、创建、删除、重命名、复制不再依赖路径式 `File::open`/`create_dir_all`/`remove_dir_all`/递归复制；文件树改为从已打开目录 fd 遍历，符号链接只作为叶节点展示。保存保留 SHA-256 冲突响应、原权限、临时文件 fsync 与父目录 fsync；patch 使用读取时哈希二次校验。复制使用 8GiB/100k 节点/128 层预算、拒绝符号链接和目标覆盖。
+- Git 状态此前忽略 `stash list` 错误并报告无 stash；Git 配置读取此前把执行失败伪装为空配置。现在只有 Git 明确表示键不存在时才返回空值，其他错误透传。Git 官方 porcelain 状态接口保持不变。
+- 参考：Rust std 文件系统 TOCTOU 说明 https://doc.rust-lang.org/std/fs/；Git restore/clean/status 官方文档 https://git-scm.com/docs/git-restore https://git-scm.com/docs/git-clean https://git-scm.com/docs/git-status；Termux HOME/PREFIX 布局 https://github.com/termux/termux-packages/wiki/Termux-file-system-layout 。未构建、未运行测试。
+
+- 本轮远端静态复核发现并清理了接口替换时重复生成的声明，提交前重新核对 Rust 结构及路由入口；仍未执行构建或测试。
+
+### Git 错误结果收口（官方命令语义）
+- Git `branches`、`log`、commit details/content 不再把命令执行失败转成空列表或“commit not found”；只在 `rev-list @{upstream}` 明确报告无 upstream 时回退到本地未推送估算，其他错误透传。Git command 非零退出使用 422，执行器不可用使用 503；状态页解析错误并显示详细提示。固定 `LC_ALL/LANG=C`，使需识别的 Git 诊断保持稳定。
+- 官方依据：`git config get` 在键不存在时退出码 1，配置文件损坏/不可读属于其他错误；porcelain v1 保证脚本兼容，`-z` 对重命名路径使用 NUL 分隔。https://git-scm.com/docs/git-config https://git-scm.com/docs/git-status 。
+
+### 文件与 Git 兼容接口补充核查
+- `/api/tree`、`/api/file/read|save|patch|create|delete|rename|copy`、`/api/fs/browse|stat|search` 及 `/api/search` 内容检索均在 Rust 路由中保留；文件树、名称检索、内容检索、浏览和详情改用已打开目录 fd 遍历，拒绝符号链接目录递归。IDE 文件写入通过同目录临时文件、文件/目录 fsync 与原子发布；patch 使用读取哈希二次检查。旧文件 API 的 copy/rename 现在拒绝覆盖目标，避免隐式数据丢失。
+- Git 的 branches/log/commit details/content 不再把命令执行失败伪装为空列表或不存在的提交；命令退出失败返回 422，执行器不可用返回 503。状态页显示状态读取错误，并避免同一错误在轮询时反复弹出。
+- Termux HOME 目前是受身份校验的只读浏览/搜索/下载入口；其文件编辑、归档、移动/复制到共享项目，以及 `$PREFIX` 管理仍未开放。共享项目树的文件、IDE、Git、项目、附件与归档操作才是完整 Rust 公共写入范围。未构建、未运行测试。
 
 - 现有 AgyBridgeService 和两种 Wire transport 接入显式 Rust Hub 所有权：监控结果含 host/session generation、端口与已核实 RPC 凭据，Rust 选中时状态读取及请求使用该来源，不依赖 Go `hub_status` 或旧全局 CSRF；未确认或代次变化失败关闭。凭据不写全局缓存、不记录 token 片段。保留 Go WebSocket 的其他连接职责；当前 Rust 路径仍为内部显式预览，尚未提供用户入口。长流跨代取消、独立无 Go 时的监控、账户监听及登录事件接线仍待补齐。未构建、未测试。
 

@@ -39,7 +39,7 @@ internal object RustAgyHubRuntime {
         private var completed = false
 
         fun arm() {
-            RustTerminalRuntime.createStdioRecord(context, executionId)
+            RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
             lease.arm("stdio", executionId, executor)
         }
 
@@ -52,12 +52,7 @@ internal object RustAgyHubRuntime {
             }
             if (phase !in setOf("stopped", "exited")) return
             val code = if (phase == "stopped") 143 else status.getInt("exitCode")
-            val record = RustTerminalRuntime.inspectStdio(context, executionId)
-            val confirmed = record != null && record.id == executionId &&
-                record.cleanupConfirmed && record.leaseInactive && record.revision >= 3 &&
-                record.transport == "stdio-v1" && record.exitCode == code && code != 125 &&
-                (record.phase == RuntimeExecutionPhase.CANCELLED && code == 143 ||
-                    record.phase == RuntimeExecutionPhase.EXITED && code in 0..127)
+            val confirmed = LinuxEnvironmentLease.confirmed(context, executionId, code, true)
             lease.complete(confirmed)
             completed = true
             check(confirmed) { "Linux Hub cleanup not attested" }

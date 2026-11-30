@@ -77,6 +77,40 @@ fun AgentHistoryScreen() {
     var confirmClear by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var clearError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var archiveBusy by remember { mutableStateOf(false) }
+    var archivePicking by remember { mutableStateOf(false) }
+    var archiveExportText by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<android.net.Uri?>(null) }
+    var archiveError by remember { mutableStateOf<String?>(null) }
+    var archiveNotice by remember { mutableStateOf<String?>(null) }
+    val archiveFailure = stringResource(R.string.agclio_history_archive_failed)
+    val archiveDone = stringResource(R.string.agclio_history_export_complete)
+    val archiveLocked = archiveBusy || archivePicking || pendingImport != null || clearing
+    val exportArchive = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        archivePicking = false
+        val payload = archiveExportText
+        archiveExportText = null
+        if (uri != null && payload != null) {
+            archiveBusy = true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val stream = context.contentResolver.openOutputStream(uri, "wt")
+                            ?: throw java.io.IOException(archiveFailure)
+                        stream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                    }
+                    archiveNotice = archiveDone
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { archiveError = e.message ?: archiveFailure }
+                finally { archiveBusy = false }
+            }
+        }
+    }
+    val importArchive = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        archivePicking = false
+        pendingImport = uri
+    }
 
     LaunchedEffect(changes, reload) {
         loading = true
@@ -110,6 +144,51 @@ fun AgentHistoryScreen() {
             tone = DsStatusTone.NEUTRAL
         )
 
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DsButton(
+                text = stringResource(R.string.agclio_history_archive_import),
+                kind = DsButtonKind.OUTLINE,
+                enabled = !archiveLocked && !loading,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    archiveError = null
+                    archiveNotice = null
+                    archivePicking = true
+                    try { importArchive.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                    catch (e: Exception) {
+                        archivePicking = false
+                        archiveError = e.message ?: archiveFailure
+                    }
+                }
+            )
+            DsButton(
+                text = stringResource(R.string.agclio_history_archive_export),
+                kind = DsButtonKind.OUTLINE,
+                enabled = !archiveLocked && !loading && loadError == null && chats.isNotEmpty(),
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    archiveError = null
+                    archiveNotice = null
+                    archiveBusy = true
+                    scope.launch {
+                        try {
+                            archiveExportText = MemoryBridgeClient.historyExport(scope = storageScope).getOrThrow()
+                            archivePicking = true
+                            exportArchive.launch("agclio-history.json")
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            archiveExportText = null
+                            archivePicking = false
+                            archiveError = e.message ?: archiveFailure
+                        } finally { archiveBusy = false }
+                    }
+                }
+            )
+        }
+        if (archiveBusy) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+        archiveError?.let { HistoryErrorText(it) }
+        archiveNotice?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = muted) }
         Spacer(Modifier.height(14.dp))
         DsSearchField(
             value = filter,
@@ -157,7 +236,7 @@ fun AgentHistoryScreen() {
             )
             DsSettingsGroup(group.size) { index ->
                 val c = group[index]
-                HistoryRow(c, onClick = { open = c })
+                HistoryRow(c, onClick = { if (!archiveLocked) open = c })
             }
         }
 
@@ -167,7 +246,7 @@ fun AgentHistoryScreen() {
                 text = if (clearing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.agent_history_screen_remove_all_saved_chats),
                 onClick = { clearError = null; confirmClear = true },
                 kind = DsButtonKind.OUTLINE,
-                enabled = !clearing,
+                enabled = !archiveLocked,
                 loading = clearing,
                 contentColor = MaterialTheme.colorScheme.error
             )
@@ -178,6 +257,49 @@ fun AgentHistoryScreen() {
 
     open?.let { c ->
         HistoryViewer(chat = c, storageScope = storageScope, onClose = { open = null })
+    }
+
+    pendingImport?.let { uri ->
+        DsConfirmDialog(
+            title = stringResource(R.string.agclio_history_archive_import),
+            message = stringResource(R.string.agclio_history_archive_confirm),
+            confirmLabel = stringResource(R.string.agclio_history_archive_import),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                pendingImport = null
+                archiveBusy = true
+                archiveError = null
+                archiveNotice = null
+                scope.launch {
+                    try {
+                        val payload = withContext(Dispatchers.IO) {
+                            val stream = context.contentResolver.openInputStream(uri)
+                                ?: throw java.io.IOException(archiveFailure)
+                            stream.use { input ->
+                                val out = java.io.ByteArrayOutputStream()
+                                val buffer = ByteArray(8192)
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    if (out.size() + count > 16 * 1024 * 1024)
+                                        throw java.io.IOException("History archive exceeds 16 MiB")
+                                    out.write(buffer, 0, count)
+                                }
+                                val bytes = out.toByteArray()
+                                Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+                            }
+                        }
+                        val result = MemoryBridgeClient.historyImport(payload, storageScope).getOrThrow()
+                        archiveNotice = context.getString(R.string.agclio_history_archive_import_result,
+                            result.imported, result.unchanged)
+                        AgentMemory.changed()
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { archiveError = e.message ?: archiveFailure }
+                    finally { archiveBusy = false }
+                }
+            },
+            onDismiss = { pendingImport = null }
+        )
     }
 
     if (confirmClear) {

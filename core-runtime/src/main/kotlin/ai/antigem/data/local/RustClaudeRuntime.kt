@@ -11,16 +11,23 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * First Android Claude read-path cutover. Only the selected local Termux
- * Rust stdio backend is eligible. The existing Go session/account mutation
- * owner is deliberately unchanged. Independent Linux needs its execution
- * lease/cleanup attestation before we may launch CLI children in the host.
+ * Selected Termux Rust stdio runtime owns explicitly handed-off sessions.
+ * Unclaimed conversations retain their legacy owner.
+ * Independent Linux requires execution lease/cleanup attestation.
  */
 object RustClaudeRuntime {
     @Volatile private var app: Context? = null
     private val gate = Mutex()
+    private val claimedChats = ConcurrentHashMap.newKeySet<String>()
+    private val bindings = ConcurrentHashMap<String, RustClaudeSessionBinding>()
+    private val revisions = mutableMapOf<String, Pair<String, JSONObject>>()
+    private var nativeLogin: Pair<String, String>? = null
 
     internal fun initialize(context: Context) { app = context.applicationContext }
 
@@ -32,6 +39,454 @@ object RustClaudeRuntime {
         val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.Termux ?: return null
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
+
+    internal fun acceptsNewChats(context: Context): Boolean = selected(context) != null
+
+    private fun marker(context: Context, id: String): File? {
+        if (!id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) return null
+        if (AuthPreferences.isRemoteEndpoint() || RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux) return null
+        return File(LocalEnvironmentManager.getHomeDir(context), ".claude/agclio-rust-owned-v1/${id.lowercase()}")
+    }
+
+    /** A durable claimed chat cannot fall back to Go after process death. */
+    fun ownsChat(id: String): Boolean {
+        val context = app ?: return false
+        val path = marker(context, id) ?: return false
+        return id in claimedChats || ownerPrefs(context).contains(id) || path.exists()
+    }
+
+    private fun ownerPrefs(context: Context) =
+        context.getSharedPreferences("claude_rust_session_owners_v1", Context.MODE_PRIVATE)
+
+    private fun retiredHosts(context: Context) =
+        context.getSharedPreferences("claude_rust_clean_hosts_v1", Context.MODE_PRIVATE)
+
+    // Called before the shared Host is closed. No gate acquisition here: the
+    // caller holds the Host lock, and native quiesce itself seals new binds.
+    internal fun confirmHostRetirement(host: RustLocalBridge.Session) {
+        val context = app ?: return
+        if ("claude-stream-preview" !in host.capabilities || !host.isAlive) return
+        val receipt = host.call("/api/local/claude/quiesce", JSONObject(), 20)
+        check(receipt.optBoolean("sealed") && receipt.optBoolean("reaped"))
+        check(retiredHosts(context).edit().putBoolean(host.generation, true).commit())
+    }
+
+    /**
+     * Explicit send boundary. Stopped legacy chats may transfer; live Go
+     * chats remain on their owner. Reconnect never invokes this operation.
+     * Returns true only when a new native generation was bound.
+     */
+    suspend fun prepareSend(id: String, options: JSONObject, existing: Boolean): Boolean {
+        val context = app ?: return false
+        if (!ownsChat(id) && !acceptsNewChats(context)) return false
+        return withContext(Dispatchers.IO) {
+            gate.withLock {
+                check(selected(context) != null) { "Claude Rust 运行环境已变化。" }
+                val host = LocalServerManager.ensureRustHost(context)
+                check("claude-stream-preview" in host.capabilities && LocalServerManager.isCurrentRustHost(host))
+                val prefs = ownerPrefs(context)
+                if (ownsChat(id)) {
+                    check(selected(context) != null) { "Rust Claude 会话需要原运行环境。" }
+                    val previous = prefs.getString(id, null)
+                    if (previous != host.generation) {
+                        check(previous != null && retiredHosts(context).getBoolean(previous, false) &&
+                            marker(context, id)?.isDirectory == true) {
+                            "Claude 原 Host 清理未确认；未重新发送消息。"
+                        }
+                        bindings.remove(id)
+                        check(prefs.edit().putString(id, host.generation).commit())
+                    }
+                    val state = host.call("/api/local/claude/$id/binding")
+                    if (state.optBoolean("exists")) {
+                        if (state.optBoolean("live") && !state.optBoolean("reaped")) {
+                            val runtime = checkNotNull(selected(context))
+                            bindings[id] = RustClaudeSessionBinding(context, host, id, state.getLong("generation"),
+                                runtime.identity, state.getLong("bufferStartSeq"))
+                            return@withLock false
+                        }
+                        check(state.optBoolean("reaped")) { "Claude 旧进程清理尚未确认。" }
+                    } else {
+                        // A reaped generation may have been evicted by Rust.
+                        bindings.remove(id)
+                    }
+                } else {
+                    if (!claimLocked(context, host, id)) return@withLock false
+                }
+                check(marker(context, id)?.isDirectory == true) { "Rust 所有权标记未确认。" }
+                check(LocalServerManager.isCurrentRustHost(host) && selected(context) != null)
+                bindClaimedLocked(context, host, id, options)
+                true
+            }
+        }
+    }
+
+    private fun claimLocked(context: Context, host: RustLocalBridge.Session, id: String): Boolean {
+        val prefs = ownerPrefs(context)
+        val legacy = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        val uri = java.net.URI(legacy)
+        check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost", "::1"))
+        check(LocalServerManager.status.value is LocalServerStatus.Running)
+        val token = AuthPreferences.currentFramedHeader
+        val http = RuntimeBridgeHooks.fastHttpClient().newBuilder().proxy(java.net.Proxy.NO_PROXY)
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+        val probe = Request.Builder().url("$legacy/api/claude/session-owner").header(token, "true").build()
+        val supported = http.newCall(probe).execute().use { resp ->
+            if (resp.code == 404) false else {
+                check(resp.isSuccessful)
+                JSONObject(resp.body?.string().orEmpty()).optBoolean("handoff_v1")
+            }
+        }
+        // Older Go binaries retain their existing owner. Never fall
+        // back after an actual handoff request (including timeout).
+        if (!supported) return false
+        check(prefs.edit().putString(id, host.generation).commit())
+        claimedChats.add(id)
+        val request = Request.Builder().url("$legacy/api/claude/sessions/$id/handoff")
+            .header(token, "true").post("{}".toRequestBody("application/json".toMediaType())).build()
+        val owner = http.newCall(request).execute().use { resp ->
+            check(resp.isSuccessful) { "Claude Go 所有权交接失败；未发送消息。" }
+            JSONObject(resp.body?.string().orEmpty()).optString("owner")
+        }
+        if (owner == "go" && marker(context, id)?.exists() == false) {
+            check(prefs.edit().remove(id).commit())
+            claimedChats.remove(id)
+            return false
+        }
+        check(owner == "rust") { "Claude 所有权交接未确认。" }
+        check(marker(context, id)?.isDirectory == true) { "Rust 所有权标记未确认。" }
+        return true
+    }
+
+    fun chatBinding(id: String): RustClaudeSessionBinding? {
+        if (!ownsChat(id)) return null
+        return checkNotNull(bindings[id]) { "Rust Claude binding not confirmed; explicit recovery required." }
+            .also { check(it.isCurrent()) { "Rust Claude binding changed; explicit recovery required." } }
+    }
+
+    private fun bindClaimedLocked(context: Context, host: RustLocalBridge.Session, id: String, options: JSONObject): RustClaudeSessionBinding {
+        val runtime = checkNotNull(selected(context))
+        check(marker(context, id)?.isDirectory == true)
+        check(LocalServerManager.isCurrentRustHost(host))
+        val home = File(runtime.homePath).canonicalFile
+        val cwd = options.optString("cwd").takeIf { it.isNotBlank() }?.let { File(it) } ?: File(runtime.projectsPath)
+        require(cwd.isAbsolute && cwd.isDirectory && cwd.canExecute())
+        val directory = cwd.canonicalFile
+        val config = File(home, ".claude")
+        fun directDir(file: File): File {
+            check(file.isDirectory || file.mkdirs()) { "Claude native directory unavailable." }
+            check(file.canonicalFile == file.absoluteFile) { "Claude directory must not be a symlink." }
+            return file
+        }
+        directDir(config)
+        val projects = directDir(File(config, "projects"))
+        val project = directory.absolutePath.replace(Regex("[^A-Za-z0-9]"), "-")
+        check(project.length <= 200) { "Long Claude project path requires native directory discovery." }
+        val transcriptDir = directDir(File(projects, project))
+        val nativeFile = File(transcriptDir, "$id.jsonl")
+        val matches = projects.listFiles()?.filter { it.isDirectory && File(it, "$id.jsonl").exists() }
+            ?: error("Cannot inspect Claude project history.")
+        check(matches.all { it == transcriptDir } && matches.size <= 1) { "Claude session belongs to another project." }
+        check(!nativeFile.exists() || nativeFile.isFile && nativeFile.canonicalFile == nativeFile.absoluteFile)
+        val configured = runtime.bridgeRuntime()?.executables?.claude.orEmpty().ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }
+        val environment = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
+        val executable = TermuxProcessEnvironment.resolveStdioExecutable(context, configured, directory, environment)
+        check(!TermuxProcessEnvironment.isGlibcExecutable(executable))
+        val plan = JSONObject().put("argv_prefix", JSONArray(listOf(executable.absolutePath)))
+            .put("cwd", directory.absolutePath).put("env", JSONObject(environment))
+            .put("resume", nativeFile.isFile).put("transcript_dir", transcriptDir.absolutePath)
+            .put("provider_config", JSONObject().put("host_config", config.absolutePath).put("guest_config", config.absolutePath))
+        val attachmentDir = directDir(File(home, ".antigem/claude-attachments/$id"))
+        plan.put("attachments", JSONObject().put("host_dir", attachmentDir.absolutePath).put("guest_dir", attachmentDir.absolutePath))
+        val shared = listOf(File(runtime.projectsPath).canonicalFile, File(home, ".antigem/uploads"), File(home, ".antigem/memory"))
+            .map { directDir(it).absolutePath }.distinct()
+        plan.put("shared_dirs", JSONArray(shared))
+        for (key in listOf("model", "permission_mode", "effort", "thinking")) {
+            options.optString(key).takeIf { it.isNotBlank() && !(key in setOf("model", "effort") && it == "default") }
+                ?.let { plan.put(key, it) }
+        }
+        if (!plan.has("permission_mode")) {
+            val stored = host.call("/api/local/claude/control/settings/read", JSONObject().put("config_dir", config.absolutePath))
+                .optJSONObject("settings")?.optJSONObject("permissions")?.optString("defaultMode")
+            plan.put("permission_mode", stored?.takeIf { it in setOf("default", "acceptEdits", "plan", "auto", "dontAsk") } ?: "default")
+        }
+        val state = host.call("/api/local/claude/$id/bind", plan, 25)
+        val generation = state.getLong("generation")
+        check(generation > 0 && LocalServerManager.isCurrentRustHost(host))
+        return RustClaudeSessionBinding(context, host, id, generation, runtime.identity, state.getLong("bufferStartSeq"))
+            .also { bindings[id] = it }
+    }
+
+    internal suspend fun applyRuntimeSelection(apply: suspend () -> Unit) = withContext(Dispatchers.IO) {
+        gate.withLock {
+            val context = app
+            // Stop the actual host inventory, not only UI-attached bindings.
+            // A missing/retired host cannot prove cleanup of an old generation.
+            if (context != null && LocalServerManager.rustHostConnection().generation != null) {
+                val host = LocalServerManager.ensureRustHost(context)
+                if ("claude-stream-preview" in host.capabilities) {
+                    val entries = host.call("/api/local/claude/inventory").getJSONArray("sessions")
+                    for (index in 0 until entries.length()) {
+                        val row = entries.getJSONObject(index)
+                        if (!row.optBoolean("reaped")) {
+                            host.call("/api/local/claude/${row.getString("id")}/stop",
+                                JSONObject().put("generation", row.getLong("generation")))
+                        }
+                    }
+                }
+            }
+            bindings.clear()
+            apply()
+        }
+    }
+
+    suspend fun recoverBinding(id: String): RustClaudeSessionBinding? = withContext(Dispatchers.IO) {
+        val context = app ?: return@withContext null
+        if (!ownsChat(id)) return@withContext null
+        gate.withLock {
+            val runtime = selected(context) ?: return@withLock null
+            val host = LocalServerManager.ensureRustHost(context)
+            if (ownerPrefs(context).getString(id, null) != host.generation) return@withLock null
+            val state = host.call("/api/local/claude/$id/binding")
+            if (!state.optBoolean("exists")) return@withLock null
+            RustClaudeSessionBinding(context, host, id, state.getLong("generation"), runtime.identity,
+                state.getLong("bufferStartSeq")).also { bindings[id] = it }
+        }
+    }
+
+    /**
+     * Existing management pages use the existing Rust control/storage routes.
+     * Null means the local Rust runtime is not selected, never a failed write.
+     */
+    suspend fun manage(operation: String, cwd: String? = null, args: JSONObject = JSONObject()): String? =
+        withContext(Dispatchers.IO) {
+            val context = app ?: return@withContext null
+            if (selected(context) == null) return@withContext null
+            gate.withLock {
+                val runtime = selected(context) ?: return@withLock null
+                val host = LocalServerManager.ensureRustHost(context)
+                check("claude-stream-preview" in host.capabilities && LocalServerManager.isCurrentRustHost(host))
+                val home = File(runtime.homePath).canonicalFile
+                val config = File(home, ".claude")
+                check(config.isDirectory || config.mkdirs())
+                check(config.canonicalFile == config.absoluteFile)
+                val configBody = JSONObject().put("config_dir", config.absolutePath)
+                fun workspace(): File {
+                    val p = if (cwd.isNullOrBlank()) File(runtime.projectsPath) else File(cwd)
+                    require(p.isAbsolute && p.isDirectory)
+                    return p.canonicalFile
+                }
+                fun plan(): JSONObject {
+                    val dir = if (cwd.isNullOrBlank()) home else workspace()
+                    val env = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
+                    val executable = TermuxProcessEnvironment.resolveStdioExecutable(context,
+                        runtime.bridgeRuntime()?.executables?.claude.orEmpty().ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }, dir, env)
+                    check(!TermuxProcessEnvironment.isGlibcExecutable(executable))
+                    return JSONObject().put("argv_prefix", JSONArray(listOf(executable.absolutePath)))
+                        .put("cwd", dir.absolutePath).put("env", JSONObject(env))
+                }
+                fun remember(key: String, value: JSONObject): JSONObject =
+                    value.also { revisions[key] = host.generation to it }
+                fun prior(key: String): JSONObject = revisions[key]?.takeIf { it.first == host.generation }?.second
+                    ?: error("配置版本已变化，请重新加载后保存。")
+                fun patch(old: JSONObject, next: JSONObject): JSONObject {
+                    val out = JSONObject()
+                    for (key in old.keys()) if (!next.has(key)) out.put(key, JSONObject.NULL)
+                    for (key in next.keys()) {
+                        val a = old.opt(key)
+                        val b = next.get(key)
+                        if (a is JSONObject && b is JSONObject) {
+                            val p = patch(a, b)
+                            if (p.length() > 0) out.put(key, p)
+                        } else if (!old.has(key) || a.toString() != b.toString()) out.put(key, b)
+                    }
+                    return out
+                }
+                fun historyRequest(catalog: JSONObject, id: String): JSONObject {
+                    val rows = catalog.getJSONArray("sessions")
+                    val row = (0 until rows.length()).map { rows.getJSONObject(it) }.singleOrNull {
+                        it.optString("id") == id
+                    } ?: error("Claude 会话不存在或身份不唯一。")
+                    return JSONObject().put("config_dir", config.absolutePath)
+                        .put("project", row.getString("project"))
+                        .put("session", if (row.optBoolean("subagent")) row.getString("root_session_id") else id)
+                        .apply { if (row.optBoolean("subagent")) put("agent", id) }
+                }
+                val result = when (operation) {
+                    "login-start" -> {
+                        val method = args.getString("method")
+                        require(method in setOf("claudeai", "console"))
+                        host.call("/api/local/claude/control/login", JSONObject().put("method", method).put("plan", plan()), 110)
+                            .also { result ->
+                                val id = result.getJSONObject("login").getString("login_id")
+                                nativeLogin = id to host.generation
+                            }
+                    }
+                    "login-state", "login-code", "login-cancel" -> {
+                        val id = args.getString("id")
+                        require(id.toLongOrNull()?.let { it > 0 } == true)
+                        check(nativeLogin == (id to host.generation)) { "Claude 登录会话已失效，请重新登录。" }
+                        val path = "/api/local/claude/control/login/" + id
+                        when (operation) {
+                            "login-state" -> host.call(path)
+                            "login-code" -> host.call(path + "/code", JSONObject().put("code", args.getString("code")), 70)
+                            else -> host.call(path + "/cancel", JSONObject()).also { nativeLogin = null }
+                        }
+                    }
+                    "logout" -> host.call("/api/local/claude/control/logout", plan(), 40)
+                    "sandbox" -> {
+                        val env = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
+                        fun executable(name: String): String? = runCatching {
+                            TermuxProcessEnvironment.resolveStdioExecutable(context, name, home, env)
+                                .takeUnless { TermuxProcessEnvironment.isGlibcExecutable(it) }?.absolutePath
+                        }.getOrNull()
+                        val temp = File(context.cacheDir, "claude-sandbox")
+                        check(temp.isDirectory || temp.mkdirs())
+                        val body = configBody.put("plan", JSONObject().put("argv_prefix", JSONArray(listOf("/system/bin/sh")))
+                            .put("cwd", home.absolutePath).put("env", JSONObject(env)))
+                            .put("temp_dir", temp.absolutePath)
+                            .put("bwrap", executable("bwrap") ?: JSONObject.NULL)
+                            .put("socat", executable("socat") ?: JSONObject.NULL)
+                            .put("shell", executable("sh") ?: JSONObject.NULL)
+                        host.call("/api/local/claude/control/sandbox", body, 25)
+                    }
+                    "settings" -> remember("settings", host.call("/api/local/claude/control/settings/read", configBody))
+                    "save-settings" -> {
+                        val old = prior("settings")
+                        val desired = args.getJSONObject("settings")
+                        host.call("/api/local/claude/control/settings/patch", configBody
+                            .put("expected_revision", old.getString("revision"))
+                            .put("patch", patch(old.getJSONObject("settings"), desired))).also {
+                            remember("settings", JSONObject().put("revision", it.getString("revision")).put("settings", desired))
+                        }
+                    }
+                    "plugins" -> host.call("/api/local/claude/control/plugins", plan(), 200)
+                    "plugin" -> {
+                        val action = args.getString("action")
+                        require(action in setOf("install", "uninstall", "enable", "disable", "update", "marketplace-add", "marketplace-remove", "marketplace-update"))
+                        host.call("/api/local/claude/control/plugins/$action", args.getJSONObject("body").put("plan", plan()), 320)
+                    }
+                    "mcp-add", "mcp-remove" -> {
+                        val scope = args.optString("scope").ifBlank { if (operation == "mcp-add") "user" else "" }
+                        val body = JSONObject().put("plan", plan()).put("name", args.getString("name")).put("scope", scope)
+                        if (operation == "mcp-add") {
+                            val transport = args.optString("transport", "stdio")
+                            val value = JSONObject().put("type", transport)
+                            if (transport == "stdio") value.put("command", args.getString("command"))
+                                .put("args", args.optJSONArray("args") ?: JSONArray()).put("env", args.optJSONObject("env") ?: JSONObject())
+                            else value.put("url", args.getString("url")).put("headers", args.optJSONObject("headers") ?: JSONObject())
+                            body.put("config", value)
+                        }
+                        val action = if (operation == "mcp-add") "add" else "remove"
+                        host.call("/api/local/claude/control/mcp/$action", body, 80)
+                    }
+                    "memory", "save-memory" -> {
+                        val scope = args.getString("scope")
+                        val dir = if (scope == "user") config else workspace()
+                        val body = JSONObject().put("directory", dir.absolutePath).put("scope", scope)
+                        val key = "memory:" + scope + ":" + dir.absolutePath
+                        if (operation == "memory") remember(key, host.call("/api/local/claude/storage/memory", body))
+                        else host.call("/api/local/claude/storage/memory", body.put("expected_revision", prior(key).getString("revision"))
+                            .put("content", args.getString("content"))).also { remember(key, it) }
+                    }
+                    "provider-fetch" -> host.call("/api/local/claude/storage/providers/fetch",
+                        args.put("config_dir", config.absolutePath), 100).getJSONObject("data")
+                    "provider-test" -> host.call("/api/local/claude/storage/providers/test",
+                        args.put("config_dir", config.absolutePath), 130)
+                    "provider-restart" -> host.call("/api/local/claude/storage/providers/restart",
+                        args.put("config_dir", config.absolutePath), 60)
+                    "provider-import" -> host.call("/api/local/claude/storage/providers/import", configBody).also {
+                        revisions.remove("settings")
+                        revisions.remove("providers")
+                    }
+                    "providers" -> remember("providers", host.call("/api/local/claude/storage/providers/list", configBody))
+                    "save-provider", "delete-provider" -> {
+                        val old = prior("providers")
+                        val provider = args.optJSONObject("provider")
+                        val id = args.optString("id").ifBlank {
+                            check(provider != null)
+                            "p-" + java.util.UUID.randomUUID().toString().replace("-", "")
+                        }
+                        host.call("/api/local/claude/storage/providers/change", configBody
+                            .put("id", id).put("expected_revision", old.getString("revision"))
+                            .put("provider", provider ?: JSONObject.NULL)).also {
+                            remember("providers", host.call("/api/local/claude/storage/providers/list",
+                                JSONObject().put("config_dir", config.absolutePath)))
+                        }
+                    }
+                    "auto-memory", "delete-auto-memory" -> {
+                        // Native auto memory is shared by a repository, not by
+                        // each worktree. Refuse ambiguous worktree/custom mappings
+                        // instead of deleting a guessed file in another project.
+                        val dir = workspace()
+                        val repo = generateSequence(dir) { it.parentFile }.firstOrNull { File(it, ".git").exists() }
+                        check(repo == null || File(repo, ".git").isDirectory) { "该工作树需要 Claude 原生记忆目录解析。" }
+                        val project = repo ?: dir
+                        val settingsFiles = listOf(File(config, "settings.json"), File(project, ".claude/settings.json"),
+                            File(project, ".claude/settings.local.json"), File(dir, ".claude/settings.json"),
+                            File(dir, ".claude/settings.local.json"))
+                        check(settingsFiles.none { it.isFile && JSONObject(it.readText()).has("autoMemoryDirectory") }) {
+                            "自定义自动记忆目录请通过 Claude 原生 /memory 管理。"
+                        }
+                        val environment = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
+                        check(environment["CLAUDE_CONFIG_DIR"].isNullOrBlank() && environment["CLAUDE_CODE_PROJECT_DIR_NAME"].isNullOrBlank()) {
+                            "自定义 Claude 配置映射需要原生目录解析。"
+                        }
+                        val encoded = project.absolutePath.replace(Regex("[^A-Za-z0-9]"), "-")
+                        check(encoded.length <= 200) { "长项目路径需要 Claude 原生记忆目录解析。" }
+                        val memory = File(config, "projects/" + encoded + "/memory")
+                        check(memory.canonicalFile == memory.absoluteFile)
+                        val body = JSONObject().put("directory", memory.absolutePath)
+                        val key = "auto-memory:" + memory.absolutePath
+                        if (operation == "auto-memory") remember(key, host.call("/api/local/claude/storage/auto-memory", body))
+                        else {
+                            val name = args.getString("name")
+                            val files = prior(key).getJSONArray("files")
+                            val row = (0 until files.length()).map { files.getJSONObject(it) }.singleOrNull { it.optString("name") == name }
+                                ?: error("记忆文件已变化，请刷新。")
+                            check(!row.isNull("revision")) { "请使用 Claude 原生文件管理删除大文件。" }
+                            host.call("/api/local/claude/storage/auto-memory/delete", body.put("name", name)
+                                .put("expected_revision", row.getString("revision"))).also {
+                                remember(key, host.call("/api/local/claude/storage/auto-memory", JSONObject().put("directory", memory.absolutePath)))
+                            }
+                        }
+                    }
+                    "history-list" -> host.call("/api/local/claude/history/list", configBody)
+                    "offline-history" -> {
+                        val catalog = host.call("/api/local/claude/history/list", configBody)
+                        host.call("/api/local/claude/history/read", historyRequest(catalog, args.getString("id")))
+                    }
+                    "rename", "delete", "fork", "rewind" -> {
+                        val id = args.getString("id")
+                        check(ownsChat(id) && marker(context, id)?.isDirectory == true)
+                        val previous = ownerPrefs(context).getString(id, null)
+                        check(previous == host.generation || previous != null && retiredHosts(context).getBoolean(previous, false)) {
+                            "Claude 原 Host 清理未确认，无法修改历史。"
+                        }
+                        val body = JSONObject().put("config_dir", config.absolutePath).put("session", id)
+                        for (key in listOf("title", "before", "new_id")) if (args.has(key)) body.put(key, args.getString(key))
+                        if (operation == "fork") {
+                            val destination = args.getString("new_id")
+                            check(!ownsChat(destination) && claimLocked(context, host, destination)) {
+                                "Claude 分叉目标所有权交接失败。"
+                            }
+                        }
+                        host.call("/api/local/claude/history/mutate/$operation", body, 30).also {
+                            if (operation == "rewind" || operation == "delete") bindings.remove(id)
+                        }
+                    }
+                    "archive" -> {
+                        val catalog = host.call("/api/local/claude/history/list", configBody)
+                        val body = historyRequest(catalog, args.getString("id"))
+                        require(!body.has("agent"))
+                        host.call("/api/local/claude/history/archive", body.put("archived", args.getBoolean("archived"))
+                            .put("expected_revision", catalog.getString("archiveRevision")))
+                    }
+                    else -> error("Unknown Claude management operation")
+                }
+                check(LocalServerManager.isCurrentRustHost(host) && selected(context)?.identity == runtime.identity)
+                result.toString()
+            }
+        }
 
     /**
      * Null means the legacy route is still the selected owner. Once a Rust

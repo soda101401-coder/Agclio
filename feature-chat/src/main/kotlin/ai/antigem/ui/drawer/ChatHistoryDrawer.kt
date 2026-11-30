@@ -169,7 +169,8 @@ fun ChatHistoryDrawer(
     onOpenPaseoSettings: () -> Unit = {},
     onNewTeamChat: () -> Unit = {},
     showExitConfirmDialog: Boolean = false,
-    onDismissExit: () -> Unit = {}
+    onDismissExit: () -> Unit = {},
+    onImportOpenCode: (() -> Unit)? = null
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var advancedQuery by remember { mutableStateOf<String?>(null) }
@@ -550,6 +551,10 @@ fun ChatHistoryDrawer(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (!teamsOnly && !showArchived &&
+                                agentFilter == ai.antigem.domain.model.AgentKind.OPENCODE && onImportOpenCode != null) {
+                                DsIconButton(DsRoundedIcons.Add, "导入 OpenCode 会话", onClick = onImportOpenCode)
+                            }
                             if (teamsOnly) {
                                 DsIconButton(DsRoundedIcons.Refresh, stringResource(R.string.agclio_team_refresh), onClick = onRefreshTeams)
                             } else DrawerFilter(
@@ -1341,6 +1346,35 @@ private fun ChatHistoryItemRow(
 
         val scope = rememberCoroutineScope()
         val snackbarHostState = ai.antigem.ui.components.LocalSnackbarHostState.current
+        var nativeExport by remember(conv.id) { mutableStateOf<Boolean?>(null) }
+        var nativeExportBusy by remember(conv.id) { mutableStateOf(false) }
+        nativeExport?.let { sanitize ->
+            DsConfirmDialog(
+                title = if (sanitize) "导出脱敏 OpenCode JSON" else "备份原始 OpenCode JSON",
+                message = if (sanitize) "由 OpenCode 脱敏原生会话内容，原始文本不可通过导入恢复。"
+                    else "原始 JSON 可能包含聊天内容、文件数据和敏感路径。它是原生会话记录，不是工作区文件或快照备份。",
+                confirmLabel = "导出", dismissLabel = "取消",
+                confirmEnabled = !nativeExportBusy,
+                onDismiss = { nativeExport = null },
+                onConfirm = {
+                    nativeExport = null
+                    if (!nativeExportBusy) {
+                        nativeExportBusy = true
+                        scope.launch {
+                            try {
+                                val loader = claudeActions?.exportOpenCode ?: error("原生导出不可用。")
+                                val content = loader(conv.id, sanitize).getOrThrow()
+                                val name = ConversationExportHelper.saveNativeJson(context, conv.title, content, sanitize).getOrThrow()
+                                AppToastHelper.showToast("已保存：$name", ChatToastType.SUCCESS)
+                            } catch (failure: Exception) {
+                                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                                AppToastHelper.showToast("原生导出失败：${failure.message}", ChatToastType.ERROR)
+                            } finally { nativeExportBusy = false }
+                        }
+                    }
+                }
+            )
+        }
 
         if (showRename && claudeActions != null) {
             var newTitle by remember { mutableStateOf(conv.title) }
@@ -1487,6 +1521,7 @@ private fun ChatHistoryItemRow(
                                 conversationId = conv.id,
                                 title = conv.title,
                                 activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
+                                allowAgyFallback = !isAgentConv,
                                 format = ConversationExportHelper.ExportFormat.MARKDOWN,
                                 snackbarHostState = snackbarHostState
                             )
@@ -1510,12 +1545,18 @@ private fun ChatHistoryItemRow(
                                 conversationId = conv.id,
                                 title = conv.title,
                                 activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
+                                allowAgyFallback = !isAgentConv,
                                 format = ConversationExportHelper.ExportFormat.HTML,
                                 snackbarHostState = snackbarHostState
                             )
                         }
                     }
                 )
+                if (conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE && conv.acpProvider == null &&
+                    !conv.paseo && claudeActions?.exportOpenCode != null && !nativeExportBusy) {
+                    DsActionItem(text = { Text("导出脱敏 JSON") }, onClick = dismissThen { nativeExport = true })
+                    DsActionItem(text = { Text("备份原始 JSON") }, onClick = dismissThen { nativeExport = false })
+                }
                 DsActionItem(
                     text = { Text(stringResource(R.string.share_text)) },
                     leadingIcon = {
@@ -1533,6 +1574,7 @@ private fun ChatHistoryItemRow(
                                 conversationId = conv.id,
                                 title = conv.title,
                                 activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
+                                allowAgyFallback = !isAgentConv,
                                 snackbarHostState = snackbarHostState
                             )
                         }
@@ -1976,5 +2018,6 @@ class ClaudeDrawerActions(
     /** Stops the chat's process (when idle) so its next message starts one with the current provider settings; the callback gets a message. */
     val restart: (String, (String) -> Unit) -> Unit,
     /** Archives (true) or unarchives (false) a chat of any agent. */
-    val archive: (String, Boolean) -> Unit = { _, _ -> }
+    val archive: (String, Boolean) -> Unit = { _, _ -> },
+    val exportOpenCode: (suspend (String, Boolean) -> Result<String>)? = null
 )

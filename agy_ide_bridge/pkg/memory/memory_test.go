@@ -2,6 +2,8 @@ package memory
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -388,5 +390,18 @@ func TestHistoryNotesShowUndo(t *testing.T) {
 	}
 	if text := m.Context(ContextRequest{Project: project, History: true}).Text; !strings.Contains(text, "search all of history/") || !strings.Contains(text, "was removed on purpose") {
 		t.Fatalf("new rules missing:\n%s", text)
+	}
+}
+
+func TestNativeImportProvenance(t *testing.T) {
+	m, _ := setup(t)
+	h := fmt.Sprintf("%x", sha256.Sum256([]byte("lesson")))
+	source := "native-v1:agy:rule:" + h + ":" + h + ":" + h
+	created, err := m.Save(SaveRequest{File: "lesson", Text: "lesson", Source: source})
+	if err != nil || created.Source != source { t.Fatalf("native import: %v", err) }
+	edited, err := m.Save(SaveRequest{ID: created.ID, File: "lesson", Text: "edited"})
+	if err != nil || edited.Source != source { t.Fatalf("origin lost: %v", err) }
+	if _, err := m.Save(SaveRequest{File: "wrong", Text: "different", Source: source}); err == nil {
+		t.Fatal("accepted mismatched excerpt")
 	}
 }

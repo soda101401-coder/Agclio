@@ -324,7 +324,8 @@ object FileExplorerApi {
         val job = coroutineContext[kotlinx.coroutines.Job]
         val body = object : RequestBody() {
             override fun contentType() = OCTET
-            override fun contentLength() = if (length > 0) length else -1
+            override fun contentLength() = if (length >= 0) length else -1
+            override fun isOneShot() = true
             override fun writeTo(sink: BufferedSink) {
                 input().use { stream ->
                     val src = stream.source()
@@ -342,12 +343,28 @@ object FileExplorerApi {
         }
         try {
             val req = Request.Builder().url("$base/api/fs/upload?path=${enc(targetPath)}&conflict=$conflict").post(body).build()
-            transferClient.newCall(req).execute().use { resp ->
-                val raw = resp.body?.string()
-                val o = runCatching { JSONObject(raw ?: "") }.getOrNull()
-                if (resp.code == 200 && o?.optBoolean("success") == true) FsResult(true, o.optString("path"))
-                else FsResult(false, error = o?.optString("error")?.ifBlank { null } ?: errorOf(resp.code, raw))
+            val call = transferClient.newCall(req)
+            suspendCancellableCoroutine { cont ->
+                cont.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : okhttp3.Callback {
+                    override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                        if (cont.isActive) cont.resume(FsResult(false, error = e.message ?: "上传失败"))
+                    }
+                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                        val result = try {
+                            response.use { resp ->
+                                val raw = resp.body?.string()
+                                val o = runCatching { JSONObject(raw ?: "") }.getOrNull()
+                                if (resp.code == 200 && o?.optBoolean("success") == true) FsResult(true, o.optString("path"))
+                                else FsResult(false, error = o?.optString("error")?.ifBlank { null } ?: errorOf(resp.code, raw))
+                            }
+                        } catch (e: Exception) { FsResult(false, error = e.message ?: "上传失败") }
+                        if (cont.isActive) cont.resume(result)
+                    }
+                })
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             FsResult(false, error = e.message ?: "上传失败")
         }

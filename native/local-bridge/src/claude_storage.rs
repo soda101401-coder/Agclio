@@ -1,6 +1,8 @@
 //! Claude-specific native files. Preserve legacy provider metadata and native
 //! CLAUDE.md/auto-memory; shared application memory is a different service.
 use super::*;
+#[path = "claude_models.rs"]
+mod models;
 use sha2::{Digest,Sha256};
 use std::io::{Read,Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -12,7 +14,7 @@ fn root(path:&FsPath)->io::Result<PathBuf>{
     if !p.is_dir(){return Err(invalid("Native directory missing"));}
     Ok(p)
 }
-fn file_bytes(path:&FsPath)->io::Result<Option<Vec<u8>>>{
+pub(super) fn file_bytes(path:&FsPath)->io::Result<Option<Vec<u8>>>{
     let f=match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(path){
         Ok(f)=>f,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(None),Err(e)=>return Err(e)
     };
@@ -21,10 +23,10 @@ fn file_bytes(path:&FsPath)->io::Result<Option<Vec<u8>>>{
     if bytes.len() as u64>LIMIT{return Err(invalid("Native data exceeds limit"));}
     Ok(Some(bytes))
 }
-fn revision(bytes:Option<&[u8]>)->String{
+pub(super) fn revision(bytes:Option<&[u8]>)->String{
     bytes.map(|v|hex::encode(Sha256::digest(v))).unwrap_or_else(||"missing".into())
 }
-fn write_revision(path:&FsPath,expected:&str,bytes:&[u8])->io::Result<String>{
+pub(super) fn write_revision(path:&FsPath,expected:&str,bytes:&[u8])->io::Result<String>{
     if bytes.len() as u64>LIMIT{return Err(invalid("Native data exceeds limit"));}
     if revision(file_bytes(path)?.as_deref())!=expected{return Err(invalid("Native file revision changed"));}
     let dir=path.parent().ok_or_else(||invalid("Native parent missing"))?;
@@ -40,7 +42,7 @@ fn write_revision(path:&FsPath,expected:&str,bytes:&[u8])->io::Result<String>{
     if result.is_err(){let _=std::fs::remove_file(&temp);}
     result
 }
-fn catalog(dir:&FsPath)->io::Result<(Value,String)>{
+pub(super) fn catalog(dir:&FsPath)->io::Result<(Value,String)>{
     let bytes=file_bytes(&dir.join("agy_providers.json"))?;
     let mut value:Value=match &bytes{
         Some(b)=>serde_json::from_slice(b)?,
@@ -115,6 +117,10 @@ fn view(p:&Value)->Value{
     v["extra_env_names"]=json!(p["extra_env"].as_object().map(|m|m.keys().collect::<Vec<_>>()).unwrap_or_default());
     v["openrouter"]=json!(p["base_url"].as_str().and_then(|s|url::Url::parse(s).ok()).is_some_and(|u|u.host_str()==Some("openrouter.ai")));
     if v["models"].is_null(){v["models"]=json!([]);}
+    // Existing editor accepts maps; blank values mean retain a saved secret.
+    for field in ["headers","extra_env"] {
+        v[field]=Value::Object(p[field].as_object().map(|m|m.keys().map(|k|(k.clone(),json!(""))).collect()).unwrap_or_default());
+    }
     v
 }
 #[derive(Deserialize)]
@@ -124,15 +130,23 @@ struct Location{config_dir:PathBuf}
 struct Change{config_dir:PathBuf,expected_revision:String,id:String,provider:Option<Value>}
 async fn provider_list(State(_):State<Host>,Json(req):Json<Location>)->Response{
     outcome(tokio::task::spawn_blocking(move||{
-        let (v,rev)=catalog(&root(&req.config_dir)?)?;
-        Ok(json!({"success":true,"providers":v["providers"].as_array().unwrap().iter().map(view).collect::<Vec<_>>(),"revision":rev}))
+        let dir=root(&req.config_dir)?;
+        let (v,rev)=catalog(&dir)?;
+        let settings:Value=match file_bytes(&dir.join("settings.json"))? {
+            Some(bytes)=>serde_json::from_slice(&bytes)?,
+            None=>json!({})
+        };
+        let env=&settings["env"];
+        let keys=env.as_object().map(|m|m.keys().filter(|k|k.starts_with("ANTHROPIC_")||k.starts_with("CLAUDE_CODE_")||k.as_str()=="API_TIMEOUT_MS").collect::<Vec<_>>()).unwrap_or_default();
+        Ok(json!({"success":true,"providers":v["providers"].as_array().unwrap().iter().map(view).collect::<Vec<_>>(),"revision":rev,
+            "settings_endpoint":env["ANTHROPIC_BASE_URL"].as_str().filter(|v|!v.trim().is_empty()),"settings_conflicts":keys}))
     }).await)
 }
 async fn provider_change(State(host):State<Host>,Json(req):Json<Change>)->Response{
     let result=tokio::spawn(async move{
-        let guard=host.sessions.lock().await;
+        let _guard=host.sessions.lock().await;
         if *host.shutdown.borrow(){return Err(invalid("Bridge stopping"));}
-        if guard.values().any(|i|!*i.reaped.borrow()){return Err(invalid("Stop active Rust Claude sessions before editing providers"));}
+        // Existing children keep their private launch overlay; edits apply on explicit restart/next bind.
         tokio::task::spawn_blocking(move||{
             if !provider_id(&req.id){return Err(invalid("Invalid provider id"));}
             let dir=root(&req.config_dir)?;
@@ -146,8 +160,17 @@ async fn provider_change(State(host):State<Host>,Json(req):Json<Change>)->Respon
                 let mut next=index.map(|i|providers[i].clone()).unwrap_or_else(||json!({}));
                 for (k,val) in patch{
                     if k=="id"||k=="api_key_hint"||k=="header_names"||k=="extra_env_names"||k=="openrouter"{continue;}
-                    if k=="api_key"&&val.as_str().is_some_and(|s|s.is_empty()){continue;}
-                    next[k.as_str()]=val.clone();
+                    if k=="api_key"&&(val.is_null()||val.as_str().is_some_and(|s|s.is_empty())){continue;}
+                    if matches!(k.as_str(),"headers"|"extra_env") {
+                        // Blank/omitted entries preserve the old secret; explicit
+                        // nonempty replacement is supported. No implicit clearing.
+                        let incoming=val.as_object().ok_or_else(||invalid("Invalid provider map"))?;
+                        let mut retained=next[k.as_str()].as_object().cloned().unwrap_or_default();
+                        for (name,value) in incoming {
+                            if value.as_str().is_some_and(|s|!s.is_empty()){retained.insert(name.clone(),value.clone());}
+                        }
+                        next[k.as_str()]=Value::Object(retained);
+                    } else {next[k.as_str()]=val.clone();}
                 }
                 next["id"]=json!(req.id);
                 validate_provider(&next)?;
@@ -165,6 +188,18 @@ async fn provider_change(State(host):State<Host>,Json(req):Json<Change>)->Respon
         }).await.map_err(|_|invalid("Provider save stopped"))?
     }).await;
     outcome(result)
+}
+pub(super) fn session_model(dir:&FsPath,id:&str)->io::Result<String>{
+    Ok(catalog(dir)?.0["sessions"][id].as_str().unwrap_or("").to_owned())
+}
+pub(super) fn set_session_model(dir:&FsPath,id:&str,model:&str)->io::Result<()>{
+    let (mut v,rev)=catalog(dir)?;
+    let sessions=v["sessions"].as_object_mut().ok_or_else(||invalid("Invalid provider associations"))?;
+    if sessions.get(id).and_then(Value::as_str).unwrap_or("")==model{return Ok(());}
+    if model.is_empty(){sessions.remove(id);}else{sessions.insert(id.into(),json!(model));}
+    let mut bytes=serde_json::to_vec_pretty(&v)?;bytes.push(b'\n');
+    write_revision(&dir.join("agy_providers.json"),&rev,&bytes)?;
+    Ok(())
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -217,9 +252,15 @@ impl ProviderMapping{
         }
         let (provider,model)=model_ref.strip_prefix('@').and_then(|s|s.split_once('/')).ok_or_else(||invalid("Invalid provider model reference"))?;
         let dir=root(&self.host_config)?;
-        let (catalog,_)=catalog(&dir)?;
+        let (mut catalog,rev)=catalog(&dir)?;
         let p=catalog["providers"].as_array().unwrap().iter().find(|p|p["id"]==provider).ok_or_else(||invalid("Unknown custom provider"))?;
         let env=provider_env(p,model)?;
+        // Persist the native model reference in the existing catalog before launch.
+        if catalog["sessions"][id]!=model_ref {
+            catalog["sessions"][id]=json!(model_ref);
+            let mut bytes=serde_json::to_vec_pretty(&catalog)?;bytes.push(b'\n');
+            write_revision(&dir.join("agy_providers.json"),&rev,&bytes)?;
+        }
         let name=format!(".agclio-provider-{id}-{}.json",generation());
         let path=dir.join(&name);
         let guest=self.guest_config.join(&name).to_str().ok_or_else(||invalid("Invalid guest provider path"))?.to_owned();
@@ -261,9 +302,12 @@ async fn memory_route(State(host):State<Host>,Json(req):Json<Memory>)->Response{
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AutoMemory{directory:PathBuf}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AutoDelete{directory:PathBuf,name:String,expected_revision:String}
 async fn auto_memory(State(_):State<Host>,Json(req):Json<AutoMemory>)->Response{
     outcome(tokio::task::spawn_blocking(move||{
-        let dir=root(&req.directory)?;
+        let dir=match root(&req.directory){Ok(dir)=>dir,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(json!({"success":true,"dir":req.directory,"files":[]})),Err(e)=>return Err(e)};
         let mut files=Vec::new();let mut count=0usize;let mut total=0usize;
         for entry in std::fs::read_dir(&dir)?{
             let entry=entry?;count+=1;
@@ -278,10 +322,28 @@ async fn auto_memory(State(_):State<Host>,Json(req):Json<AutoMemory>)->Response{
             total+=bytes.len();if total>4*1024*1024{return Err(invalid("Native memory preview exceeds limit"));}
             let modified=meta.modified()?.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
             files.push(json!({"name":name,"size":meta.len(),"modified":modified,"content":String::from_utf8_lossy(&bytes),
-                "truncated":meta.len()>bytes.len() as u64}));
+                "truncated":meta.len()>bytes.len() as u64,"revision":if meta.len()<=bytes.len() as u64{Some(revision(Some(&bytes)))}else{None}}));
         }
         files.sort_by(|a,b|b["modified"].as_u64().cmp(&a["modified"].as_u64()));
         Ok(json!({"success":true,"dir":dir,"files":files}))
+    }).await)
+}
+async fn auto_delete(State(host):State<Host>,Json(req):Json<AutoDelete>)->Response{
+    outcome(tokio::spawn(async move{
+        let guard=host.sessions.lock().await;
+        if *host.shutdown.borrow()||guard.values().any(|i|!*i.reaped.borrow()){return Err(invalid("Stop active Rust Claude sessions before deleting memory"));}
+        tokio::task::spawn_blocking(move||{
+            if req.name.is_empty()||req.name.starts_with('.')||!req.name.ends_with(".md")||req.name.contains('/')||req.name.contains('\\')||req.name.contains('\0'){
+                return Err(invalid("Invalid native memory filename"));
+            }
+            let dir=root(&req.directory)?;
+            let path=dir.join(&req.name);
+            let bytes=file_bytes(&path)?.ok_or_else(||invalid("Native memory missing"))?;
+            if revision(Some(&bytes))!=req.expected_revision{return Err(invalid("Native memory changed; refresh"));}
+            std::fs::remove_file(&path)?;
+            std::fs::File::open(&dir)?.sync_all()?;
+            Ok(json!({"success":true}))
+        }).await.map_err(|_|invalid("Native memory deletion stopped"))?
     }).await)
 }
 fn outcome(v:Result<io::Result<Value>,tokio::task::JoinError>)->Response{
@@ -291,8 +353,10 @@ pub(super) fn routes()->Router<Host>{
     Router::new()
         .route("/api/local/claude/storage/providers/list",post(provider_list))
         .route("/api/local/claude/storage/providers/change",post(provider_change))
+        .merge(models::routes())
         .route("/api/local/claude/storage/memory",post(memory_route))
         .route("/api/local/claude/storage/auto-memory",post(auto_memory))
+        .route("/api/local/claude/storage/auto-memory/delete",post(auto_delete))
 }
 
 #[cfg(test)]

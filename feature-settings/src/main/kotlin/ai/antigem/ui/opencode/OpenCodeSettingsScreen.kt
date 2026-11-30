@@ -181,6 +181,8 @@ fun OpenCodeSettingsScreen(
     val state by backend.state.collectAsState()
     val status by backend.status.collectAsState()
     val mode by backend.prefs.permissionMode.collectAsState()
+    val currentConversation by backend.currentConversation.collectAsState()
+    val permissionDirectory = backend.mcpDirectory(currentConversation)
     val defaultAgent by backend.prefs.agent.collectAsState()
     val agents by backend.agents.collectAsState()
     val models by backend.availableModels.collectAsState()
@@ -288,11 +290,16 @@ fun OpenCodeSettingsScreen(
             }
         }
 
+        if (page == OpenCodeSettingsPage.SERVER) {
+            OpenCodeNativePtyPanel(backend.client)
+        }
+
         // ---- defaults
         if (page == OpenCodeSettingsPage.DEFAULTS) {
         SectionTitle(stringResource(R.string.codex_settings_screen_approvals))
         AgentModeSetting(listOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_AUTO, OpenCodePreferences.MODE_DEFAULT),
             mode, { openCodeModeLabel(it) }, { openCodeModeDescription(it) }, { backend.setPermissionMode(it) })
+        OpenCodeSavedPermissionsPanel(backend, permissionDirectory)
         SectionTitle(stringResource(R.string.open_code_settings_screen_agent_for_new_chats))
         SettingsContentCard {
             val agentList = agents.ifEmpty {

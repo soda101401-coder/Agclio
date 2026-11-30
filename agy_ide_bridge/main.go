@@ -26,6 +26,7 @@ import (
 	"gemini-server/pkg/handlers"
 	"gemini-server/pkg/hub"
 	"gemini-server/pkg/memory"
+	"gemini-server/pkg/persistenceowner"
 	"gemini-server/pkg/opencode"
 	"gemini-server/pkg/plugins"
 	"gemini-server/pkg/relocate"
@@ -54,6 +55,7 @@ Flags:
   --tz-offset <seconds>     Timezone offset in seconds (e.g. 20700 for UTC+05:45)
   --tz <location>           Timezone location name (e.g. Asia/Kathmandu)
   --no-hub                  Skip launching AGY Hub (run IDE server only)
+  --no-persistence          Disable legacy Memory and Checkpoint services for Rust ownership
   --no-claude               Disable Claude Code (no /api/claude endpoints, never runs the claude CLI)
   --no-opencode             Disable OpenCode (no /api/opencode endpoints, never runs the opencode CLI)
   --no-codex                Disable Codex (no /api/codex endpoints, never runs the codex CLI)
@@ -151,6 +153,7 @@ func main() {
 	var noCodex bool
 	var forceStart bool
 	var skipHub bool
+	noPersistence := os.Getenv("AGCLIO_DISABLE_PERSISTENCE") == "1"
 	var diagnosticLog = os.Getenv("AGCLIO_DIAGNOSTIC_LOG") == "1" || strings.EqualFold(os.Getenv("AGCLIO_DIAGNOSTIC_LOG"), "true")
 	var cliToken string
 	var tzOffsetSec int
@@ -188,6 +191,8 @@ func main() {
 			forceStart = true
 		case arg == "--no-hub" || arg == "-n" || arg == "--skip-hub":
 			skipHub = true
+		case arg == "--no-persistence":
+			noPersistence = true
 		case arg == "--no-claude":
 			noClaude = true
 		case strings.HasPrefix(arg, "--opencode-bin="):
@@ -311,6 +316,18 @@ func main() {
 		defer owner.Close()
 	}
 
+	// The legacy managers start background workers. Hold the same flock as
+	// Rust until process exit, not merely while serving an HTTP request.
+	var persistenceUnavailable string
+	if !noPersistence {
+		owner, err := persistenceowner.Acquire(cfg.HomeDir)
+		if err != nil {
+			persistenceUnavailable = err.Error()
+			log.Printf("Legacy persistence disabled: %v", err)
+		} else {
+			defer owner.Close()
+		}
+	}
 	secToken := security.ResolveToken(cliToken)
 
 	resolvedAgyBin, err := hub.ResolveAgyBinaryInteractive(customAgyBin, forceStart || skipHub)
@@ -394,11 +411,29 @@ func main() {
 		mux.Handle("/api/codex/", codexMgr)
 	}
 
-	// Project checkpoints: a hidden copy of the project before each chat message (any agent), restore with preview
-	mux.Handle("/api/checkpoints/", checkpoint.NewManager(cfg.HomeDir))
-
-	// Agent memory: memory files and chat history the agents read (~/.antigem/memory), shared by every agent
-	mux.Handle("/api/memory/", memory.NewManager(cfg.HomeDir))
+	// Never instantiate either legacy manager after explicit ownership handoff.
+	// This also disables the checkpoint background retention worker.
+	if noPersistence || persistenceUnavailable != "" {
+		handler := func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/json")
+			owner, status, reason := "unavailable", http.StatusConflict, persistenceUnavailable
+			if noPersistence {
+				owner, status, reason = "rust-v1", http.StatusGone, "Managed persistence moved to the Rust host"
+			}
+			w.Header().Set("X-Agclio-Persistence-Owner", owner)
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"success": false, "owner": owner, "generation": security.BridgeGeneration(),
+				"home": cfg.HomeDir, "error": reason,
+			})
+		}
+		mux.HandleFunc("/api/checkpoints/", handler)
+		mux.HandleFunc("/api/memory/", handler)
+	} else {
+		mux.Handle("/api/checkpoints/", checkpoint.NewManager(cfg.HomeDir))
+		mux.Handle("/api/memory/", memory.NewManager(cfg.HomeDir))
+	}
 
 	// Each agent's own skills folder (add from GitHub, update, remove) and Antigravity plugins from GitHub
 	// The managed Android launcher can retire only this route family. Remote

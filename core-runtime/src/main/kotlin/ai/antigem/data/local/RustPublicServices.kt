@@ -24,16 +24,45 @@ object RustPublicServices {
     object GitRequest
     object ExplorerRequest
     data class MemoryRequest(val scope: String)
+    data class CheckpointRequest(val scope: String)
     object AttachmentRequest
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
 
-    fun managesLocal(context: Context): Boolean =
+    /** Public shared-tree services can be owned by Rust in either local
+     * runtime. Termux cutover follows the existing explicit Rust selection;
+     * the legacy bridge may still be needed by unrelated Agent services. */
+    fun managesLocal(context: Context): Boolean {
+        if (!LocalServerManager.rustHostAvailable(context)) return false
+        return when (val runtime = RuntimeEnvironments.current(context)) {
+            is RuntimeEnvironment.IndependentLinux -> !LocalServerManager.hasServerScript(context)
+            is RuntimeEnvironment.Termux -> runtime.isInstalled &&
+                TermuxStdioBackends.rustSelected(context) && TermuxStdioBackends.rustPackaged(context)
+            else -> false
+        }
+    }
+
+    // The persistence owner/lease contract is still Linux-specific. Never
+    // infer persistence ownership from public file service availability.
+    private fun managesPersistence(context: Context): Boolean =
         LocalServerManager.rustHostAvailable(context) &&
             RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context)) != null &&
             !LocalServerManager.hasServerScript(context)
 
     fun active(): Boolean = app?.let(::managesLocal) == true
+
+    /** Stable runtime-visible location for a new app-owned attachment. */
+    fun chatUploadFolder(id: String): String? {
+        val context = app ?: return null
+        if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
+        require(id.matches(Regex("[0-9a-f]{16}")))
+        val root = when (val runtime = RuntimeEnvironments.current(context)) {
+            is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentManager.GUEST_PROJECTS
+            is RuntimeEnvironment.Termux -> File(runtime.projectsPath).canonicalPath
+            else -> return null
+        }
+        return root + "/.antigem/uploads/" + id
+    }
 
     private val reads = setOf("/api/health", "/api/projects", "/api/tree", "/api/file/read", "/api/fs/browse", "/api/search")
     private val writes = setOf("/api/projects/add", "/api/projects/remove", "/api/projects/create",
@@ -71,7 +100,7 @@ object RustPublicServices {
         val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
         if (AuthPreferences.isRemoteEndpoint()) return "remote:$endpoint"
         val runtime = context?.let { RuntimeEnvironments.current(it) }
-        val rust = context?.let(::managesLocal) == true
+        val rust = context?.let(::managesPersistence) == true
         val identity = if (rust && context != null && runtime is RuntimeEnvironment.IndependentLinux)
             runCatching { persistenceHomeIdentity(context, runtime) }.getOrDefault("unavailable")
         else ""
@@ -86,16 +115,16 @@ object RustPublicServices {
         return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
     }
 
-    private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest): Request? {
+    private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest, checkpoint: Boolean = false): Request? {
         if (tag.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
-        if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
+        if (AuthPreferences.isRemoteEndpoint() || !managesPersistence(context)) return null
         val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
             ?: throw IOException("当前环境不支持 Rust 历史存储。")
-        val operation = request.url.encodedPath.removePrefix("/api/memory/")
-        val reads = setOf("list", "search", "applied", "history/list", "history/get", "history/export")
-        val writes = setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import")
+        val operation = request.url.encodedPath.removePrefix(if (checkpoint) "/api/checkpoints/" else "/api/memory/")
+        val reads = if (checkpoint) setOf("settings", "project", "projects", "history") else setOf("list", "search", "applied", "history/list", "history/get", "history/export")
+        val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete", "restore") else setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import")
         if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
-            throw IOException("此旧版自动记忆操作已停用。")
+            throw IOException(if (checkpoint) "此检查点操作尚未开放。" else "此旧版自动记忆操作已停用。")
         if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")
         val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
         val home = LinuxSystemBindings.guestIdentity(root, emptyMap()).getValue("HOME")
@@ -104,11 +133,57 @@ object RustPublicServices {
         val homeIdentity = persistenceHomeIdentity(context, runtime)
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
         val session = host(context)
-        if ("memory-runtime-scope-v1" !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
-        if (tag.scope != memoryScope() || !tag.scope.endsWith(":$homeIdentity") || !managesLocal(context))
+        if ((if (checkpoint) "checkpoint-runtime-scope-v1" else "memory-runtime-scope-v1") !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
+        if (tag.scope != memoryScope() || !tag.scope.endsWith(":$homeIdentity") || !managesPersistence(context))
             throw IOException("历史存储环境已切换，请重试。")
+        if (checkpoint && operation == "restore") {
+            if ("checkpoint-restore-idle-v1" !in session.capabilities)
+                throw IOException("Rust 宿主缺少安全恢复能力。")
+            // Prepare all known lease directories before Rust takes exclusive
+            // owner/use locks; otherwise a new distro could create its lease
+            // directory during restore and bypass the enumeration.
+            LinuxTerminalRuntime.entries.forEach { LinuxEnvironmentLease.preparePersistenceLease(context, it) }
+        }
         val address = session.baseUrl.toHttpUrl()
-        return request.newBuilder().url(request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port).build())
+        val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+        val builder = request.newBuilder()
+        if (checkpoint) {
+            // Keep the legacy guest project identity for storage hashing.
+            fun guest(value: String): String = RuntimeEnvironments.projectPathForRuntime(context, runtime, value)
+            if (request.method == "GET") {
+                for (key in listOf("path", "project")) request.url.queryParameter(key)?.let { target.setQueryParameter(key, guest(it)) }
+            } else {
+                val body = request.body ?: throw IOException("缺少检查点请求。")
+                if (body.contentLength() > 2 * 1024 * 1024) throw IOException("检查点请求过大。")
+                val buffer = Buffer()
+                body.writeTo(buffer)
+                val json = JSONObject(buffer.readUtf8())
+                val key = if (operation == "project") "path" else "project"
+                if (json.has(key)) json.put(key, guest(json.getString(key)))
+                builder.method(request.method, json.toString().toRequestBody("application/json".toMediaType()))
+            }
+            if (operation !in setOf("settings", "history", "lookup", "bind")) {
+                val generation = try {
+                    runBlocking(Dispatchers.IO) {
+                        val git = runtime.resolveExecutable("git", runtime.homePath)
+                        val env = runtime.resolveExecutable("env", runtime.homePath)
+                        val plan = runtime.plan(RuntimeLaunchRequest(listOf(env), runtime.homePath,
+                            mapOf("GIT_TERMINAL_PROMPT" to "0", "LC_ALL" to "C")))
+                        session.call("/api/local/checkpoint/git/bind", JSONObject()
+                            .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
+                            .put("cwd", plan.cwd)
+                            .put("env", JSONObject(plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }))
+                            .put("guest_root", LinuxEnvironmentManager.GUEST_PROJECTS)
+                            .put("persistence", JSONObject().put("environment", runtime.distro.container)
+                                .put("home_identity", homeIdentity).put("git", git))).getString("generation")
+                    }
+                } catch (e: CancellationException) { throw e }
+                  catch (e: Exception) { throw IOException("检查点 Git 环境不可用", e) }
+                builder.header("X-Agclio-Git-Generation", generation)
+            }
+        }
+        if (tag.scope != memoryScope()) throw IOException("存储环境已切换，请重新打开页面。")
+        return builder.url(target.build())
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization").removeHeader("Cookie")
             .header(session.authHeaderName, "1")
@@ -136,7 +211,8 @@ object RustPublicServices {
         val publicFile = fileRead && (request.url.encodedPath.startsWith("/attachments/project/") ||
             request.url.encodedPath.startsWith("/artifacts/"))
         val rawFile = fileRead && request.url.encodedPath == "/api/fs/raw"
-        val memory = request.tag(MemoryRequest::class.java)
+        val cp = request.tag(CheckpointRequest::class.java)
+        val memory = request.tag(MemoryRequest::class.java) ?: cp?.let { MemoryRequest(it.scope) }
         if (!ide && !git && !explorer && !attachment && !publicFile && !rawFile && memory == null) return null
         val context = app ?: if (memory != null) throw IOException("历史存储尚未初始化。") else return null
         if (memory != null) {
@@ -146,9 +222,11 @@ object RustPublicServices {
             val url = request.url
             if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port)
                 throw IOException("历史请求连接已切换。")
-            if (!url.encodedPath.startsWith("/api/memory/")) throw IOException("无效历史请求。")
-            return memoryRoute(context, request, memory)
+            if (!url.encodedPath.startsWith(if (cp != null) "/api/checkpoints/" else "/api/memory/")) throw IOException("无效存储请求。")
+            return memoryRoute(context, request, memory, checkpoint = cp != null)
         }
+        val guestAlias = (explorer || rawFile) && listOf("dir", "path").any { request.url.queryParameter(it)?.startsWith("/@agclio-guest/") == true }
+        if (guestAlias && (AuthPreferences.isRemoteEndpoint() || !managesLocal(context))) throw IOException("Local guest path is no longer available")
         if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
         val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull() ?: return null
         val url = request.url
@@ -246,8 +324,143 @@ object RustPublicServices {
             .header(session.authHeaderName, "1").build()
     }
 
+    /** Only the current local guest may open these read-only explorer scopes.
+     * Guest symlinks are not mapped to host paths; use the terminal for them. */
+    private val guestSystemScopes = mapOf("/etc" to "etc", "/var/log" to "logs",
+        "/etc/apt" to "apt", "/etc/apk" to "apk", "/etc/yum.repos.d" to "rpm",
+        "/root/.config" to "config", "/opt/agclio" to "tools")
+
+    private fun guestRootIdentity(context: Context, runtime: RuntimeEnvironment.IndependentLinux): String {
+        val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).absoluteFile
+        require(root.canonicalFile == root && root.isDirectory) { "Guest rootfs unavailable" }
+        val stat = android.system.Os.stat(root.absolutePath)
+        return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
+    }
+
+    fun systemExplorerPath(context: Context, distro: LinuxTerminalRuntime, guestPath: String): String {
+        require(!AuthPreferences.isRemoteEndpoint() && managesLocal(context)) { "Local file service unavailable" }
+        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
+            ?: error("Select the independent Linux environment first")
+        require(runtime.distro == distro && runtime.isInstalled) { "Select this distribution in runtime settings first" }
+        LinuxEnvironmentLease.use(context, distro).use {
+            val base = "/@agclio-guest/" + distro.container + "/" + persistenceHomeIdentity(context, runtime)
+            if (guestPath == "/root") return base + "/root"
+            val scope = requireNotNull(guestSystemScopes[guestPath]) { "Unsupported guest directory" }
+            val root = LinuxEnvironmentManager.rootfs(context, distro).absoluteFile
+            val target = File(root, guestPath.removePrefix("/"))
+            require(target.canonicalFile == target && target.isDirectory) { "Directory missing or linked; use guest terminal" }
+            return base + "/system/" + guestRootIdentity(context, runtime) + "/" + scope
+        }
+    }
+
+    private fun guestExplorerRoute(context: Context, request: Request, operation: String, input: String?): Request {
+        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
+            ?: throw IOException("当前环境不是独立 Linux。")
+        if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")
+        val identity = persistenceHomeIdentity(context, runtime)
+        val base = "/@agclio-guest/" + runtime.distro.container + "/" + identity
+        val rootIdentity = if (input?.startsWith(base + "/system/") == true) guestRootIdentity(context, runtime) else null
+        val systemBase = rootIdentity?.let { base + "/system/" + it + "/" }
+        val systemScope = systemBase?.let { prefix ->
+            require(input != null && input.startsWith(prefix)) { "Guest rootfs changed" }
+            input.removePrefix(prefix).substringBefore('/').also { require(it in guestSystemScopes.values) }
+        }
+        val prefix = if (systemScope != null) systemBase + systemScope else base + "/root"
+        if (operation != "roots" && (input == null || input != prefix && !input.startsWith(prefix + "/"))) {
+            throw IOException("Linux 文件所属环境已切换，请重新打开文件管理器。")
+        }
+        if (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw"))
+            throw IOException("Linux 文件当前只支持浏览、搜索和下载。")
+        LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
+        val session = host(context)
+        check(RuntimeEnvironments.current(context).identity == runtime.identity &&
+            persistenceHomeIdentity(context, runtime) == identity && managesLocal(context) &&
+            (rootIdentity == null || guestRootIdentity(context, runtime) == rootIdentity)) { "Linux 环境已切换。" }
+        val address = session.baseUrl.toHttpUrl()
+        val url = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+            .encodedPath("/api/fs/guest/" + operation).removeAllQueryParameters("dir")
+        if (input != null) url.setQueryParameter("path", input)
+        val builder = request.newBuilder().url(url.build()).removeHeader("Host")
+            .removeHeader(AuthPreferences.currentFramedHeader).removeHeader("Authorization").removeHeader("Cookie")
+            .removeHeader("X-Agclio-Guest-System-Scope").removeHeader("X-Agclio-Guest-Root-Identity")
+            .header(session.authHeaderName, "1")
+            .header("X-Agclio-Persistence-Environment", runtime.distro.container)
+            .header("X-Agclio-Persistence-Home-Identity", identity)
+        if (systemScope != null) builder.header("X-Agclio-Guest-System-Scope", systemScope)
+            .header("X-Agclio-Guest-Root-Identity", checkNotNull(rootIdentity))
+        return builder.build()
+    }
+
+    private fun termuxHomeRoot(context: Context): File {
+        val root = File(context.filesDir.canonicalFile, "home")
+        if (root.canonicalFile != root || !root.isDirectory) throw IOException("Termux HOME 不可用。")
+        return root
+    }
+
+    // Lexical mapping only; the Rust reader independently checks every
+    // component using directory descriptors, without following symlinks.
+    private fun termuxHomePath(context: Context, input: String): String {
+        val root = termuxHomeRoot(context).toPath()
+        val configured = LocalEnvironmentManager.getHomeDir(context).absoluteFile.toPath()
+        val expanded = when {
+            input == "~" -> root.toString()
+            input.startsWith("~/") -> root.resolve(input.removePrefix("~/")).toString()
+            else -> input
+        }
+        val path = File(expanded).toPath()
+        if (!path.isAbsolute || path.normalize() != path) throw IOException("无效 Termux 路径。")
+        val relative = when {
+            path.startsWith(configured) -> configured.relativize(path)
+            path.startsWith(root) -> root.relativize(path)
+            else -> throw IOException("此路径不属于 Termux HOME。")
+        }
+        return root.resolve(relative).toString()
+    }
+
+    fun isReadOnlyTermuxPath(path: String): Boolean {
+        val context = app ?: return false
+        if (!managesLocal(context) || RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux) return false
+        return runCatching {
+            val candidate = File(termuxHomePath(context, path)).toPath()
+            !candidate.startsWith(LocalEnvironmentManager.getProjectsDir(context).canonicalFile.toPath())
+        }.getOrDefault(false)
+    }
+
+    private fun termuxHomeRoute(context: Context, request: Request, operation: String, input: String?): Request {
+        if (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw"))
+            throw IOException("Termux HOME 当前仅开放只读访问。")
+        val root = termuxHomeRoot(context)
+        fun identity(): String {
+            val stat = android.system.Os.stat(root.absolutePath)
+            return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
+        }
+        val before = identity()
+        val mapped = input?.let { termuxHomePath(context, it) }
+        val session = host(context)
+        if (!managesLocal(context) || RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux ||
+            termuxHomeRoot(context) != root || identity() != before) throw IOException("Termux 环境已切换。")
+        val address = session.baseUrl.toHttpUrl()
+        val url = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+            .encodedPath("/api/fs/termux/" + operation).removeAllQueryParameters("dir")
+        if (mapped != null) url.setQueryParameter("path", mapped)
+        return request.newBuilder().url(url.build()).removeHeader("Host")
+            .removeHeader(AuthPreferences.currentFramedHeader).removeHeader("Authorization").removeHeader("Cookie")
+            .header(session.authHeaderName, "1").header("X-Agclio-Termux-Home-Identity", before).build()
+    }
+
     private fun explorerRoute(context: Context, request: Request): Request? {
         val path = request.url.encodedPath
+        val inputPath = request.url.queryParameter("dir") ?: request.url.queryParameter("path")
+        if (request.method in setOf("GET", "HEAD") &&
+            (inputPath?.startsWith("/@agclio-guest/") == true ||
+                path == "/api/fs/roots" && RuntimeEnvironments.current(context) is RuntimeEnvironment.IndependentLinux)) {
+            return guestExplorerRoute(context, request, path.removePrefix("/api/fs/"), inputPath)
+        }
+        if (RuntimeEnvironments.current(context) is RuntimeEnvironment.Termux &&
+            request.method in setOf("GET","HEAD") &&
+            (path == "/api/fs/roots" || inputPath != null && inputPath != "~" && isReadOnlyTermuxPath(inputPath))) {
+            return termuxHomeRoute(context, request, path.removePrefix("/api/fs/"), inputPath)
+        }
         val reads = setOf("/api/fs/roots", "/api/fs/browse", "/api/fs/stat", "/api/fs/search", "/api/fs/raw", "/api/fs/archive/list")
         val writes = setOf("/api/fs/new", "/api/fs/rename", "/api/fs/chmod", "/api/fs/delete", "/api/fs/transfer", "/api/fs/compress", "/api/fs/extract")
         val jsonWrite = request.method == "POST" && path in writes
@@ -310,7 +523,7 @@ object RustPublicServices {
 
     private val gitReads = setOf("status", "config", "branches", "diff", "log",
         "commit/details", "commit/diff", "commit/content")
-    private val gitWrites = setOf("init", "config", "checkout", "stage", "unstage", "discard",
+    private val gitWrites = setOf("init", "config", "checkout", "branch/create", "stage", "unstage", "discard",
         "commit", "push", "pull", "stash", "stash/pop")
 
     private fun gitRoute(context: Context, request: Request): Request? {
@@ -334,27 +547,41 @@ object RustPublicServices {
             json.put("project", projectPath(context, json.optString("project"), false))
             builder.method(request.method, json.toString().toRequestBody("application/json".toMediaType()))
         }
-        // Resolve the exact selected Linux launch plan. Shared tools inject
-        // Git's exec path, templates and CA bundle into the guest environment.
+        // Both environments use the same Rust Git request generation and
+        // process supervisor. Only the launch prefix and project mapping vary.
         val binding = try {
             runBlocking(Dispatchers.IO) {
-                val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
-                    ?: throw IOException("当前环境不能运行 Git。")
+                val runtime = RuntimeEnvironments.current(context)
                 check(runtime.isInstalled && runtime.supportsStdio)
                 val identity = runtime.identity
                 val executable = runtime.resolveExecutable("git", runtime.homePath)
-                val plan = runtime.plan(RuntimeLaunchRequest(listOf(executable), runtime.homePath,
-                    mapOf("GIT_TERMINAL_PROMPT" to "0", "LC_ALL" to "C")))
+                val overrides = mapOf("GIT_TERMINAL_PROMPT" to "0", "LC_ALL" to "C")
+                val payload = when (runtime) {
+                    is RuntimeEnvironment.IndependentLinux -> {
+                        val plan = runtime.plan(RuntimeLaunchRequest(listOf(executable), runtime.homePath, overrides))
+                        JSONObject()
+                            .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
+                            .put("cwd", plan.cwd)
+                            .put("env", JSONObject(plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }))
+                            .put("guest_root", LinuxEnvironmentManager.GUEST_PROJECTS)
+                    }
+                    is RuntimeEnvironment.Termux -> {
+                        val binary = File(executable)
+                        check(!TermuxProcessEnvironment.isGlibcExecutable(binary)) { "请选择 Termux 原生 Git。" }
+                        JSONObject()
+                            .put("argv", JSONArray(listOf(executable)))
+                            .put("cwd", runtime.homePath)
+                            .put("env", JSONObject(TermuxProcessEnvironment.variables(context) + overrides))
+                            .put("guest_root", File(runtime.projectsPath).canonicalPath)
+                    }
+                    else -> throw IOException("当前环境不能运行 Git。")
+                }
                 val session = LocalServerManager.ensureRustHost(context)
                 check("git-runtime-binding" in session.capabilities) { "Rust 宿主缺少 Git 运行绑定能力。" }
                 check(managesLocal(context) && RuntimeEnvironments.current(context).identity == identity) {
                     "运行环境已切换，请重试。"
                 }
-                val generation = session.call("/api/local/git/bind", JSONObject()
-                    .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
-                    .put("cwd", plan.cwd)
-                    .put("env", JSONObject(plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }))
-                    .put("guest_root", LinuxEnvironmentManager.GUEST_PROJECTS)).getString("generation")
+                val generation = session.call("/api/local/git/bind", payload).getString("generation")
                 session to generation
             }
         } catch (e: CancellationException) { throw e }

@@ -623,7 +623,7 @@ fun LocalTerminalContent(
                                 setTerminalSizeListener { cols, rows, widthPx, heightPx ->
                                     activeSession.updateSize(cols, rows, widthPx, heightPx)
                                 }
-                                attachSession(activeSession.terminalSession, activeSession.serviceOwned)
+                                attachSession(activeSession.terminalSession, activeSession.externalEmulator)
                                 activeSession.terminalSession.emulator?.setCursorStyle()
                                 currentTerminalView = this
                                 if (showKeyboardOnOpen) post {
@@ -638,7 +638,7 @@ fun LocalTerminalContent(
                             tv.setTextSize(terminalTextSize)
                             if (tv.currentSession != activeSession.terminalSession) {
                                 tv.setTerminalSizeListener(null)
-                                tv.attachSession(activeSession.terminalSession, activeSession.serviceOwned)
+                                tv.attachSession(activeSession.terminalSession, activeSession.externalEmulator)
                                 activeSession.terminalSession.emulator?.setCursorStyle()
                             }
                             tv.setTerminalInputListener(object : TerminalView.TerminalInputListener {
@@ -892,7 +892,7 @@ fun LocalTerminalContent(
                                 )
                                 if (AndroidHostRuntime.rustAvailable(context)) {
                                     DsActionItem(
-                                        text = { Text("${distro.title} · $executorName · 后台持久（与主进程互斥）") },
+                                        text = { Text("${distro.title} · $executorName · 后台持久") },
                                         onClick = {
                                             isTabsMenuExpanded = false
                                             LocalTerminalManager.openPersistentLinuxTerminal(context, distro, policy)

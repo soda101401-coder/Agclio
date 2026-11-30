@@ -21,7 +21,6 @@ import java.nio.file.attribute.BasicFileAttributes
  */
 internal object SharedCliReuse {
     private const val TAG = "SharedCliReuse"
-    private val lock = Any()
     private val names = listOf("claude", "opencode", "codex", "codex-acp")
 
     private fun present(file: File) = Files.exists(file.toPath(), NOFOLLOW_LINKS)
@@ -183,10 +182,11 @@ internal object SharedCliReuse {
         }
     }
 
-    fun prepare(context: Context, distro: LinuxTerminalRuntime, kernelExec: Boolean = false) = synchronized(lock) {
-        if (distro.libc != RuntimeLibc.GLIBC || !LinuxEnvironmentManager.installed(context, distro)) return@synchronized
+    fun prepare(context: Context, distro: LinuxTerminalRuntime, kernelExec: Boolean = false) =
+        LinuxPreparationGate.withLock(context, distro) {
+        if (distro.libc != RuntimeLibc.GLIBC || !LinuxEnvironmentManager.installed(context, distro)) return@withLock
         val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
-        val home = child(root, "root") ?: return@synchronized
+        val home = child(root, "root") ?: return@withLock
         // Resolve other environments only after acquiring their own use lease.
         // Reuse is optional; an occupied or recovering source is skipped.
         val sources: List<LinuxTerminalRuntime?> = listOf(null) + LinuxTerminalRuntime.entries.filter {
@@ -201,26 +201,26 @@ internal object SharedCliReuse {
                 if (managed) continue
                 for (source in sources) {
                     val sourceLease = if (source == null) null else
-                        runCatching { LinuxEnvironmentLease.use(context, source) }.getOrNull() ?: continue
+                        (runCatching { LinuxEnvironmentLease.use(context, source) }.getOrNull() ?: continue)
                     try {
-                    val sourceHome = if (source == null) LocalEnvironmentManager.getHomeDir(context)
-                        else if (LinuxEnvironmentManager.installed(context, source))
-                            child(LinuxEnvironmentManager.rootfs(context, source), "root") ?: continue
-                        else continue
-                    val file = legacy(sourceHome, name, source == null) ?: continue
-                    if (name == "codex") {
-                        val bundle = codexBundle(sourceHome, file)
-                        if (bundle != null) {
-                            copyBundle(bundle, sourceHome, home, dest)
+                        val sourceHome = if (source == null) LocalEnvironmentManager.getHomeDir(context)
+                            else if (LinuxEnvironmentManager.installed(context, source))
+                                child(LinuxEnvironmentManager.rootfs(context, source), "root") ?: continue
+                            else continue
+                        val file = legacy(sourceHome, name, source == null) ?: continue
+                        if (name == "codex") {
+                            val bundle = codexBundle(sourceHome, file)
+                            if (bundle != null) {
+                                copyBundle(bundle, sourceHome, home, dest)
+                            } else {
+                                // Never separate an executable from an unknown multi-file package.
+                                if (file != File(sourceHome.canonicalFile, ".local/bin/codex")) continue
+                                copyExecutable(file, dest, RuntimeLibc.GLIBC)
+                            }
                         } else {
-                            // Never separate an executable from an unknown multi-file package.
-                            if (file != File(sourceHome.canonicalFile, ".local/bin/codex")) continue
                             copyExecutable(file, dest, RuntimeLibc.GLIBC)
                         }
-                    } else {
-                        copyExecutable(file, dest, RuntimeLibc.GLIBC)
-                    }
-                    if (present(dest)) break
+                        if (present(dest)) break
                     } finally { sourceLease?.close() }
                 }
             } catch (failure: Exception) {
