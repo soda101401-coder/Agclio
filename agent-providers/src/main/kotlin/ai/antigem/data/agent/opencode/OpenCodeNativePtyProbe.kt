@@ -50,6 +50,7 @@ internal object OpenCodeNativePtyProbe {
         val title = "agclio-probe-" + UUID.randomUUID()
         var id: String? = null
         var code: Int? = null
+        var locationQuery = ""
         var reason: String? = null
         var removed = false
         try {
@@ -59,18 +60,19 @@ internal object OpenCodeNativePtyProbe {
             if (owned == null) {
                 reason = "Native PTY creation outcome unconfirmed; not retried"
             } else {
-                if (transport != null) {
-                    val directory = ((created as? JsonObject)?.get("location") as? JsonObject)
-                        ?.get("directory")?.let { (it as? JsonPrimitive)?.takeIf { v -> v.isString }?.content }
-                    if (directory == null || !directory.startsWith("/") || !transport(owned, directory)) {
-                        error("Native PTY transport not confirmed")
-                    }
+                val directory = ((created as? JsonObject)?.get("location") as? JsonObject)
+                    ?.get("directory")?.let { (it as? JsonPrimitive)?.takeIf { v -> v.isString }?.content }
+                    ?.takeIf { it.startsWith("/") && '\u0000' !in it }
+                if (directory != null) locationQuery = "?location%5Bdirectory%5D=" +
+                    java.net.URLEncoder.encode(directory, "UTF-8")
+                if (transport != null && (directory == null || !transport(owned, directory))) {
+                    error("Native PTY transport not confirmed")
                 }
                 val deadline = System.nanoTime() + 8_000_000_000L
                 code = exit(created, owned, title)
                 while (code == null && System.nanoTime() < deadline) {
                     delay(200)
-                    val snapshot = call("GET", "/pty/$owned", null)
+                    val snapshot = call("GET", "/pty/$owned$locationQuery", null)
                     if (identity(snapshot, title) != owned) {
                         reason = "Native PTY identity changed"
                         id = null // Ownership no longer verified; do not remove another session.
@@ -88,7 +90,10 @@ internal object OpenCodeNativePtyProbe {
             val owned = id
             if (owned != null) withContext(NonCancellable) {
                 try {
-                    removed = call("DELETE", "/pty/$owned", null) == JsonNull
+                    val current = call("GET", "/pty/$owned$locationQuery", null)
+                    if (identity(current, title) == owned) {
+                        removed = call("DELETE", "/pty/$owned$locationQuery", null) == JsonNull
+                    }
                 } catch (_: Exception) {
                     // Generation mismatch or lost response: never retry on a replacement server.
                 }

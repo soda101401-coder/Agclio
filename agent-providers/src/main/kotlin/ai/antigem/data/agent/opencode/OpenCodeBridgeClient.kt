@@ -234,12 +234,12 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             "OpenCode server is not running"
         }
         val probeHttp = directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
-        return OpenCodeNativePtyProbe.inspect(binding.generation) { method, path, body ->
+        return OpenCodeNativePtyProbe.inspect(binding.generation, call = { method, path, body ->
             val rb = body?.let { OpenCodeJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
             val request = Request.Builder().url(url("/x$path")).method(method, rb).build()
             val text = execute(request, binding, probeHttp)
             if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
-        }
+        })
     }
 
     /** Full native PTY transport fixture: ticket, replay cursor, text/binary input, resize and exit. */

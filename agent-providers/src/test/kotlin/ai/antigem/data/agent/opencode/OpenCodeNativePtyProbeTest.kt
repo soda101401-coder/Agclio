@@ -24,6 +24,13 @@ class OpenCodeNativePtyProbeTest {
         assertNull(OpenCodeNativePtyProbe.exit(reply(), "pty_other", "fixture"))
     }
 
+    @Test fun nativeCursorMustBeTypedAndNonNegative() {
+        fun frame(json: String) = okio.ByteString.of(*(byteArrayOf(0) + json.toByteArray()))
+        assertEquals(42L, OpenCodeNativePtyTransport.cursor(frame("""{"cursor":42}""")))
+        assertNull(OpenCodeNativePtyTransport.cursor(frame("""{"cursor":"42"}""")))
+        assertNull(OpenCodeNativePtyTransport.cursor(frame("""{"cursor":-1}""")))
+    }
+
     @Test fun interactiveFixtureIsTimeBound() {
         val p = OpenCodeNativePtyProbe.request("fixture", true)
         val args = p["args"] as JsonArray

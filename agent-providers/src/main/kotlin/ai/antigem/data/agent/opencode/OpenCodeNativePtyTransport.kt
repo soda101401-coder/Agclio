@@ -45,11 +45,12 @@ internal object OpenCodeNativePtyTransport {
         val output = StringBuilder()
         val lock = Any()
         val attached = CompletableDeferred<Boolean>()
+        val overflow = java.util.concurrent.atomic.AtomicBoolean(false)
         val closed = CompletableDeferred<Int>()
         val listener = object : WebSocketListener() {
             private fun append(text: String) = synchronized(lock) {
                 if (output.length + text.length <= 16384) output.append(text)
-                else attached.complete(false)
+                else { overflow.set(true); attached.complete(false) }
                 Unit
             }
             override fun onMessage(webSocket: WebSocket, text: String) { append(text) }
@@ -72,10 +73,10 @@ internal object OpenCodeNativePtyTransport {
         val socket = connect(ticket, listener)
         suspend fun contains(vararg expected: String): Boolean = withTimeoutOrNull(3500) {
             while (!synchronized(lock) { expected.all { output.contains(it) } }) {
-                if (closed.isCompleted) return@withTimeoutOrNull false
+                if (closed.isCompleted || overflow.get()) return@withTimeoutOrNull false
                 delay(25)
             }
-            true
+            !overflow.get()
         } ?: false
         try {
             if (withTimeoutOrNull(3500) { attached.await() } != true || !contains("agclio-ready")) return false
@@ -86,7 +87,7 @@ internal object OpenCodeNativePtyTransport {
             })
             if (!socket.send("size\n") || !contains("31 93")) return false
             if (!socket.send("quit\n")) return false
-            return withTimeoutOrNull(3500) { closed.await() } == 1000
+            return withTimeoutOrNull(3500) { closed.await() } == 1000 && !overflow.get()
         } finally {
             socket.cancel()
         }
