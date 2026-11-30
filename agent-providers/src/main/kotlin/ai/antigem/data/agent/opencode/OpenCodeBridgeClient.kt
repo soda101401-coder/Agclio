@@ -31,6 +31,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -315,7 +317,11 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         internal val native: Boolean,
         internal val runtimeId: String?,
         internal val connection: RustOpenCodeRuntime.Connection?
-    )
+    ) {
+        val isNative: Boolean get() = native
+        val isNativeConnected: Boolean get() = native && connection != null
+        fun supportsNativeOperation(id: String): Boolean = native && connection?.operations?.contains(id) == true
+    }
 
     suspend fun mcpLocation(directory: String?): McpLocation = withContext(Dispatchers.IO) {
         require(directory == null || (directory.startsWith("/") && '\u0000' !in directory))

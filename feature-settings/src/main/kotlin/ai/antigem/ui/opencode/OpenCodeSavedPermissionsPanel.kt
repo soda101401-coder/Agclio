@@ -35,7 +35,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
         failure = null
         try {
             val current = backend.client.mcpLocation(directory)
-            if (current.native && current.connection == null) error("OpenCode 原生服务尚未连接。")
+            if (current.isNative && !current.isNativeConnected) error("OpenCode 原生服务尚未连接。")
             val result = backend.client.savedPermissions(current).getOrThrow()
             location = current
             permissions = result
@@ -52,10 +52,10 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
 
     LaunchedEffect(directory, backend) { reload() }
     val canEdit = location?.let {
-        !it.native || it.connection?.operations?.contains("permission.saved.update") == true
+        !it.isNative || it.supportsNativeOperation("permission.saved.update")
     } == true
     val canRemove = location?.let {
-        !it.native || it.connection?.operations?.contains("permission.saved.remove") == true
+        !it.isNative || it.supportsNativeOperation("permission.saved.remove")
     } == true
 
     SettingsContentCard {
@@ -120,12 +120,12 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                 )
             }
         }
-        if (location?.native == true && (!canEdit || !canRemove) && permissions.orEmpty().isNotEmpty()) {
+        if (location?.isNative == true && (!canEdit || !canRemove) && permissions.orEmpty().isNotEmpty()) {
             val unavailable = listOfNotNull(
                 "编辑".takeIf { !canEdit },
                 "撤销".takeIf { !canRemove }
             ).joinToString("、")
-            DsHintBanner(text = "当前 OpenCode 版本未声明$unavailable接口；其余已支持的操作仍可使用。")
+            DsHintBanner(text = "当前 OpenCode 版本未声明${unavailable}接口；其余已支持的操作仍可使用。")
         }
     }
 

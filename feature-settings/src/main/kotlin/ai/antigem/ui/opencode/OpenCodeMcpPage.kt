@@ -136,7 +136,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
             location = current
             servers = result
             error = null
-            if (current.native && current.connection == null) {
+            if (current.isNative && !current.isNativeConnected) {
                 resourceCatalog = null
                 resourceError = "OpenCode 原生服务尚未连接，暂时无法读取资源目录。"
             } else {
@@ -319,7 +319,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
                             Column(Modifier.weight(1f)) {
                                 Text(resource.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    listOf(resource.server, resource.mimeType).filter { it.isNotBlank() }.joinToString(" · "),
+                                    listOfNotNull(resource.server, resource.mimeType).filter { it.isNotBlank() }.joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -339,7 +339,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
                             Column(Modifier.weight(1f)) {
                                 Text(template.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    listOf(template.server, template.mimeType, "模板").filter { it.isNotBlank() }.joinToString(" · "),
+                                    listOfNotNull(template.server, template.mimeType, "模板").filter { it.isNotBlank() }.joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
