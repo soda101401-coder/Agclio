@@ -219,7 +219,7 @@ fun NativeCliTerminalDialog(
     if (stage == HandoffStage.CONFIRM_AGY_FEEDBACK) {
         DsConfirmDialog(
             title = "AGY 原生状态反馈",
-            message = "仅本次终端接收官方 Statusline 状态，不发送模型请求、不修改全局配置。已配置的自定义状态栏保持原样；不支持时仍正常打开终端。",
+            message = "独立 AGY 终端，不接管当前聊天。可通过 /resume 选择原生历史，但请勿打开仍由其他客户端控制的会话。仅本次可选接收 Statusline，不发送额外模型请求、不修改全局配置；不支持时仍普通打开。",
             confirmLabel = "启用并打开",
             dismissLabel = "取消",
             onConfirm = { observeAgyStatusline = true; stage = HandoffStage.RUNNING_TERMINAL },
@@ -297,7 +297,7 @@ fun NativeCliTerminalDialog(
             else -> "运行中"
         }
         val isSameSessionMode = attachSameSession && canResumeSameSession
-        val badgeText = if (isSameSessionMode) "同一会话衔接" else "共享工作区"
+        val badgeText = if (agent == AgentKind.AGY) "独立原生终端" else if (isSameSessionMode) "同一会话衔接" else "共享工作区"
         val displayDir = workingDir?.trim()?.takeIf { it.isNotEmpty() } ?: "默认工作区"
 
         Column(
@@ -518,6 +518,9 @@ private fun AgyStatuslineLease.Snapshot.detailLines(): List<String> = buildList 
         obj?.opt(key)?.takeUnless { it == org.json.JSONObject.NULL }?.toString() ?: "未知"
     add("CLI 版本：${text("version") ?: "未知"}")
     add("原生会话：$nativeSessionId")
+    add("账号：${text("email") ?: "未知"}")
+    add("采集时间：${java.time.Instant.ofEpochMilli(observedAtMs)}")
+    add("套餐：${text("plan_tier") ?: "未知"}")
     val context = objectValue("context_window")
     val size = (context?.opt("context_window_size") as? Number)?.toLong()?.takeIf { it > 0 }
     add("上下文窗口：${size ?: "未知"} · 已用 ${value(context, "used_percentage")}%")

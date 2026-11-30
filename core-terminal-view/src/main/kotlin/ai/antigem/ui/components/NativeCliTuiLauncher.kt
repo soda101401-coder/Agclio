@@ -76,10 +76,10 @@ object NativeCliTuiLauncher {
         AgentKind.AGY -> NativeCliCapability(
             agent = AgentKind.AGY,
             supported = true,
-            supportsSameSessionResume = true,
+            supportsSameSessionResume = false,
             cliBinary = "agy",
             displayName = "Antigravity CLI",
-            handoffNote = "共享当前项目目录、登录账户与 ~/.gemini/antigravity-cli/conversations 轨迹库；如存在有效会话 ID，将通过 agy --conversation 打开原生会话，返回后统一聊天自动刷新历史。"
+            handoffNote = "独立官方终端。/resume 打开原生历史；仅在确认原会话已停止、没有后台任务和待决交互后选择历史。ACP/Hub 与 TUI 同会话接管尚未验收。"
         )
     }
 
@@ -141,10 +141,10 @@ object NativeCliTuiLauncher {
             }
 
             AgentKind.AGY -> {
+                require(sessionId == null) { "AGY same-session launch requires verified native ownership and is not enabled." }
                 val exe = bin ?: "agy"
                 val settings = agySettings?.let { " --settings ${shellQuote(it)}" }.orEmpty()
-                val resume = trimmedId?.let { " --conversation ${shellQuote(it)}" }.orEmpty()
-                "$exe$settings$resume"
+                "$exe$settings"
             }
         }
 
@@ -170,7 +170,7 @@ object NativeCliTuiLauncher {
         observeAgyStatusline: Boolean = false,
     ): LocalPtySession? {
         val capability = capabilityFor(agent)
-        if (!capability.supported) return null
+        if (!capability.supported || (agent == AgentKind.AGY && sessionId != null)) return null
 
         val effectiveSessionId = if (capability.supportsSameSessionResume) sessionId else null
         val resolvedDir = workingDir?.trim()?.takeIf { it.isNotEmpty() }?.let {

@@ -220,7 +220,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         }
         if (cliAvailable == true && account?.state == "authenticated") {
             DsSettingsGroup(1) {
-                DsSettingsRow(title = "官方额度与 AI Credits", subtitle = "独立原生终端 · /usage、/credits",
+                DsSettingsRow(title = "AGY 官方终端", subtitle = "原生历史 /resume · 额度 /usage、/credits",
                     icon = DsRoundedIcons.Terminal, enabled = !busy && terminal == null && !installing,
                     onClick = { showQuotaTerminal = true })
             }

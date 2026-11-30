@@ -1567,13 +1567,14 @@ fun ChatScreen(
                 // ACP's app-local conversation ID is not the native CLI's
                 // resumable ID. Until native history handoff is verified,
                 // launch the built-in AGY as an independent terminal.
-                conversationId = currentConv?.id.takeUnless { isAcpChat },
+                conversationId = currentConv?.id.takeUnless { isAcpChat || activeAgent == ai.antigem.domain.model.AgentKind.AGY },
                 workingDir = conversationDirectory.takeIf { it.isNotBlank() },
                 isFrontendTurnActive = isActivelyRunning && !isAcpChat,
                 onStopFrontendTurn = { viewModel.stopStreaming() },
                 onDismissAndRefresh = {
                     showNativeCliTerminal = false
-                    viewModel.refreshCurrentConversation()
+                    // AGY is an independent native terminal, not a verified handoff.
+                    if (activeAgent != ai.antigem.domain.model.AgentKind.AGY) viewModel.refreshCurrentConversation()
                 },
                 binaryOverride = detectedBinary,
                 verifySameSessionHandoff = if (activeAgent == ai.antigem.domain.model.AgentKind.CODEX) {

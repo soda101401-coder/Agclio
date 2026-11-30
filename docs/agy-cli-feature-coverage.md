@@ -30,7 +30,7 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 
 插件：本地 AGY ACP 的 Skills & Plugins 入口改为官方 `agy plugin list --json`，展示实际版本、来源、启用状态及 skills/agents/rules/mcpServers/hooks 名称；安装支持官方目录 `@antigravity-plugins-official` 与 `@antigravity-plugins-partners`，启停和卸载通过官方子命令，操作前后读取实际清单核对结果。其他协议继续使用已有 Hub 页面。独立 Skills、Rules、Hooks 已接入原生文件编辑；CLI 有效列表仍使用官方接口或终端；不能把插件内组件清单当作全部工具目录。尚无证据表明 ACP 提供完整工具定义枚举，不能通过猜测工具名或额外模型请求补齐。已删除手动模型探测入口及其实现。
 
-TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>`；AGY ACP 与 TUI 同会话交接仍待设备验证，当前 ACP 入口仍启动独立 TUI。不要在 ACP 活跃时并行接管同一原生会话。
+TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>`；AGY ACP/Hub 与 TUI 跨模式同会话交接未验收。所有 AGY 应用聊天入口只启动独立 TUI，禁止向 launcher 传递应用 ID；官方 /resume 可由用户在原生终端选择历史。禁止并行操作相同会话。
 
 官方参考：https://antigravity.google/docs/plugins 、https://antigravity.google/docs/cli/reference 、https://antigravity.google/docs/ide/extensions/acp 。
 
@@ -155,3 +155,5 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - ACP Token 统计：ChatMessage 单独保留 prompt result 中已报告的原生非负整数（含显式 0、缺省保持缺省），消息底部复用用量入口展示全部字段及未知值，不将重叠缓存/思考重复相加；完整且可加的旧 TokenUsage 仍只用于保守累计，标为 LAST_KNOWN，部分统计不补零或参加累计。当前上下文从同原生会话 usage_update 独立提取 used/size，即使仅一个字段也保留，详细分组仍依赖官方 /context。无单独模型请求 ID/计数时显示未知。旧历史未存 nativeReportedTokens 的消息继续原显示；不重写历史记录。未构建或测试。
 
 - 原生错误：新增 AGY 原生 RPC/result/已绑定根 Stop 事件分类；-32000 认证、1.5.20 -32002 会话不兼容，显式 QUOTA_EXHAUSTED 或带额度与恢复时间的 ResourceExhausted 才标订阅额度，普通 429 保留限流，403 保留权限拒绝；解析明确 reset 时间/Go duration，支持模型/上下文/服务错误、取消与未知。旧版正常结果包装错误优先由根 Stop 补充，不扫描普通聊天文本，不实现 SQLite 私有诊断。原生错误对象缺少明确原因时不推断。新增测试源码未执行。参考 RimZ payloads.rs、T3 AntigravityTurnOutcome.ts 与 1.5.20 release。未自动重试或重建会话。
+
+- 原生终端安全收口：禁用 AGY 的通用同会话恢复标志（包括 Hub），构造与打开路径拒绝 AGY 非空会话 ID，ChatScreen 不传应用 ID、不在独立终端退出后自动重连/刷新原 ACP/Hub 会话；账号页提供统一官方终端入口及 /resume、/usage、/credits 操作说明。Statusline 展示采集时间/套餐/账号。官方 1.5.19 支持 conversations list/clean、1.5.20 支持 compact 并明确 ACP 拒绝其他应用保存的会话（-32002），不证明 ACP/TUI 双向兼容。独立 TUI 原样开放 /help、/context、/tasks、/swarm board、/permissions、/mcp、/plugin、/skills、/hooks、/resume 等，用户不得用 /resume 并行打开正在被其他客户端控制的会话。原生 PTY 无法拦截用户自行输入的恢复命令；不宣称全局互斥。待真机验证 native ID、账户、runtime、cwd、profile、全空闲与退出后的原生 load，再设计同会话接管，现阶段不复制数据库、不模拟会话、不重发历史。未构建或测试。
