@@ -40,6 +40,21 @@ if [[ "$ABI" == arm64 ]]; then
         echo "The ARM64 Rust JNI directory must be an absolute path." >&2
         exit 1
     fi
+    # Fail before downloading or compiling PRoot if another required input is missing.
+    required_native=(
+        "$RUST_JNI_DIR/arm64-v8a/libagclio_runtime_core.so"
+        "$RUST_JNI_DIR/arm64-v8a/libagclio_local_bridge.so"
+        "$ROOT_DIR/app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so"
+    )
+    if [[ "$MODE" == release ]]; then
+        required_native+=("$RUST_JNI_DIR/arm64-v8a/libagclio_codex_cloud.so")
+    fi
+    for library in "${required_native[@]}"; do
+        if [[ ! -s "$library" || ! -r "$library" ]]; then
+            printf 'Missing ARM64 runtime input: %s\n' "$library" >&2
+            exit 1
+        fi
+    done
     # Build the selected locked source when no external bundle was staged.
     # The builder refuses existing output directories and never falls back.
     if [[ -z "$PROOT_DIR" ]]; then

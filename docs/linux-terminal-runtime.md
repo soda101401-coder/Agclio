@@ -16,6 +16,8 @@
 
 compileSdk 37.1、minSdk 37、targetSdk 28、NDK 28.2.13676358、ARM64 nativeLibraryDir 提取保持原配置；NDK 原生 API 与 targetSdk 行为策略分离。Crest 是 DEFAULT；KERNEL_EXEC 严格 PRoot；AUTO 仅在用户命令启动前固定探测并尝试 Crest→PRoot。Ubuntu + PRoot 是验收优先路线，不代表切换默认执行器。
 
+自研 Runtime 与 Bridge 使用仓库根目录 Rust 工具链，Android 交叉编译复用 `scripts/build-rust-android.sh`。发行版 rootfs、共享工具及 CLI 安装不属于 APK 编译；PRoot/Crest 保留各自来源锁和 ABI 校验，打包前复用匹配产物，不以语言统一为由改变执行器或数据格式。
+
 ## 2. PRoot 产物及选择契约
 
 | 来源 | 选择 | 允许用途 | 状态 |

@@ -52,8 +52,7 @@ jobs:
       - name: Build and test Rust execution core
         run: |
           set -euo pipefail
-          rustup toolchain install 1.92.0 --profile minimal --target aarch64-linux-android
-          export RUSTUP_TOOLCHAIN=1.92.0
+          rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal --target aarch64-linux-android
           cargo build --locked --manifest-path native/runtime-core/Cargo.toml
           python3 native/runtime-core/smoke.py native/runtime-core/target/debug/agclio-runtime-core
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -70,8 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           test -f native/codex-cloud/Cargo.lock || { echo "::error::Review and commit native/codex-cloud/Cargo.lock first"; exit 1; }
-          rustup toolchain install 1.99.1 --profile minimal --target aarch64-linux-android
-          export RUSTUP_TOOLCHAIN=1.99.1
+          rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal --target aarch64-linux-android
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
 

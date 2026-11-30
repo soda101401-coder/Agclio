@@ -28,6 +28,9 @@
 
 ## 4. 构建与发布
 
+- 自研 Rust 统一继承仓库根目录 `rust-toolchain.toml`；禁止子模块、CI 或构建脚本另行指定版本。Edition 2024 是迁移目标，须先运行 `cargo fix --edition` 并通过锁定依赖与 Android 交叉编译验证。Codex Cloud 保留独立锁和构建边界，不把上游依赖带入 Runtime 或 Bridge。
+- Android Rust 交叉编译统一使用 `scripts/build-rust-android.sh`；各组件原入口仅委托。Linux rootfs、Agent CLI 和 Guest 执行器独立更新；优先复用通过来源、ABI 和校验的产物，不把发行版或第三方原生实现改写为 Rust。禁止把独立 Linux 与 Termux 的不兼容二进制混用。
+
 - 正式 APK 与运行环境使用 Agclio 自己的发布渠道，保持两者独立更新及版本兼容。
 - 构建依据经过验证的 main 提交或由其派生的短期发布候选，记录完整提交 SHA、源分支、工作区状态、versionCode 与产物校验信息。
 - 保持现有应用 ID、签名证书及更新兼容性，除非用户明确授权迁移。签名材料与凭据保存在仓库外。

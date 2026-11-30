@@ -1,6 +1,6 @@
 # 构建 AntiGem 简体中文版
 
-正式 ARM64 构建使用 JDK 21、Android SDK、NDK 28.2.13676358、Rust 工具链（按各原生构建脚本）、Python ≥3.12、Git、make 和必要 Linux 工具。正式 APK 由 GitHub Actions 构建。本地 Go Bridge 已从 Gradle 和 CI 构建任务移除。
+正式 ARM64 构建使用 JDK 21、Android SDK、NDK 28.2.13676358、Rust 1.99.1（根目录 rust-toolchain.toml）、Python ≥3.12、Git、make 和必要 Linux 工具。正式 APK 由 GitHub Actions 构建。本地 Go Bridge 已从 Gradle 和 CI 构建任务移除。
 安装 SDK Platform 37.1、Termux:AM 所需的 SDK Platform 36 和 Build Tools 36.0.0，并通过 `ANDROID_HOME` 指定 SDK 路径。
 Gradle 版本由仓库中的 Wrapper 固定。
 
@@ -34,7 +34,7 @@ git fetch upstream --tags
 ./gradlew :app:testDebugUnitTest --watch-fs
 ```
 
-ARM64 正式本地打包前，先准备与当前提交一致的 Rust Runtime、Rust Local Bridge 和 Codex Cloud 三个 ELF，并放到同一个 `jniLibs/arm64-v8a/`；Crest 放到 `app/build/crest`。Codex Cloud 使用提交的独立 Cargo.lock 和 Rust 1.99.1；Runtime Core 和 Local Bridge 使用 Rust 1.92.0。PRoot 正式使用当前锁定 c0b2d09 + enhanced（含 0011），脚本默认直接生成新外部源码 bundle；如本机不是锁定的 Linux x86_64 NDK 构建宿主，先在匹配宿主准备并传入 `--proot-dir=/absolute/source-bundle`。不使用旧 deb 回退，不要求隔离预览，不关闭 release variant。可以用云端工作流的原生编译步骤准备这些输入，然后在本地运行：
+ARM64 正式本地打包前，先准备与当前提交一致的 Rust Runtime、Rust Local Bridge 和 Codex Cloud 三个 ELF，并放到同一个 `jniLibs/arm64-v8a/`；Crest 放到 `app/build/crest`。三个自研 Rust 组件均继承根目录 Rust 1.99.1；现有独立 Cargo.lock 暂保留。三个 build-android.sh 委托 scripts/build-rust-android.sh，Codex Cloud 保留独立依赖边界。PRoot 正式使用当前锁定 c0b2d09 + enhanced（含 0011），缺少已准备的 bundle 时脚本生成新外部源码 bundle；优先用 --proot-dir 或 AGCLIO_PROOT_DIR 复用当前锁和校验匹配的已有产物；如本机不是锁定的 Linux x86_64 NDK 构建宿主，先在匹配宿主准备并传入 `--proot-dir=/absolute/source-bundle`。不使用旧 deb 回退，不要求隔离预览，不关闭 release variant。可以用云端工作流的原生编译步骤准备这些输入，然后在本地运行：
 
 ```bash
 bash scripts/build_all_apks.sh --rust-jni-dir=/absolute/path/to/jniLibs

@@ -24,8 +24,7 @@ jobs:
       - name: Build and test Rust execution core
         run: |
           set -euo pipefail
-          rustup toolchain install 1.92.0 --profile minimal --target aarch64-linux-android
-          export RUSTUP_TOOLCHAIN=1.92.0
+          rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal --target aarch64-linux-android
           cargo test --locked --manifest-path native/runtime-core/Cargo.toml
           cargo build --locked --manifest-path native/runtime-core/Cargo.toml
           python3 native/runtime-core/smoke.py native/runtime-core/target/debug/agclio-runtime-core
@@ -59,14 +58,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so
-          key: codex-cloud-android-arm64-api28-ndk28.2.13676358-rust1.99.1-${{ hashFiles('native/codex-cloud/Cargo.toml', 'native/codex-cloud/Cargo.lock', 'native/codex-cloud/src/**', 'native/codex-cloud/build-android.sh', 'native/codex-cloud/rust-toolchain.toml') }}
+          key: codex-cloud-android-arm64-api28-ndk28.2.13676358-rust-${{ hashFiles('rust-toolchain.toml', 'scripts/build-rust-android.sh', 'native/runtime-core/verify_elf.py', 'native/codex-cloud/Cargo.toml', 'native/codex-cloud/Cargo.lock', 'native/codex-cloud/src/**', 'native/codex-cloud/build-android.sh') }}
       - name: Build required native Codex Cloud helper
         run: |
           set -euo pipefail
           test -f native/codex-cloud/Cargo.lock || { echo "::error::Review and commit native/codex-cloud/Cargo.lock first"; exit 1; }
           if [[ "${{ steps.codex-cloud-cache.outputs.cache-hit }}" != true ]]; then
-            rustup toolchain install 1.99.1 --profile minimal --target aarch64-linux-android
-            export RUSTUP_TOOLCHAIN=1.99.1
+            rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal --target aarch64-linux-android
             export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
             bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
           fi
