@@ -82,6 +82,11 @@ fn unpublished_ticket(name:&str)->bool{
         if matches!(i,8|13|18|23){b==b'-'}else{b.is_ascii_digit()||matches!(b,b'a'..=b'f')})
 }
 fn exclusive_leases(lease_root:&Path,selected:&str)->io::Result<Vec<fs::File>>{
+    // Pin publication of new environment directories before enumerating.
+    // Android takes a shared lock on this exact inode while publishing a
+    // directory. The lock remains held until the restore worker returns.
+    let parent=lease_root.parent().ok_or_else(||invalid("missing lease root parent"))?;
+    let admission=lock_file(parent,"linux-environment-admission-v1.lock",true)?;
     let mut ids=std::collections::BTreeSet::new();
     ids.insert(selected.to_owned());
     for entry in fs::read_dir(lease_root)?{
@@ -90,7 +95,7 @@ fn exclusive_leases(lease_root:&Path,selected:&str)->io::Result<Vec<fs::File>>{
         if (id!="termux"&&!distro(&id))||!entry.file_type()?.is_dir(){return Err(invalid("invalid environment lease directory"));}
         ids.insert(id);
     }
-    let mut held=Vec::new();
+    let mut held=vec![admission];
     for id in ids{
         let dir=lease_root.join(&id);
         direct_directory(&dir)?;
@@ -182,12 +187,14 @@ mod tests{
     #[test]
     fn linux_restore_conflicts_with_termux_execution_lease(){
         let temp=tempfile::tempdir().unwrap();
-        let root=temp.path().canonicalize().unwrap();
+        let root=temp.path().canonicalize().unwrap().join("leases");
+        fs::create_dir(&root).unwrap();
         for id in ["termux","agclio-test"]{fs::create_dir(root.join(id)).unwrap();}
         let running=lock_file(&root.join("termux"),"use.lock",false).unwrap();
         assert_eq!(exclusive_leases(&root,"agclio-test").unwrap_err().kind(),io::ErrorKind::WouldBlock);
         drop(running);
         let held=exclusive_leases(&root,"agclio-test").unwrap();
+        assert_eq!(lock_file(root.parent().unwrap(),"linux-environment-admission-v1.lock",false).unwrap_err().kind(),io::ErrorKind::WouldBlock);
         assert_eq!(lock_file(&root.join("termux"),"use.lock",false).unwrap_err().kind(),io::ErrorKind::WouldBlock);
         drop(held);
         assert!(lock_file(&root.join("termux"),"use.lock",false).is_ok());
