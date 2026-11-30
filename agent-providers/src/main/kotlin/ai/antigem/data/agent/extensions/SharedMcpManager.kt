@@ -1,7 +1,7 @@
 package ai.antigem.data.agent.extensions
 
 import android.content.Context
-import android.util.AtomicFile
+import ai.antigem.data.local.SharedMcpCatalogStore
 import ai.antigem.data.agent.agy.AgyMcpManager
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
@@ -19,7 +19,6 @@ import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
-import java.io.File
 import java.net.URI
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -79,22 +78,21 @@ class SharedMcpManager(
 ) {
     private val app = context.applicationContext
     private val nativeAgy = AgyNativeConfigManager(app)
-    private val file = AtomicFile(File(app.noBackupFilesDir, "shared-mcp.json"))
+    private var catalogSnapshot: SharedMcpCatalogStore.Snapshot? = null
     private val json = Json { ignoreUnknownKeys = false; encodeDefaults = true }
 
     private data class Native(val config: JsonObject?, val writable: Boolean = true)
 
-    private fun load(): List<SharedMcpDefinition> = loadCatalog(app)
+    private suspend fun load(): List<SharedMcpDefinition> {
+        val snapshot = SharedMcpCatalogStore.read(app)
+        val definitions = decodeCatalog(snapshot.content)
+        catalogSnapshot = snapshot
+        return definitions
+    }
 
-    private fun save(list: List<SharedMcpDefinition>) {
-        val stream = file.startWrite()
-        try {
-            stream.write(json.encodeToString(list).toByteArray(Charsets.UTF_8))
-            file.finishWrite(stream)
-        } catch (failure: Exception) {
-            file.failWrite(stream)
-            throw failure
-        }
+    private suspend fun save(list: List<SharedMcpDefinition>) {
+        catalogSnapshot = SharedMcpCatalogStore.write(
+            app, checkNotNull(catalogSnapshot), json.encodeToString(list))
     }
 
     private fun scopeId(): String {
@@ -343,7 +341,7 @@ class SharedMcpManager(
                 val legacy = agyAcpAssignment(scope).takeIf { agyWorkspace == null }
                 val entry = nativeAgyEntries(before)[def.nativeName]?.config
                 val expected = nativeAgyExpected(def)
-                fun record(attached: Boolean) {
+                suspend fun record(attached: Boolean) {
                     val retained = if (legacy == null) def.assignments else def.assignments - legacy
                     val next = if (attached) retained + key else retained - key
                     save(list.map { if (it.id == id) def.copy(assignments = next) else it })
@@ -380,7 +378,7 @@ class SharedMcpManager(
             val key = targetKey(scope, agent)
             val entry = read(agent)[def.nativeName]
             checkScope(scope)
-            fun record(attached: Boolean) {
+            suspend fun record(attached: Boolean) {
                 val next = if (attached) def.assignments + key else def.assignments - key
                 save(list.map { if (it.id == id) def.copy(assignments = next) else it })
             }
@@ -454,18 +452,14 @@ class SharedMcpManager(
 
         /** SIWC uses the same catalog, never native Agent projections or a second credentials store. */
         internal suspend fun directCatalog(context: Context): List<SharedMcpDefinition> = withContext(Dispatchers.IO) {
-            mutex.withLock { loadCatalog(context.applicationContext) }
+            mutex.withLock { decodeCatalog(SharedMcpCatalogStore.read(context.applicationContext).content) }
         }
 
-        private fun loadCatalog(context: Context): List<SharedMcpDefinition> {
-            val file = AtomicFile(File(context.noBackupFilesDir, "shared-mcp.json"))
+        private fun decodeCatalog(content: String): List<SharedMcpDefinition> {
             val json = Json { ignoreUnknownKeys = false; encodeDefaults = true }
-            val data = try { file.readFully() } catch (_: java.io.FileNotFoundException) {
-                if (file.baseFile.exists()) error("Cannot read shared MCP catalog")
-                return emptyList()
-            }
-            return json.decodeFromString<List<SharedMcpDefinition>>(data.toString(Charsets.UTF_8)).also { list ->
+            return json.decodeFromString<List<SharedMcpDefinition>>(content).also { list ->
                 list.forEach { it.validate() }
+                require(list.map { it.id }.distinct().size == list.size)
                 require(list.map { it.nativeName }.distinct().size == list.size)
             }
         }

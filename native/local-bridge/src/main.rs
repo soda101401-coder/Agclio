@@ -335,6 +335,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     if host_core.is_some() {
         capabilities.extend(["codex-stdio", "codex-dynamic-binding", "git-runtime-binding"]);
+        if env::var_os("AGCLIO_SHARED_MCP_CATALOG").is_some() { capabilities.push("shared-mcp-catalog-v1"); }
         if agy_hub_preview.is_some() { capabilities.push("agy-hub-preview"); }
         if claude_preview { capabilities.push("claude-stream-preview"); }
     }

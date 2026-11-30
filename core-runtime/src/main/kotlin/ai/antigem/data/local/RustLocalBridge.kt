@@ -210,7 +210,10 @@ object RustLocalBridge {
                 put("PATH", "/system/bin")
                 put("AGCLIO_BRIDGE_READY_NONCE", nonce)
                 workspace?.let { put("WORKSPACE_DIR", it.absolutePath) }
-                if (hostMode) put("AGCLIO_RUNTIME_CORE", checkNotNull(RustProcessRuntime.executable(app)).absolutePath)
+                if (hostMode) {
+                    put("AGCLIO_RUNTIME_CORE", checkNotNull(RustProcessRuntime.executable(app)).absolutePath)
+                    put("AGCLIO_SHARED_MCP_CATALOG", File(app.noBackupFilesDir.canonicalFile, "shared-mcp.json").absolutePath)
+                }
             }
             val argv = buildList {
                 addAll(listOf(executable(app).absolutePath, "--port", port.toString(), "--token-file", tokenFile.absolutePath,

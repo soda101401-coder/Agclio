@@ -2,6 +2,7 @@ pub mod fs;
 pub mod git;
 mod git_runtime;
 pub mod mcp_memory;
+mod shared_mcp;
 pub mod projects;
 pub mod ws_hub;
 
@@ -136,6 +137,7 @@ impl PublicServices {
             .merge(git_router)
             .merge(git_binding_router)
             .merge(shared_router)
+            .merge(shared_mcp::routes())
             .merge(ws_router)
     }
 }
