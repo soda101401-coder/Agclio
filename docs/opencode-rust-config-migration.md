@@ -29,3 +29,7 @@
 ## 阶段七：会话/子 Agent 与原生任务所有权
 
 基于 d4573c6。对照 [官方 Session v2 协议](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/session.ts)、[社区 OpenCode Mobile 功能映射](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/docs/opencode-command-feature-map.md) 和 [v2 迁移矩阵](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/docs/opencode2-port-matrix.md)（后者是历史 beta 文档，接口以当前官方为准）。统一原生 cursor 分页读取，保留 parentID，不再分别截断根/子列表；最多 20 页并补读最多 64 个不在窗口内的活跃 session，部分结果不抹掉同一服务此前缓存。绑定当前服务代次，防止跨环境分页混用；导出读取最多 50 页，未完整则提示而非导出截断结果。取消 Android 的 90 秒自动 interrupt 和三次重试强制 interrupt（包括后台子会话）；仅观察原生重试与等待状态，用户仍可主动停止。现有 SSE 与子会话树复用，不增设任务调度器。仍需验收分页边界和真机重连；inbox、回退预览及资源目录另阶段补齐。未构建、未运行测试、未合并 main。
+
+## 阶段八：原生 Inbox 恢复及控制
+
+参考 [官方 Inbox 定义](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/schema/src/session-inbox.ts) 与 [社区实际 ChatInboxViewModel](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/native/feature/chat/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/chat/inbox/presentation/ChatInboxViewModel.kt)。重连/打开历史及 inbox/execution 事件后从原生 GET /session/{id}/inbox 恢复真实待处理条目；在现有输入区显示独立的原生待处理列表，按服务代次和会话绑定用户消息的提前发送（PATCH delivery=steer）、取消（DELETE）及再读取。不复建社区设备离线队列，不代替 CLI 调度；读取失败保留已有状态并停止操作。分页保留 limit 参数，更新原本固定三次重试的测试断言。未构建、未运行测试、未合并 main；真实 Inbox 与旧 transcript 乐观消息的展示去重及跨客户端并发仍待设备验证。

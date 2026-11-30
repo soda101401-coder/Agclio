@@ -337,6 +337,10 @@ internal fun ChatComposerArea(
                     }
                 }
 
+                if (isOpenCodeChat && !isReadOnlyChat) {
+                    ai.antigem.ui.opencode.OpenCodeInboxPanel(openCodeBackend, currentConv?.id)
+                }
+
                 // Claude startup/status and live subagent navigation; model options live in the shared popover.
                 if (isClaudeChat) {
                     androidx.compose.animation.AnimatedVisibility(

@@ -186,6 +186,70 @@ class OpenCodeChatBackend(
     private val _mcpRevision = MutableStateFlow(0L)
     val mcpRevision = _mcpRevision.asStateFlow()
 
+    data class NativeInboxItem(val id: String, val type: String, val delivery: String, val text: String)
+    data class NativeInboxState(val sessionId: String? = null, val items: List<NativeInboxItem> = emptyList(),
+        val unavailable: Boolean = false, val busyId: String? = null)
+    private val _nativeInbox = MutableStateFlow(NativeInboxState())
+    val nativeInbox = _nativeInbox.asStateFlow()
+    private var inboxScope: OpenCodeBridgeClient.McpLocation? = null
+    private var inboxReadSequence = 0L
+    private var inboxRefreshJob: Job? = null
+
+    private suspend fun refreshNativeInbox(id: String, capturedScope: OpenCodeBridgeClient.McpLocation? = null) {
+        val scope = capturedScope ?: client.mcpLocation(null)
+        val sequence = ++inboxReadSequence
+        val result = client.get("/session/$id/inbox", scope)
+        if (sequence != inboxReadSequence || attachedId != id) return
+        val data = result.getOrNull().obj().a("data")
+        if (data == null) {
+            // A read error is not proof that queued work has been delivered.
+            if (_nativeInbox.value.sessionId == id)
+                _nativeInbox.value = _nativeInbox.value.copy(unavailable = true)
+            return
+        }
+        val items = data.mapNotNull { element ->
+            val item = element.obj() ?: return@mapNotNull null
+            val itemId = item.str("id") ?: return@mapNotNull null
+            if (item.str("sessionID")?.let { it != id } == true) return@mapNotNull null
+            val type = item.str("type") ?: return@mapNotNull null
+            NativeInboxItem(itemId, type, item.str("delivery").orEmpty(),
+                item.o("payload").str("text") ?: item.o("payload").str("description").orEmpty())
+        }
+        inboxScope = scope
+        _nativeInbox.value = NativeInboxState(id, items, busyId = _nativeInbox.value.busyId.takeIf {
+            _nativeInbox.value.sessionId == id
+        })
+    }
+
+    private fun scheduleInboxRefresh(id: String) {
+        inboxRefreshJob?.cancel()
+        inboxRefreshJob = backendScope.launch(worker) {
+            delay(180)
+            if (attachedId == id) refreshNativeInbox(id)
+        }
+    }
+
+    fun changeNativeInbox(sessionId: String, itemId: String, delivery: String?) {
+        backendScope.launch(worker) {
+            val snapshot = _nativeInbox.value
+            val scope = inboxScope ?: return@launch
+            if (attachedId != sessionId || snapshot.sessionId != sessionId || snapshot.unavailable ||
+                snapshot.busyId != null || snapshot.items.none { it.id == itemId && it.type == "user" }) return@launch
+            require(delivery == null || delivery in setOf("queue", "steer"))
+            val itemSegment = java.net.URLEncoder.encode(itemId, "UTF-8").replace("+", "%20")
+            val route = "/session/$sessionId/inbox/$itemSegment"
+            _nativeInbox.value = snapshot.copy(busyId = itemId)
+            try {
+                val result = if (delivery == null) client.api("DELETE", route, location = scope)
+                    else client.api("PATCH", route, buildJsonObject { put("delivery", delivery) }, scope)
+                result.onFailure { _toasts.tryEmit("无法修改待处理消息：${it.message}") }
+                if (attachedId == sessionId) refreshNativeInbox(sessionId, scope)
+            } finally {
+                if (_nativeInbox.value.sessionId == sessionId) _nativeInbox.value = _nativeInbox.value.copy(busyId = null)
+            }
+        }
+    }
+
     fun mcpDirectory(conversation: Conversation?): String? =
         conversation?.takeIf { it.agent == AgentKind.OPENCODE }?.let { workspacePath(it) }
 
@@ -326,6 +390,7 @@ class OpenCodeChatBackend(
 
     /** Leaves the chat on screen (another agent's chat opens). */
     override fun detach() {
+        _nativeInbox.value = NativeInboxState()
         _isStreaming.value = false
         _isLoadingConversation.value = false
         _pendingPermissions.value = emptyList()
@@ -681,6 +746,7 @@ class OpenCodeChatBackend(
     // ------------------------------------------------------------------ AgentChatBackend
 
     override fun startNewChat() {
+        _nativeInbox.value = NativeInboxState()
         val id = newId("ses", descending = true)
         val conv = Conversation(
             id = id,
@@ -717,6 +783,7 @@ class OpenCodeChatBackend(
     }
 
     override fun selectConversation(id: String) {
+        _nativeInbox.value = NativeInboxState()
         val conv = _conversations.value.find { it.id == id }
             ?: Conversation(id = id, title = "OpenCode 聊天", sessionId = id, agent = AgentKind.OPENCODE)
         store.currentConversation.value = conv
@@ -760,7 +827,10 @@ class OpenCodeChatBackend(
         val forms = client.get("/session/$id/form", scope).getOrNull().obj().a("data")?.mapNotNull { it.obj() }
         try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return }
         if (attachedId != id) return
-        if (!history.complete) _notice.value = "已加载最近的 2000 条以内消息，历史尚未全部读取。"
+        if (!history.complete) _conversationError.value = "历史尚未全部读取，当前仅显示最近一部分消息。"
+        refreshNativeInbox(id, scope)
+        if (attachedId != id) return
+        try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return }
         // a turn started while this was loading (a message sent right after the last reply): the snapshot is older than
         // what is on screen, and the turn's end loads it again
         if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return
@@ -1313,6 +1383,8 @@ class OpenCodeChatBackend(
             }
         }
         if (sid == null || sid != attachedId) return
+        if (type.startsWith("session.inbox.") || type == "session.execution.started" ||
+            type.startsWith("session.execution.") || type == "session.idle") scheduleInboxRefresh(sid)
         lastActivityAt = System.currentTimeMillis()
         if (type == "session.execution.started") {
             turnStartedAt = System.nanoTime()

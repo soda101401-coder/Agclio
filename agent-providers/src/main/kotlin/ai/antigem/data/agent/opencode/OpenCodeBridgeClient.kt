@@ -348,7 +348,9 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             if (next.isNullOrBlank()) return@runCatching CursorPage(items.values.toList(), true)
             if (page.isEmpty() || !seen.add(next)) return@runCatching CursorPage(items.values.toList(), false)
             val route = path.substringBefore('?')
-            nextPath = "$route?cursor=${java.net.URLEncoder.encode(next, "UTF-8")}"
+            // The cursor owns filters/order; limit is a separate request option.
+            val limit = path.substringAfter('?', "").split('&').firstOrNull { it.startsWith("limit=") }
+            nextPath = "$route?cursor=${java.net.URLEncoder.encode(next, "UTF-8")}" + (limit?.let { "&$it" } ?: "")
         }
         CursorPage(items.values.toList(), false)
     }.onFailure { if (it is CancellationException) throw it }
