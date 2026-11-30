@@ -116,6 +116,16 @@ object RustPublicServices {
             .header("X-Agclio-Persistence-Home-Identity", homeIdentity).build()
     }
 
+    /** A host-readable file in the explicitly shared project mapping only.
+     * Never interpret an arbitrary Guest-private path as a host path. */
+    fun sharedReadableFile(path: String): File? {
+        val context = app ?: return null
+        if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
+        return runCatching {
+            File(projectPath(context, path, false)).takeIf { it.isFile && it.canRead() }
+        }.getOrNull()
+    }
+
     /** Returns null only when the route is not owned by this service. */
     fun route(request: Request): Request? {
         val ide = request.tag(IdeRequest::class.java) != null

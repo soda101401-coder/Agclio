@@ -9,6 +9,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
+import java.io.IOException
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.RustPublicServices
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -21,6 +27,10 @@ object HubMediaResolver {
     private val imageBytesCache = ConcurrentHashMap<String, ByteArray>()     // normalizedUri -> ByteArray
     private val documentRamCache = ConcurrentHashMap<String, String>()       // normalizedUri -> content string
     private val downloadMutex = Mutex()
+    private val externalDownloadClient by lazy {
+        OkHttpClient.Builder().connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(10, java.util.concurrent.TimeUnit.MINUTES).build()
+    }
 
     fun normalizeKey(uriOrPath: String): String {
         return uriOrPath.trim().removePrefix("file://")
@@ -57,12 +67,18 @@ object HubMediaResolver {
 
     /** Saves a bridge file into the app cache (to open it with another app or the file viewer), straight to disk. */
     suspend fun downloadBridgeFile(context: Context, url: String, name: String): File? = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "claude-attachments").apply { mkdirs() }
-        val target = File(dir, name.substringAfterLast('/').ifBlank { "attachment" })
+        val dir = File(context.cacheDir, "claude-attachments/" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        val safeName = name.substringAfterLast('/').substringAfterLast('\\').takeUnless {
+            it.isBlank() || it == "." || it == ".."
+        } ?: "attachment"
+        val target = File(dir, safeName)
         if (streamToFile(url, target) { }) {
             ai.antigem.data.files.CacheJanitor.trimAll(context)
             target
-        } else null
+        } else {
+            dir.delete()
+            null
+        }
     }
 
     /** How to play or read a media file without copying it first: a file or link the app opens itself, or a bridge stream. */
@@ -99,7 +115,10 @@ object HubMediaResolver {
         }
         if (s.startsWith("content://")) return MediaStream(android.net.Uri.parse(s), emptyMap(), false)
         val path = localPathOf(s)
-        if (runCatching { File(path).let { it.isFile && it.canRead() } }.getOrDefault(false)) {
+        RustPublicServices.sharedReadableFile(path)?.let {
+            return MediaStream(android.net.Uri.fromFile(it), emptyMap(), false)
+        }
+        if (!AuthPreferences.isRemoteEndpoint() && runCatching { File(path).let { it.isFile && it.canRead() } }.getOrDefault(false)) {
             return MediaStream(android.net.Uri.fromFile(File(path)), emptyMap(), false)
         }
         return MediaStream(android.net.Uri.parse(bridgeRawUrl(path)), bridgeHeaders(), true)
@@ -113,45 +132,98 @@ object HubMediaResolver {
         return runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw).ifBlank { "video" }
     }
 
-    /** Copies [url] from the bridge into [target] in chunks (no whole-file buffer); false on any failure. */
-    private suspend fun streamToFile(url: String, target: File, onProgress: (Float?) -> Unit): Boolean {
-        val part = File(target.parentFile, target.name + ".part")
+    /** Copy one source into a caller-owned private staging file. HTTP files
+     * stay binary and stream directly to disk; only legacy data URIs decode in RAM. */
+    suspend fun copySourceTo(context: Context, source: String, target: File): Boolean = withContext(Dispatchers.IO) {
+        val s = source.trim()
+        if (s.isBlank()) return@withContext false
+        val cached = getImageBytes(normalizeKey(s))
+        if (cached != null) {
+            return@withContext copyInputToFile(cached.inputStream(), target, cached.size.toLong()) {}
+        }
+        if (s.startsWith("data:")) {
+            val split = s.indexOf(',')
+            if (split < 0 || !s.substring(0, split).endsWith(";base64")) return@withContext false
+            val bytes = try { Base64.decode(s.substring(split + 1), Base64.DEFAULT) } catch (_: IllegalArgumentException) { return@withContext false }
+            return@withContext copyInputToFile(bytes.inputStream(), target, bytes.size.toLong()) {}
+        }
+        if (s.startsWith("content://")) {
+            val input = context.contentResolver.openInputStream(android.net.Uri.parse(s)) ?: return@withContext false
+            return@withContext copyInputToFile(input, target, -1) {}
+        }
+        if (s.startsWith("http://") || s.startsWith("https://")) {
+            return@withContext streamToFile(AuthPreferences.rebaseBridgeUrl(s), target) {}
+        }
+        val path = localPathOf(s)
+        val local = RustPublicServices.sharedReadableFile(path) ?: File(path).takeIf {
+            !AuthPreferences.isRemoteEndpoint() && it.isFile && it.canRead()
+        }
+        if (local != null) return@withContext copyInputToFile(local.inputStream(), target, local.length()) {}
+        if (path.startsWith("/") && streamToFile(bridgeRawUrl(path), target) {}) return@withContext true
+        // Only the existing Agent-specific resolver knows its private files.
+        val resolved = resolveMediaUri(context, s)
+        if (resolved == s || resolved.isBlank()) return@withContext false
+        if (!resolved.startsWith("data:") && !resolved.startsWith("file://")) return@withContext false
+        if (resolved.startsWith("data:")) {
+            val bytes = try { Base64.decode(resolved.substringAfter("base64,"), Base64.DEFAULT) }
+                catch (_: IllegalArgumentException) { return@withContext false }
+            return@withContext copyInputToFile(bytes.inputStream(), target, bytes.size.toLong()) {}
+        }
+        val file = File(localPathOf(resolved))
+        file.isFile && file.canRead() && copyInputToFile(file.inputStream(), target, file.length()) {}
+    }
+
+    /** Copy to a unique sibling and publish only a complete file. */
+    private suspend fun copyInputToFile(input: InputStream, target: File, total: Long,
+        onProgress: (Float?) -> Unit): Boolean {
+        val ctx = kotlin.coroutines.coroutineContext
+        var part: File? = null
         try {
-            val client = ai.antigem.data.files.FileExplorerApi.transferClient
-            client.newCall(okhttp3.Request.Builder().url(url).get().build()).execute().use { resp ->
-                if (!resp.isSuccessful) return false
-                val body = resp.body ?: return false
-                val total = body.contentLength()
-                val ctx = kotlin.coroutines.coroutineContext
-                body.byteStream().use { input ->
-                    part.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024)
-                        var done = 0L
-                        var lastPct = -1
-                        while (true) {
-                            ctx.ensureActive() // the player was closed: stop downloading
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            done += n
-                            if (total > 0) {
-                                val pct = (done * 100 / total).toInt()
-                                if (pct != lastPct) { lastPct = pct; onProgress(pct / 100f) }
-                            }
+            input.use { stream ->
+                val tmp = File.createTempFile(".agclio-media-", ".part", target.absoluteFile.parentFile)
+                part = tmp
+                tmp.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var done = 0L
+                    var lastPct = -1
+                    while (true) {
+                        ctx.ensureActive()
+                        val n = stream.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        if (total >= 0 && done > total) throw IOException("File size changed")
+                        if (total > 0) {
+                            val pct = (done.toDouble() * 100 / total).toInt()
+                            if (pct != lastPct) { lastPct = pct; onProgress(pct / 100f) }
                         }
                     }
+                    if (total >= 0 && done != total) throw IOException("Incomplete file")
+                    out.fd.sync()
                 }
+                ctx.ensureActive()
+                android.system.Os.rename(tmp.absolutePath, target.absolutePath)
             }
-            if (part.length() <= 0) return false
-            if (target.exists()) target.delete()
-            return part.renameTo(target)
+            return true
+        } finally { part?.delete() }
+    }
+
+    /** Copies HTTP content without whole-file buffering. Use credentials only
+     * on the configured bridge; arbitrary external URLs use a separate client. */
+    private suspend fun streamToFile(url: String, target: File, onProgress: (Float?) -> Unit): Boolean {
+        try {
+            val client = if (AuthPreferences.isBridgeUrl(url)) ai.antigem.data.files.FileExplorerApi.transferClient
+                else externalDownloadClient
+            client.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful || resp.code == 206) return false
+                val body = resp.body ?: return false
+                return copyInputToFile(body.byteStream(), target, body.contentLength(), onProgress)
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Bridge download failed: ${e.message}")
+            Log.w(TAG, "Media download failed: " + e.javaClass.simpleName)
             return false
-        } finally {
-            if (part.exists()) part.delete()
         }
     }
 
@@ -227,8 +299,8 @@ object HubMediaResolver {
         if (imageBytesCache.containsKey(key) || imageRamCache.containsKey(key) || documentRamCache.containsKey(key)) {
             return true
         }
-        val directFile = File(key)
-        return directFile.exists() && directFile.canRead()
+        val directFile = RustPublicServices.sharedReadableFile(key) ?: File(key)
+        return !AuthPreferences.isRemoteEndpoint() && directFile.isFile && directFile.canRead()
     }
 
     /**
@@ -244,8 +316,8 @@ object HubMediaResolver {
         val key = normalizeKey(uriOrPath)
         imageRamCache[key]?.let { return it }
 
-        val directFile = File(key)
-        if (directFile.exists() && directFile.canRead()) {
+        val directFile = RustPublicServices.sharedReadableFile(key) ?: File(key)
+        if (!AuthPreferences.isRemoteEndpoint() && directFile.isFile && directFile.canRead()) {
             val res = "file://${directFile.absolutePath}"
             imageRamCache[key] = res
             return res
@@ -280,8 +352,8 @@ object HubMediaResolver {
         val key = normalizeKey(rawUri)
         imageRamCache[key]?.let { return@withContext it }
 
-        val directFile = File(key)
-        if (directFile.exists() && directFile.canRead()) {
+        val directFile = RustPublicServices.sharedReadableFile(key) ?: File(key)
+        if (!AuthPreferences.isRemoteEndpoint() && directFile.isFile && directFile.canRead()) {
             val localUri = "file://${directFile.absolutePath}"
             imageRamCache[key] = localUri
             return@withContext localUri

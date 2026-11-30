@@ -176,3 +176,5 @@ Checkpoint 手动删除已接通 standalone：按 ID/时间/全部选择，记�
 ### Checkpoint 恢复与撤销（standalone）
 
 restore 预检旧树与当前树的 literal blob、权限和文件类型，先持久化 pre-restore 撤销快照再执行修改。普通文件经同目录临时文件、fsync 和原子替换，重建采用不覆盖现有文件的硬链接发布；仅删除已核对的文件，忽略未捕获项、目录冲突和 Git 元数据。逐文件复核当前内容，失败通过原 errors/undo_id 合约返回，保留撤销入口。尚未实现跨文件工作区原子回滚，外部 Agent 并发写入需 APP 停止/协调；单次预检上限 128 MiB（单个 Git 输出 32 MiB），超限明确失败。新增 restore/undo fixture 未运行。Android Host Git 绑定仍待完成，未构建。
+
+- ArtifactDownloadHelper 改为 HubMediaResolver.copySourceTo 的二进制流、唯一缓存暂存文件及 MediaStore IS_PENDING 发布，取消/失败清理未发布条目；旧 Android 下载不覆盖同名文件。共享 Guest 项目路径通过 RustPublicServices 的既有边界验证映射为宿主可读文件，原生视频可直接读共享文件；HTTP 下载隔离普通网站与认证桥，校验长度且原子缓存发布。旧 Agent 专属 data URI 仍允许内存解码，Guest 私有路径与独立播放器直连 Rust HTTP 尚未完成；未构建、未运行测试。
