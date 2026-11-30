@@ -577,7 +577,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         nativeOnly: Boolean,
         provider: ai.antigem.data.agent.acp.AcpProvider? = if (nativeOnly) null else acpPrefs.provider(agent),
     ) {
-        flushMemoryWait()
         saveCurrentAttachments()
         if (provider != null) {
             acpBackend.executionUnavailable()?.let { agentUiHooks.onErrorMessage(it); return }
@@ -628,7 +627,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val matchingModel = liveProvider.models.firstOrNull { it.id == modelId }?.id
         val workspace = if (config.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO)
             origin?.workspaceUri?.removePrefix("file://").orEmpty() else ""
-        flushMemoryWait()
         saveCurrentAttachments()
         detachOtherBackends(keep = null)
         restoreAttachmentsFor(null)
@@ -662,7 +660,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return store.currentConversation.value?.paseo != true
     }
     fun selectConversation(id: String) {
-        flushMemoryWait()
         val switching = store.currentConversation.value?.id != id
         if (switching) saveCurrentAttachments()
         if (backendRegistry.ownsAcp(id)) {
@@ -718,7 +715,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             else acpBackend.fork(id) { created -> selectConversation(created) }
             return
         }
-        flushMemoryWait()
         if (allConversations.value.any { it.id == id && it.paseo }) {
             ai.antigem.ui.components.AppToastHelper.showToast("Paseo 会话暂不支持在本地分叉。", ai.antigem.ui.components.ChatToastType.INFO)
             return
@@ -910,55 +906,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             else listOf(typed, ai.antigem.data.files.AttachedFiles.block(refs)).filter { it.isNotBlank() }.joinToString("\n\n")
         if (expanded.isBlank()) return SendMessageResult.REJECTED
         rememberCopies(chatId, refs, origin)
-        val send: (String?) -> Unit = { memory ->
-            val prompt = withGlobalContext(chatId, expanded, origin)
-            dispatch(if (memory != null) PromptExpansion.hidden(memory) + prompt else prompt, origin)
-        }
-        // Settings → Agents → Agent memory: a chat's first message also carries the memory text from the bridge (it
-        // waits for it briefly); messages typed meanwhile go after it, in order
-        memoryWait?.let { w -> w.queue += send; return SendMessageResult.SUBMITTED }
-        val conv = currentConversation.value
-        val hasEarlier = messages.value.any { m -> m.role == MessageRole.USER }
-        // (not an Antigravity cloud chat: it runs in Google's cloud and cannot read the memory files)
-        if (conv == null || conv.cloudProjectId != null || !ai.antigem.data.memory.AgentMemory.wants(conv.agent, chatId, hasEarlier)) {
-            return if (runCatching { send(null) }.isSuccess) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
-        }
-        val wait = MemoryWait(chatId).also { it.queue += send }
-        memoryWait = wait
-        wait.job = viewModelScope.launch {
-            val memory = kotlinx.coroutines.withTimeoutOrNull(ai.antigem.data.memory.AgentMemory.waitMs() + 500) {
-                ai.antigem.data.memory.AgentMemory.contextFor(conv.agent, conv.workspaceUri, content)
-            }
-            finishMemoryWait(wait, memory)
-        }
-        return SendMessageResult.SUBMITTED
+        return if (runCatching {
+            dispatch(withGlobalContext(chatId, expanded, origin), origin)
+        }.isSuccess) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
     }
 
     private fun dispatch(prompt: String, origin: SendOrigin = currentSendOrigin()) {
         if (origin.paseo) paseoBackend.sendMessage(prompt)
         else backendRegistry.backendOf(origin.agent).sendMessage(prompt)
-    }
-
-    /** A chat's first message waiting (briefly) for its Agent memory text, and the messages typed meanwhile. */
-    private class MemoryWait(val chatId: String?) {
-        val queue = mutableListOf<(String?) -> Unit>()
-        var job: kotlinx.coroutines.Job? = null
-    }
-    private var memoryWait: MemoryWait? = null
-
-    /** Sends what waited: the first message with [memory] (null: without it), then the others in order. */
-    private fun finishMemoryWait(wait: MemoryWait, memory: String?) {
-        if (memoryWait !== wait) return
-        memoryWait = null
-        wait.queue.forEachIndexed { i, send -> send(if (i == 0) memory else null) }
-        if (memory != null) ai.antigem.data.memory.AgentMemory.markSent(wait.chatId ?: currentConversation.value?.id)
-    }
-
-    /** Leaving the chat (another one, a new one, a fork): a message still waiting for its memory text goes now, without it. */
-    private fun flushMemoryWait() {
-        val wait = memoryWait ?: return
-        wait.job?.cancel()
-        finishMemoryWait(wait, null)
     }
 
     /** The copies a sent message uses are kept under its chat (a new chat once it has its id), so deleting the chat deletes them. */

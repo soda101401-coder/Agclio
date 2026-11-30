@@ -232,15 +232,36 @@ fn native_memory_source<'a>(body:&'a Value,id:&str,text:&str,mode:&str)->Result<
     if digest!=parts[5]{return Err(input("native memory excerpt checksum mismatch"));}
     Ok(source)
 }
+fn memory_revision_matches(expected:&Value,current:&Value)->bool {
+    use sha2::Digest as _;
+    let fields=["id","file","scope","project","project_dir","mode","description","updated","agent","source"];
+    expected.is_object() && fields.iter().all(|key| expected.get(*key).is_some() && expected.get(*key)==current.get(*key)) &&
+        field(expected,"text_sha256")==hex::encode(sha2::Sha256::digest(field(current,"text").as_bytes()))
+}
 fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
     let root=&state.home_dir;
-    let mut items=memory_values(state)?;
     let id=field(body,"id");
+    // Capture the original bytes before the parsed inventory. The transaction
+    // must use this before-image, not a later reread after checking revision.
+    let expected=body.get("expected");
+    let original=if expected.is_some() {
+        Some(read(root,&memory_relative(id)?)?.ok_or_else(||missing("memory not found"))?)
+    }else{None};
+    let mut items=memory_values(state)?;
+    if let Some(expected)=expected {
+        let current=items.iter().find(|m|field(m,"id")==id).ok_or_else(||missing("memory not found"))?;
+        if !memory_revision_matches(expected,current) ||
+            read(root,&memory_relative(id)?)? != original {
+            return Err(input("memory revision conflict; reload before editing"));
+        }
+    }
     let mut changes=Vec::new();
     if route=="delete" {
         let rel=memory_relative(need(body,"id")?)?;
         if !items.iter().any(|m|field(m,"id")==id) {return Err(missing("memory not found"));}
-        changes.push(change(root,rel,None)?);
+        let mut deletion=change(root,rel,None)?;
+        if expected.is_some(){deletion.before=original.clone();}
+        changes.push(deletion);
         items.retain(|m|field(m,"id")!=id);
         changes.push(change(root,format!("{MEM}/INDEX.md"),Some(index_text(&items)))?);
         commit(root,changes)?;
@@ -281,8 +302,14 @@ fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
         if !v.is_empty(){rendered.push_str(&format!("{key}: {v}\n"));}
     }
     rendered.push_str(&format!("---\n{text}\n"));
-    changes.push(change(root,dest,Some(rendered))?);
-    if !id.is_empty() && id!=new_id {changes.push(change(root,memory_relative(id)?,None)?);}
+    let mut writing=change(root,dest,Some(rendered))?;
+    if expected.is_some() && id==new_id {writing.before=original.clone();}
+    changes.push(writing);
+    if !id.is_empty() && id!=new_id {
+        let mut deletion=change(root,memory_relative(id)?,None)?;
+        if expected.is_some(){deletion.before=original.clone();}
+        changes.push(deletion);
+    }
     items.retain(|m|field(m,"id")!=id && field(m,"id")!=new_id);
     items.push(value.clone());
     changes.push(change(root,format!("{MEM}/INDEX.md"),Some(index_text(&items)))?);
@@ -710,6 +737,19 @@ mod tests{
         assert_eq!(edited["memory"]["source"].as_str(),Some(source.as_str()));
         assert!(memory_write(&state,"save",&json!({"file":"invalid","text":"different","source":source})).is_err());
         assert!(memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"lesson","source":source})).is_err());
+    }
+    #[test]
+    fn stale_memory_revision_cannot_overwrite_or_delete(){
+        use sha2::Digest as _;
+        let tmp=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:tmp.path().into()};
+        memory_write(&state,"save",&json!({"file":"lesson","text":"first"})).unwrap();
+        let mut expected=memory_values(&state).unwrap().remove(0);
+        expected["text_sha256"]=json!(hex::encode(sha2::Sha256::digest(b"first")));
+        memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"second","expected":expected})).unwrap();
+        assert!(memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"stale","expected":expected})).is_err());
+        assert!(memory_write(&state,"delete",&json!({"id":"global/lesson.md","expected":expected})).is_err());
+        assert_eq!(memory_values(&state).unwrap()[0]["text"],"second");
     }
     #[test]
     fn manual_memory_roundtrip_retains_format_and_index(){

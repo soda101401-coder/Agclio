@@ -414,7 +414,8 @@ private fun MemoryEditor(
                     mode = if (always) "always" else "passive",
                     description = description.trim(),
                     text = text.trim(),
-                    storageScope = storageScope
+                    storageScope = storageScope,
+                    expected = memory.takeUnless { isNew }
                 ).onSuccess {
                     AgentMemory.changed()
                     onDone()
@@ -544,7 +545,7 @@ private fun MemoryEditor(
                         saving = false
                         return@launch
                     }
-                    MemoryBridgeClient.delete(memory.id, storageScope).onSuccess {
+                    MemoryBridgeClient.delete(memory.id, storageScope, expected = memory).onSuccess {
                         AgentMemory.changed()
                         onDone()
                     }.onFailure {

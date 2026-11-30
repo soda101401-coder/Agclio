@@ -234,15 +234,34 @@ object MemoryBridgeClient {
         (it["root"]?.jsonPrimitive?.contentOrNull.orEmpty()) to it.field<List<Memory>>("memories").orEmpty()
     }
 
-    suspend fun save(id: String?, file: String, scope: String, project: String?, mode: String, description: String, text: String, storageScope: String = storageScope(), origin: NativeMemoryOrigin? = null): Result<Memory> {
+    private fun expectedRevision(memory: Memory): JSONObject = JSONObject()
+        .put("id", memory.id).put("file", memory.file).put("scope", memory.scope)
+        .put("project", memory.project).put("project_dir", memory.projectDir)
+        .put("mode", memory.mode).put("description", memory.description)
+        .put("updated", memory.updated).put("agent", memory.agent).put("source", memory.source)
+        .put("text_sha256", MessageDigest.getInstance("SHA-256").digest(memory.text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) })
+
+    suspend fun save(id: String?, file: String, scope: String, project: String?, mode: String, description: String, text: String, storageScope: String = storageScope(), origin: NativeMemoryOrigin? = null, expected: Memory? = null): Result<Memory> {
         val body = JSONObject()
             .put("id", id.orEmpty()).put("file", file).put("scope", scope).put("project", project.orEmpty())
             .put("mode", mode).put("description", description).put("text", text)
         if (origin != null) body.put("source", origin.encoded)
+        if (expected != null) {
+            require(expected.id == id && !id.isNullOrBlank())
+            body.put("expected", expectedRevision(expected))
+        }
         return post("/save", body, scope = storageScope).mapCatching { it.field<Memory>("memory") ?: error("The bridge sent no memory back") }
     }
 
-    suspend fun delete(id: String, storageScope: String = storageScope()): Result<Unit> = post("/delete", JSONObject().put("id", id), scope = storageScope).map { }
+    suspend fun delete(id: String, storageScope: String = storageScope(), expected: Memory? = null): Result<Unit> {
+        val body = JSONObject().put("id", id)
+        if (expected != null) {
+            require(expected.id == id)
+            body.put("expected", expectedRevision(expected))
+        }
+        return post("/delete", body, scope = storageScope).map { }
+    }
 
     suspend fun search(query: String, project: String? = null, scope: String = storageScope()): Result<SearchResult> =
         get("/search?q=${enc(query)}" + (project?.let { "&project=${enc(it)}" } ?: ""), scope).mapCatching {

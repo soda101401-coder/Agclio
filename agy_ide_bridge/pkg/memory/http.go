@@ -66,11 +66,12 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case route == "delete" && r.Method == http.MethodPost:
 		var req struct {
 			ID string `json:"id"`
+			Expected *MemoryRevision `json:"expected,omitempty"`
 		}
-		if !decode(w, r, &req, 1<<16) {
+		if !decode(w, r, &req, 1<<20) {
 			return
 		}
-		reply(w, nil, m.Delete(strings.TrimSpace(req.ID)))
+		reply(w, nil, m.DeleteExpected(strings.TrimSpace(req.ID), req.Expected))
 	case route == "search" && r.Method == http.MethodGet:
 		q := r.URL.Query()
 		res := m.Search(q.Get("q"), q.Get("project"))

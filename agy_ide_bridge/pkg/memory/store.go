@@ -533,6 +533,25 @@ type SaveRequest struct {
 	Description string `json:"description"`
 	Text        string `json:"text"`
 	Source      string `json:"source,omitempty"`
+	Expected    *MemoryRevision `json:"expected,omitempty"`
+}
+
+// Compare parsed record fields under the existing manager lock. The digest
+// keeps the request bounded even when the note is large.
+type MemoryRevision struct {
+	Memory
+	TextSHA256 string `json:"text_sha256"`
+}
+
+func (revision *MemoryRevision) matches(current *Memory) bool {
+	if revision == nil { return true }
+	if current == nil { return false }
+	actual := *current
+	expected := revision.Memory
+	digest := sha256.Sum256([]byte(actual.Text))
+	actual.Text, actual.Path = "", ""
+	expected.Text, expected.Path = "", ""
+	return actual == expected && hex.EncodeToString(digest[:]) == revision.TextSHA256
 }
 
 // The legacy bridge retains the same on-disk format as Rust. Provenance is
@@ -589,6 +608,9 @@ func (m *Manager) Save(req SaveRequest) (*Memory, error) {
 		}
 		old = m.readLocked(req.ID)
 	}
+	if req.Expected != nil && !req.Expected.matches(old) {
+		return nil, errors.New("memory revision conflict; reload before editing")
+	}
 	if req.ID != id && m.readLocked(id) != nil {
 		return nil, fmt.Errorf("a memory named %s already exists there", file)
 	}
@@ -624,11 +646,18 @@ func (m *Manager) Save(req SaveRequest) (*Memory, error) {
 
 // Delete removes a memory.
 func (m *Manager) Delete(id string) error {
+	return m.DeleteExpected(id, nil)
+}
+
+func (m *Manager) DeleteExpected(id string, expected *MemoryRevision) error {
 	if !validID(id) {
 		return fmt.Errorf("bad memory id %q", id)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if expected != nil && !expected.matches(m.readLocked(id)) {
+		return errors.New("memory revision conflict; reload before deleting")
+	}
 	if err := m.restoreLocked(id, nil); err != nil {
 		return err
 	}
