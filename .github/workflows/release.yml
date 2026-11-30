@@ -54,14 +54,23 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
 
+      - name: Restore Codex Cloud Android helper cache
+        id: codex-cloud-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so
+          key: codex-cloud-android-arm64-api28-ndk28.2.13676358-rust1.99.1-${{ hashFiles('native/codex-cloud/Cargo.toml', 'native/codex-cloud/Cargo.lock', 'native/codex-cloud/src/**', 'native/codex-cloud/build-android.sh', 'native/codex-cloud/rust-toolchain.toml') }}
       - name: Build required native Codex Cloud helper
         run: |
           set -euo pipefail
           test -f native/codex-cloud/Cargo.lock || { echo "::error::Review and commit native/codex-cloud/Cargo.lock first"; exit 1; }
-          rustup toolchain install 1.99.1 --profile minimal --target aarch64-linux-android
-          export RUSTUP_TOOLCHAIN=1.99.1
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          if [[ "${{ steps.codex-cloud-cache.outputs.cache-hit }}" != true ]]; then
+            rustup toolchain install 1.99.1 --profile minimal --target aarch64-linux-android
+            export RUSTUP_TOOLCHAIN=1.99.1
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+            bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          fi
+          python3 native/runtime-core/verify_elf.py "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -81,8 +90,13 @@ jobs:
       - name: Build pinned Crest-Chroot launcher
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu patchelf
+          if ! command -v aarch64-linux-gnu-gcc >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-aarch64-linux-gnu
+          fi
+          aarch64-linux-gnu-gcc --version | head -1
+          make --version | head -1
+          python3 --version
           crest="$RUNNER_TEMP/crest-chroot"
           git init "$crest"
           git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
@@ -90,6 +104,7 @@ jobs:
           bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
           proot="$RUNNER_TEMP/agclio-proot-source"
           python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "$(nproc)"
+          (cd "$proot" && sha256sum assets/proot/provenance.json) > "$RUNNER_TEMP/proot-provenance.sha256"
           tar -czf "$RUNNER_TEMP/crest.tar.gz" -C app/build crest
           tar -czf "$RUNNER_TEMP/proot.tar.gz" -C "$RUNNER_TEMP" agclio-proot-source
 
@@ -99,13 +114,14 @@ jobs:
           path: |
             ${{ runner.temp }}/crest.tar.gz
             ${{ runner.temp }}/proot.tar.gz
+            ${{ runner.temp }}/proot-provenance.sha256
           if-no-files-found: error
 
   release:
     needs: [rust-runtime, codex-cloud, executors]
     permissions:
       contents: write
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || (!inputs.publish && github.ref == 'refs/heads/refactor/rust-local-backend')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || (!inputs.publish && contains(fromJSON('["refactor/rust-local-backend","staging/go-free-apk-packaging","integrate/build-source-closure"]'), github.ref_name))
     runs-on: ubuntu-latest
 
     steps:
@@ -185,8 +201,10 @@ jobs:
           tar -xzf "$RUNNER_TEMP/executor-inputs/crest.tar.gz" -C app/build
           tar -xzf "$RUNNER_TEMP/executor-inputs/proot.tar.gz" -C "$RUNNER_TEMP"
           proot="$RUNNER_TEMP/agclio-proot-source"
-          digest=$(sha256sum "$proot/assets/proot/provenance.json")
-          printf 'AGCLIO_PROOT_DIR=%s\nAGCLIO_PROOT_SHA256=%s\n' "$proot" "${digest%% *}" >> "$GITHUB_ENV"
+          (cd app/build/crest && sha256sum -c SHA256SUMS)
+          (cd "$proot" && sha256sum -c "$RUNNER_TEMP/executor-inputs/proot-provenance.sha256")
+          read -r digest _ < "$RUNNER_TEMP/executor-inputs/proot-provenance.sha256"
+          printf 'AGCLIO_PROOT_DIR=%s\nAGCLIO_PROOT_SHA256=%s\n' "$proot" "$digest" >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -234,6 +252,12 @@ jobs:
           mkdir -p output
           apk="output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
           cp app/build/outputs/apk/release/antiGem-release.apk "$apk"
+          unzip -Z1 "$apk" > output/apk-entries.txt
+          grep -Fxq classes.dex output/apk-entries.txt
+          grep -Fxq assets/bin/am.apk output/apk-entries.txt
+          for name in LICENSE NOTICE source.txt; do
+            unzip -p "$apk" "assets/crest/$name" | cmp - "app/build/crest/assets/crest/$name"
+          done
           unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so
           python3 scripts/verify-proot-bundle.py "$AGCLIO_PROOT_DIR" --profile enhanced --provenance-sha256 "$AGCLIO_PROOT_SHA256" --apk "$apk"
           python3 native/runtime-core/verify_elf.py \
@@ -245,10 +269,13 @@ jobs:
           python3 native/runtime-core/verify_apk_native.py "$apk" --ndk "$ANDROID_HOME/ndk/28.2.13676358" --api 35 > output/native-inventory.json
           tar -czf "output/Agclio-$RELEASE_TAG-proot-source.tar.gz" -C "$AGCLIO_PROOT_DIR" sources assets/proot
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          cert_info=$("$tools/apksigner" verify --print-certs "$apk")
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          cert_info=$("$tools/apksigner" verify --verbose --print-certs "$apk")
+          printf '%s\n' "$cert_info" > output/apk-signature.txt
           actual_cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$cert_info")
           [[ "${actual_cert,,}" == "${EXPECTED_CERT,,}" ]]
           badging=$("$tools/aapt2" dump badging "$apk")
+          printf '%s\n' "$badging" > output/apk-badging.txt
           grep -Fq "package: name='ai.antigcn' versionCode='$APK_CODE' versionName='$APK_VERSION'" <<< "$badging"
           grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"
           zip -j "output/Agclio-$RELEASE_TAG-mapping.zip" app/build/outputs/mapping/release/mapping.txt

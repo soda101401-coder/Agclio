@@ -86,7 +86,7 @@ RuntimeHostService 在 :runtime 运行，generation 和请求去重、START_NOT_
 
 LinuxSystemManagement/Storage/NetworkDiagnostics 提供系统概览、进程、端口、存储/目录、查询和 APT/dpkg 管理。非 APT 路径只暴露已有支持，不假设完整包管理。错误反馈保留实际阶段、errno、原始异常与 linker 输出；权限不足不等于 SELinux，ENOENT 不等于缺 loader，静态几何不等于真实可运行。
 
-共享组件 app-owned 选定版本：Crest 只读挂载；PRoot glibc 使用私有版本投影，不能把 SDK/只读挂载降级为可写共享；musl 不注入 glibc。CLI 原生启动/登录由各自 Agent 实现，按实际环境和 ABI/libc，不复制登录凭据。OpenCode serve/ACP/TUI 明确要求 PRoot；既有 Bridge read-only mount 要求 Crest；AGY/Claude/Codex/Paseo 保留各自已有执行方式，不因为本阶段改变协议或登录路径。具体覆盖见 [Rust Bridge 迁移](rust-bridge-migration.md)、[Codex](codex-native-coverage.md)、[Claude](claude-rust-feature-coverage.md)、[AGY](agy-cli-feature-coverage.md)、[OpenCode](opencode-rust-config-migration.md)。在本轮核对基准 e5c8d96，Go 仍有 app Gradle Android/Linux 压缩 asset、setup-go/parity、TermuxBridgeAssets、LocalServerManager Guest 启动、GUEST_BRIDGE Crest bind/handoff；由 Go 退役组统一移除真实生产调用与遗留产物，不能仅因保留远程兼容就要求本地 Go。正式脚本已拒绝旧 Go Bridge 资产；目前上述遗留是正式构建阻塞，不得绕过。保留用户安装的 go 工具、HOME/项目/凭据及必要远程协议。
+共享组件 app-owned 选定版本：Crest 只读挂载；PRoot glibc 使用私有版本投影，不能把 SDK/只读挂载降级为可写共享；musl 不注入 glibc。CLI 原生启动/登录由各自 Agent 实现，按实际环境和 ABI/libc，不复制登录凭据。OpenCode serve/ACP/TUI 明确要求 PRoot；既有 Bridge read-only mount 要求 Crest；AGY/Claude/Codex/Paseo 保留各自已有执行方式，不因为本阶段改变协议或登录路径。具体覆盖见 [Rust Bridge 迁移](rust-bridge-migration.md)、[Codex](codex-native-coverage.md)、[Claude](claude-rust-feature-coverage.md)、[AGY](agy-cli-feature-coverage.md)、[OpenCode](opencode-rust-config-migration.md)。正式 APK 使用 Rust Runtime 和 Rust Local Bridge，本地 Go Bridge 已从生产构建和打包移除。正式产物检查会扫描 APK 资产以验证退役路径。用户安装的 Go 工具和远程协议兼容由各自的使用场景管理。
 
 ## 5. 统一验收矩阵（全部 not-run）
 
