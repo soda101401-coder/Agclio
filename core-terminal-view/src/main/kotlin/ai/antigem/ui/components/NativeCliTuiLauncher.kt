@@ -209,7 +209,9 @@ object NativeCliTuiLauncher {
                     title = capability.displayName,
                     tmuxSessionName = "antigem_cli_${agent.name.lowercase()}_${System.currentTimeMillis() % 100000}",
                     workingDirectory = codexDir ?: resolvedDir,
-                    command = launchCommand,
+                    command = feedback?.hookEnvironment()?.entries?.joinToString("") { (key, value) ->
+                        "export $key=${shellQuote(value)}; "
+                    }.orEmpty() + launchCommand,
                     localRuntime = codex?.runtime ?: target?.runtime ?: feedback?.runtime,
                     environment = codex?.environment ?: target?.environment.orEmpty(),
                     nativeFeedback = feedback,

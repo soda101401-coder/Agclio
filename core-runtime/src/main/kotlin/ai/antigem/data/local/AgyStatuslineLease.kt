@@ -2,12 +2,9 @@ package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
-import android.system.Os
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,9 +15,10 @@ class AgyStatuslineLease private constructor(
     val runtime: RuntimeEnvironment,
     val executable: String,
     val settingsJson: String,
-    private val directory: File,
+    private val lease: AgyNativeFeedbackLease,
 ) {
-    private val closed = AtomicBoolean(false)
+    fun hookEnvironment(): Map<String, String> = lease.environment()
+    suspend fun readHooks(): List<AgyNativeFeedbackLease.HookEvent> = lease.readHooks()
 
     data class Snapshot(val observedAtMs: Long, val payload: JSONObject) {
         val nativeSessionId: String get() = payload.optString("conversation_id")
@@ -31,31 +29,17 @@ class AgyStatuslineLease private constructor(
         fun objectValue(key: String): JSONObject? = payload.optJSONObject(key)
     }
 
-    suspend fun read(): Snapshot? = withContext(Dispatchers.IO) {
-        if (closed.get()) return@withContext null
-        try {
-            val file = File(directory, "statusline.json").toPath()
-            if (!Files.isRegularFile(file, NOFOLLOW_LINKS)) return@withContext null
-            val bytes = Files.newInputStream(file, NOFOLLOW_LINKS).use { it.readNBytes(MAX + 1) }
-            if (bytes.size > MAX || closed.get()) return@withContext null
-            val envelope = JSONObject(bytes.decodeToString())
-            val observed = envelope.getLong("observed_at_ms")
-            val payload = envelope.getJSONObject("payload")
-            if (payload.optString("conversation_id").isBlank()) null else Snapshot(observed, payload)
-        } catch (_: Exception) { null }
-    }
+    suspend fun read(): Snapshot? = try {
+        val envelope = lease.readStatus()
+        val observed = envelope?.getLong("observed_at_ms")
+        val payload = envelope?.getJSONObject("payload")
+        if (observed == null || payload == null || payload.optString("conversation_id").isBlank()) null
+        else Snapshot(observed, payload)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) { null }
 
-    fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        // Only files in this app-created, launch-specific directory. No user config
-        // was modified, so disabling/restoring means simply ending this lease.
-        directory.listFiles()?.forEach { child ->
-            if (child.name == "statusline.json" || child.name == "status.lock" || child.name.startsWith(".feedback-")) {
-                child.delete()
-            }
-        }
-        directory.delete()
-    }
+    fun close() = lease.close()
 
     companion object {
         private const val MAX = 300 * 1024
@@ -65,11 +49,10 @@ class AgyStatuslineLease private constructor(
             val app = context.applicationContext
             if (AuthPreferences.currentRemoteMode || SshPtyEnvironment.selected(app) != null) return null
             return withContext(Dispatchers.IO) {
-                var directory: File? = null
+                var pending: AgyNativeFeedbackLease? = null
                 try {
                     val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
                     if (runtime.identity.type != RuntimeEnvironmentType.TERMUX || !runtime.supportsStdio) return@withContext null
-                    val kernel = RustProcessRuntime.executable(app)?.takeIf(File::canExecute) ?: return@withContext null
                     val home = runtime.homePath
                     // Fail closed on unfamiliar config; do not displace even a disabled
                     // user statusline. Existing user commands remain entirely untouched.
@@ -86,20 +69,19 @@ class AgyStatuslineLease private constructor(
                     val help = runtime.executeArgv(listOf(executable, "--help"), timeoutSeconds = 4, workingDir = cwd)
                     if (help.exitCode != 0 || !Regex("(?m)(^|\\s)--settings(?:[=\\s]|$)").containsMatchIn(help.output)) return@withContext null
                     if (RuntimeEnvironments.current(app).id != runtime.id || AuthPreferences.currentRemoteMode) return@withContext null
-                    val created = File(app.cacheDir, "agy-feedback-" + UUID.randomUUID())
-                    Os.mkdir(created.absolutePath, 448)
-                    directory = created
-                    val command = quote(kernel.absolutePath) + " native-feedback-v1 statusline " + quote(created.absolutePath)
+                    val lease = AgyNativeFeedbackLease.open(app, runtime) ?: return@withContext null
+                    pending = lease
+                    val command = quote(lease.receiver) + " native-feedback-v1 statusline " + quote(lease.directory.absolutePath)
                     val overlay = JSONObject().put("statusLine", JSONObject()
                         .put("type", "command").put("command", command)
                         .put("enabled", true).put("stack_with_default", true)).toString()
-                    AgyStatuslineLease(runtime, executable, overlay, created).also { directory = null }
+                    AgyStatuslineLease(runtime, executable, overlay, lease).also { pending = null }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     null
                 } finally {
-                    directory?.delete()
+                    pending?.close()
                 }
             }
         }

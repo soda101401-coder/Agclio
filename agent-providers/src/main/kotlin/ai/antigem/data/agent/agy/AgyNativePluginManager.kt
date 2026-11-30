@@ -2,6 +2,9 @@ package ai.antigem.data.agent.agy
 
 import android.content.Context
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimeEnvironmentType
+import ai.antigem.data.local.AgyNativeFeedbackLease
+import java.nio.file.Files
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -68,9 +71,60 @@ class AgyNativePluginManager(context: Context) {
                     "disable" -> actual?.enabled == false
                     else -> actual == null
                 }) { "CLI 未确认插件操作结果，请刷新检查。" }
+                if (name == AgyNativeFeedbackLease.PLUGIN_NAME &&
+                    AgyNativeFeedbackLease.hooksEnabled(app, snapshot.runtimeId)) {
+                    if (action != "enable") AgyNativeFeedbackLease.setHooksEnabled(app, snapshot.runtimeId, false)
+                }
+                // Re-enabling is explicit; require the known hooks-only manifest
+                // shape and app ownership recorded on install before capture.
+                if (name == AgyNativeFeedbackLease.PLUGIN_NAME && action == "enable" &&
+                    ownsFeedbackPlugin(snapshot.runtimeId) && isFeedbackOnly(actual)) {
+                    AgyNativeFeedbackLease.setHooksEnabled(app, snapshot.runtimeId, true)
+                }
+                if (name == AgyNativeFeedbackLease.PLUGIN_NAME && action == "uninstall")
+                    app.getSharedPreferences("agy_feedback_install", Context.MODE_PRIVATE).edit()
+                        .remove(snapshot.runtimeId).apply()
                 after
             }
         }
+
+    private fun ownsFeedbackPlugin(runtimeId: String): Boolean =
+        app.getSharedPreferences("agy_feedback_install", Context.MODE_PRIVATE).getBoolean(runtimeId, false)
+
+    private fun isFeedbackOnly(plugin: AgyNativePlugin?): Boolean =
+        plugin?.name == AgyNativeFeedbackLease.PLUGIN_NAME && plugin.version == "1.0.0" &&
+            plugin.components["hooks"]?.contains(AgyNativeFeedbackLease.PLUGIN_NAME) == true &&
+            plugin.components.filterKeys { it != "hooks" }.values.all { it.isEmpty() }
+
+    suspend fun installFeedback(snapshot: AgyNativePluginSnapshot): AgyNativePluginSnapshot =
+        withContext(Dispatchers.IO) {
+            gate.withLock {
+                val runtime = runtime()
+                check(runtime.id == snapshot.runtimeId && runtime.identity.type == RuntimeEnvironmentType.TERMUX) {
+                    "当前仅支持本机 Termux 的原生反馈。"
+                }
+                val name = AgyNativeFeedbackLease.PLUGIN_NAME
+                check(list(snapshot.runtimeId).plugins.none { it.name == name }) {
+                    "同名插件已存在，不覆盖；请先在官方插件列表核对。"
+                }
+                val dir = Files.createTempDirectory(app.cacheDir.toPath(), "agy-feedback-plugin-").toFile()
+                try {
+                    AgyNativeFeedbackLease.pluginFiles().forEach { (file, content) ->
+                        java.io.File(dir, file).writeText(content)
+                    }
+                    run(listOf("plugin", "validate", dir.absolutePath), snapshot.runtimeId)
+                    run(listOf("plugin", "install", dir.absolutePath), snapshot.runtimeId)
+                    val after = list(snapshot.runtimeId)
+                    val actual = after.plugins.singleOrNull { it.name == name }
+                    check(isFeedbackOnly(actual)) { "未确认只读反馈插件清单，请在官方 /plugin 核对。" }
+                    app.getSharedPreferences("agy_feedback_install", Context.MODE_PRIVATE).edit()
+                        .putBoolean(snapshot.runtimeId, true).apply()
+                    AgyNativeFeedbackLease.setHooksEnabled(app, snapshot.runtimeId, actual?.enabled == true)
+                    after
+                } finally { dir.deleteRecursively() }
+            }
+        }
+
     suspend fun installOfficial(snapshot: AgyNativePluginSnapshot, name: String,
         marketplace: AgyPluginMarketplace = AgyPluginMarketplace.GOOGLE): AgyNativePluginSnapshot =
         withContext(Dispatchers.IO) {
