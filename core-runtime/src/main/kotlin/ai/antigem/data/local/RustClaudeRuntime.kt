@@ -287,11 +287,11 @@ object RustClaudeRuntime {
         } finally { lease?.close() }
     }
 
-    private fun claimLocked(context: Context, host: RustLocalBridge.Session, id: String) {
+    private fun claimLocked(context: Context, host: RustLocalBridge.Session, id: String): Boolean {
         val ownership = ownershipProbe(context)
         if (ownership == null && !retired(context)) admitFreshGuestWithoutGo(context)
         check(retired(context)) { "Claude 旧管理器尚未完成退役，不能启动本地会话。" }
-        check(claimRetired(context, host, id))
+        return claimRetired(context, host, id)
     }
 
     fun chatBinding(id: String): RustClaudeSessionBinding? {
