@@ -278,9 +278,9 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 
 ### Termux 公共持久化兼容路径
 
-Rust Host 支持固定 app-private home、HOME inode/dev 核对和 Termux 原生 env/Git 监督执行，保留 native 项目路径/hash；无 Go 且显式选择 Rust Termux 后端时可路由 Memory/历史及 Checkpoint 非恢复操作。Termux 不参与独立 Linux 排他执行租约，故不虚构安全恢复能力：Termux 有 Go 的生产路径继续保留旧恢复服务，未开启 Go 禁用开关。无 Go Termux restore 明确拒绝，待实际统一执行所有权验收。原生 Memory 并行开发的 provenance/revision 校验保留。未构建、未运行测试。
+Rust Host 支持固定 app-private HOME、HOME inode/dev 核对和 Termux 原生 env/Git 监督执行，保留原项目路径/hash。Termux 与独立 Linux 的存储请求现复用同一环境租约目录；恢复排他锁使用与 Runtime Core 兼容的 OFD 锁，避免同进程其他描述符关闭导致误释放。普通 stdio/PTY、OpenCode、Codex app-server、Claude 会话及管理命令、AGY Hub 接入持久执行票据和原生退出确认。Hub Guest 记录允许唯一的 environment-use 绑定文件，不再错误要求空目录。旧持久 tmux 客户端受共享准入锁保护，恢复时拒绝仍存在的旧服务端 socket；客户端退出不证明脱离监管的 daemon 或后台任务已清理。后续应通过受管前台服务端（tmux -D，客户端 -N；参见 https://github.com/tmux/tmux/blob/master/tmux.1）完成真实生命周期监管并保留已有会话，不能以 socket 消失作为清理证明。
 
-构建前收口：Termux 存储不依赖独立 Linux lease 目录存在；未开放的 Termux restore 明确返回 501，保留旧 Go 环境完整兼容路径。此处不将 Go 产物删除或无条件开启禁用开关，避免构建后丢失现有恢复功能。新增固定 Termux HOME fixture（未执行）。
+当前仍保留 Termux 恢复限制及旧本地 Go 持久化兼容路径，未宣称退役。待完成持久终端服务端所有权、异常未启动票据回收和实际生产路由交接后才删除回退。新增源码回归用例覆盖 OFD 锁、跨环境租约冲突及旧 tmux socket 阻塞；未构建、未运行测试或真机验收。原生 Memory 的 provenance/revision 校验及旧 HOME 数据保留。
 
 - Hub 非聊天流收口：会话摘要、Jetbox 全局状态、项目发现及音频转写使用同一账户/实例绑定 Wire transport；项目发现与后续 ReadProjects 共用同一绑定，保留旧项目 ID 兼容回退，不跨账户重建请求。摘要注解缓存附原流的身份校验，取消异常向上传播；项目、媒体及音频 unary 使用账户绑定。暂留旧兼容 getter 供其余云端及认证调用，未构建、未运行测试。
 

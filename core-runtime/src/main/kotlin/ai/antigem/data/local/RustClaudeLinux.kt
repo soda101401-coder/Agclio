@@ -88,13 +88,16 @@ printf agclio-boundary
      * Each independent CLI subprocess has its own runtime record. A successful
      * login HTTP reply does not release its lease: observe native completion.
      */
-    fun management(context: Context, runtime: RuntimeEnvironment.IndependentLinux,
+    fun management(context: Context, runtime: RuntimeEnvironment,
                    host: RustLocalBridge.Session, plan: JSONObject,
                    invoke: (JSONObject) -> JSONObject): JSONObject {
-        val lease = LinuxEnvironmentLease.use(context, runtime.distro)
+        val linux = runtime as? RuntimeEnvironment.IndependentLinux
+        require(linux != null || runtime is RuntimeEnvironment.Termux)
+        val lease = if (linux != null) LinuxEnvironmentLease.use(context, linux.distro)
+            else LinuxEnvironmentLease.useTermux(context)
         val id = RustTerminalRuntime.newId()
         try {
-            val executor = checkNotNull(runtime.executorSelection().executor).id
+            val executor = if (linux != null) checkNotNull(linux.executorSelection().executor).id else "termux"
             RustTerminalRuntime.createStdioRecord(context, id, lease.supervisorUseLock())
             lease.arm("stdio", id, executor)
             plan.put("execution_id", id)
@@ -134,7 +137,7 @@ printf agclio-boundary
                         Thread.sleep(2000)
                     }
                 } catch (_: Exception) { lease.close() }
-            }, "claude-linux-control-lease").apply { isDaemon = true; start() }
+            }, "claude-control-lease").apply { isDaemon = true; start() }
         }
     }
 

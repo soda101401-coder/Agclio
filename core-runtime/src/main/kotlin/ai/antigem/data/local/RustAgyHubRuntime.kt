@@ -32,7 +32,7 @@ internal object RustAgyHubRuntime {
      * process. It is never deleted on the basis of port availability. */
     class Guest(
         private val context: Context,
-        val distro: LinuxTerminalRuntime,
+        val distro: LinuxTerminalRuntime?,
         val source: File,
         private val executor: String,
         private val lease: LinuxEnvironmentLease.Use,
@@ -57,7 +57,7 @@ internal object RustAgyHubRuntime {
             val confirmed = LinuxEnvironmentLease.confirmed(context, executionId, code, true)
             lease.complete(confirmed)
             completed = true
-            check(confirmed) { "Linux Hub cleanup not attested" }
+            check(confirmed) { "Hub runtime cleanup not attested" }
         }
 
         fun close() {
@@ -190,10 +190,18 @@ internal object RustAgyHubRuntime {
         // Only the AGY image argument is patched by the Rust host, never ld-linux.
         val loader = TermuxProcessEnvironment.glibcStdioPlan(context, source, args.drop(1))
         val launchEnv = env.toMutableMap().also { loader?.sanitize(it) }
-        return Plan(runtime.identity, loader?.argv ?: args, home, launchEnv, port, fingerprint(source),
-            AuthPreferences.getInstance(context).getSecurityTokenSync(),
-            imageArgIndex = if (loader == null) 0 else 3,
-            componentVersion = SharedTools.portableAgyBinary(context)?.takeIf { it == source }?.parentFile?.name)
+        val digest = fingerprint(source)
+        val token = AuthPreferences.getInstance(context).getSecurityTokenSync()
+        val lease = LinuxEnvironmentLease.useTermux(context)
+        try {
+            val ownership = Guest(context.applicationContext, null, source, "termux", lease)
+            return Plan(runtime.identity, loader?.argv ?: args, home, launchEnv, port, digest,
+                token, ownership, imageArgIndex = if (loader == null) 0 else 3,
+                componentVersion = SharedTools.portableAgyBinary(context)?.takeIf { it == source }?.parentFile?.name)
+        } catch (failure: Exception) {
+            lease.close()
+            throw failure
+        }
     }
 
     private fun fingerprint(source: File): String {
