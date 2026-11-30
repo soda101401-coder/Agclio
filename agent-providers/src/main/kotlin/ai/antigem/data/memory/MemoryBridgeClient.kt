@@ -239,11 +239,29 @@ object MemoryBridgeClient {
 
     // ------------------------------------------------------------------ the chip
 
-    suspend fun applied(key: String): Result<Applied> =
-        get("/applied?key=${enc(key)}").mapCatching { it.field<Applied>("applied") ?: Applied(key = key) }
+    private fun decodeApplied(response: JsonObject, key: String): Applied {
+        val record = response.field<Applied>("applied") ?: error("Missing applied memory record")
+        require(record.key == key) { "Applied memory identity mismatch" }
+        return record
+    }
 
-    suspend fun undo(key: String): Result<Applied> =
-        post("/undo", JSONObject().put("key", key)).mapCatching { it.field<Applied>("applied") ?: Applied(key = key) }
+    suspend fun applied(key: String, scope: String = storageScope()): Result<Applied> =
+        get("/applied?key=${enc(key)}", scope).mapCatching { decodeApplied(it, key) }
+
+    // Old remote bridges retain their native undo protocol. Local historical
+    // records are readable, but lack a complete after-image for a safe undo.
+    fun canUndoLegacyBlock(scope: String): Boolean =
+        AuthPreferences.isRemoteEndpoint() && scope == storageScope()
+
+    suspend fun undo(key: String, scope: String = storageScope()): Result<Applied> {
+        if (!canUndoLegacyBlock(scope))
+            return Result.failure(IllegalStateException("此存储环境不支持旧版记忆撤销。"))
+        return post("/undo", JSONObject().put("key", key), scope = scope).mapCatching {
+            decodeApplied(it, key).also { record ->
+                require(record.found && record.undone) { "Memory undo not confirmed" }
+            }
+        }
+    }
 
     /** The key the bridge files a memory block under: sha1 of its text without \r, trimmed. */
     fun blockKey(body: String): String =
@@ -309,6 +327,12 @@ object MemoryBridgeClient {
 
     suspend fun search(query: String, project: String? = null, scope: String = storageScope()): Result<SearchResult> =
         get("/search?q=${enc(query)}" + (project?.let { "&project=${enc(it)}" } ?: ""), scope).mapCatching {
-            SearchResult(it.field<List<Memory>>("memories").orEmpty(), it.field<List<HistoryHit>>("history").orEmpty())
+            val memories = it.field<List<Memory>>("memories") ?: error("Missing memory search results")
+            val history = it.field<List<HistoryHit>>("history") ?: error("Missing history search results")
+            require(memories.all { memory -> memory.id.isNotBlank() } &&
+                memories.map { memory -> memory.id }.toSet().size == memories.size) { "Invalid memory search identities" }
+            require(history.all { hit -> hit.chatId.isNotBlank() } &&
+                history.map { hit -> hit.chatId }.toSet().size == history.size) { "Invalid history search identities" }
+            SearchResult(memories, history)
         }
 }
