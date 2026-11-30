@@ -61,7 +61,39 @@ struct Session {
     event_bytes: usize,
     calls: BTreeMap<u64, oneshot::Sender<Value>>,
     pending: BTreeMap<String, (Value, Value)>,
+    // Keep correlation for replies admitted to the writer, without presenting
+    // them as pending or permitting a second answer.
+    answered: VecDeque<(Value, String)>,
     subscribed: BTreeSet<String>,
+}
+
+impl Session {
+    fn pending_snapshot(&self) -> Vec<&Value> {
+        let mut pending: Vec<&Value> = self.pending.values().map(|(_, value)| value).collect();
+        pending.sort_by_key(|value| value["seq"].as_u64().unwrap_or(0));
+        pending
+    }
+
+    fn take_reply(&mut self, key: &str) -> Option<Value> {
+        let (id, _) = self.pending.remove(key)?;
+        self.answered.push_back((id.clone(), key.to_owned()));
+        // Bounded correlation history; no user data or reply payload is retained.
+        while self.answered.len() > 128 {
+            self.answered.pop_front();
+        }
+        Some(id)
+    }
+
+    fn resolve_request(&mut self, id: &Value) -> Option<String> {
+        if let Some(key) = self.pending.iter()
+            .find(|(_, (pending_id, _))| pending_id == id)
+            .map(|(key, _)| key.clone()) {
+            self.pending.remove(&key);
+            return Some(key);
+        }
+        let position = self.answered.iter().position(|(answered_id, _)| answered_id == id)?;
+        self.answered.remove(position).map(|(_, key)| key)
+    }
 }
 
 fn thread_id(value: &Value) -> Option<&str> {
@@ -247,6 +279,7 @@ impl Codex {
                 session.running = false;
                 session.calls.clear();
                 session.pending.clear();
+                session.answered.clear();
                 session.subscribed.clear();
                 let frame = receiver.state_frame(&session, "exited", reason);
                 let _ = receiver.events.send(frame);
@@ -358,6 +391,9 @@ impl Codex {
                         let resume_params = json!({"threadId": id, "excludeTurns": true});
                         let resumed = self.call("thread/resume", resume_params.clone(), limit).await;
                         if resumed["success"] != true { return resumed; }
+                        if thread_id(&resumed["result"]) != Some(id) {
+                            return failed("Codex resumed an unexpected thread");
+                        }
                         let mut session = self.inner.lock().await;
                         track_subscription(&mut session, "thread/resume", &resume_params, &resumed["result"]);
                     }
@@ -417,10 +453,7 @@ impl Codex {
             session.pending.insert(key, (id.clone(), pending));
         } else if method == "serverRequest/resolved" {
             let id = &value["params"]["requestId"];
-            let key = session.pending.iter()
-                .find(|(_, (pending_id, _))| pending_id == id).map(|(key, _)| key.clone());
-            if let Some(key) = key {
-                session.pending.remove(&key);
+            if let Some(key) = session.resolve_request(id) {
                 frame["key"] = json!(key);
             }
         } else if method == "thread/started" {
@@ -446,7 +479,7 @@ impl Codex {
         json!({"type": "bridge_state", "event": event, "error": error, "state": {
             "running": state.running, "generation": self.generation, "next_seq": state.next_seq,
             "buffer_start": state.events.front().map_or(state.next_seq, |entry| entry.0),
-            "pending": state.pending.values().map(|(_, pending)| pending).collect::<Vec<_>>(),
+            "pending": state.pending_snapshot(),
         }})
         .to_string()
         .into()
@@ -562,13 +595,18 @@ async fn rpc(Extension(codex): Extension<Codex>, Json(request): Json<Rpc>) -> Js
         return Json(json!({"success": false, "error": "Invalid Codex RPC method"}));
     }
     let limit = Duration::from_millis(request.timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
-    Json(codex.call_subscribed(&request.method, request.params, limit).await)
+    // Detach the entire operation, not merely the stdio write. In particular
+    // a disconnected HTTP client must not cancel successful resume tracking.
+    let result = tokio::spawn(async move {
+        codex.call_subscribed(&request.method, request.params, limit).await
+    }).await.unwrap_or_else(|_| failed("Codex RPC operation stopped"));
+    Json(result)
 }
 
 async fn requests(Extension(codex): Extension<Codex>) -> Json<Value> {
     let session = codex.inner.lock().await;
     Json(
-        json!({"success": true, "requests": session.pending.values().map(|(_, value)| value).collect::<Vec<_>>()}),
+        json!({"success": true, "requests": session.pending_snapshot()}),
     )
 }
 
@@ -582,16 +620,21 @@ async fn reply(
         (None, Some(value)) if value.is_object() => ("error", value),
         _ => return Json(json!({"success": false, "error": "Expected result or error"})),
     };
-    let Some((id, _)) = codex.inner.lock().await.pending.remove(&key) else {
-        return Json(json!({"success": false, "error": "Unknown Codex request"}));
-    };
-    let mut frame = json!({"id": id});
-    frame[field] = value.clone();
-    let sent = tokio::spawn(async move { codex.write(&frame).await }).await;
-    Json(match sent {
-        Ok(Ok(())) => json!({"success": true}),
-        _ => failed("Could not reply to Codex app-server"),
-    })
+    let value = value.clone();
+    // Admission and transport form one owned operation. Dropping the HTTP
+    // connection cannot strand an approval between removal and write.
+    let sent = tokio::spawn(async move {
+        let Some(id) = codex.inner.lock().await.take_reply(&key) else {
+            return failed("Unknown Codex request");
+        };
+        let mut frame = json!({"id": id});
+        frame[field] = value;
+        match codex.write(&frame).await {
+            Ok(()) => json!({"success": true}),
+            Err(_) => failed("Could not reply to Codex app-server"),
+        }
+    }).await;
+    Json(sent.unwrap_or_else(|_| failed("Codex reply operation stopped")))
 }
 
 async fn websocket(
@@ -635,6 +678,23 @@ async fn websocket(
 #[cfg(test)]
 mod subscription_tests {
     use super::*;
+
+    #[test]
+    fn pending_requests_follow_native_sequence_and_replies_remain_correlated() {
+        let mut state = Session::default();
+        state.pending.insert("r1-10".into(), (json!("id10"), json!({"seq": 10})));
+        state.pending.insert("r1-2".into(), (json!(2), json!({"seq": 2})));
+        let pending = state.pending_snapshot();
+        assert_eq!(pending[0]["seq"], 2);
+        assert_eq!(pending[1]["seq"], 10);
+        assert_eq!(state.take_reply("r1-2"), Some(json!(2)));
+        assert!(state.take_reply("r1-2").is_none());
+        assert_eq!(state.pending_snapshot().len(), 1);
+        assert_eq!(state.resolve_request(&json!(2)).as_deref(), Some("r1-2"));
+        assert!(state.resolve_request(&json!(2)).is_none());
+        assert_eq!(state.resolve_request(&json!("id10")).as_deref(), Some("r1-10"));
+        assert!(state.pending_snapshot().is_empty());
+    }
 
     #[test]
     fn historical_reads_do_not_subscribe_but_execution_requires_resume() {
