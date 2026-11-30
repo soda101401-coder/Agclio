@@ -184,9 +184,79 @@ object LinuxSystemManagement {
         read(context, distro, policy, listOf("/bin/sh", "-c",
             "if command -v ps >/dev/null 2>&1; then exec ps -eo pid,ppid,stat,comm; else echo 'ps unavailable'; exit 127; fi"))
 
-    suspend fun ports(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy) =
-        read(context, distro, policy, listOf("/bin/sh", "-c",
-            "if command -v ss >/dev/null 2>&1; then exec ss -H -lntup; elif command -v netstat >/dev/null 2>&1; then exec netstat -lntu; else echo 'Socket observations unavailable'; exit 127; fi"))
+    enum class Binding { LOOPBACK, ALL_INTERFACES, SPECIFIC_ADDRESS, UNKNOWN }
+    data class Port(val protocol: String, val family: String?, val address: String, val port: Int,
+        val binding: Binding, val ownerObservation: String?)
+    data class PortReport(val sockets: List<Port>, val complete: Boolean, val diagnostics: String, val observedAt: Long)
+
+    /** ss -4/-6 is tagged separately to avoid inventing IPv4/IPv6 for '*' binds.
+     * netstat's tcp6/udp6 tokens identify IPv6; ambiguous forms stay unknown. */
+    internal fun parsePorts(output: String, exit: Int): PortReport {
+        val sockets = mutableListOf<Port>()
+        val diagnostics = mutableListOf<String>()
+        var family: String? = null
+        var source: String? = null
+        var unknown = false
+        var completed = false
+        for (line in output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }) {
+            when (line) {
+                "agclio-sockets=ss4" -> { source = "ss"; family = "IPv4"; continue }
+                "agclio-sockets=ss6" -> { source = "ss"; family = "IPv6"; continue }
+                "agclio-sockets=netstat" -> { source = "netstat"; family = null; continue }
+                "agclio-sockets=complete" -> { completed = true; continue }
+            }
+            if (line.startsWith("Active Internet") || line.startsWith("Proto ")) continue
+            val parts = line.split(Regex("\\s+"), limit = 7)
+            val proto = parts.firstOrNull()?.lowercase()
+            if (source == null || proto !in setOf("tcp", "udp", "tcp6", "udp6") ||
+                parts.size < if (source == "ss") 6 else 5) {
+                diagnostics.add(line.take(512)); unknown = true; continue
+            }
+            val endpoint = parts[if (source == "ss") 4 else 3]
+            val port = endpoint.substringAfterLast(':', "").toIntOrNull()?.takeIf { it in 1..65535 }
+            val addr = endpoint.substringBeforeLast(':', "").removePrefix("[").removeSuffix("]")
+            if (port == null || addr.isEmpty()) { unknown = true; diagnostics.add(line.take(512)); continue }
+            val ip = addr.substringBefore('%')
+            val protocol = checkNotNull(proto).removeSuffix("6").uppercase()
+            val version = family ?: if (proto.endsWith("6") || ip.contains(':')) "IPv6"
+                else if (ip.matches(Regex("[0-9]+(\\.[0-9]+){3}"))) "IPv4" else null
+            val binding = when {
+                ip in setOf("*", "0.0.0.0", "::") -> Binding.ALL_INTERFACES
+                ip == "::1" || ip.startsWith("127.") || ip.startsWith("::ffff:127.") -> Binding.LOOPBACK
+                ip.contains(':') || ip.matches(Regex("[0-9]+(\\.[0-9]+){3}")) -> Binding.SPECIFIC_ADDRESS
+                else -> Binding.UNKNOWN
+            }
+            val owner = if (source == "ss") parts.getOrNull(6)?.takeIf { it.startsWith("users:") } else null
+            sockets.add(Port(protocol, version, addr, port, binding, owner))
+        }
+        return PortReport(sockets.distinct(), exit == 0 && completed && !unknown,
+            diagnostics.take(20).joinToString("\n"), System.currentTimeMillis())
+    }
+
+    suspend fun ports(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): PortReport {
+        val observed = read(context, distro, policy, listOf("/bin/sh", "-c", """
+            if command -v ss >/dev/null 2>&1; then
+                printf '%s\n' agclio-sockets=ss4
+                ss -4 -H -lntup
+                a=${'$'}?
+                printf '%s\n' agclio-sockets=ss6
+                ss -6 -H -lntup
+                b=${'$'}?
+                if [ "${'$'}a" = 0 ] && [ "${'$'}b" = 0 ]; then
+                    printf '%s\n' agclio-sockets=complete
+                    exit 0
+                fi
+                exit 1
+            elif command -v netstat >/dev/null 2>&1; then
+                printf '%s\n' agclio-sockets=netstat
+                netstat -lntu && printf '%s\n' agclio-sockets=complete
+            else
+                echo 'Socket observations unavailable'
+                exit 127
+            fi
+        """.trimIndent()))
+        return parsePorts(observed.output, observed.exitCode)
+    }
 
     fun systemPaths(distro: LinuxTerminalRuntime): List<String> = listOf("/root", "/etc", "/var/log",
         when (family(distro)) {
