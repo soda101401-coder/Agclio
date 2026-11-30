@@ -73,6 +73,7 @@ jobs:
         if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}
         run: ./gradlew :app:compileDebugKotlin --console=plain --max-workers=2
       - name: Repeat successful Kotlin compilation without changes
+        id: kotlin-repeat
         if: ${{ !cancelled() && steps.kotlin.outcome == 'success' }}
         run: ./gradlew :app:compileDebugKotlin --console=plain --max-workers=2
       - name: Restore Rust workspace compiler inputs
@@ -110,12 +111,13 @@ jobs:
           ENUMERATION: ${{ steps.all-tasks.outcome }}
           CONFIG: ${{ steps.gradle-config.outcome }}
           KOTLIN: ${{ steps.kotlin.outcome }}
+          KOTLIN_REPEAT: ${{ steps.kotlin-repeat.outcome }}
           RUST: ${{ steps.rust.outcome }}
           JOB_STATUS: ${{ job.status }}
         run: |
           state=failure
-          if [[ "$JOB_STATUS" == success && "$ENUMERATION" == success && "$CONFIG" == success && "$KOTLIN" == success && "$RUST" == success ]]; then state=success; fi
-          desc="All tasks: $ENUMERATION; Gradle: $CONFIG; Kotlin: $KOTLIN; Rust: $RUST"
+          if [[ "$JOB_STATUS" == success && "$ENUMERATION" == success && "$CONFIG" == success && "$KOTLIN" == success && "$KOTLIN_REPEAT" == success && "$RUST" == success ]]; then state=success; fi
+          desc="All tasks: $ENUMERATION; Gradle: $CONFIG; Kotlin: $KOTLIN; Kotlin repeat: $KOTLIN_REPEAT; Rust: $RUST"
           printf '%s\n' "$desc" >> "$GITHUB_STEP_SUMMARY"
           printf 'Result: %s\n' "$state" >> "$GITHUB_STEP_SUMMARY"
           [[ "$state" == success ]]
