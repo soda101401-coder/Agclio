@@ -178,6 +178,7 @@ android {
         sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.get().asFile.resolve("crest/assets"))
         sourceSets.getByName("main").jniLibs.srcDir(prootInputDir.resolve("jniLibs"))
         sourceSets.getByName("main").assets.srcDir(prootInputDir.resolve("assets"))
+        sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("termux-jni/jniLibs"))
     }
 
 
@@ -250,8 +251,9 @@ android {
     packaging {
       jniLibs {
         excludes += "**/libagclio_codex_cloud.so"
+        pickFirsts += "lib/arm64-v8a/libtermux.so"
         if (!isX86 || rustRuntimeJniDir != null) useLegacyPackaging = true
-        keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libagclio_proot*.so")
+        keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libagclio_proot*.so", "**/libtermux.so")
         if (rustRuntimeJniDir != null) keepDebugSymbols += setOf("**/libagclio_runtime_core.so", "**/libagclio_local_bridge.so")
       }
       resources {
