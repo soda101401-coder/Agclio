@@ -18,8 +18,6 @@ dependencies = [
  "flate2",
  "futures-util",
  "hex",
- "hyper",
- "hyper-util",
  "libc",
  "quick-xml",
  "regex",

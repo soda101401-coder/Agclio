@@ -17,8 +17,6 @@ chrono = { version = "0.4", default-features = false, features = ["now"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 futures-util = "0.3"
 hex = "0.4"
-hyper = "1"
-hyper-util = { version = "0.1", features = ["tokio"] }
 libc = "0.2"
 quick-xml = "0.37"
 regex = "1"
