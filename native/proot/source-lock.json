@@ -60,9 +60,40 @@
     ],
     "socket-review": [
       "0005"
+    ],
+    "hardlink-review": [
+      "0001"
+    ],
+    "enhanced-hardlink": [
+      "0001",
+      "0002",
+      "0003",
+      "0004",
+      "0006",
+      "0007",
+      "0008",
+      "0009",
+      "0010"
     ]
   },
   "patches": [
+    {
+      "id": "0001",
+      "file": "0001-scoped-link2symlink-upstream-candidate.patch",
+      "sha256": "b63a90cfbb4362bb3d648392b842d927752abd417d2831714b609a3a5da06aa3",
+      "base": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
+      "order": 1,
+      "requires": [],
+      "exclusive_with": [],
+      "files": [
+        "src/extension/link2symlink/link2symlink.c",
+        "src/cli/proot.c"
+      ],
+      "activation": "--link2symlink + AGCLIO_L2S_ROOT + canonical dedicated PROOT_L2S_DIR; experimental",
+      "changes_default_behavior": false,
+      "acceptance": "scope/domain, backing, locks, stat, rename, crash/lease and native links; scoped mode disables moved-chain repair",
+      "status": "rebased-source-only-unbuilt-unaccepted"
+    },
     {
       "id": "0002",
       "file": "0002-initial-guest-exit-status-upstream-candidate.patch",

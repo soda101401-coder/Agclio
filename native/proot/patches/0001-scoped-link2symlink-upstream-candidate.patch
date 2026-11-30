@@ -1,0 +1,588 @@
+diff --git a/src/extension/link2symlink/link2symlink.c b/src/extension/link2symlink/link2symlink.c
+--- a/src/extension/link2symlink/link2symlink.c
++++ b/src/extension/link2symlink/link2symlink.c
+@@ -22,8 +22,9 @@
+ #include "syscall/syscall.h"
+ #include "syscall/sysnum.h"
+ #include "syscall/chain.h"
+-#include "path/path.h"
+-#include "path/f2fs-bug.h"
+ #include "path/path.h"
+ #include "path/binding.h"
+ #include "path/f2fs-bug.h"
+ #include "arch.h"
+ #include "attribute.h"
+ 
+@@ -132,12 +133,32 @@
+  */
+ static char l2s_directory[PATH_MAX];
+ static size_t l2s_directory_length;
+-static int l2s_directory_fd = -1;
+-static bool l2s_directory_known;
+-
+-/**
+- * Copy PROOT_L2S_DIR into @l2s_directory, without its trailing slashes
+- * so that a path can be matched against it by comparison.  This
+ static int l2s_directory_fd = -1;
+ static bool l2s_directory_known;
+ 
+ /* Agclio opt-in candidate. The launcher supplies a canonical, non-overlapping
+  * root and a dedicated backing directory. It must not bind a host directory
+  * inside either tree at another guest name. This is not a sandbox boundary. */
+ static const char *scoped_root(void)
+ {
+ 	const char *root = getenv("AGCLIO_L2S_ROOT");
+ 	return root && root[0] == '/' && root[1] != '\0' ? root : NULL;
+ }
+ 
+ static bool scoped_mode(void)
+ {
+ 	return getenv("AGCLIO_L2S_ROOT") != NULL;
+ }
+ 
+ static bool under_path(const char *root, const char *path)
+ {
+ 	return root && path && path[0] == '/' &&
+ 	       compare_paths(root, path) == PATH1_IS_PREFIX;
+ }
+ 
+ /**
+  * Copy PROOT_L2S_DIR into @l2s_directory, without its trailing slashes
+  * so that a path can be matched against it by comparison.  This
+  * function returns false if no l2s directory is configured, in which
+  * case each intermediate is created next to the file it stands for and
+  * there is nothing here to protect: that path is canonicalized, hence
+@@ -174,12 +195,37 @@
+ /**
+  * Answer a descriptor on the l2s directory, opening it on first use.
+  * This function returns -errno if it can't be opened -- O_NOFOLLOW, so
+- * a symbolic link left under that name is a refusal and not something
+- * to follow.
+- */
+-static int open_l2s_directory(void)
+-{
+-	if (l2s_directory_fd >= 0)
+  * a symbolic link left under that name is a refusal and not something
+  * to follow.
+  */
+ /* Separate locks: a shared POSIX lock excludes collectors, a distinct
+  * exclusive lock declines a second candidate tracer. Neither serializes
+  * guest syscalls within one tracer or replaces the environment lifetime lease. */
+ static int scoped_gc_fd = -1;
+ static int scoped_writer_fd = -1;
+ 
+ static int scoped_lock(int directory, const char *name, short type)
+ {
+ 	struct stat st;
+ 	struct flock lock = { .l_type = type, .l_whence = SEEK_SET };
+ 	int fd = openat(directory, name, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+ 	if (fd < 0)
+ 		return -errno;
+ 	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode)) {
+ 		close(fd);
+ 		return -EINVAL;
+ 	}
+ 	if (fcntl(fd, F_SETLK, &lock) < 0) {
+ 		int error = errno;
+ 		close(fd);
+ 		return -error;
+ 	}
+ 	return fd;
+ }
+ 
+ static int open_l2s_directory(void)
+ {
+ 	if (l2s_directory_fd >= 0)
+ 		return l2s_directory_fd;
+ 
+ 	if (!get_l2s_directory())
+@@ -187,12 +233,32 @@
+ 
+ 	l2s_directory_fd = open(l2s_directory,
+ 				O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+-	if (l2s_directory_fd < 0)
+-		return errno > 0 ? -errno : -ENOENT;
+-
+-	return l2s_directory_fd;
+-}
+-
+ 	if (l2s_directory_fd < 0)
+ 		return errno > 0 ? -errno : -ENOENT;
+ 
+ 	if (scoped_mode()) {
+ 		int error;
+ 		scoped_gc_fd = scoped_lock(l2s_directory_fd, ".gc.lock", F_RDLCK);
+ 		if (scoped_gc_fd < 0) {
+ 			error = scoped_gc_fd;
+ 			goto lock_failed;
+ 		}
+ 		scoped_writer_fd = scoped_lock(l2s_directory_fd, ".writer.lock", F_WRLCK);
+ 		if (scoped_writer_fd < 0) {
+ 			error = scoped_writer_fd;
+ 			close(scoped_gc_fd);
+ 			scoped_gc_fd = -1;
+ 			goto lock_failed;
+ 		}
+ 		return l2s_directory_fd;
+ lock_failed:
+ 		close(l2s_directory_fd);
+ 		l2s_directory_fd = -1;
+ 		return error;
+ 	}
+ 	return l2s_directory_fd;
+ }
+ 
+ /**
+  * Tell how @path has to be named.  On success *@dir_fd is a descriptor
+  * on the l2s directory and *@name is the entry in it, or *@dir_fd is -1
+@@ -359,17 +425,27 @@
+  * ".l2s.a0001.0003" is ".l2s..l2s.a0001.00030001", which was taken for
+  * a file with 30001 links.
+  */
+-static int get_link_count(const char *host_path)
+-{
+-	const char *name;
+-	const char *dot;
+-	size_t length;
+-	size_t i;
+-	int count;
+-
+-	name = strrchr(host_path, '/');
+-	if (name == NULL)
+-		return -1;
+ static bool scoped_backing_entry(const char *path)
+ {
+ 	if (!get_l2s_directory() || !under_path(l2s_directory, path))
+ 		return false;
+ 	const char *name = path + l2s_directory_length + 1;
+ 	return *name && strcmp(name, ".") && strcmp(name, "..") && !strchr(name, '/');
+ }
+ 
+ static int get_link_count(const char *host_path)
+ {
+ 	const char *name;
+ 	const char *dot;
+ 	size_t length;
+ 	size_t i;
+ 	int count;
+ 
+ 	if (scoped_mode() && !scoped_backing_entry(host_path))
+ 		return -1;
+ 	name = strrchr(host_path, '/');
+ 	if (name == NULL)
+ 		return -1;
+ 	name++;
+ 
+ 	if (strncmp(name, PREFIX, strlen(PREFIX)) != 0)
+@@ -752,30 +828,41 @@
+  * once it is repaired if needed, c.f. repair_chain_link().  This
+  * function returns -errno if an error occured, otherwise 0.
+  */
+-static int read_chain_link(const char path[PATH_MAX], char target[PATH_MAX])
+-{
+-	int status;
+-
+-	status = my_readlink(path, target);
+-	if (status < 0)
+-		return status;
+-
+-	repair_chain_link(path, target);
+-
+-	return 0;
+-}
+-
+-/**
+- * Copy in @intermediate the path of the intermediate the faked hard
+- * link @link -- a host path -- points to.  This function returns
+- * -errno if @link is not a faked hard link, otherwise 0.
+- */
+-static int read_faked_hard_link(const char link[PATH_MAX], char intermediate[PATH_MAX])
+-{
+-	const char *name;
+-	int status;
+-
+-	status = read_chain_link(link, intermediate);
+ static int read_chain_link(const char path[PATH_MAX], char target[PATH_MAX])
+ {
+ 	int status;
+ 
+ 	if (scoped_mode() && !under_path(scoped_root(), path) &&
+ 	    !scoped_backing_entry(path))
+ 		return -EINVAL;
+ 	status = my_readlink(path, target);
+ 	if (status < 0)
+ 		return status;
+ 
+ 	if (scoped_mode()) {
+ 		/* Scoped chains stay in the dedicated backing directory. */
+ 		if (!scoped_backing_entry(target))
+ 			return -EINVAL;
+ 		return 0;
+ 	}
+ 	repair_chain_link(path, target);
+ 
+ 	return 0;
+ }
+ 
+ /**
+  * Copy in @intermediate the path of the intermediate the faked hard
+  * link @link -- a host path -- points to.  This function returns
+  * -errno if @link is not a faked hard link, otherwise 0.
+  */
+ static int read_faked_hard_link(const char link[PATH_MAX], char intermediate[PATH_MAX])
+ {
+ 	const char *name;
+ 	int status;
+ 
+ 	if (scoped_mode() && !under_path(scoped_root(), link))
+ 		return -EINVAL;
+ 	status = read_chain_link(link, intermediate);
+ 	if (status < 0)
+ 		return status;
+ 
+@@ -811,9 +898,11 @@
+ 	if (status < 0)
+ 		return status;
+ 
+-	status = read_chain_link(intermediate, final);
+-	if (status != -EINVAL || !is_intermediate_of(link, intermediate))
+-		return status;
+ 	status = read_chain_link(intermediate, final);
+ 	if (status == 0 && scoped_mode() && !is_l2s_file(final))
+ 		return -EINVAL;
+ 	if (status != -EINVAL || !is_intermediate_of(link, intermediate))
+ 		return status;
+ 
+ 	strcpy(final, intermediate);
+ 	return 0;
+@@ -825,11 +914,13 @@
+  * read, -ENOENT if it doesn't point to a file named with a link count,
+  * that is, if the chain is broken, otherwise 0.
+  */
+-static int read_intermediate(const char intermediate[PATH_MAX], char final[PATH_MAX])
+-{
+-	int status;
+-
+-	status = read_chain_link(intermediate, final);
+ static int read_intermediate(const char intermediate[PATH_MAX], char final[PATH_MAX])
+ {
+ 	int status;
+ 
+ 	if (scoped_mode() && !scoped_backing_entry(intermediate))
+ 		return -EINVAL;
+ 	status = read_chain_link(intermediate, final);
+ 	if (status < 0)
+ 		return status;
+ 
+@@ -1158,12 +1249,15 @@
+ 	Link2SymlinkConfig *config;
+ 	const char *link_name;
+ 	const char *name;
+-	size_t length;
+-	size_t i;
+-
+-	name = strrchr(referee, '/');
+-	name = (name == NULL ? referee : name + 1);
+-
+ 	size_t length;
+ 	size_t i;
+ 
+ 	if (scoped_mode() && (!under_path(scoped_root(), link) ||
+ 	    !scoped_backing_entry(referee)))
+ 		return;
+ 	name = strrchr(referee, '/');
+ 	name = (name == NULL ? referee : name + 1);
+ 
+ 	if (strncmp(name, PREFIX, strlen(PREFIX)) != 0)
+ 		return;
+ 
+@@ -1614,12 +1708,14 @@
+ 	size = read_string(tracee, link, peek_reg(tracee, CURRENT, sysarg), PATH_MAX);
+ 	if (size < 0)
+ 		return size;
+-	if (size >= PATH_MAX)
+-		return -ENAMETOOLONG;
+-
+-	if (read_faked_hard_link(link, intermediate) < 0)
+-		return 0;
+-
+ 	if (size >= PATH_MAX)
+ 		return -ENAMETOOLONG;
+ 
+ 	if (scoped_mode() && scoped_backing_entry(link))
+ 		return -EPERM;
+ 	if (read_faked_hard_link(link, intermediate) < 0)
+ 		return 0;
+ 
+ 	config = get_config(extension, true);
+ 	if (config == NULL)
+ 		return -ENOMEM;
+@@ -2336,22 +2432,28 @@
+ 			if (size < 0)
+ 				return size;
+ 			if (size >= PATH_MAX)
+-				return -ENAMETOOLONG;
+-		}
+-
+-		name = strrchr(original, '/');
+-		if (name == NULL)
+-			name = original;
+-		else
+-			name++;
+-
+-		/* Check if it is a link */
+-		status = lstat(original, &statl);
+-
+-		if (strncmp(name, PREFIX, strlen(PREFIX)) == 0) {
+-			if (S_ISLNK(statl.st_mode)) {
+-				strcpy(intermediate,original);
+-				goto intermediate_proc;
+ 				return -ENAMETOOLONG;
+ 		}
+ 
+ 		if (scoped_mode() && !under_path(scoped_root(), original) &&
+ 		    !scoped_backing_entry(original))
+ 			return 0;
+ 		name = strrchr(original, '/');
+ 		if (name == NULL)
+ 			name = original;
+ 		else
+ 			name++;
+ 
+ 		/* Check if it is a link */
+ 		status = lstat(original, &statl);
+ 		if (status < 0)
+ 			return 0;
+ 
+ 		if ((!scoped_mode() || scoped_backing_entry(original)) &&
+ 		    strncmp(name, PREFIX, strlen(PREFIX)) == 0) {
+ 			if (S_ISLNK(statl.st_mode)) {
+ 				strcpy(intermediate,original);
+ 				goto intermediate_proc;
+ 			} else {
+ 				/* Not every file named like this is one of
+ 				 * this extension: the tracee can make some,
+@@ -2735,12 +2837,69 @@
+ 	/* Copy successful, nothing more to be done for this syscall  */
+ 	close(source_fd);
+ 	close(target_fd);
+-	return 1;
+-}
+-
+-/**
+- * Handler for this @extension.  It is triggered each time an @event
+- * occurred.  See ExtensionEvent for the meaning of @data1 and @data2.
+ 	return 1;
+ }
+ 
+ /* Return 1 for rootfs emulation, 0 for an untouched host bind, or -errno.
+  * Called only after successful PRoot translation. Check the translated host
+  * path, and round-trip the root-relative path through the guest binding map.
+  * External binds are compared by Binding identity, not just st_dev.
+  * Empty-fd and proc-fd sources are deliberately unsupported by this candidate:
+  * the upstream proc-fd copy fallback can overwrite the destination and cannot
+  * supply shared-inode semantics. A real native fallback needs separate review. */
+ static int scoped_domain(Tracee *tracee, const char *path, bool source,
+                          const Binding **binding)
+ {
+ 	const char *root = scoped_root();
+ 	*binding = NULL;
+ 	if (!root || !get_root(tracee) || strcmp(root, get_root(tracee)) ||
+ 	    path[0] != '/')
+ 		return -EOPNOTSUPP;
+ 	if (scoped_backing_entry(path))
+ 		return source && is_l2s_file(path) ? 1 : -EPERM;
+ 	if (under_path(root, path)) {
+ 		const Binding *guest = get_binding(tracee, GUEST, path + strlen(root));
+ 		const Binding *root_binding = get_binding(tracee, GUEST, "/");
+ 		return guest && guest == root_binding ? 1 : -EXDEV;
+ 	}
+ 	if (compare_paths("/proc", path) != PATHS_ARE_NOT_COMPARABLE)
+ 		return -EOPNOTSUPP;
+ 	*binding = get_binding(tracee, HOST, path);
+ 	return *binding ? 0 : -EXDEV;
+ }
+ 
+ static int scoped_pair(Tracee *tracee, Reg oldarg, Reg newarg, bool link)
+ {
+ 	char oldpath[PATH_MAX], newpath[PATH_MAX];
+ 	const Binding *oldbind, *newbind;
+ 	int status = read_path(tracee, oldpath, peek_reg(tracee, CURRENT, oldarg));
+ 	if (status < 0)
+ 		return status;
+ 	status = read_path(tracee, newpath, peek_reg(tracee, CURRENT, newarg));
+ 	if (status < 0)
+ 		return status;
+ 	int from = scoped_domain(tracee, oldpath, link, &oldbind);
+ 	int to = scoped_domain(tracee, newpath, false, &newbind);
+ 	if (from < 0)
+ 		return from;
+ 	if (to < 0)
+ 		return to;
+ 	if (from != to || (!from && oldbind != newbind))
+ 		return -EXDEV;
+ 	if (from && link) {
+ 		/* Do not mutate the source before discovering EEXIST. */
+ 		struct stat st;
+ 		if (lstat(newpath, &st) == 0)
+ 			return -EEXIST;
+ 		if (errno != ENOENT)
+ 			return -errno;
+ 	}
+ 	return from;
+ }
+ 
+ /**
+  * Handler for this @extension.  It is triggered each time an @event
+  * occurred.  See ExtensionEvent for the meaning of @data1 and @data2.
+  */
+ int link2symlink_callback(Extension *extension, ExtensionEvent event,
+ 			intptr_t data1, intptr_t data2 UNUSED)
+@@ -2769,12 +2928,25 @@
+ 			{ PR_getdents,		FILTER_SYSEXIT },
+ 			{ PR_getdents64,	FILTER_SYSEXIT },
+ 			{ PR_rmdir,		FILTER_SYSEXIT },
+-			FILTERED_SYSNUM_END,
+-		};
+-		extension->filtered_sysnums = filtered_sysnums;
+-		return 0;
+-	}
+-
+ 			FILTERED_SYSNUM_END,
+ 		};
+ 		extension->filtered_sysnums = filtered_sysnums;
+ 		if (scoped_mode()) {
+ 			char canonical_root[PATH_MAX], canonical_backing[PATH_MAX];
+ 			if (!scoped_root() || !get_l2s_directory() ||
+ 			    !realpath(scoped_root(), canonical_root) ||
+ 			    !realpath(l2s_directory, canonical_backing) ||
+ 			    strcmp(canonical_root, scoped_root()) ||
+ 			    strcmp(canonical_backing, l2s_directory) ||
+ 			    compare_paths(canonical_root, canonical_backing) != PATHS_ARE_NOT_COMPARABLE)
+ 				return -EINVAL;
+ 			status = open_l2s_directory();
+ 			if (status < 0)
+ 				return status;
+ 		}
+ 		return 0;
+ 	}
+ 
+ 	case SYSCALL_ENTER_START: {
+ 		/* Forget any dereference that was not consumed by the exit
+ 		 * stage of the syscall it was made for.  */
+@@ -2794,12 +2966,37 @@
+ 		 * because its translation failed: its paths are not all
+ 		 * translated then, and an untranslated one names a file
+ 		 * of the host, out of the guest rootfs.  */
+-		if ((int) data1 < 0)
+-			return 0;
+-
+-		switch (get_sysnum(tracee, ORIGINAL)) {
+-		case PR_rename:
+-			/*int rename(const char *oldpath, const char *newpath);
+ 		if ((int) data1 < 0)
+ 			return 0;
+ 
+ 		if (scoped_mode()) {
+ 			switch (get_sysnum(tracee, ORIGINAL)) {
+ 			case PR_link:
+ 				status = scoped_pair(tracee, SYSARG_1, SYSARG_2, true);
+ 				if (status <= 0) return status;
+ 				break;
+ 			case PR_linkat:
+ 				if (peek_reg(tracee, CURRENT, SYSARG_5) & AT_EMPTY_PATH)
+ 					return -EOPNOTSUPP;
+ 				status = scoped_pair(tracee, SYSARG_2, SYSARG_4, true);
+ 				if (status <= 0) return status;
+ 				break;
+ 			case PR_rename:
+ 				status = scoped_pair(tracee, SYSARG_1, SYSARG_2, false);
+ 				if (status <= 0) return status;
+ 				break;
+ 			case PR_renameat:
+ 			case PR_renameat2:
+ 				status = scoped_pair(tracee, SYSARG_2, SYSARG_4, false);
+ 				if (status <= 0) return status;
+ 				break;
+ 			default:
+ 				break;
+ 			}
+ 		}
+ 		switch (get_sysnum(tracee, ORIGINAL)) {
+ 		case PR_rename:
+ 			/*int rename(const char *oldpath, const char *newpath);
+ 			 *If newpath is a psuedo hard link decrement the link count
+ 			 *once it is replaced, c.f. prepare_rename().
+ 			 */
+@@ -2886,13 +3083,13 @@
+ 			break;
+ 
+ 		case PR_linkat:
+-			/*
+-			 * Handle linkat(..., "/proc/X/fd/Y", ..., AT_SYMLINK_FOLLOW)
+-			 */
+-			if (peek_reg(tracee, CURRENT, SYSARG_5) & AT_SYMLINK_FOLLOW) {
+-				status = handle_linkat_from_proc_fd(tracee);
+-				if (status < 0)
+-					return status;
+ 			/*
+ 			 * Handle linkat(..., "/proc/X/fd/Y", ..., AT_SYMLINK_FOLLOW)
+ 			 */
+ 			if (!scoped_mode() && (peek_reg(tracee, CURRENT, SYSARG_5) & AT_SYMLINK_FOLLOW)) {
+ 				status = handle_linkat_from_proc_fd(tracee);
+ 				if (status < 0)
+ 					return status;
+ 				if (status == 1) {
+ 					set_sysnum(tracee, PR_void);
+ 					poke_reg(tracee, SYSARG_RESULT, 0);
+diff --git a/src/cli/proot.c b/src/cli/proot.c
+--- a/src/cli/proot.c
++++ b/src/cli/proot.c
+@@ -20,13 +20,14 @@
+  * 02110-1301 USA.
+  */
+ 
+-#include <string.h>    /* str*(3), */
+-#include <assert.h>    /* assert(3), */
+-#include <stdio.h>     /* printf(3), fflush(3), */
+-#include <unistd.h>    /* write(2), */
+-
+-#include "cli/cli.h"
+-#include "cli/note.h"
+ #include <string.h>    /* str*(3), */
+ #include <assert.h>    /* assert(3), */
+ #include <stdio.h>     /* printf(3), fflush(3), */
+ #include <unistd.h>    /* write(2), */
+ #include <stdlib.h>    /* getenv(3), */
+ 
+ #include "cli/cli.h"
+ #include "cli/note.h"
+ #include "extension/extension.h"
+ #include "extension/sysvipc/sysvipc.h"
+ #include "path/binding.h"
+@@ -284,14 +285,17 @@
+ static int handle_option_link2symlink(Tracee *tracee, const Cli *cli UNUSED, const char *value UNUSED)
+ {
+ 	int status;
+-
+-	/* Initialize the link2symlink extension.  */
+-	status = initialize_extension(tracee, link2symlink_callback, NULL);
+-	if (status < 0)
+-		note(tracee, WARNING, INTERNAL, "link2symlink not initialized");
+-
+-	return 0;
+-}
+ 
+ 	/* Initialize the link2symlink extension.  */
+ 	status = initialize_extension(tracee, link2symlink_callback, NULL);
+ 	if (status < 0) {
+ 		note(tracee, WARNING, INTERNAL, "link2symlink not initialized");
+ 		if (getenv("AGCLIO_L2S_ROOT") != NULL)
+ 			return status;
+ 	}
+ 
+ 	return 0;
+ }
+ 
+ #if defined(__ANDROID__) || defined(__BIONIC__)
+ static int handle_option_ashmem_memfd(Tracee *tracee, const Cli *cli UNUSED, const char *value UNUSED)

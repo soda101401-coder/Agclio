@@ -126,7 +126,7 @@ def adapt_shmem(source):
 
 def build(args):
     require(sys.version_info >= (3, 12), "Python >= 3.12 required for filtered archive extraction")
-    lock_path = LOCK if args.profile in ("upstream", "enhanced", "socket-review") else LEGACY_LOCK
+    lock_path = LOCK if args.profile in ("upstream", "enhanced", "socket-review", "hardlink-review", "enhanced-hardlink") else LEGACY_LOCK
     lock = json.loads(lock_path.read_text())
     chosen = selection(lock, "upstream" if args.profile == "legacy-upstream" else args.profile, args.patch)
     out = safe_output(args.output)
@@ -298,7 +298,7 @@ def main():
     parser.add_argument("output", type=pathlib.Path)
     parser.add_argument("--ndk", type=pathlib.Path, required=True)
     parser.add_argument("--archives", type=pathlib.Path, help="local directory of exact locked archives; no network fallback")
-    parser.add_argument("--profile", choices=("upstream", "enhanced", "socket-review", "legacy-upstream", "selected", "combined", "hardlink"), required=True)
+    parser.add_argument("--profile", choices=("upstream", "enhanced", "socket-review", "hardlink-review", "enhanced-hardlink", "legacy-upstream", "selected", "combined", "hardlink"), required=True)
     parser.add_argument("--patch", action="append", default=[])
     parser.add_argument("--jobs", type=int, default=1)
     build(parser.parse_args())

@@ -7,6 +7,9 @@ After explicit authorization, use a **new external output** for each build:
 ```sh
 bash scripts/build-proot-executor.sh --source /absolute/experiments/upstream --ndk "$ANDROID_NDK_HOME" --profile upstream
 bash scripts/build-proot-executor.sh --source /absolute/experiments/enhanced --ndk "$ANDROID_NDK_HOME" --profile enhanced
+bash scripts/build-proot-executor.sh --source /absolute/experiments/enhanced-hardlink --ndk "$ANDROID_NDK_HOME" --profile enhanced-hardlink
+bash scripts/build-proot-executor.sh --source /absolute/experiments/hardlink-review --ndk "$ANDROID_NDK_HOME" --profile hardlink-review
+bash scripts/build-proot-executor.sh --source /absolute/experiments/socket-review --ndk "$ANDROID_NDK_HOME" --profile socket-review
 bash scripts/build-proot-executor.sh --source /absolute/experiments/legacy --ndk "$ANDROID_NDK_HOME" --profile legacy-upstream
 bash scripts/build-proot-executor.sh --source /absolute/experiments/p0002 --ndk "$ANDROID_NDK_HOME" --profile selected --patch 0002
 bash scripts/build-proot-executor.sh --source /absolute/experiments/combined --ndk "$ANDROID_NDK_HOME" --profile combined
@@ -17,7 +20,7 @@ Use --archives to point at a local directory containing the exact locked
 archive names; do not download anything in local mode. Repeat each profile
 in two independent work directories, with matching NDK and host tools;
 compare all four ELF hashes and retain provenance. Do not infer reproducibility
-from SOURCE_DATE_EPOCH alone. "upstream" now pins Termux commit c0b2d098469a64a88c0a7e240b1a1dc252988cdb (2026-11-24), no local PRoot patches. The legacy-upstream/selected/combined/hardlink profiles use the separately locked 52d65a4dc140ca554d241a1438ddd4f6b00c9813 baseline. The shmem packaging adapter remains common. No legacy candidate is implicitly applied to the new tree. For the new source archive, verify the pinned Git tree (path, mode, link and blob content), then record its actual SHA-256 as source material; old archives retain their fixed SHA-256.
+from SOURCE_DATE_EPOCH alone. "upstream" now pins Termux commit c0b2d098469a64a88c0a7e240b1a1dc252988cdb (2026-11-24), no local PRoot patches. The enhanced, enhanced-hardlink, hardlink-review and socket-review profiles also use c0b2d09. The legacy-upstream/selected/combined/hardlink profiles use the separately locked 52d65a4dc140ca554d241a1438ddd4f6b00c9813 baseline. The shmem packaging adapter remains common. No legacy candidate is implicitly applied to the new tree. For the new source archive, verify the pinned Git tree (path, mode, link and blob content), then record its actual SHA-256 as source material; old archives retain their fixed SHA-256.
 
 For each device trial: create a disposable rootfs (Ubuntu 24.04 first);
 record rootfs digest and device/API/kernel/page size, exact four binary hashes,
@@ -96,8 +99,17 @@ New manual `guest-proc-probe.c` (guest cc -pthread, pass absolute guest executab
 
 [Termux comparison](https://github.com/termux/proot/compare/52d65a4dc140ca554d241a1438ddd4f6b00c9813...c0b2d098469a64a88c0a7e240b1a1dc252988cdb): 46 upstream commits. In particular 4efb79f (namespace bindings), 4d8b3f3 (bubblewrap 0.12 fd mounts), 95286f9 (second pivot_root), 2d26e34 (removed bind source), d200dae/a52967c/0055b1f (long Unix sockets and rename), 48c903d (close syscall optimization), 4f19ecf (signal exit status). Upstream test notes include Android 14/15, not Agclio Android 17. The active source profile contains all these commits; no selection of individual old patches. Legacy 0001/0002/0003/0004/0006/0007/0008/0009/0010 require a fresh semantic rebase and acceptance before use; 0005 overlaps upstream socket implementation and must not be reapplied mechanically. In particular upstream user-space namespace emulation does not provide a kernel sandbox. Test Bubblewrap 0.12 FD mounts, pivot_root, long socket bind/connect/rename, Agent tool calls and cleanup before promoting any source artifact. Current packaged deb remains unchanged. No source build, archive download, or device test performed in this change.
 
-## Rebased supplemental profile
+## Rebased supplemental profiles (current upstream)
 
-`enhanced` combines current upstream and five supplemental candidates: 0003 faccessat2 nofollow + zero-only seccomp fallbacks; 0004 opt-in linkable O_TMPFILE fallback adapted to translate_open_path (preserves upstream openat2 and remembered fd paths); 0006 opt-in chmod error preservation; 0007 optional ashmem helper reaping, unsupported flag rejection and callback control-flow fixes; 0009 absolute execveat and refusal of unsupported flags. Each patch was matched uniquely against the pinned upstream source, then the complete ordered series was applied in memory by exact hunk matching. No compilation, git apply execution, or device acceptance. Keep all opt-in activations unchanged.
+| Profile | Patches | Purpose |
+| --- | --- | --- |
+| upstream | none | Exact upstream control |
+| enhanced | 0002, 0003, 0004, 0006, 0007, 0008, 0009, 0010 | Standard supplemental source candidate |
+| hardlink-review | 0001 | Isolated scoped hardlink experiment |
+| enhanced-hardlink | 0001 plus enhanced | Complete non-socket candidate, explicit opt-in experimental hardlinks |
+| socket-review | 0005 | Compare residual sockaddr length against upstream |
+| legacy-upstream / selected / combined / hardlink | legacy lock | Historical reproduction only |
 
-Hold separately: 0001 scope/locking is valuable but upstream hardlink emulation changed and transaction/lease risks remain; 0002 initial process exit status differs from upstream last-exit semantics and fatal signal handling; 0005 overlapping socket changes require focused verification, do not duplicate; 0008 must preserve new RESOLVE_IN_ROOT and fd remembering, not drop or blanket-reject it; 0010 nested ptrace native event identity is useful but must audit new namespace clone-state transfer and missed event recovery before integrating. Original patches and hashes remain in the legacy lock. Do not treat the new profile as accepted or automatically package it.
+0002 records the initial guest exit status and preserves upstream's tracer-wide fatal-signal exception. 0010 propagates actual child events through immediate and delayed registration without replacing namespace inheritance or lost-event recovery. 0008 preserves upstream IN_ROOT/fd tracking by default; AGCLIO_STRICT_OPENAT2 explicitly opts into conservative refusal of unsupported resolution, flags and struct size in both entry paths (not a sandbox). 0003, 0004, 0006, 0007 and 0009 preserve earlier activation conditions. 0001 is adapted to the new chain reader: require canonical non-overlapping root/backing, keep locks and binding-domain checks, reject backing paths outside the dedicated directory, and suppress automatic moved-chain scanning only in scoped mode. Preserve upstream repair behavior elsewhere. Transaction/crash/lifetime-lease constraints remain; never enable scoped hardlinks on a normal project/rootfs before acceptance. 0005 retains translated sockaddr lengths at native/socketcall/send-message callers; upstream long-path, temporary bind and rename logic stays untouched. Isolate it because it touches the same revised transport. Compare upstream and 0005 on pathname/abstract/full-length/long-path/sendmsg/sendmmsg/32-bit socketcall fixtures.
+
+All ten original patches and hashes remain in source-lock-legacy.json. Rebased candidates target c0b2d09; they have not been compiled or executed. The enhanced-hardlink profile is an explicit combined source experiment, not approval of scoped emulation, and the stable deb APK path is unchanged. No sandbox isolation claim. Use distinct new external output directories for all profiles and compare provenance and device results.
