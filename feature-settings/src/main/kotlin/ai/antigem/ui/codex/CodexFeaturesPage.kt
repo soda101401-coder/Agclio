@@ -23,10 +23,12 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend) {
     var policy by remember { mutableStateOf<CodexChatBackend.NativePolicy?>(null) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var noticeTone by remember { mutableStateOf(DsStatusTone.DANGER) }
     var pending by remember { mutableStateOf<CodexChatBackend.NativeFeature?>(null) }
     suspend fun reload() {
         busy = true
         notice = null
+        noticeTone = DsStatusTone.DANGER
         try {
             backend.nativeFeatures().onSuccess { features = it }.onFailure {
                 features = null
@@ -49,9 +51,9 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend) {
             }
             Text("由 Codex 提供当前配置及默认值。设置面向新会话，项目和管理策略可能覆盖；不表示正在执行的任务已经切换。",
                 style = AntiGemDesign.typography.rowSubtitle)
-            notice?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
+            notice?.let { DsHintBanner(text = it, tone = noticeTone) }
             if (!busy && features?.none { it.stage == "beta" } == true)
-                Text("此版本未公开可配置的实验功能", style = AntiGemDesign.typography.rowSubtitle)
+                DsEmptyState(icon = DsRoundedIcons.Settings, title = "此版本未公开可配置的实验功能", kind = DsEmptyStateKind.INLINE)
         }
         features.orEmpty().filter { it.stage == "beta" }.forEach { feature ->
             val required = policy?.featureRequirements?.get(feature.name)
@@ -96,9 +98,13 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend) {
                     scope.launch {
                         try {
                             notice = null
+                            noticeTone = DsStatusTone.DANGER
                             backend.setNativeFeature(feature.name, !feature.enabled).onSuccess {
                                 features = it.features
-                                if (it.overridden) notice = "已保存，但受到更高优先级配置覆盖。"
+                                if (it.overridden) {
+                                    noticeTone = DsStatusTone.WARNING
+                                    notice = "已保存，但受到更高优先级配置覆盖。"
+                                }
                             }.onFailure {
                                 notice = (it.message ?: "写入失败") + "；请刷新确认实际状态后重试。"
                                 features = null

@@ -55,10 +55,10 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
             }
             Text("由 Codex 发现、执行和验证。启用不等于信任，修改后的 Hook 需要重新审核。",
                 style = AntiGemDesign.typography.rowSubtitle)
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = AntiGemDesign.typography.rowSubtitle) }
+            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             inventory?.diagnostics?.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
             if (!busy && inventory?.hooks?.isEmpty() == true) {
-                Text("当前工作区未配置 Hooks", style = AntiGemDesign.typography.rowSubtitle)
+                DsEmptyState(icon = DsRoundedIcons.Code, title = "当前工作区未配置 Hooks", kind = DsEmptyStateKind.INLINE)
             }
         }
         inventory?.hooks?.forEach { hook ->

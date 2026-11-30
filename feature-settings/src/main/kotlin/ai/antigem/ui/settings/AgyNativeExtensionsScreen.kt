@@ -107,7 +107,7 @@ private fun AgyNativeCustomizationsScreen() {
                     val names = inventory[kind]
                     errors[kind]?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                     if (names != null) {
-                        if (names.isEmpty()) Text("该目录暂无文件", style = MaterialTheme.typography.bodySmall)
+                        if (!busy && names.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Folder, title = "该目录暂无文件", kind = DsEmptyStateKind.INLINE)
                         DsSettingsGroup(names.size + 1) { index ->
                             if (index == names.size) DsSettingsRow(title = if (kind.skill) "新建 Skill" else "新建 Rule",
                                 icon = DsRoundedIcons.Add, enabled = !busy, onClick = { adding = kind; name = "" })

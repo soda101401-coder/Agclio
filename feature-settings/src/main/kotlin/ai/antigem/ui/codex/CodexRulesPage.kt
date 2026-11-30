@@ -54,7 +54,7 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             inventory?.let { snapshot ->
                 if (snapshot.truncated) Text("达到目录或规则文件查询上限，结果可能不完整。", style = AntiGemDesign.typography.rowSubtitle)
-                if (snapshot.files.isEmpty()) Text("未发现可查看的规则文件。", style = AntiGemDesign.typography.rowSubtitle)
+                if (!busy && snapshot.files.isEmpty()) DsEmptyState(icon = DsRoundedIcons.File, title = "未发现可查看的规则文件。", kind = DsEmptyStateKind.INLINE)
                 snapshot.diagnostics.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
             }
         }

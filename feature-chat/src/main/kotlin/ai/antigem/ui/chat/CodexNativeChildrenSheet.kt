@@ -48,15 +48,15 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
             Text(child?.title ?: "原生子 Agent", style = MaterialTheme.typography.titleLarge)
             Text("只读官方会话记录 · 收到原生活动事件后刷新；不接管或重新启动子 Agent", style = AntiGemDesign.typography.rowSubtitle)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (child != null) DsButton(text = "返回列表", kind = DsButtonKind.OUTLINE,
+                if (child != null) DsButton(text = "返回列表", kind = DsButtonKind.TEXT,
                     modifier = Modifier.weight(1f), onClick = { child = null })
-                DsButton(text = "刷新", kind = DsButtonKind.OUTLINE, loading = loading, enabled = !loading,
+                DsButton(text = "刷新", kind = DsButtonKind.TEXT, loading = loading, enabled = !loading,
                     modifier = Modifier.weight(1f), onClick = { revision++ })
             }
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             if (child == null) inventory?.let { data ->
                 if (data.truncated) Text("已达到查询上限，可能还有其他子会话。", style = AntiGemDesign.typography.rowSubtitle)
-                if (data.children.isEmpty()) Text("未发现可确认的子 Agent。", style = AntiGemDesign.typography.rowSubtitle)
+                if (!loading && data.children.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "未发现可确认的子 Agent。", kind = DsEmptyStateKind.INLINE)
                 data.children.forEach { entry ->
                     DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -71,7 +71,7 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
                 }
             } else history?.let { data ->
                 if (data.truncated) Text("仅展示最近 120 轮历史。", style = AntiGemDesign.typography.rowSubtitle)
-                if (data.messages.isEmpty()) Text("当前没有可读取的历史。", style = AntiGemDesign.typography.rowSubtitle)
+                if (!loading && data.messages.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "当前没有可读取的历史。", kind = DsEmptyStateKind.INLINE)
                 data.messages.forEach { message ->
                     DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

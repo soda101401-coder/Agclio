@@ -1,6 +1,7 @@
 package ai.antigem.ui.cloud
 
-import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -194,7 +195,7 @@ fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
                         }, showChevron = true, onClick = { dialogTab = 1 })
                 }
             }
-            cloudError?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
+            cloudError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         }
     }
 }
@@ -226,13 +227,8 @@ fun LazyListScope.cloudProjectsSection(
     }
     if (error != null && projects.isEmpty()) {
         item(key = "cloud_error") {
-            Text(
-                error,
-                fontSize = 12.sp,
-                color = subtle(),
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-            )
+            DsHintBanner(text = error, tone = DsStatusTone.DANGER,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
         }
     }
     itemsIndexed(projects, key = { _, project -> "cloud_" + project.id }) { index, project ->
@@ -290,7 +286,8 @@ fun CloudProjectsDialog(
                 SettingsSegments(listOf(0 to stringResource(R.string.agy_cloud_ui_projects),
                     1 to stringResource(R.string.agy_cloud_ui_connections)), tab, { tab = it })
                 actionError?.let {
-                    Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp).clickable { actionError = null })
+                    DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(top = 8.dp),
+                        actionLabel = "关闭", onAction = { actionError = null })
                 }
                 Spacer(Modifier.height(10.dp))
                 if (tab == 0) {
@@ -304,7 +301,7 @@ fun CloudProjectsDialog(
                         Spacer(Modifier.weight(1f))
                         DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), loading = loading, onClick = { scope.launch { AgyCloud.refreshProjects() } })
                     }
-                    if (error != null) Text(error!!, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 6.dp))
+                    if (error != null) DsHintBanner(text = error!!, tone = DsStatusTone.DANGER, modifier = Modifier.padding(vertical = 6.dp))
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
                         if (projects.isEmpty() && !loading && error == null) item {
                             DsEmptyState(icon = DsRoundedIcons.Cloud, title = "暂无云项目")
@@ -511,7 +508,7 @@ private fun CloudProjectEditor(
                         onClick = { saveError = null; openConnect(connectScope, uri, "github", onError = { saveError = it }) { connecting = true } }
                     )
                 }
-                loadError != null -> Text(loadError!!, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
+                loadError != null -> DsHintBanner(text = loadError!!, tone = DsStatusTone.DANGER)
                 available == null -> DsLoadingRow(stringResource(R.string.agy_cloud_ui_loading_your_repos))
                 all.isEmpty() -> Text(stringResource(R.string.agy_cloud_ui_no_repos_are_shared_with_antigravity_add), fontSize = 12.5.sp, color = subtle())
             }
@@ -534,7 +531,7 @@ private fun CloudProjectEditor(
                 }
                 Text(stringResource(R.string.agy_cloud_ui_private_repos_in_one_project_must_have), fontSize = 11.sp, color = subtle(), modifier = Modifier.padding(top = 4.dp))
             }
-            saveError?.let { Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+            saveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(top = 8.dp)) }
         }
     }
 }
@@ -563,8 +560,8 @@ private fun ConnectionsTab(modifier: Modifier) {
             )
             DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { reload++ })
         }
-        if (error != null) Text(error!!, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
-        if (plugins == null && error == null) DsActivityIndicator(Modifier.padding(16.dp).size(22.dp), strokeWidth = 2.dp)
+        if (error != null) DsHintBanner(text = error!!, tone = DsStatusTone.DANGER)
+        if (plugins == null && error == null) DsLoadingRow(label = "正在读取连接…")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
             items(plugins.orEmpty(), key = { it.id }) { p ->
                 Surface(shape = RoundedCornerShape(14.dp), color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {

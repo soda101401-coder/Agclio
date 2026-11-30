@@ -1,5 +1,8 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -53,9 +56,10 @@ internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, o
                 Text("${goal.tokensUsed} / ${goal.tokenBudget ?: "不限"} Token · ${goal.timeUsedSeconds} 秒",
                     style = AntiGemDesign.typography.rowSubtitle)
             }
+            if (busy) DsLoadingRow(label = "正在处理持续目标…")
             if (!loaded && !busy && error == null)
-                Text("目标状态尚未确认，请刷新。", style = AntiGemDesign.typography.rowSubtitle)
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = AntiGemDesign.typography.rowSubtitle) }
+                DsHintBanner(text = "目标状态尚未确认，请刷新。")
+            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             DsTextField(value = objective, onValueChange = { objective = it }, label = "目标",
                 placeholder = "输入可验证的完成条件", singleLine = false, minLines = 3, maxLines = 6, enabled = !busy)
             DsTextField(value = budget, onValueChange = { budget = it }, label = "Token 预算",
@@ -79,7 +83,7 @@ internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, o
                 DsButton(text = "清除目标", kind = DsButtonKind.OUTLINE, enabled = loaded && !busy,
                     modifier = Modifier.fillMaxWidth(), onClick = { confirmClear = true })
             }
-            DsButton(text = "刷新", kind = DsButtonKind.OUTLINE, enabled = !busy,
+            DsButton(text = "刷新", kind = DsButtonKind.TEXT, enabled = !busy,
                 modifier = Modifier.fillMaxWidth(), onClick = { backend.goalAction("status", quiet = true) })
         }
     }

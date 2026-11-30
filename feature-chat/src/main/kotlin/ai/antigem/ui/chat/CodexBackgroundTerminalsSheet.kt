@@ -26,6 +26,7 @@ internal fun CodexBackgroundTerminalsSheet(
         var terminals by remember { mutableStateOf<List<CodexChatBackend.NativeBackgroundTerminal>?>(null) }
         var busy by remember { mutableStateOf(false) }
         var notice by remember { mutableStateOf<String?>(null) }
+        var noticeTone by remember { mutableStateOf(DsStatusTone.DANGER) }
         var selected by remember { mutableStateOf<CodexChatBackend.NativeBackgroundTerminal?>(null) }
         var confirmAll by remember { mutableStateOf(false) }
         suspend fun reload() {
@@ -38,7 +39,7 @@ internal fun CodexBackgroundTerminalsSheet(
             if (busy) return
             busy = true
             scope.launch {
-                try { notice = null; action() } finally { busy = false }
+                try { notice = null; noticeTone = DsStatusTone.DANGER; action() } finally { busy = false }
             }
         }
         LaunchedEffect(backend, conversationId) { operation { reload() } }
@@ -52,19 +53,21 @@ internal fun CodexBackgroundTerminalsSheet(
                 }
                 Text("仅显示当前 Codex 会话由官方核心管理的后台进程，不影响应用的独立终端。",
                     style = AntiGemDesign.typography.rowSubtitle)
-                notice?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
-                if (!busy && terminals?.isEmpty() == true) Text("没有运行中的后台终端", style = AntiGemDesign.typography.rowSubtitle)
+                notice?.let { DsHintBanner(text = it, tone = noticeTone) }
+                if (!busy && terminals?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Terminal, title = "没有运行中的后台终端", kind = DsEmptyStateKind.INLINE)
                 terminals.orEmpty().forEach { terminal ->
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SelectionContainer { Text(terminal.command, style = AntiGemDesign.typography.rowTitle) }
-                        Text(terminal.cwd, style = AntiGemDesign.typography.rowSubtitle)
-                        Text(listOfNotNull("Codex ID: ${terminal.processId}",
-                            terminal.osPid?.let { "PID: $it" },
-                            terminal.cpuPercent?.let { "CPU: $it%" },
-                            terminal.rssKb?.let { "RSS: $it KB" }).joinToString(" · "),
-                            style = AntiGemDesign.typography.rowSubtitle)
-                        DsButton(text = "终止此进程", kind = DsButtonKind.OUTLINE,
-                            enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { selected = terminal })
+                    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SelectionContainer { Text(terminal.command, style = AntiGemDesign.typography.rowTitle) }
+                            Text(terminal.cwd, style = AntiGemDesign.typography.rowSubtitle)
+                            Text(listOfNotNull("Codex ID: ${terminal.processId}",
+                                terminal.osPid?.let { "PID: $it" },
+                                terminal.cpuPercent?.let { "CPU: $it%" },
+                                terminal.rssKb?.let { "RSS: $it KB" }).joinToString(" · "),
+                                style = AntiGemDesign.typography.rowSubtitle)
+                            DsButton(text = "终止此进程", kind = DsButtonKind.OUTLINE,
+                                enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { selected = terminal })
+                        }
                     }
                 }
                 DsButton(text = "清理全部后台终端", kind = DsButtonKind.OUTLINE,
@@ -79,7 +82,10 @@ internal fun CodexBackgroundTerminalsSheet(
                     operation {
                         backend.terminateNativeBackgroundTerminal(conversationId, terminal).onSuccess { terminated ->
                             reload()
-                            if (!terminated) notice = "进程未被终止，可能已退出。"
+                            if (!terminated && notice == null) {
+                                noticeTone = DsStatusTone.WARNING
+                                notice = "进程未被终止，可能已退出。"
+                            }
                         }.onFailure { notice = it.message ?: "终止失败，请刷新确认" }
                     }
                 })

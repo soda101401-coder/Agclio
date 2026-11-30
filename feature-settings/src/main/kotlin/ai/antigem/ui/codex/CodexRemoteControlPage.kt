@@ -27,6 +27,7 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
     var pairing by remember { mutableStateOf<CodexChatBackend.NativeRemotePairing?>(null) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var noticeTone by remember { mutableStateOf(DsStatusTone.DANGER) }
     var enableConfirmation by remember { mutableStateOf<Boolean?>(null) }
     var revokeConfirmation by remember { mutableStateOf<CodexChatBackend.NativeRemoteClient?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
@@ -56,7 +57,7 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
         if (busy) return
         busy = true
         scope.launch {
-            try { notice = null; block() } finally { busy = false }
+            try { notice = null; noticeTone = DsStatusTone.DANGER; block() } finally { busy = false }
         }
     }
     LaunchedEffect(backend) { operation { refresh() } }
@@ -101,7 +102,7 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
                         enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { enableConfirmation = enable })
                 }
             }
-            notice?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
+            notice?.let { DsHintBanner(text = it, tone = noticeTone) }
         }
         if (status?.status == "connected" && !status?.environmentId.isNullOrBlank()) {
             SettingsContentCard {
@@ -115,8 +116,17 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
                         DsButton(text = "检查配对结果", kind = DsButtonKind.OUTLINE, enabled = !busy,
                             onClick = { operation {
                                 backend.nativeRemotePairingClaimed(active).onSuccess { claimed ->
-                                    if (claimed) { pairing = null; refresh(); notice = "配对成功" }
-                                    else notice = "尚未完成配对"
+                                    if (claimed) {
+                                        pairing = null
+                                        refresh()
+                                        if (notice == null) {
+                                            noticeTone = DsStatusTone.SUCCESS
+                                            notice = "配对成功"
+                                        }
+                                    } else {
+                                        noticeTone = DsStatusTone.NEUTRAL
+                                        notice = "尚未完成配对"
+                                    }
                                 }.onFailure { notice = "无法检查配对结果，请刷新后重试。" }
                             } })
                     }
@@ -131,8 +141,9 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
             }
             SettingsContentCard {
                 Text("授权设备", style = AntiGemDesign.typography.rowTitle)
-                if (devices?.isEmpty() == true) Text("暂无授权设备", style = AntiGemDesign.typography.rowSubtitle)
-                if (devices == null) Text("设备列表未加载", style = AntiGemDesign.typography.rowSubtitle)
+                if (busy && devices == null) DsLoadingRow(label = "正在读取设备…")
+                if (!busy && devices?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Device, title = "暂无授权设备", kind = DsEmptyStateKind.INLINE)
+                if (!busy && devices == null) DsHintBanner(text = "设备列表未加载")
                 devices.orEmpty().forEach { device ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
