@@ -16,7 +16,7 @@
 
 ## 阶段五：原生 MCP 连接与认证
 
-基于 335dc63，核对官方 OpenCode dev 7badd5f 的 [MCP protocol](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/mcp.ts)、[MCP schema](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/schema/src/mcp.ts) 与 [官方 Web 客户端](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/app/src/providers/connect/mcp.tsx)。使用 location[directory] 与原生 experimental connect/disconnect，不修改持久分配；MCP 认证通过服务返回 integrationID 获取原生 integration，复用既有 OAuth/表单登录页。原生操作绑定当前 Rust 代次，远程检查连接地址；禁止按名称猜 integrationID。不把 HTTP 成功当作 MCP 已连接，重新读取服务状态。复用现有 SSE 的 mcp.status/tools/resources.changed 事件及重连通知，页面显示工作区、未知状态及连接操作。旧无相关 API 的服务会显示错误，不回落 v1。未补资源目录详情、跨工作区持久启停、原生工具列表；远程地址相同的服务更换尚无代次证明。未构建、未运行测试、未合并 main。
+基于 335dc63，核对官方 OpenCode dev 7badd5f 的 [MCP protocol](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/mcp.ts)、[MCP schema](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/schema/src/mcp.ts) 与 [官方 Web 客户端](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/app/src/providers/connect/mcp.tsx)。使用 location[directory] 与原生 experimental connect/disconnect，不修改持久分配；MCP 认证通过服务返回 integrationID 获取原生 integration，复用既有 OAuth/表单登录页。原生操作绑定当前 Rust 代次，远程检查连接地址；禁止按名称猜 integrationID。不把 HTTP 成功当作 MCP 已连接，重新读取服务状态。复用现有 SSE 的 mcp.status/tools/resources.changed 事件及重连通知，页面显示工作区、未知状态及连接操作。旧无相关 API 的服务会显示错误，不回落 v1。资源目录详情已在阶段十四接入；跨工作区持久启停仍待公共配置管理层完成。原生工具清单没有稳定公开 REST 接口，继续由 OpenCode 内部工具注册表管理；远程地址相同的服务更换尚无代次证明。未构建、未运行测试、未合并 main。
 
 阶段五静态复核：跨模块 nullable integrationID 使用本地快照；运行态操作明确锁定所选传输，不因远程/本地切换而改走另一条路径；认证轮询识别位置代次失效并结束，运行态动作完成后刷新。未构建或运行测试。
 
@@ -36,7 +36,7 @@
 
 ## 阶段九：原生协议能力协商
 
-对照 [社区实际 OC2 driver validate_openapi](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/engine/phone/src/opencode2.rs) 与官方 v2 协议源文件，独立 Linux 启动在原有 /api/info 身份检查之后，对同一私有认证端点读取 /openapi.json（8 MiB 上限），按精确路径、方法及 operationId 验证基本会话协议；不符合时拒绝发布连接。已验证的原生操作集合绑定服务代次；Inbox、回退、MCP 控制等可选能力在调用前检查，不按版本号推断，不回退 Go 或 v1。旧远程和非原生环境兼容路径保留。当前只校验核心 operationId，不声称已验证全部请求/响应 schema，也不将所有未声明功能从 UI 隐藏；CLI 版本及实际 schema 需真机核验。未构建、未运行测试、未合并 main。
+对照 [社区实际 OC2 driver validate_openapi](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/engine/phone/src/opencode2.rs) 与官方 v2 协议源文件，独立 Linux 启动在原有 /api/info 身份检查之后，对同一私有认证端点读取 /openapi.json（8 MiB 上限），按精确路径、方法及 operationId 验证基本会话协议；不符合时拒绝发布连接。已验证的原生操作集合绑定服务代次；Inbox、回退、MCP 控制等可选能力在调用前检查，不按版本号推断，不回退 Go 或 v1。旧远程和非原生环境兼容路径保留。当前已对 MCP 列表和资源目录补充关键响应结构校验，其余能力仍未覆盖全部请求/响应 schema，也不将所有未声明功能从 UI 隐藏；CLI 版本及实际 schema 需真机核验。未构建、未运行测试、未合并 main。
 
 ## 阶段十：原生回退安全与恢复
 
@@ -55,7 +55,7 @@
 对照官方 session.context / session.compact 及 PublicSessionMessage 定义（7badd5f1）。共享上下文用量面板增加可刷新原生记录数量及最近 20 条简短预览，不将原生消息列表冒充最终模型输入，也不改写原有 token 统计。主动压缩仅在已协商能力的原生服务开放，绑定已读取快照的服务代次及会话；确认当前空闲、无待处理 inbox、无暂存回退后提交带唯一 ID 的 native compact 请求，验证 compaction 回应；由原生 Inbox 和事件呈现执行，不自动重试、不模拟提示词。尚无跨客户端原子锁；不保证队列执行成功，需实际服务和 UI 验证。未构建、未运行测试。
 
 
-## OpenCode 原生 MCP 资源目录与工具发现边界
+## 阶段十四：OpenCode 原生 MCP 资源目录与工具发现边界
 
 依据 OpenCode 当前官方 packages/protocol/src/groups/mcp.ts、packages/schema/src/mcp.ts：
 - GET /api/mcp 返回服务器连接状态。

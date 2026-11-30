@@ -358,7 +358,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
         Column(Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp)) {
             Text("工具目录", style = MaterialTheme.typography.titleSmall)
             Text(
-                "OpenCode 当前公开 HTTP API 未提供 MCP tools/list 的独立目录接口。工具发现、参数 Schema、授权和执行由 OpenCode 原生 MCP Client 与 Code Mode 管理；Agclio 不重复连接 MCP 服务器，也不根据聊天记录猜测完整工具清单。实际调用仍显示在聊天工具记录中。",
+                "OpenCode 当前公开 HTTP API 未提供 MCP tools/list 的独立目录接口。工具发现、参数 Schema、授权和执行由 OpenCode 原生 MCP Client 与 Code Mode 管理；Agclio 不重复连接 MCP 服务器，也不根据聊天记录猜测完整工具清单。实际执行仍由 OpenCode 负责；Agclio 展示其返回的原生工具执行记录，Code Mode 内部工具调用不保证拆成单独行。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
