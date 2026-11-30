@@ -88,26 +88,35 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     val workTools by chat.workTools.collectAsState()
     val plan by chat.plan.collectAsState()
     val artifacts by chat.artifacts.collectAsState()
+    val workInstructions by chat.workInstructions.collectAsState()
+    var showInstructions by remember { mutableStateOf(false) }
+    var instructionsDraft by remember { mutableStateOf("") }
     var showArtifacts by remember { mutableStateOf(false) }
     var previewArtifact by remember { mutableStateOf<SiwcWorkArtifact?>(null) }
     var exporting by remember { mutableStateOf<SiwcWorkArtifact?>(null) }
+    var exportingPdf by remember { mutableStateOf(false) }
+    var exportWriting by remember { mutableStateOf(false) }
     var exportError by remember { mutableStateOf(false) }
     var exportSaved by remember { mutableStateOf(false) }
     val exportFile = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val artifact = exporting
+        val pdf = exportingPdf
         val uri = result.data?.data
         exporting = null
+        exportingPdf = false
         if (result.resultCode == Activity.RESULT_OK && artifact != null && uri != null) {
+            exportWriting = true
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
                         val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("output unavailable")
-                        output.use { it.write(artifact.content.encodeToByteArray()) }
+                        output.use { if (pdf) SiwcPdfExport.write(artifact, it) else it.write(artifact.content.encodeToByteArray()) }
                     }
                     exportSaved = true
                     exportError = false
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { exportSaved = false; exportError = true }
+                finally { exportWriting = false }
             }
         }
     }
@@ -293,12 +302,23 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
                 trailingText = if (budget == value) stringResource(R.string.siwc_selected) else null,
                 enabled = !streaming, onClick = { chat.selectBudget(value) })
         }
-        DsSettingsGroup(2) { index ->
-            if (index == 0) DsSettingsRow(title = stringResource(R.string.siwc_work_tools), subtitle = stringResource(R.string.siwc_work_tools_hint),
+        DsSettingsGroup(3) { index ->
+            if (index == 2) DsSettingsRow(title = stringResource(R.string.siwc_work_instructions),
+                subtitle = stringResource(R.string.siwc_work_instructions_hint), showChevron = true,
+                enabled = !streaming && !historyBusy, onClick = { instructionsDraft = workInstructions; showInstructions = true })
+            else if (index == 0) DsSettingsRow(title = stringResource(R.string.siwc_work_tools), subtitle = stringResource(R.string.siwc_work_tools_hint),
                 trailing = { DsSwitch(checked = workTools, enabled = !streaming, onCheckedChange = chat::setWorkTools) })
             else DsSettingsRow(title = stringResource(R.string.siwc_web_search), subtitle = stringResource(R.string.siwc_web_search_hint),
                 trailing = { DsSwitch(checked = webSearch, enabled = !streaming, onCheckedChange = chat::setWebSearch) })
         }
+    }
+    if (showInstructions) SettingsSubPage(title = stringResource(R.string.siwc_work_instructions), onBack = { showInstructions = false }) {
+        DsHintBanner(text = stringResource(R.string.siwc_work_instructions_hint))
+        DsTextField(value = instructionsDraft, onValueChange = { if (it.length <= 12_000) instructionsDraft = it },
+            singleLine = false, minLines = 5, maxLines = 14, enabled = !streaming && !historyBusy,
+            supportingText = "${instructionsDraft.length} / 12000")
+        DsButton(text = stringResource(R.string.siwc_work_instructions_save), enabled = !streaming && !historyBusy,
+            onClick = { chat.saveWorkInstructions(instructionsDraft); showInstructions = false })
     }
     if (showArtifacts) SettingsSubPage(title = stringResource(R.string.siwc_artifacts), onBack = { showArtifacts = false }) {
         if (artifacts.isEmpty()) DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.siwc_artifacts_empty))
@@ -311,7 +331,8 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     previewArtifact?.let { artifact ->
         SettingsSubPage(title = artifact.name, onBack = { previewArtifact = null }) {
             DsButton(text = stringResource(R.string.siwc_artifact_export), kind = DsButtonKind.PRIMARY,
-                enabled = exporting == null, onClick = {
+                enabled = exporting == null && !exportWriting, onClick = {
+                    exportingPdf = false
                     exporting = artifact
                     exportSaved = false; exportError = false
                     try {
@@ -322,6 +343,21 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
                         })
                     } catch (_: Exception) { exporting = null; exportError = true }
                 })
+            if (artifact.mimeType in setOf("text/plain", "text/markdown")) {
+                DsButton(text = stringResource(R.string.siwc_artifact_pdf), kind = DsButtonKind.TEXT,
+                    enabled = exporting == null && !exportWriting, onClick = {
+                        exporting = artifact; exportingPdf = true
+                        exportSaved = false; exportError = false
+                        try {
+                            exportFile.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "application/pdf"
+                                putExtra(Intent.EXTRA_TITLE, artifact.name.substringBeforeLast('.') + ".pdf")
+                            })
+                        } catch (_: Exception) { exporting = null; exportingPdf = false; exportError = true }
+                    })
+            }
+            if (exportWriting) DsLoadingRow(label = stringResource(R.string.shared_tools_working))
             if (exportSaved) DsHintBanner(text = stringResource(R.string.siwc_artifact_saved))
             if (exportError) DsHintBanner(text = stringResource(R.string.siwc_artifact_error), tone = DsStatusTone.DANGER)
             SelectionContainer {

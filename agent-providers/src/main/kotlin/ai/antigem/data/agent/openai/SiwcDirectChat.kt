@@ -116,6 +116,24 @@ class SiwcDirectChat private constructor(
     val plan = _plan.asStateFlow()
     private val _artifacts = MutableStateFlow<List<SiwcWorkArtifact>>(emptyList())
     val artifacts = _artifacts.asStateFlow()
+    private val _workInstructions = MutableStateFlow("")
+    val workInstructions = _workInstructions.asStateFlow()
+
+    /** User-authored instructions, scoped to this conversation. Never import runtime facts or other accounts. */
+    fun saveWorkInstructions(value: String) {
+        if (!_ready.value || _streaming.value || _historyBusy.value || value.length > 12_000) return
+        val previous = conversation
+        val previousText = _workInstructions.value
+        _historyBusy.value = true
+        conversation = conversation.copy(customSystemPrompt = value.trim().ifBlank { null }, updatedAt = System.currentTimeMillis())
+        _workInstructions.value = conversation.customSystemPrompt.orEmpty()
+        scope.launch {
+            try { checkpoint(); _historyError.value = null }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { conversation = previous; _workInstructions.value = previousText; _historyError.value = "history_save_failed" }
+            finally { _historyBusy.value = false }
+        }
+    }
     fun setWorkTools(enabled: Boolean) { if (!_streaming.value && !_historyBusy.value) _workTools.value = enabled }
 
     companion object {
@@ -165,6 +183,7 @@ class SiwcDirectChat private constructor(
         _notice.value = snapshot.notice
         _plan.value = snapshot.plan
         _artifacts.value = snapshot.artifacts
+        _workInstructions.value = conversation.customSystemPrompt.orEmpty()
         _workTools.value = false
         _error.value = null
         _mcpSelected.value = emptySet()
@@ -308,6 +327,7 @@ class SiwcDirectChat private constructor(
         _workTools.value = false
         _plan.value = emptyList()
         _artifacts.value = emptyList()
+        _workInstructions.value = ""
         completed.clear()
         _mcpSelected.value = emptySet()
         store.attachments.value = emptyList()
@@ -328,6 +348,7 @@ class SiwcDirectChat private constructor(
         val selectedMcp = _mcpSelected.value
         val taskBudget = _budget.value
         val useWorkTools = _workTools.value
+        val instructions = _workInstructions.value.takeIf { it.isNotBlank() }
         val useWebSearch = _webSearch.value && selectedMcp.isEmpty()
         if (useWebSearch && completed.any { item -> item.responseItems.any { it.text("type") == "function_call" && it.text("namespace") != SiwcWorkTools.NAMESPACE } }) {
             _error.value = "web_search_requires_separate_chat"; return false
@@ -378,7 +399,7 @@ class SiwcDirectChat private constructor(
                 var rounds = 0
                 while (true) {
                     phase(AgentRunPhase.WAITING_MODEL, seenCalls.size)
-                    accounts.stream(account.id, model, input, reasoning = reasoning, toolNamespaces = namespaces).collect { event ->
+                    accounts.stream(account.id, model, input, instructions = instructions, reasoning = reasoning, toolNamespaces = namespaces).collect { event ->
                         accumulator.accept(event)
                         when (event.text("type")) {
                             "response.output_text.delta", "response.refusal.delta" -> if (_runState.value.phase != AgentRunPhase.GENERATING) phase(AgentRunPhase.GENERATING, seenCalls.size)
@@ -419,6 +440,8 @@ class SiwcDirectChat private constructor(
                                 val args = SiwcWorkTools.arguments(call)
                                 when (call.text("name")) {
                                     "update_plan" -> { _plan.value = SiwcWorkTools.plan(args); "Plan updated." }
+                                    "list_artifacts" -> SiwcWorkTools.listArtifacts(args, _artifacts.value)
+                                    "read_artifact" -> SiwcWorkTools.readArtifact(args, _artifacts.value)
                                     "create_artifact" -> {
                                         val artifact = SiwcWorkTools.artifact(args, _artifacts.value)
                                         _artifacts.value = _artifacts.value + artifact

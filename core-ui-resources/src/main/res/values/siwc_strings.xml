@@ -58,4 +58,8 @@
     <string name="siwc_artifact_error">Could not save file</string>
     <string name="siwc_prepare_continuation">Prepare continuation</string>
     <string name="siwc_continue_replace">Replace the current draft with a reviewable continuation based on recorded evidence? Nothing is sent automatically. Remote tools and search are disabled; you can explicitly re-enable them.</string>
+    <string name="siwc_work_instructions">Work instructions</string>
+    <string name="siwc_work_instructions_hint">Private to this conversation; sent as official Responses instructions on each request. Do not include credentials. No other project or runtime context is sent automatically.</string>
+    <string name="siwc_work_instructions_save">Save instructions</string>
+    <string name="siwc_artifact_pdf">Export text as PDF</string>
 </resources>

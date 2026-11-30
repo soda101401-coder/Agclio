@@ -58,4 +58,8 @@
     <string name="siwc_artifact_error">文件保存失败</string>
     <string name="siwc_prepare_continuation">准备继续任务</string>
     <string name="siwc_continue_replace">用已有执行记录生成可审核的续接草稿，替换当前输入？不会自动发送。远程工具和搜索将关闭，可手动重新启用。</string>
+    <string name="siwc_work_instructions">工作指令</string>
+    <string name="siwc_work_instructions_hint">仅属于当前会话，每次请求通过官方 instructions 参数发送。请勿填入凭据，不会自动读取其他项目或运行环境的上下文。</string>
+    <string name="siwc_work_instructions_save">保存指令</string>
+    <string name="siwc_artifact_pdf">导出文本 PDF</string>
 </resources>
