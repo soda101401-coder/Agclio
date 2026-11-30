@@ -2163,15 +2163,19 @@ $builtInCase            |    *)
     }
 
     fun ensureGlibcEnvironment(context: Context): Boolean {
-        val authPrefs = AuthPreferences.getInstance(context)
-        if (authPrefs.isChrootModeSync()) return true
+        if (AuthPreferences.getInstance(context).isChrootModeSync()) return true
+        return prepareTermuxGlibc(context, refresh = false)
+    }
+
+    // Installation prepares the Termux prefix even when another runtime is selected.
+    private fun prepareTermuxGlibc(context: Context, refresh: Boolean): Boolean {
         val prefixDir = getPrefixDir(context)
         val glibcDir = File(prefixDir, "glibc")
         val glibcLib = File(glibcDir, "lib")
         val ldLinux = File(glibcLib, GLIBC_LOADER)
 
         // an x86_64 install made before the shim was in the bundle gets it here
-        if (!ldLinux.exists() || GLIBC_SIGSYS_SHIM != null && !File(glibcLib, GLIBC_SIGSYS_SHIM).exists()) {
+        if (refresh || !ldLinux.exists() || GLIBC_SIGSYS_SHIM != null && !File(glibcLib, GLIBC_SIGSYS_SHIM).exists()) {
             extractGlibcMinAsset(context, prefixDir)
         }
 
@@ -2179,7 +2183,7 @@ $builtInCase            |    *)
         val glibcEtc = File(glibcDir, "etc")
         glibcEtc.mkdirs()
         val glibcNsswitch = File(glibcEtc, "nsswitch.conf")
-        if (!glibcNsswitch.exists()) {
+        if (refresh || !glibcNsswitch.exists()) {
             glibcNsswitch.writeText("hosts: files dns\nnetworks: files\nprotocols: files\nservices: files\n")
         }
 
@@ -2431,7 +2435,7 @@ $builtInCase            |    *)
     }
 
 
-    private fun configureEnvironmentFiles(
+    private suspend fun configureEnvironmentFiles(
         context: Context,
         prefixDir: File,
         binDir: File,
@@ -2543,49 +2547,7 @@ export LC_ALL="en_US.UTF-8"
             try { Os.chmod(etcHosts.absolutePath, 420) } catch (_: Exception) {} // 0644
         }
 
-        // Extract bundled minimal glibc runtime (1.7MB) if available
-        extractGlibcMinAsset(context, prefixDir)
-
-        // Configure Glibc DNS & NSS resolver if glibc directory is present
-        val glibcDir = File(prefixDir, "glibc")
-        val glibcEtc = File(glibcDir, "etc")
-        glibcEtc.mkdirs()
-        val glibcNsswitch = File(glibcEtc, "nsswitch.conf")
-        glibcNsswitch.writeText("hosts: files dns\nnetworks: files\nprotocols: files\nservices: files\n")
-
-        val glibcResolv = File(glibcEtc, "resolv.conf")
-        if (!glibcResolv.exists() && !isSymlink(glibcResolv)) {
-            try {
-                android.system.Os.symlink(etcResolv.absolutePath, glibcResolv.absolutePath)
-            } catch (_: Exception) {
-                glibcResolv.writeText("nameserver 8.8.8.8\nnameserver 8.8.4.4\nnameserver 1.1.1.1\n")
-            }
-        }
-
-        val glibcHosts = File(glibcEtc, "hosts")
-        if (!glibcHosts.exists() && !isSymlink(glibcHosts)) {
-            try {
-                android.system.Os.symlink(etcHosts.absolutePath, glibcHosts.absolutePath)
-            } catch (_: Exception) {
-                glibcHosts.writeText("127.0.0.1 localhost\n::1 localhost\n")
-            }
-        }
-
-        val glibcLib = File(glibcDir, "lib")
-        if (glibcLib.exists()) {
-            try {
-                val nssDns = File(glibcLib, "libnss_dns.so")
-                if (!nssDns.exists()) {
-                    android.system.Os.symlink("libnss_dns.so.2", nssDns.absolutePath)
-                }
-                val nssFiles = File(glibcLib, "libnss_files.so")
-                if (!nssFiles.exists()) {
-                    android.system.Os.symlink("libnss_files.so.2", nssFiles.absolutePath)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Glibc lib symlink setup: ${e.message}")
-            }
-        }
+        prepareTermuxGlibc(context, refresh = true)
 
         // Ensure README in projects directory
         val readme = File(projectsDir, "README.md")
@@ -2607,13 +2569,19 @@ All files created here persist inside the application.
                 try { Os.chmod(sshDir.absolutePath, 493) } catch (_: Exception) {} // 0755
             }
             try {
-                val pb = ProcessBuilder(sshKeygen.absolutePath, "-A")
-                pb.environment()["PREFIX"] = prefixDir.absolutePath
-                pb.environment()["HOME"] = homeDir.absolutePath
-                pb.environment()["PATH"] = "${binDir.absolutePath}:/system/bin"
-                val process = pb.start()
-                process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
-                log("Generated fresh OpenSSH host keys via ssh-keygen -A")
+                val result = executeCommand(
+                    command = "exec ssh-keygen -A",
+                    context = context,
+                    customEnv = mapOf("PATH" to "${binDir.absolutePath}:/system/bin"),
+                    timeoutSeconds = 30
+                )
+                if (result.exitCode == 0) {
+                    log("Generated missing OpenSSH host keys")
+                } else {
+                    log("⚠ ssh-keygen -A failed (exit ${result.exitCode})")
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to run ssh-keygen -A: ${e.message}")
             }
