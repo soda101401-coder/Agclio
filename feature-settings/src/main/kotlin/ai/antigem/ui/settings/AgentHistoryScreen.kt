@@ -74,7 +74,8 @@ fun AgentHistoryScreen() {
     var filter by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<MemoryBridgeClient.HistoryChat?>(null) }
 
-    var confirmClear by remember { mutableStateOf(false) }
+    var clearTarget by remember { mutableStateOf<List<MemoryBridgeClient.HistoryChat>?>(null) }
+    val confirmClear = clearTarget != null
     var clearing by remember { mutableStateOf(false) }
     var clearError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -121,7 +122,7 @@ fun AgentHistoryScreen() {
             .onFailure {
                 // A stale inventory is not an authoritative deletion target.
                 chats = emptyList()
-                confirmClear = false
+                clearTarget = null
                 loadError = it.message ?: "连不上桥接服务。"
             }
         loading = false
@@ -250,7 +251,7 @@ fun AgentHistoryScreen() {
             Spacer(Modifier.height(16.dp))
             DsButton(
                 text = if (clearing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.agent_history_screen_remove_all_saved_chats),
-                onClick = { if (!archiveLocked && historyReady) { clearError = null; confirmClear = true } },
+                onClick = { if (!archiveLocked && historyReady) { clearError = null; clearTarget = chats.toList() } },
                 kind = DsButtonKind.OUTLINE,
                 enabled = !archiveLocked && historyReady,
                 loading = clearing,
@@ -308,26 +309,26 @@ fun AgentHistoryScreen() {
         )
     }
 
-    if (confirmClear) {
-        val n = chats.size
+    clearTarget?.let { target ->
+        val n = target.size
         DsConfirmDialog(
             title = if (n == 1) stringResource(R.string.agent_history_screen_remove_1_saved_chat) else stringResource(R.string.agent_history_screen_remove_all_saved_chats_2, n.toString()),
             message = stringResource(R.string.agent_history_screen_they_are_not_saved_again_new_chats),
             confirmLabel = stringResource(R.string.browser_screen_remove),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
-                confirmClear = false
+                clearTarget = null
                 if (!historyReady || archiveBusy || archivePicking || pendingImport != null || open != null || clearing) return@DsConfirmDialog
                 clearing = true
                 clearError = null
                 scope.launch {
-                    MemoryBridgeClient.historyClear(storageScope)
+                    MemoryBridgeClient.historyClear(storageScope, expected = target)
                         .onSuccess { AgentMemory.changed() }
                         .onFailure { clearError = it.message ?: "无法移除已保存的聊天。" }
                     clearing = false
                 }
             },
-            onDismiss = { confirmClear = false },
+            onDismiss = { clearTarget = null },
             destructive = true
         )
     }
