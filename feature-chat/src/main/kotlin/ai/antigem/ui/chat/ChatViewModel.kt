@@ -1184,10 +1184,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     init {
         // Re-read settings on an actual storage selection change, including remote connections.
         viewModelScope.launch(Dispatchers.IO) {
-            combine(RuntimeEnvironments.observeCurrent(getApplication<Application>()), authPreferences.observeRemoteMode(),
+            val server = ai.antigem.data.local.LocalServerManager
+            val selection = combine(RuntimeEnvironments.observeCurrent(getApplication<Application>()), authPreferences.observeRemoteMode(),
                 authPreferences.agyBridgeHttpUrl, authPreferences.agyHubUrl) { _, _, _, _ ->
                 ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope()
-            }.distinctUntilChanged().collectLatest { storage ->
+            }.distinctUntilChanged()
+            combine(selection, server.status, server.rustHostStatus) { storage, legacy, rust ->
+                Triple(storage, legacy, rust)
+            }.distinctUntilChanged().collectLatest { (storage, _, _) ->
+                // Startup/retirement can finish without changing the HOME identity.
+                // Re-read settings instead of leaving automatic snapshots disabled after an early failure.
                 ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings(storage)
             }
         }
