@@ -63,8 +63,20 @@ and server requests are explicit unsupported markers, not approvals or success. 
 ## Build gate
 
 The crate uses the upstream toolchain rather than changing the runtime-core toolchain.
-The upstream revision is fixed; generate and commit the Cargo.lock after the initial dependency
-resolution succeeds. Host compilation, tests and an offline health invocation are the first gate.
+The upstream revision is fixed. This independent crate mirrors the upstream root `[patch]`
+tables at that revision because Cargo ignores patch settings in dependency workspaces.
+In particular, preserve the paired SQLx core/SQLite driver override needed for the
+upstream libsqlite3-sys 0.39.1 dependency; review every override with each revision bump.
+Generate and commit the actual Cargo.lock after dependency resolution succeeds:
+
+```sh
+cd native/codex-cloud
+cargo generate-lockfile
+cargo metadata --locked --format-version 1 > /tmp/agclio-codex-cloud-metadata.json
+```
+
+These are dependency-resolution operations, not compilation or tests. Do not copy the
+upstream workspace lockfile verbatim or fabricate one for the standalone graph. Host compilation, tests and an offline health invocation are the first gate.
 Android ARM64 cross-compilation (including native TLS dependencies), APK packaging, authenticated
 Cloud connection and unified chat UI mapping are separate gates. Keep legacy Cloud functional
 until the new path is verified on-device. Do not auto-fallback from a failed mutation into the
@@ -78,4 +90,4 @@ Settings > Codex > Cloud Codex now uses the native catalog (saved environments a
 
 The Codex workspace picker opens the same native cloud management page. Selecting a saved environment prepares a separate native Cloud Thread; existing threads support text submission, live Attach, interruption and paged history. No local thread is created. The client persists an account/thread-scoped pending message ID before admission, reconciles against native history and never retries automatically. Live events are not durable history. Unmapped requests are not auto-approved.
 
-An optional Android ARM64 helper may be staged in the existing `rustRuntimeJniDir/arm64-v8a/libagclio_codex_cloud.so` directory using `native/codex-cloud/build-android.sh` after generating and reviewing the Cargo lockfile. Android uses this signed package executable in the native runtime; independent Linux uses the matching guest helper at `~/.local/bin/agclio-codex-cloud`. These paths do not interchange Bionic and glibc binaries. No automatic installation or fallback to an incompatible runtime. The Android build has not been verified. Both manual APK workflows now expose `native_codex_cloud` (default false for compatibility). Selecting true requires a reviewed, committed Cargo.lock, builds with the crate’s pinned toolchain and verifies the exact helper bytes in the APK. For a local full build, stage the helper alongside the runtime core and local bridge and pass `-PrequireNativeCodexCloud=true -PrustRuntimeJniDir=/absolute/path/to/jniLibs`. A build with the option disabled is not native Cloud acceptance. Guest Linux still requires the separately provisioned glibc helper.
+An optional Android ARM64 helper may be staged in the existing `rustRuntimeJniDir/arm64-v8a/libagclio_codex_cloud.so` directory using `native/codex-cloud/build-android.sh` after generating and reviewing the Cargo lockfile. Android uses this signed package executable in the native runtime; independent Linux uses the matching guest helper at `~/.local/bin/agclio-codex-cloud`. These paths do not interchange Bionic and glibc binaries. No automatic installation or fallback to an incompatible runtime. The Android build has not been verified. The formal ARM64 release requires the helper and a reviewed, committed Cargo.lock, builds with the crate’s pinned toolchain and verifies the exact helper bytes in the APK. The separate debug workflow still exposes the optional `native_codex_cloud` input. For a local full build, stage the helper alongside the runtime core and local bridge and pass `-PrequireNativeCodexCloud=true -PrustRuntimeJniDir=/absolute/path/to/jniLibs`. A build with the option disabled is not native Cloud acceptance. Guest Linux still requires the separately provisioned glibc helper.
