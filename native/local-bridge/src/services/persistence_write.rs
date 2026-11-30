@@ -608,6 +608,11 @@ fn tree_size(dir:&Path)->Result<u64>{
 }
 pub(in crate::services::mcp_memory) fn checkpoint_projects(state:&SharedStoreState)->Result<Value>{
     let settings=settings(state)?;
+    // This route has an immutable checkpoint Git binding on Android.
+    // Apply retention before computing the inventory; expose failures
+    // without turning an already committed policy into a failed update.
+    let cleanup=checkpoint_git::cleanup_if_due(state,&settings)
+        .unwrap_or_else(|e|Some(json!({"errors":[{"error":e.to_string()}]})));
     let mut projects:BTreeSet<String>=object(&settings["projects"])?.keys().cloned().collect();
     let root=&state.home_dir;
     let directory=root.join(".antigem_bridge/checkpoints/projects");
@@ -653,7 +658,9 @@ pub(in crate::services::mcp_memory) fn checkpoint_projects(state:&SharedStoreSta
         out.push(status);
     }
     out.sort_by(|a,b|b["last_time"].as_i64().cmp(&a["last_time"].as_i64()).then_with(||field(a,"path").cmp(field(b,"path"))));
-    Ok(json!({"success":true,"settings":settings,"projects":out}))
+    let mut response=json!({"success":true,"settings":settings,"projects":out});
+    if let Some(cleanup)=cleanup{response["cleanup"]=cleanup;}
+    Ok(response)
 }
 
 pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
@@ -673,7 +680,20 @@ pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,
                 }
             }
             commit(root,vec![change(root,SETTINGS.into(),Some(encode(&s)?))?])?;
-            Ok(json!({"success":true,"settings":s}))
+            let mut response=json!({"success":true,"settings":s});
+            if ["retention_days","max_per_chat","max_project_mb"].iter().any(|k|body.get(*k).is_some()){
+                // Standalone Git is available now. Android settings are
+                // metadata-only: the next bound projects request sweeps
+                // the same HOME using its persisted policy.
+                if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){
+                    match checkpoint_git::cleanup_if_due(state,&response["settings"]){
+                        Ok(Some(cleanup))=>response["cleanup"]=cleanup,
+                        Ok(None)=>{},
+                        Err(e)=>response["cleanup"]=json!({"errors":[{"error":e.to_string()}]}),
+                    }
+                }
+            }
+            Ok(response)
         }
         "project"=>{
             let project=project_path(state,need(body,"path")?)?;
