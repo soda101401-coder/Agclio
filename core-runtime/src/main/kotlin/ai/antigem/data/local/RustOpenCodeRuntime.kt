@@ -66,8 +66,11 @@ object RustOpenCodeRuntime {
     private fun selected(context: Context): RuntimeEnvironment.IndependentLinux {
         check(managesLocal(context)) { "Independent OpenCode is unavailable for this connection" }
         check(isAgentEnabled(context)) { "OpenCode is disabled in Agent settings" }
-        val runtime = RuntimeEnvironments.current(context) as RuntimeEnvironment.IndependentLinux
-        check(runtime.isInstalled && runtime.supportsStdio) { "当前运行环境未安装或不支持执行 OpenCode。" }
+        val selected = RuntimeEnvironments.current(context)
+        val runtime = RuntimeEnvironments.openCodeExecution(context, selected) as RuntimeEnvironment.IndependentLinux
+        check(runtime.isInstalled && runtime.supportsStdio) {
+            "OpenCode 需要当前独立 Linux 的 PRoot 执行器；请安装兼容的执行器及环境。"
+        }
         return runtime
     }
 
@@ -75,10 +78,13 @@ object RustOpenCodeRuntime {
         mapOf("PATH" to (runtime.processEnvironmentDefaults()["PATH"].orEmpty() +
             ":${runtime.homePath}/.opencode/bin:${runtime.homePath}/.local/bin:${runtime.homePath}/.bun/bin:${runtime.homePath}/.npm-global/bin"))
 
-    private fun resolve(runtime: RuntimeEnvironment.IndependentLinux): String? =
-        runtime.sharedCliPath("opencode") ?: try {
+    private fun resolve(runtime: RuntimeEnvironment.IndependentLinux, managedVersion: String?): String? {
+        val managed = runtime.sharedCliPath("opencode")
+        if (managed != null || managedVersion != null) return managed
+        return try {
             runtime.resolveExecutable("opencode", runtime.homePath, environment(runtime))
         } catch (_: IOException) { null }
+    }
 
     /**
      * Keep the existing app-managed overlay, separate from the user's native
@@ -165,13 +171,13 @@ object RustOpenCodeRuntime {
         lock.withLock {
             val runtime = selected(context)
             val version = SharedTools.portableCliVersion(context, "opencode")
-            val binary = resolve(runtime)
+            val binary = resolve(runtime, version)
             val binding = active
             val running = binding != null && binding.runtime == runtime.identity &&
                 binding.componentVersion == version && binding.host.isAlive && binding.handle.process.isAlive
             Status(binary != null, running, binary,
                 version.takeIf { runtime.sharedCliPath("opencode") == binary },
-                if (binary == null) "请先安装 OpenCode CLI。" else null)
+                if (binary == null) (if (version != null) "已选 OpenCode 版本无法投影到 PRoot。" else "请先安装 OpenCode CLI。") else null)
         }
     }
 
@@ -198,7 +204,8 @@ object RustOpenCodeRuntime {
                     it.handle.process.isAlive && it.host.isAlive) return@withLock it.connection
                 stopLocked()
             }
-            val executable = resolve(runtime) ?: error("请先安装 OpenCode CLI。")
+            val executable = resolve(runtime, version) ?: error(if (version != null)
+                "已选 OpenCode 版本无法投影到 PRoot；请检查组件和运行环境。" else "请先安装 OpenCode CLI。")
             val configPath = prepareConfig(runtime)
             val host = LocalServerManager.ensureRustHost(app)
             check("opencode-proxy" in host.capabilities) { "Rust host lacks OpenCode proxy support" }

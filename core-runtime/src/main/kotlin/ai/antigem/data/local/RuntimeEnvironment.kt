@@ -439,6 +439,13 @@ object RuntimeEnvironments {
         workspace: File? = null
     ): RuntimeEnvironment = RuntimeEnvironment.IndependentLinux(context.applicationContext, distro, policy, workspace)
 
+    /** OpenCode serve, native TUI and ACP use the same kernel-exec policy.
+     * The selected distro and user settings are unchanged; no fallback to Crest. */
+    fun openCodeExecution(context: Context, runtime: RuntimeEnvironment, workspace: File? = null): RuntimeEnvironment {
+        val distro = independentDistro(runtime) ?: return runtime
+        return independentLinux(context, distro, LinuxExecPolicy.KERNEL_EXEC, workspace)
+    }
+
     /** Explicit backend choice without changing global DEFAULT. */
     fun independentLinux(
         context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference,

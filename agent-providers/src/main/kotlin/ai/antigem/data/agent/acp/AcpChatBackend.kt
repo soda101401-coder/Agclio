@@ -502,9 +502,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val translated = RuntimeEnvironments.projectPathForRuntime(app, runtime, selection)
         val workspace = if (translated != selection) null else hostWorkspace(selection)
         if (provider.id != "opencode" && workspace == null) return runtime
-        // OpenCode ACP starts a private copy of itself. That self-exec requires PRoot.
-        val policy = if (provider.id == "opencode") LinuxExecPolicy.KERNEL_EXEC else LinuxExecPolicy.DEFAULT
-        return RuntimeEnvironments.independentLinux(app, distro, policy, workspace)
+        // Keep serve/TUI/ACP on the same strict PRoot policy for native self-exec.
+        if (provider.id == "opencode") return RuntimeEnvironments.openCodeExecution(app, runtime, workspace)
+        return RuntimeEnvironments.independentLinux(app, distro, LinuxExecPolicy.DEFAULT, workspace)
     }
 
     private fun hostWorkspace(selection: String): File? = File(selection).takeIf {
