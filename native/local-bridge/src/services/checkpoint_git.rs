@@ -274,12 +274,18 @@ impl<'a> Store<'a>{
             }
             None=>return Err(missing("this project has no checkpoints")),
         }
+        let records=read_json(&state.home_dir,&format!("{relative}/records.json"))?.unwrap_or_else(||json!([]));
+        let records=if records.is_null(){Vec::new()}else{records.as_array().ok_or_else(||invalid("invalid checkpoint records"))?.clone()};
+        for record in &records{let _:CheckpointRecord=serde_json::from_value(record.clone()).map_err(io::Error::other)?;}
         let index=target(&state.home_dir,Path::new(&format!("{relative}/index/.sentinel")),true)?;
         let scratch=Scratch::new(index.parent().unwrap())?;
         let shadow=dir.join("git");
         match fs::symlink_metadata(&shadow){
             Ok(m) if m.is_dir()=>{},
             Ok(_)=>return Err(invalid("invalid shadow Git directory")),
+            Err(e) if e.kind()==io::ErrorKind::NotFound && !records.is_empty()=>{
+                return Err(invalid("checkpoint shadow repository is missing; preserve recorded history"));
+            }
             Err(e) if e.kind()==io::ErrorKind::NotFound && create=>{
                 fs::DirBuilder::new().mode(0o700).create(&shadow)?;
                 let g=Git{scratch:&scratch,dir:shadow.clone(),shadow:None,work:None,index:None};
@@ -303,9 +309,6 @@ impl<'a> Store<'a>{
             }
         }
         let _=tree_size(&shadow)?;
-        let records=read_json(&state.home_dir,&format!("{relative}/records.json"))?.unwrap_or_else(||json!([]));
-        let records=if records.is_null(){Vec::new()}else{records.as_array().ok_or_else(||invalid("invalid checkpoint records"))?.clone()};
-        for record in &records{let _:CheckpointRecord=serde_json::from_value(record.clone()).map_err(io::Error::other)?;}
         let store=Self{state,project,disk,relative,dir,shadow,scratch,settings,records};
         if store.git(None,None).run(&["rev-parse","--show-object-format"],b"")? != b"sha1\n"{
             return Err(invalid("unsupported checkpoint object format"));
@@ -1033,6 +1036,27 @@ mod tests{
         assert!(!p.join("nested/old.txt").exists());
         assert_eq!(fs::read_to_string(p.join("nested/new.txt")).unwrap(),"new");
         assert!(p.join("nested/.git").is_dir());
+    }
+    #[test]
+    fn missing_shadow_never_reinitializes_existing_history(){
+        let home=tempfile::tempdir().unwrap();
+        let project=tempfile::tempdir().unwrap();
+        let p=project.path().canonicalize().unwrap();
+        assert!(Command::new("git").args(["init","-q"]).current_dir(&p).status().unwrap().success());
+        fs::write(p.join("a.txt"),"first").unwrap();
+        let state=SharedStoreState{home_dir:home.path().canonicalize().unwrap()};
+        write(&state.home_dir,SETTINGS,Some(r#"{"mode":"all"}"#)).unwrap();
+        dispatch(&state,"turn",&json!({"project":p,"chat_id":"c"})).unwrap();
+        let store=Store::open(&state,p.to_str().unwrap().to_owned(),settings(&state).unwrap(),false).unwrap();
+        let shadow=store.shadow.clone();
+        let records=store.dir.join("records.json");
+        let original=fs::read(&records).unwrap();
+        drop(store);
+        fs::remove_dir_all(&shadow).unwrap();
+        assert!(dispatch(&state,"turn",&json!({"project":p,"chat_id":"c"})).is_err());
+        assert!(!shadow.exists());
+        assert_eq!(fs::read(records).unwrap(),original);
+        assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"first");
     }
     #[test]
     fn retention_cleans_missing_projects_without_accessing_worktree(){
