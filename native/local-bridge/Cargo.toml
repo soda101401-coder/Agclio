@@ -25,5 +25,4 @@ tokio.workspace = true
 url.workspace = true
 zip.workspace = true
 
-[dev-dependencies]
 tempfile.workspace = true
