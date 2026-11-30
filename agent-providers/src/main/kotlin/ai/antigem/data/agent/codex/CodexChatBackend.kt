@@ -1510,9 +1510,9 @@ class CodexChatBackend(
         }
     }
 
-    private suspend fun readGoal(id: String): Result<NativeGoal?> {
+    private suspend fun readGoal(id: String, binding: RustCodexRuntime.Binding? = null): Result<NativeGoal?> {
         val revision = goalRevision.get()
-        return client.rpc("thread/goal/get", buildJsonObject { put("threadId", id) }, timeoutMs = 8_000)
+        return client.rpc("thread/goal/get", buildJsonObject { put("threadId", id) }, timeoutMs = 8_000, binding = binding)
             .mapCatching { response ->
                 val envelope = response.obj() ?: error("Invalid Codex goal response")
                 val raw = envelope["goal"] ?: error("Missing Codex goal")
@@ -1565,6 +1565,7 @@ class CodexChatBackend(
                 }
                 val isObjective = !isStatus && !isPause && !isResume && !isClear && !isBudget
                 if (isObjective && arg.isBlank()) { fail("请输入目标"); return@launch }
+                val binding = client.captureLocalBinding()
                 if (id !in createdSnapshot()) {
                     if (!isObjective) {
                         if (isStatus) publishGoal(id, null)
@@ -1572,11 +1573,11 @@ class CodexChatBackend(
                         return@launch
                     }
                     if (attachedId != id) switchTo(id)
-                    id = createThread(conv) ?: return@launch
+                    id = createThread(conv, binding) ?: return@launch
                 }
                 if (wantedId != id || store.currentConversation.value?.id != id) return@launch
                 if (isStatus) {
-                    readGoal(id).onSuccess { goal ->
+                    readGoal(id, binding).onSuccess { goal ->
                         if (!quiet) _toasts.tryEmit(if (goal == null) "当前聊天没有目标" else
                             "${goal.status} · ${goal.tokensUsed}/${goal.tokenBudget ?: "不限"} Token · ${goal.timeUsedSeconds}s · ${goal.objective}")
                     }.onFailure { fail("无法读取 Codex Goal：${it.message}") }
@@ -1584,11 +1585,11 @@ class CodexChatBackend(
                 }
                 if (isClear) {
                     val revision = goalRevision.get()
-                    client.rpc("thread/goal/clear", buildJsonObject { put("threadId", id); put("origin", "user") })
+                    client.rpc("thread/goal/clear", buildJsonObject { put("threadId", id); put("origin", "user") }, binding = binding)
                         .mapCatching { it.obj().str("cleared")?.toBooleanStrictOrNull() ?: error("Invalid clear response") }
                         .onSuccess { cleared ->
                             if (cleared && goalRevision.get() == revision) publishGoal(id, null)
-                            readGoal(id).onSuccess { remaining ->
+                            readGoal(id, binding).onSuccess { remaining ->
                                 if (remaining == null) _toasts.tryEmit(if (cleared) "目标已清除" else "当前没有可清除的目标")
                                 else fail("目标仍存在，请检查当前状态。")
                             }.onFailure { fail("清除结果尚未确认，请刷新：${it.message}") }
@@ -1604,12 +1605,16 @@ class CodexChatBackend(
                     if (isObjective || isResume) put("status", "active")
                     if (isPause) put("status", "paused")
                     if (budget != null) put("tokenBudget", budget)
-                }).mapCatching { result ->
+                }, binding = binding).mapCatching { result ->
                     parseGoal(result.obj().o("goal"))?.takeIf { it.threadId == id } ?: error("Invalid Codex goal response")
                 }.onSuccess {
                     if (goalRevision.get() == revision) publishGoal(id, it)
                     _toasts.tryEmit("Goal · ${it.status} · ${it.tokensUsed}/${it.tokenBudget ?: "不限"} Token")
                 }.onFailure { fail("无法更新目标：${it.message}") }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                fail(error.message ?: "Codex Goal 操作未确认，请刷新。")
             } finally { _goalBusy.value = false }
         }
     }
@@ -1624,12 +1629,12 @@ class CodexChatBackend(
     data class NativeHooks(val hooks: List<NativeHook>, val diagnostics: List<String>)
 
     /** Inspect configured hooks without executing any or granting trust. */
-    suspend fun nativeHooks(): Result<NativeHooks> = runCatching {
+    suspend fun nativeHooks(binding: RustCodexRuntime.Binding? = null): Result<NativeHooks> = runCatching {
         val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
             ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
         val response = client.rpc("hooks/list", buildJsonObject {
             cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
-        }).getOrThrow()
+        }, binding = binding).getOrThrow()
         val entries = response.obj().a("data") ?: error("Invalid Codex hooks inventory")
         val hooks = mutableListOf<NativeHook>()
         val diagnostics = mutableListOf<String>()
@@ -1658,7 +1663,8 @@ class CodexChatBackend(
 
     /** Match official TUI hooks_rpc.rs: merge only the selected hook state, preserving all others. */
     private suspend fun writeNativeHookState(hook: NativeHook, field: String, value: JsonElement): Result<Unit> = runCatching {
-        val current = nativeHooks().getOrThrow().hooks.singleOrNull { it.cwd == hook.cwd && it.key == hook.key }
+        val binding = client.captureLocalBinding()
+        val current = nativeHooks(binding).getOrThrow().hooks.singleOrNull { it.cwd == hook.cwd && it.key == hook.key }
             ?: error("Hook is no longer present in the selected workspace.")
         check(!current.managed && current.currentHash == hook.currentHash && !current.currentHash.isNullOrBlank()) {
             "Hook has changed or is managed; refresh and review it again."
@@ -1674,7 +1680,7 @@ class CodexChatBackend(
                 })
             })
             put("reloadUserConfig", true)
-        }).getOrThrow()
+        }, binding = binding).getOrThrow()
         Unit
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
@@ -1700,7 +1706,8 @@ class CodexChatBackend(
     data class NativeFeatureWrite(val features: List<NativeFeature>, val overridden: Boolean)
 
     /** Server-advertised feature inventory, scoped to the server's defaults for new threads. */
-    suspend fun nativeFeatures(): Result<List<NativeFeature>> = runCatching {
+    suspend fun nativeFeatures(binding: RustCodexRuntime.Binding? = null): Result<List<NativeFeature>> = runCatching {
+        val pinned = binding ?: client.captureLocalBinding()
         val result = linkedMapOf<String, NativeFeature>()
         val seen = mutableSetOf<String>()
         var cursor: String? = null
@@ -1708,7 +1715,7 @@ class CodexChatBackend(
             val response = client.rpc("experimentalFeature/list", buildJsonObject {
                 put("limit", 100)
                 cursor?.let { put("cursor", it) }
-            }).getOrThrow()
+            }, binding = pinned).getOrThrow()
             val page = response.obj().a("data") ?: error("Invalid Codex features response")
             check(page.size <= 100) { "Unexpected feature page size" }
             for (entry in page.mapNotNull { it.obj() }) {
@@ -1728,7 +1735,8 @@ class CodexChatBackend(
 
     /** Persist only advertised beta features using the official TUI's config write/readback contract. */
     suspend fun setNativeFeature(name: String, enabled: Boolean): Result<NativeFeatureWrite> = runCatching {
-        val feature = nativeFeatures().getOrThrow().singleOrNull { it.name == name && it.stage == "beta" }
+        val binding = client.captureLocalBinding()
+        val feature = nativeFeatures(binding).getOrThrow().singleOrNull { it.name == name && it.stage == "beta" }
             ?: error("This feature is no longer advertised as beta.")
         val value = if (enabled || feature.defaultEnabled || name == "daemon_auto_start") JsonPrimitive(enabled) else JsonNull
         val response = client.rpc("config/batchWrite", buildJsonObject {
@@ -1740,10 +1748,10 @@ class CodexChatBackend(
                 })
             })
             put("reloadUserConfig", true)
-        }).getOrThrow()
+        }, binding = binding).getOrThrow()
         val status = response.obj().str("status")
         check(status == "ok" || status == "okOverridden") { "Unknown config write outcome; refresh before retrying." }
-        val features = nativeFeatures().getOrThrow()
+        val features = nativeFeatures(binding).getOrThrow()
         if (name in setOf("fast_mode", "ultrafast_mode")) {
             publishNativeServiceTiers(emptyMap())
             refreshModels()
@@ -1822,8 +1830,8 @@ class CodexChatBackend(
         return NativeRemoteStatus(status, raw.obj().str("serverName").orEmpty(), raw.obj().str("environmentId"))
     }
 
-    suspend fun nativeRemoteStatus(): Result<NativeRemoteStatus> =
-        client.rpc("remoteControl/status/read").mapCatching { parseNativeRemoteStatus(it) }
+    suspend fun nativeRemoteStatus(binding: RustCodexRuntime.Binding? = null): Result<NativeRemoteStatus> =
+        client.rpc("remoteControl/status/read", binding = binding).mapCatching { parseNativeRemoteStatus(it) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     /** Explicit host-side control only; never enable on connection or app launch. */
@@ -1834,9 +1842,10 @@ class CodexChatBackend(
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     suspend fun nativeRemotePairing(): Result<NativeRemotePairing> = runCatching {
-        val status = nativeRemoteStatus().getOrThrow()
+        val binding = client.captureLocalBinding()
+        val status = nativeRemoteStatus(binding).getOrThrow()
         check(status.status == "connected" && !status.environmentId.isNullOrBlank()) { "Remote control is not connected." }
-        val raw = client.rpc("remoteControl/pairing/start", buildJsonObject { put("manualCode", true) }).getOrThrow().obj()
+        val raw = client.rpc("remoteControl/pairing/start", buildJsonObject { put("manualCode", true) }, binding = binding).getOrThrow().obj()
         val id = raw.str("environmentId") ?: error("Missing pairing environment")
         check(id == status.environmentId) { "Remote environment changed. Refresh and retry." }
         val code = raw.str("manualPairingCode")?.takeIf { it.isNotBlank() } ?: error("No manual pairing code returned.")
@@ -1847,15 +1856,17 @@ class CodexChatBackend(
 
     suspend fun nativeRemotePairingClaimed(pairing: NativeRemotePairing): Result<Boolean> = runCatching {
         check(pairing.expiresAt > System.currentTimeMillis() / 1000) { "Pairing code has expired." }
-        val status = nativeRemoteStatus().getOrThrow()
+        val binding = client.captureLocalBinding()
+        val status = nativeRemoteStatus(binding).getOrThrow()
         check(status.status == "connected" && status.environmentId == pairing.environmentId) { "Remote environment changed." }
         client.rpc("remoteControl/pairing/status", buildJsonObject {
             put("manualPairingCode", pairing.manualCode)
-        }).getOrThrow().obj().str("claimed")?.toBooleanStrictOrNull() ?: error("Invalid pairing status")
+        }, binding = binding).getOrThrow().obj().str("claimed")?.toBooleanStrictOrNull() ?: error("Invalid pairing status")
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     suspend fun nativeRemoteClients(environmentId: String): Result<List<NativeRemoteClient>> = runCatching {
-        val status = nativeRemoteStatus().getOrThrow()
+        val binding = client.captureLocalBinding()
+        val status = nativeRemoteStatus(binding).getOrThrow()
         check(status.status == "connected" && status.environmentId == environmentId) { "Remote environment changed." }
         val devices = linkedMapOf<String, NativeRemoteClient>()
         val seen = mutableSetOf<String>()
@@ -1865,7 +1876,7 @@ class CodexChatBackend(
                 put("environmentId", environmentId)
                 put("limit", 100)
                 cursor?.let { put("cursor", it) }
-            }).getOrThrow().obj()
+            }, binding = binding).getOrThrow().obj()
             val page = raw.a("data") ?: error("Invalid remote device list")
             check(page.size <= 100) { "Unexpected remote device page size" }
             for (entry in page.mapNotNull { it.obj() }) {
@@ -1882,12 +1893,13 @@ class CodexChatBackend(
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     suspend fun revokeNativeRemoteClient(environmentId: String, clientId: String): Result<Unit> = runCatching {
-        val status = nativeRemoteStatus().getOrThrow()
+        val binding = client.captureLocalBinding()
+        val status = nativeRemoteStatus(binding).getOrThrow()
         check(status.status == "connected" && status.environmentId == environmentId) { "Remote environment changed." }
         client.rpc("remoteControl/client/revoke", buildJsonObject {
             put("environmentId", environmentId)
             put("clientId", clientId)
-        }).getOrThrow()
+        }, binding = binding).getOrThrow()
         Unit
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
@@ -1904,7 +1916,8 @@ class CodexChatBackend(
     }
 
     /** Native thread-owned background sessions only; do not resume stored history merely to list processes. */
-    suspend fun nativeBackgroundTerminals(threadId: String): Result<List<NativeBackgroundTerminal>> = runCatching {
+    suspend fun nativeBackgroundTerminals(threadId: String, binding: RustCodexRuntime.Binding? = null): Result<List<NativeBackgroundTerminal>> = runCatching {
+        val pinned = binding ?: client.captureLocalBinding()
         requireCurrentCodexThread(threadId)
         if (threadId !in createdSnapshot()) return@runCatching emptyList()
         val values = linkedMapOf<String, NativeBackgroundTerminal>()
@@ -1915,7 +1928,7 @@ class CodexChatBackend(
                 put("threadId", threadId)
                 put("limit", 100)
                 cursor?.let { put("cursor", it) }
-            }).getOrThrow().obj()
+            }, binding = pinned).getOrThrow().obj()
             requireCurrentCodexThread(threadId)
             val page = response.a("data") ?: error("Invalid background terminal response")
             check(page.size <= 100)
@@ -1935,14 +1948,15 @@ class CodexChatBackend(
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     suspend fun terminateNativeBackgroundTerminal(threadId: String, terminal: NativeBackgroundTerminal): Result<Boolean> = runCatching {
-        val current = nativeBackgroundTerminals(threadId).getOrThrow().singleOrNull {
+        val binding = client.captureLocalBinding()
+        val current = nativeBackgroundTerminals(threadId, binding).getOrThrow().singleOrNull {
             it.processId == terminal.processId && it.itemId == terminal.itemId && it.command == terminal.command
         } ?: error("后台终端已经结束或发生变化。")
         requireCurrentCodexThread(threadId)
         client.rpc("thread/backgroundTerminals/terminate", buildJsonObject {
             put("threadId", threadId)
             put("processId", current.processId)
-        }).getOrThrow().obj().str("terminated")?.toBooleanStrictOrNull() ?: error("Invalid termination response")
+        }, binding = binding).getOrThrow().obj().str("terminated")?.toBooleanStrictOrNull() ?: error("Invalid termination response")
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     suspend fun cleanNativeBackgroundTerminals(threadId: String): Result<Unit> = runCatching {
@@ -2308,7 +2322,7 @@ class CodexChatBackend(
     }
 
     /** Creates the thread of the fresh chat [conv] now (on [worker]); its id, or null after a toast. */
-    private suspend fun createThread(conv: Conversation): String? {
+    private suspend fun createThread(conv: Conversation, binding: RustCodexRuntime.Binding? = null): String? {
         validateExecutionDirectory(conv)?.let {
             _toasts.tryEmit(it)
             return null
@@ -2323,7 +2337,7 @@ class CodexChatBackend(
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
             CodexPreferences.putPermissionParams(this, mode, forTurn = false)
             put("serviceName", "AntiGem")
-        })
+        }, binding = binding)
         val tid = r.getOrNull().obj().o("thread").str("id")
         if (tid == null) {
             _toasts.tryEmit("无法启动 Codex 聊天：${r.exceptionOrNull()?.message}")
