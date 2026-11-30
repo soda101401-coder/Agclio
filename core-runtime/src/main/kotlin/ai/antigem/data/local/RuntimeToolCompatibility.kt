@@ -19,7 +19,7 @@ data class RuntimeToolReport(
 /** Explicit, offline diagnostics. Never runs on Agent startup or changes executor selection. */
 object RuntimeToolCompatibility {
     internal val checkNames = listOf("cwd", "shell", "atomic-file", "ripgrep", "git-worktree",
-        "python-stdio", "node-stdio", "bun-stdio", "shell-streams", "npm", "npx", "pnpm", "socat", "bwrap", "unshare",
+        "python-stdio", "mcp-legacy-stdio", "node-stdio", "bun-stdio", "shell-streams", "npm", "npx", "pnpm", "socat", "bwrap", "unshare",
         "userns-launch", "bwrap-launch", "bwrap-readonly")
     private val helpers = setOf("npm", "npx", "pnpm", "socat", "bwrap", "unshare")
     private val mandatory = setOf("cwd", "shell", "atomic-file", "shell-streams")
@@ -94,6 +94,85 @@ object RuntimeToolCompatibility {
         )
         optional git-worktree git git_worktree
         optional python-stdio python3 python3 -c 'import subprocess,json; msg={"jsonrpc":"2.0","id":1,"method":"ping"}; child=subprocess.run(["python3","-c","import sys,json; print(json.dumps(json.loads(sys.stdin.readline())))"],input=json.dumps(msg)+"\n",text=True,capture_output=True,timeout=4,check=True); assert json.loads(child.stdout)==msg'
+        mcp_legacy_stdio() {
+            python3 - <<'AGCLIO_MCP_PY'
+        import json, os, selectors, subprocess, sys
+        server = '''
+        import json, sys
+        phase = 0
+        for line in sys.stdin:
+            request = json.loads(line)
+            method = request["method"]
+            if method == "initialize" and phase == 0:
+                assert request["params"]["protocolVersion"] == "2025-11-25"
+                result = {"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"agclio-fixture","version":"1"}}
+                phase = 1
+            elif method == "notifications/initialized" and phase == 1:
+                phase = 2
+                continue
+            elif method == "tools/list" and phase == 2:
+                result = {"tools":[{"name":"echo","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]}
+                phase = 3
+            elif method == "tools/call" and phase == 3:
+                assert request["params"]["name"] == "echo"
+                result = {"content":[{"type":"text","text":request["params"]["arguments"]["text"]}]}
+                phase = 4
+            else:
+                raise RuntimeError("invalid fixture lifecycle")
+            print(json.dumps({"jsonrpc":"2.0","id":request["id"],"result":result}), flush=True)
+        sys.exit(0 if phase == 4 else 1)
+        '''
+        p = subprocess.Popen([sys.executable, "-u", "-c", server], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        selector = selectors.DefaultSelector()
+        selector.register(p.stdout, selectors.EVENT_READ)
+        def send(method, params=None, request_id=None):
+            obj = {"jsonrpc":"2.0","method":method}
+            if params is not None:
+                obj["params"] = params
+            if request_id is not None:
+                obj["id"] = request_id
+            p.stdin.write((json.dumps(obj)+"\n").encode())
+            p.stdin.flush()
+        def receive(request_id):
+            # Single byte reads avoid BufferedReader hiding data from select.
+            import time
+            deadline = time.monotonic() + 3
+            line = bytearray()
+            while len(line) < 8192:
+                remaining = deadline - time.monotonic()
+                assert remaining > 0 and selector.select(remaining)
+                byte = os.read(p.stdout.fileno(), 1)
+                assert byte
+                if byte == b"\n":
+                    break
+                line.extend(byte)
+            else:
+                raise RuntimeError("oversized MCP frame")
+            response = json.loads(line)
+            assert response["jsonrpc"] == "2.0" and response["id"] == request_id
+            return response["result"]
+        try:
+            send("initialize", {"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"agclio-probe","version":"1"}}, 1)
+            assert receive(1)["protocolVersion"] == "2025-11-25"
+            send("notifications/initialized")
+            send("tools/list", {}, 2)
+            assert receive(2)["tools"][0]["name"] == "echo"
+            send("tools/call", {"name":"echo","arguments":{"text":"agclio-mcp"}}, 3)
+            assert receive(3)["content"] == [{"type":"text","text":"agclio-mcp"}]
+            p.stdin.close()
+            assert p.wait(timeout=3) == 0
+        finally:
+            selector.close()
+            if p.poll() is None:
+                p.kill()
+                p.wait(timeout=3)
+            if not p.stdin.closed:
+                p.stdin.close()
+            p.stdout.close()
+        AGCLIO_MCP_PY
+        }
+        optional mcp-legacy-stdio python3 mcp_legacy_stdio
         optional node-stdio node node -e 'const {spawnSync}=require("node:child_process");const msg={jsonrpc:"2.0",id:1,method:"ping"};const child=spawnSync(process.execPath,["-e","process.stdin.pipe(process.stdout)"],{input:JSON.stringify(msg)+"\n",encoding:"utf8",timeout:4000});if(child.status!==0||JSON.parse(child.stdout).id!==msg.id)process.exit(1)'
         optional bun-stdio bun bun -e 'const {spawnSync}=require("node:child_process");const child=spawnSync(process.execPath,["-e","process.stdin.pipe(process.stdout)"],{input:"agclio-bun",encoding:"utf8",timeout:4000});if(child.status!==0||child.stdout!=="agclio-bun")process.exit(1)'
         shell_streams() {

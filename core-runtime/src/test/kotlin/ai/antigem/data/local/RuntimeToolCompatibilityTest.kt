@@ -22,6 +22,7 @@ class RuntimeToolCompatibilityTest {
         assertEquals(ToolProbeState.UNKNOWN, report.sandboxIsolation)
         assertEquals(ToolProbeState.PRESENT, report.checks["npm"])
         assertEquals(ToolProbeState.PASSED, report.checks["shell-streams"])
+        assertEquals(ToolProbeState.PASSED, report.checks["mcp-legacy-stdio"])
         assertEquals(ToolProbeState.PASSED, report.checks["bwrap-readonly"])
         assertEquals(ToolProbeState.UNKNOWN, report.sandboxIsolation)
     }
