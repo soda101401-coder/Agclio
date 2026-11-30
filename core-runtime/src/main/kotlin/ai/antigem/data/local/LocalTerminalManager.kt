@@ -1420,19 +1420,17 @@ object LocalTerminalManager {
             initialCols = record.cols, initialWidthPx = lastKnownWidthPx, initialHeightPx = lastKnownHeightPx)
     }
 
-    private suspend fun restoreHosted(app: Context): List<LocalPtySession>? {
+    /** Discover records only; attach renderers at publication on Main.
+     * Concurrent opening or cancellation must not leave unregistered tabs. */
+    private suspend fun restoreHosted(app: Context): List<RuntimeHostSession>? {
         if (!RustProcessRuntime.packaged(app)) return emptyList()
-        val records = withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             try {
                 val snapshot = RuntimeHostClient.connect(app)
                 snapshot.sessions.filter { it.generation == snapshot.generation && it.phase.active &&
                     it.kind in setOf(RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY) }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { null }
-        } ?: return null
-        return withContext(Dispatchers.Main.immediate) {
-            records.filter { record -> _sessions.value.none { it.id == "hosted-${record.requestId}" } }
-                .map { hostedTab(app, it, true) }
         }
     }
 
@@ -1520,7 +1518,8 @@ object LocalTerminalManager {
 
         _restoreStatus.value = null
         val hostedQuery = restoreHosted(context.applicationContext)
-        val hosted = hostedQuery.orEmpty()
+        val hostedRecords = hostedQuery.orEmpty()
+        fun hostedTabs() = hostedRecords.map { hostedTab(context.applicationContext, it, true) }
         val ssh = SshPtyEnvironment.selected(context)
         if (ssh == null) {
             val app = context.applicationContext
@@ -1529,7 +1528,8 @@ object LocalTerminalManager {
             if (runtime is RuntimeEnvironment.Termux && !runtime.isInstalled) {
                 return withContext(Dispatchers.Main.immediate) {
                     if (_sessions.value.isNotEmpty()) return@withContext _sessions.value
-                    if (hosted.isNotEmpty()) {
+                    if (hostedRecords.isNotEmpty()) {
+                        val hosted = hostedTabs()
                         _sessions.value = hosted
                         _activeSessionId.value = hosted.first().id
                     } else if (hostedQuery == null) {
@@ -1552,11 +1552,11 @@ object LocalTerminalManager {
                 }
             }
             return localCreation.withLock {
-                withPreparedLinux(app, runtime.takeIf { hosted.isEmpty() && _sessions.value.isEmpty() },
+                withPreparedLinux(app, runtime.takeIf { hostedRecords.isEmpty() && _sessions.value.isEmpty() },
                     null, null) { prepared ->
                 if (_sessions.value.isNotEmpty()) return@withPreparedLinux _sessions.value
                 val ids: List<String?> = recovered.orEmpty().ifEmpty {
-                    if (hosted.isNotEmpty()) emptyList() else listOf(if (recovered != null && RustTerminalRuntime.persistentAvailable(runtime)) {
+                    if (hostedRecords.isNotEmpty()) emptyList() else listOf(if (recovered != null && RustTerminalRuntime.persistentAvailable(runtime)) {
                         RustTerminalRuntime.newId()
                     } else null)
                 }
@@ -1576,7 +1576,7 @@ object LocalTerminalManager {
                         initialHeightPx = lastKnownHeightPx
                     )
                 }
-                val combined = hosted + sessions
+                val combined = hostedTabs() + sessions
                 _sessions.value = combined
                 _activeSessionId.value = combined.first().id
                 combined
@@ -1594,6 +1594,8 @@ object LocalTerminalManager {
         Log.d(TAG, "[Manager] Probing complete, discovered ${discoveredWindows.size} windows")
 
         return withContext(Dispatchers.Main) {
+            if (_sessions.value.isNotEmpty()) return@withContext _sessions.value
+            val hosted = hostedTabs()
             if (discoveredWindows.isNotEmpty()) {
                 val sortedWindows = discoveredWindows.sortedBy { it.index }
                 val restoredList = sortedWindows.map { win ->
