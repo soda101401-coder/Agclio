@@ -261,10 +261,16 @@ internal object LinuxBackupTar {
 
     /** Only a fresh private staging tree. Create regular files/directories
      * first, real hardlinks next, symlinks last. Never extract through a link. */
+    fun inspect(input: InputStream, expected: Count, check: () -> Unit,
+        progress: (Long) -> Unit): Count = process(input, null, expected, check, progress)
+
     fun extract(input: InputStream, root: Path, expected: Count, check: () -> Unit,
+        progress: (Long) -> Unit): Count = process(input, root, expected, check, progress)
+
+    private fun process(input: InputStream, root: Path?, expected: Count, check: () -> Unit,
         progress: (Long) -> Unit): Count {
         require(expected.entries in 1..MAX_ENTRIES && expected.bytes in 0..MAX_BYTES)
-        require(Files.isDirectory(root, NOFOLLOW_LINKS) &&
+        if (root != null) require(Files.isDirectory(root, NOFOLLOW_LINKS) &&
             Files.newDirectoryStream(root).use { !it.iterator().hasNext() })
         val seen = mutableMapOf<String, Char>()
         val dirs = mutableListOf<Dir>()
@@ -300,18 +306,20 @@ internal object LinuxBackupTar {
                 val n = name(e.name)
                 require(n !in seen && seen.size < expected.entries)
                 require(e.isCheckSumOK && !e.isSparse && tar.canReadEntryData(e)) { "Unsupported or corrupt tar entry" }
-                val path = root.resolve(n)
+                val path = root?.resolve(n)
                 val parent = n.substringBeforeLast('/', "")
                 require(parent.isEmpty() || seen[parent] == 'd') { "Missing or non-directory parent: $n" }
-                require(!Files.exists(path, NOFOLLOW_LINKS))
+                if (path != null) require(!Files.exists(path, NOFOLLOW_LINKS))
                 val time = e.modTime.time
                 val mode = e.mode and 1023
                 when {
                     e.isDirectory -> {
                         require(e.size == 0L)
-                        Files.createDirectory(path)
+                        if (path != null) {
+                            Files.createDirectory(path)
+                            dirs.add(Dir(path, mode, time))
+                        }
                         seen[n] = 'd'
-                        dirs.add(Dir(path, mode, time))
                     }
                     e.isSymbolicLink || e.isLink -> {
                         require(e.size == 0L)
@@ -319,13 +327,13 @@ internal object LinuxBackupTar {
                         val dest = if (hard) name(e.linkName) else target(e.linkName)
                         if (hard) require(seen[dest] == 'f') { "Hardlink must refer to a prior regular file" }
                         seen[n] = if (hard) 'h' else 's'
-                        links.add(Triple(n, dest, hard))
+                        if (root != null) links.add(Triple(n, dest, hard))
                     }
                     e.linkFlag == TarConstants.LF_NORMAL || e.linkFlag == TarConstants.LF_OLDNORM -> {
                         require(e.size in 0..(expected.bytes - bytes))
                         seen[n] = 'f'
-                        Files.createFile(path)
-                        java.io.RandomAccessFile(path.toFile(), "rw").use { out ->
+                        if (path != null) Files.createFile(path)
+                        path?.let { java.io.RandomAccessFile(it.toFile(), "rw") }.use { out ->
                             var remaining = e.size
                             while (remaining > 0) {
                                 check()
@@ -333,18 +341,22 @@ internal object LinuxBackupTar {
                                 require(count > 0) { "Truncated tar file" }
                                 // Dense tar representation preserves logical bytes. Recreate
                                 // zero extents as holes where the destination FS supports it.
-                                if ((0 until count).all { buffer[it] == 0.toByte() })
-                                    out.seek(out.filePointer + count)
-                                else out.write(buffer, 0, count)
+                                if (out != null) {
+                                    if ((0 until count).all { buffer[it] == 0.toByte() })
+                                        out.seek(out.filePointer + count)
+                                    else out.write(buffer, 0, count)
+                                }
                                 remaining -= count
                                 bytes += count
                                 progress(bytes)
                             }
-                            out.setLength(e.size)
-                            out.fd.sync()
+                            out?.setLength(e.size)
+                            out?.fd?.sync()
                         }
-                        Os.chmod(path.toString(), mode)
-                        Files.setLastModifiedTime(path, FileTime.fromMillis(time))
+                        if (path != null) {
+                            Os.chmod(path.toString(), mode)
+                            Files.setLastModifiedTime(path, FileTime.fromMillis(time))
+                        }
                     }
                     else -> error("Unsupported tar file type")
                 }
@@ -364,6 +376,7 @@ internal object LinuxBackupTar {
             }
         }
         require(seen.size == expected.entries && bytes == expected.bytes) { "Archive inventory mismatch" }
+        if (root == null) return Count(seen.size, bytes)
         links.filter { it.third }.forEach { (n, dest, _) ->
             check()
             val source = root.resolve(dest)
