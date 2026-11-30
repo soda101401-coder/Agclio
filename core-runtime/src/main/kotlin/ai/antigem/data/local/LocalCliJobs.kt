@@ -33,11 +33,13 @@ object LocalCliJobs {
         val running: Boolean = true,
         val exitCode: Int? = null,
         val log: String = "",
-        val downloadedBytes: Long? = null
+        val downloadedBytes: Long? = null,
+        val activationPending: Boolean = false
     ) {
         fun json() = JSONObject().put("kind", kind).put("running", running)
             .put("exit_code", exitCode ?: JSONObject.NULL).put("log", log)
             .put("downloaded_bytes", downloadedBytes ?: JSONObject.NULL)
+            .put("activation_pending", activationPending)
     }
 
     fun initialize(context: Context) { app = context.applicationContext }
@@ -157,8 +159,15 @@ object LocalCliJobs {
             else job.copy(log = (job.log + text + "\n").takeLast(64 * 1024)))
     }
 
-    private fun finish(agent: String, code: Int) = synchronized(lock) {
-        _states.value = jobs + (agent to jobs.getValue(agent).copy(running = false, exitCode = code))
+    private fun finish(agent: String, code: Int, activationPending: Boolean = false) = synchronized(lock) {
+        _states.value = jobs + (agent to jobs.getValue(agent).copy(running = false, exitCode = code,
+            activationPending = activationPending))
+    }
+
+    fun markAgyActivationApplied() = synchronized(lock) {
+        jobs["agy"]?.takeIf { !it.running && it.activationPending }?.let {
+            _states.value = jobs + ("agy" to it.copy(activationPending = false))
+        }
     }
 
     private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String,
@@ -169,7 +178,7 @@ object LocalCliJobs {
                 append(agent, line)
             }
             append(agent, "CLI $version saved in the app component store.")
-            finish(agent, 0)
+            if (agent != "agy") finish(agent, 0)
             previous
         } catch (cancelled: CancellationException) {
             append(agent, "Cancelled")
@@ -182,17 +191,21 @@ object LocalCliJobs {
         }
 
         if (agent == "agy") {
-            // The selected release is already saved. Activation has its own
-            // outcome and must not silently interrupt a native turn.
+            // Keep the job active until the activation attempt ends so the
+            // settings observer cannot reconnect an old session mid-switch.
+            var pending = true
             try {
                 if (!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin &&
                     RuntimeEnvironments.supportsManagedAgy(context, RuntimeEnvironments.current(context))) {
                     RuntimeBridgeHooks.applyAgyRelease(context, origin)
+                    pending = false
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 append(agent, "AGY release saved; apply when idle: " + (failure.message ?: "runtime unavailable"))
+            } finally {
+                finish(agent, 0, activationPending = pending)
             }
             return
         }

@@ -64,6 +64,7 @@ object LocalServerManager {
         val hostGeneration: String? = null,
         val accountRevision: Long = 0,
         val componentVersion: String? = null,
+        val lsVersion: String? = null,
     )
 
     // Secret-bearing class deliberately has no generated toString.
@@ -304,7 +305,7 @@ object LocalServerManager {
         if (agyHubPreviewPort == null) observedAccount = null
         _agyHubPreviewStatus.value = AgyHubPreviewStatus(phase, binding?.generation, rpc?.loggedIn,
             agyHubPreviewPort != null, agyHubPreviewPort, binding?.session?.generation, accountRevision,
-            binding?.plan?.componentVersion)
+            binding?.plan?.componentVersion, binding?.lsVersion.takeIf { rpc != null })
     }
     private val _agyHubPreviewStatus = MutableStateFlow(AgyHubPreviewStatus())
     val agyHubPreviewStatus: StateFlow<AgyHubPreviewStatus> = _agyHubPreviewStatus.asStateFlow()

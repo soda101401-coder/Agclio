@@ -1464,6 +1464,12 @@ private fun AgyHubOwnerControls() {
         LocalServerManager.AgyHubPreviewPhase.STOPPED -> "已停止"
     }
     Text("Hub 管理：Rust · $phase", style = AntiGemDesign.typography.rowSubtitle)
+    state.componentVersion?.let {
+        Text("已绑定 AGY CLI：$it", style = AntiGemDesign.typography.rowSubtitle)
+    }
+    state.lsVersion?.let {
+        Text("原生语言服务：$it", style = AntiGemDesign.typography.rowSubtitle)
+    }
     if (available || state.selected) {
         DsButton(text = if (state.selected) "重启 Rust Hub" else "启动 Rust Hub",
             kind = DsButtonKind.OUTLINE, enabled = !busy, onClick = { action = "restart" })

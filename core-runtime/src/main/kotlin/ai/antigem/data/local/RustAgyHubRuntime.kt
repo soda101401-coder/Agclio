@@ -72,6 +72,8 @@ internal object RustAgyHubRuntime {
         val generation: Long,
         val plan: Plan,
     ) {
+        @Volatile var lsVersion: String? = null
+            private set
         fun selectionMatches(context: Context): Boolean {
             val uri = runCatching { java.net.URI(AuthPreferences.currentHubUrl) }.getOrNull()
             return !AuthPreferences.isRemoteEndpoint() &&
@@ -88,7 +90,8 @@ internal object RustAgyHubRuntime {
                 AuthPreferences.currentFramedHeader != AuthPreferences.buildFramedHeader(plan.framedToken)) return null
             val before = status()
             if (before.optString("phase") != "starting" || before.optInt("port") != plan.port) return null
-            val candidate = probe().optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } ?: return null
+            val observation = probe()
+            val candidate = observation.optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } ?: return null
             val auth = RuntimeBridgeHooks.verifyAgyHubRpc("http://127.0.0.1:"+plan.port,
                 AuthPreferences.buildFramedHeader(plan.framedToken), candidate) ?: return null
             val after = probe()
@@ -96,6 +99,10 @@ internal object RustAgyHubRuntime {
                 status().optString("phase") != "starting" ||
                 AuthPreferences.isRemoteEndpoint() ||
                 AuthPreferences.currentFramedHeader != AuthPreferences.buildFramedHeader(plan.framedToken)) return null
+            lsVersion = observation.optString("lsVersion").takeIf {
+                !observation.isNull("lsVersion") && it.isNotBlank() &&
+                    after.optString("lsVersion") == it
+            }
             return LocalServerManager.AgyHubRpcBinding(session.generation, generation,
                 plan.port, AuthPreferences.buildFramedHeader(plan.framedToken), candidate, auth.loggedIn, auth.accountIdentity)
         }
