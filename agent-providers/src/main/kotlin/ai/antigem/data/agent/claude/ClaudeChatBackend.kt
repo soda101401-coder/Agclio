@@ -434,6 +434,28 @@ class ClaudeChatBackend(
     /** "Send now": interrupts the current reply; the CLI then runs the queued messages. */
     fun sendQueuedNow(@Suppress("UNUSED_PARAMETER") id: String) = stopStreaming()
 
+    /** Check history and native process ownership before handing a saved chat to the TUI. */
+    suspend fun verifyNativeTuiHandoff(id: String): Result<Unit> = withContext(worker) {
+        runCatching {
+            fun current() = store.currentConversation.value?.let {
+                it.id == id && it.agent == AgentKind.CLAUDE && !it.readOnly
+            } == true && attachedId == id
+            check(current() && !transcript.isTurnActive && !_isTurnActive.value &&
+                !awaitingProcess && outbox.isEmpty() && transcript.pendingList().isEmpty()) {
+                "Claude 会话尚未就绪或仍有待处理交互。"
+            }
+            val saved = client.listSessions().getOrThrow().sessions.firstOrNull { it.id == id }
+            check(saved != null && !saved.subagent && !saved.busy && current() &&
+                !transcript.isTurnActive && !_isTurnActive.value && !awaitingProcess &&
+                outbox.isEmpty() && transcript.pendingList().isEmpty()) {
+                "Claude 原生历史不存在或会话仍在运行，请打开独立终端。"
+            }
+            ai.antigem.data.local.RustClaudeRuntime.prepareNativeTuiHandoff(id)
+            check(current() && !_isTurnActive.value) { "Claude 会话已切换。" }
+            detachLocked()
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
     override fun stopStreaming() {
         backendScope.launch(worker) {
             if (socket == null) {
