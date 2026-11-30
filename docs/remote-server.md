@@ -175,6 +175,36 @@ Everything below is done **as that user** (`su - antigem` or SSH in as `antigem`
 
 ---
 
+## Rust server migration: isolated deployment verification
+
+The Rust Bridge now supports a supervised Linux foreground process. This is a **public-service verification deployment**, not the complete replacement of the legacy SSH Agent server. The Android server manager still launches the legacy command line; do not change its default binary or point an existing Agent session at this verification instance.
+
+On a Linux server (build for the server's own architecture, not the Android NDK target), from the matching Agclio source checkout:
+
+```bash
+cargo build --locked --release --manifest-path native/Cargo.toml -p agclio-runtime-core -p agclio-local-bridge
+install -d -m 700 "$HOME/.antigem/rust-server-check"
+install -m 700 native/target/release/agclio-local-bridge "$HOME/.antigem/rust-server-check/"
+install -m 700 native/target/release/agclio-runtime-core "$HOME/.antigem/rust-server-check/"
+cd "$HOME/.antigem/rust-server-check"
+mkdir -p home/projects home/components
+# Use an isolated, disposable 12-character token, not the live server token.
+umask 077
+read -rs -p 'Verification token (12 characters): ' token; echo
+printf '%s' "$token" > bridge.token
+unset token
+./agclio-local-bridge --server-managed --port 12434 \
+  --token-file "$PWD/bridge.token" --home-dir "$PWD/home" \
+  --workspace-dir "$PWD/home/projects" --projects-dir "$PWD/home/projects" \
+  --components-dir "$PWD/home/components"
+```
+
+Use a separate SSH shell to verify `/api/health`, authenticated `/api/status`, and authenticated `POST /api/shutdown`. Status must report `backend: rust` and `server-managed-v1` in capabilities. A request without the token header must return 401. For deployment tests, supervise the same foreground command with the existing server process manager and verify that closing stdin does not terminate it. The bridge is loopback-only; use an SSH local forward or a separately authenticated reverse proxy, not a public bind.
+
+The isolated HOME and distinct port prevent a verification process from competing with the live legacy service for persistent data or its listener. Do not migrate a live HOME or change the default SSH binary until remote Agent protocol parity, process ownership, architecture-specific component installation and existing-data compatibility have passed end-to-end validation. The legacy instructions below remain applicable to full remote Agent service.
+
+---
+
 ## 3. Get the bridge binary on the server
 
 The bridge (`agy_ide_bridge`) is a single static Go program. The app does **not** contain it and does **not** upload
