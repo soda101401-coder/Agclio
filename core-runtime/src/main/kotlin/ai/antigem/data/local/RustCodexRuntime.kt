@@ -51,6 +51,19 @@ object RustCodexRuntime {
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
 
+    private fun requireRetiredBridge(context: Context, runtime: RuntimeEnvironment) {
+        val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
+        val retired = when (runtime) {
+            is RuntimeEnvironment.Termux -> LocalServerManager.standaloneTermuxWithoutLegacy(context, port)
+            is RuntimeEnvironment.IndependentLinux -> LocalServerManager.standaloneLinuxWithoutLegacy(context, port)
+            is RuntimeEnvironment.Native -> LegacyBridgeRetirement.processesAbsent(context)
+            else -> false
+        }
+        check(retired && RuntimeEnvironments.current(context).identity == runtime.identity) {
+            "旧本地 Bridge 尚未完成退役，无法启动 Rust Codex。"
+        }
+    }
+
     fun canRun(context: Context): Boolean = selectedRuntime(context) != null
 
     /** Non-starting snapshot for operation/permission scope checks. The Rust
@@ -148,6 +161,7 @@ object RustCodexRuntime {
                 if (!managesLocal(context)) return@withLock null
                 check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
                 val runtime = selectedRuntime(context)
+                if (runtime != null) requireRetiredBridge(context, runtime)
                 val componentVersion = SharedTools.portableCliVersion(context, "codex")
                 active?.let { binding ->
                     if (runtime != null && binding.runtime.identity == runtime.identity &&
