@@ -242,7 +242,8 @@ class LocalPtySession(
                 require(executionId != null) { "Independent Linux PTY requires Rust supervision" }
                 environmentLease = preparedLinux?.claim(activeRuntime, workingDirectory)
                     ?: LinuxEnvironmentLease.use(context, linux.distro)
-            } else if (activeRuntime is RuntimeEnvironment.Termux && executionId != null) {
+            } else if (activeRuntime is RuntimeEnvironment.Native ||
+                (activeRuntime is RuntimeEnvironment.Termux && executionId != null)) {
                 // Admission is shared even for the tmux client. Its detached
                 // server is NOT covered by the client's cleanup receipt.
                 environmentLease = LinuxEnvironmentLease.useTermux(context)
@@ -266,7 +267,8 @@ class LocalPtySession(
                     environmentLease?.takeIf { persistentTerminalId == null }?.supervisorUseLock())
             } ?: baseLaunch
             if (persistentTerminalId == null) environmentLease?.arm("pty", checkNotNull(executionId),
-                if (linux == null) "termux" else preparedLinux?.executor ?: linux.executorSelection().executor?.id ?: "unknown")
+                if (activeRuntime is RuntimeEnvironment.Native) "android" else if (linux == null) "termux"
+                else preparedLinux?.executor ?: linux.executorSelection().executor?.id ?: "unknown")
             terminalSession = TerminalSession(
                 launch.executable,
                 launch.cwd,
