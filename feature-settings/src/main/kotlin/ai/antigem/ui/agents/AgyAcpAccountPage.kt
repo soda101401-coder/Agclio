@@ -242,11 +242,15 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                         val token = backend.prepareAgyTerminalLogin()
                         try {
                             account = null
-                            terminal = LocalPtySession(
-                                id = "agy-login-" + UUID.randomUUID(), initialTitle = "AGY 登录",
-                                context = context.applicationContext, initialWorkingDir = selected.homePath,
-                                initialCommand = "exec " + NativeCliTuiLauncher.shellQuote(bin) + " acp --login",
-                                execShellAfterCommand = false, runtime = selected, superviseOwnedTerminal = true,
+                            val id = "agy-login-" + UUID.randomUUID()
+                            terminal = ai.antigem.data.local.LocalTerminalManager.openDedicatedSession(
+                                context = context.applicationContext,
+                                id = id,
+                                title = "AGY 登录",
+                                tmuxSessionName = id,
+                                workingDirectory = selected.homePath,
+                                command = "exec " + NativeCliTuiLauncher.shellQuote(bin) + " acp --login",
+                                localRuntime = selected,
                             )
                             terminalOperation = token
                         } catch (failure: Exception) {
