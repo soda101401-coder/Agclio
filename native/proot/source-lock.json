@@ -5,20 +5,20 @@
   "native_api": 35,
   "ndk": "28.2.13676358",
   "host": "linux-x86_64",
-  "source_date_epoch": 1793535288,
+  "source_date_epoch": 1795486529,
   "sources": [
     {
       "id": "proot",
-      "version": "5.1.107.102",
-      "commit": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
-      "archive": "proot-52d65a4dc140ca554d241a1438ddd4f6b00c9813.tar.gz",
-      "url": "https://github.com/termux/proot/archive/52d65a4dc140ca554d241a1438ddd4f6b00c9813.tar.gz",
-      "sha256": "895867fce973f050e51f09b949f8a995ce62f4a28be119c791ff0fef3b2cf2b0",
+      "version": "5.1.107.102+git.c0b2d09",
+      "commit": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
+      "git_tree": "8dfb71fc5ee3129c3d80adaa9693ec8dc6ef0ba7",
+      "archive": "proot-c0b2d098469a64a88c0a7e240b1a1dc252988cdb.tar.gz",
+      "url": "https://github.com/termux/proot/archive/c0b2d098469a64a88c0a7e240b1a1dc252988cdb.tar.gz",
       "license": "GPL-2.0-or-later",
       "license_files": [
         "COPYING"
       ],
-      "digest_source": "DSH scripts/versions.env e5112e158954aea64ee542823bff1876f34abbd3"
+      "digest_source": "Pinned Termux upstream Git commit/tree (GitHub commit verification valid); verify exact archive tree before extraction; record downloaded archive SHA-256 in provenance."
     },
     {
       "id": "talloc",
@@ -47,213 +47,7 @@
     }
   ],
   "profiles": {
-    "upstream": [],
-    "combined": [
-      "0002",
-      "0003",
-      "0004",
-      "0005",
-      "0006",
-      "0007"
-    ],
-    "hardlink": [
-      "0001"
-    ]
+    "upstream": []
   },
-  "patches": [
-    {
-      "id": "0001",
-      "file": "0001-scoped-link2symlink-candidate.patch",
-      "sha256": "0cb821ffbc60c9044a8e8bf57e549e511e091cb66a82ca79d7a707feb0947d3f",
-      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
-      "order": 1,
-      "requires": [],
-      "exclusive_with": [
-        "0002",
-        "0003",
-        "0004",
-        "0005",
-        "0006",
-        "0007",
-        "0008",
-        "0009",
-        "0010"
-      ],
-      "files": [
-        "src/extension/link2symlink/link2symlink.c",
-        "src/cli/proot.c"
-      ],
-      "activation": "--link2symlink + AGCLIO_L2S_ROOT (isolated, validated launcher and backing only)",
-      "changes_default_behavior": false,
-      "acceptance": "guest-hardlink-boundary.c, guest-hardlink-probe.sh; transactions, leases, crash recovery and bind boundaries required",
-      "status": "candidate-unbuilt-unaccepted"
-    },
-    {
-      "id": "0002",
-      "file": "0002-initial-guest-exit-status-candidate.patch",
-      "sha256": "fe71614420191490430f3157bd66bfbfc83dae5f4f4ce31482ea7a0e8d6ac512",
-      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
-      "order": 2,
-      "requires": [],
-      "exclusive_with": [
-        "0001"
-      ],
-      "files": [
-        "src/tracee/event.c"
-      ],
-      "activation": "always when included",
-      "changes_default_behavior": true,
-      "acceptance": "guest-process-probe.c outer exit status",
-      "status": "candidate-unbuilt-unaccepted"
-    },
-    {
-      "id": "0003",
-      "file": "0003-preserve-at-syscall-flags-candidate.patch",
-      "sha256": "03d7cc6f9e92faf675684c9dd705e9c1baae59de18a7f764bea602b10c259022",
-      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
-      "order": 3,
-      "requires": [],
-      "exclusive_with": [
-        "0001"
-      ],
-      "files": [
-        "src/syscall/enter.c",
-        "src/tracee/seccomp.c"
-      ],
-      "activation": "always when included",
-      "changes_default_behavior": true,
-      "acceptance": "guest-filesystem-probe.c flags and errors",
-      "status": "candidate-unbuilt-unaccepted"
-    },
-    {
-      "id": "0004",
-      "file": "0004-linkable-tmpfile-fallback-candidate.patch",
-      "sha256": "26de654f49bfc28e796e5929082961c5f59766cfebf19092520ef0b166913edd",
-      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
-      "order": 4,
-      "requires": [],
-      "exclusive_with": [
-        "0001"
-      ],
-      "files": [
-        "src/syscall/enter.c"
-      ],
-      "activation": "AGCLIO_NO_LINKABLE_TMPFILE present",
-      "changes_default_behavior": false,
-      "acceptance": "guest-ipc-probe.c both linkat paths and named fallback",
-      "status": "candidate-unbuilt-unaccepted"
-    },
-    {
-      "id": "0005",
-      "file": "0005-unix-socket-address-length-candidate.patch",
-      "sha256": "6b3918c3af6c1e9c366415e7dd23f77436645a4aba49c450256fdd961ac0d65a",
-      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
-      "order": 5,
-      "requires": [],
-      "exclusive_with": [
-        "0001"
-      ],
-      "files": [
-        "src/syscall/socket.c",
-        "src/syscall/enter.c"
-      ],
-      "activation": "always when included",
-      "changes_default_behavior": true,
-      "acceptance": "guest-ipc-probe.c pathname/abstract/long paths, short buffers",
-      "status": "candidate-unbuilt-unaccepted"
-    },
-    {
-      "id": "0006",
-      "file": "0006-strict-guest-chmod-candidate.patch",
-      "sha256": "bb52ca7d3c8da932ff45ecd42cfe5f0338a17bb5c57da0b1a2a2387ceafe0cdd",
-      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
-      "order": 6,
-      "requires": [],
-      "exclusive_with": [
-        "0001"
-      ],
-      "files": [
-        "src/extension/fake_id0/fake_id0.c"
-      ],
-      "activation": "AGCLIO_STRICT_CHMOD present, non-USERLAND",
-      "changes_default_behavior": false,
-      "acceptance": "guest-filesystem-probe.c host mode and _apt",
-      "status": "candidate-unbuilt-unaccepted"
-    },
-    {
-      "id": "0007",
-      "file": "0007-ashmem-memfd-fallback-candidate.patch",
-      "sha256": "22b6765827b338f35c20a6f8cb2220b3d2c9e6b5986cf82a5427384bc158dfa3",
-      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
-      "order": 7,
-      "requires": [],
-      "exclusive_with": [
-        "0001"
-      ],
-      "files": [
-        "src/extension/ashmem_memfd/ashmem_memfd.c"
-      ],
-      "activation": "--ashmem-memfd optional extension",
-      "changes_default_behavior": false,
-      "acceptance": "guest-ipc-probe.c seals/mapping, helper reap, actual ashmem",
-      "status": "candidate-unbuilt-unaccepted"
-    },
-    {
-      "id": "0008",
-      "file": "0008-openat2-resolution-candidate.patch",
-      "sha256": "437a1119578c0fdd50a23953476ff5ee13b6539524946890eb95460c072df1bc",
-      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
-      "order": 8,
-      "requires": [],
-      "exclusive_with": [
-        "0001"
-      ],
-      "files": [
-        "src/syscall/enter.c",
-        "src/tracee/seccomp.c"
-      ],
-      "activation": "always when included",
-      "changes_default_behavior": true,
-      "acceptance": "raw openat2 constraints/size/flags, normal and SIGSYS paths",
-      "status": "candidate-unbuilt-unaccepted"
-    },
-    {
-      "id": "0009",
-      "file": "0009-execveat-absolute-candidate.patch",
-      "sha256": "89d3282b01b6eb2b5234b06457d861e023f6c60b03843e653f9c9f09642b35ae",
-      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
-      "order": 9,
-      "requires": [],
-      "exclusive_with": [
-        "0001"
-      ],
-      "files": [
-        "src/syscall/enter.c"
-      ],
-      "activation": "always when included",
-      "changes_default_behavior": true,
-      "acceptance": "absolute path with invalid dirfd, relative non-AT_FDCWD, nonzero flags",
-      "status": "candidate-unbuilt-unaccepted"
-    },
-    {
-      "id": "0010",
-      "file": "0010-native-child-event-candidate.patch",
-      "sha256": "1870501b61dfcb6106cd7cd93dc779b5c51b8d68e544096f8d798dbcd3aec9e5",
-      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
-      "order": 10,
-      "requires": [],
-      "exclusive_with": [
-        "0001"
-      ],
-      "files": [
-        "src/tracee/tracee.c",
-        "src/tracee/tracee.h",
-        "src/tracee/event.c"
-      ],
-      "activation": "always when included",
-      "changes_default_behavior": true,
-      "acceptance": "guest-process-probe.c nested ptrace clone3-trace-fork / clone3-trace-clone; regular fork/vfork and lost-event stress",
-      "status": "candidate-unbuilt-unaccepted"
-    }
-  ]
+  "patches": []
 }

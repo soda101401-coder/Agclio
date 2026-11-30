@@ -11,10 +11,12 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from proot_source_identity import verify_archive
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 NATIVE = REPO / "native/proot"
 LOCK = NATIVE / "source-lock.json"
+LEGACY_LOCK = NATIVE / "source-lock-legacy.json"
 VERIFY = REPO / "native/runtime-core/verify_elf.py"
 NAMES = ("libagclio_proot.so", "libagclio_proot_loader.so",
          "libagclio_proot_talloc.so", "libagclio_proot_shmem.so")
@@ -72,7 +74,7 @@ def fetch(source, local, destination):
     else:
         run(["curl", "--proto", "=https", "--proto-redir", "=https", "-fLsS", "--retry", "2",
              "--max-time", "300", source["url"], "-o", destination])
-    require(digest(destination) == source["sha256"], "Source checksum mismatch: " + source["id"])
+    verify_archive(source, destination)
 
 
 def unpack(archive, destination):
@@ -124,8 +126,9 @@ def adapt_shmem(source):
 
 def build(args):
     require(sys.version_info >= (3, 12), "Python >= 3.12 required for filtered archive extraction")
-    lock = json.loads(LOCK.read_text())
-    chosen = selection(lock, args.profile, args.patch)
+    lock_path = LOCK if args.profile == "upstream" else LEGACY_LOCK
+    lock = json.loads(lock_path.read_text())
+    chosen = selection(lock, "upstream" if args.profile == "legacy-upstream" else args.profile, args.patch)
     out = safe_output(args.output)
     gradle = (REPO / "app/build.gradle.kts").read_text()
     require(re.findall(r"(?m)^\s*minSdk\s*=\s*(\d+)\s*$", gradle) == [str(lock["app_min_sdk"])],
@@ -250,7 +253,8 @@ def build(args):
             run(command, env=env)
         hashes = {f"jniLibs/arm64-v8a/{name}": digest(jni / name) for name in NAMES}
         (assets / "SHA256SUMS").write_text("".join(f"{h}  {p}\n" for p, h in sorted(hashes.items())))
-        shutil.copyfile(LOCK, sources_dir / LOCK.name)
+        shutil.copyfile(lock_path, sources_dir / LOCK.name)
+        shutil.copyfile(REPO / "scripts/proot_source_identity.py", sources_dir / "proot_source_identity.py")
         shutil.copyfile(answers, sources_dir / answers.name)
         shutil.copyfile(pathlib.Path(__file__), sources_dir / pathlib.Path(__file__).name)
         shutil.copyfile(VERIFY, sources_dir / VERIFY.name)
@@ -261,7 +265,7 @@ def build(args):
                       app_min_sdk=lock["app_min_sdk"], native_api=api, ndk=lock["ndk"],
                       source_date_epoch=lock["source_date_epoch"], sources=lock["sources"],
                       patches=chosen, artifact_sha256=hashes,
-                      source_lock_sha256=digest(LOCK), builder_sha256=digest(pathlib.Path(__file__)),
+                      source_lock_sha256=digest(lock_path), builder_sha256=digest(pathlib.Path(__file__)),
                       verifier_sha256=digest(VERIFY), cross_answers_sha256=digest(answers),
                       configured_cross_answers_sha256=digest(talloc / "cross-answers.txt"),
                       shmem_adapted_sha256=digest(adapted),
@@ -294,7 +298,7 @@ def main():
     parser.add_argument("output", type=pathlib.Path)
     parser.add_argument("--ndk", type=pathlib.Path, required=True)
     parser.add_argument("--archives", type=pathlib.Path, help="local directory of exact locked archives; no network fallback")
-    parser.add_argument("--profile", choices=("upstream", "selected", "combined", "hardlink"), required=True)
+    parser.add_argument("--profile", choices=("upstream", "legacy-upstream", "selected", "combined", "hardlink"), required=True)
     parser.add_argument("--patch", action="append", default=[])
     parser.add_argument("--jobs", type=int, default=1)
     build(parser.parse_args())

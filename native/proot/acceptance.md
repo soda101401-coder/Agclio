@@ -6,6 +6,7 @@ extracts the three pinned Termux packages. No CI or Gradle path selects source.
 After explicit authorization, use a **new external output** for each build:
 ```sh
 bash scripts/build-proot-executor.sh --source /absolute/experiments/upstream --ndk "$ANDROID_NDK_HOME" --profile upstream
+bash scripts/build-proot-executor.sh --source /absolute/experiments/legacy --ndk "$ANDROID_NDK_HOME" --profile legacy-upstream
 bash scripts/build-proot-executor.sh --source /absolute/experiments/p0002 --ndk "$ANDROID_NDK_HOME" --profile selected --patch 0002
 bash scripts/build-proot-executor.sh --source /absolute/experiments/combined --ndk "$ANDROID_NDK_HOME" --profile combined
 bash scripts/build-proot-executor.sh --source /absolute/experiments/l2s --ndk "$ANDROID_NDK_HOME" --profile hardlink
@@ -15,8 +16,7 @@ Use --archives to point at a local directory containing the exact locked
 archive names; do not download anything in local mode. Repeat each profile
 in two independent work directories, with matching NDK and host tools;
 compare all four ELF hashes and retain provenance. Do not infer reproducibility
-from SOURCE_DATE_EPOCH alone. "upstream" means no PRoot candidate patches;
-the shmem packaging adapter remains common to all source profiles.
+from SOURCE_DATE_EPOCH alone. "upstream" now pins Termux commit c0b2d098469a64a88c0a7e240b1a1dc252988cdb (2026-11-24), no local PRoot patches. The legacy-upstream/selected/combined/hardlink profiles use the separately locked 52d65a4dc140ca554d241a1438ddd4f6b00c9813 baseline. The shmem packaging adapter remains common. No legacy candidate is implicitly applied to the new tree. For the new source archive, verify the pinned Git tree (path, mode, link and blob content), then record its actual SHA-256 as source material; old archives retain their fixed SHA-256.
 
 For each device trial: create a disposable rootfs (Ubuntu 24.04 first);
 record rootfs digest and device/API/kernel/page size, exact four binary hashes,
@@ -90,3 +90,7 @@ Compare Termux 52d65a4dc140ca554d241a1438ddd4f6b00c9813 src/path/{proc,canon,pat
 Relevant reproductions: [OpenClaw #171385](https://github.com/openclaw/openclaw/issues/171385) namespace readlink/stat mismatch; [typescript-go #4718](https://github.com/microsoft/typescript-go/issues/4718) executable identity with l2s; [PRoot #418](https://github.com/proot-me/PRoot/issues/418) scandir/lstat mismatch. DroidDeck fchdir fast path is linked to its own binding and cwd assumptions; upstream already acknowledges multiple bind aliases; do not import without fd identity and rename/delete checks. Guest seccomp trap data is not universal filter provenance, and robust-list cache does not implement kernel owner-death recovery.
 
 New manual `guest-proc-probe.c` (guest cc -pthread, pass absolute guest executable path): main/worker TID vs TGID symlink targets, self/status inode, pid namespace readlink vs stat/open/fstat, guest root link, executable inode. Record each output; nonzero includes unavailable, and zero is not full acceptance. Run plain, both acceleration modes and l2s separately; compare native baseline, verify `/dev/fd` and thread-self/fd, short readlink buffers, thread exec, known/unknown PID, multiple binds and namespace permissions in subsequent dedicated fixtures. No new candidate, build, runtime test or profile change in this audit.
+
+## Current upstream integration
+
+[Termux comparison](https://github.com/termux/proot/compare/52d65a4dc140ca554d241a1438ddd4f6b00c9813...c0b2d098469a64a88c0a7e240b1a1dc252988cdb): 46 upstream commits. In particular 4efb79f (namespace bindings), 4d8b3f3 (bubblewrap 0.12 fd mounts), 95286f9 (second pivot_root), 2d26e34 (removed bind source), d200dae/a52967c/0055b1f (long Unix sockets and rename), 48c903d (close syscall optimization), 4f19ecf (signal exit status). Upstream test notes include Android 14/15, not Agclio Android 17. The active source profile contains all these commits; no selection of individual old patches. Legacy 0001/0002/0003/0004/0006/0007/0008/0009/0010 require a fresh semantic rebase and acceptance before use; 0005 overlaps upstream socket implementation and must not be reapplied mechanically. In particular upstream user-space namespace emulation does not provide a kernel sandbox. Test Bubblewrap 0.12 FD mounts, pivot_root, long socket bind/connect/rename, Agent tool calls and cleanup before promoting any source artifact. Current packaged deb remains unchanged. No source build, archive download, or device test performed in this change.
