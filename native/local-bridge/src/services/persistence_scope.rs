@@ -54,6 +54,21 @@ pub(super) fn with_memory_scope<T>(state:&SharedStoreState,headers:&HeaderMap,ac
     if unsafe{libc::fcntl(file.as_raw_fd(),libc::F_SETLK,&lock)}<0{
         return Err(io::Error::new(io::ErrorKind::WouldBlock,"environment maintenance is active or lease unavailable"));
     }
+    // The shared use.lock excludes active maintenance, but its owner may
+    // have died. Check the durable journal before resolving or editing HOME.
+    let maintenance=lease_root.parent().ok_or_else(||invalid("missing lease parent"))?.join("linux-maintenance-v1");
+    match fs::symlink_metadata(&maintenance) {
+        Ok(_) => {
+            direct_directory(&maintenance)?;
+            match fs::symlink_metadata(maintenance.join(format!("{id}.json"))) {
+                Ok(_) => return Err(io::Error::new(io::ErrorKind::WouldBlock,"interrupted environment maintenance; recover first")),
+                Err(e) if e.kind()==io::ErrorKind::NotFound => {},
+                Err(e) => return Err(e),
+            }
+        },
+        Err(e) if e.kind()==io::ErrorKind::NotFound => {},
+        Err(e) => return Err(e),
+    }
     let home=guest_home(&state.home_dir,id)?;
     let meta=fs::metadata(&home)?;
     let identity=format!("{}:{}",meta.dev(),meta.ino());
