@@ -87,6 +87,29 @@ object RustClaudeRuntime {
     private fun retiredHosts(context: Context) =
         context.getSharedPreferences("claude_rust_clean_hosts_v1", Context.MODE_PRIVATE)
 
+    private fun recordKey(id: String) = "runtime_record:$id"
+
+    private fun publishRecord(context: Context, id: String, generation: String, executionId: String) {
+        val prefs = ownerPrefs(context)
+        check(prefs.getString(id, null) == generation)
+        check(prefs.edit().putString(recordKey(id), "$generation:$executionId").commit())
+    }
+
+    private fun recordCleanupConfirmed(context: Context, id: String, generation: String): Boolean {
+        val entry = ownerPrefs(context).getString(recordKey(id), null) ?: return false
+        if (!entry.startsWith("$generation:")) return false
+        val record = entry.substringAfter(':')
+        if (!record.matches(Regex("[0-9a-f]{32}"))) return false
+        return runCatching {
+            val snapshot = RustTerminalRuntime.inspectStdio(context, record) ?: return@runCatching false
+            snapshot.confirmsCleanup(record, snapshot.exitCode, true)
+        }.getOrDefault(false)
+    }
+
+    private fun priorCleanupConfirmed(context: Context, id: String, generation: String?): Boolean =
+        generation != null && (retiredHosts(context).getBoolean(generation, false) ||
+            recordCleanupConfirmed(context, id, generation))
+
     // Called before the shared Host is closed. No gate acquisition here: the
     // caller holds the Host lock, and native quiesce itself seals new binds.
     internal fun confirmHostRetirement(host: RustLocalBridge.Session) {
@@ -115,12 +138,12 @@ object RustClaudeRuntime {
                     check(selected(context) != null) { "Rust Claude 会话需要原运行环境。" }
                     val previous = prefs.getString(id, null)
                     if (previous != host.generation) {
-                        check(previous != null && retiredHosts(context).getBoolean(previous, false) &&
+                        check(priorCleanupConfirmed(context, id, previous) &&
                             marker(context, id)?.isDirectory == true) {
                             "Claude 原 Host 清理未确认；未重新发送消息。"
                         }
                         bindings.remove(id)
-                        check(prefs.edit().putString(id, host.generation).commit())
+                        check(prefs.edit().putString(id, host.generation).remove(recordKey(id)).commit())
                     }
                     val state = host.call("/api/local/claude/$id/binding")
                     if (state.optBoolean("exists")) {
@@ -132,7 +155,11 @@ object RustClaudeRuntime {
                         }
                         check(state.optBoolean("reaped")) { "Claude 旧进程清理尚未确认。" }
                     } else {
-                        // A reaped generation may have been evicted by Rust.
+                        // A failed bind may have launched a supervisor before publishing its binding.
+                        // Do not replace that execution record without cleanup evidence.
+                        if (prefs.contains(recordKey(id))) check(recordCleanupConfirmed(context, id, host.generation)) {
+                            "Claude 上次执行清理未确认；未重新发送消息。"
+                        }
                         bindings.remove(id)
                     }
                 } else {
@@ -301,8 +328,15 @@ object RustClaudeRuntime {
                 .optJSONObject("settings")?.optJSONObject("permissions")?.optString("defaultMode")
             plan.put("permission_mode", stored?.takeIf { it in setOf("default", "acceptEdits", "plan", "auto", "dontAsk") } ?: "default")
         }
-        val state = if (linux != null) RustClaudeLinux.bind(context, linux, host, id, plan)
-            else host.call("/api/local/claude/$id/bind", plan, 25)
+        val state = if (linux != null) RustClaudeLinux.bind(context, linux, host, id, plan) {
+            publishRecord(context, id, host.generation, it)
+        } else {
+            val executionId = RustTerminalRuntime.newId()
+            RustTerminalRuntime.createStdioRecord(context, executionId)
+            publishRecord(context, id, host.generation, executionId)
+            plan.put("host_execution_id", executionId)
+            host.call("/api/local/claude/$id/bind", plan, 25)
+        }
         val generation = state.getLong("generation")
         check(generation > 0 && LocalServerManager.isCurrentRustHost(host))
         return RustClaudeSessionBinding(context, host, id, generation, runtime.identity, state.getLong("bufferStartSeq"))
@@ -345,7 +379,7 @@ object RustClaudeRuntime {
             check(routesNativeChat(id) && selected(context) != null)
             val host = LocalServerManager.ensureRustHost(context)
             val previous = ownerPrefs(context).getString(id, null)
-            if (ownsChat(id)) check(previous == host.generation || previous != null && retiredHosts(context).getBoolean(previous, false)) {
+            if (ownsChat(id)) check(previous == host.generation || priorCleanupConfirmed(context, id, previous)) {
                 "Claude 原 Host 清理未确认。"
             }
             val state = host.call("/api/local/claude/$id/binding")
@@ -604,7 +638,7 @@ object RustClaudeRuntime {
                         if (!ownsChat(id)) check(claimLocked(context, host, id)) { "Claude session ownership unavailable." }
                         check(marker(context, id)?.isDirectory == true)
                         val previous = ownerPrefs(context).getString(id, null)
-                        check(previous == host.generation || previous != null && retiredHosts(context).getBoolean(previous, false)) {
+                        check(previous == host.generation || priorCleanupConfirmed(context, id, previous)) {
                             "Claude 原 Host 清理未确认，无法修改历史。"
                         }
                         val body = JSONObject().put("config_dir", config.absolutePath).put("session", id)

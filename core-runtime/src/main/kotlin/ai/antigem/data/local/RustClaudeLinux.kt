@@ -140,7 +140,7 @@ printf agclio-boundary
 
     /** The ticket outlives the socket and remains durable on ambiguous startup. */
     fun bind(context: Context, runtime: RuntimeEnvironment.IndependentLinux, host: RustLocalBridge.Session,
-             id: String, plan: JSONObject): JSONObject {
+             id: String, plan: JSONObject, recordCreated: (String) -> Unit): JSONObject {
         val lease = LinuxEnvironmentLease.use(context, runtime.distro)
         val executionId = RustTerminalRuntime.newId()
         try {
@@ -148,6 +148,7 @@ printf agclio-boundary
             RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
             lease.arm("stdio", executionId, executor)
             plan.put("execution_id", executionId)
+            recordCreated(executionId)
             val state = host.call("/api/local/claude/$id/bind", plan, 25)
             Thread({
                 try {

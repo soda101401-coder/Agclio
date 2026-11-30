@@ -74,6 +74,7 @@ struct Launch {
     attachments: Option<feedback::AttachmentMapping>,
     #[serde(default)] shared_dirs: Vec<PathBuf>,
     execution_id: Option<String>,
+    host_execution_id: Option<String>,
     provider_config: Option<native_storage::ProviderMapping>,
 }
 
@@ -338,6 +339,9 @@ async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPa
 }
 
 fn execution_record(id:&str)->io::Result<PathBuf>{
+    runtime_record(id,true)
+}
+fn runtime_record(id:&str,guest:bool)->io::Result<PathBuf>{
     use std::os::unix::fs::MetadataExt;
     if id.len()!=32||!id.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)){
         return Err(invalid("Invalid Claude Runtime record identity"));
@@ -348,6 +352,10 @@ fn execution_record(id:&str)->io::Result<PathBuf>{
     let meta=std::fs::symlink_metadata(&path)?;
     if !meta.is_dir()||meta.uid()!=unsafe{libc::geteuid()}||meta.mode()&0o077!=0||path.canonicalize()?!=path{
         return Err(invalid("Invalid Claude Runtime record"));
+    }
+    if !guest {
+        if std::fs::read_dir(&path)?.next().is_some(){return Err(invalid("Claude host Runtime record not fresh"));}
+        return Ok(path);
     }
     let marker=path.join("environment-use");
     if !std::fs::symlink_metadata(&marker)?.is_file()||std::fs::read_dir(&path)?.any(|e|e.map_or(true,|e|e.file_name()!="environment-use")){
@@ -360,12 +368,13 @@ fn execution_record(id:&str)->io::Result<PathBuf>{
 }
 impl Instance {
     async fn start(core: &FsPath, id: &str, mut plan: Launch) -> io::Result<Self> {
-        let record=plan.execution_id.as_deref().map(execution_record).transpose()?;
+        if plan.execution_id.is_some()&&plan.host_execution_id.is_some(){return Err(invalid("Conflicting Claude execution records"));}
+        let record=if let Some(id)=plan.host_execution_id.as_deref(){Some(runtime_record(id,false)?)}else{plan.execution_id.as_deref().map(execution_record).transpose()?};
         let overlay=if let Some(model)=plan.model.as_deref().filter(|m|m.starts_with('@')) {
             let mapping=plan.provider_config.as_ref().ok_or_else(||invalid("Claude custom provider mapping missing"))?;
             let (raw,overlay,env)=mapping.prepare(model,id)?;
             plan.model=Some(raw);
-            if record.is_none(){plan.env.extend(env);}
+            if plan.execution_id.is_none(){plan.env.extend(env);}
             Some(overlay)
         } else {None};
         let pending=native_history::pending_launch(&mut plan,id)?;
