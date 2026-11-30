@@ -203,7 +203,8 @@ fun FileExplorer(
     allowPhoneTab: Boolean = false,
     initialSide: ExplorerSide = ExplorerSide.BRIDGE,
     /** Like [onConfirmFolder], with the side the chosen folder is on (a destination picker with both tabs). */
-    onConfirmFolderAt: ((String, ExplorerSide) -> Unit)? = null
+    onConfirmFolderAt: ((String, ExplorerSide) -> Unit)? = null,
+    allowHomeDestination: Boolean = false
 ) {
     val context = LocalContext.current
     remember { ExplorerPrefs.init(context); PhoneSource.init(context) }
@@ -301,7 +302,7 @@ fun FileExplorer(
     }
 
     suspend fun load(target: String, pushFrom: String?): Boolean {
-        if (inDialog && (target.startsWith("/@agclio-guest/") ||
+        if (inDialog && !allowHomeDestination && (target.startsWith("/@agclio-guest/") ||
                 ai.antigem.data.local.RustPublicServices.isReadOnlyTermuxPath(target))) {
             snack("此选择器仅支持共享项目目录，请切换至共享项目。")
             return false
@@ -1117,8 +1118,8 @@ fun FileExplorer(
 
     if (placesOpen) {
         PlacesSheet(
-            roots = if (inDialog) roots.filter { it.kind !in setOf("guest-home", "termux-home") } else roots,
-            projects = projects, recent = ExplorerPrefs.recentFolders().filterNot { inDialog &&
+            roots = if (inDialog && !allowHomeDestination) roots.filter { it.kind !in setOf("guest-home", "termux-home") } else roots,
+            projects = projects, recent = ExplorerPrefs.recentFolders().filterNot { inDialog && !allowHomeDestination &&
                 (it.startsWith("/@agclio-guest/") || ai.antigem.data.local.RustPublicServices.isReadOnlyTermuxPath(it)) }, currentPath = path,
             onPick = { placesOpen = false; go(it) }, onDismiss = { placesOpen = false }
         )
@@ -1356,6 +1357,9 @@ fun FileExplorer(
         FileExplorerDialog(
             stateKey = "destination",
             initialPath = path,
+            allowHomeDestination = req.side == ExplorerSide.BRIDGE && req.entries.all {
+                it.path.startsWith("/@agclio-guest/") || ai.antigem.data.local.RustPublicServices.isReadOnlyTermuxPath(it.path)
+            },
             // copy / move: the other tab is a destination too
             allowPhoneTab = phoneTab && req.op != DestOp.EXTRACT,
             initialSide = req.side,
@@ -1404,7 +1408,8 @@ fun FileExplorerDialog(
     showClipboard: Boolean = true,
     allowPhoneTab: Boolean = false,
     initialSide: ExplorerSide = ExplorerSide.BRIDGE,
-    onConfirmFolderAt: ((String, ExplorerSide) -> Unit)? = null
+    onConfirmFolderAt: ((String, ExplorerSide) -> Unit)? = null,
+    allowHomeDestination: Boolean = false
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -1441,7 +1446,8 @@ fun FileExplorerDialog(
                 showClipboard = showClipboard,
                 allowPhoneTab = allowPhoneTab,
                 initialSide = initialSide,
-                onConfirmFolderAt = onConfirmFolderAt
+                onConfirmFolderAt = onConfirmFolderAt,
+                allowHomeDestination = allowHomeDestination
             )
         }
     }

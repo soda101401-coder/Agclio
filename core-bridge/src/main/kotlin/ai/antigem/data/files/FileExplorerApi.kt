@@ -144,14 +144,22 @@ object FileExplorerApi {
         }
     }
 
-    private suspend fun post(path: String, body: JSONObject): Pair<Int, JSONObject?> {
+    private fun mutationMarker(path: String, body: JSONObject): String? {
+        fun array(key: String) = body.optJSONArray(key)?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }.orEmpty()
         val inputs = when (path) {
             "/api/fs/new" -> listOf(body.optString("dir"))
             "/api/fs/rename", "/api/fs/chmod" -> listOf(body.optString("path"))
-            "/api/fs/delete" -> body.optJSONArray("paths")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }.orEmpty()
+            "/api/fs/delete" -> array("paths")
+            "/api/fs/transfer" -> array("sources") + body.optString("targetDir")
+            "/api/fs/compress" -> array("sources") + body.optString("target")
+            "/api/fs/extract" -> listOf(body.optString("path"), body.optString("targetDir")).filter { it.isNotBlank() }
             else -> emptyList()
         }
-        val marker = ai.antigem.data.local.RustPublicServices.homeMutationMarker(inputs)
+        return ai.antigem.data.local.RustPublicServices.homeMutationMarker(inputs)
+    }
+
+    private suspend fun post(path: String, body: JSONObject): Pair<Int, JSONObject?> {
+        val marker = mutationMarker(path, body)
         return withContext(Dispatchers.IO) {
         try {
             val req = Request.Builder().url("$base$path").apply {
@@ -276,8 +284,10 @@ object FileExplorerApi {
         if (!ai.antigem.data.local.RustPublicServices.active() || AuthPreferences.isRemoteEndpoint()) {
             return FsResult(false, error = "运行环境已切换，请重新发起操作。")
         }
-        val request = Request.Builder().url(base + path)
-            .header("Accept", "application/x-ndjson").post(payload.toString().toRequestBody(JSON)).build()
+        val marker = mutationMarker(path, payload)
+        val request = Request.Builder().url(base + path).apply {
+            if (marker != null) header("X-Agclio-Home-Mutation", marker)
+        }.header("Accept", "application/x-ndjson").post(payload.toString().toRequestBody(JSON)).build()
         val call = transferClient.newCall(request)
         return suspendCancellableCoroutine { cont ->
             cont.invokeOnCancellation { call.cancel() }

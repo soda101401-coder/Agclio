@@ -1,6 +1,7 @@
 //! Scoped local HOME explorer; system scopes remain read-only.
 use super::{fs::{FsState, FsItemNode, node_from_path, guess_mime},
-    fs_actions::{self, open_directory, result_response},
+    fs_actions::{self, open_directory, result_response, ProgressSender},
+    fs_archive,
     fs_stream::{open_regular, stream_file, parent_and_name},
     mcp_memory::{SharedStoreState, persistence_scope::with_memory_scope}};
 use axum::{extract::{Query, State, Path as Route}, http::HeaderMap, response::Response, Json};
@@ -226,6 +227,7 @@ async fn read_home(state:FsState,op:String,q:GuestQuery,headers:HeaderMap,termux
             "browse"=>browse(root,prefix,&rel),
             "stat"=>stat(root,prefix,&rel,system_scope(&headers)?.is_some()),
             "search"=>search(root,prefix,&rel,&q),
+            "archive-list"=>fs_archive::list_sync(root,fs_archive::ListQuery { path: root.join(&rel).to_string_lossy().into_owned() }),
             _=>Err(bad("unsupported guest operation")),
         }
     })).await;
@@ -253,7 +255,7 @@ fn writable_path(root:&Path,prefix:&Path,input:&str,allow_root:bool)->io::Result
         let encoded=line.split_ascii_whitespace().nth(4).ok_or_else(||bad("mountinfo unavailable"))?;
         let decoded=encoded.replace("\\040"," ").replace("\\011","\t").replace("\\012","\n").replace("\\134","\\");
         let mount=Path::new(&decoded);
-        if mount != root && mount.starts_with(root) && (target.starts_with(mount) || mount.starts_with(&target)) {
+        if mount != root && mount.starts_with(root) && (target.starts_with(mount) || (!allow_root || target != root) && mount.starts_with(&target)) {
             return Err(bad("mounted HOME subtree; use the runtime terminal"));
         }
     }
@@ -276,7 +278,21 @@ fn map_result(value:&mut Value,root:&Path,prefix:&Path){
         }
     } else if let Some(items)=value.as_array_mut(){for item in items{map_result(item,root,prefix);}}
 }
-fn mutate_home(state:&FsState,headers:&HeaderMap,termux:bool,op:&str,mut body:Value)->io::Result<Value>{
+fn map_sources(body:&mut Value,root:&Path,prefix:&Path)->io::Result<()>{
+    let sources=body.get_mut("sources").and_then(Value::as_array_mut).ok_or_else(||bad("missing sources"))?;
+    if sources.is_empty() || sources.len()>1000{return Err(bad("invalid source count"));}
+    for path in sources {
+        *path=json!(writable_path(root,prefix,path.as_str().ok_or_else(||bad("invalid path"))?,false)?);
+    }
+    Ok(())
+}
+fn validate_destination(root:&Path,prefix:&Path,path:&Path)->io::Result<()>{
+    let rel=path.strip_prefix(root).map_err(|_|bad("destination outside HOME"))?;
+    let shown=prefix.join(rel);
+    writable_path(root,prefix,shown.to_str().ok_or_else(||bad("invalid destination"))?,false)?;
+    Ok(())
+}
+fn mutate_home(state:&FsState,headers:&HeaderMap,termux:bool,op:&str,mut body:Value,sender:Option<&ProgressSender>)->io::Result<Value>{
     if system_scope(headers)?.is_some(){return Err(bad("system directories are read-only"));}
     read_scope(state,headers,termux,|root,prefix|{
         let mut result=match op {
@@ -311,6 +327,29 @@ fn mutate_home(state:&FsState,headers:&HeaderMap,termux:bool,op:&str,mut body:Va
                 }
                 fs_actions::delete_sync(root,serde_json::from_value(body).map_err(io::Error::other)?)?
             }
+            "transfer"=>{
+                map_sources(&mut body,root,prefix)?;
+                map_field(&mut body,"targetDir",root,prefix,true)?;
+                // Validate every original destination before the first transfer.
+                let dest=Path::new(body["targetDir"].as_str().ok_or_else(||bad("missing destination"))?);
+                for source in body["sources"].as_array().ok_or_else(||bad("missing sources"))? {
+                    let name=Path::new(source.as_str().ok_or_else(||bad("invalid source"))?).file_name().ok_or_else(||bad("invalid source name"))?;
+                    validate_destination(root,prefix,&dest.join(name))?;
+                }
+                fs_actions::transfer_sync(root,serde_json::from_value(body).map_err(io::Error::other)?,sender,|p|validate_destination(root,prefix,p))?
+            }
+            "compress"=>{
+                map_sources(&mut body,root,prefix)?;
+                map_field(&mut body,"target",root,prefix,false)?;
+                fs_archive::compress_sync(root,serde_json::from_value(body).map_err(io::Error::other)?,sender,|p|validate_destination(root,prefix,p))?
+            }
+            "extract"=>{
+                map_field(&mut body,"path",root,prefix,false)?;
+                if body.get("targetDir").and_then(Value::as_str).is_some_and(|s|!s.trim().is_empty()){
+                    map_field(&mut body,"targetDir",root,prefix,true)?;
+                }
+                fs_archive::extract_sync(root,serde_json::from_value(body).map_err(io::Error::other)?,sender,|p|validate_destination(root,prefix,p))?
+            }
             _=>return Err(bad("unsupported HOME mutation")),
         };
         map_result(&mut result,root,prefix);
@@ -324,13 +363,27 @@ pub async fn write_termux(State(state):State<FsState>,Route(op):Route<String>,he
     write_home(state,op,headers,body,true).await
 }
 async fn write_home(state:FsState,op:String,headers:HeaderMap,body:Value,termux:bool)->Response{
-    let result=tokio::task::spawn_blocking(move||mutate_home(&state,&headers,termux,&op,body)).await;
+    if matches!(op.as_str(), "transfer" | "compress" | "extract") {
+        let scope_headers=headers.clone();
+        return fs_actions::progress_job(headers,move|sender|mutate_home(&state,&scope_headers,termux,&op,body,sender)).await;
+    }
+    let result=tokio::task::spawn_blocking(move||mutate_home(&state,&headers,termux,&op,body,None)).await;
     result_response(result.map_err(|e|io::Error::other(e.to_string())).and_then(|r|r))
 }
 
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn generated_home_destinations_cannot_publish_managed_entries(){
+        let temp=tempfile::tempdir().unwrap();
+        let root=temp.path().canonicalize().unwrap();
+        let prefix=Path::new("/@agclio-guest/agclio-a/1:2/root");
+        for name in ["projects","storage",".antigem",".agclio-stage-1"] {
+            assert!(validate_destination(&root,prefix,&root.join(name)).is_err());
+        }
+        assert!(validate_destination(&root,prefix,&root.join("documents")).is_ok());
+    }
     #[test]
     fn managed_paths_are_not_home_mutations(){
         for path in [".antigem/memory", ".agclio/runtime", "projects/a", "storage/downloads", "a/.agclio-stage-1-2"] {

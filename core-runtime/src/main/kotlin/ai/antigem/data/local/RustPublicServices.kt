@@ -377,7 +377,7 @@ object RustPublicServices {
             throw IOException("Linux 文件所属环境已切换，请重新打开文件管理器。")
         }
         val mutation = request.method == "POST" && operation in homeMutations && systemScope == null
-        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw")))
+        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list")))
             throw IOException("此 Linux 文件范围不支持该操作。")
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
         val session = host(context)
@@ -436,7 +436,7 @@ object RustPublicServices {
 
     private fun termuxHomeRoute(context: Context, request: Request, operation: String, input: String?): Request {
         val mutation = request.method == "POST" && operation in homeMutations
-        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw")))
+        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list")))
             throw IOException("此 Termux 文件范围不支持该操作。")
         val root = termuxHomeRoot(context)
         fun identity(): String {
@@ -457,7 +457,7 @@ object RustPublicServices {
             .header(session.authHeaderName, "1").header("X-Agclio-Termux-Home-Identity", before).build()
     }
 
-    private val homeMutations = setOf("new", "rename", "chmod", "delete")
+    private val homeMutations = setOf("new", "rename", "chmod", "delete", "transfer", "compress", "extract")
 
     /** Explicit local-only request marker, captured before dispatch. */
     fun homeMutationMarker(paths: List<String>): String? {
@@ -482,15 +482,23 @@ object RustPublicServices {
                 throw IOException("Termux HOME 环境已切换，或文件不属于此范围。")
             return termuxHomePath(context, input)
         }
-        val input = if (operation == "delete") {
-            val paths = payload.getJSONArray("paths")
+        fun mapField(key: String): String = map(payload.getString(key)).also { payload.put(key, it) }
+        fun mapArray(key: String): String {
+            val paths = payload.getJSONArray(key)
             if (paths.length() == 0) throw IOException("未选择文件。")
             val mapped = (0 until paths.length()).map { map(paths.getString(it)) }
-            payload.put("paths", JSONArray(mapped))
-            mapped.first()
-        } else {
-            val key = if (operation == "new") "dir" else "path"
-            map(payload.getString(key)).also { payload.put(key, it) }
+            payload.put(key, JSONArray(mapped))
+            return mapped.first()
+        }
+        val input = when (operation) {
+            "delete" -> mapArray("paths")
+            "transfer" -> mapArray("sources").also { mapField("targetDir") }
+            "compress" -> mapArray("sources").also { mapField("target") }
+            "extract" -> mapField("path").also {
+                if (payload.optString("targetDir").isNotBlank()) mapField("targetDir")
+            }
+            "new" -> mapField("dir")
+            else -> mapField("path")
         }
         val mapped = request.newBuilder().removeHeader("X-Agclio-Home-Mutation")
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
@@ -506,12 +514,12 @@ object RustPublicServices {
         if (request.method in setOf("GET", "HEAD") &&
             (inputPath?.startsWith("/@agclio-guest/") == true ||
                 path == "/api/fs/roots" && RuntimeEnvironments.current(context) is RuntimeEnvironment.IndependentLinux)) {
-            return guestExplorerRoute(context, request, path.removePrefix("/api/fs/"), inputPath)
+            return guestExplorerRoute(context, request, path.removePrefix("/api/fs/").replace("archive/list", "archive-list"), inputPath)
         }
         if (RuntimeEnvironments.current(context) is RuntimeEnvironment.Termux &&
             request.method in setOf("GET","HEAD") &&
             (path == "/api/fs/roots" || inputPath != null && inputPath != "~" && isReadOnlyTermuxPath(inputPath))) {
-            return termuxHomeRoute(context, request, path.removePrefix("/api/fs/"), inputPath)
+            return termuxHomeRoute(context, request, path.removePrefix("/api/fs/").replace("archive/list", "archive-list"), inputPath)
         }
         val reads = setOf("/api/fs/roots", "/api/fs/browse", "/api/fs/stat", "/api/fs/search", "/api/fs/raw", "/api/fs/archive/list")
         val writes = setOf("/api/fs/new", "/api/fs/rename", "/api/fs/chmod", "/api/fs/delete", "/api/fs/transfer", "/api/fs/compress", "/api/fs/extract")

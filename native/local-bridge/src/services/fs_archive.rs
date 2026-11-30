@@ -38,9 +38,10 @@ fn archive_file(root: &Path, path: &Path) -> io::Result<File> {
     if !file.metadata()?.is_file() { return Err(invalid("not a regular archive file")); }
     Ok(file)
 }
-fn publish_unique(from: &File, source: &CString, to: &File, name: &CString) -> io::Result<CString> {
+fn publish_unique(from: &File, source: &CString, to: &File, name: &CString, validate: impl Fn(&OsStr) -> io::Result<()>) -> io::Result<CString> {
     for i in 1..=10_000 {
         let candidate = unique_name(name, i)?;
+        validate(OsStr::from_bytes(candidate.as_bytes()))?;
         match rename_entry(from, source, to, &candidate, false) {
             Ok(()) => return Ok(candidate),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -135,16 +136,16 @@ fn zip_item(zip: &mut ZipWriter<File>, mut file: File, name: &str, depth: usize,
 
 #[derive(Deserialize)]
 pub struct CompressReq { sources: Vec<String>, target: String }
-fn compress_sync(state: FsState, req: CompressReq, sender: Option<&ProgressSender>) -> io::Result<Value> {
+pub(super) fn compress_sync(root: &Path, req: CompressReq, sender: Option<&ProgressSender>, validate_target: impl Fn(&Path) -> io::Result<()>) -> io::Result<Value> {
     check_connected(sender)?;
     if req.sources.is_empty() || req.sources.len() > 1000 { return Err(invalid("invalid archive source count")); }
     let target = if req.target.to_lowercase().ends_with(".zip") { req.target } else { format!("{}.zip", req.target) };
-    let (dest, shown, name) = parent_and_name(&state.projects_dir, Path::new(&target))?;
+    let (dest, shown, name) = parent_and_name(root, Path::new(&target))?;
     let mut sources = Vec::new();
     let mut names = HashSet::new();
     for source in req.sources {
         check_connected(sender)?;
-        let (file, name) = open_source(&state.projects_dir, Path::new(&source))?;
+        let (file, name) = open_source(root, Path::new(&source))?;
         let label = name.to_str().map_err(|_| invalid("non-UTF8 archive name"))?.to_owned();
         if label.contains('\\') || !names.insert(label.clone()) { return Err(invalid("duplicate or invalid archive root name")); }
         if file.metadata()?.is_dir() && inside(&file, &dest)? { return Err(invalid("archive destination is inside a source directory")); }
@@ -161,11 +162,11 @@ fn compress_sync(state: FsState, req: CompressReq, sender: Option<&ProgressSende
     output.sync_all()?;
     let size = output.metadata()?.len();
     budget.checkpoint(true)?;
-    let name = publish_unique(&stage.dir, &CString::new("archive").unwrap(), &dest, &name)?;
+    let name = publish_unique(&stage.dir, &CString::new("archive").unwrap(), &dest, &name, |name| validate_target(&shown.join(name)))?;
     Ok(json!({"success": true, "path": shown.join(OsStr::from_bytes(name.as_bytes())).to_string_lossy(), "files": budget.files, "size": size}))
 }
 pub async fn compress(State(state): State<FsState>, headers: HeaderMap, Json(req): Json<CompressReq>) -> Response {
-    progress_job(headers, move |sender| compress_sync(state, req, sender)).await
+    progress_job(headers, move |sender| compress_sync(&state.projects_dir, req, sender, |_| Ok(()))).await
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -241,17 +242,17 @@ pub struct ExtractReq {
     #[serde(default)]
     overwrite: bool,
 }
-fn extract_sync(state: FsState, req: ExtractReq, sender: Option<&ProgressSender>) -> io::Result<Value> {
+pub(super) fn extract_sync(scope_root: &Path, req: ExtractReq, sender: Option<&ProgressSender>, validate_target: impl Fn(&Path) -> io::Result<()>) -> io::Result<Value> {
     check_connected(sender)?;
     if req.overwrite { return Err(invalid("archive overwrite is not supported; existing entries are preserved")); }
     let path = Path::new(&req.path);
     let (kind, stem) = kind(path)?;
-    let input = archive_file(&state.projects_dir, path)?;
+    let input = archive_file(scope_root, path)?;
     let explicit = !req.target_dir.trim().is_empty();
     let dest_path = if explicit { PathBuf::from(&req.target_dir) } else {
         path.parent().ok_or_else(|| invalid("archive has no parent"))?.to_owned()
     };
-    let dest = open_directory(&state.projects_dir, &dest_path)?;
+    let dest = open_directory(scope_root, &dest_path)?;
     let stage = Stage::new(&dest)?;
     let root = ensure_dir(&stage.dir, OsStr::new("payload"))?;
     let mut budget = Budget::new(sender);
@@ -277,28 +278,29 @@ fn extract_sync(state: FsState, req: ExtractReq, sender: Option<&ProgressSender>
     budget.checkpoint(true)?;
     let result_dir = if !explicit && kind != Kind::Gz {
         let name = c_name(OsStr::new(&stem))?;
-        let name = publish_unique(&stage.dir, &CString::new("payload").unwrap(), &dest, &name)?;
+        let name = publish_unique(&stage.dir, &CString::new("payload").unwrap(), &dest, &name, |name| validate_target(&dest_path.join(name)))?;
         dest_path.join(OsStr::from_bytes(name.as_bytes()))
     } else {
         // The entire archive is validated before publishing. Each top-level
         // entry is installed atomically under an unused name.
         let names: Vec<_> = fs::read_dir(format!("/proc/self/fd/{}", root.as_raw_fd()))?
             .map(|item| item.map(|e| e.file_name())).collect::<io::Result<_>>()?;
+        for name in &names { validate_target(&dest_path.join(name))?; }
         for name in names {
             budget.checkpoint(false)?;
             let name = c_name(&name)?;
-            publish_unique(&root, &name, &dest, &name)?;
+            publish_unique(&root, &name, &dest, &name, |name| validate_target(&dest_path.join(name)))?;
         }
         dest_path
     };
     Ok(json!({"success": true, "targetDir": result_dir.to_string_lossy(), "files": budget.files}))
 }
 pub async fn extract(State(state): State<FsState>, headers: HeaderMap, Json(req): Json<ExtractReq>) -> Response {
-    progress_job(headers, move |sender| extract_sync(state, req, sender)).await
+    progress_job(headers, move |sender| extract_sync(&state.projects_dir, req, sender, |_| Ok(()))).await
 }
 
 #[derive(Deserialize)]
-pub struct ListQuery { path: String }
+pub struct ListQuery { pub(super) path: String }
 fn list_tar(reader: impl Read) -> io::Result<(Vec<Value>, bool)> {
     let mut archive = Archive::new(reader.take(MAX_BYTES + (256 << 20)));
     let mut out = Vec::new();
@@ -311,10 +313,10 @@ fn list_tar(reader: impl Read) -> io::Result<(Vec<Value>, bool)> {
     }
     Ok((out, false))
 }
-fn list_sync(state: FsState, req: ListQuery) -> io::Result<Value> {
+pub(super) fn list_sync(root: &Path, req: ListQuery) -> io::Result<Value> {
     let path = Path::new(&req.path);
     let (kind, _) = kind(path)?;
-    let file = archive_file(&state.projects_dir, path)?;
+    let file = archive_file(root, path)?;
     let (entries, truncated) = match kind {
         Kind::Zip => {
             let mut archive = ZipArchive::new(file).map_err(zip_error)?;
@@ -332,7 +334,7 @@ fn list_sync(state: FsState, req: ListQuery) -> io::Result<Value> {
     Ok(json!({"success": true, "entries": entries, "truncated": truncated}))
 }
 pub async fn list(State(state): State<FsState>, Query(req): Query<ListQuery>) -> Response {
-    result_response(tokio::task::spawn_blocking(move || list_sync(state, req)).await.map_err(|e| io::Error::other(e.to_string())).and_then(|r| r))
+    result_response(tokio::task::spawn_blocking(move || list_sync(&state.projects_dir, req)).await.map_err(|e| io::Error::other(e.to_string())).and_then(|r| r))
 }
 
 #[cfg(test)]

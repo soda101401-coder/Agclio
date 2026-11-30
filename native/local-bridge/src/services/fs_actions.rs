@@ -360,7 +360,7 @@ fn retire_source(parent: &File, shown: &Path, name: &CString, before: &fs::Metad
 }
 
 fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes: &mut usize, bytes: &mut u64,
-    progress: &mut impl FnMut(u64) -> io::Result<()>) -> io::Result<serde_json::Value> {
+    progress: &mut impl FnMut(u64) -> io::Result<()>, validate_target: &impl Fn(&Path) -> io::Result<()>) -> io::Result<serde_json::Value> {
     progress(0)?;
     let (parent, shown, name) = parent_and_name(root, Path::new(source))?;
     let original = OsStr::from_bytes(name.as_bytes());
@@ -385,6 +385,7 @@ fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes
         let candidate = unique_name(&name, i)?;
         let overwrite = policy == "overwrite";
         let target = Path::new(&req.target_dir).join(OsStr::from_bytes(candidate.as_bytes()));
+        validate_target(&target)?;
         let mut result = if let Some(prepared) = &stage {
             rename_entry(&prepared.dir, &payload, dest, &candidate, overwrite)
         } else {
@@ -447,9 +448,13 @@ pub(super) fn check_connected(sender: Option<&ProgressSender>) -> io::Result<()>
         Err(io::Error::new(io::ErrorKind::Interrupted, "transfer cancelled"))
     } else { Ok(()) }
 }
-fn transfer_sync(state: FsState, req: TransferReq, sender: Option<&ProgressSender>) -> io::Result<serde_json::Value> {
+pub(super) fn transfer_sync(root: &Path, req: TransferReq, sender: Option<&ProgressSender>,
+    validate_target: impl Fn(&Path) -> io::Result<()>) -> io::Result<serde_json::Value> {
+    if req.sources.is_empty() || req.sources.len() > 1000 || !matches!(req.conflict.as_str(), "rename" | "skip" | "overwrite") {
+        return Err(bad("invalid transfer request"));
+    }
     check_connected(sender)?;
-    let dest = open_directory(&state.projects_dir, Path::new(&req.target_dir))?;
+    let dest = open_directory(root, Path::new(&req.target_dir))?;
     let total = req.sources.len();
     let mut results = Vec::with_capacity(total);
     let mut failed = 0;
@@ -474,7 +479,7 @@ fn transfer_sync(state: FsState, req: TransferReq, sender: Option<&ProgressSende
             }
             Ok(())
         };
-        let result = transfer_one(&state.projects_dir, source, &dest, &req, &mut nodes, &mut bytes, &mut progress);
+        let result = transfer_one(root, source, &dest, &req, &mut nodes, &mut bytes, &mut progress, &validate_target);
         check_connected(sender)?;
         match result {
             Ok(value) => results.push(value),
@@ -491,10 +496,7 @@ fn transfer_sync(state: FsState, req: TransferReq, sender: Option<&ProgressSende
 }
 
 pub async fn transfer(State(state): State<FsState>, headers: HeaderMap, Json(req): Json<TransferReq>) -> Response {
-    if req.sources.is_empty() || req.sources.len() > 1000 || !matches!(req.conflict.as_str(), "rename" | "skip" | "overwrite") {
-        return result_response(Err(bad("invalid transfer request")));
-    }
-    progress_job(headers, move |sender| transfer_sync(state, req, sender)).await
+    progress_job(headers, move |sender| transfer_sync(&state.projects_dir, req, sender, |_| Ok(()))).await
 }
 
 /// Run blocking filesystem work with the existing JSON or negotiated NDJSON
