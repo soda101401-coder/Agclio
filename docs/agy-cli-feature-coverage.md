@@ -135,4 +135,4 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 
 ## 原生 MCP 分配与权限管理（2026-11-30）
 
-- SharedMcpManager 对官方 AGY ACP 使用 AgyNativeConfigManager 的原生配置快照/指纹/写后核对，支持显式选择全局和当前工作区。以 runtime + canonical config path 区分分配；旧 ACP 注入记录仅在全局显式分配/取消时迁移或清除。共享目录不向 session/new/load/resume 注入 MCP。冲突不覆盖；取消分配仅删除与目录投影完全一致的受管条目，外部定制须先人工核对。其他 Agent 与 Hub 路径未改。局部 JSONC 成员编辑保留其他字节及注释，拒绝重复键和删除目标内注释；保存沿用现有非原子 shell 路径检查和版本指纹。尚未构建或真机验证；独立启停和已分配定义同步待接入。
+- SharedMcpManager 对官方 AGY ACP 使用 AgyNativeConfigManager 的原生配置快照/指纹/写后核对，支持显式选择全局和当前工作区。以 runtime + canonical config path 区分分配；旧 ACP 注入记录仅在全局显式分配/取消时迁移或清除。共享目录不向 session/new/load/resume 注入 MCP。冲突不覆盖；取消分配仅删除与目录投影完全一致的受管条目，外部定制须先人工核对。其他 Agent 与 Hub 路径未改。局部 JSONC 成员编辑保留其他字节及注释，拒绝重复键和删除目标内注释；保存沿用现有非原子 shell 路径检查和版本指纹。尚未构建或真机验证；独立启停复用 disabled 字段，不取消分配；缺失/旧分配可显式同步。已分配定义支持当前运行环境内全部 AGY 原生作用域修改同步，先检查全部目标与指纹，保留其他字段；多文件不是原子事务，失败尽力按写后指纹回滚，进程崩溃可能留下冲突，需手动核对。不自动改其他运行环境/Agent；换传输类型须先取消分配。

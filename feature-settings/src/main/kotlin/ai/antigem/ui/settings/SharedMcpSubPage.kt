@@ -131,8 +131,17 @@ internal fun SharedMcpSubPage(
                                 enabled = !busy && state in listOf(SharedMcpState.OFF, SharedMcpState.ASSIGNED, SharedMcpState.PENDING_SESSION, SharedMcpState.MISSING),
                                 onCheckedChange = { next -> perform { manager.assign(def.id, agent, next, agyWorkspace) } })
                         })
+                        if (agent == AgentKind.AGY && snapshot?.nativeAgyScope == true) {
+                            if (state == SharedMcpState.MISSING) DsSettingsRow(title = "同步到原生配置", enabled = !busy,
+                                onClick = { perform { manager.assign(def.id, agent, true, agyWorkspace) } })
+                            val enabled = snapshot?.nativeAgyEnabled?.get(def.id)
+                            if (state == SharedMcpState.ASSIGNED && enabled != null) DsSettingsRow(title = "原生服务器启用", subtitle = "仅配置状态 · 连接未知", trailing = {
+                                DsSwitch(checked = enabled, enabled = !busy,
+                                    onCheckedChange = { next -> perform { manager.setNativeAgyEnabled(def.id, next, agyWorkspace) } })
+                            })
+                        }
                     }
-                    if (def.assignments.isEmpty()) {
+                    if (def.id in snapshot?.editable.orEmpty()) {
                         DsHairlineDivider()
                         DsSettingsRow(title = stringResource(R.string.shared_mcp_edit), icon = DsRoundedIcons.Edit, enabled = !busy,
                             onClick = {
@@ -142,6 +151,8 @@ internal fun SharedMcpSubPage(
                                     command = def.command.joinToString(" ") { "'" + it.replace("'", "'\"'\"'") + "'" },
                                     env = def.env.entries.joinToString("\n") { it.key + "=" + it.value }, isNew = false)
                             })
+                    }
+                    if (def.assignments.isEmpty()) {
                         DsHairlineDivider()
                         DsSettingsRow(title = stringResource(R.string.shared_mcp_remove), icon = DsRoundedIcons.Delete,
                             destructive = true, enabled = !busy, onClick = { removing = def })
