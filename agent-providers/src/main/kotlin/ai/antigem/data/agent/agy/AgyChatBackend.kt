@@ -512,18 +512,25 @@ class AgyChatBackend(
         loginPollJob?.cancel()
 
         backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
+            val origin = loginOrigin()
+            val hubUrl = origin.hub
             try {
                 agyHubClient.authLogout(hubUrl).getOrThrow()
+                if (loginOrigin() != origin) return@launch
+                authReadRevision.incrementAndGet()
                 _agyAuthInfo.value = ai.antigem.data.remote.AgyHubClient.AgyAuthInfo(
                     status = ai.antigem.data.remote.AgyHubClient.AgyAuthStatus.UNAUTHENTICATED,
                     isLoggedIn = false
                 )
                 agyBridgeService.updateAuthState(isAuth = false, isChecking = false)
                 _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_signed_out))
-                refreshQuotas(force = true)
+                resetQuotaState()
+                _availableModels.value = emptyList()
+                recomputeEnabledModels()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_sign_out_failed, e.message.orEmpty()))
+                if (loginOrigin() == origin) _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_sign_out_failed, e.message.orEmpty()))
             } finally {
                 _isAuthBusy.value = false
             }
@@ -565,10 +572,12 @@ class AgyChatBackend(
     /** Only the quota summary (not the model list, so no spinner); runs ending close together refresh once. */
     private fun refreshQuotaAfterRun() {
         quotaAfterRunJob?.cancel()
+        val origin = queueOrigin()
         quotaAfterRunJob = backendScope.launch {
             delay(3_000) // the server books a run's usage a moment after it ends
-            agyHubClient.retrieveUserQuotaSummary(forceRefresh = true, hubUrl = AuthPreferences.currentHubUrl)
-                .onSuccess { applyQuotaSummary(it) }
+            if (queueOrigin() != origin) return@launch
+            agyHubClient.retrieveUserQuotaSummary(forceRefresh = true, hubUrl = origin.hub)
+                .onSuccess { if (queueOrigin() == origin) applyQuotaSummary(it) }
                 .onFailure { Log.w("AgyQuota", "quota refresh after run failed: ${it.message}") }
         }
     }
@@ -664,7 +673,9 @@ class AgyChatBackend(
                     val wsUrl = AuthPreferences.currentBridgeWsUrl
                     agyBridgeService.monitorHubStatus(wsUrl).collect { status ->
                         // the bridge answers: learn its version (the app warns when it differs from the app's)
-                        ai.antigem.data.remote.BridgeInfo.refreshVersionIfUnknown()
+                        if (!ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
+                            ai.antigem.data.remote.BridgeInfo.refreshVersionIfUnknown()
+                        }
                         when (status.status) {
                             "online" -> {
                                 _isServerOnline.value = true
@@ -684,6 +695,7 @@ class AgyChatBackend(
                                 onHubOnline()
                             }
                             "starting" -> {
+                                _isServerOnline.value = false
                                 _isBridgeOnline.value = true
                                 _conversationError.value = null
                                 _isConversationsLoading.value = true
@@ -1628,7 +1640,9 @@ class AgyChatBackend(
     }
 
 
-    override fun sendMessage(content: String) {
+    override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
+
+    override fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) {
         if (content.isBlank() && _attachments.value.isEmpty()) return
 
         val state = systemConnectionState.value
@@ -1774,7 +1788,8 @@ class AgyChatBackend(
                 mediaItems = mediaList,
                 promptText = finalPrompt,
                 queued = queued,
-                clientMessageId = clientMessageId
+                clientMessageId = clientMessageId,
+                onAccepted = onAccepted
             )
         }
     }
@@ -2049,7 +2064,8 @@ class AgyChatBackend(
         promptText: String? = null,
         // queued for after the current work: no reply placeholder, it shows in the queued-messages card
         queued: Boolean = false,
-        clientMessageId: String? = null
+        clientMessageId: String? = null,
+        onAccepted: ((String) -> Unit)? = null
     ) {
         _bridgeStatusMessage.value = null
 
@@ -2236,6 +2252,7 @@ class AgyChatBackend(
                 }
 
                 if (sendRes.isSuccess) {
+                    if (!queued) onAccepted?.invoke(conv.id)
                     isPromptInFlight = false
                 } else if (queued) {
                     failQueued(sendRes.exceptionOrNull()?.message ?: "Failed to send message")
@@ -2436,17 +2453,24 @@ class AgyChatBackend(
         }
     }
 
+    private val quotaReadRevision = java.util.concurrent.atomic.AtomicLong()
+
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {
+        val origin = queueOrigin()
+        val revision = quotaReadRevision.incrementAndGet()
         backendScope.launch {
+            fun current() = queueOrigin() == origin && quotaReadRevision.get() == revision
+            if (!current()) return@launch
             _isRefreshingModels.value = true
             var failureError: String? = null
             try {
-                val hubUrl = AuthPreferences.currentHubUrl
+                val hubUrl = origin.hub
                 val modelsDeferred = async { agyHubClient.getAvailableModels(forceRefresh = force, hubUrl = hubUrl) }
                 val quotasDeferred = async { agyHubClient.retrieveUserQuotaSummary(forceRefresh = force, hubUrl = hubUrl) }
 
                 val modelsRes = modelsDeferred.await()
                 val quotasRes = quotasDeferred.await()
+                if (!current()) return@launch
 
                 if (modelsRes.isSuccess) {
                     val models = modelsRes.getOrThrow()
@@ -2468,6 +2492,7 @@ class AgyChatBackend(
                             val savedId = authPrefs.preferredModelId.firstOrNull()
                             val savedKey = authPrefs.preferredModelKey.firstOrNull()
                             val savedName = authPrefs.preferredModelName.firstOrNull()
+                            if (!current()) return@launch
 
                             val matched = models.find {
                                 (!savedKey.isNullOrBlank() && (it.key.equals(savedKey, ignoreCase = true) || it.id == savedKey)) ||
@@ -2490,6 +2515,7 @@ class AgyChatBackend(
                     failureError = modelsRes.exceptionOrNull()?.message
                 }
 
+                if (!current()) return@launch
                 if (quotasRes.isSuccess) {
                     applyQuotaSummary(quotasRes.getOrThrow())
                 } else if (failureError == null) {
@@ -2497,18 +2523,20 @@ class AgyChatBackend(
                 }
 
                 val userRes = agyHubClient.getLocalUserInfo(hubUrl)
-                if (userRes.isSuccess) {
+                if (current() && userRes.isSuccess) {
                     val (username, _) = userRes.getOrThrow()
                     if (username.isNotBlank()) {
                         _userEmail.value = username
                     }
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                android.util.Log.e("GeminiApp", "Error refreshing models & quotas from hub: ${e.message}")
+                android.util.Log.e("GeminiApp", "Error refreshing models & quotas from hub: ${e.javaClass.simpleName}")
                 failureError = e.message
             } finally {
-                _isRefreshingModels.value = false
-                if (showToastFeedback) {
+                if (quotaReadRevision.get() == revision) _isRefreshingModels.value = false
+                if (current() && showToastFeedback) {
                     withContext(Dispatchers.Main) {
                         if (failureError != null) {
                             val msg = if (failureError.contains("Connect", ignoreCase = true) || failureError.contains("failed to connect", ignoreCase = true)) {
@@ -2836,6 +2864,9 @@ class AgyChatBackend(
     }
 
     fun resetQuotaState() {
+        quotaReadRevision.incrementAndGet()
+        quotaAfterRunJob?.cancel()
+        _isRefreshingModels.value = false
         _quotas.value = emptyList()
         _quotaSummary.value = null
     }
@@ -2858,6 +2889,13 @@ class AgyChatBackend(
     }
 
     fun dispose() {
+        loginRevision.incrementAndGet()
+        authReadRevision.incrementAndGet()
+        quotaReadRevision.incrementAndGet()
+        loginRpcJob?.cancel()
+        loginPollJob?.cancel()
+        quotaAfterRunJob?.cancel()
+        agyBridgeService.clearNativeLoginFeedback()
         persistentStreamJob?.cancel()
         streamingJob?.cancel()
         // the singleton must not keep this backend (and its ViewModel) alive
