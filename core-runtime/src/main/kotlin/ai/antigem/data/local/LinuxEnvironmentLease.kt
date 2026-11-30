@@ -168,6 +168,22 @@ internal object LinuxEnvironmentLease {
             close()
         }
 
+        /** Failed launch or disconnected collector: release only against
+         * the exact native receipt, never against a missing process handle.
+         * An uncertain published ticket remains for exclusive recovery. */
+        internal fun finishFromRecord(context: Context, recordId: String, stdio: Boolean) {
+            val receipt = runCatching {
+                if (stdio) RustTerminalRuntime.inspectStdio(context, recordId)
+                else RustTerminalRuntime.inspect(context, recordId)
+            }.getOrNull()
+            synchronized(lock) {
+                if (closed) return@synchronized
+                val owned = liveTickets[File(directory, ticket).toPath()]
+                complete(owned?.id == recordId && owned.transport == (if (stdio) "stdio" else "pty") &&
+                    receipt?.confirmsCleanup(recordId, receipt.exitCode, stdio) == true)
+            }
+        }
+
         /** Only call after the Rust supervisor has exited and its terminal
          * status matches. A 125 exit is reserved/ambiguous and not proof. */
         fun complete(confirmed: Boolean) = synchronized(lock) {
