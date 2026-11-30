@@ -237,7 +237,7 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 ### 文件与 Git 兼容接口补充核查
 - `/api/tree`、`/api/file/read|save|patch|create|delete|rename|copy`、`/api/fs/browse|stat|search` 及 `/api/search` 内容检索均在 Rust 路由中保留；文件树、名称检索、内容检索、浏览和详情改用已打开目录 fd 遍历，拒绝符号链接目录递归。IDE 文件写入通过同目录临时文件、文件/目录 fsync 与原子发布；patch 使用读取哈希二次检查。旧文件 API 的 copy/rename 现在拒绝覆盖目标，避免隐式数据丢失。
 - Git 的 branches/log/commit details/content 不再把命令执行失败伪装为空列表或不存在的提交；命令退出失败返回 422，执行器不可用返回 503。状态页显示状态读取错误，并避免同一错误在轮询时反复弹出。
-- Termux HOME 目前是受身份校验的只读浏览/搜索/下载入口；其文件编辑、归档、移动/复制到共享项目，以及 `$PREFIX` 管理仍未开放。共享项目树的文件、IDE、Git、项目、附件与归档操作才是完整 Rust 公共写入范围。未构建、未运行测试。
+- 本阶段初始 Termux HOME 为只读入口；后续读写范围以本文 HOME 文件操作与编辑章节为准。跨 scope 移动/复制及 `$PREFIX` 管理仍未开放。未构建、未运行测试。
 
 ### 公共文件传输实时反馈
 - 现有 `/api/fs/transfer` 保持 JSON 响应，供 clone 原子发布及旧客户端使用；Android 本地 Rust 文件管理器通过 `Accept: application/x-ndjson` 协商同一接口的进度/最终结果流，不新增任务服务或依赖。进度显示真实写入暂存文件的字节数、已处理顶层项目数；目录总字节未预扫描，不伪造百分比。Tokio `spawn_blocking` 无法直接中止，流关闭通过有界 mpsc receiver 断开通知，复制每 64 KiB、目录递归及发布前协作检查；未发布暂存由 Stage 清理，已发布项保留。取消不是事务回滚，阻塞 I/O、fsync 或已进入 rename 的操作不能立即中止。旧 Go、远程与 PhoneSource 保留既有协议行为。
@@ -254,5 +254,5 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 ### Git 原生远程操作实时输出
 - Push/Pull 在原 HTTP 接口通过 `Accept: application/x-ndjson` 协商原生 stdout/stderr 输出与最终结果；`--progress` 强制 Git 在非 TTY 输出真实进度，保留 push.autoSetupRemote 及用户配置。捕获既有 runtime generation/binding，复用 stdio-v1 监管、并发读双流、有界输出、600s 超时及 SIGTERM 清理；连接关闭触发同一清理流程，不另建执行器。Android 使用独立无响应体日志的流式 transport、现有 Git 结果窗口和取消操作，旧 Go/远端客户端 JSON 不变。取消不代表撤销远端已完成的 push 或 pull，需刷新核对。输出按 CR/LF 分割，超长行分片，UI 保留最近 24k 字符，不持久化。参考 https://git-scm.com/docs/git-push https://git-scm.com/docs/git-pull https://docs.rs/tokio/latest/tokio/sync/mpsc/struct.Sender.html 。未构建、未运行测试。
 
-### HOME 基础文件操作
-- Guest/Termux HOME 复用共享文件服务同步 create/rename/chmod/delete，沿用原环境身份、Guest use.lock、描述符路径与批量校验，返回原虚拟路径而非宿主路径。系统 scope 保持只读；应用管理目录、共享 projects、storage 与嵌套 mount 拒绝变更。请求显式标记 HOME 所属环境，不降级 Go。仅支持基础创建、重命名、权限和删除；HOME 内复制/归档、上传、IDE 写入及跨 scope 移动仍未接通。用户配置文件修改需注意运行中的 Agent；租约阻止维护替换而非隔离所有 Agent 写入。未构建、未运行测试。
+### HOME 文件操作与编辑
+- Guest/Termux HOME 复用共享文件服务的 create/rename/chmod/delete、transfer、compress/extract、archive-list、IDE 文件读取/保存及流式上传，沿用环境身份、Guest use.lock、描述符路径与批量校验。复制/归档保持原 JSON/NDJSON 进度和取消协议；IDE 保持原哈希冲突与原子保存协议；上传复用临时文件、长度限制和冲突策略，并在同一阻塞工作线程持有租约，HTTP 取消关闭传输。Guest 返回虚拟路径。所有新生成的发布目标也须通过 HOME 保护检查。系统 scope 保持只读；应用管理目录、共享 projects、storage、内部临时名称与嵌套 mount 不开放 HOME 写入。普通项目/附件选择器仍限定共享工作区；HOME 内操作的目标选择器允许 HOME。跨 scope 复制/移动、IDE patch、完整 HOME 项目树及系统管理仍未接通。用户配置文件修改需注意运行中的 Agent；租约阻止维护替换而非隔离所有 Agent 写入。未构建、未运行测试。
