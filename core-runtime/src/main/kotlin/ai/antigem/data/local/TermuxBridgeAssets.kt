@@ -23,7 +23,6 @@ internal object TermuxBridgeAssets {
         "restore_chats",
         "backup_projects",
         "restore_projects",
-        "git_clone",
         "paseo-team",
     )
 
