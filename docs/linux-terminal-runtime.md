@@ -161,3 +161,18 @@ native/runtime-core/verify_elf.py 保留旧 PIE CLI，增加 proot/loader/shared
 native/proot/acceptance.md 记录手工矩阵、五个验收源码、结果 JSON、真实 errno/外部退出码/host 副作用及资源回收。候选 provenance origin/profile/patch hashes 与 acceptance=not-run 分离；未改变现有 LinuxEnvironmentManager 文件发现和正式 launch，未建立信任或自动选择候选。后续须用可信清单绑定完整四文件哈希与实际验收记录，不能仅检查版本名或环境变量。0001 仍需解决同 tracer 并发、元数据事务、异常恢复、跨执行器生命周期租约；第二阶段 B 原生语义与包管理器实际验收仍未完成。本轮只交付源码构建准备，不执行构建、编译、测试、打包、发布或 CI，不进入第三阶段。
 
 源码构建完成前通过 scripts/verify-proot-bundle.py 的独立静态一致性校验，核对四个 ELF、source-lock、profile、实际源归档/补丁、构建材料及许可证摘要；可另带 APK 检查实际内容。其输出 consistent-not-accepted，不构成构建信任或验收授权。保留配置后的 cross-answers、构建 make fragment 及独立校验器源码。默认 deb 路径继续以 packages.tsv/SHA256SUMS 区分来源，不伪造 source provenance。
+
+
+### 第三阶段 A：独立执行器选择与能力契约（源码，未验收）
+
+DEFAULT 严格 Crest、KERNEL_EXEC 严格 APK PRoot；新增 LinuxExecutorPreference AUTO/CREST/PROOT、LinuxExecutorRequirements（只读映射、真实硬链接、指定共享工具、SDK）及 RuntimeEnvironments 独立 overload，不修改全局偏好或 Agent 业务。LinuxExecutorAvailability 分离 rootfs/image/libc、两种 APK 文件集合、Rust supervisor、设备 ABI/API/kernel/page size、硬链接元数据及原生产物路径/大小/mtime；supported 表示任一执行器已打包且满足宿主静态条件，canExecute(policy) 仍按旧严格策略，均不等于探测成功。旧 Termux PRoot-Distro 单独检查 Termux 的 proot/proot-distro，不依赖 APK PRoot；终端旧入口保持。Rootfs 安装状态不受执行器缺失影响。设置页仅修正只有 PRoot 可用时的打开策略及标识，两者都有仍选 Crest，不新增大规模 UI。
+
+AUTO 仅按 Crest 优先、PRoot 次选执行固定预检，不接触用户 argv；显式策略无跨执行器回退。Crest 复用 seccomp 和 file-backed/normal shell 探测，记录实际 mode，正式计划直接使用选定模式；PRoot 复用普通/PROOT_NO_SECCOMP filesystemProbe 和隔离硬链接探测，要求完成标记加退出成功，避免旧 PRoot 子进程退出覆盖造成假成功。选择结果含各次尝试、原因与失败类别。RuntimeEnvironment 固定已选执行器及组件快照，后续每次 launchPlan 重新核查选定执行器的缓存身份而不跨执行器重选。用户命令仍只交给现有 Rust supervisor 一次，非零退出不参与选择。超时须确认 supervisor 退出及输出关闭，否则拒绝回退。全部非 CLEAR 元数据拒绝预检与启动，逐次复查；不启用 scoped link2symlink、不迁移、不声称已具备跨执行器生命周期租约，AUTO 不是活跃会话切换。真实硬链接要求只接受已探测 native。Crest 的 native hardlink 未验证，不能作为保证。
+
+共享组件按实际执行器映射到原 DEFAULT/KERNEL_EXEC 契约，复用 SharedTools/ManagedCliProjection/SharedCliReuse；Crest 只读 mount 与 PRoot 私有投影不能混用，musl 不注入 glibc；新增入口 ELF ABI/libc 检查，脚本仍允许，传递依赖待验收。选择阶段先检查明确要求的共享工具/SDK 清单（只读库存，不投影）；缺失或不兼容时给出 COMPONENT_MAPPING，再在绑定及 launchPlan 核查真实投影。SDK 数据组件用 sharedSdk 要求，不以通用工具路径判断；SDK 不可降级为可写映射；Node 必需时探测失败拒绝，其他工具存在并通过入口检查不代表已验证运行。无重新下载或安装业务改动。组件投影失败不重新选择执行器，防止使用另一条路径重复修改。已有 Bridge 明确要求 Crest。
+
+缓存增加 rootfs image/shell/env、常见 glibc/musl loader/libc 文件身份、路径/设备/inode/ctime、PRoot loader 与两共享库、supervisor 身份，沿用设备指纹/kernel/ABI/page size；Node 结果区分选定 mode，失败不缓存成功；预检并行排空输出、限制保留量及等待时间。诊断内含原生产物文件身份及 PRoot 已探测 hardlinks/identity/permissions/fileLocks/packagePrerequisites（Crest 未探测的能力保持未知），非加密来源认证；失败实际输出/退出记录在预检日志，结构化结果仍可能为概要。仍未验证缓存失效边界、包更新原子性、Android 16KB 实机加载及并发生命周期。未依据源码候选存在宣称功能，未修改 PRoot 补丁/锁/源码构建脚本。
+
+社区核查：DSHAndroid 18eaee90616808455abb225a8ae8ce5ab37c7f40 RuntimeLauncher.java / RootfsReadiness.java 分离启动与 rootfs readiness；Crest 1ccad611c9c5156e3cdefcb3e2a569a01672fe47 和 fake-chroot-ng 869c42b705e889a487a9503e219fedfab71f4d88 src/probe.c 均以实际 RET_ERRNO filter 功能测试判断 seccomp；PRoot-Distro f8abdd9957f80586fb184fdd7d558950b8e641db proot_distro/commands/login/proot_cmd.py 保持容器启动配置，locking.py 生命周期设计参考第二阶段；Horus 2537d3f535a95940d25c9d1ad383e03f24075dfd ProotGuestProber.kt / ProotRuntimeLocator.kt 使用明确 loader、兼容模式、输出读取、有界探测及文件清单。不引入第三种执行器或新 Rust 监管。
+
+LinuxExecutorSelectionTest 源码覆盖四种可用性组合、严格旧策略、预检失败/回退、cleanup uncertain、元数据门禁、缺失 rootfs/supervisor、能力及映射拒绝、文件身份变化和旧 Termux 命令。用户非零退出用纯选择器边界测试，真实监管执行次数仍须设备集成验证。后续优先 Ubuntu + PRoot，同时比较 Crest 两种模式，真实启动、设备缓存失效、组件依赖/投影、并发和异常回收；未建立跨进程租约，禁止共享数据迁移及 scoped 模拟。未运行构建、编译、测试、APK、发布或 CI。

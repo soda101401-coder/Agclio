@@ -70,6 +70,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
     ): RuntimeStdioProcess {
         require(argv.isNotEmpty() && argv.first().isNotBlank())
         require(legacyInstalled(context)) { "Legacy Linux container does not exist" }
+        require(isLegacyExecutorAvailable(context, executor)) { "Legacy Linux executor is unavailable" }
         val appRuntime = RuntimeEnvironments.appRuntime(context)
         val command = listOf("bash", "-c", launchCommand(executor, crestExecutable(context).absolutePath, argv))
         if (executor == LinuxExecutor.CREST) {
@@ -86,9 +87,20 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
         File(context.applicationInfo.nativeLibraryDir, "libcrest_chroot.so")
 
     companion object {
+        /** APK payload only, not rootfs readiness or supervisor health. */
         fun isExecutorPackaged(context: Context, executor: LinuxExecutor): Boolean =
-            executor == LinuxExecutor.PROOT ||
-                (UBUNTU.crestExecutable(context).canExecute() && RustProcessRuntime.packaged(context))
+            LinuxEnvironmentManager.executorFiles(context, executor).let { files ->
+                files.all { it.isFile && it.canRead() && it.length() > 0 } &&
+                    files.first().canExecute() && (executor != LinuxExecutor.PROOT || files[1].canExecute())
+            }
+
+        fun isLegacyExecutorAvailable(context: Context, executor: LinuxExecutor): Boolean =
+            LocalEnvironmentManager.isTermuxInstalled(context) && when (executor) {
+                LinuxExecutor.PROOT -> LocalEnvironmentManager.getBinDir(context).let {
+                    File(it, "proot").canExecute() && File(it, "proot-distro").canExecute()
+                }
+                LinuxExecutor.CREST -> isExecutorPackaged(context, executor) && RustProcessRuntime.packaged(context)
+            }
     }
 
     private fun crestPreflight(executable: String): String = """

@@ -885,7 +885,7 @@ fun LocalTerminalContent(
                             android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
                             val legacy = LinuxTerminalRuntime.entries.filter { it.legacyInstalled(context) }
                             legacy.forEach { distro ->
-                                LinuxExecutor.entries.filter { LinuxTerminalRuntime.isExecutorPackaged(context, it) }.forEach { executor ->
+                                LinuxExecutor.entries.filter { LinuxTerminalRuntime.isLegacyExecutorAvailable(context, it) }.forEach { executor ->
                                     DsActionItem(
                                         text = { Text("${distro.title} · ${executor.title} (旧环境)") },
                                         onClick = {

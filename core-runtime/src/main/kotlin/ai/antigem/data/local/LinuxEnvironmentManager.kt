@@ -82,7 +82,8 @@ object LinuxEnvironmentManager {
     fun canInstall(): Boolean = Build.SUPPORTED_ABIS.contains("arm64-v8a")
 
     fun supported(context: Context): Boolean =
-        canInstall() && LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.CREST)
+        canInstall() && RustProcessRuntime.packaged(context) &&
+            LinuxExecutor.entries.any { LinuxTerminalRuntime.isExecutorPackaged(context, it) }
 
     /** The installed image is independent of the current APK image catalog. */
     fun installedImage(context: Context, distro: LinuxTerminalRuntime): String? = runCatching {
@@ -359,20 +360,20 @@ object LinuxEnvironmentManager {
         .start(RuntimeLaunchRequest(argv, redirectErrorStream = redirectErrorStream))
 
     // The probe runs only a fixed no-op. The requested argv is executed once.
-    internal val crestSelectionScript = """
+    internal val crestProbeScript = """
         crest=${'$'}1
         rootfs=${'$'}2
-        shift 2
         probe=${'$'}(timeout 5 "${'$'}crest" --probe 2>&1) || { printf '%s\n' "${'$'}probe" >&2; exit 125; }
         printf '%s\n' "${'$'}probe" | grep -q 'filter RET_ERRNO    WORKS' ||
             { printf '%s\n' 'Crest-Chroot seccomp probe failed' "${'$'}probe" >&2; exit 125; }
         if timeout 5 "${'$'}crest" --file-backed "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
-            set -- --file-backed "${'$'}@"
-        elif ! timeout 5 "${'$'}crest" "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
+            printf '%s\n' 'crest-mode=file-backed'
+        elif timeout 5 "${'$'}crest" "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
+            printf '%s\n' 'crest-mode=normal'
+        else
             printf '%s\n' 'Neither Crest-Chroot mapping mode can start this Linux environment.' >&2
             exit 125
         fi
-        exec "${'$'}crest" "${'$'}@"
     """.trimIndent()
 
     // Only the existing app project directory is shared, never the entire app
@@ -422,20 +423,99 @@ object LinuxEnvironmentManager {
         }
     }
 
-    private fun prootExecutable(context: Context): File? {
+    internal fun executorFiles(context: Context, executor: LinuxExecutor): List<File> {
         val native = File(context.applicationInfo.nativeLibraryDir)
-        val executable = File(native, "libagclio_proot.so")
-        return executable.takeIf {
-            it.canExecute() && File(native, "libagclio_proot_loader.so").canExecute() &&
-                File(native, "libagclio_proot_talloc.so").isFile && File(native, "libagclio_proot_shmem.so").isFile
+        return when (executor) {
+            LinuxExecutor.CREST -> listOf(File(native, "libcrest_chroot.so"))
+            LinuxExecutor.PROOT -> listOf("libagclio_proot.so", "libagclio_proot_loader.so",
+                "libagclio_proot_talloc.so", "libagclio_proot_shmem.so").map { File(native, it) }
         }
     }
 
-    fun canExecute(context: Context, policy: LinuxExecPolicy): Boolean =
-        RustProcessRuntime.packaged(context) && when (policy) {
-            LinuxExecPolicy.DEFAULT -> supported(context)
-            LinuxExecPolicy.KERNEL_EXEC -> canInstall() && prootExecutable(context) != null
+    private fun prootExecutable(context: Context): File? =
+        executorFiles(context, LinuxExecutor.PROOT).first().takeIf {
+            LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.PROOT)
         }
+
+    fun canExecute(context: Context, policy: LinuxExecPolicy): Boolean =
+        canInstall() && RustProcessRuntime.packaged(context) &&
+            LinuxTerminalRuntime.isExecutorPackaged(context,
+                if (policy == LinuxExecPolicy.DEFAULT) LinuxExecutor.CREST else LinuxExecutor.PROOT)
+
+    fun executorAvailability(context: Context, distro: LinuxTerminalRuntime): LinuxExecutorAvailability {
+        val image = installedImage(context, distro)
+        return LinuxExecutorAvailability(image != null, canInstall(), RustProcessRuntime.packaged(context),
+            LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.CREST),
+            LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.PROOT),
+            LinuxSystemBindings.hardlinkMetadata(rootfs(context, distro)).name,
+            Build.SUPPORTED_ABIS.firstOrNull(), Build.VERSION.SDK_INT, System.getProperty("os.version"),
+            runCatching { Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrNull(), image, distro.libc, LinuxExecutor.entries.associateWith { executor ->
+                executorFiles(context, executor).map { file ->
+                    LinuxExecutorArtifact(file.name, file.absolutePath, file.length(), file.lastModified())
+                }
+            })
+    }
+
+    /** Preflight only. No shared mounts or user argv. */
+    fun selectExecutor(context: Context, distro: LinuxTerminalRuntime,
+        preference: LinuxExecutorPreference,
+        requirements: LinuxExecutorRequirements = LinuxExecutorRequirements()): LinuxExecutorSelection {
+        val availability = executorAvailability(context, distro)
+        val root = rootfs(context, distro)
+        return LinuxExecutorSelector.select(availability, preference, requirements) { executor ->
+            try {
+                if (LinuxSystemBindings.hardlinkMetadata(root) != LinuxSystemBindings.HardlinkMetadata.CLEAR)
+                    return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.HARDLINK_METADATA)
+                SharedTools.missingRequirements(context, distro, LinuxExecutorSelector.policy(executor), requirements)?.let {
+                    return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.COMPONENT_MAPPING, detail = it)
+                }
+                val binaries = executorFiles(context, executor)
+                require(binaries.all { RuntimeElf.read(it)?.abi == "arm64-v8a" }) { "Executor ELF ABI mismatch" }
+                val binary = binaries.first()
+                var capabilities = emptyMap<String, String>()
+                val mode = if (executor == LinuxExecutor.CREST) {
+                    val plan = LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath,
+                        arrayOf("sh", "-c", crestProbeScript, "sh", binary.absolutePath, root.absolutePath),
+                        AndroidHostRuntime.environment(context).map { it.key + "=" + it.value }.toTypedArray())
+                    LinuxCompatibility.crestMode(context, root, binary, plan)
+                } else {
+                    val loader = binaries[1]
+                    require(RuntimeElf.read(binary)?.libc == RuntimeLibc.BIONIC && RuntimeElf.read(loader)?.interpreter == null) { "PRoot host ELF role mismatch" }
+                    LinuxSystemBindings.prepareGuestDevices(root)
+                    val identity = LinuxSystemBindings.guestIdentity(root, mapOf("PATH" to GUEST_PATH, "TERM" to "xterm-256color"))
+                    val compatible = LinuxCompatibility.prootMode(context, root, binary, loader) { mode, backing, probe ->
+                        prootPlan(context, root, probe, "", "", "/", identity, mode, distro.libc,
+                            isolatedProbe = true, hardlinkBacking = backing)
+                    }
+                    val observed = LinuxCompatibility.prootCapabilities(root, binary, loader)
+                    val hardlinks = LinuxCompatibility.hardlinkState(LinuxSystemBindings.hardlinkMetadata(root), observed)
+                    capabilities = buildMap {
+                        put("hardlinks", hardlinks.name)
+                        observed?.let {
+                            put("identity", it.identity.name)
+                            put("permissions", it.permissions.name)
+                            put("fileLocks", it.fileLocks.name)
+                            put("packagePrerequisites", it.packagePrerequisites.name)
+                        }
+                    }
+                    val actualMode = if (compatible) LinuxExecutorMode.PROOT_COMPATIBLE else LinuxExecutorMode.PROOT_NORMAL
+                    if (requirements.nativeHardlinks && hardlinks != LinuxCompatibility.HardlinkState.NATIVE) {
+                        return@select LinuxExecutorAttempt(executor, actualMode, LinuxExecutorFailure.NATIVE_HARDLINKS,
+                            probedCapabilities = capabilities)
+                    }
+                    actualMode
+                }
+                LinuxExecutorAttempt(executor, mode, probedCapabilities = capabilities)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: LinuxCompatibility.ProbeCleanupUncertain) {
+                LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN, detail = failure.message)
+            } catch (failure: Exception) {
+                LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.PROBE_FAILED,
+                    detail = failure.message?.take(512))
+            }
+        }
+    }
 
     private fun prootPlan(
         context: Context, root: File, argv: List<String>, workspace: String, projects: String,
@@ -495,13 +575,23 @@ object LinuxEnvironmentManager {
 
     internal fun launchPlan(
         context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
-        policy: LinuxExecPolicy, tools: SharedTools.Binding, bridge: File? = null, bridgeHandoff: File? = null
+        policy: LinuxExecPolicy, tools: SharedTools.Binding, bridge: File? = null, bridgeHandoff: File? = null,
+        requirements: LinuxExecutorRequirements = LinuxExecutorRequirements()
     ): LocalPtyLaunch {
         require(installed(context, distro) && RustProcessRuntime.packaged(context)) {
             "Linux environment or host supervisor unavailable"
         }
-        if (policy == LinuxExecPolicy.KERNEL_EXEC) SharedCliReuse.prepare(context, distro, kernelExec = true)
         val root = rootfs(context, distro)
+        val metadata = LinuxSystemBindings.hardlinkMetadata(root)
+        require(metadata == LinuxSystemBindings.HardlinkMetadata.CLEAR) { "Rootfs hardlink metadata is not accepted: " + metadata }
+        require(tools.compatibleWith(policy, distro.libc)) { "Shared component binding does not match selected executor/libc" }
+        require(canExecute(context, policy)) { "Selected Linux executor unavailable" }
+        // Revalidate cache identity before every launch, without changing the bound executor.
+        val preflight = selectExecutor(context, distro, LinuxExecutorSelector.preference(policy),
+            requirements.copy(readOnlyMappings = requirements.readOnlyMappings || bridge != null || bridgeHandoff != null))
+        val mode = checkNotNull(preflight.selected?.mode) { preflight.reason }
+        tools.requireComponents(requirements)
+        if (policy == LinuxExecPolicy.KERNEL_EXEC) SharedCliReuse.prepare(context, distro, kernelExec = true)
         val workspace = request.workspace?.canonicalFile?.also {
             require(it.parentFile != null && it.isDirectory && it.canExecute() &&
                 ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
@@ -536,22 +626,16 @@ object LinuxEnvironmentManager {
             require(bridge == null && bridgeHandoff == null && tools.mounts.isEmpty() && tools.sdk == null) { "PRoot does not provide read-only shared mounts" }
             val executor = checkNotNull(prootExecutable(context)) { "The packaged PRoot executor is unavailable" }
             val loader = File(executor.parentFile, "libagclio_proot_loader.so")
-            val hardlinkMetadata = LinuxSystemBindings.hardlinkMetadata(root)
-            require(hardlinkMetadata == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
-                "PRoot hardlink metadata is not compatible with the current stable executor: $hardlinkMetadata"
-            }
             val identity = LinuxSystemBindings.guestIdentity(root, guestEnv - "HOME")
             val finalIdentity = LinuxSystemBindings.guestIdentity(root, (guestEnv - "HOME") + request.environment)
-            val compatibility = LinuxCompatibility.prootMode(context, root, executor, loader) { mode, backing, probe ->
-                prootPlan(context, root, probe, "", projects, "/", identity, mode, distro.libc,
-                    isolatedProbe = true, hardlinkBacking = backing)
-            }
-            val hardlinkState = LinuxCompatibility.hardlinkState(hardlinkMetadata,
+            val compatibility = mode == LinuxExecutorMode.PROOT_COMPATIBLE
+            val hardlinkState = LinuxCompatibility.hardlinkState(metadata,
                 LinuxCompatibility.prootCapabilities(root, executor, loader))
             android.util.Log.i("LinuxEnvironmentManager", "PRoot hardlink state: $hardlinkState")
             val nodeEnvironment = tools.privateTools[SharedTool.NODE]?.let { guest ->
                 val binary = "$guest/bin/node"
-                LinuxCompatibility.nodeEnvironment(context, root, executor, File(root, binary.removePrefix("/")), binary) { probe, flags ->
+                LinuxCompatibility.nodeEnvironment(context, root, executor, File(root, binary.removePrefix("/")), binary,
+                    mode, SharedTool.NODE in requirements.sharedTools) { probe, flags ->
                     prootPlan(context, root, probe, "", projects, identity.getValue("HOME"), identity + flags, compatibility, distro.libc)
                 }
             }.orEmpty()
@@ -559,16 +643,12 @@ object LinuxEnvironmentManager {
             return prootPlan(context, root, command, workspace, projects, cwd,
                 finalIdentity + nodeEnvironment + request.environment, compatibility, distro.libc)
         }
-        val hardlinkMetadata = LinuxSystemBindings.hardlinkMetadata(root)
-        require(hardlinkMetadata == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
-            "Rootfs hardlink metadata is not accepted by the current Crest launch policy: $hardlinkMetadata"
-        }
-        require(supported(context)) { "Crest-Chroot is unavailable" }
         val crest = distro.crestExecutable(context)
         fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
             val args = buildList {
-                addAll(listOf("sh", "-c", crestSelectionScript, "sh",
-                    crest.absolutePath, root.absolutePath, "--work-dir", cwd))
+                add(crest.absolutePath)
+                if (mode == LinuxExecutorMode.CREST_FILE_BACKED) add("--file-backed")
+                addAll(listOf("--work-dir", cwd))
                 environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
                 addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
                 if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
@@ -584,12 +664,13 @@ object LinuxEnvironmentManager {
                 add(root.absolutePath)
                 addAll(argv)
             }
-            return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args.toTypedArray(),
+            return LocalPtyLaunch(crest.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),
                 AndroidHostRuntime.environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
         }
         val node = tools.mounts.firstOrNull { it.guest == tools.guestRoot(SharedTool.NODE) }
         val nodeEnvironment = node?.let {
-            LinuxCompatibility.nodeEnvironment(context, root, crest, File(it.source, "bin/node"), "${it.guest}/bin/node") { probe, flags ->
+            LinuxCompatibility.nodeEnvironment(context, root, crest, File(it.source, "bin/node"), "${it.guest}/bin/node",
+                mode, SharedTool.NODE in requirements.sharedTools) { probe, flags ->
                 crestPlan(probe, guestEnv + flags, "/root", "")
             }
         }.orEmpty()

@@ -170,11 +170,30 @@ sealed class RuntimeEnvironment {
         context: Context, val distro: LinuxTerminalRuntime, private val policy: LinuxExecPolicy,
         private val workspace: File? = null, private val bridge: File? = null,
         private val bridgeHandoff: File? = null,
-        tools: SharedTools.Binding? = null
+        tools: SharedTools.Binding? = null,
+        private val preference: LinuxExecutorPreference = LinuxExecutorSelector.preference(policy),
+        private val requirements: LinuxExecutorRequirements = LinuxExecutorRequirements(),
+        selection: LinuxExecutorSelection? = null
     ) : Owned(context) {
         // PRoot projections may require disk IO. Resolve at first execution,
         // not while rendering settings or querying the runtime identity.
-        private val tools: SharedTools.Binding by lazy { tools ?: SharedTools.binding(context, distro, policy) }
+        private val choice: LinuxExecutorSelection by lazy {
+            (selection ?: LinuxEnvironmentManager.selectExecutor(context, distro, preference,
+                requirements.copy(readOnlyMappings = requirements.readOnlyMappings || bridge != null || bridgeHandoff != null)))
+                .also { checkNotNull(it.selected) { it.reason } }
+        }
+        internal fun executorSelection(): LinuxExecutorSelection = choice
+        private val actualPolicy: LinuxExecPolicy get() =
+            LinuxExecutorSelector.policy(checkNotNull(choice.executor) { choice.reason })
+        private val tools: SharedTools.Binding by lazy {
+            check(LinuxSystemBindings.hardlinkMetadata(LinuxEnvironmentManager.rootfs(context, distro)) ==
+                LinuxSystemBindings.HardlinkMetadata.CLEAR) { "Rootfs hardlink metadata is incompatible" }
+            val chosen = actualPolicy
+            (tools ?: SharedTools.binding(context, distro, chosen)).also {
+                require(it.compatibleWith(chosen, distro.libc)) { "Shared component binding is incompatible" }
+                it.requireComponents(requirements)
+            }
+        }
         override val identity = RuntimeEnvironmentIdentity("app:linux:${distro.container}", RuntimeEnvironmentType.INDEPENDENT_LINUX)
         override val isInstalled get() = LinuxEnvironmentManager.installed(context, distro)
         override val homePath = "/root"
@@ -186,14 +205,24 @@ sealed class RuntimeEnvironment {
             ManagedCliProjection.prepare(context, distro, it, "managed-hub", "agy")
         }
 
-        internal fun withBridge(executable: File) = IndependentLinux(context, distro, policy, workspace, executable, tools = tools)
+        internal fun withBridge(executable: File): IndependentLinux {
+            require(choice.executor == LinuxExecutor.CREST) { "Bridge requires a Crest read-only mapping" }
+            return IndependentLinux(context, distro, policy, workspace, executable, tools = tools,
+                preference = preference, requirements = requirements.copy(readOnlyMappings = true), selection = choice)
+        }
 
         internal fun withBridgeHandoff(directory: File) =
-            IndependentLinux(context, distro, policy, workspace, checkNotNull(bridge), directory, tools)
+            IndependentLinux(context, distro, policy, workspace, checkNotNull(bridge), directory, tools,
+                preference, requirements, choice)
 
         internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateCliPaths.isEmpty() && tools.privateTools.isEmpty()) "-l" else "-i")
         override val capabilities get(): RuntimeCapabilities {
-            val available = isInstalled && LinuxEnvironmentManager.canExecute(context, policy)
+            val available = isInstalled && LinuxSystemBindings.hardlinkMetadata(
+                LinuxEnvironmentManager.rootfs(context, distro)) == LinuxSystemBindings.HardlinkMetadata.CLEAR && when (preference) {
+                LinuxExecutorPreference.AUTO -> LinuxEnvironmentManager.supported(context)
+                LinuxExecutorPreference.CREST -> LinuxEnvironmentManager.canExecute(context, LinuxExecPolicy.DEFAULT)
+                LinuxExecutorPreference.PROOT -> LinuxEnvironmentManager.canExecute(context, LinuxExecPolicy.KERNEL_EXEC)
+            }
             val packageManager = when (distro) {
                 LinuxTerminalRuntime.ALPINE -> "apk"
                 LinuxTerminalRuntime.FEDORA, LinuxTerminalRuntime.ROCKY -> "dnf"
@@ -229,7 +258,8 @@ sealed class RuntimeEnvironment {
                 "This runtime is bound to another workspace"
             }
             return LinuxEnvironmentManager.launchPlan(context, distro,
-                request.copy(workspace = request.workspace ?: workspace), policy, tools, bridge, bridgeHandoff)
+                request.copy(workspace = request.workspace ?: workspace), actualPolicy, tools, bridge, bridgeHandoff,
+                requirements)
         }
     }
 
@@ -407,6 +437,13 @@ object RuntimeEnvironments {
         context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT,
         workspace: File? = null
     ): RuntimeEnvironment = RuntimeEnvironment.IndependentLinux(context.applicationContext, distro, policy, workspace)
+
+    /** Explicit backend choice without changing global DEFAULT. */
+    fun independentLinux(
+        context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference,
+        requirements: LinuxExecutorRequirements = LinuxExecutorRequirements(), workspace: File? = null
+    ): RuntimeEnvironment = RuntimeEnvironment.IndependentLinux(context.applicationContext, distro,
+        LinuxExecPolicy.DEFAULT, workspace, preference = preference, requirements = requirements)
 
     fun observeCurrent(context: Context): Flow<RuntimeEnvironment> {
         val app = context.applicationContext

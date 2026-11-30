@@ -1,0 +1,122 @@
+package ai.antigem.data.local
+
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+
+class LinuxExecutorSelectionTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private fun availability(crest: Boolean = true, proot: Boolean = true,
+        metadata: String = "CLEAR", installed: Boolean = true, libc: RuntimeLibc = RuntimeLibc.GLIBC) =
+        LinuxExecutorAvailability(installed, true, true, crest, proot, metadata,
+            "arm64-v8a", 37, "6.12", 16384L, "image", libc)
+
+    private fun success(executor: LinuxExecutor) = LinuxExecutorAttempt(executor,
+        if (executor == LinuxExecutor.CREST) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.PROOT_NORMAL)
+
+    @Test fun oldPoliciesAreStrict() {
+        assertEquals(LinuxExecutorPreference.CREST, LinuxExecutorSelector.preference(LinuxExecPolicy.DEFAULT))
+        assertEquals(LinuxExecutorPreference.PROOT, LinuxExecutorSelector.preference(LinuxExecPolicy.KERNEL_EXEC))
+        val explicit = LinuxExecutorSelector.select(availability(crest = false),
+            LinuxExecutorPreference.CREST, LinuxExecutorRequirements()) { error("must not probe") }
+        assertNull(explicit.executor)
+        assertEquals(LinuxExecutorFailure.EXECUTOR_MISSING, explicit.attempts.single().failure)
+    }
+
+    @Test fun availabilityMatrixDoesNotChangeInstallation() {
+        for (crest in listOf(false, true)) for (proot in listOf(false, true)) {
+            val result = LinuxExecutorSelector.select(availability(crest, proot),
+                LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(), ::success)
+            assertEquals(if (crest) LinuxExecutor.CREST else if (proot) LinuxExecutor.PROOT else null, result.executor)
+            assertTrue(result.availability.rootfsInstalled)
+        }
+    }
+
+    @Test fun fallbackOnlyDuringPreflight() {
+        val seen = mutableListOf<LinuxExecutor>()
+        val result = LinuxExecutorSelector.select(availability(), LinuxExecutorPreference.AUTO,
+            LinuxExecutorRequirements()) {
+            seen += it
+            if (it == LinuxExecutor.CREST) LinuxExecutorAttempt(it, failure = LinuxExecutorFailure.PROBE_FAILED)
+            else success(it)
+        }
+        assertEquals(listOf(LinuxExecutor.CREST, LinuxExecutor.PROOT), seen)
+        assertEquals(LinuxExecutor.PROOT, result.executor)
+        // Selection has no user argv or execution callback; launch the chosen plan once.
+        var launches = 0
+        val userExit = result.executor?.let { launches++; 17 }
+        assertEquals(17, userExit)
+        assertEquals(1, launches)
+        assertEquals(2, seen.size)
+    }
+
+    @Test fun cleanupUncertainPreventsFallback() {
+        val result = LinuxExecutorSelector.select(availability(), LinuxExecutorPreference.AUTO,
+            LinuxExecutorRequirements()) {
+            LinuxExecutorAttempt(it, failure = LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN)
+        }
+        assertNull(result.executor)
+        assertEquals(1, result.attempts.size)
+    }
+
+    @Test fun allNonClearMetadataBlocksBeforeProbe() {
+        for (metadata in listOf("LEGACY", "MANAGED", "UNKNOWN")) {
+            val result = LinuxExecutorSelector.select(availability(metadata = metadata),
+                LinuxExecutorPreference.AUTO, LinuxExecutorRequirements()) { error("unsafe probe") }
+            assertNull(result.executor)
+            assertEquals(LinuxExecutorFailure.HARDLINK_METADATA, result.attempts.single().failure)
+        }
+    }
+
+    @Test fun missingRootfsOrSupervisorPreventsProbe() {
+        for (state in listOf(availability(installed = false), availability().copy(rustPackaged = false))) {
+            val result = LinuxExecutorSelector.select(state, LinuxExecutorPreference.AUTO,
+                LinuxExecutorRequirements()) { error("must not probe") }
+            assertNull(result.executor)
+        }
+    }
+
+    @Test fun requestCapabilitiesExcludeIncompatibleExecutor() {
+        val readOnly = LinuxExecutorSelector.select(availability(crest = false),
+            LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(readOnlyMappings = true)) { error("unsafe probe") }
+        assertNull(readOnly.executor)
+        assertEquals(LinuxExecutorFailure.READ_ONLY_MAPPING, readOnly.attempts.last().failure)
+        val native = LinuxExecutorSelector.select(availability(), LinuxExecutorPreference.AUTO,
+            LinuxExecutorRequirements(nativeHardlinks = true), ::success)
+        assertEquals(LinuxExecutor.PROOT, native.executor)
+        val musl = LinuxExecutorSelector.select(availability(libc = RuntimeLibc.MUSL),
+            LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(sharedTools = setOf(SharedTool.NODE))) { error("incompatible") }
+        assertNull(musl.executor)
+    }
+
+    @Test fun componentSnapshotRejectsWrongExecutorAndMissingRequiredTool() {
+        val mount = SharedTools.Binding(listOf(SharedTools.Mount("/host", "/guest")))
+        assertFalse(mount.compatibleWith(LinuxExecPolicy.KERNEL_EXEC, RuntimeLibc.GLIBC))
+        assertFalse(mount.compatibleWith(LinuxExecPolicy.DEFAULT, RuntimeLibc.MUSL))
+        assertTrue(mount.compatibleWith(LinuxExecPolicy.DEFAULT, RuntimeLibc.GLIBC))
+        val private = SharedTools.Binding(emptyList(), privateCliPaths = listOf("/private/bin"))
+        assertFalse(private.compatibleWith(LinuxExecPolicy.DEFAULT, RuntimeLibc.GLIBC))
+        assertTrue(private.compatibleWith(LinuxExecPolicy.KERNEL_EXEC, RuntimeLibc.GLIBC))
+        try {
+            private.requireComponents(LinuxExecutorRequirements(sharedTools = setOf(SharedTool.NODE)))
+            fail("Missing component must not be accepted")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun fileStampChangesWhenArtifactReplaced() {
+        val file = temp.newFile("loader")
+        file.writeText("first")
+        val first = LinuxCompatibility.stamp(file)
+        file.writeText("different content")
+        assertNotEquals(first, LinuxCompatibility.stamp(file))
+    }
+
+    @Test fun legacyCommandStillUsesTermuxProotDistro() {
+        val cmd = LinuxTerminalRuntime.UBUNTU.launchCommand()
+        assertTrue(cmd.contains("proot-distro"))
+        assertTrue(cmd.contains("login --isolated"))
+        assertFalse(cmd.contains("libagclio_proot.so"))
+    }
+}

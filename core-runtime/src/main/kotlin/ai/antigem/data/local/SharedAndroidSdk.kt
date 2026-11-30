@@ -74,6 +74,10 @@ object SharedAndroidSdk {
         }
     }
 
+    /** Inventory-only readiness; layout validation/materialization remains in layout(). */
+    internal fun missingForLayout(root: File, active: Map<SharedTool, File>): List<SharedTool> =
+        selection(root, active).missing
+
     // Runtime handoff: resolve one immutable selection for the entire session.
     internal fun layout(root: File, active: Map<SharedTool, File>? = null): Layout? {
         val snapshot = selection(root, active)

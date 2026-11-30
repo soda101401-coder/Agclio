@@ -1482,7 +1482,7 @@ object LocalTerminalManager {
             val app = context.applicationContext
             if (SshPtyEnvironment.selected(app) != null || !LocalEnvironmentManager.isTermuxInstalled(app)) return@launch
             if (!android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) return@launch
-            if (!distro.legacyInstalled(app) || !LinuxTerminalRuntime.isExecutorPackaged(app, executor)) return@launch
+            if (!distro.legacyInstalled(app) || !LinuxTerminalRuntime.isLegacyExecutorAvailable(app, executor)) return@launch
             val id = "linux-terminal-${distro.container}-${executor.id}"
             val crest = distro.crestExecutable(app)
             val existing = _sessions.value.firstOrNull { it.id == id }

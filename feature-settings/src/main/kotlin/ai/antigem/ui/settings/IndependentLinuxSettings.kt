@@ -8,6 +8,7 @@ import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.data.local.LinuxExecPolicy
 import ai.antigem.data.local.LinuxInstallPhase
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.LocalTerminalManager
@@ -30,7 +31,9 @@ import androidx.compose.ui.res.stringResource
 internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit) {
     val context = LocalContext.current
     val states by LinuxEnvironmentManager.states.collectAsState()
-    val supported = LinuxEnvironmentManager.supported(context)
+    // Keep Crest as default; use the explicit PRoot policy only when it is the sole packaged executor.
+    val openPolicy = LinuxExecPolicy.entries.firstOrNull { LinuxEnvironmentManager.canExecute(context, it) }
+    val supported = openPolicy != null
     val canInstall = LinuxEnvironmentManager.canInstall()
     Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         Text(stringResource(R.string.linux_independent_detail),
@@ -42,7 +45,8 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             val installed = LinuxEnvironmentManager.installed(context, distro)
             val busy = state?.phase == LinuxInstallPhase.DOWNLOADING || state?.phase == LinuxInstallPhase.EXTRACTING
             val subtitle = when {
-                installed -> stringResource(if (supported) R.string.linux_independent_open else R.string.linux_independent_unavailable)
+                installed -> stringResource(if (supported) R.string.linux_independent_open else R.string.linux_independent_unavailable) +
+                    (if (openPolicy == LinuxExecPolicy.KERNEL_EXEC) " · PRoot" else "")
                 state?.phase == LinuxInstallPhase.DOWNLOADING -> stringResource(R.string.linux_independent_downloading, state.percent)
                 state?.phase == LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
                 state?.phase == LinuxInstallPhase.FAILED -> stringResource(R.string.linux_independent_failed, state.error.orEmpty())
@@ -55,7 +59,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                 onClick = {
                     when {
                         installed -> {
-                            LocalTerminalManager.openStandaloneLinuxTerminal(context, distro)
+                            LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, checkNotNull(openPolicy))
                             onOpenTerminal()
                         }
                         busy -> LinuxEnvironmentManager.cancel(distro)

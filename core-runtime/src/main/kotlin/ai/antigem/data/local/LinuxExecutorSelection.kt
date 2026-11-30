@@ -1,0 +1,81 @@
+package ai.antigem.data.local
+
+enum class LinuxExecutorPreference { AUTO, CREST, PROOT }
+enum class LinuxExecutorMode { CREST_FILE_BACKED, CREST_NORMAL, PROOT_NORMAL, PROOT_COMPATIBLE }
+enum class LinuxExecutorFailure {
+    ROOTFS_MISSING, HOST_ABI, SUPERVISOR_MISSING, EXECUTOR_MISSING,
+    HARDLINK_METADATA, READ_ONLY_MAPPING, NATIVE_HARDLINKS, COMPONENT_MAPPING, PROBE_FAILED, PROBE_CLEANUP_UNCERTAIN
+}
+
+data class LinuxExecutorRequirements(val readOnlyMappings: Boolean = false, val nativeHardlinks: Boolean = false,
+    val sharedTools: Set<SharedTool> = emptySet(), val sharedSdk: Boolean = false)
+data class LinuxExecutorAttempt(val executor: LinuxExecutor, val mode: LinuxExecutorMode? = null,
+    val failure: LinuxExecutorFailure? = null, val detail: String? = null,
+    val probedCapabilities: Map<String, String> = emptyMap())
+data class LinuxExecutorArtifact(val name: String, val path: String, val size: Long, val modified: Long)
+data class LinuxExecutorAvailability(
+    val rootfsInstalled: Boolean, val arm64: Boolean, val rustPackaged: Boolean,
+    val crestPackaged: Boolean, val prootPackaged: Boolean, val hardlinkMetadata: String,
+    val abi: String?, val api: Int, val kernel: String?, val pageSize: Long?,
+    val image: String?, val libc: RuntimeLibc,
+    val artifacts: Map<LinuxExecutor, List<LinuxExecutorArtifact>> = emptyMap()
+) {
+    fun packaged(executor: LinuxExecutor) = if (executor == LinuxExecutor.CREST) crestPackaged else prootPackaged
+}
+data class LinuxExecutorSelection(
+    val preference: LinuxExecutorPreference, val requirements: LinuxExecutorRequirements,
+    val availability: LinuxExecutorAvailability, val attempts: List<LinuxExecutorAttempt>
+) {
+    val selected get() = attempts.lastOrNull()?.takeIf { it.failure == null && it.mode != null }
+    val executor get() = selected?.executor
+    val reason: String get() = when {
+        selected == null -> attempts.joinToString("; ") { it.executor.id + ": " + it.failure + " " + it.detail.orEmpty() }
+        attempts.size > 1 -> "Automatic preflight fallback: " + attempts.first().failure
+        preference == LinuxExecutorPreference.AUTO -> "Automatic preference: " + selected?.executor?.title
+        else -> "Explicit preference"
+    }
+}
+
+internal object LinuxExecutorSelector {
+    fun preference(policy: LinuxExecPolicy) = when (policy) {
+        LinuxExecPolicy.DEFAULT -> LinuxExecutorPreference.CREST
+        LinuxExecPolicy.KERNEL_EXEC -> LinuxExecutorPreference.PROOT
+    }
+    fun policy(executor: LinuxExecutor) = when (executor) {
+        LinuxExecutor.CREST -> LinuxExecPolicy.DEFAULT
+        LinuxExecutor.PROOT -> LinuxExecPolicy.KERNEL_EXEC
+    }
+
+    /** Preflight only; no user argv or execution handle enters selection. */
+    fun select(availability: LinuxExecutorAvailability, preference: LinuxExecutorPreference,
+        requirements: LinuxExecutorRequirements, preflight: (LinuxExecutor) -> LinuxExecutorAttempt): LinuxExecutorSelection {
+        val order = when (preference) {
+            LinuxExecutorPreference.AUTO -> listOf(LinuxExecutor.CREST, LinuxExecutor.PROOT)
+            LinuxExecutorPreference.CREST -> listOf(LinuxExecutor.CREST)
+            LinuxExecutorPreference.PROOT -> listOf(LinuxExecutor.PROOT)
+        }
+        val attempts = mutableListOf<LinuxExecutorAttempt>()
+        for (executor in order) {
+            val failure = when {
+                !availability.rootfsInstalled -> LinuxExecutorFailure.ROOTFS_MISSING
+                !availability.arm64 -> LinuxExecutorFailure.HOST_ABI
+                !availability.rustPackaged -> LinuxExecutorFailure.SUPERVISOR_MISSING
+                availability.hardlinkMetadata != "CLEAR" -> LinuxExecutorFailure.HARDLINK_METADATA
+                !availability.packaged(executor) -> LinuxExecutorFailure.EXECUTOR_MISSING
+                (requirements.readOnlyMappings || requirements.sharedSdk) && executor == LinuxExecutor.PROOT -> LinuxExecutorFailure.READ_ONLY_MAPPING
+                (requirements.sharedSdk || requirements.sharedTools.isNotEmpty()) && availability.libc != RuntimeLibc.GLIBC -> LinuxExecutorFailure.COMPONENT_MAPPING
+                executor == LinuxExecutor.PROOT && !SharedTools.kernelProjectionTools.containsAll(requirements.sharedTools) -> LinuxExecutorFailure.COMPONENT_MAPPING
+                requirements.nativeHardlinks && executor == LinuxExecutor.CREST -> LinuxExecutorFailure.NATIVE_HARDLINKS
+                else -> null
+            }
+            val result = if (failure != null) LinuxExecutorAttempt(executor, failure = failure) else preflight(executor)
+            require(result.executor == executor)
+            attempts += result
+            if (result.failure == null && result.mode != null) break
+            if (result.failure in setOf(LinuxExecutorFailure.ROOTFS_MISSING, LinuxExecutorFailure.HOST_ABI,
+                    LinuxExecutorFailure.SUPERVISOR_MISSING, LinuxExecutorFailure.HARDLINK_METADATA,
+                    LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN)) break
+        }
+        return LinuxExecutorSelection(preference, requirements, availability, attempts.toList())
+    }
+}

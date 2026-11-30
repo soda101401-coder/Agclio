@@ -12,7 +12,21 @@ internal object LinuxCompatibility {
         val device: String, val kernel: String?, val abi: List<String>, val pageSize: Long?,
         val files: List<Stamp>
     )
-    private data class Stamp(val path: String, val length: Long, val modified: Long)
+    internal data class Stamp(val path: String, val canonical: String?, val length: Long, val modified: Long,
+        val device: Long?, val inode: Long?, val changed: Long?)
+    internal fun stamp(file: File): Stamp {
+        val stat = runCatching { android.system.Os.stat(file.absolutePath) }.getOrNull()
+        return Stamp(file.absolutePath, runCatching { file.canonicalPath }.getOrNull(),
+            file.length(), file.lastModified(), stat?.st_dev, stat?.st_ino, stat?.st_ctime)
+    }
+    private fun rootFiles(root: File) = arrayOf(root, File(root.parentFile, "image"),
+        File(root, "etc/os-release"), File(root, "usr/bin/env"), File(root, "bin/sh"),
+        File(root, "lib/ld-linux-aarch64.so.1"), File(root, "lib64/ld-linux-aarch64.so.1"),
+        File(root, "lib/ld-musl-aarch64.so.1"), File(root, "lib/aarch64-linux-gnu/libc.so.6"), File(root, "lib64/libc.so.6"))
+    private fun prootKey(root: File, executor: File, loader: File) = key(*rootFiles(root), executor, loader,
+        File(executor.parentFile, "libagclio_proot_talloc.so"), File(executor.parentFile, "libagclio_proot_shmem.so"), File(executor.parentFile, "libagclio_runtime_core.so"))
+    private val crestModes = ConcurrentHashMap<Key, LinuxExecutorMode>()
+    internal class ProbeCleanupUncertain(message: String) : java.io.IOException(message)
 
     enum class HardLinks { UNKNOWN, AVAILABLE, UNAVAILABLE }
     enum class Capability { UNKNOWN, AVAILABLE, UNAVAILABLE }
@@ -50,7 +64,7 @@ internal object LinuxCompatibility {
     }
     private val environmentModes = ConcurrentHashMap<Key, ProotCapabilities>()
     fun prootCapabilities(root: File, executor: File, loader: File): ProotCapabilities? =
-        environmentModes[key(root, File(root, "etc/os-release"), File(root, "usr/bin/env"), executor, loader)]
+        environmentModes[prootKey(root, executor, loader)]
 
     internal fun hardLinkResult(output: String): HardLinks = when {
         output.lineSequence().any { it == "hardlink=available" } -> HardLinks.AVAILABLE
@@ -58,35 +72,51 @@ internal object LinuxCompatibility {
         else -> HardLinks.UNKNOWN
     }
     private data class NodeResult(val flags: Map<String, String>?)
-    private val nodeModes = ConcurrentHashMap<Key, NodeResult>()
+    private data class NodeKey(val key: Key, val mode: LinuxExecutorMode?)
+    private val nodeModes = ConcurrentHashMap<NodeKey, NodeResult>()
 
     private fun key(vararg files: File) = Key(
         Build.FINGERPRINT, System.getProperty("os.version"), Build.SUPPORTED_ABIS.toList(),
         runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrNull(),
-        files.map { Stamp(it.absolutePath, it.length(), it.lastModified()) }
+        files.map(::stamp)
     )
+
+    fun crestMode(context: Context, root: File, executor: File, plan: LocalPtyLaunch): LinuxExecutorMode =
+        crestModes.computeIfAbsent(key(*rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))) {
+            val output = probe(context, plan) ?: error("Crest seccomp or rootfs mapping probe failed")
+            when {
+                output.lineSequence().any { it == "crest-mode=file-backed" } -> LinuxExecutorMode.CREST_FILE_BACKED
+                output.lineSequence().any { it == "crest-mode=normal" } -> LinuxExecutorMode.CREST_NORMAL
+                else -> error("Crest probe did not report a mapping mode")
+            }
+        }
 
     fun prootMode(context: Context, root: File, executor: File, loader: File,
         plan: (Boolean, File?, List<String>) -> LocalPtyLaunch): Boolean {
-        val key = key(root, File(root, "etc/os-release"), File(root, "usr/bin/env"), executor, loader)
+        val key = prootKey(root, executor, loader)
         return environmentModes.computeIfAbsent(key) {
             val argv = listOf("/bin/sh", "-ec", filesystemProbe)
-            val normal = probe(context, plan(false, null, argv))
+            fun complete(output: String?) = output?.takeIf { it.lineSequence().any { line -> line == "agclio-filesystem=ready" } }
+            val normal = complete(probe(context, plan(false, null, argv)))
             val compatible = normal == null
-            val output = normal ?: probe(context, plan(true, null, argv))
+            val output = normal ?: complete(probe(context, plan(true, null, argv)))
                 ?: error("PRoot could not run the Linux file and child-process probe")
             val native = hardLinkResult(output)
             // The extension is global to a tracer tree. Do not expose shared
             // project files to simulated links or silently migrate the rootfs.
             val simulated = if (native == HardLinks.UNAVAILABLE) {
-                runCatching {
+                try {
                     val backing = LinuxSystemBindings.hardlinkProbeDirectory(root)
-                    val result = probe(context, plan(compatible, backing, argv))
+                    val result = complete(probe(context, plan(compatible, backing, argv)))
                     // Only remove an empty directory; never discard a residual
                     // backing chain after a timeout or failed cleanup.
                     if (result != null) backing.delete()
                     result?.let(::hardLinkResult) ?: HardLinks.UNKNOWN
-                }.getOrDefault(HardLinks.UNKNOWN)
+                } catch (failure: ProbeCleanupUncertain) {
+                    throw failure
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) { HardLinks.UNKNOWN }
             } else HardLinks.UNKNOWN
             ProotCapabilities(compatible, native, simulated, result(output, "identity"),
                 result(output, "permissions"), result(output, "flock"), result(output, "package-prerequisites"))
@@ -94,30 +124,69 @@ internal object LinuxCompatibility {
     }
 
     fun nodeEnvironment(context: Context, root: File, executor: File, component: File, guest: String,
+        mode: LinuxExecutorMode? = null, required: Boolean = false,
         plan: (List<String>, Map<String, String>) -> LocalPtyLaunch): Map<String, String> {
-        val key = key(root, File(root, "etc/os-release"), executor, component)
-        return nodeModes.computeIfAbsent(key) {
-            val crypto = mapOf("OPENSSL_armcap" to "0")
-            val threads = mapOf("UV_THREADPOOL_SIZE" to "1")
-            val argv = listOf(guest, "-e", nodeProbe)
-            val flags = listOf(emptyMap(), crypto, threads, crypto + threads)
-                .firstOrNull { passes(context, plan(argv, it)) }
-            if (flags == null) Log.w("LinuxCompatibility", "Shared Node.js failed all four probes")
-            NodeResult(flags)
-        }.flags.orEmpty()
+        val key = if (executor.name == "libagclio_proot.so")
+            key(*rootFiles(root), executor, File(executor.parentFile, "libagclio_proot_loader.so"),
+                File(executor.parentFile, "libagclio_proot_talloc.so"),
+                File(executor.parentFile, "libagclio_proot_shmem.so"), File(executor.parentFile, "libagclio_runtime_core.so"), component)
+            else key(*rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"), component)
+        val nodeKey = NodeKey(key, mode)
+        nodeModes[nodeKey]?.flags?.let { return it }
+        val crypto = mapOf("OPENSSL_armcap" to "0")
+        val threads = mapOf("UV_THREADPOOL_SIZE" to "1")
+        val argv = listOf(guest, "-e", nodeProbe)
+        val flags = listOf(emptyMap(), crypto, threads, crypto + threads)
+            .firstOrNull { passes(context, plan(argv, it)) }
+        if (flags == null) {
+            Log.w("LinuxCompatibility", "Shared Node.js failed all four probes")
+            check(!required) { "Required shared Node.js failed its runtime probe" }
+            return emptyMap()
+        }
+        nodeModes[nodeKey] = NodeResult(flags)
+        return flags
     }
 
-    private fun passes(context: Context, plan: LocalPtyLaunch): Boolean = probe(context, plan) != null
+    private fun passes(context: Context, plan: LocalPtyLaunch): Boolean =
+        probe(context, plan)?.lineSequence()?.any { it == "agclio-node=ready" } == true
 
     private fun probe(context: Context, plan: LocalPtyLaunch): String? {
         val handle = AndroidHostRuntime.startStdio(context, plan, true)
         val process = handle.process
+        val captured = java.io.ByteArrayOutputStream()
+        val reader = Thread {
+            try {
+                val buffer = ByteArray(4096)
+                while (true) {
+                    val count = process.inputStream.read(buffer)
+                    if (count < 0) break
+                    synchronized(captured) {
+                        val remaining = 65536 - captured.size()
+                        if (remaining > 0) captured.write(buffer, 0, minOf(remaining, count))
+                    }
+                }
+            } catch (_: java.io.IOException) { }
+        }.apply { isDaemon = true; start() }
         return try {
             process.outputStream.close()
-            if (!process.waitFor(8, TimeUnit.SECONDS)) return null
-            val output = process.inputStream.readNBytes(1024).decodeToString()
-            if ("hardlink=unavailable" in output) Log.i("LinuxCompatibility", "Guest hard links are unavailable")
-            output.takeIf { process.exitValue() == 0 }
+            if (!process.waitFor(18, TimeUnit.SECONDS)) {
+                handle.terminateTree()
+                if (!process.waitFor(3, TimeUnit.SECONDS)) {
+                    throw ProbeCleanupUncertain("Preflight timed out and supervisor did not terminate")
+                }
+                reader.join(500)
+                if (reader.isAlive) throw ProbeCleanupUncertain("Preflight output did not close")
+                Log.w("LinuxCompatibility", "Executor preflight timed out")
+                return null
+            }
+            reader.join(500)
+            val output = synchronized(captured) { captured.toByteArray().decodeToString() }
+            if (reader.isAlive) throw ProbeCleanupUncertain("Preflight output did not close; refusing retry")
+            if (process.exitValue() != 0) {
+                Log.w("LinuxCompatibility", "Executor preflight failed: exit=" + process.exitValue() +
+                    " output=" + output.takeLast(1024))
+                null
+            } else output
         } finally {
             try {
                 if (process.isAlive) handle.terminateTree()
@@ -162,6 +231,7 @@ internal object LinuxCompatibility {
                 printf '%s\n' 'package-prerequisites=available'
             else printf '%s\n' 'package-prerequisites=unavailable'; fi
         fi
+        printf '%s\n' 'agclio-filesystem=ready'
     """.trimIndent()
 
     private val nodeProbe = """
@@ -196,6 +266,7 @@ internal object LinuxCompatibility {
                     });
                 } finally { server.close(); }
             } finally { await fs.rm(dir, {recursive:true, force:true}); }
+            console.log("agclio-node=ready");
         })().catch(() => { process.exitCode = 1; });
     """.trimIndent()
 }

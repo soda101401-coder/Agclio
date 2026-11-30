@@ -266,11 +266,25 @@ object SharedTools {
 
     fun cancel(tool: SharedTool) { ComponentTasks.cancel(tool.id) }
 
+    internal val kernelProjectionTools = setOf(SharedTool.NODE, SharedTool.CODEX_ACP, SharedTool.RIPGREP,
+        SharedTool.JQ, SharedTool.FD, SharedTool.NINJA)
+
     internal data class Mount(val source: String, val guest: String, val pathEntry: String = "$guest/bin")
 
     /** A single launch snapshot: paths and mounts cannot disagree during an update. */
     internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null,
         val privateCliPaths: List<String> = emptyList(), val privateTools: Map<SharedTool, String> = emptyMap()) {
+        fun compatibleWith(policy: LinuxExecPolicy, libc: RuntimeLibc): Boolean =
+            when {
+                libc != RuntimeLibc.GLIBC -> mounts.isEmpty() && sdk == null && privateCliPaths.isEmpty() && privateTools.isEmpty()
+                policy == LinuxExecPolicy.KERNEL_EXEC -> mounts.isEmpty() && sdk == null
+                else -> privateCliPaths.isEmpty() && privateTools.isEmpty()
+            }
+        fun requireComponents(requirements: LinuxExecutorRequirements) {
+            require(!requirements.sharedSdk || sdk != null) { "Required shared SDK is unavailable" }
+            val missing = requirements.sharedTools.filter { guestRoot(it).isBlank() }
+            require(missing.isEmpty()) { "Required shared components unavailable: " + missing.joinToString { it.id } }
+        }
         fun path(base: String): String = (privateCliPaths + privateTools.values.map { "$it/bin" } + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
         fun encodedMounts(): String = (mounts + sdk?.mounts.orEmpty()).joinToString("\n") { "${it.source}:${it.guest}" }
         fun cliMount(id: String): Mount? = mounts.firstOrNull { it.guest == "/opt/agclio/cli/$id" }
@@ -289,7 +303,7 @@ object SharedTools {
         if (distro.libc != RuntimeLibc.GLIBC || policy != LinuxExecPolicy.DEFAULT) return Binding(emptyList())
         // Resolve each selected release once for both ordinary tools and the SDK view.
         val active = SharedTool.entries.mapNotNull { tool ->
-            activeRelease(root, tool)?.let { tool to it }
+            activeRelease(root, tool)?.takeIf { tool.sdkData || compatibleTool(it, tool, distro.libc) }?.let { tool to it }
         }.toMap()
         val mounts = active.filterKeys { !it.sdkData }.map { (tool, release) ->
             require(':' !in release.path && '\n' !in release.path)
@@ -299,6 +313,31 @@ object SharedTools {
             bindCli(root, id, distro.libc)
         }
         return Binding(cli + mounts, SharedAndroidSdk.layout(root, active))
+    }
+
+    private fun compatibleTool(release: File, tool: SharedTool, libc: RuntimeLibc): Boolean = runCatching {
+        val elf = RuntimeElf.read(File(release, tool.entryPath))
+        elf == null || (elf.abi == "arm64-v8a" && (elf.interpreter == null || elf.libc == libc))
+    }.getOrDefault(false)
+
+    /** Read-only inventory check; never project, download or assemble during selection. */
+    internal fun missingRequirements(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
+        requirements: LinuxExecutorRequirements): String? {
+        if (requirements.sharedTools.isEmpty() && !requirements.sharedSdk) return null
+        val store = root(context)
+        val missing = requirements.sharedTools.filter { tool ->
+            tool.sdkData || activeRelease(store, tool)?.let { compatibleTool(it, tool, distro.libc) } != true
+        }
+        if (missing.isNotEmpty()) return "Missing or incompatible shared components: " + missing.joinToString { it.id }
+        if (requirements.sharedSdk) {
+            if (policy != LinuxExecPolicy.DEFAULT) return "SDK requires Crest read-only mounts"
+            val active = SharedTool.entries.mapNotNull { tool ->
+                activeRelease(store, tool)?.takeIf { tool.sdkData || compatibleTool(it, tool, distro.libc) }?.let { tool to it }
+            }.toMap()
+            val missingSdk = SharedAndroidSdk.missingForLayout(store, active)
+            if (missingSdk.isNotEmpty()) return "Missing shared SDK components: " + missingSdk.joinToString { it.id }
+        }
+        return null
     }
 
     internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
@@ -318,10 +357,9 @@ object SharedTools {
                     }
                 }.onFailure { android.util.Log.w("SharedTools", "Private CLI projection failed: $id", it) }.getOrNull()
             }
-            val selected = listOf(SharedTool.NODE, SharedTool.CODEX_ACP, SharedTool.RIPGREP,
-                SharedTool.JQ, SharedTool.FD, SharedTool.NINJA)
-            val projected = selected.mapNotNull { tool ->
-                val release = activeRelease(store, tool) ?: return@mapNotNull null
+            val projected = kernelProjectionTools.mapNotNull { tool ->
+                val release = activeRelease(store, tool)?.takeIf { compatibleTool(it, tool, distro.libc) }
+                    ?: return@mapNotNull null
                 runCatching {
                     tool to ManagedCliProjection.prepareRelease(context, distro,
                         Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
