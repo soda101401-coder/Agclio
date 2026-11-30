@@ -124,7 +124,6 @@ fi
 # file names: the arm64 build has none of these suffixes (the in-app updater asks for the name of its own build)
 SUFFIX=""
 ARCHIVE="antiGem"
-BRIDGE_ARCH="arm64"
 GRADLE_ARGS=(-Pabi="${ABI}")
 if [[ "$ABI" == arm64 ]]; then
     GRADLE_ARGS+=("-PrustRuntimeJniDir=$RUST_JNI_DIR" -PprootProfile=enhanced "-PprootCandidateDir=$PROOT_DIR" "-PprootProvenanceSha256=$PROOT_DIGEST")
@@ -141,7 +140,6 @@ fi
 if [[ "${ABI}" == "x86_64" ]]; then
     SUFFIX="-x86_64"
     ARCHIVE="antiGem-x86_64"
-    BRIDGE_ARCH="amd64"
 elif [[ "${CHROOT}" == "true" ]]; then
     SUFFIX="-chroot"
     ARCHIVE="antiGem-chroot"
@@ -186,11 +184,6 @@ else
     DEBUG_APK="${APKS_SRC}/debug/${ARCHIVE}-debug.apk"
     verify_runtime_apk "$DEBUG_APK"
     cp "$DEBUG_APK" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}-debug.apk"
-
-    # the APK ships the bridge xz-compressed; the uncompressed build is kept under app/build
-    if [[ -f "${ROOT_DIR}/app/build/intermediates/agyIdeBridge/agy_ide_bridge" ]]; then
-        cp "${ROOT_DIR}/app/build/intermediates/agyIdeBridge/agy_ide_bridge" "${OUTPUT_DIR}/agy_ide_bridge-v${VERSION_NAME}-android-${BRIDGE_ARCH}"
-    fi
 fi
 
 echo ""
