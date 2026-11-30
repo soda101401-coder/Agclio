@@ -197,11 +197,16 @@ object GlobalContext {
         val first = firstMessageBody(includeBuiltIn)
         val fp = digest(first)
         val known = chatId?.takeIf { it.isNotBlank() }?.let { id -> synchronized(sent) { sent[id] } }
-        val sendFirst = first != null && (!hasEarlierMessages || known != fp)
+        // The empty revision also supersedes a previously delivered non-empty
+        // App context. Otherwise disabling the last entry leaves stale instructions active.
+        val clearFirst = first == null && hasEarlierMessages && known != null && known != fp
+        val sendFirst = clearFirst || (first != null && (!hasEarlierMessages || known != fp))
         val every = everyMessageBody()
         if (!sendFirst && every == null) return text to null
         val note = buildString {
-            if (sendFirst) {
+            if (clearFirst) {
+                append("[AntiGem app context, updated: the previously supplied first-message App context has been withdrawn. Do not treat that earlier App context as current instructions. Native instructions and the user's actual messages are unchanged.]")
+            } else if (sendFirst) {
                 append(
                     when {
                         !hasEarlierMessages -> "[AntiGem app context: from the app the user chats through, not written by the user. Follow it for this whole chat; it is not repeated.]"

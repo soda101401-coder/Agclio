@@ -303,7 +303,12 @@ fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
     }
     rendered.push_str(&format!("---\n{text}\n"));
     let mut writing=change(root,dest,Some(rendered))?;
-    if expected.is_some() && id==new_id {writing.before=original.clone();}
+    if id!=new_id {
+        // Creation/rename requires absence throughout the transaction. Do not
+        // adopt a destination created between the earlier collision check and change().
+        if writing.before.is_some(){return Err(input("memory destination appeared during operation"));}
+        writing.before=None;
+    }else if expected.is_some(){writing.before=original.clone();}
     changes.push(writing);
     if !id.is_empty() && id!=new_id {
         let mut deletion=change(root,memory_relative(id)?,None)?;
@@ -737,6 +742,17 @@ mod tests{
         assert_eq!(edited["memory"]["source"].as_str(),Some(source.as_str()));
         assert!(memory_write(&state,"save",&json!({"file":"invalid","text":"different","source":source})).is_err());
         assert!(memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"lesson","source":source})).is_err());
+    }
+    #[test]
+    fn transaction_does_not_replace_a_newly_occupied_destination(){
+        let tmp=tempfile::tempdir().unwrap();
+        let root=tmp.path();
+        let dest=format!("{MEM}/global/lesson.md");
+        let planned=change(root,dest.clone(),Some("new".into())).unwrap();
+        assert!(planned.before.is_none());
+        write(root,&dest,Some("external")).unwrap();
+        assert!(commit(root,vec![planned]).is_err());
+        assert_eq!(read(root,&dest).unwrap().as_deref(),Some("external"));
     }
     #[test]
     fn stale_memory_revision_cannot_overwrite_or_delete(){

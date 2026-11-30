@@ -50,6 +50,26 @@ class PromptExpansionTest {
         }
     }
 
+    @Test fun withdrawingLastFirstMessageInstructionIsAcknowledgedOnce() {
+        val gc = ai.antigem.data.context.GlobalContext
+        val key = "withdraw-test:" + java.util.UUID.randomUUID()
+        val entry = ai.antigem.data.context.GlobalContext.Entry(title = "temporary", text = "temporary app rule")
+        gc.upsert(entry)
+        try {
+            val before = checkNotNull(gc.prepare(key, true, "hello", includeBuiltIn = false).second)
+            gc.markAccepted(key, before, includeBuiltIn = false)
+            gc.delete(entry.id)
+            val withdrawn = gc.prepare(key, true, "next", includeBuiltIn = false)
+            assertTrue(withdrawn.first.contains("has been withdrawn"))
+            assertEquals("next", PromptExpansion.collapse(withdrawn.first))
+            assertTrue(!withdrawn.first.contains(entry.text))
+            val revision = checkNotNull(withdrawn.second)
+            assertEquals(revision, gc.prepare(key, true, "next", includeBuiltIn = false).second)
+            gc.markAccepted(key, revision, includeBuiltIn = false)
+            assertEquals(null, gc.prepare(key, true, "next", includeBuiltIn = false).second)
+        } finally { gc.delete(entry.id); gc.forget(key) }
+    }
+
     @Test fun outdatedReceiptCannotMarkNewInstructionsDelivered() {
         val gc = ai.antigem.data.context.GlobalContext
         val entry = ai.antigem.data.context.GlobalContext.Entry(title = "receipt", text = "old receipt")
