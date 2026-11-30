@@ -4,20 +4,17 @@ on:
   push:
     branches: [feature/cli-components, feature/unified-runtime-core, main]
     paths:
-      - 'agy_ide_bridge/pkg/components/**'
-      - 'agy_ide_bridge/pkg/plugins/**'
-      - 'agy_ide_bridge/pkg/codex/**'
+      - 'native/local-bridge/**'
+      - 'native/runtime-core/**'
+      - 'core-runtime/src/main/kotlin/ai/antigem/data/local/SharedTools.kt'
+      - 'core-runtime/src/main/kotlin/ai/antigem/data/local/LocalCliJobs.kt'
       - '.github/workflows/shared-component-checks.yml'
   pull_request:
     paths:
       - 'native/local-bridge/**'
+      - 'native/runtime-core/**'
       - 'core-runtime/src/main/kotlin/ai/antigem/data/local/SharedTools.kt'
       - 'core-runtime/src/main/kotlin/ai/antigem/data/local/LocalCliJobs.kt'
-      - 'agy_ide_bridge/pkg/components/**'
-      - 'agy_ide_bridge/pkg/plugins/**'
-      - 'agy_ide_bridge/pkg/codex/**'
-      - 'agy_ide_bridge/pkg/claude/**'
-      - 'agy_ide_bridge/pkg/opencode/**'
       - '.github/workflows/shared-component-checks.yml'
   workflow_dispatch:
 
@@ -29,9 +26,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: agy_ide_bridge/go.mod
       - name: Verify Rust component workspace
         run: |
           rustup toolchain install 1.92.0 --profile minimal
@@ -39,15 +33,3 @@ jobs:
           cargo +1.92.0 build --locked --manifest-path native/runtime-core/Cargo.toml
           cargo +1.92.0 build --locked --manifest-path native/local-bridge/Cargo.toml
           python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge native/runtime-core/target/debug/agclio-runtime-core
-      - name: Verify component store and archive handlers
-        working-directory: agy_ide_bridge
-        run: go test ./pkg/components
-      - name: Verify shared skill ownership and existing plugin handlers
-        working-directory: agy_ide_bridge
-        run: go test ./pkg/plugins
-      - name: Verify Codex bridge and cloud command contracts
-        working-directory: agy_ide_bridge
-        run: go test ./pkg/codex
-      - name: Verify Claude and OpenCode integration
-        working-directory: agy_ide_bridge
-        run: go test ./pkg/claude ./pkg/opencode
