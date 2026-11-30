@@ -542,11 +542,12 @@ async fn inventory(State(host): State<Host>) -> Response {
 async fn binding(State(host): State<Host>, Path(id): Path<String>) -> Response {
     if !valid_session(&id) {return fail(StatusCode::BAD_REQUEST,"Invalid Claude session id");}
     let instance=host.sessions.lock().await.get(&id).cloned();
-    let Some(instance)=instance else {return fail(StatusCode::NOT_FOUND,"Claude binding absent");};
+    let Some(instance)=instance else {return response(StatusCode::OK,json!({"success":true,"exists":false}));};
     let s=instance.stream.lock().await;
     let mut snapshot=s.snapshot(instance.generation,*instance.reaped.borrow());
     snapshot["success"]=json!(true);
     snapshot["historyOffset"]=json!(instance.history_offset());
+    snapshot["exists"]=json!(true);
     response(StatusCode::OK,snapshot)
 }
 

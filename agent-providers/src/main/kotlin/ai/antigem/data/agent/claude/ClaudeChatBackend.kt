@@ -329,6 +329,25 @@ class ClaudeChatBackend(
                 transcript.reset(conv.id)
                 attachedId = conv.id
             }
+            // Only an explicit user send may publish ownership or start a generation.
+            val prepared = client.prepareSend(conv.id, spawnConfig(), isOnDisk(conv.id))
+            if (attachedId != conv.id || store.currentConversation.value?.id != conv.id) return@launch
+            if (prepared.isFailure) {
+                transcript.addLocalUserMessage(uuid, displayText, atts)
+                transcript.addError("Claude Code 未启动", prepared.exceptionOrNull()?.message ?: "会话绑定失败")
+                transcript.endTurn()
+                emitNow()
+                return@launch
+            }
+            if (prepared.getOrThrow()) {
+                socketJob?.cancel()
+                socketJob = null
+                socket?.close()
+                socket = null
+                outbox.clear()
+                lastSeq = -1
+                processLive = false
+            }
             if (processLive && transcript.isTurnActive) {
                 // Claude is replying: the CLI queues it (command_lifecycle "queued") and delivers it at the next tool
                 // boundary, or as the next turn. Its replay adds it to the chat once it is delivered ("started").
@@ -641,6 +660,11 @@ class ClaudeChatBackend(
     private fun restartOn(modelId: String) {
         backendScope.launch(worker) {
             if (socket == null && !processLive) return@launch // not connected: the next connect sends the new model
+            val id = attachedId
+            if (id != null && client.ownsRustChat(id)) {
+                client.restartSession(id).onFailure { _controlMessages.tryEmit("Claude 重启失败：${it.message}") }
+                return@launch
+            }
             send(ClaudeJson.encodeToString(BridgeConfigFrame(type = "bridge_restart", model = modelId, effort = _effort.value ?: "default")))
         }
     }
@@ -1329,7 +1353,7 @@ class ClaudeChatBackend(
             } else {
                 finishReplay()
             }
-            connect(id, h.state.buffer_start_seq)
+            if (!client.ownsRustChat(id) || h.state.live) connect(id, h.state.buffer_start_seq)
         }.onFailure {
             if (it.isBridgeUnreachable() && BridgeStartup.isStartingUp()) {
                 // the app just started and the local server is not up yet: keep loading and try again
@@ -1375,6 +1399,7 @@ class ClaudeChatBackend(
 
     private fun ensureConnected(id: String) {
         if (socketJob?.isActive == true) return
+        if (client.ownsRustChat(id) && !awaitingProcess && !processLive && outbox.isEmpty()) return
         connect(id, if (lastSeq >= 0) lastSeq + 1 else -1)
     }
 

@@ -110,9 +110,32 @@ class ClaudeBridgeClient(
     private fun <T> unsupportedRustMutation(id: String): Result<T>? =
         if (RustClaudeRuntime.ownsChat(id)) Result.failure(IllegalStateException("Claude Rust 会话尚不支持此管理操作。")) else null
 
-    suspend fun history(sessionId: String, full: Boolean = false): Result<ClaudeHistoryResponse> =
-        rustSession<ClaudeHistoryResponse>(sessionId) { it.history(full) }
-            ?: get("/sessions/$sessionId/history" + if (full) "?full=1" else "")
+    suspend fun prepareSend(id: String, spawn: BridgeConfigFrame, existing: Boolean): Result<Boolean> =
+        try {
+            Result.success(RustClaudeRuntime.prepareSend(id, org.json.JSONObject(ClaudeJson.encodeToString(spawn)), existing))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+
+    fun ownsRustChat(id: String) = RustClaudeRuntime.ownsChat(id)
+
+    suspend fun history(sessionId: String, full: Boolean = false): Result<ClaudeHistoryResponse> {
+        if (RustClaudeRuntime.ownsChat(sessionId)) {
+            try {
+                val binding = RustClaudeRuntime.recoverBinding(sessionId)
+                if (binding != null) return Result.success(ClaudeJson.decodeFromString<ClaudeHistoryResponse>(binding.history(full)))
+                // Read-only legacy transcript access after Host replacement.
+                // No execution fallback or writes to the transcript.
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                return Result.failure(failure)
+            }
+        }
+        return get("/sessions/$sessionId/history" + if (full) "?full=1" else "")
+    }
 
     suspend fun rename(sessionId: String, title: String): Result<BridgeSimpleResponse> =
         unsupportedRustMutation<BridgeSimpleResponse>(sessionId) ?: post("/sessions/$sessionId/title", ClaudeJson.encodeToString(ClaudeTitleRequest(title)))
@@ -246,7 +269,7 @@ class ClaudeBridgeClient(
 
     /** Saves an attachment of chat [sessionId] on the bridge; Claude is given its path. */
     suspend fun saveAttachment(sessionId: String, name: String, mimeType: String, base64: String): Result<ClaudeSavedAttachment> =
-        unsupportedRustMutation<ClaudeSavedAttachment>(sessionId) ?: call(Request.Builder().url(url("/attachments")).post(ClaudeJson.encodeToString(ClaudeAttachmentSave(sessionId, name, mimeType, base64)).toRequestBody(jsonType)).build(), slowClient)
+        call(Request.Builder().url(url("/attachments")).post(ClaudeJson.encodeToString(ClaudeAttachmentSave(sessionId, name, mimeType, base64)).toRequestBody(jsonType)).build(), slowClient)
 
     suspend fun sandbox(): Result<ClaudeSandboxInfo> = call(Request.Builder().url(url("/sandbox")).get().build(), slowClient)
 

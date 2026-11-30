@@ -61,6 +61,8 @@ type Manager struct {
 
 	mu       sync.Mutex
 	sessions map[string]*Session
+	// Serializes native ownership publication against session REST mutations.
+	ownerMu sync.RWMutex
 
 	infoMu     sync.Mutex
 	infoCache  map[string]cachedValue // `initialize` by the folder it ran in (its project's skills and commands)
@@ -307,6 +309,9 @@ func (s *Session) Configure(o SpawnOptions) {
 func (s *Session) Write(line []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.mgr.rustOwnsSession(s.ID) {
+		return errors.New("Claude session execution belongs to Rust")
+	}
 	if s.cmd == nil {
 		if err := s.spawnLocked(); err != nil {
 			return err
