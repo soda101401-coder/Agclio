@@ -70,12 +70,15 @@ class RuntimeHostService : Service() {
                         val id = checkNotNull(data.getString("requestId"))
                         val entry = checkNotNull(jobs[id]) { "Unknown execution; not restarted" }
                         require(entry.session.generation == generation) { "Execution belongs to an earlier service generation" }
+                        require(entry.session.packageAction == null || !entry.active) {
+                            "Package transaction cannot be safely interrupted; wait for native completion"
+                        }
                         stopEntry(entry)
                         respond(reply, data) {}
                     }
                     RuntimeHostProtocol.STOP_ALL -> {
                         require(data.getString("generation") == generation) { "Service generation changed" }
-                        jobs.values.filter { it.active && it.session.generation == generation }.forEach(::stopEntry)
+                        jobs.values.filter { it.active && it.session.generation == generation && it.session.packageAction == null }.forEach(::stopEntry)
                         respond(reply, data) {}
                     }
                     RuntimeHostProtocol.DNS -> dnsRequest(reply, data)
@@ -139,9 +142,17 @@ class RuntimeHostService : Service() {
             require(RuntimeHostProtocol.validId(id))
             if (claims.contains(id)) { publish(); idleIfNeeded(); return START_NOT_STICKY }
             val interactive = intent.getBooleanExtra("pty", false)
+            val packageAction = intent.getStringExtra("packageAction")?.let(LinuxSystemManagement.Action::valueOf)
+            val packageName = intent.getStringExtra("packageName").orEmpty()
             val command = intent.getStringExtra("command")
             if (!interactive) require(!command.isNullOrBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
             val distro = intent.getStringExtra("distro")?.let(LinuxTerminalRuntime::valueOf)
+            if (packageAction != null) {
+                require(!interactive && distro != null && command == LinuxSystemManagement.packageCommand(distro, packageAction, packageName))
+                require(jobs.values.none { it.active && it.distro == distro && it.session.packageAction != null }) {
+                    "Another managed package transaction is active"
+                }
+            }
             val rows = intent.getIntExtra("rows", 24)
             val cols = intent.getIntExtra("cols", 80)
             val cwd = intent.getStringExtra("cwd")
@@ -155,7 +166,8 @@ class RuntimeHostService : Service() {
                 android.os.Process.myPid(), RuntimeHostPhase.STARTING,
                 kind = if (!interactive) RuntimeHostKind.COMMAND else
                     if (distro == null) RuntimeHostKind.ANDROID_PTY else RuntimeHostKind.LINUX_PTY,
-                rows = rows, cols = cols), distro)
+                rows = rows, cols = cols, packageAction = packageAction?.name,
+                packageName = packageName.takeIf { packageAction != null }), distro)
             if (interactive) entry.pty = RuntimeHostPty()
             jobs[id] = entry
             reconcileDns()
@@ -435,7 +447,7 @@ class RuntimeHostService : Service() {
     }
 
     private fun stopEntry(entry: Entry) {
-        if (!entry.active) return
+        if (!entry.active || entry.session.packageAction != null) return
         entry.stop = true
         entry.session = entry.session.copy(phase = RuntimeHostPhase.STOPPING)
         entry.execution?.let { execution -> scope.launch { runCatching { execution.terminateTree() } } }

@@ -168,7 +168,15 @@ object RuntimeHostClient {
 
     /** Invoke only from a visible user action, after connect. No automatic replay. */
     fun start(context: Context, command: String, distro: LinuxTerminalRuntime? = null,
-        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT): String {
+        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT): String =
+        startCommand(context, command, distro, policy, null, "")
+
+    internal fun startPackage(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
+        action: LinuxSystemManagement.Action, value: String): String =
+        startCommand(context, LinuxSystemManagement.packageCommand(distro, action, value), distro, policy, action, value)
+
+    private fun startCommand(context: Context, command: String, distro: LinuxTerminalRuntime?,
+        policy: LinuxExecPolicy, packageAction: LinuxSystemManagement.Action?, packageName: String): String {
         require(command.isNotBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
         val current = checkNotNull(snapshot.value) { "Connect to runtime service first" }
         check(synchronized(lock) { connection?.remote != null }) { "Runtime service disconnected" }
@@ -179,6 +187,8 @@ object RuntimeHostClient {
             putExtra("generation", current.generation)
             putExtra("requestId", id)
             putExtra("command", command)
+            putExtra("packageAction", packageAction?.name)
+            putExtra("packageName", packageName)
             putExtra("distro", distro?.name)
             putExtra("policy", policy.name)
         })
