@@ -327,14 +327,6 @@ class ClaudeBridgeClient(
     /** action: install | update */
     suspend fun startCliJob(action: String): Result<ClaudeCliJobResponse> = post("/cli/$action")
 
-    /** Dictation relay: send 16 kHz mono s16le PCM as binary frames; transcript frames come back as text. */
-    fun openVoice(language: String, listener: WebSocketListener): WebSocket {
-        check(AuthPreferences.isRemoteEndpoint()) { "Claude 本地语音转录尚未接入 Rust，请使用系统语音输入。" }
-        val httpUrl = url("/voice").toHttpUrl().newBuilder().addQueryParameter("language", language).build()
-        val request = Request.Builder().url(httpUrl.toString().replaceFirst("http", "ws")).build()
-        return bridge.wsClient.newWebSocket(request, listener)
-    }
-
     /**
      * Attaches to a session's WebSocket. Frames with `seq >= since` still in the bridge buffer are replayed first
      * (`since = -1`: no replay). Spawn options apply when the bridge starts the process for the first message.
