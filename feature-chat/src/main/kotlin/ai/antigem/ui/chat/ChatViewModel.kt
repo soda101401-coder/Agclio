@@ -1680,10 +1680,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             claudeBackend.refreshInfo(force = true)
         }
         if (isClaudeEnabled) claudeAccount.refreshStatus()
-        // Claude goes through the same bridge as AGY: follow the bridge coming and going
+        // Remote Agents still share the legacy bridge. Local Agents recover from
+        // the authenticated Rust host, independently of AGY Hub availability.
+        val remoteConnection = combine(authPreferences.observeRemoteMode(),
+            authPreferences.agyBridgeHttpUrl, authPreferences.agyHubUrl) { _, _, _ ->
+            AuthPreferences.isRemoteEndpoint()
+        }.distinctUntilChanged()
         viewModelScope.launch {
             var wasOnline: Boolean? = null
-            systemConnectionState.map { it.isBridgeOnline }.distinctUntilChanged().collect { online ->
+            combine(remoteConnection, systemConnectionState) { remote, state ->
+                state.isBridgeOnline.takeIf { remote }
+            }.distinctUntilChanged().collect { online ->
+                if (online == null || !AuthPreferences.isRemoteEndpoint()) {
+                    wasOnline = null
+                    return@collect
+                }
                 if (isOpenCodeEnabled && online && wasOnline == false) openCodeBackend.retryConnections()
                 if (isCodexEnabled && online && wasOnline == false) codexBackend.retryConnections()
                 if (isClaudeEnabled) {
@@ -1694,6 +1705,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     if (!online && wasOnline == true) claudeAccount.onBridgeOffline()
                 }
                 wasOnline = online
+            }
+        }
+        viewModelScope.launch {
+            val server = ai.antigem.data.local.LocalServerManager
+            combine(remoteConnection, server.rustHostStatus) { remote, status ->
+                if (remote || status !is ai.antigem.data.local.LocalServerStatus.Running) null
+                else server.rustHostConnection().generation
+            }.distinctUntilChanged().collect { generation ->
+                if (generation == null || AuthPreferences.isRemoteEndpoint()) return@collect
+                val connection = server.rustHostConnection()
+                if (connection.generation != generation ||
+                    connection.status !is ai.antigem.data.local.LocalServerStatus.Running) return@collect
+                // Retry reads and existing session attachments only. Each native
+                // client still validates its own runtime, ownership and binding.
+                if (isOpenCodeEnabled && ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(application))
+                    openCodeBackend.retryConnections()
+                if (isCodexEnabled && ai.antigem.data.local.RustCodexRuntime.canRun(application))
+                    codexBackend.retryConnections()
+                if (isClaudeEnabled && ai.antigem.data.local.RustClaudeRuntime.managesLocal()) {
+                    claudeAccount.refreshStatus()
+                    claudeBackend.retryConnections()
+                }
             }
         }
         // a chat hit "not logged in": the cached status is stale
