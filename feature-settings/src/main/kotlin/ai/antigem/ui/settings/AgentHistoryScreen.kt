@@ -419,7 +419,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
         ensureActive()
         r.onSuccess { (c, t) ->
             // The bridge sends a bare chat (only the id) when it has no details: keep the list's.
-            if (c.title.isNotBlank() || c.updated > 0) info = c
+            if (c.file.isNotBlank()) info = c
             original = t
             text = t
             loadError = null
@@ -436,7 +436,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             saving = true
             error = null
             scope.launch {
-                MemoryBridgeClient.historySave(chat.chatId, text, storageScope).onSuccess {
+                MemoryBridgeClient.historySave(chat.chatId, text, storageScope, expected = info to original).onSuccess {
                     AgentMemory.changed()
                     onClose()
                 }.onFailure {
@@ -446,7 +446,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             }
         },
         onBack = { if (!busy) onClose() },
-        canSave = !busy && !loading && failed == null && !tooLarge && text != original
+        canSave = !busy && !loading && failed == null && info.file.isNotBlank() && !tooLarge && text != original
     ) {
         Column(Modifier.fillMaxWidth()) {
             val meta = listOfNotNull(
@@ -510,9 +510,9 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             Spacer(Modifier.height(8.dp))
             DsButton(
                 text = if (removing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.browser_screen_remove),
-                onClick = { if (!busy && !loading && failed == null) confirmRemove = true },
+                onClick = { if (!busy && !loading && failed == null && info.file.isNotBlank()) confirmRemove = true },
                 kind = DsButtonKind.TEXT,
-                enabled = !busy && !loading && failed == null,
+                enabled = !busy && !loading && failed == null && info.file.isNotBlank(),
                 contentColor = MaterialTheme.colorScheme.error,
                 minHeight = 36.dp
             )
@@ -527,11 +527,11 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
                 confirmRemove = false
-                if (busy || loading || failed != null) return@DsConfirmDialog
+                if (busy || loading || failed != null || info.file.isBlank()) return@DsConfirmDialog
                 removing = true
                 error = null
                 scope.launch {
-                    MemoryBridgeClient.deleteHistory(chat.chatId, storageScope).onSuccess {
+                    MemoryBridgeClient.deleteHistory(chat.chatId, storageScope, expected = info to original).onSuccess {
                         AgentMemory.changed()
                         onClose()
                     }.onFailure {
