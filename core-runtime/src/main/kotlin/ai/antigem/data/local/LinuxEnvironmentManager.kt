@@ -217,17 +217,22 @@ object LinuxEnvironmentManager {
             require(config.getString("architecture") == "arm64" && config.getString("os") == "linux") {
                 "Image is not Linux ARM64"
             }
-            require(stage.toFile().usableSpace >= layer.second + MAX_EXPANDED + 64L * 1024 * 1024) {
+            val cache = imageCache(context, distro)
+            val archive = File(cache, layer.first.substringAfter(':') + ".blob")
+            require(stage.toFile().usableSpace >= layer.second + MAX_EXPANDED + 64L * 1024 * 1024 &&
+                cache.usableSpace >= layer.second + 64L * 1024 * 1024) {
                 "Insufficient storage for verified layer and bounded extraction"
             }
-            val archive = stage.resolve("layer.tar.gz").toFile()
             downloadVerified("$registry/blobs/${layer.first}", token, layer.first, layer.second, archive) { percent ->
                 update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, percent))
             }
             update(distro, LinuxInstallStatus(LinuxInstallPhase.EXTRACTING))
             val root = Files.createDirectory(stage.resolve("rootfs"))
             extract(archive, root)
-            Files.delete(archive.toPath())
+            // Keep the verified layer for reset/retry; remove only recognized old cache entries.
+            cache.listFiles()?.filter { it.name != archive.name &&
+                it.name.matches(Regex("[a-f0-9]{64}\\.blob(\\.partial)?")) &&
+                Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }?.forEach { Files.deleteIfExists(it.toPath()) }
             update(distro, LinuxInstallStatus(LinuxInstallPhase.VERIFYING))
             require(rootfsProblem(root.toFile(), distro) == null) { rootfsProblem(root.toFile(), distro) ?: "Invalid guest" }
             Files.writeString(stage.resolve("image"), distro.image + "\n", java.nio.file.StandardOpenOption.CREATE_NEW)
@@ -235,6 +240,16 @@ object LinuxEnvironmentManager {
                 .use { it.force(true) }
             currentCoroutineContext().ensureActive()
         }
+    }
+
+    private fun imageCache(context: Context, distro: LinuxTerminalRuntime): File {
+        val base = File(context.cacheDir.canonicalFile, "linux-image-cache-v1")
+        val dir = File(base, distro.container)
+        for (path in listOf(base, dir)) {
+            require(path.canonicalFile == path.absoluteFile)
+            if (!path.mkdir()) require(Files.isDirectory(path.toPath(), NOFOLLOW_LINKS))
+        }
+        return dir
     }
 
     private fun rootfsProblem(root: File, distro: LinuxTerminalRuntime): String? {
@@ -325,38 +340,99 @@ object LinuxEnvironmentManager {
         return sha to size
     }
 
+    internal fun validRange(value: String?, start: Long, size: Long): Boolean =
+        start in 1 until size && value == "bytes $start-${size - 1}/$size"
+
+    private suspend fun verifiedFile(file: File, expected: String, size: Long): Boolean {
+        if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) || file.length() != size) return false
+        val hash = MessageDigest.getInstance("SHA-256")
+        Files.newInputStream(file.toPath(), NOFOLLOW_LINKS).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val n = input.read(buffer)
+                if (n < 0) break
+                hash.update(buffer, 0, n)
+            }
+        }
+        return "sha256:" + hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == expected
+    }
+
     internal suspend fun downloadVerified(
         url: String, token: String?, expected: String, size: Long, file: File, progress: (Int) -> Unit
     ) {
-        require(size > 0 && validDigest(expected))
-        val hash = MessageDigest.getInstance("SHA-256")
-        var received = 0L
-        var lastPercent = -1
-        http.newCall(request(url, token)).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("Registry HTTP ${response.code}")
-            val body = response.body ?: throw IOException("Empty image layer")
-            body.byteStream().use { input ->
-                file.outputStream().buffered().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        received += count
-                        require(received <= size) { "Image exceeds declared size" }
-                        hash.update(buffer, 0, count)
-                        output.write(buffer, 0, count)
-                        val percent = (received * 100 / size).toInt()
-                        if (percent != lastPercent) {
-                            progress(percent)
-                            lastPercent = percent
+        require(size in 1..MAX_COMPRESSED && validDigest(expected))
+        val path = file.toPath()
+        val partial = File(file.parentFile, file.name + ".partial")
+        val part = partial.toPath()
+        for (p in listOf(path, part)) require(Files.notExists(p, NOFOLLOW_LINKS) ||
+            Files.isRegularFile(p, NOFOLLOW_LINKS)) { "Unsafe layer cache path" }
+        if (verifiedFile(file, expected, size)) { progress(100); return }
+        Files.deleteIfExists(path)
+        if (partial.length() > size || partial.length() == size && !verifiedFile(partial, expected, size))
+            Files.deleteIfExists(part)
+        if (partial.length() < size) {
+            var received = partial.length()
+            progress((received * 100 / size).toInt())
+            var retry: Boolean
+            do {
+                currentCoroutineContext().ensureActive()
+                val req = request(url, token).newBuilder().apply {
+                    if (received > 0) header("Range", "bytes=$received-")
+                }.build()
+                retry = false
+                http.newCall(req).execute().use { response ->
+                    if (received > 0 && response.code == 416) {
+                        Files.deleteIfExists(part)
+                        received = 0
+                        retry = true
+                        return@use
+                    }
+                    val append = response.code == 206
+                    if (append) require(validRange(response.header("Content-Range"), received, size)) {
+                        "Unexpected registry Content-Range"
+                    }
+                    else {
+                        if (response.code != 200) throw IOException("Registry HTTP ${response.code}")
+                        received = 0
+                    }
+                    val body = response.body ?: throw IOException("Empty image layer")
+                    require(body.contentLength() == -1L || body.contentLength() == size - received) {
+                        "Registry layer content length mismatch"
+                    }
+                    val options = if (append) arrayOf<java.nio.file.OpenOption>(java.nio.file.StandardOpenOption.CREATE,
+                        java.nio.file.StandardOpenOption.WRITE, java.nio.file.StandardOpenOption.APPEND, NOFOLLOW_LINKS)
+                    else arrayOf<java.nio.file.OpenOption>(java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE,
+                        java.nio.file.StandardOpenOption.TRUNCATE_EXISTING, NOFOLLOW_LINKS)
+                    body.byteStream().use { input ->
+                        Files.newOutputStream(part, *options).buffered().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            var last = -1
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                require(count.toLong() <= size - received) { "Image exceeds declared size" }
+                                output.write(buffer, 0, count)
+                                received += count
+                                val percent = (received * 100 / size).toInt()
+                                if (percent != last) { progress(percent); last = percent }
+                            }
                         }
                     }
+                    require(received == size) { "Incomplete image layer; partial retained for retry" }
                 }
-            }
+            } while (retry)
         }
-        val actual = "sha256:" + hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-        require(received == size && actual == expected) { "Image layer size or SHA-256 mismatch" }
+        currentCoroutineContext().ensureActive()
+        if (!verifiedFile(partial, expected, size)) {
+            Files.deleteIfExists(part)
+            throw IOException("Image layer SHA-256 mismatch")
+        }
+        java.nio.channels.FileChannel.open(part, java.nio.file.StandardOpenOption.WRITE, NOFOLLOW_LINKS)
+            .use { it.force(true) }
+        Files.move(part, path, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        progress(100)
     }
 
     // No absolute archive paths, traversal, or OCI whiteouts. Absolute guest symlink TARGETS
