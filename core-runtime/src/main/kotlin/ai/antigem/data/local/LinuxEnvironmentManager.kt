@@ -626,10 +626,8 @@ object LinuxEnvironmentManager {
         val guestEnv = buildMap {
             put("HOME", "/root")
             put("PATH", tools.path(GUEST_PATH))
-            if (tools.cliPath("agy") != null || tools.privateCliPaths.any { it.startsWith("/opt/agclio/kernel-cli/agy/") })
-                put("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
-            if (tools.cliPath("opencode") != null || tools.privateCliPaths.any { it.startsWith("/opt/agclio/kernel-cli/opencode/") })
-                put("OPENCODE_DISABLE_AUTOUPDATE", "1")
+            if (tools.cliPath("agy") != null) put("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+            if (tools.cliPath("opencode") != null) put("OPENCODE_DISABLE_AUTOUPDATE", "1")
             put("TERM", "xterm-256color")
             put("TMPDIR", "/tmp")
             tools.guestRoot(SharedTool.JAVA).takeIf(String::isNotEmpty)?.let { put("JAVA_HOME", it) }

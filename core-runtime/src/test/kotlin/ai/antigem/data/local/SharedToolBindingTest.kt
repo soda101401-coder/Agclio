@@ -38,6 +38,20 @@ class SharedToolBindingTest {
         assertTrue(SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.KERNEL_EXEC).mounts.isEmpty())
     }
 
+    @Test fun privateKernelCliPathsAreResolvedWithoutWritableMounts() {
+        val paths = listOf("/opt/agclio/kernel-cli/opencode/2.2.2", "/opt/agclio/kernel-cli/agy/1.5.16",
+            "/opt/agclio/kernel-cli/claude/2.1.112", "/opt/agclio/kernel-tools/codex/0.169.0/bin")
+        val binding = SharedTools.Binding(emptyList(), privateCliPaths = paths)
+        assertEquals("${paths[0]}/opencode", binding.cliPath("opencode"))
+        assertEquals("${paths[1]}/agy", binding.cliPath("agy"))
+        assertEquals("${paths[2]}/claude", binding.cliPath("claude"))
+        assertEquals("${paths[3]}/codex", binding.cliPath("codex"))
+        assertNull(binding.cliPath("unknown"))
+        assertTrue(binding.encodedMounts().isEmpty())
+        assertNull(binding.copy(privateCliPaths = paths + "/opt/agclio/kernel-cli/agy/1.5.18").cliPath("agy"))
+        assertNull(binding.copy(privateCliPaths = listOf("/opt/agclio/kernel-cli/agy/1.5.16/unexpected")).cliPath("agy"))
+    }
+
     @Test fun redirectedComponentCannotBeMounted() {
         val store = File(temp.root, "components").apply { mkdirs() }
         val other = File(temp.root, "other")

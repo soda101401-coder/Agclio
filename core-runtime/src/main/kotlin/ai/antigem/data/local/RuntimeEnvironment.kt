@@ -201,6 +201,13 @@ sealed class RuntimeEnvironment {
         override val projectsPath = if (workspace != null) "/workspace" else LinuxEnvironmentManager.GUEST_PROJECTS
         override val shell = "/bin/sh"
         internal fun sharedCliPath(id: String): String? = tools.cliPath(id)
+        internal fun resolveManagedCli(id: String): String? {
+            if (distro.libc != RuntimeLibc.GLIBC || id !in setOf("agy", "claude", "opencode", "codex")) return null
+            val installed = SharedTools.portableCliVersion(context, id) ?: return null
+            val selected = tools.cliPath(id)
+                ?: throw java.io.IOException("Selected $id $installed cannot be bound to the independent Linux runtime")
+            return selected
+        }
         internal fun prepareManagedAgy(): String? = tools.cliMount("agy")?.let {
             ManagedCliProjection.prepare(context, distro, it, "managed-hub", "agy")
         }
@@ -441,6 +448,11 @@ object RuntimeEnvironments {
 
     /** OpenCode serve, native TUI and ACP use the same kernel-exec policy.
      * The selected distro and user settings are unchanged; no fallback to Crest. */
+    /** If an app-managed release is installed, use its exact launch snapshot or report a binding error.
+     * A user-installed CLI remains available when no managed release exists. */
+    fun resolveManagedCli(runtime: RuntimeEnvironment, id: String): String? =
+        (runtime as? RuntimeEnvironment.IndependentLinux)?.resolveManagedCli(id)
+
     fun openCodeExecution(context: Context, runtime: RuntimeEnvironment, workspace: File? = null): RuntimeEnvironment {
         val distro = independentDistro(runtime) ?: return runtime
         return independentLinux(context, distro, LinuxExecPolicy.KERNEL_EXEC, workspace)

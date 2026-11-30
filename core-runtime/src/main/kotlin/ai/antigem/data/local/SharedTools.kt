@@ -303,7 +303,15 @@ object SharedTools {
         fun path(base: String): String = (privateCliPaths + privateTools.values.map { "$it/bin" } + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
         fun encodedMounts(): String = (mounts + sdk?.mounts.orEmpty()).joinToString("\n") { "${it.source}:${it.guest}" }
         fun cliMount(id: String): Mount? = mounts.firstOrNull { it.guest == "/opt/agclio/cli/$id" }
-        fun cliPath(id: String): String? = cliMount(id)?.let { "${it.pathEntry}/$id" }
+        fun cliPath(id: String): String? {
+            cliMount(id)?.let { return "${it.pathEntry}/$id" }
+            val paths = when (id) {
+                "codex" -> Regex("/opt/agclio/kernel-tools/codex/[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}/bin")
+                "opencode", "claude", "agy" -> Regex("/opt/agclio/kernel-cli/$id/[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}")
+                else -> return null
+            }
+            return privateCliPaths.singleOrNull(paths::matches)?.let { "$it/$id" }
+        }
         fun guestRoot(tool: SharedTool): String = privateTools[tool] ?: mounts.firstOrNull {
             it.guest == "/opt/agclio/tools/${tool.id}"
         }?.guest.orEmpty()

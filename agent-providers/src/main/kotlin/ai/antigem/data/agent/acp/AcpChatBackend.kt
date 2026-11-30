@@ -427,15 +427,19 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
         // Old discovery records may contain the previous managed release's
         // private absolute path. Resolve built-in managed commands on each launch.
-        val configured = if (provider.id == "agy") listOf("agy", "acp", "--disable-telemetry") else provider.command
+        val managed = when (provider.id) {
+            "agy", "opencode" -> RuntimeEnvironments.resolveManagedCli(runtime, provider.id)
+            else -> null
+        }
+        val configured = if (provider.id == "agy") listOf(managed ?: "agy", "acp", "--disable-telemetry") else provider.command
         val first = configured.firstOrNull().orEmpty()
         val commandForRuntime = if (first.startsWith("/opt/agclio/") &&
-            provider.id in setOf("codex", "agy") &&
+            provider.id == "codex" &&
             first.substringAfterLast('/') == if (provider.id == "codex") "codex-acp" else "agy") {
             listOf(first.substringAfterLast('/')) + configured.drop(1)
         } else configured
         val command = when {
-            provider.id == "opencode" -> (find("opencode") ?: find("$home/.opencode/bin/opencode"))?.let { listOf(it, "acp") } ?: provider.command
+            provider.id == "opencode" -> (managed ?: find("opencode") ?: find("$home/.opencode/bin/opencode"))?.let { listOf(it, "acp") } ?: provider.command
             applyPermissionMode && provider.id == "agy" && AcpPreferences.get(app).agyFullAccess ->
                 commandForRuntime + "--dangerously-skip-permissions"
             else -> commandForRuntime
