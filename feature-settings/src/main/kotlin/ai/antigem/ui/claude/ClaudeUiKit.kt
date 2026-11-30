@@ -1,95 +1,17 @@
 package ai.antigem.ui.claude
 
-import ai.antigem.ui.designsystem.DsStatusPill
-
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import ai.antigem.theme.AppColors
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.QuotaAmber
-import ai.antigem.theme.QuotaGreen
-import ai.antigem.theme.QuotaRed
-import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsMetricBar
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
-
-@Composable
-fun claudeCardColor(): Color = dsGroupedCardColor()
-
-/** Navigation card matching the soft 22dp grouped settings cards. */
-@Composable
-fun ClaudeNavCard(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    badge: String? = null,
-    badgeColor: Color = AppColors.primary,
-    @Suppress("UNUSED_PARAMETER") tint: Color = AppColors.primary,
-    onClick: () -> Unit
-) {
-    DsGroupedCard {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, null, tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.settingsSize))
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    subtitle, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (badge != null) {
-                Spacer(Modifier.width(8.dp))
-                DsStatusPill(label = badge, dotColor = badgeColor)
-            }
-            Spacer(Modifier.width(6.dp))
-            Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f), modifier = Modifier.size(20.dp))
-        }
-    }
-}
 
 /** Plain soft 22dp grouped content card. */
 @Composable
@@ -97,12 +19,6 @@ fun ClaudeCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     DsGroupedCard(modifier = modifier) {
         Column(Modifier.padding(16.dp)) { content() }
     }
-}
-
-fun usageColor(fraction: Double): Color = when {
-    fraction >= 0.9 -> QuotaRed
-    fraction >= 0.7 -> QuotaAmber
-    else -> QuotaGreen
 }
 
 /** One plan-limit bar: label, percent used, reset time. */
@@ -123,35 +39,6 @@ fun UsageBar(label: String, usedFraction: Double, resetText: String?, modifier: 
         modifier = modifier,
         tone = tone
     )
-}
-
-/** Small pill used in the chat controls strip. */
-@Composable
-fun ControlChip(
-    text: String,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    color: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-    highlighted: Boolean = false,
-    onClick: (() -> Unit)? = null
-) {
-    Surface(
-        modifier = modifier.clip(RoundedCornerShape(AntiGemDesign.radii.pill)).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
-        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-        color = if (highlighted) dsSoftSelectedFill() else dsGroupedCardColor(),
-        border = BorderStroke(
-            AntiGemDesign.borders.hairline,
-            if (highlighted) color.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-        )
-    ) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                Icon(icon, null, tint = color, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-            }
-            Text(text, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
-        }
-    }
 }
 
 /** "in 2h 14m" / "Tue 09:00" for an ISO-8601 or epoch-seconds reset time. */
