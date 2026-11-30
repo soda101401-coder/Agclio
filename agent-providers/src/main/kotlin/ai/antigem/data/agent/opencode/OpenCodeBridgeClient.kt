@@ -267,6 +267,20 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
     }
 
+    /** Use the existing local v2 binding, without starting or replacing a server.
+     * The native location response supplies the canonical directory. */
+    suspend fun nativePtyManager(directory: String? = null): OpenCodePtyManager {
+        val location = mcpLocation(directory)
+        check(location.native && location.connection != null) { "OpenCode native service is not running" }
+        val first = api("GET", "/pty", location = location).getOrThrow()
+        val canonical = OpenCodePtyProtocol.directory(first)
+        val pinned = McpLocation(canonical, location.base, location.native, location.runtimeId, location.connection)
+        checkLocation(pinned, requireRunning = true)
+        return OpenCodePtyManager(canonical, location.connection.generation) { method, route, body ->
+            api(method, route, body, pinned).getOrThrow()
+        }
+    }
+
     // ---- OpenCode API (relayed)
 
     /** Location-owned operations must not jump to another runtime generation or server. */
