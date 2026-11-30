@@ -92,7 +92,7 @@ internal object RustAgyHubRuntime {
             val before = status()
             if (before.optString("phase") != "starting" || before.optInt("port") != plan.port) return null
             val candidate = probe().optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } ?: return null
-            val loggedIn = RuntimeBridgeHooks.verifyAgyHubRpc("http://127.0.0.1:"+plan.port,
+            val auth = RuntimeBridgeHooks.verifyAgyHubRpc("http://127.0.0.1:"+plan.port,
                 AuthPreferences.buildFramedHeader(plan.framedToken), candidate) ?: return null
             val after = probe()
             if (after.optString("csrfCandidate") != candidate ||
@@ -100,7 +100,7 @@ internal object RustAgyHubRuntime {
                 AuthPreferences.isRemoteEndpoint() ||
                 AuthPreferences.currentFramedHeader != AuthPreferences.buildFramedHeader(plan.framedToken)) return null
             return LocalServerManager.AgyHubRpcBinding(session.generation, generation,
-                plan.port, AuthPreferences.buildFramedHeader(plan.framedToken), candidate, loggedIn)
+                plan.port, AuthPreferences.buildFramedHeader(plan.framedToken), candidate, auth.loggedIn, auth.accountIdentity)
         }
 
         fun status(): JSONObject = session.agyHubStatus().also {

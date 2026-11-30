@@ -61,15 +61,19 @@ object LocalServerManager {
         val selected: Boolean = false,
         val port: Int? = null,
         val hostGeneration: String? = null,
+        val accountRevision: Long = 0,
     )
 
     // Secret-bearing class deliberately has no generated toString.
     class AgyHubRpcBinding internal constructor(
         val hostGeneration: String, val generation: Long, val port: Int,
         val framedHeader: String, val csrf: String, val loggedIn: Boolean,
+        internal val accountIdentity: String?,
     )
 
     @Volatile private var agyHubRpcBinding: AgyHubRpcBinding? = null
+    private var observedAccount: String? = null
+    private var accountRevision = 0L
 
     fun ownsAgyHub(): Boolean = agyHubPreviewPort != null && !AuthPreferences.isRemoteEndpoint()
 
@@ -117,8 +121,16 @@ object LocalServerManager {
     private fun publishAgyHubPreview(phase: AgyHubPreviewPhase, binding: RustAgyHubRuntime.Binding? = null,
                                      rpc: AgyHubRpcBinding? = null) {
         agyHubRpcBinding = rpc
+        // Unknown identity is not evidence of an account switch. Logout and
+        // positively identified accounts are the only identity observations.
+        val identity = rpc?.let { if (it.loggedIn) it.accountIdentity else "signed-out" }
+        if (identity != null && observedAccount != identity) {
+            observedAccount = identity
+            accountRevision++
+        }
+        if (agyHubPreviewPort == null) observedAccount = null
         _agyHubPreviewStatus.value = AgyHubPreviewStatus(phase, binding?.generation, rpc?.loggedIn,
-            agyHubPreviewPort != null, agyHubPreviewPort, binding?.session?.generation)
+            agyHubPreviewPort != null, agyHubPreviewPort, binding?.session?.generation, accountRevision)
     }
     private val _agyHubPreviewStatus = MutableStateFlow(AgyHubPreviewStatus())
     val agyHubPreviewStatus: StateFlow<AgyHubPreviewStatus> = _agyHubPreviewStatus.asStateFlow()

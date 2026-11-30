@@ -53,7 +53,10 @@ private fun boundHubEndpoint(value: String) =
  * Bind URL, bridge status token and headers per operation; the shared legacy language service retains its original base URL after endpoint switches.
  */
 internal suspend fun <T> withAgyHub(hubUrl: String, block: (LanguageServerServiceClient) -> T): Result<T> =
-    withContext(Dispatchers.IO) {
+    withAgyHubTimeout(hubUrl, 25, block)
+
+internal suspend fun <T> withAgyHubTimeout(hubUrl: String, seconds: Long,
+    block: (LanguageServerServiceClient) -> T): Result<T> = withContext(Dispatchers.IO) {
         try {
             val hub = boundHubEndpoint(hubUrl)
             require(hub.username.isEmpty() && hub.password.isEmpty() && hub.query == null && hub.fragment == null)
@@ -79,7 +82,8 @@ internal suspend fun <T> withAgyHub(hubUrl: String, block: (LanguageServerServic
                 .protocols(if (hub.isHttps) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1)
                     else listOf(Protocol.H2_PRIOR_KNOWLEDGE))
                 .followRedirects(false).followSslRedirects(false)
-                .retryOnConnectionFailure(false).callTimeout(25, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(false).callTimeout(seconds, TimeUnit.SECONDS)
+            if (rustOwned) builder.proxy(java.net.Proxy.NO_PROXY)
             builder.interceptors().clear()
             builder.addInterceptor { chain ->
                 verify()

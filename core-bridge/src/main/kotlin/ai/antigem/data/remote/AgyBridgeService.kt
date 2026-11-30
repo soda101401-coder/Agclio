@@ -24,6 +24,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -242,7 +247,8 @@ class AgyBridgeService(
     private var currentHubError: String? = null
 
     fun recomputeSystemConnectionState() {
-        if (!isBridgeConnected) {
+        if (!isBridgeConnected && !(LocalServerManager.ownsAgyHub() &&
+                LocalServerManager.rustHostConnection().status is ai.antigem.data.local.LocalServerStatus.Running)) {
             _systemConnectionState.value = SystemConnectionState.Offline
             return
         }
@@ -529,15 +535,37 @@ class AgyBridgeService(
             }
         }
 
-    fun monitorHubStatus(wsUrl: String = AuthPreferences.currentBridgeWsUrl): Flow<AgyHubStatus> = callbackFlow {
-        val rustObserver = launch {
-            LocalServerManager.agyHubPreviewStatus.collect { state ->
-                if (!state.selected || !LocalServerManager.ownsAgyHub()) return@collect
-                val current = rustHubStatus() ?: return@collect
-                applyHubStatus(current)
-                trySend(current)
-            }
-        }
+    /** The Rust supervisor is an independent status source, not a child of
+     * the Go websocket. Handoff cancels the obsolete monitor. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun monitorHubStatus(wsUrl: String = AuthPreferences.currentBridgeWsUrl): Flow<AgyHubStatus> =
+        LocalServerManager.agyHubPreviewStatus
+            .map { it.selected && LocalServerManager.ownsAgyHub() }.distinctUntilChanged()
+            .flatMapLatest { selected ->
+                if (!selected) monitorLegacyHubStatus(wsUrl) else flow {
+                    var previousRevision: Long? = null
+                    var previousStatus: AgyHubStatus? = null
+                    LocalServerManager.agyHubPreviewStatus.collect { state ->
+                        if (!state.selected || !LocalServerManager.ownsAgyHub()) return@collect
+                        val current = rustHubStatus() ?: return@collect
+                        currentAuthState = state.loggedIn == true
+                        if (state.loggedIn == true) clearNativeLoginFeedback()
+                        if (state.loggedIn != null) currentAuthChecking = false
+                        _connectionState.value = if (current.status == "online")
+                            BridgeConnectionState.CONNECTED_READY else BridgeConnectionState.CONNECTING
+                        applyHubStatus(current)
+                        if (previousRevision != null && previousRevision != state.accountRevision)
+                            notifyAgyAccountChanged()
+                        previousRevision = state.accountRevision
+                        if (previousStatus != current) {
+                            previousStatus = current
+                            emit(current)
+                        }
+                    }
+                }
+            }.flowOn(Dispatchers.IO)
+
+    private fun monitorLegacyHubStatus(wsUrl: String): Flow<AgyHubStatus> = callbackFlow {
         val request = Request.Builder().url(wsUrl).build()
         val wsListener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -586,29 +614,32 @@ class AgyBridgeService(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 isBridgeConnected = false
                 _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
-                val stopped = AgyHubStatus(status = "stopped")
-                updateHubStatus(stopped)
-                trySend(stopped)
+                if (!LocalServerManager.ownsAgyHub()) {
+                    val stopped = AgyHubStatus(status = "stopped")
+                    updateHubStatus(stopped)
+                    trySend(stopped)
+                }
                 close(t)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 isBridgeConnected = false
                 _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
-                val stopped = AgyHubStatus(status = "stopped")
-                updateHubStatus(stopped)
-                trySend(stopped)
+                if (!LocalServerManager.ownsAgyHub()) {
+                    val stopped = AgyHubStatus(status = "stopped")
+                    updateHubStatus(stopped)
+                    trySend(stopped)
+                }
                 close()
             }
         }
 
         val ws = wsClient.newWebSocket(request, wsListener)
         awaitClose {
-            rustObserver.cancel()
             ws.cancel()
             isBridgeConnected = false
             _connectionState.value = BridgeConnectionState.OFFLINE_ERROR
-            updateHubStatus(AgyHubStatus(status = "stopped"))
+            if (!LocalServerManager.ownsAgyHub()) updateHubStatus(AgyHubStatus(status = "stopped"))
         }
     }.flowOn(Dispatchers.IO)
 
