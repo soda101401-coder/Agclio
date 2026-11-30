@@ -1617,9 +1617,11 @@ fun ChatScreen(
                     if (activeAgent != ai.antigem.domain.model.AgentKind.AGY) viewModel.refreshCurrentConversation()
                 },
                 binaryOverride = detectedBinary,
-                verifySameSessionHandoff = if (activeAgent == ai.antigem.domain.model.AgentKind.CODEX) {
-                    { threadId -> viewModel.codexBackend.verifyNativeTuiHandoff(threadId) }
-                } else null
+                verifySameSessionHandoff = when (activeAgent) {
+                    ai.antigem.domain.model.AgentKind.CODEX -> { threadId -> viewModel.codexBackend.verifyNativeTuiHandoff(threadId) }
+                    ai.antigem.domain.model.AgentKind.OPENCODE -> { sessionId -> viewModel.openCodeBackend.verifyNativeTuiHandoff(sessionId) }
+                    else -> null
+                }
             )
         }
         ChatPaseoDialogsHost(
