@@ -57,17 +57,11 @@ val verifyProotCandidate = if (!isX86 && prootProfile != "stable") {
 } else null
 if (!isX86) {
     tasks.configureEach {
-        if (name in setOf("preDebugBuild", "preReleaseBuild", "mergeDebugJniLibFolders", "mergeDebugNativeLibs",
-                "mergeDebugAssets", "mergeReleaseJniLibFolders", "mergeReleaseNativeLibs", "mergeReleaseAssets")) {
+        // Only consumers of the native/asset bundle need its full verification.
+        // Pure Kotlin compilation and unrelated resource tasks do not package PRoot.
+        if (name in setOf("mergeDebugJniLibFolders", "mergeDebugNativeLibs", "mergeDebugAssets", "packageDebug",
+                "mergeReleaseJniLibFolders", "mergeReleaseNativeLibs", "mergeReleaseAssets", "packageRelease")) {
             verifyProotCandidate?.let { dependsOn(it) }
-            if (name.contains("Release")) {
-                val enhancedSourceStaged = prootProfile == "enhanced" && prootCandidateDir != null
-                doFirst {
-                    require(enhancedSourceStaged) {
-                        "Formal ARM64 release requires the locked enhanced PRoot source bundle"
-                    }
-                }
-            }
         }
     }
 }
@@ -93,26 +87,42 @@ require(!requireNativeCodexCloud || (rustCodexPackaged &&
 // Defined outside android {} and kept as a plain path so the configuration cache can serialise it.
 // No APK variant may silently fall back to Go. Keep IDE configuration usable;
 // the currently delivered native runtime is ARM64 only.
-tasks.configureEach {
-    if (name == "preDebugBuild" || name == "preReleaseBuild") {
-        val hasArm64RuntimeAndBridge = !isX86 && rustCodexPackaged
-        doFirst {
-            require(hasArm64RuntimeAndBridge) {
-                "Go-free APK builds require the ARM64 Rust Runtime and Local Bridge"
-            }
+// Gate actual APK consumers, not preBuild (which also runs for code-only tasks).
+// These verification tasks have no outputs and therefore also run when the
+// packaging task itself is UP-TO-DATE or restored from the build cache.
+val runtimeCoreInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_runtime_core.so")
+val localBridgeInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_local_bridge.so")
+val cloudHelperInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_codex_cloud.so")
+val crestLauncherInput = layout.buildDirectory.file("crest/jniLibs/arm64-v8a/libcrest_chroot.so").get().asFile
+val arm64Packaging = !isX86
+val enhancedSourceStaged = prootProfile == "enhanced" && prootCandidateDir != null
+val verifyDebugNativeInputs = tasks.register("verifyDebugNativeInputs") {
+    doLast {
+        require(arm64Packaging && runtimeCoreInput?.isFile == true && localBridgeInput?.isFile == true) {
+            "Go-free APK builds require the ARM64 Rust Runtime and Local Bridge"
         }
     }
-    if (!isX86 && name == "preReleaseBuild") {
-        val cloudHelper = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_codex_cloud.so")
-        val crestLauncher = layout.buildDirectory.file("crest/jniLibs/arm64-v8a/libcrest_chroot.so").get().asFile
-        doFirst {
-            require(cloudHelper?.isFile == true) {
-                "Formal ARM64 release requires Rust Runtime, Rust Local Bridge and Codex Cloud"
-            }
-            require(crestLauncher.isFile) {
-                "Formal ARM64 release requires the pinned Crest launcher"
-            }
+}
+val verifyReleaseNativeInputs = tasks.register("verifyReleaseNativeInputs") {
+    doLast {
+        require(arm64Packaging && runtimeCoreInput?.isFile == true && localBridgeInput?.isFile == true &&
+            cloudHelperInput?.isFile == true) {
+            "Formal ARM64 release requires Rust Runtime, Rust Local Bridge and Codex Cloud"
         }
+        require(enhancedSourceStaged) {
+            "Formal ARM64 release requires the locked enhanced PRoot source bundle"
+        }
+        require(crestLauncherInput.isFile) {
+            "Formal ARM64 release requires the pinned Crest launcher"
+        }
+    }
+}
+tasks.configureEach {
+    when (name) {
+        "mergeDebugJniLibFolders", "mergeDebugNativeLibs", "mergeDebugAssets", "packageDebug" ->
+            dependsOn(verifyDebugNativeInputs)
+        "mergeReleaseJniLibFolders", "mergeReleaseNativeLibs", "mergeReleaseAssets", "packageRelease" ->
+            dependsOn(verifyReleaseNativeInputs)
     }
 }
 val releaseKeystorePath = System.getenv("ANTIGEM_KEYSTORE")?.trim()?.takeIf { it.isNotEmpty() }
