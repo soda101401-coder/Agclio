@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.opencode
 
+import ai.antigem.data.agent.AgentCliJobResponse
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustOpenCodeRuntime
 import ai.antigem.data.local.LocalCliJobs
@@ -101,9 +102,6 @@ private data class FetchModelsResponse(val success: Boolean = false, val error: 
 private data class FetchModelsRequest(val kind: String, val base_url: String, val api_key: String, val id: String)
 
 typealias OpenCodeCliJob = ai.antigem.data.agent.AgentCliJob
-
-@Serializable
-private data class CliJobResponse(val success: Boolean = false, val error: String? = null, val job: OpenCodeCliJob? = null)
 
 @Serializable
 private data class SimpleResponse(val success: Boolean = false, val error: String? = null)
@@ -567,7 +565,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             return@runCatching job.asOpenCodeJob()
         }
         if (usesRustRuntime()) error("本地组件管理器不可用，请检查运行环境。")
-        val r = OpenCodeJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/$action")).post("{}".toRequestBody(jsonType)).build()))
+        val r = OpenCodeJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/$action")).post("{}".toRequestBody(jsonType)).build()))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: OpenCodeCliJob(kind = action, running = true)
     }.onFailure { if (it is CancellationException) throw it }
@@ -578,7 +576,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             return@runCatching LocalCliJobs.states.value["opencode"]?.asOpenCodeJob()
         }
         if (usesRustRuntime()) error("本地组件管理器不可用，请检查运行环境。")
-        val r = OpenCodeJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
+        val r = OpenCodeJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
         if (!r.success) error(r.error ?: "无法读取 CLI 任务")
         r.job
     }.onFailure { if (it is CancellationException) throw it }

@@ -15,6 +15,9 @@ data class AgentCliJob(
     val log: String = ""
 )
 
+@Serializable
+internal data class AgentCliJobResponse(val success: Boolean = false, val error: String? = null, val job: AgentCliJob? = null)
+
 /** Observe a native or remote task without taking ownership of its execution. */
 internal suspend fun observeCliJob(
     agent: String,

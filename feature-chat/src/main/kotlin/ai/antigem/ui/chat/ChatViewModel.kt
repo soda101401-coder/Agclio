@@ -1151,11 +1151,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     private val _conversations = store.conversations
     /** Every conversation of the enabled agents. */
-    private val providerConversations: StateFlow<List<Conversation>> = combine(_conversations, claudeBackend.conversations, openCodeBackend.conversations, codexBackend.conversations, enabledAgents) { agy, claude, openCode, codex, enabled ->
+    private val providerConversations = combine(_conversations, claudeBackend.conversations, openCodeBackend.conversations, codexBackend.conversations, enabledAgents) { agy, claude, openCode, codex, enabled ->
         // a disabled agent's chats stay on disk but are not listed
         ((if (AgentKind.AGY in enabled) agy else emptyList()) + (if (AgentKind.CLAUDE in enabled) claude else emptyList()) +
             (if (AgentKind.OPENCODE in enabled) openCode else emptyList()) + (if (AgentKind.CODEX in enabled) codex else emptyList()))
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    }
     override val allConversations: StateFlow<List<Conversation>> = combine(providerConversations, paseoBackend.conversations, acpBackend.sessions) { providers, paseo, acp ->
         val acpConversations = acp.values.map { session ->
             session.transcript.conversation.copy(isRunning = session.busy)
