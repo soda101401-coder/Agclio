@@ -43,6 +43,12 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check Gradle configuration
+        run: ./gradlew :app:help
+
       - name: Build and test Rust execution core
         run: |
           set -euo pipefail
@@ -68,9 +74,6 @@ jobs:
           export RUSTUP_TOOLCHAIN=1.99.1
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
 
       - name: Build pinned Crest-Chroot launcher
         run: |
