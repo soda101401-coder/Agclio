@@ -130,6 +130,18 @@ pub(in crate::services) fn acquire_shared_project_use()->io::Result<Option<fs::F
     Ok(Some(lock_file(parent,"linux-environment-admission-v1.lock",false)?))
 }
 
+/// Exact inode path also passed to Runtime Core. Both processes hold an OFD
+/// shared lock, so cancellation or bridge shutdown cannot release admission
+/// while the native supervisor is still reaping its process tree.
+pub(in crate::services) fn shared_project_admission_lock_path()->io::Result<Option<PathBuf>>{
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){return Ok(None);}
+    let root=PathBuf::from(std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
+        .ok_or_else(||invalid("persistence lease root not configured"))?);
+    let parent=root.parent().ok_or_else(||invalid("missing lease root parent"))?;
+    direct_directory(parent)?;
+    Ok(Some(parent.join("linux-environment-admission-v1.lock")))
+}
+
 // Older persistent tmux servers are not owned by a Runtime Core record.
 // Do not allow a cross-environment restore while the known socket remains.
 // An absent socket alone is not cleanup proof; also check visible same-UID
@@ -147,6 +159,11 @@ fn check_legacy_tmux(base:&Path)->io::Result<()>{
 // fields after the LAST right parenthesis; state is field 3 and starttime
 // is field 22. A zombie has already stopped executing, unlike an empty
 // cmdline (which alone is not evidence of exit).
+fn app_process_executable(path: Option<&Path>) -> bool {
+    path.and_then(Path::file_name).and_then(|name| name.to_str())
+        .is_some_and(|name| matches!(name, "app_process" | "app_process32" | "app_process64"))
+}
+
 #[cfg(any(target_os="android",test))]
 fn process_stat(stat:&str)->io::Result<(&str,u32,u64)>{
     let fields=stat.rsplit_once(')').ok_or_else(||invalid("invalid process stat"))?.1;
@@ -203,9 +220,11 @@ fn check_unowned_processes(base:&Path)->io::Result<()>{
         };
         let (state,_,start)=process_stat(&stat)?;
         if matches!(state,"Z"|"X"|"x"){continue;}
+        let executable=fs::read_link(path.join("exe")).ok();
         let cmd=match fs::read(path.join("cmdline")){
             Ok(cmd)=>cmd,
             Err(e) if e.kind()==io::ErrorKind::NotFound=>continue,
+            Err(_) if app_process_executable(executable.as_deref())=>continue,
             Err(_)=>return Err(io::Error::new(io::ErrorKind::WouldBlock,"cannot verify same-UID process ownership; retry after stopping local tasks")),
         };
         // Do not use an infrastructure exemption for a reused PID.
@@ -227,14 +246,13 @@ fn check_unowned_processes(base:&Path)->io::Result<()>{
             }
             continue;
         }
-        let app_process=title==app || title.strip_prefix(app.as_str()).is_some_and(|rest|rest.starts_with(':'));
+        let app_process=title==app || title.strip_prefix(app.as_str()).is_some_and(|rest|rest.starts_with(':')) ||
+            (title.is_empty() && app_process_executable(executable.as_deref()));
         if app_process{
-            // Android app-process exe can be inaccessible under SELinux.
-            // If it is readable it must agree with the JVM identity.
-            if let Ok(exe)=fs::read_link(path.join("exe")){
-                if !matches!(exe.file_name().and_then(|n|n.to_str()),Some("app_process"|"app_process32"|"app_process64")){
-                    return Err(io::Error::new(io::ErrorKind::WouldBlock,format!("unowned local process {pid}; stop local tasks before restoring")));
-                }
+            // SELinux may hide /proc/<pid>/exe. A readable executable must
+            // agree with Android's app_process runtime; otherwise fail closed.
+            if executable.as_deref().is_some_and(|exe| !app_process_executable(Some(exe))){
+                return Err(io::Error::new(io::ErrorKind::WouldBlock,format!("unowned local process {pid}; stop local tasks before restoring")));
             }
             continue;
         }

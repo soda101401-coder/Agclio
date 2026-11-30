@@ -264,11 +264,17 @@ internal object RustTerminalRuntime {
         require(idPattern.matches(id))
         val root = if (stdio) stdioRecords(context) else records(context)
         val directory = File(root, id)
-        if (!Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS) ||
-            directory.canonicalFile != directory.absoluteFile) return false
+        val expectedRoot = File(context.filesDir.canonicalFile, root.name)
+        val canonicalRoot = runCatching { root.canonicalFile }.getOrNull() ?: return false
+        if (!Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) || canonicalRoot != expectedRoot ||
+            !Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS)) return false
+        // Canonicalize the record itself instead of rejecting an otherwise
+        // valid app-private path alias (for example /data/data vs /data/user/0).
+        val canonicalDirectory = runCatching { directory.canonicalFile }.getOrNull() ?: return false
+        if (canonicalDirectory.parentFile != canonicalRoot) return false
         val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute) ?: return false
         val process = ProcessBuilder(binary.absolutePath, "session-seal-unstarted-v1",
-            directory.absolutePath, if (stdio) "stdio-v1" else "pty-v1")
+            canonicalDirectory.absolutePath, if (stdio) "stdio-v1" else "pty-v1")
             .redirectErrorStream(true).apply { environment().clear() }.start()
         try {
             if (!process.waitFor(2, TimeUnit.SECONDS) || process.exitValue() != 0) return false

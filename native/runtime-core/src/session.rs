@@ -125,6 +125,52 @@ fn environment_use(directory: &Path) -> io::Result<Option<File>> {
     Ok(Some(held))
 }
 
+/// Hold the Android-hosted shared-worktree admission lock for the entire
+/// Runtime Core supervisor lifetime. The fd is inherited across fork and is
+/// CLOEXEC, so guest executables cannot retain the lock after exec.
+fn shared_admission_lock(path: &Path) -> io::Result<File> {
+    let parent = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing shared admission parent"))?;
+    if !path.is_absolute()
+        || path.file_name().and_then(|name| name.to_str()) != Some("linux-environment-admission-v1.lock")
+        || parent.file_name().and_then(|name| name.to_str()) != Some("no_backup")
+        || parent.canonicalize()? != parent
+    {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "invalid shared admission path"));
+    }
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file()
+        || meta.uid() != unsafe { libc::geteuid() }
+        || meta.nlink() != 1
+        || meta.mode() & 0o077 != 0
+        || path.canonicalize()? != path
+    {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "invalid shared admission inode"));
+    }
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = libc::F_RDLCK as _;
+    lock.l_whence = libc::SEEK_SET as _;
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &lock) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(file)
+}
+
+/// Git's Android-hosted shared-worktree runner passes this exact app-private
+/// lock path. The guard lives in both bridge and Runtime Core until reaping.
+pub fn shared_admission_from_env() -> io::Result<Option<File>> {
+    let Some(path) = std::env::var_os("AGCLIO_SHARED_ADMISSION_LOCK") else {
+        return Ok(None);
+    };
+    shared_admission_lock(Path::new(&path)).map(Some)
+}
+
 impl Registration {
     pub fn claim(directory: &Path, mode: &str) -> io::Result<Self> {
         let id = directory_id(directory)?.to_owned();
@@ -236,6 +282,8 @@ pub fn complete(
 /// prevents even an already queued launch from claiming this identity later.
 pub fn seal_unstarted(directory: &Path, mode: &str) -> io::Result<()> {
     let id = directory_id(directory)?.to_owned();
+    let canonical_directory = directory.canonicalize()?;
+    let directory = canonical_directory.as_path();
     let directory_name = match mode {
         "stdio-v1" => "runtime-stdio",
         "pty-v1" => "runtime-pty",
@@ -301,6 +349,15 @@ pub fn query(directory: &Path) -> io::Result<Snapshot> {
     Ok(snapshot)
 }
 
+fn app_process_executable(path: Option<&Path>) -> bool {
+    path.and_then(Path::file_name).and_then(|name| name.to_str())
+        .is_some_and(|name| matches!(name, "app_process" | "app_process32" | "app_process64"))
+}
+
+fn tmux_executable(path: Option<&Path>) -> bool {
+    path.and_then(Path::file_name).and_then(|name| name.to_str()) == Some("tmux")
+}
+
 // Caller holds exclusive host owner/use locks. Only the fixed app socket is
 // eligible, and a missing/unresponsive socket alone is not process evidence.
 pub fn recover_tmux_socket(base: &Path) -> io::Result<()> {
@@ -332,16 +389,19 @@ pub fn recover_tmux_socket(base: &Path) -> io::Result<()> {
             Err(e) => return Err(e),
         };
         if owner != unsafe { libc::geteuid() } { continue; }
+        let executable = fs::read_link(path.join("exe")).ok();
         let cmd = match fs::File::open(path.join("cmdline")) {
             Ok(f) => { let mut bytes = Vec::new(); f.take(4096).read_to_end(&mut bytes)?; bytes },
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
+            Err(_) if app_process_executable(executable.as_deref()) => continue,
+            Err(_) if tmux_executable(executable.as_deref()) =>
+                return Err(io::Error::new(io::ErrorKind::WouldBlock, "a local tmux process is still present")),
+            Err(_) => return Err(io::Error::new(io::ErrorKind::WouldBlock, "cannot verify same-UID process ownership; retry after stopping local tasks")),
         };
         let first = String::from_utf8_lossy(cmd.split(|b| *b == 0).next().unwrap_or_default());
-        let executable = fs::read_link(path.join("exe")).ok();
         if first.starts_with("tmux:") || first == "tmux" ||
             Path::new(first.as_ref()).file_name().and_then(|v| v.to_str()) == Some("tmux") ||
-            executable.as_deref().and_then(Path::file_name).and_then(|v| v.to_str()) == Some("tmux") {
+            tmux_executable(executable.as_deref()) {
             return Err(io::Error::new(io::ErrorKind::WouldBlock, "a local tmux process is still present"));
         }
     }
@@ -403,6 +463,23 @@ mod tests {
         }
     }
     impl Drop for Fixture { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.base); } }
+
+    #[test]
+    fn shared_admission_lock_blocks_exclusive_restore_until_supervisor_exits() {
+        let f = Fixture::new();
+        let parent = f.base.join("no_backup");
+        fs::create_dir(&parent).unwrap();
+        let path = parent.join("linux-environment-admission-v1.lock");
+        let shared = shared_admission_lock(&path).unwrap();
+        let writer = OpenOptions::new().read(true).write(true).open(&path).unwrap();
+        let mut request: libc::flock = unsafe { std::mem::zeroed() };
+        request.l_type = libc::F_WRLCK as _;
+        request.l_whence = libc::SEEK_SET as _;
+        assert_eq!(unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_OFD_SETLK, &request) }, -1);
+        assert!(matches!(io::Error::last_os_error().raw_os_error(), Some(libc::EAGAIN) | Some(libc::EACCES)));
+        drop(shared);
+        assert_eq!(unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_OFD_SETLK, &request) }, 0);
+    }
 
     #[test]
     fn socket_probe_distinguishes_listener_and_stale_inode() {

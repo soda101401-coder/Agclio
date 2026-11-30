@@ -163,6 +163,14 @@ fn run() -> io::Result<i32> {
         ));
     }
 
+    // The bridge holds the same shared admission lock. Runtime Core takes
+    // its own OFD read lock before the handshake and keeps it through fork,
+    // worker exit, and descendant reaping, including bridge death.
+    let _shared_admission = if mode == "stdio-v1" {
+        session::shared_admission_from_env()?
+    } else {
+        None
+    };
     install_signals()?;
     let mut registration = rest
         .first()

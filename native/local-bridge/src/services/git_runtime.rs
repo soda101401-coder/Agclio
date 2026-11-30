@@ -191,7 +191,7 @@ impl Binding{
         }
         argv.extend([p.git.clone(),"-C".to_owned(),dir.to_owned()]);
         argv.extend(args.iter().map(|s|(*s).to_owned()));
-        let (ok,out,err)=run_raw(self,argv,stdin,120,32*1024*1024,None).await?;
+        let (ok,out,err)=run_raw(self,argv,stdin,120,32*1024*1024,None,None).await?;
         if !ok{return Err(io::Error::other(format!("checkpoint Git failed: {}",String::from_utf8_lossy(&err[..err.len().min(600)]))));}
         Ok(out)
     }
@@ -259,14 +259,16 @@ pub(super) async fn run_owned_live(binding: Arc<Binding>, dir: &str, args: &[&st
     let sender=sender.cloned();
     tokio::spawn(async move {
         let _admission=super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
-        let (ok,stdout,stderr)=run_raw(&binding,argv,b"",deadline,16*1024*1024,sender.as_ref()).await?;
+        let shared_lock=super::mcp_memory::persistence_scope::shared_project_admission_lock_path()?;
+        let (ok,stdout,stderr)=run_raw(&binding,argv,b"",deadline,16*1024*1024,sender.as_ref(),shared_lock.as_deref()).await?;
         Ok((ok,String::from_utf8_lossy(&stdout).into_owned(),String::from_utf8_lossy(&stderr).into_owned()))
     }).await.map_err(|e|io::Error::other(format!("Git runtime owner stopped: {e}")))?
 }
 
 /// Reusable supervised stdio runner for Git plumbing (including NUL input
 /// and binary output). Only authenticated internal bindings can call it.
-async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u64, limit:u64, sender: Option<&ProgressSender>)
+async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u64, limit:u64,
+    sender: Option<&ProgressSender>, shared_admission_lock: Option<&Path>)
     -> io::Result<(bool,Vec<u8>,Vec<u8>)> {
     let launch = serde_json::to_vec(&json!({
         "argv": argv, "env": binding.plan.env, "owned_tree": true,
@@ -274,10 +276,13 @@ async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u6
     if launch.len() > 256 * 1024 { return Err(io::Error::other("Git runtime plan is too large")); }
     let parent = std::process::id();
     let nonce = format!("{parent:032x}");
-    let mut child = Command::new(&binding.core)
-        .args(["stdio-v1", &nonce, &parent.to_string()])
-        .current_dir(&binding.plan.cwd).env_clear()
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+    let mut command = Command::new(&binding.core);
+    command.args(["stdio-v1", &nonce, &parent.to_string()])
+        .current_dir(&binding.plan.cwd).env_clear();
+    if let Some(path) = shared_admission_lock {
+        command.env("AGCLIO_SHARED_ADMISSION_LOCK", path);
+    }
+    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .kill_on_drop(true).spawn()?;
     let mut writer = child.stdin.take().ok_or_else(|| io::Error::other("Git startup pipe missing"))?;
     let mut reader = child.stdout.take().ok_or_else(|| io::Error::other("Git stdout pipe missing"))?;
@@ -314,7 +319,14 @@ async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u6
         Ok(Ok(result)) => Ok(result),
         failure => {
             if let Some(pid) = child.id() { unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) }; }
-            if timeout(Duration::from_secs(3), child.wait()).await.is_err() { let _ = child.kill().await; }
+            // Runtime Core is the process-tree supervisor. Never SIGKILL its
+            // outer process after a grace timeout: that can orphan the worker
+            // before it reaps Git descendants. The native OFD admission lock
+            // remains held until the supervisor and its worker have exited.
+            if timeout(Duration::from_secs(3), child.wait()).await.is_err() {
+                child.wait().await.map_err(|error|
+                    io::Error::other(format!("Git supervisor cleanup remains unconfirmed: {error}")))?;
+            }
             match failure {
                 Ok(Err(e)) => Err(e),
                 _ => Err(io::Error::other("Git command timed out")),
