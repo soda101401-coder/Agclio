@@ -11,7 +11,7 @@ class AcpSubagentRegistryTest {
         event("""{"method":"session/update","params":{"sessionId":"$parent","update":{"sessionUpdate":"subagent_update","sessionId":"$child"$patch}}}""")
 
     @Test fun nestedOwnershipRequiresPriorAnnouncementAndCannotMove() {
-        val registry = AcpSubagentRegistry("root")
+        val registry = AcpSubagentRegistry("root", AcpChildSetup.LIVE)
         assertFalse(registry.announce(announce("child", "nested")))
         assertTrue(registry.announce(announce("root", "child")))
         assertTrue(registry.announce(announce("child", "nested")))
@@ -24,35 +24,61 @@ class AcpSubagentRegistryTest {
     }
 
     @Test fun patchesReplaceCapabilityAndStateRatherThanMerging() {
-        val registry = AcpSubagentRegistry("root")
+        val registry = AcpSubagentRegistry("root", AcpChildSetup.LIVE)
         assertTrue(registry.announce(announce("root", "child", ""","title":"Worker","capabilities":{"cancel":{}},"state":{"state":"idle","stopReason":"cancelled"}""")))
-        assertTrue(registry.child("child")!!.canCancel)
+        assertTrue(registry.canCancel("child"))
         registry.announce(announce("root", "child", ""","state":{"state":"running"}"""))
-        assertTrue(registry.child("child")!!.canCancel)
+        assertTrue(registry.canCancel("child"))
         assertEquals(event("""{"state":"running"}"""), registry.child("child")!!.metadata["state"])
         registry.announce(announce("root", "child", ""","capabilities":{},"title":null"""))
-        assertFalse(registry.child("child")!!.canCancel)
+        assertFalse(registry.canCancel("child"))
         assertFalse(registry.child("child")!!.metadata.containsKey("title"))
         registry.announce(announce("root", "child", ""","capabilities":{"cancel":null},"state":null"""))
-        assertFalse(registry.child("child")!!.canCancel)
+        assertFalse(registry.canCancel("child"))
         assertFalse(registry.child("child")!!.metadata.containsKey("state"))
     }
 
     @Test fun historyAndToolPayloadsCannotRegisterOrAuthorizeChildren() {
-        val registry = AcpSubagentRegistry("root")
+        val registry = AcpSubagentRegistry("root", AcpChildSetup.LIVE)
         val tool = event("""{"method":"session/update","params":{"sessionId":"root","update":{"sessionUpdate":"tool_call","sessionId":"child","content":[{"type":"session","sessionId":"child"}]}}}""")
         val request = event("""{"method":"session/request_permission","params":{"sessionId":"child"}}""")
         assertFalse(registry.announce(tool))
         assertNull(registry.childFor(request))
         registry.announce(announce("root", "child"))
         assertEquals("child", registry.childFor(request)?.sessionId)
-        assertFalse(registry.child("child")!!.canCancel)
+        assertFalse(registry.canCancel("child"))
         assertNull(registry.childFor(tool))
-        assertNull(AcpSubagentRegistry("root").childFor(request))
+        assertNull(AcpSubagentRegistry("root", AcpChildSetup.LIVE).childFor(request))
+    }
+
+    @Test fun loadReplayNeverGrantsControlOrConfirmsCurrentState() {
+        val registry = AcpSubagentRegistry("root", AcpChildSetup.LOAD)
+        val state = ""","state":{"state":"running"},"capabilities":{"cancel":{}}"""
+        assertTrue(registry.announce(announce("root", "child", state)))
+        assertFalse(registry.canCancel("child"))
+        assertNull(registry.child("child")!!.metadata["state"])
+        registry.completeSetup()
+        assertFalse(registry.canCancel("child"))
+        assertTrue(registry.announce(announce("root", "child", state)))
+        assertTrue(registry.canCancel("child"))
+        assertNotNull(registry.child("child")!!.metadata["state"])
+    }
+
+    @Test fun resumeCanReceiveCurrentStateButCannotCancelUntilSuccess() {
+        val registry = AcpSubagentRegistry("root", AcpChildSetup.RESUME)
+        registry.announce(announce("root", "child", ""","capabilities":{"cancel":{}}"""))
+        assertFalse(registry.canCancel("child"))
+        registry.completeSetup()
+        assertTrue(registry.canCancel("child"))
+        registry.failSetup()
+        assertFalse(registry.owns("root"))
+        assertFalse(registry.canCancel("child"))
+        assertFalse(registry.announce(announce("root", "other")))
+        assertTrue(registry.snapshot().isEmpty())
     }
 
     @Test fun invalidSessionIdIsNotCoercedToString() {
-        val registry = AcpSubagentRegistry("root")
+        val registry = AcpSubagentRegistry("root", AcpChildSetup.LIVE)
         assertFalse(registry.announce(event("""{"method":"session/update","params":{"sessionId":"root","update":{"sessionUpdate":"subagent_update","sessionId":123}}}""")))
         assertFalse(registry.owns("123"))
     }

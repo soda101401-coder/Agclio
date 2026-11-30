@@ -85,7 +85,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - 只读读取已确认子会话的 `.system_generated/logs/transcript.jsonl` 或 transcript_full.jsonl，最多最近 64 KiB，区分截断及不可解析记录。限制身份扫描文件数量/大小，拒绝符号链接及歧义目录；当前路径检查为非原子 shell 检查，不声称能抵御并发路径置换。原生文件从不修改。
 - `AcpChatBackend.inspectAgyNativeChildren` 要求当前已连接的官方 AGY 根会话、确认账户及运行环境，读取前后核对连接版本、会话及账户，不支持未经验证的离线历史。前端 `AgyNativeChildHistorySheet` 复用公共底部面板，手动刷新列表及独立历史，显示原生存活/终止记录；ALIVE 不等于正在执行，实时活动仍未知。
 - 新增 `AgyNativeChildHistoryTest` 的身份关联、冲突、非法 ID、swarm action 与终止状态用例。上述 Kotlin 回归测试尚未执行；已在临时 Linux 合成目录进行独立 shell 冒烟检查（空列表、读取已关联记录、读取日志、64 KiB 截断、拒绝符号链接、拒绝歧义目录、拒绝超限记录，七项通过），未触发任何项目构建或 AGY 请求。AGY 1.5.18 真机验证仍未进行。该兼容来源是 T3 Code 的 `AntigravityChildWork.ts` 及其测试，不是官方稳定的文件协议。
-- ACP 实时子会话第一步：新增连接级 `AcpSubagentRegistry` 及回归测试源码，仅接受已知父会话的原生 `subagent_update` 注册，支持嵌套、拒绝重挂接及根 ID 复用；元数据按协议处理省略/清空/整体替换，只有 `capabilities.cancel` 为对象才记录取消能力。工具内容、历史记录和数字 ID 不授予执行身份。该注册器尚未接入连接和 UI，因此当前仍不声明 subagents capability，不宣称实时能力已经可用。下一步接入连接生命周期、独立事件及历史投影、审批/问答与取消，再接入受控 Statusline/Hooks。不重复开发本地只读兼容入口。测试源码未执行。
+- ACP 实时子会话第一步：新增连接级 `AcpSubagentRegistry` 及回归测试源码，仅接受已知父会话的原生 `subagent_update` 注册，支持嵌套、拒绝重挂接及根 ID 复用；元数据按协议处理省略/清空/整体替换，只有 `capabilities.cancel` 为对象才记录取消能力。工具内容、历史记录和数字 ID 不授予执行身份。第二步补充 LOAD/RESUME/NEW/LIVE 的建立状态：LOAD 响应前重放的 state/capabilities 不成为实时授权；RESUME 响应成功前也不允许取消；失败清除连接级身份。新增 AcpSessionMessages，按外层会话与 messageId 独立投影 session_message/session_message_chunk，处理内容替换、追加、null 清空及参与者更新，不把父子消息当作用户提示。相应回归测试源码未执行。上述组件尚未接入连接和 UI，因此当前仍不声明 subagents capability，不宣称实时能力已经可用。下一步接入连接生命周期、独立事件及历史投影、审批/问答与取消，再接入受控 Statusline/Hooks。不重复开发本地只读兼容入口。测试源码未执行。
 
 ## 原生反馈面与社区实现核查（2026-11-30）
 

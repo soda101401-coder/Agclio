@@ -10,7 +10,7 @@ internal data class AcpRegisteredChild(
     val parentId: String,
     val metadata: JsonObject,
 ) {
-    val canCancel: Boolean
+    internal val advertisesCancel: Boolean
         get() = (metadata["capabilities"] as? JsonObject)?.get("cancel") is JsonObject
 }
 
@@ -19,16 +19,32 @@ internal data class AcpRegisteredChild(
  * Discard on disconnect and rebuild from the next connection's announcements.
  * Call from the serialized ACP notification/interaction state owner.
  */
-internal class AcpSubagentRegistry(private val rootId: String) {
+internal enum class AcpChildSetup { NEW, LOAD, RESUME, LIVE }
+
+internal class AcpSubagentRegistry(
+    private val rootId: String,
+    private var setup: AcpChildSetup,
+) {
     init { require(rootId.isNotBlank()) }
 
     private val children = linkedMapOf<String, AcpRegisteredChild>()
 
-    fun owns(sessionId: String): Boolean = sessionId == rootId || sessionId in children
+    fun owns(sessionId: String): Boolean = !failed && (sessionId == rootId || sessionId in children)
 
     fun child(sessionId: String): AcpRegisteredChild? = children[sessionId]
 
     fun snapshot(): List<AcpRegisteredChild> = children.values.toList()
+
+    /** Call at the ordered successful setup response, not at UI completion. */
+    fun completeSetup() { setup = AcpChildSetup.LIVE }
+
+    /** A failed setup cannot retain any ownership or control authorization. */
+    fun failSetup() { children.clear(); failed = true }
+
+    private var failed = false
+
+    fun canCancel(sessionId: String): Boolean =
+        !failed && setup == AcpChildSetup.LIVE && child(sessionId)?.advertisesCancel == true
 
     /**
      * Only the outer envelope identifies the immediate parent. A repeated
@@ -50,6 +66,8 @@ internal class AcpSubagentRegistry(private val rootId: String) {
         val metadata = old?.metadata.orEmpty().toMutableMap()
         for ((key, value) in update) {
             if (key == "sessionId" || key == "sessionUpdate") continue
+            // A load replays recorded state and capability; neither is effective now.
+            if (setup == AcpChildSetup.LOAD && key in setOf("state", "capabilities")) continue
             if (value == JsonNull) metadata.remove(key) else metadata[key] = value
         }
         children[id] = AcpRegisteredChild(id, parent, JsonObject(metadata))
