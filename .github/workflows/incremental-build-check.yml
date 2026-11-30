@@ -3,7 +3,7 @@ name: Incremental build configuration and compilation check
 on:
   workflow_dispatch:
   push:
-    branches: [staging/incremental-build-cache]
+    branches: [staging/go-free-apk-packaging]
     paths: ['.github/workflows/incremental-build-check.yml']
 
 permissions:
@@ -17,22 +17,16 @@ jobs:
   compile-check:
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    env:
-      BASE_SHA: 19e7af6edb749cedf749d159fb28e22bca0ea9c9
-      WORKSPACE_SHA: b0158f3f219f1486c8730b8185c57eabc3a9f388
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Merge pinned parallel development inputs locally
+      - name: Verify integrated checkout
         id: integrate
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "$BASE_SHA" "$WORKSPACE_SHA"
-          git config user.name "Agclio CI"
-          git config user.email "ci@users.noreply.github.com"
-          git merge --no-edit "$BASE_SHA"
-          git merge --no-edit "$WORKSPACE_SHA"
+          test -f native/Cargo.toml
+          test -f native/Cargo.lock
           git submodule update --init --depth 1 termux-am
           git rev-parse HEAD
       - name: Shell and Python syntax
@@ -57,7 +51,8 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew tasks --all --console=plain
-          ./gradlew tasks --all --console=plain
+          ./gradlew tasks --all --console=plain | tee "$RUNNER_TEMP/gradle-repeat.txt"
+          grep -F 'Reusing configuration cache.' "$RUNNER_TEMP/gradle-repeat.txt"
           ./gradlew :app:compileDebugKotlin --dry-run --console=plain | tee "$RUNNER_TEMP/kotlin-task-graph.txt"
           if grep -E ':(verifyProotCandidate|verifyDebugNativeInputs|verifyReleaseNativeInputs) SKIPPED' "$RUNNER_TEMP/kotlin-task-graph.txt"; then
             echo "::error::Code-only compile still schedules native packaging validation"
