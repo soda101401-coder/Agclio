@@ -38,9 +38,27 @@ object RustClaudeRuntime {
     internal fun bindingSelected(context: Context, identity: RuntimeEnvironmentIdentity): Boolean =
         selected(context)?.identity == identity
 
-    private fun termuxClaudeExecutable(context: Context): String =
-        AuthPreferences.getInstance(context).getClaudeBinaryPathSync().trim()
-            .ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }
+    private fun termuxClaudeExecutable(context: Context): String {
+        val prefs = AuthPreferences.getInstance(context)
+        val configured = prefs.getClaudeBinaryPathSync().trim()
+            .ifBlank { prefs.getDefaultClaudeBinaryPath() }
+        val home = LocalEnvironmentManager.getHomeDir(context)
+        if (configured == prefs.getDefaultClaudeBinaryPath()) {
+            // The component installer publishes the release, not the Termux
+            // launcher. Prepare the existing wrapper without starting Go.
+            check(LocalEnvironmentManager.ensureGlibcEnvironment(context)) {
+                "Claude 需要可用的 Termux glibc 运行环境。"
+            }
+            LocalEnvironmentManager.ensureClaudeWrapper(context)
+            val wrapper = LocalEnvironmentManager.getClaudeWrapperFile(context)
+            if (!wrapper.isFile || !wrapper.canExecute())
+                throw java.io.IOException("Claude Termux launcher is unavailable")
+            return wrapper.absolutePath
+        }
+        // Direct argv resolution does not perform shell HOME expansion.
+        return if (configured.startsWith("~/")) File(home, configured.removePrefix("~/")).absolutePath
+            else configured
+    }
 
     data class TerminalTarget(val runtime: RuntimeEnvironment, val executable: String)
 
