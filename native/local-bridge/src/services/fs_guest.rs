@@ -160,6 +160,8 @@ pub struct GuestQuery {
     hidden: Option<u8>,
     #[serde(default)]
     files: Option<u8>,
+    #[serde(default)]
+    depth: Option<usize>,
 }
 fn search(root:&Path,prefix:&Path,rel:&Path,q:&GuestQuery)->io::Result<Value>{
     let needle=q.query.trim().to_lowercase();
@@ -201,11 +203,17 @@ pub async fn read_termux(State(state):State<FsState>,Route(op):Route<String>,Que
 }
 
 async fn read_home(state:FsState,op:String,q:GuestQuery,headers:HeaderMap,termux:bool)->Response{
-    if op=="ide-read" {
+    if matches!(op.as_str(),"ide-read"|"ide-tree"|"ide-search") {
         let result=tokio::task::spawn_blocking(move||read_scope(&state,&headers,termux,|root,prefix|{
             let path=q.path.as_deref().ok_or_else(||bad("missing file path"))?;
             let rel=relative(Path::new(path),prefix)?;
-            Ok(super::fs::file_read_under(root,&root.join(rel),true))
+            let actual=root.join(rel);
+            let displayed=Path::new(path);
+            Ok(match op.as_str() {
+                "ide-tree"=>super::fs::file_tree_under(root,&actual,displayed,q.depth.unwrap_or(2),true),
+                "ide-search"=>super::fs::content_search_under(root,&actual,displayed,&q.query,q.limit.unwrap_or(100)),
+                _=>super::fs::file_read_under(root,&actual,true),
+            })
         })).await;
         return match result {
             Ok(Ok(response))=>response,
@@ -415,10 +423,16 @@ pub async fn write_termux(State(state):State<FsState>,Route(op):Route<String>,he
     write_home(state,op,headers,body,true).await
 }
 async fn write_home(state:FsState,op:String,headers:HeaderMap,body:Value,termux:bool)->Response{
-    if op=="ide-save" {
+    if matches!(op.as_str(),"ide-save"|"ide-patch") {
         let result=tokio::task::spawn_blocking(move||{
             if system_scope(&headers)?.is_some(){return Err(bad("system directories are read-only"));}
             read_scope(&state,&headers,termux,|root,prefix|{
+                if op=="ide-patch" {
+                    let req:super::fs::FilePatchReq=serde_json::from_value(body).map_err(io::Error::other)?;
+                    let displayed=PathBuf::from(&req.path);
+                    let path=writable_path(root,prefix,&req.path,false)?;
+                    return Ok(super::fs::file_patch_under(root,&path,&displayed,req));
+                }
                 let req:super::fs::FileSaveReq=serde_json::from_value(body).map_err(io::Error::other)?;
                 if req.content.len()>16<<20{return Err(bad("file too large"));}
                 let displayed=PathBuf::from(&req.path);

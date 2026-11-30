@@ -245,7 +245,8 @@ object RustPublicServices {
         val cp = request.tag(CheckpointRequest::class.java)
         val memory = request.tag(MemoryRequest::class.java) ?: cp?.let { MemoryRequest(it.scope) }
         if (!ide && !git && !explorer && !attachment && !publicFile && !rawFile && memory == null) return null
-        val context = app ?: if (memory != null) throw IOException("历史存储尚未初始化。") else return null
+        val context = app ?: if (memory != null || request.header("X-Agclio-Home-Mutation") != null)
+            throw IOException("本地存储尚未初始化。") else return null
         if (memory != null) {
             if (memory.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
             val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
@@ -273,13 +274,28 @@ object RustPublicServices {
         if (attachment || publicFile) return attachmentRoute(context, request)
         if (git) return gitRoute(context, request)
         if (explorer || rawFile) return explorerRoute(context, request)
-        if (ide && path == "/api/file/read" && request.method == "GET") {
-            val input = url.queryParameter("path")
-            if (input?.startsWith("/@agclio-guest/") == true) return guestExplorerRoute(context, request, "ide-read", input)
-            if (input != null && isReadOnlyTermuxPath(input) && input != "~" && !input.startsWith("~/")) return termuxHomeRoute(context, request, "ide-read", input)
+        if (ide && request.method == "GET") {
+            val operation = when (path) {
+                "/api/file/read" -> "ide-read"
+                "/api/tree" -> "ide-tree"
+                "/api/search" -> "ide-search"
+                "/api/fs/browse" -> "browse"
+                else -> null
+            }
+            val input = url.queryParameter("dir") ?: url.queryParameter("path")
+            if (operation != null && input != null) {
+                if (input.startsWith("/@agclio-guest/")) return guestExplorerRoute(context, request, operation, input)
+                if (isReadOnlyTermuxPath(input) && input != "~" && !input.startsWith("~/"))
+                    return termuxHomeRoute(context, request, operation, input)
+            }
         }
-        if (ide && scopedMutation && path == "/api/file/save") {
-            return scopedHomeMutation(context, request, "ide-save", checkNotNull(request.header("X-Agclio-Home-Mutation")))
+        if (ide && scopedMutation && request.method == "POST") {
+            val operation = when (path) {
+                "/api/file/save" -> "ide-save"
+                "/api/file/patch" -> "ide-patch"
+                else -> throw IOException("此 HOME IDE 操作尚不支持。")
+            }
+            return scopedHomeMutation(context, request, operation, checkNotNull(request.header("X-Agclio-Home-Mutation")))
         }
         val read = request.method == "GET" && path in reads
         val write = request.method == "POST" && path in writes
@@ -416,7 +432,7 @@ object RustPublicServices {
             throw IOException("Linux 文件所属环境已切换，请重新打开文件管理器。")
         }
         val mutation = request.method == "POST" && (operation in homeMutations || operation == "upload") && systemScope == null
-        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list","ide-read")))
+        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list","ide-read","ide-tree","ide-search")))
             throw IOException("此 Linux 文件范围不支持该操作。")
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
         val session = host(context)
@@ -475,7 +491,7 @@ object RustPublicServices {
 
     private fun termuxHomeRoute(context: Context, request: Request, operation: String, input: String?): Request {
         val mutation = request.method == "POST" && (operation in homeMutations || operation == "upload")
-        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list","ide-read")))
+        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list","ide-read","ide-tree","ide-search")))
             throw IOException("此 Termux 文件范围不支持该操作。")
         val root = termuxHomeRoot(context)
         fun identity(): String {
@@ -496,7 +512,7 @@ object RustPublicServices {
             .header(session.authHeaderName, "1").header("X-Agclio-Termux-Home-Identity", before).build()
     }
 
-    private val homeMutations = setOf("new", "rename", "chmod", "delete", "transfer", "compress", "extract", "ide-save")
+    private val homeMutations = setOf("new", "rename", "chmod", "delete", "transfer", "compress", "extract", "ide-save", "ide-patch")
 
     /** Explicit local-only request marker, captured before dispatch. */
     fun homeMutationMarker(paths: List<String>): String? {

@@ -426,7 +426,9 @@ object IdeApiClient {
         return saveFileDetailed(path, content, expectedHash, force) is FileSaveResult.Success
     }
 
-    suspend fun patchFile(path: String, startLine: Int, endLine: Int, replacement: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun patchFile(path: String, startLine: Int, endLine: Int, replacement: String): Boolean {
+        val marker = ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(path)).takeIf { path != "~" && !path.startsWith("~/") }
+        return withContext(Dispatchers.IO) {
         ai.antigem.data.remote.HubMediaResolver.invalidateDocument(path)
         try {
             val payload = JSONObject().apply {
@@ -437,12 +439,14 @@ object IdeApiClient {
             }.toString()
             val request = Request.Builder()
                 .url("$baseUrl/api/file/patch")
+                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { it.isSuccessful }
         } catch (e: Exception) {
             Log.e(TAG, "Error patching file: $path", e)
             false
+        }
         }
     }
 

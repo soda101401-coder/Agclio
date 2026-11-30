@@ -128,7 +128,7 @@ fn fd_path(dir: &File) -> PathBuf {
     PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
 }
 
-fn build_tree(root: &Path, dir: &Path, depth: usize, count: &mut usize) -> Vec<TreeNode> {
+fn build_tree(root: &Path, dir: &Path, displayed: &Path, depth: usize, count: &mut usize) -> Vec<TreeNode> {
     if depth == 0 || *count > 5000 { return Vec::new(); }
     let Ok(fd) = super::fs_actions::open_directory(root, dir) else { return Vec::new(); };
     let Ok(entries) = fs::read_dir(fd_path(&fd)) else { return Vec::new(); };
@@ -147,8 +147,8 @@ fn build_tree(root: &Path, dir: &Path, depth: usize, count: &mut usize) -> Vec<T
         let path = dir.join(&name);
         let is_dir = meta.is_dir() && !meta.file_type().is_symlink();
         *count += 1;
-        let children = if is_dir && depth > 1 { Some(build_tree(root, &path, depth - 1, count)) } else { None };
-        nodes.push(TreeNode { name: label.to_owned(), path: path.to_string_lossy().into_owned(), is_dir, size: meta.len(), children });
+        let children = if is_dir && depth > 1 { Some(build_tree(root, &path, &displayed.join(&name), depth - 1, count)) } else { None };
+        nodes.push(TreeNode { name: label.to_owned(), path: displayed.join(&name).to_string_lossy().into_owned(), is_dir, size: meta.len(), children });
     }
     nodes
 }
@@ -164,14 +164,21 @@ pub async fn file_tree(State(state): State<FsState>, Query(q): Query<TreeQuery>)
                 .into_response()
         }
     };
+    file_tree_under(&state.projects_dir, &root, &root, q.depth, q.android_compat)
+}
+
+pub(super) fn file_tree_under(scope: &Path, dir: &Path, displayed: &Path, depth: usize, android_compat: bool) -> Response {
+    if let Err(error)=super::fs_actions::open_directory(scope,dir) {
+        return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response();
+    }
     let mut count = 0;
-    let tree = build_tree(&state.projects_dir, &root, q.depth.min(6), &mut count);
-    if q.android_compat {
+    let tree = build_tree(scope, dir, displayed, depth.min(6), &mut count);
+    if android_compat {
         return Json(tree).into_response();
     }
     Json(json!({
         "success": true,
-        "root": root.to_string_lossy(),
+        "root": displayed.to_string_lossy(),
         "tree": tree,
     }))
     .into_response()
@@ -380,9 +387,13 @@ pub async fn file_patch(State(state): State<FsState>, Json(req): Json<FilePatchR
         Ok(path) => path,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
     };
+    file_patch_under(&state.projects_dir, &path, &path, req)
+}
+
+pub(super) fn file_patch_under(root: &Path, path: &Path, displayed: &Path, req: FilePatchReq) -> Response {
     let _guard = FILE_WRITES.lock().unwrap_or_else(|e| e.into_inner());
     let mut bytes = Vec::new();
-    let mut file = match super::fs_stream::open_regular(&state.projects_dir, &path) {
+    let file = match super::fs_stream::open_regular(root, path) {
         Ok(file) => file,
         Err(error) => return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     };
@@ -407,8 +418,9 @@ pub async fn file_patch(State(state): State<FsState>, Json(req): Json<FilePatchR
         (None,None,None,Some(_),Some(_)) => return (StatusCode::CONFLICT,Json(json!({"success":false,"error":"target text not found"}))).into_response(),
         _ => return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":"invalid patch parameters"}))).into_response(),
     };
-    match atomic_save_under(&state.projects_dir,&path,updated.as_bytes(),Some(&digest(&bytes)),false) {
-        Ok(AtomicSaveResult::Saved) => Json(json!({"success":true,"path":path.to_string_lossy()})).into_response(),
+    if updated.len()>16<<20 { return (StatusCode::PAYLOAD_TOO_LARGE,Json(json!({"success":false,"error":"file too large"}))).into_response(); }
+    match atomic_save_under(root,path,updated.as_bytes(),Some(&digest(&bytes)),false) {
+        Ok(AtomicSaveResult::Saved) => Json(json!({"success":true,"path":displayed.to_string_lossy()})).into_response(),
         Ok(AtomicSaveResult::Conflict(disk)) => conflict_response(disk,"File on disk was removed"),
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     }
@@ -654,25 +666,32 @@ pub async fn content_search(State(state): State<FsState>, Query(q): Query<Conten
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":error.to_string()}))).into_response(),
     };
     let root = q.path.as_deref().map(PathBuf::from).unwrap_or_else(||project_root.clone());
-    if let Err(error)=super::fs_actions::open_directory(&project_root,&root) {
+    match tokio::task::spawn_blocking(move || content_search_under(&project_root,&root,&root,&q.query,q.limit)).await {
+        Ok(response)=>response,
+        Err(_)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":"search interrupted"}))).into_response(),
+    }
+}
+
+pub(super) fn content_search_under(project_root:&Path,root:&Path,displayed:&Path,query:&str,limit:usize)->Response {
+    if let Err(error)=super::fs_actions::open_directory(project_root,root) {
         return (StatusCode::BAD_REQUEST,Json(json!({"error":"invalid shared project directory","detail":error.to_string()}))).into_response();
     }
-    if q.query.trim().is_empty() || q.query.len()>4096 {
+    if query.trim().is_empty() || query.len()>4096 {
         return (StatusCode::BAD_REQUEST,Json(json!({"error":"invalid search pattern"}))).into_response();
     }
-    let pattern=match regex::RegexBuilder::new(&q.query).size_limit(2<<20).build() {
+    let pattern=match regex::RegexBuilder::new(query).size_limit(2<<20).build() {
         Ok(pattern)=>pattern,
         Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"error":error.to_string()}))).into_response(),
     };
-    let limit=q.limit.clamp(1,500);
-    let result=tokio::task::spawn_blocking(move || {
+    let limit=limit.clamp(1,500);
+    let (matches,truncated) = {
         let mut matches=Vec::new();
-        let mut pending=vec![root.clone()];
+        let mut pending=vec![root.to_owned()];
         let mut visited=0usize;
         let mut budget=64usize<<20;
         let mut truncated=false;
         'walk: while let Some(dir)=pending.pop() {
-            let fd=match super::fs_actions::open_directory(&project_root,&dir) {
+            let fd=match super::fs_actions::open_directory(project_root,&dir) {
                 Ok(fd)=>fd,
                 Err(_) if dir!=root=>continue,
                 Err(_)=>break,
@@ -708,22 +727,18 @@ pub async fn content_search(State(state): State<FsState>, Query(q): Query<Conten
                 let Ok(content)=std::str::from_utf8(&bytes) else {continue};
                 for (line_number,line) in content.lines().enumerate() {
                     if pattern.is_match(line) {
-                        matches.push(json!({"path":display.to_string_lossy(),"lineNumber":line_number+1,"lineText":line.trim()}));
+                        let Ok(rel)=display.strip_prefix(root) else {continue;};
+                        matches.push(json!({"path":displayed.join(rel).to_string_lossy(),"lineNumber":line_number+1,"lineText":line.trim()}));
                         if matches.len()>=limit {truncated=true;break 'walk;}
                     }
                 }
             }
         }
         (matches,truncated)
-    }).await;
-    match result {
-        Ok((matches,truncated))=>{
-            let mut response=Json(matches).into_response();
-            if truncated {response.headers_mut().insert("X-Search-Truncated",axum::http::HeaderValue::from_static("true"));}
-            response
-        }
-        Err(_)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":"search interrupted"}))).into_response(),
-    }
+    };
+    let mut response=Json(matches).into_response();
+    if truncated {response.headers_mut().insert("X-Search-Truncated",axum::http::HeaderValue::from_static("true"));}
+    response
 }
 
 #[derive(Deserialize)]
