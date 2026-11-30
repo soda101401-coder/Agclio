@@ -25,6 +25,7 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsProgressRing
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -126,7 +127,9 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
     }
     val actions = mutableListOf<Pair<String, () -> Unit>>()
     if (busy) {
-        if (progress.cancellable) actions.add(stringResource(R.string.linux_maintenance_cancel) to { job?.cancel() })
+        if (progress.cancellable) actions.add(stringResource(R.string.linux_maintenance_cancel) to {
+            if (progressFlow.value.cancellable) job?.cancel()
+        })
     } else {
         actions.add(stringResource(R.string.linux_backup_import) to { importer.launch(arrayOf("*/*")) })
         if (idle && report?.installedImage != null) actions.add(stringResource(R.string.linux_backup_create) to {
@@ -155,6 +158,9 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
         })
         val bytes = Formatter.formatFileSize(context, progress.bytes)
         val total = progress.total?.let { " / " + Formatter.formatFileSize(context, it) }.orEmpty()
+        progress.total?.takeIf { it > 0 }?.let { totalBytes ->
+            DsProgressRing(progress = (progress.bytes.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f), showPercent = true)
+        }
         Text(stringResource(R.string.linux_backup_working, phase, bytes + total), style = AntiGemDesign.typography.rowSubtitle)
     }
     error?.let { DsHintBanner(text = stringResource(R.string.linux_backup_failed, it), tone = DsStatusTone.WARNING) }

@@ -102,8 +102,10 @@ object LinuxEnvironmentBackups {
             archiveBytes == length - HEADER && checksum.matches(Regex("[0-9a-f]{64}")) &&
             createdAt > 0 && source in setOf("local-marker", "backup-unverified") && rootMode in 0..1023)
         require(j.getString("compatibility") == "same-distro-arm64-clear-hardlinks-v1")
+        val dns = j.getJSONObject("dns")
+        LinuxGuestDnsFiles.validateBackupMetadata(dns)
         return Manifest(Info(id, distro, image, createdAt, entries, bytes, archiveBytes, checksum, source),
-            j.getJSONObject("dns"), rootMode, rootTime)
+            dns, rootMode, rootTime)
     }
 
     private fun header(file: File, j: JSONObject) {

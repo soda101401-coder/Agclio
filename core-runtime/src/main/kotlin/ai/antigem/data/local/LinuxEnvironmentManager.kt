@@ -174,6 +174,7 @@ object LinuxEnvironmentManager {
                 LinuxInstalledImageReceipt.writeMarker(txn.stage, image)
                 currentCoroutineContext().ensureActive()
                 onCommit()
+                currentCoroutineContext().ensureActive()
                 txn.publish(::deleteStage, cleanup)
             } catch (failure: Exception) {
                 runCatching { LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage, cleanup) }

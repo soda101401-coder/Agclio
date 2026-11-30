@@ -156,13 +156,14 @@ internal object LinuxGuestDnsFiles {
         return org.json.JSONObject().put("policy", readPolicy(root, legacy) ?: "auto")
             .put("owner", owner ?: org.json.JSONObject.NULL)
             .put("original", original ?: org.json.JSONObject.NULL)
+            .also { validateBackupMetadata(it) }
     }
 
-    /** Fresh staging only. Preserve ownership receipt and original, never
-     * overwrite the restored resolver or adopt a guest-modified file. */
-    fun restoreMetadata(root: File, value: org.json.JSONObject) {
-        val p = requireNotNull(paths(root)) { "Unsafe restored resolver directory" }
-        require(Files.notExists(p.journal, NOFOLLOW_LINKS))
+    private data class BackupMetadata(val policy: String?, val owner: String?, val original: String?)
+
+    fun validateBackupMetadata(value: org.json.JSONObject) { parseBackupMetadata(value) }
+
+    private fun parseBackupMetadata(value: org.json.JSONObject): BackupMetadata {
         val policy = checkedPolicy(value.getString("policy"))
         val owner = if (value.isNull("owner")) null else value.getString("owner")
         val original = if (value.isNull("original")) null else value.getString("original")
@@ -175,10 +176,19 @@ internal object LinuxGuestDnsFiles {
             if (decoded.kind == "missing") require(payload.isEmpty())
             if (decoded.kind == "link") require(payload.isNotEmpty() && !payload.decodeToString().contains('\u0000'))
         }
+        return BackupMetadata(policy, owner, original)
+    }
+
+    /** Fresh staging only. Preserve ownership receipt and original, never
+     * overwrite the restored resolver or adopt a guest-modified file. */
+    fun restoreMetadata(root: File, value: org.json.JSONObject) {
+        val p = requireNotNull(paths(root)) { "Unsafe restored resolver directory" }
+        require(Files.notExists(p.journal, NOFOLLOW_LINKS))
+        val backup = parseBackupMetadata(value)
         entry(p.resolver)
-        writePolicy(root, policy)
-        writeMetadata(p.receipt, owner)
-        writeMetadata(p.backup, original)
+        writePolicy(root, backup.policy)
+        writeMetadata(p.receipt, backup.owner)
+        writeMetadata(p.backup, backup.original)
     }
 
     // A pending record is written before replacement. Only exact before/after
