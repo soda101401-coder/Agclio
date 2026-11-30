@@ -593,6 +593,15 @@ elif args == ["auth", "status"]:
     print(json.dumps({"loggedIn": False}))
 elif args == ["auth", "logout"]:
     sys.exit(0)
+elif args[:2] == ["mcp", "add-json"]:
+    assert args[3] == "-"
+    assert json.load(sys.stdin)["type"] == "stdio"
+elif args[:2] == ["mcp", "remove"]:
+    pass
+elif args == ["plugin", "list", "--json", "--available"]:
+    print(json.dumps({"installed":[],"available":[]}))
+elif args == ["plugin", "marketplace", "list", "--json"]:
+    print("[]")
 else:
     for line in sys.stdin:
         frame = json.loads(line)
@@ -618,6 +627,34 @@ else:
             assert status == 200 and info["installed"] and info["version"] == "fixture Claude"
             assert post("/api/claude/auth/login", {"method": "invalid"})[0] == 409
             assert post("/api/claude/auth/logout", {})[1]["success"]
+            config = "/api/claude/manage/config/"
+            storage = "/api/claude/manage/storage/"
+            def manage(path, args=None, cwd=None):
+                return post(path, {"cwd":cwd,"args":args or {}})
+            status, settings = manage(config + "settings")
+            assert status == 200 and settings["revision"] == "missing"
+            assert manage(config + "save-settings", {"expected_revision":settings["revision"],
+                "patch":{"model":"sonnet","permissions":{"defaultMode":"default"}}})[1]["success"]
+            assert manage(config + "save-settings", {"expected_revision":"missing","patch":{"model":"opus"}})[0] == 409
+            assert manage(config + "settings")[1]["settings"]["model"] == "sonnet"
+            assert post(config + "settings", {"args":{},"config_dir":"/etc"})[0] == 422
+            assert manage(config + "mcp-add", {"name":"fixture","scope":"user","command":"/bin/true"})[1]["success"]
+            assert manage(config + "mcp-remove", {"name":"fixture","scope":"user"})[1]["success"]
+            assert manage(config + "plugins")[1]["marketplaces"] == []
+            catalog = manage(storage + "providers")[1]
+            provider = {"id":"fixture","name":"Fixture","base_url":"https://example.invalid","api_key":"private-fixture","models":[]}
+            status, saved = manage(storage + "save-provider", {"id":"fixture","provider":provider,
+                "expected_revision":catalog["revision"]})
+            assert status == 200 and saved["success"] and "private-fixture" not in json.dumps(saved)
+            assert manage(storage + "delete-provider", {"id":"fixture","expected_revision":catalog["revision"]})[0] == 409
+            current = manage(storage + "providers")[1]
+            assert current["providers"][0]["id"] == "fixture" and "private-fixture" not in json.dumps(current)
+            assert manage(storage + "delete-provider", {"id":"fixture","expected_revision":current["revision"]})[1]["success"]
+            memory = manage(storage + "memory", {"scope":"user"})[1]
+            assert manage(storage + "save-memory", {"scope":"user","content":"native fixture",
+                "expected_revision":memory["revision"]})[1]["success"]
+            assert manage(storage + "memory", {"scope":"user"})[1]["content"] == "native fixture"
+            assert manage(storage + "save-memory", {"scope":"user","content":"stale","expected_revision":memory["revision"]})[0] == 409
             assert not get(session + "/binding")[1]["exists"]
             status, bound = post(session + "/prepare", {"model": "default"})
             assert status == 200 and bound["success"] and bound["newGeneration"]
