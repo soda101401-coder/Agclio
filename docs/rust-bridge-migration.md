@@ -279,3 +279,5 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 - 构建前 AGY 收口：对齐共同分支新增 sendMessageWithReceipt 接口（仅原生确认成功且非队列消息回执）；Rust Hub 状态监听不再主动查询 Go 版本，启动态清除旧 online；模型/额度刷新与延迟刷新检查原账户及请求序号，退出登录清空旧额度并废弃在途刷新，释放 backend 时终止认证反馈。未构建、未运行测试。
 
 - 构建前同步公共 AgentChatBackend 发送确认契约，与共同分支 fd9e63d 的内容一致；保留默认实现以兼容未接入回执的其他 Agent。将额度请求序号初始化提前到认证状态字段区。未构建。
+
+- AGY Hub 本地生产切换：本地 endpoint 从初始状态即采用 Rust Hub 认证及状态来源，不再以显式预览或 Go 可执行文件存在为启动条件；本地兼容 Bridge 命令始终禁止 Hub，仍保留其他 Agent 的兼容服务。升级仅在 Hub 端口被占用且旧 Bridge 健康接口可达时尝试既有关停流程，未知占用拒绝接管；移除返回 Go 的设置入口，独立启动/停止/重启继续使用原所有权标记、Runtime lease、代次 RPC 和账户文件。远程 endpoint 保留原兼容状态与 RPC。Termux 直接 Bionic ELF、独立 Linux glibc guest ELF 的限制不变；实际登录、冷启动、所有权和工具执行尚待构建及真机验收。未构建、未运行测试。

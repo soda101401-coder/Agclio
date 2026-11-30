@@ -1457,7 +1457,6 @@ private fun AgyHubOwnerControls() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by LocalServerManager.agyHubPreviewStatus.collectAsState()
-    val host by LocalServerManager.rustHostStatus.collectAsState()
     val available = LocalServerManager.agyHubSelectionAvailable(context)
     var busy by remember { mutableStateOf(false) }
     var action by remember { mutableStateOf<String?>(null) }
@@ -1470,24 +1469,21 @@ private fun AgyHubOwnerControls() {
         LocalServerManager.AgyHubPreviewPhase.EXITED -> "已退出"
         LocalServerManager.AgyHubPreviewPhase.STOPPED -> "已停止"
     }
-    Text("Hub 管理： "+if (state.selected) "Rust · $phase" else "Go 兼容",
-        style = AntiGemDesign.typography.rowSubtitle)
+    Text("Hub 管理：Rust · $phase", style = AntiGemDesign.typography.rowSubtitle)
     if (available || state.selected) {
-        DsHintBanner(text = "Rust 接管为显式预览，本次应用运行有效。切换需要停止原 Hub；未经确认的清理不会自动回退。")
-        DsButton(text = if (state.selected) "返回 Go 兼容管理" else "由 Rust 接管 Hub",
-            kind = DsButtonKind.OUTLINE, enabled = !busy, onClick = { action = if (state.selected) "legacy" else "rust" })
-        if (state.selected && host is LocalServerStatus.Running) {
-            DsButton(text = "重启 Rust Hub", kind = DsButtonKind.TEXT, enabled = !busy,
-                onClick = { action = "restart" })
+        DsButton(text = if (state.selected) "重启 Rust Hub" else "启动 Rust Hub",
+            kind = DsButtonKind.OUTLINE, enabled = !busy, onClick = { action = "restart" })
+        if (state.selected) {
+            DsButton(text = "停止 Rust Hub", kind = DsButtonKind.TEXT, enabled = !busy,
+                onClick = { action = "stop" })
         }
     }
     if (busy) DsLoadingRow(label = "等待原生服务确认…")
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     action?.let { requested ->
         DsConfirmDialog(title = when (requested) {
-            "legacy" -> "返回 Go 兼容管理"
-            "restart" -> "重启 Rust Hub"
-            else -> "Rust 接管 AGY Hub"
+            "stop" -> "停止 Rust Hub"
+            else -> if (state.selected) "重启 Rust Hub" else "启动 Rust Hub"
         }, message = "这会停止当前 Hub 进程。请先结束正在执行的 AGY 任务；现有账户和会话文件保留。",
             confirmLabel = "继续", dismissLabel = "取消", onDismiss = { action = null },
             onConfirm = {
@@ -1499,8 +1495,8 @@ private fun AgyHubOwnerControls() {
                     error = null
                     scope.launch {
                         try {
-                            if (requested == "restart") LocalServerManager.restartSelectedAgyHub(context)
-                            else LocalServerManager.selectAgyHubOwner(context, requested == "rust")
+                            if (requested == "stop") LocalServerManager.stopSelectedAgyHub()
+                            else LocalServerManager.restartSelectedAgyHub(context)
                         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                         catch (failure: Exception) {
                             error = failure.message?.take(200) ?: "Hub 操作未确认"

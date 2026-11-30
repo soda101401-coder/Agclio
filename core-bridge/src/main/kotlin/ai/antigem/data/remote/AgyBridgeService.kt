@@ -540,13 +540,13 @@ class AgyBridgeService(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun monitorHubStatus(wsUrl: String = AuthPreferences.currentBridgeWsUrl): Flow<AgyHubStatus> =
         LocalServerManager.agyHubPreviewStatus
-            .map { it.selected && LocalServerManager.ownsAgyHub() }.distinctUntilChanged()
+            .map { LocalServerManager.ownsAgyHub() }.distinctUntilChanged()
             .flatMapLatest { selected ->
                 if (!selected) monitorLegacyHubStatus(wsUrl) else flow {
                     var previousRevision: Long? = null
                     var previousStatus: AgyHubStatus? = null
                     LocalServerManager.agyHubPreviewStatus.collect { state ->
-                        if (!state.selected || !LocalServerManager.ownsAgyHub()) return@collect
+                        if (!LocalServerManager.ownsAgyHub()) return@collect
                         val current = rustHubStatus() ?: return@collect
                         currentAuthState = state.loggedIn == true
                         if (state.loggedIn == true) clearNativeLoginFeedback()
