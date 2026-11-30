@@ -77,6 +77,9 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         }
         // loads the saved server addresses, Remote mode and the SSH key into memory before anything connects
         ai.antigem.data.preferences.AuthPreferences.getInstance(this)
+        runStartupStep("LinuxMaintenanceRecovery") {
+            ai.antigem.data.local.LinuxEnvironmentManager.recoverInterruptedOnStartup(this)
+        }
         ai.antigem.data.local.LocalCliJobs.initialize(this)
         ai.antigem.data.local.RustPublicServices.initialize(this)
         ai.antigem.data.local.LocalSkillsService.initialize(this)

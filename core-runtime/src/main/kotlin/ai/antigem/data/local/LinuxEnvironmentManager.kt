@@ -49,6 +49,7 @@ object LinuxEnvironmentManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private val jobs = mutableMapOf<LinuxTerminalRuntime, Job>()
+    private val activeCalls = mutableMapOf<Job, okhttp3.Call>()
     private val _states = MutableStateFlow<Map<LinuxTerminalRuntime, LinuxInstallStatus>>(emptyMap())
     val states = _states.asStateFlow()
     val dnsStates get() = RuntimeHostClient.dns
@@ -139,7 +140,24 @@ object LinuxEnvironmentManager {
     fun start(context: Context, distro: LinuxTerminalRuntime) =
         maintain(context, distro, LinuxMaintenanceOperation.INSTALL)
 
-    fun maintain(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation) {
+    fun maintain(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation) =
+        maintain(context, distro, operation, automatic = false)
+
+    /** Startup only resumes already-authorized, identifiable journal work.
+     * Never replays downloads, starts a guest, or clears an uncertain ticket. */
+    fun recoverInterruptedOnStartup(context: Context) {
+        val app = context.applicationContext
+        if (RuntimeHostService.isRuntimeProcess(app)) return
+        scope.launch {
+            for (distro in LinuxTerminalRuntime.entries) {
+                if (LinuxMaintenanceTransaction.pending(app, distro))
+                    maintain(app, distro, LinuxMaintenanceOperation.RECOVER, automatic = true)
+            }
+        }
+    }
+
+    private fun maintain(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation,
+        automatic: Boolean) {
         val app = context.applicationContext
         synchronized(lock) {
             if (jobs.containsKey(distro)) return
@@ -152,7 +170,7 @@ object LinuxEnvironmentManager {
                 LinuxInstallPhase.DOWNLOADING else LinuxInstallPhase.MAINTAINING))
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    if (operation == LinuxMaintenanceOperation.RECOVER)
+                    if (operation == LinuxMaintenanceOperation.RECOVER && !automatic)
                         LinuxEnvironmentLease.recoverTickets(app, distro)
                     LinuxEnvironmentLease.maintenance(app, distro).use {
                         if (operation == LinuxMaintenanceOperation.RECOVER) {
@@ -204,7 +222,35 @@ object LinuxEnvironmentManager {
         }
     }
 
-    fun cancel(distro: LinuxTerminalRuntime) { synchronized(lock) { jobs[distro]?.cancel() } }
+    fun cancel(distro: LinuxTerminalRuntime) {
+        synchronized(lock) {
+            jobs[distro]?.let { job ->
+                job.cancel()
+                activeCalls[job]?.cancel()
+            }
+        }
+    }
+
+    /** Track the entire response-body lifetime, not just receipt of headers.
+     * Cancellation closes the actual socket; the lease is retained until the
+     * blocked reader unwinds and transaction recovery finishes. */
+    private suspend fun <T> withRegistryResponse(request: Request, block: suspend (okhttp3.Response) -> T): T {
+        val job = checkNotNull(currentCoroutineContext()[Job])
+        val call = http.newCall(request)
+        synchronized(lock) {
+            job.ensureActive()
+            check(job !in activeCalls)
+            activeCalls[job] = call
+        }
+        try {
+            return call.execute().use { block(it) }
+        } catch (failure: IOException) {
+            job.ensureActive()
+            throw failure
+        } finally {
+            synchronized(lock) { if (activeCalls[job] === call) activeCalls.remove(job) }
+        }
+    }
 
     private suspend fun provision(context: Context, distro: LinuxTerminalRuntime, stage: Path) {
         require(Files.isDirectory(stage, NOFOLLOW_LINKS))
@@ -326,15 +372,15 @@ object LinuxEnvironmentManager {
             header("Accept-Encoding", "identity")
         }.build()
 
-    private fun readSmall(url: String, token: String? = null, manifest: Boolean = false): ByteArray =
-        http.newCall(request(url, token, manifest)).execute().use { response ->
+    private suspend fun readSmall(url: String, token: String? = null, manifest: Boolean = false): ByteArray =
+        withRegistryResponse(request(url, token, manifest)) { response ->
             if (!response.isSuccessful) throw IOException("Registry HTTP ${response.code}")
             val bytes = response.body?.byteStream()?.readNBytes(1024 * 1024 + 1) ?: throw IOException("Empty response")
             require(bytes.size <= 1024 * 1024) { "Registry metadata is too large" }
             bytes
         }
 
-    private fun verifiedJson(url: String, token: String, expected: String, manifest: Boolean = false): JSONObject {
+    private suspend fun verifiedJson(url: String, token: String, expected: String, manifest: Boolean = false): JSONObject {
         require(validDigest(expected))
         val bytes = readSmall(url, token, manifest)
         require(digest(bytes) == expected) { "Registry metadata SHA-256 mismatch" }
@@ -395,12 +441,12 @@ object LinuxEnvironmentManager {
                     if (received > 0) header("Range", "bytes=$received-")
                 }.build()
                 retry = false
-                http.newCall(req).execute().use { response ->
+                withRegistryResponse(req) { response ->
                     if (received > 0 && response.code == 416) {
                         Files.deleteIfExists(part)
                         received = 0
                         retry = true
-                        return@use
+                        return@withRegistryResponse
                     }
                     val append = response.code == 206
                     if (append) require(validRange(response.header("Content-Range"), received, size)) {
