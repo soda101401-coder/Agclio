@@ -12,13 +12,11 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import okhttp3.Request
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Selected Termux and Linux runtimes own explicitly handed-off sessions.
- * Unclaimed conversations retain their legacy owner.
+ * Unclaimed local conversations require confirmed manager retirement before binding.
  */
 object RustClaudeRuntime {
     @Volatile private var app: Context? = null
@@ -121,13 +119,14 @@ object RustClaudeRuntime {
     }
 
     /**
-     * Explicit send boundary. Stopped legacy chats may transfer; live Go
-     * chats remain on their owner. Reconnect never invokes this operation.
+     * Explicit send boundary. A local conversation binds only after retirement
+     * of its previous manager. Reconnect never invokes this operation.
      * Returns true only when a new native generation was bound.
      */
     suspend fun prepareSend(id: String, options: JSONObject, existing: Boolean): Boolean {
-        val context = app ?: return false
-        if (!ownsChat(id) && !acceptsNewChats(context)) return false
+        if (AuthPreferences.isRemoteEndpoint()) return false
+        val context = checkNotNull(app) { "Claude local runtime is not initialized" }
+        check(ownsChat(id) || acceptsNewChats(context)) { "Claude Rust 运行环境不可用。" }
         return withContext(Dispatchers.IO) {
             gate.withLock {
                 check(selected(context) != null) { "Claude Rust 运行环境已变化。" }
@@ -163,7 +162,7 @@ object RustClaudeRuntime {
                         bindings.remove(id)
                     }
                 } else {
-                    if (!claimLocked(context, host, id)) return@withLock false
+                    claimLocked(context, host, id)
                 }
                 check(marker(context, id)?.isDirectory == true) { "Rust 所有权标记未确认。" }
                 check(LocalServerManager.isCurrentRustHost(host) && selected(context) != null)
@@ -218,7 +217,16 @@ object RustClaudeRuntime {
      * proves that no managed guest execution or unconfirmed ticket remains.
      */
     private fun admitFreshGuestWithoutGo(context: Context): Boolean {
-        val runtime = selected(context) as? RuntimeEnvironment.IndependentLinux ?: return false
+        val runtime = selected(context) ?: return false
+        if (runtime is RuntimeEnvironment.Termux) {
+            val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
+            if (!LocalServerManager.standaloneTermuxWithoutLegacy(context, port) ||
+                ownerPrefs(context).all.isNotEmpty()) return false
+            if (!freshClaudeStorage(context, runtime)) return false
+            check(ownerPrefs(context).edit().putBoolean("manager_retired_v1", true).commit())
+            return true
+        }
+        if (runtime !is RuntimeEnvironment.IndependentLinux) return false
         if (LocalServerManager.hasServerScript(context) ||
             LocalServerManager.serverSession.value?.isExited?.value == false ||
             LocalServerManager.status.value in listOf(LocalServerStatus.Starting, LocalServerStatus.Stopping) ||
@@ -229,18 +237,21 @@ object RustClaudeRuntime {
         lease.use {
             if (selected(context)?.identity != runtime.identity || LocalServerManager.hasServerScript(context) ||
                 LocalServerManager.serverSession.value?.isExited?.value == false) return false
-            val home = hostHome(context, runtime)
-            val config = File(home, ".claude")
-            if (config.canonicalFile != config.absoluteFile) return false
-            // Fresh storage may have been created by a history/settings read.
-            // Refuse native transcripts, old owner markers and pending rewinds.
-            for (dir in listOf(File(config, "projects"), File(config, "agclio-rust-owned-v1"),
-                File(home, ".antigem/claude-rewinds"))) {
-                if (dir.canonicalFile != dir.absoluteFile) return false
-                if (dir.exists() && (!dir.isDirectory || dir.list()?.isEmpty() != true)) return false
-            }
+            if (!freshClaudeStorage(context, runtime)) return false
             check(ownerPrefs(context).edit().putBoolean("manager_retired_v1", true).commit())
             return true
+        }
+    }
+
+    private fun freshClaudeStorage(context: Context, runtime: RuntimeEnvironment): Boolean {
+        val home = hostHome(context, runtime)
+        val config = File(home, ".claude")
+        if (config.canonicalFile != config.absoluteFile) return false
+        // Do not infer retirement for imported transcripts or pending rewinds.
+        return listOf(File(config, "projects"), File(config, "agclio-rust-owned-v1"),
+            File(home, ".antigem/claude-rewinds")).all { dir ->
+            dir.canonicalFile == dir.absoluteFile &&
+                (!dir.exists() || (dir.isDirectory && dir.list()?.isEmpty() == true))
         }
     }
 
@@ -276,34 +287,11 @@ object RustClaudeRuntime {
         } finally { lease?.close() }
     }
 
-    private fun claimLocked(context: Context, host: RustLocalBridge.Session, id: String): Boolean {
+    private fun claimLocked(context: Context, host: RustLocalBridge.Session, id: String) {
         val ownership = ownershipProbe(context)
         if (ownership == null && !retired(context)) admitFreshGuestWithoutGo(context)
-        if (retired(context)) return claimRetired(context, host, id)
-        check(ownership != null) { "Claude 旧服务所有权尚未确认，不能启动第二个执行进程。" }
-        if (!ownership.optBoolean("handoff_v1")) return false
-        val prefs = ownerPrefs(context)
-        val legacy = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-        val uri = java.net.URI(legacy)
-        check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost", "::1"))
-        check(LocalServerManager.status.value is LocalServerStatus.Running)
-        val token = AuthPreferences.currentFramedHeader
-        val http = RuntimeBridgeHooks.fastHttpClient().newBuilder().proxy(java.net.Proxy.NO_PROXY)
-            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
-        check(prefs.edit().putString(id, host.generation).commit())
-        val request = Request.Builder().url("$legacy/api/claude/sessions/$id/handoff")
-            .header(token, "true").post("{}".toRequestBody("application/json".toMediaType())).build()
-        val owner = http.newCall(request).execute().use { resp ->
-            check(resp.isSuccessful) { "Claude Go 所有权交接失败；未发送消息。" }
-            JSONObject(resp.body?.string().orEmpty()).optString("owner")
-        }
-        if (owner == "go" && marker(context, id)?.exists() == false) {
-            check(prefs.edit().remove(id).commit())
-            return false
-        }
-        check(owner == "rust") { "Claude 所有权交接未确认。" }
-        check(marker(context, id)?.isDirectory == true) { "Rust 所有权标记未确认。" }
-        return true
+        check(retired(context)) { "Claude 旧管理器尚未完成退役，不能启动本地会话。" }
+        check(claimRetired(context, host, id))
     }
 
     fun chatBinding(id: String): RustClaudeSessionBinding? {
