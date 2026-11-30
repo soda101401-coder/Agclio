@@ -16,6 +16,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.archivers.tar.TarConstants
+import org.apache.commons.compress.archivers.tar.TarUtils
 
 /** Guest-only tar policy. Reuses the OCI path admission rule, but unlike
  * provisioning, a backup must preserve real hardlink topology or fail. */
@@ -28,7 +29,8 @@ internal object LinuxBackupTar {
     // Reserved application-managed mount/projection locations, not arbitrary
     // user-installed binaries under HOME or /usr. /dev,/proc,/sys are virtual.
     val excluded = listOf("dev", "proc", "sys", "opt/agclio/cli", "opt/agclio/tools",
-        "opt/agclio/kernel-cli", "opt/agclio/kernel-tools", "opt/agclio/managed-hub")
+        "opt/agclio/kernel-cli", "opt/agclio/kernel-tools", "opt/agclio/managed-hub",
+        "opt/agclio/bridge", "opt/agclio/projects", "run/agclio-bridge")
     private fun excluded(name: String) = excluded.any { name == it || name.startsWith("$it/") }
     private fun link2symlink(name: String) = name.split('/').any {
         it == ".l2s" || it.startsWith(".l2s.") || it.startsWith(".proot.l2s.")
@@ -52,12 +54,33 @@ internal object LinuxBackupTar {
         return value
     }
 
+    /** Same-device bind mounts do not change st_dev. Check the app's real
+     * mount namespace as well; PRoot's virtual mounts do not exist here. */
+    private fun rejectMountedTree(root: Path) {
+        val prefix = root.toString()
+        java.io.File("/proc/self/mountinfo").useLines { lines ->
+            lines.forEach { line ->
+                val fields = line.split(' ')
+                require(fields.size >= 6) { "Cannot inspect mount namespace" }
+                val mount = Regex("\\\\([0-7]{3})").replace(fields[4]) {
+                    it.groupValues[1].toInt(8).toChar().toString()
+                }
+                if (mount == prefix || mount.startsWith("$prefix/")) {
+                    require(mount != prefix && excluded(mount.removePrefix("$prefix/"))) {
+                        "Mounted filesystem inside guest; backup refused"
+                    }
+                }
+            }
+        }
+    }
+
     private data class Inode(val device: Long, val inode: Long)
     private data class Group(val first: String, val expected: Long, var seen: Long = 1)
     private data class Dir(val path: Path, val mode: Int, val time: Long)
 
     fun write(root: Path, output: OutputStream, check: () -> Unit, progress: (Long) -> Unit): Count {
         require(Files.isDirectory(root, NOFOLLOW_LINKS) && root.toFile().canonicalFile == root.toFile().absoluteFile)
+        rejectMountedTree(root)
         val device = Os.lstat(root.toString()).st_dev
         val groups = mutableMapOf<Inode, Group>()
         var entries = 0
@@ -156,6 +179,71 @@ internal object LinuxBackupTar {
         return Count(entries, bytes)
     }
 
+    /** Commons Compress handles tar/PAX, but its recursive PAX/long-name
+     * parser otherwise accepts unbounded metadata before returning an entry.
+     * Native v1 writes one small local PAX header, never GNU sparse/global PAX. */
+    private class NativeTarInput(private val source: java.io.BufferedInputStream, private val max: Int) :
+        TarArchiveInputStream(source, 512, "UTF-8") {
+        var endRecords = 0
+            private set
+        private var headers = 0
+        private var pendingPax = false
+
+        override fun readRecord(): ByteArray? {
+            val h = super.readRecord() ?: error("Missing tar end records")
+            if (h.all { it == 0.toByte() }) {
+                require(!pendingPax)
+                endRecords++
+                require(endRecords <= 2)
+                return h
+            }
+            require(endRecords == 0 && ++headers <= max * 2)
+            require(TarUtils.verifyCheckSum(h)) { "Invalid tar header checksum" }
+            val flag = h[156]
+            require(flag in byteArrayOf(TarConstants.LF_OLDNORM, TarConstants.LF_NORMAL,
+                TarConstants.LF_LINK, TarConstants.LF_SYMLINK, TarConstants.LF_DIR,
+                TarConstants.LF_PAX_EXTENDED_HEADER_LC)) { "Unsupported native tar type" }
+            val size = TarUtils.parseOctalOrBinary(h, 124, 12)
+            require(size in 0..MAX_BYTES)
+            if (flag == TarConstants.LF_PAX_EXTENDED_HEADER_LC) {
+                require(!pendingPax && size in 1..16384) { "Oversized or chained PAX header" }
+                pendingPax = true
+                source.mark(16385)
+                val data = source.readNBytes(size.toInt())
+                source.reset()
+                require(data.size == size.toInt())
+                validatePax(data)
+            } else pendingPax = false
+            return h
+        }
+    }
+
+    private fun validatePax(data: ByteArray) {
+        var offset = 0
+        val keys = mutableSetOf<String>()
+        while (offset < data.size) {
+            val space = (offset until data.size).firstOrNull { data[it] == 32.toByte() }
+                ?: error("Invalid PAX record")
+            require(space - offset in 1..5)
+            val length = String(data, offset, space - offset, Charsets.US_ASCII).toInt()
+            require(length > space - offset + 2 && length <= data.size - offset)
+            val end = offset + length
+            require(data[end - 1] == 10.toByte())
+            val value = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data, space + 1, end - space - 2)).toString()
+            val key = value.substringBefore('=')
+            require('=' in value && keys.add(key))
+            val field = value.substringAfter('=')
+            when (key) {
+                "path" -> name(field)
+                "linkpath" -> target(field)
+                "size" -> require(field.toLong() in 0..MAX_BYTES)
+                "mtime" -> require(field.length <= 32 && field.matches(Regex("-?[0-9]+(\\.[0-9]+)?")))
+                else -> error("Unsupported PAX metadata: $key")
+            }
+            offset = end
+        }
+    }
+
     /** Only a fresh private staging tree. Create regular files/directories
      * first, real hardlinks next, symlinks last. Never extract through a link. */
     fun extract(input: InputStream, root: Path, expected: Count, check: () -> Unit,
@@ -189,7 +277,8 @@ internal object LinuxBackupTar {
                 return result
             }
         }
-        TarArchiveInputStream(bounded, "UTF-8").use { tar ->
+        val source = bounded.buffered(32768)
+        NativeTarInput(source, expected.entries).use { tar ->
             while (true) {
                 check()
                 val e = tar.nextTarEntry ?: break
@@ -217,7 +306,7 @@ internal object LinuxBackupTar {
                         seen[n] = if (hard) 'h' else 's'
                         links.add(Triple(n, dest, hard))
                     }
-                    e.isFile -> {
+                    e.linkFlag == TarConstants.LF_NORMAL || e.linkFlag == TarConstants.LF_OLDNORM -> {
                         require(e.size in 0..(expected.bytes - bytes))
                         seen[n] = 'f'
                         Files.newOutputStream(path, java.nio.file.StandardOpenOption.CREATE_NEW).buffered().use { out ->
@@ -238,8 +327,19 @@ internal object LinuxBackupTar {
                     else -> error("Unsupported tar file type")
                 }
             }
-            // Force gzip trailer verification rather than trusting tar EOF.
-            while (bounded.read(buffer) != -1) check()
+            // Two zero records are required. Drain the same buffered source
+            // to check the gzip trailer and reject nonzero trailing content.
+            require(tar.endRecords == 2) { "Missing tar end records" }
+            var padding = 0L
+            while (true) {
+                check()
+                val n = source.read(buffer)
+                if (n < 0) break
+                padding += n
+                require(padding <= 65536 && (0 until n).all { buffer[it] == 0.toByte() }) {
+                    "Unexpected trailing tar data"
+                }
+            }
         }
         require(seen.size == expected.entries && bytes == expected.bytes) { "Archive inventory mismatch" }
         links.filter { it.third }.forEach { (n, dest, _) ->
