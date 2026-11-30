@@ -56,6 +56,10 @@ impl Auth {
         })
     }
 
+    pub(crate) fn hub_token(&self) -> &str {
+        &self.header.as_str()[4..16]
+    }
+
     fn accepts(&self, headers: &HeaderMap) -> bool {
         headers
             .get(&self.header)

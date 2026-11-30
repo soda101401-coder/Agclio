@@ -173,6 +173,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut opencode_port: Option<u16> = None;
     let mut opencode_password_file: Option<PathBuf> = None;
     let mut opencode_stdio_arg: Option<(String,String)> = None;
+    let mut agy_hub_arg: Option<(String,String,u16)> = None;
     let mut codex_stdio_arg: Option<(String, String)> = None;
     let mut claude_stdio_arg: Option<(String, String)> = None;
     let mut codex_plan_arg: Option<(String, String)> = None;
@@ -208,6 +209,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 opencode_password_file = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
+            "--agy-hub" if i + 3 < args.len() => {
+                agy_hub_arg=Some((args[i+1].clone(),args[i+2].clone(),args[i+3].parse()?));
+                i+=4;
+            }
             "--opencode-stdio" if i + 2 < args.len() => {
                 opencode_stdio_arg = Some((args[i+1].clone(),args[i+2].clone()));
                 i += 3;
@@ -242,7 +247,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             _ => {
                 return Err(format!(
-                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--server-managed] [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH | --opencode-stdio RUNTIME_CORE OPENCODE] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE] [--claude-stdio RUNTIME_CORE CLAUDE]) (unexpected arg: {})",
+                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--server-managed] [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH | --opencode-stdio RUNTIME_CORE OPENCODE] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE] [--claude-stdio RUNTIME_CORE CLAUDE] [--agy-hub RUNTIME_CORE AGY PORT]) (unexpected arg: {})",
                     args[i]
                 )
                 .into());
@@ -279,6 +284,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let host_core = env::var_os("AGCLIO_RUNTIME_CORE");
     if opencode_stdio_arg.is_some() && (!server_managed || auth.is_none() || host_core.is_some() || opencode.is_some()) {
         return Err("owned OpenCode requires exclusive authenticated server-managed mode".into());
+    }
+    if agy_hub_arg.is_some() && (!server_managed || auth.is_none() || host_core.is_some()) {
+        return Err("fixed AGY Hub requires authenticated server-managed mode".into());
     }
     if claude_stdio_arg.is_some() && (!server_managed || auth.is_none() || host_core.is_some()) {
         return Err("fixed Claude requires authenticated server-managed mode, not Android host mode".into());
@@ -415,8 +423,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .route("/api/server/info", any(server_info::info))
             .route("/api/status", any(status))
             .merge(
-                services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir).routes(),
+                services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir.clone()).routes(),
             );
+        if let Some((core,binary,hub_port))=agy_hub_arg {
+            if hub_port==address.port() {return Err("Hub port cannot be bridge port".into());}
+            let (routes,cleanup)=agy_hub_host::remote_routes(PathBuf::from(core),PathBuf::from(binary),
+                home_dir.clone(),projects_dir.clone(),hub_port,auth.hub_token().to_owned(),shutdown.clone()).await?;
+            protected=protected.merge(routes);
+            agy_hub_cleanup=Some(cleanup);
+            capabilities.push("agy-hub-remote-v1");
+        }
         if let Some((core, binary)) = claude_stdio_arg {
             let (routes, cleanup) = claude_stdio::remote_routes(
                 PathBuf::from(core), PathBuf::from(binary), home_dir, shutdown.clone(),

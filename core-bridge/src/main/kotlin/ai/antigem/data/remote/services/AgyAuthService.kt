@@ -29,7 +29,7 @@ class AgyAuthService {
 
     suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl): Result<AuthResult?> = withContext(Dispatchers.IO) {
         val req = LoginRequest(is_gcp_tos = false)
-        if (!LocalServerManager.ownsAgyHub()) return@withContext withAgyHubTimeout(hubUrl, 120) { it.Login().execute(req).auth_result }
+        if (!LocalServerManager.ownsAgyHub() && !ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy()) return@withContext withAgyHubTimeout(hubUrl, 120) { it.Login().execute(req).auth_result }
         try {
             AgyBridgeService.instance.beginNativeLoginFeedback()
             // Login can wait on the browser; preserve native streaming client's
@@ -49,7 +49,7 @@ class AgyAuthService {
 
     suspend fun authLogout(hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> = withContext(Dispatchers.IO) {
         val req = AuthLogoutRequest()
-        if (LocalServerManager.ownsAgyHub()) AgyBridgeService.instance.clearNativeLoginFeedback()
+        if (LocalServerManager.ownsAgyHub() || ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy()) AgyBridgeService.instance.clearNativeLoginFeedback()
         withAgyHub(hubUrl) { it.AuthLogout().execute(req); Unit }
     }
 

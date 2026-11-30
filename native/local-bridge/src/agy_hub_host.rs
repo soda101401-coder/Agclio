@@ -1,5 +1,5 @@
 //! Local AGY Hub routes on the authenticated Android Rust host.
-//! Never mount these ownership and storage routes in a remote or Go relay.
+//! Android-only launch plans remain isolated; fixed Linux deployments use separate routes.
 use crate::agy_hub::{HubLaunchPlan, HubManager, HubPhase, HubStatus};
 use crate::agy_hub_accounts::{self, AccountScope};
 use crate::agy_hub_image::{HubLease, PrivateHubImage};
@@ -374,6 +374,88 @@ async fn login_url(State(host): State<Host>, Json(request): Json<LoginAttempt>) 
         Err(_) => failure(StatusCode::CONFLICT, "Hub generation changed"),
     }
 }
+
+/// Start a fixed Linux Hub, without accepting a launch plan, executable, HOME
+/// or environment from the HTTP caller. Reuse the same lease/image/supervisor.
+pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
+    core: PathBuf, source: PathBuf, home: PathBuf, projects: PathBuf,
+    port: u16, token: String, shutdown: watch::Receiver<bool>,
+) -> io::Result<(Router<S>, tokio::task::JoinHandle<io::Result<()>>)> {
+    use std::{collections::BTreeMap, fs, os::unix::fs::DirBuilderExt};
+    use sha2::{Digest, Sha256};
+    if port == 0 || !home.is_absolute() || home.canonicalize()? != home ||
+        !source.is_absolute() || !source.is_file() {
+        return Err(io::Error::other("Invalid fixed Hub deployment"));
+    }
+    let source = source.canonicalize()?;
+    let directory = home.join(".antigem").join("rust-hub");
+    for dir in [home.join(".antigem"), directory.clone()] {
+        match fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => {},
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {},
+            Err(e) => return Err(e),
+        }
+        if !dir.is_dir() || dir.canonicalize()? != dir {
+            return Err(io::Error::other("Invalid Hub owner directory"));
+        }
+    }
+    let owner = directory.clone();
+    let (lease,image) = tokio::task::spawn_blocking(move || {
+        use std::io::Read;
+        let lease=HubLease::acquire(&owner)?;
+        let mut input=fs::File::open(&source)?;
+        let mut digest=Sha256::new();
+        let mut buf=[0u8;65536];
+        let mut size=0u64;
+        loop {
+            let count=input.read(&mut buf)?;
+            if count==0 {break;}
+            size+=count as u64;
+            if size>512*1024*1024 {return Err(io::Error::other("Hub executable too large"));}
+            digest.update(&buf[..count]);
+        }
+        let image=PrivateHubImage::prepare(&source,&hex::encode(digest.finalize()),&owner,&token,&lease)?;
+        Ok::<_,io::Error>((lease,image))
+    }).await.map_err(|_|io::Error::other("Hub image preparation interrupted"))??;
+    if *shutdown.borrow(){return Err(io::Error::other("Bridge stopping"));}
+    let mut env:BTreeMap<String,String>=std::env::vars_os()
+        .filter_map(|(k,v)|Some((k.into_string().ok()?,v.into_string().ok()?))).collect();
+    let home_text=home.to_str().ok_or_else(||io::Error::other("Invalid Hub HOME"))?;
+    for (k,v) in [("HOME",home_text),("USERPROFILE",home_text),("AGY_ENABLE_HUB","1"),
+        ("ANTIGRAVITY_VSCODE_HOST","1"),("ANTIGRAVITY_AUTH_SUCCESS_APP","vscode"),("CI","1"),
+        ("AGY_NO_UPDATE_PROMPT","1"),("AGY_CLI_DISABLE_AUTO_UPDATE","true"),("DEBIAN_FRONTEND","noninteractive")] {
+        env.insert(k.into(),v.into());
+    }
+    let mut argv=vec![image.path().to_str().ok_or_else(||io::Error::other("Invalid Hub image"))?.to_owned(),
+        "--hub".into(),format!("--hub-port={port}"),"--app_data_dir=antigravity-cli".into()];
+    for dir in [projects,home.join(".antigem/uploads"),home.join(".antigem/memory")] {
+        if !dir.is_absolute(){return Err(io::Error::other("Invalid Hub shared directory"));}
+        fs::create_dir_all(&dir)?;
+        let dir=dir.canonicalize()?;
+        argv.push(format!("--add-dir={}",dir.to_str().ok_or_else(||io::Error::other("Invalid Hub shared directory"))?));
+    }
+    let manager=Arc::new(HubManager::new(core)?);
+    let account_scope=AccountScope::new(home.clone())?;
+    let status=manager.start(HubLaunchPlan{argv,cwd:home.clone(),env,port},lease,image,None,None,home).await?;
+    let host=Host{manager,directory:Arc::new(directory),operations:Arc::new(Mutex::new(())),
+        account_scope:Arc::new(Mutex::new(Some((status.generation,account_scope)))),
+        store_reservation:Arc::new(Mutex::new(None)),shutdown};
+    let stopping=host.clone();
+    let cleanup=tokio::spawn(async move {
+        crate::wait_for_shutdown(stopping.shutdown.clone()).await;
+        let _operation=stopping.operations.lock().await;
+        stopping.manager.shutdown().await
+    });
+    Ok((Router::new()
+        .route("/api/agy/hub/status",get(status_handler))
+        .route("/api/agy/hub/probe",post(probe))
+        .route("/api/agy/hub/diagnostics",post(diagnostics))
+        .route("/api/agy/hub/begin-login",post(begin_login))
+        .route("/api/agy/hub/login-url",post(login_url))
+        .layer(DefaultBodyLimit::max(256*1024)).with_state(host),cleanup))
+}
+
+async fn status_handler(state:State<Host>)->Response {status(state).await}
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, directory: PathBuf, shutdown: watch::Receiver<bool>,

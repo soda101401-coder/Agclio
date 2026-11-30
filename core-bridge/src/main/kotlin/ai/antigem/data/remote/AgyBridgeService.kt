@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.*
@@ -190,9 +191,64 @@ class AgyBridgeService(
         _loginUrlEvents.resetReplayCache()
     }
 
+    private suspend fun remoteHubCall(path: String, body: JSONObject? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            check(RemoteServerManager.usesManagedRustAgy())
+            val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+            val header = AuthPreferences.currentFramedHeader
+            val request = Request.Builder().url("$base/api/agy/hub/$path").apply {
+                if (body == null) get() else post(body.toString().toRequestBody("application/json".toMediaType()))
+            }.build()
+            fastClient.newCall(request).execute().use { response ->
+                val value = JSONObject(response.body?.string().orEmpty())
+                check(response.isSuccessful && value.optBoolean("success")) { value.optString("error", "远程 Hub 请求未确认") }
+                check(RemoteServerManager.usesManagedRustAgy() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
+                    header == AuthPreferences.currentFramedHeader) { "远程 Hub 连接已变化" }
+                value
+            }
+        }
+
+    private suspend fun remoteRustHubStatus(): AgyHubStatus {
+        val state = remoteHubCall("status")
+        val port = state.optInt("port").toString()
+        if (state.optString("phase") != "starting")
+            return AgyHubStatus(status = if (state.optString("phase") == "failed") "error" else "stopped", port = port)
+        val generation = state.getLong("generation")
+        val query = JSONObject().put("generation", generation)
+        val candidate = remoteHubCall("probe", query).optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" }
+            ?: return AgyHubStatus(status = "starting", port = port)
+        val endpoint = AuthPreferences.currentHubUrl
+        val framed = AuthPreferences.currentFramedHeader
+        val observation = ai.antigem.data.remote.services.AgyHubPreviewVerification.verify(endpoint, framed, candidate)
+            ?: return AgyHubStatus(status = "starting", port = port)
+        val after = remoteHubCall("probe", query)
+        check(after.optString("csrfCandidate") == candidate && endpoint == AuthPreferences.currentHubUrl &&
+            framed == AuthPreferences.currentFramedHeader) { "远程 Hub 代际已变化" }
+        return AgyHubStatus(status = "online", port = port, csrfToken = candidate)
+    }
+
+    private suspend fun beginRemoteLoginFeedback() {
+        val state = remoteHubCall("status")
+        val query = JSONObject().put("generation", state.getLong("generation"))
+        val attempt = remoteHubCall("begin-login", query).getLong("attempt")
+        query.put("attempt", attempt)
+        nativeLoginFeedback = loginFeedbackScope.launch {
+            withTimeoutOrNull(120_000L) {
+                while (true) {
+                    val url = try { remoteHubCall("login-url", query).optString("url").takeIf { it.isNotBlank() && it != "null" } }
+                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { return@withTimeoutOrNull }
+                    if (url != null) { _loginUrlEvents.emit(url); return@withTimeoutOrNull }
+                    kotlinx.coroutines.delay(500)
+                }
+            }
+        }
+    }
+
     /** Only an explicit native Login RPC may arm login feedback. */
     suspend fun beginNativeLoginFeedback() {
         clearNativeLoginFeedback()
+        if (RemoteServerManager.usesManagedRustAgy()) { beginRemoteLoginFeedback(); return }
         val attempt = LocalServerManager.beginAgyHubLogin()
         nativeLoginFeedback = loginFeedbackScope.launch {
             withTimeoutOrNull(120_000L) {
@@ -480,6 +536,11 @@ class AgyBridgeService(
         withContext(Dispatchers.IO) {
             if (httpBaseUrl.trimEnd('/') == AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) {
                 rustHubStatus()?.let { return@withContext it }
+                if (RemoteServerManager.usesManagedRustAgy()) {
+                    return@withContext try { remoteRustHubStatus() }
+                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { null }
+                }
             }
             try {
                 val request = Request.Builder()
@@ -575,7 +636,17 @@ class AgyBridgeService(
                 }
             }.flowOn(Dispatchers.IO)
 
-    private fun monitorLegacyHubStatus(wsUrl: String): Flow<AgyHubStatus> = callbackFlow {
+    private fun monitorLegacyHubStatus(wsUrl: String): Flow<AgyHubStatus> =
+        if (RemoteServerManager.usesManagedRustAgy()) flow {
+            while (kotlinx.coroutines.currentCoroutineContext().isActive && RemoteServerManager.usesManagedRustAgy()) {
+                val current = fetchServerStatus() ?: AgyHubStatus(status = "starting")
+                updateHubStatus(current)
+                emit(current)
+                kotlinx.coroutines.delay(2_000)
+            }
+        }.distinctUntilChanged().flowOn(Dispatchers.IO) else legacyHubSocket(wsUrl)
+
+    private fun legacyHubSocket(wsUrl: String): Flow<AgyHubStatus> = callbackFlow {
         val request = Request.Builder().url(wsUrl).build()
         val wsListener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
