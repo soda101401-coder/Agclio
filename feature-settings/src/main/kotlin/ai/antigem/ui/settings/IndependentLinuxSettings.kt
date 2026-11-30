@@ -53,6 +53,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
     var report by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxEnvironmentManager.EnvironmentReport>?>(null) }
     var diagnosticError by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
+    var backupBusy by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf<Triple<LinuxTerminalRuntime, LinuxMaintenanceOperation, String?>?>(null) }
     val selectedStatus = states[selected]
     LaunchedEffect(selected, selectedStatus, refresh) {
@@ -91,7 +92,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             }
             DsSettingsRow(title = distro.title, subtitle = subtitle,
                 icon = when { installed -> DsRoundedIcons.Terminal; busy -> DsRoundedIcons.Stop; else -> DsRoundedIcons.Download },
-                enabled = true, showChevron = true,
+                enabled = !backupBusy, showChevron = true,
                 onClick = { selected = distro; refresh++ })
         }
         Text(selected.title, style = AntiGemDesign.typography.rowTitle)
@@ -117,7 +118,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             info.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
             info.tickets.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
         }
-        val busy = selectedStatus?.phase?.busy == true
+        val busy = selectedStatus?.phase?.busy == true || backupBusy
         val idle = inspected?.admission == "IDLE" && !busy
         val installed = inspected?.installedImage != null
         val interrupted = inspected?.state == "INTERRUPTED"
@@ -168,6 +169,12 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                     LinuxEnvironmentManager.maintain(context, distro, operation, expectedIdentity = identity)
                 }, onDismiss = { confirmation = null })
         }
+        LinuxEnvironmentBackupSettings(cardBg, selected, inspected,
+            maintenanceBusy = selectedStatus?.phase?.busy == true,
+            onBusyChanged = { active ->
+                backupBusy = active
+                if (!active) refresh++
+            })
         IndependentLinuxNetworkSettings(cardBg, LinuxTerminalRuntime.entries.filter {
             LinuxEnvironmentManager.installed(context, it)
         })
