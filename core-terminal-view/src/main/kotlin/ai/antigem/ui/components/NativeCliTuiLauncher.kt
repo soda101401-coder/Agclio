@@ -185,25 +185,25 @@ object NativeCliTuiLauncher {
             // join the same official server; otherwise preserve the resume handoff.
             suspend fun launch(codex: ai.antigem.data.local.RustCodexRuntime.Binding?): LocalPtySession {
                 val codexDir = codex?.let {
-                ai.antigem.data.local.RustCodexRuntime.workingDirectory(context, it.runtime, workingDir)
-            }
-            val launchCommand = buildLaunchCommand(
-                agent = agent,
-                sessionId = effectiveSessionId,
-                workingDir = codexDir ?: resolvedDir,
-                serverUrl = codex?.sharedServerUrl ?: target?.serverUrl,
-                binaryOverride = codex?.executable ?: target?.executable ?: binaryOverride
-            )
-            LocalTerminalManager.openDedicatedSession(
-                context = context,
-                id = ptyId,
-                title = capability.displayName,
-                tmuxSessionName = "antigem_cli_${agent.name.lowercase()}_${System.currentTimeMillis() % 100000}",
-                workingDirectory = codexDir ?: resolvedDir,
-                command = launchCommand,
-                localRuntime = codex?.runtime ?: target?.runtime,
-                environment = codex?.environment ?: target?.environment.orEmpty()
-            )
+                    ai.antigem.data.local.RustCodexRuntime.workingDirectory(context, it.runtime, workingDir)
+                }
+                val launchCommand = buildLaunchCommand(
+                    agent = agent,
+                    sessionId = effectiveSessionId,
+                    workingDir = codexDir ?: resolvedDir,
+                    serverUrl = codex?.sharedServerUrl ?: target?.serverUrl,
+                    binaryOverride = codex?.executable ?: target?.executable ?: binaryOverride
+                )
+                return LocalTerminalManager.openDedicatedSession(
+                    context = context,
+                    id = ptyId,
+                    title = capability.displayName,
+                    tmuxSessionName = "antigem_cli_${agent.name.lowercase()}_${System.currentTimeMillis() % 100000}",
+                    workingDirectory = codexDir ?: resolvedDir,
+                    command = launchCommand,
+                    localRuntime = codex?.runtime ?: target?.runtime,
+                    environment = codex?.environment ?: target?.environment.orEmpty()
+                )
             }
             if (expectedCodexBindingId != null) {
                 check(nativeCodex) { "Codex runtime has changed." }
