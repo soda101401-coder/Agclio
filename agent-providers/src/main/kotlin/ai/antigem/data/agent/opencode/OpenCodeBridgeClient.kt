@@ -383,6 +383,9 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             p.size == 3 && p[0] == "pty" && p[2] == "connect-token" && method == "POST" -> "pty.connect.token"
             p.size == 3 && p[0] == "pty" && p[2] == "connect" && method == "GET" -> "pty.connect"
             p == listOf("experimental", "session", "import") && method == "POST" -> "experimental.session.import"
+            p == listOf("plugin") && method == "GET" -> "plugin.list"
+            p == listOf("plugin", "check") && method == "POST" -> "plugin.check"
+            p == listOf("plugin", "update") && method == "POST" -> "plugin.update"
             p == listOf("mcp") && method == "GET" -> "mcp.list"
             p == listOf("mcp", "resource") && method == "GET" -> "mcp.resource.catalog"
             p == listOf("permission", "saved") && method == "GET" -> "permission.saved.list"
@@ -801,6 +804,52 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             post("/session/${segment(id)}/move", buildJsonObject {
                 put("directory", JsonPrimitive(directory))
                 put("delivery", JsonPrimitive("queue"))
+            }, location).getOrThrow()
+            Unit
+        }.onFailure { if (it is CancellationException) throw it }
+
+    data class NativePlugin(
+        val id: String?, val sourceType: String, val target: String?, val path: String?,
+        val version: String?, val outdated: Boolean, val updating: Boolean,
+        val state: String, val failure: String?, val features: List<String>
+    )
+
+    private fun decodePlugins(response: JsonElement, location: McpLocation): List<NativePlugin> {
+        val body = response.obj() ?: error("OpenCode 未返回插件目录。")
+        val directory = body.o("location").str("directory") ?: error("插件目录缺少原生工作区。")
+        check(directory == location.directory) { "插件目录工作区不匹配，请刷新。" }
+        val entries = body.a("data") ?: error("插件目录缺少数据。")
+        require(entries.size <= 512) { "插件目录超过读取上限。" }
+        return entries.map { raw ->
+            val item = raw.obj() ?: error("无效的插件记录。")
+            val source = item.o("source") ?: error("插件缺少来源。")
+            val state = item.o("state") ?: error("插件缺少状态。")
+            val features = item.o("features") ?: error("插件缺少能力描述。")
+            val sourceType = source.str("type") ?: error("插件来源缺少类型。")
+            val status = state.str("status") ?: error("插件状态缺少类型。")
+            val target = source.str("target")
+            check(sourceType != "package" || !target.isNullOrBlank()) { "包插件缺少官方更新目标。" }
+            NativePlugin(item.str("id"), sourceType, target, source.str("path"),
+                source.str("version"), source.bool("outdated") == true, source.bool("updating") == true,
+                status, state.str("error")?.take(500),
+                listOf("server", "tui", "rpc", "gui").filter { features.bool(it) == true })
+        }
+    }
+
+    internal suspend fun listNativePlugins(location: McpLocation, checkUpdates: Boolean = false): Result<List<NativePlugin>> =
+        runCatching {
+            val operation = if (checkUpdates) "plugin.check" else "plugin.list"
+            check(location.supportsNativeOperation(operation)) { "当前 OpenCode 未声明 $operation 能力。" }
+            val response = if (checkUpdates) post("/plugin/check", buildJsonObject { }, location)
+                else get("/plugin", location)
+            decodePlugins(response.getOrThrow(), location)
+        }.onFailure { if (it is CancellationException) throw it }
+
+    internal suspend fun updateNativePlugin(target: String, location: McpLocation): Result<Unit> =
+        runCatching {
+            check(location.supportsNativeOperation("plugin.update")) { "当前 OpenCode 不支持插件更新。" }
+            post("/plugin/update", buildJsonObject {
+                put("targets", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(target))))
             }, location).getOrThrow()
             Unit
         }.onFailure { if (it is CancellationException) throw it }

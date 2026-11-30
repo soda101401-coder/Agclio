@@ -185,6 +185,8 @@ class OpenCodeChatBackend(
     val toasts: SharedFlow<String> = _toasts
     private val _mcpRevision = MutableStateFlow(0L)
     val mcpRevision = _mcpRevision.asStateFlow()
+    private val _nativePluginRevision = MutableStateFlow(0L)
+    val nativePluginRevision = _nativePluginRevision.asStateFlow()
 
     data class NativeInboxItem(val id: String, val type: String, val delivery: String, val text: String)
     data class NativeInboxState(val sessionId: String? = null, val items: List<NativeInboxItem> = emptyList(),
@@ -1402,6 +1404,43 @@ class OpenCodeChatBackend(
         publishConversations()
     }
 
+    class NativePluginInventory internal constructor(
+        val directory: String, val entries: List<OpenCodeBridgeClient.NativePlugin>,
+        val canCheck: Boolean, val canUpdate: Boolean,
+        internal val location: OpenCodeBridgeClient.McpLocation
+    )
+
+    suspend fun readNativePlugins(previous: NativePluginInventory? = null, checkUpdates: Boolean = false):
+        Result<NativePluginInventory> = withContext(worker) {
+        runCatching {
+            val directory = nativeTransferDirectory() ?: error("请先选择工作区。")
+            val location = previous?.location ?: client.mcpLocation(directory)
+            check(location.directory == directory) { "工作区已切换，请刷新插件目录。" }
+            val items = client.listNativePlugins(location, checkUpdates).getOrThrow()
+            check(nativeTransferDirectory() == directory) { "工作区已切换，请刷新插件目录。" }
+            NativePluginInventory(directory, items, location.supportsNativeOperation("plugin.check"),
+                location.supportsNativeOperation("plugin.update"), location)
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    suspend fun updateNativePlugin(snapshot: NativePluginInventory, reviewed: OpenCodeBridgeClient.NativePlugin):
+        Result<Unit> = withContext(worker) {
+        runCatching {
+            val target = reviewed.target ?: error("只能更新官方包插件。")
+            check(reviewed.sourceType == "package" && reviewed.outdated && !reviewed.updating &&
+                reviewed in snapshot.entries && snapshot.canUpdate)
+            check(nativeTransferDirectory() == snapshot.directory) { "工作区已切换，请刷新。" }
+            val fresh = client.listNativePlugins(snapshot.location).getOrThrow()
+            check(fresh.any { it == reviewed }) { "插件状态已变化，请重新检查更新。" }
+            val active = client.get("/session/active", snapshot.location).getOrThrow().obj().o("data")
+                ?: error("无法确认运行中的会话。")
+            check(active.isEmpty() && nativeTransferDirectory() == snapshot.directory) {
+                "存在运行中的原生会话或工作区已变化，请稍后更新。"
+            }
+            client.updateNativePlugin(target, snapshot.location).getOrThrow()
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
     /** Messages of a chat that is not open (export / share from the sidebar). */
     suspend fun loadMessages(id: String): List<ChatMessage> {
         val scope = client.mcpLocation(null)
@@ -1705,6 +1744,7 @@ class OpenCodeChatBackend(
                 _mcpRevision.value += 1
                 return
             }
+            "plugin.updated" -> { _nativePluginRevision.value += 1; return }
             "skill.updated", "command.updated" -> refreshSlashCommands()
             "session.created", "session.deleted", "session.forked", "session.archived", "session.unarchived" -> scheduleRefresh()
             "session.moved" -> {

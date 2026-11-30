@@ -76,6 +76,9 @@ object RustOpenCodeRuntime {
         Operation("/api/session/{sessionID}/revert", "delete", "session.revert.clear"),
         Operation("/api/session/{sessionID}/revert/commit", "post", "session.revert.commit"),
         Operation("/api/mcp", "get", "mcp.list"),
+        Operation("/api/plugin", "get", "plugin.list"),
+        Operation("/api/plugin/check", "post", "plugin.check"),
+        Operation("/api/plugin/update", "post", "plugin.update"),
         Operation("/api/experimental/mcp/{server}/connect", "post", "experimental.mcp.connect"),
         Operation("/api/experimental/mcp/{server}/disconnect", "post", "experimental.mcp.disconnect"),
         Operation("/api/mcp/resource", "get", "mcp.resource.catalog"),
@@ -147,7 +150,7 @@ object RustOpenCodeRuntime {
         if (op.id == "pty.connect") return endpoint.opt("x-websocket") == true
         if (op.id !in setOf("session.revert.stage", "session.inbox.update", "session.permission.reply",
                 "pty.create", "pty.update", "session.compact", "permission.saved.update",
-                "experimental.session.import", "session.move")) return true
+                "experimental.session.import", "session.move", "plugin.check", "plugin.update")) return true
         val request = resolveSchema(document, endpoint.optJSONObject("requestBody")) ?: return false
         val body = resolveSchema(document,
             request.optJSONObject("content")?.optJSONObject("application/json")?.optJSONObject("schema")) ?: return false
@@ -178,6 +181,9 @@ object RustOpenCodeRuntime {
                 acceptsValues(document, properties.optJSONObject("decision"), setOf("once", "always", "reject")) &&
                 acceptsType(document, properties.optJSONObject("message"), "string")
             "permission.saved.update" -> type("action", "string") && type("resource", "string")
+            "plugin.check" -> type("target", "string")
+            "plugin.update" -> requires("targets") && type("targets", "array") &&
+                acceptsType(document, arrayItemSchema(document, properties.optJSONObject("targets")), "string")
             "session.move" -> requires("directory") && type("directory", "string") &&
                 acceptsValues(document, properties.optJSONObject("delivery"), setOf("steer", "queue"))
             "experimental.session.import" -> requires("info") && requires("messages") &&
@@ -219,12 +225,19 @@ object RustOpenCodeRuntime {
     }
 
     private fun supportsResponse(document: JSONObject, op: Operation, endpoint: JSONObject): Boolean {
-        if (op.id == "permission.saved.remove" || op.id == "session.move")
+        if (op.id in setOf("permission.saved.remove", "session.move", "plugin.update"))
             return endpoint.optJSONObject("responses")?.has("204") == true
         if (op.id !in setOf("mcp.list", "mcp.resource.catalog", "permission.saved.list", "permission.saved.update",
-                "experimental.session.export", "experimental.session.import")) return true
+                "experimental.session.export", "experimental.session.import", "plugin.list", "plugin.check")) return true
         val root = responseBodySchema(document, endpoint) ?: return false
         val data = schemaProperty(document, root, "data") ?: return false
+        if (op.id in setOf("plugin.list", "plugin.check")) {
+            val item = arrayItemSchema(document, data) ?: return false
+            return acceptsType(document, schemaProperty(document, schemaProperty(document, root, "location"), "directory"), "string") &&
+                schemaHasProperties(document, item, setOf("source", "features", "state")) &&
+                acceptsType(document, schemaProperty(document, schemaProperty(document, item, "source"), "type"), "string") &&
+                acceptsType(document, schemaProperty(document, schemaProperty(document, item, "state"), "status"), "string")
+        }
         if (op.id == "experimental.session.import") {
             return acceptsType(document, schemaProperty(document, data, "id"), "string") &&
                 acceptsType(document, schemaProperty(document, schemaProperty(document, data, "location"), "directory"), "string")
