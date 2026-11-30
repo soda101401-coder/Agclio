@@ -53,7 +53,7 @@ fn revision(bytes: &[u8]) -> String {
 // projected after validation; do not accept invalid catalog data at the host boundary.
 fn valid_transport(item: &Value) -> bool {
     let Some(fields) = item.as_object() else { return false; };
-    if fields.keys().any(|k| !matches!(k.as_str(), "id" | "name" | "url" | "headers" | "command" | "env" | "assignments")) {
+    if fields.keys().any(|k| !matches!(k.as_str(), "id" | "name" | "url" | "headers" | "command" | "env" | "assignments" | "credential_v1")) {
         return false;
     }
     let url = match fields.get("url") {
@@ -73,6 +73,17 @@ fn valid_transport(item: &Value) -> bool {
         }
     }
     let empty_map = |key: &str| fields.get(key).and_then(Value::as_object).is_none_or(|m| m.is_empty());
+    // The encrypted envelope binds the record ID and transport on Android.
+    // Rust has no access to the Keystore key and must not accept mixed records.
+    if let Some(encrypted) = fields.get("credential_v1") {
+        use base64::Engine as _;
+        let Some(encoded) = encrypted.as_str() else { return false; };
+        if !empty_map("headers") || !empty_map("env") || encoded.len() as u64 > MAX_BYTES {
+            return false;
+        }
+        if !base64::engine::general_purpose::STANDARD.decode(encoded).is_ok_and(|bytes|
+            bytes.len() >= 29 && bytes[0] == 1) { return false; }
+    }
     if url.trim().is_empty() {
         return command.and_then(|a| a.first()).and_then(Value::as_str)
             .is_some_and(|s| !s.trim().is_empty()) && empty_map("headers");
@@ -139,6 +150,12 @@ fn store(path: &Path, update: Update) -> io::Result<Option<String>> {
     let (_, current) = load(path)?;
     if current != update.revision { return Ok(None); }
     validate(&update.catalog)?;
+    // Legacy plaintext can be read for migration, but new writes must protect
+    // credentials before crossing the host boundary.
+    if update.catalog.as_array().is_some_and(|items| items.iter().any(|item|
+        ["headers", "env"].iter().any(|key| item.get(*key).and_then(Value::as_object).is_some_and(|m| !m.is_empty())))) {
+        return Err(io::Error::other("Shared MCP credentials require Android encryption"));
+    }
     let bytes = serde_json::to_vec(&update.catalog).map_err(io::Error::other)?;
     if bytes.len() as u64 > MAX_BYTES { return Err(io::Error::other("Catalog too large")); }
     let parent = path.parent().ok_or_else(|| io::Error::other("Missing catalog directory"))?;
@@ -205,6 +222,25 @@ mod tests {
         assert!(validate(&json!([local.clone()])).is_ok());
         local["command"] = json!([" "]);
         assert!(validate(&json!([local])).is_err());
+    }
+
+    #[test]
+    fn legacy_plaintext_can_be_migrated_but_not_written_again() {
+        use base64::Engine as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shared-mcp.json");
+        let legacy = json!([{"id":"1234567890abcdef1234567890abcdef","name":"test","command":["tool"],"env":{"TOKEN":"example"}}]);
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let (_, rev) = load(&path).unwrap();
+        assert!(store(&path, Update { revision: rev.clone(), catalog: legacy.clone() }).is_err());
+        let mut next = legacy;
+        next[0]["env"] = json!({});
+        let mut envelope = vec![0u8; 29];
+        envelope[0] = 1;
+        next[0]["credential_v1"] = json!(base64::engine::general_purpose::STANDARD.encode(envelope));
+        assert!(store(&path, Update { revision: rev, catalog: next.clone() }).unwrap().is_some());
+        assert_eq!(load(&path).unwrap().0, next);
+        assert!(!fs::read_to_string(path).unwrap().contains("example"));
     }
 
     #[test]

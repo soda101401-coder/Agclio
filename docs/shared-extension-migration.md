@@ -2,7 +2,7 @@
 
 ## MCP 目录
 
-Android 保留现有 SharedMcpManager 和各 Agent 原生配置投影，Rust 宿主通过 `/api/local/shared-mcp/catalog` 管理原 noBackupFilesDir/shared-mcp.json，启动时由 Android 显式指定文件；旧 AtomicFile 恢复后读取，不迁移到第二个目录。GET 返回 catalog 与 revision，POST 使用 revision 比较并原子替换，冲突时必须重新读取。原配置 ID、分配及现有字段不变。Rust 不执行 MCP 或连接第三方服务。远程及无 Rust 产物的 APK 保留原本地目录读取写入；已选择 Rust 的请求出错不得自动切换写入者。当前凭据仍保留原文件格式（未完成独立安全存储）。
+Android 保留现有 SharedMcpManager 和各 Agent 原生配置投影，Rust 宿主通过 `/api/local/shared-mcp/catalog` 管理原 noBackupFilesDir/shared-mcp.json，启动时由 Android 显式指定文件；旧 AtomicFile 恢复后读取，不迁移到第二个目录。GET 返回 catalog 与 revision，POST 使用 revision 比较并原子替换，冲突时必须重新读取。原配置 ID、分配及现有字段不变。Rust 不执行 MCP 或连接第三方服务。远程及无 Rust 产物的 APK 保留原本地目录读取写入；已选择 Rust 的请求出错不得自动切换写入者。公共目录 headers/env 现由 Android Keystore 加密并与目录同一事务保存，原生投影需要时在 Android 解密。
 
 ## 剩余服务依赖（待后续核对实际环境与调用）
 
@@ -62,8 +62,12 @@ Google 官方文档 https://antigravity.google/docs/plugins?app=antigravity 已�
 
 ## 公共 MCP 目录边界校验
 
-Rust 目录服务补齐与 Kotlin SharedMcpDefinition 一致的字段类型、命令/HTTP transport 互斥及 URL 基本检查，拒绝非 HTTP(S)、用户信息、混合 transport、非法字段和硬链接目录文件。原 ID、分配、headers/env 及旧默认字段仍兼容，失败不覆盖原目录；错误不返回配置内容。没有迁移原生 Agent 认证或改变凭据格式。独立 Keystore 凭据存储需定义旧 APK 回退和原生配置投影的兼容策略，暂不改写现有用户凭据。源码回归用例未执行。
+Rust 目录服务补齐与 Kotlin SharedMcpDefinition 一致的字段类型、命令/HTTP transport 互斥及 URL 基本检查，拒绝非 HTTP(S)、用户信息、混合 transport、非法字段和硬链接目录文件。原 ID、分配、headers/env 及旧默认字段仍兼容，失败不覆盖原目录；错误不返回配置内容。原生 Agent 认证仍由原生客户端负责；后续凭据保护见下文。源码回归用例未执行。
 
 ## 受管本地 Skills 写入权交接
 
 在打包 Rust 的 Termux/独立 Linux 受管 Go 前台启动计划中设置 AGCLIO_DISABLE_AGENT_SKILLS=1；新 Go 仅将 /api/agent-skills/ 路由族替换为鉴权后 410 ownership 标记，不启动 Skills 管理器，其他服务不变。Android 在旧 Go 产物存在时，只有同一 loopback 地址的明确 410 + X-Agclio-Skills-Owner: rust-v1 响应才走已认证 Rust 路由。超时、404、旧版本或未交接 Go 继续保留旧接口；选定 Rust 后不对失败操作重试 Go。远程与 root chroot 不设置停用标记。交接须在新受管 Go 重启后生效；旧 APK/手动启动的 Go 不受该标记约束，不能据此认定所有外部写入已隔离。未构建、未运行测试及真机验收。
+
+## 公共 MCP 凭据保护
+
+复用 SIWC 的 AndroidKeyStore AES-256-GCM 模式，独立密钥别名 agclio-shared-mcp-v1；headers/env 使用绑定服务器 ID 与传输类型的认证密文 credential_v1，继续写入同一 shared-mcp.json、同一 CAS 原子事务，不新增第二个目录或密钥文件。旧明文目录首次读取先完整解密/校验凭据，再经原写入者和 revision 迁移；失败不覆盖原文件。Rust 允许读旧明文供迁移，拒绝新增明文凭据写入；已选 Rust 不回退旧写入者。Android 在原生配置投影时恢复字段，不替换 Agent 自己的 OAuth 或凭据存储。URL/命令参数不在本轮加密范围，原生 Agent 必须使用的配置仍可能按官方格式保存。含密文的新目录不支持旧 APK 编辑（旧严格 JSON 解析拒绝未知字段）；不自动降级、删除密文或重新生成丢失的密钥。Android Keystore 丢失时需用户重新配置凭据，原文件保留。未构建、未运行测试或设备密钥验证。
