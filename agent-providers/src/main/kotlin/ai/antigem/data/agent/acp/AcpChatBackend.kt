@@ -780,6 +780,41 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     fun open(id: String) = run(id, connecting = true) { _, _ -> }
 
+    /** Explicit read-only inspection. Never opens/prompts a child session. */
+    suspend fun inspectAgyNativeChildren(id: String, childId: String? = null): AgyNativeChildSnapshot =
+        withContext(Dispatchers.Main.immediate) {
+            val before = state(id).transcript
+            check(before.provider.id == "agy" && before.conversation.sessionId.isNotBlank()) {
+                "请先连接当前 AGY 原生会话。"
+            }
+            val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
+            executionUnavailable(runtime, before)?.let { error(it) }
+            val executor = executors[id] ?: error("请先连接当前 AGY 原生会话。")
+            val client = executor.client?.takeIf { it.isOpen } ?: error("请先连接当前 AGY 原生会话。")
+            val revision = executor.connectionRevision
+            val account = before.accountIdentity ?: error("无法确认当前会话的账号归属。")
+            val root = before.conversation.sessionId
+            fun verify() {
+                val current = stateOrNull(id)?.transcript ?: error("会话已关闭。")
+                check(executors[id] === executor && executor.connectionRevision == revision &&
+                    executor.client === client && client.isOpen && agyAuthOperation == null &&
+                    !AuthPreferences.currentRemoteMode && RuntimeEnvironments.current(app).id == runtime.id &&
+                    current.provider.id == "agy" && current.runtimeId == before.runtimeId &&
+                    current.conversation.sessionId == root && current.accountIdentity == account &&
+                    current.authentication?.let { accountIdentity(it, true) } == account &&
+                    mutableAgyAcpAccount.value?.let { it.runtimeId == runtime.id &&
+                        it.email == account && it.verifiedSession } == true) {
+                    "AGY 会话、账号或运行环境已变化，请重新连接后查看。"
+                }
+            }
+            refreshAgentAccount(id, executor, client)
+            verify()
+            val snapshot = AgyNativeChildHistory.inspect(runtime, root, childId)
+            refreshAgentAccount(id, executor, client)
+            verify()
+            snapshot
+        }
+
     fun ensureConnected(id: String) {
         val session = stateOrNull(id) ?: return
         if (session.connected || session.connecting || session.busy) return
