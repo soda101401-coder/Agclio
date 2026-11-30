@@ -50,6 +50,16 @@ class PromptExpansionTest {
         }
     }
 
+    @Test fun nativeInstructionsAreNotInjectedIntoAppMessages() {
+        val gc = ai.antigem.data.context.GlobalContext
+        val native = ai.antigem.data.context.GlobalContext.Entry(title = "native", text = "native-file-only-test", nativeOnly = true)
+        gc.upsert(native)
+        try {
+            assertTrue(gc.nativeEntries().any { it.id == native.id })
+            assertTrue(!gc.prepare("native-only-test", false, "hello", includeBuiltIn = false).first.contains(native.text))
+        } finally { gc.delete(native.id) }
+    }
+
     @Test fun unknownCommandsAndPathsAreLeftAlone() {
         CustomSlashCommands.save(CustomSlashCommand("usr", expansion = "x"))
         listOf("/compact", "see /usr/bin", "a/usr").forEach { assertEquals(it, PromptExpansion.expand(it)) }

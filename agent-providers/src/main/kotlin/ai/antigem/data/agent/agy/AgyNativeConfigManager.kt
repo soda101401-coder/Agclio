@@ -22,6 +22,11 @@ enum class AgyNativeConfigKind(val relativePath: String, val title: String, val 
     SKILLS_MANIFEST(".gemini/config/skills.json", "Skills 发现清单"),
     RULES_MANIFEST(".gemini/config/rules.json", "Rules 发现清单"),
     AGENTS_MD(".gemini/AGENTS.md", "AGENTS.md", true),
+    CODEX_USER_AGENTS(".codex/AGENTS.md", "Codex 全局指令", true),
+    CODEX_USER_OVERRIDE(".codex/AGENTS.override.md", "Codex 全局覆盖指令", true),
+    CLAUDE_USER_RULES(".claude/rules/agclio-global-context.md", "Claude 全局规则", true),
+    CLAUDE_USER_MD(".claude/CLAUDE.md", "Claude 用户指令", true),
+    OPENCODE_USER_AGENTS(".config/opencode/AGENTS.md", "OpenCode 全局指令", true),
     GEMINI_MD(".gemini/GEMINI.md", "GEMINI.md", true),
     CLAUDE_PROJECT_MEMORY(".claude/rules/agclio-project-memory.md", "Claude 项目知识索引", true),
     OPENCODE_PROJECT_MEMORY(".opencode/agclio-project-memory.md", "OpenCode 项目知识索引", true),
@@ -117,6 +122,17 @@ class AgyNativeConfigManager(context: Context) {
             result.output
         }
         val path = target.path(runtime.homePath, project)
+        if (project == null && target.kind in setOf(AgyNativeConfigKind.AGENTS_MD,
+                AgyNativeConfigKind.CODEX_USER_AGENTS, AgyNativeConfigKind.CODEX_USER_OVERRIDE,
+                AgyNativeConfigKind.CLAUDE_USER_RULES, AgyNativeConfigKind.CLAUDE_USER_MD,
+                AgyNativeConfigKind.OPENCODE_USER_AGENTS)) {
+            val sh = runtime.resolveExecutable("sh", runtime.homePath)
+            val parents = target.kind.relativePath.split('/').dropLast(1).runningFold(runtime.homePath.trimEnd('/')) { p, name -> "$p/$name" }.drop(1)
+            val result = runtime.executeArgv(listOf(sh, "-c",
+                "set -eu; for p do [ ! -L \"\$p\" ] || exit 41; if [ -e \"\$p\" ]; then [ -d \"\$p\" ] || exit 41; fi; done",
+                "agclio-global-config") + parents, timeoutSeconds = 10)
+            check(result.exitCode == 0) { "全局指令目录存在符号链接或不是普通目录，请通过原生终端管理。" }
+        }
         if (target.kind == AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY) {
             // Refuse parent-directory redirects, including dangling symlinks, before
             // reusing the existing native compare-and-write implementation.

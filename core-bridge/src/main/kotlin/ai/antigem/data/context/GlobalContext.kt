@@ -35,6 +35,8 @@ object GlobalContext {
         val enabled: Boolean = true,
         /** Sent with every message instead of only the first one of a chat. */
         val everyMessage: Boolean = false,
+        /** Native-file delivery is deliberately separate from App prompt injection. */
+        val nativeOnly: Boolean = false,
     )
 
     private const val MAX_REMEMBERED_CHATS = 600
@@ -66,7 +68,8 @@ object GlobalContext {
                     title = o.optString("title"),
                     text = o.optString("text"),
                     enabled = o.optBoolean("enabled", true),
-                    everyMessage = o.optBoolean("everyMessage", false)
+                    everyMessage = o.optBoolean("everyMessage", false),
+                    nativeOnly = o.optBoolean("nativeOnly", false)
                 )
             }
         }.getOrDefault(emptyList())
@@ -99,7 +102,7 @@ object GlobalContext {
         list.forEach { e ->
             arr.put(
                 JSONObject().put("id", e.id).put("title", e.title).put("text", e.text).put("enabled", e.enabled)
-                    .put("everyMessage", e.everyMessage)
+                    .put("everyMessage", e.everyMessage).put("nativeOnly", e.nativeOnly)
             )
         }
         sp?.edit()?.putString("entries", arr.toString())?.apply()
@@ -132,7 +135,10 @@ object GlobalContext {
 
     // ------------------------------------------------------------------ what goes where
 
-    private fun active(): List<Entry> = _entries.value.filter { it.enabled && it.text.isNotBlank() }
+    private fun active(): List<Entry> = _entries.value.filter { it.enabled && !it.nativeOnly && it.text.isNotBlank() }
+
+    /** Only explicitly native entries are eligible; runtime facts and rendering hints stay in the App. */
+    fun nativeEntries(): List<Entry> = _entries.value.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() }
 
     private fun entriesBlock(list: List<Entry>): String = list.joinToString("\n\n") { e ->
         (if (e.title.isNotBlank()) "### ${e.title.trim()}\n" else "") + e.text.trim()
