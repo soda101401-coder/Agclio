@@ -69,6 +69,8 @@ fn existing_member(root: &Path, path: &Path) -> io::Result<bool> {
 
 fn git_members(root: &Path) -> io::Result<Vec<u8>> {
     let output = Command::new("git").current_dir(root)
+        .env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR").env_remove("GIT_OBJECT_DIRECTORY").env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
         .args(["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
         .output()?;
     if !output.status.success() {
@@ -173,7 +175,7 @@ fn backup(home: &Path, temp: &Path, target: &Path, mode: &str, raw: &[String], s
     let archive_stage = Stage::new(&destination)?;
     let archive = stage_path(&archive_stage)?.join("backup.zip");
     println!("Compressing project archive...");
-    checked(Command::new("zip").current_dir(&content_path).args(["-r", "-y"])
+    checked(Command::new("zip").current_dir(&content_path).args(["-q", "-r", "-y"])
         .arg(&archive).arg(".").status()?, "zip")?;
     checked(Command::new("unzip").arg("-tqq").arg(&archive).status()?, "unzip verification")?;
     File::open(&archive)?.sync_all()?;
@@ -216,6 +218,27 @@ mod tests {
         assert_eq!(chosen.len(), 2);
         assert!(!existing_member(&root, Path::new("missing")).unwrap());
         assert!(existing_member(&root, Path::new("../project")).is_err());
+    }
+
+    #[test]
+    fn git_mode_keeps_tracked_and_unignored_files_without_cache() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let root = home.join("repo");
+        fs::create_dir_all(root.join("node_modules")).unwrap();
+        fs::write(root.join(".gitignore"), b"node_modules/\n").unwrap();
+        fs::write(root.join("tracked.txt"), b"tracked").unwrap();
+        fs::write(root.join("new.txt"), b"untracked").unwrap();
+        fs::write(root.join("node_modules/cache"), b"ignored").unwrap();
+        assert!(Command::new("git").current_dir(&root).args(["init", "-q"]).status().unwrap().success());
+        assert!(Command::new("git").current_dir(&root).args(["add", "tracked.txt"]).status().unwrap().success());
+        let output = temp.path().join("clean.zip");
+        backup(&home, temp.path(), &output, "git", &[root.to_string_lossy().into_owned()], "fixture").unwrap();
+        let mut zip = zip::ZipArchive::new(File::open(output).unwrap()).unwrap();
+        assert!(zip.by_name("projects/proj_1_repo/tracked.txt").is_ok());
+        assert!(zip.by_name("projects/proj_1_repo/new.txt").is_ok());
+        assert!(zip.by_name("projects/proj_1_repo/.git/HEAD").is_ok());
+        assert!(zip.by_name("projects/proj_1_repo/node_modules/cache").is_err());
     }
 
     #[test]
