@@ -95,6 +95,7 @@ internal fun ReplyUsageLink(
 }
 
 /** Raw counters are intentionally displayed independently of normalized legacy totals. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NativeReportedUsageLink(message: ChatMessage, onViewPayload: (() -> Unit)?) {
     val counters = message.nativeReportedTokens ?: return
