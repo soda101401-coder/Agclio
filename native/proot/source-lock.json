@@ -155,10 +155,21 @@
         "src/syscall/socket.c",
         "src/syscall/enter.c"
       ],
-      "activation": "socket-review profile only; overlaps upstream socket rewrite",
+      "activation": "socket-review archival comparison only; not recommended for enhanced profiles",
       "changes_default_behavior": true,
-      "acceptance": "long bind/connect/rename, full sun_path, abstract/unnamed, sendto/sendmsg/sendmmsg and 32-bit socketcall; compare upstream alone",
-      "status": "rebased-source-only-unbuilt-unaccepted"
+      "acceptance": "Reopen only on reproducible target-kernel or policy-dependent addrlen failure; compare upstream and review profile on the same device. No proven additional compatibility benefit.",
+      "status": "reviewed-redundant-for-target-pathname-semantics-unbuilt",
+      "review": {
+        "decision": "retain upstream, archive alternative",
+        "scope": "Linux/Android pathname AF_UNIX; no change to abstract or unnamed addresses",
+        "references": [
+          "https://www.man7.org/linux/man-pages/man7/unix.7.html",
+          "https://android.googlesource.com/kernel/common/+/5eb4573ea63d0c83bf58fb7c243fc2c2b6966c02/net/unix/af_unix.c",
+          "https://github.com/termux/proot/blob/c0b2d098469a64a88c0a7e240b1a1dc252988cdb/src/syscall/socket.c"
+        ],
+        "evidence": "strncpy zero pads translated pathname; kernel unix_mkname_bsd normalizes at first NUL, full 108-byte names use same length; no abstract translation. BPF/LSM/vendor policies not verified.",
+        "device_verified": false
+      }
     },
     {
       "id": "0006",
