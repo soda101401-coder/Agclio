@@ -60,6 +60,25 @@ class AcpSubagentProjectionTest {
         }
     }
 
+    @Test fun missingOrPartialReplayRetainsHistoryWithoutGrantingIdentity() {
+        val p = projection(AcpChildSetup.LIVE)
+        p.accept(update("root", """{"sessionUpdate":"subagent_update","sessionId":"child","state":{"state":"running"},"capabilities":{"cancel":{}}}"""))
+        p.accept(update("child", """{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"earlier"}}"""))
+        val cached = p.snapshot().single()
+        val fresh = projection(AcpChildSetup.LOAD)
+        val absent = retainAcpChildHistory(listOf(cached), fresh.snapshot()).single()
+        assertFalse(absent.connected)
+        assertNull(absent.metadata["capabilities"])
+        assertFalse(fresh.registry.owns("child"))
+        fresh.accept(update("root", """{"sessionUpdate":"subagent_update","sessionId":"child"}"""))
+        fresh.accept(update("child", """{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"partial"}}"""))
+        fresh.completeSetup()
+        val merged = retainAcpChildHistory(listOf(cached), fresh.snapshot()).single()
+        assertEquals("earlier", (merged.priorTranscripts.single().single() as AcpNativeChildEntry.Message).message.content)
+        assertEquals("partial", (merged.entries.single() as AcpNativeChildEntry.Message).message.content)
+        assertFalse(fresh.registry.canCancel("child"))
+    }
+
     @Test fun loadConfigurationAndStateDoNotBecomeCurrentAtResponse() {
         val p = projection(AcpChildSetup.LOAD)
         p.accept(update("root", """{"sessionUpdate":"subagent_update","sessionId":"child","state":{"state":"running"},"capabilities":{"cancel":{}}}"""))

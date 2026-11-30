@@ -78,6 +78,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val selectedMode: String? = null,
         val agyDisabledTools: List<String>? = null,
         val contextUsageAtMs: Long = 0L,
+        val nativeChildrenHistory: List<AcpNativeChildSession> = emptyList(),
+        val nativeDirectedHistory: List<AcpSessionMessage> = emptyList(),
     )
 
     data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString()) {
@@ -98,8 +100,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val approvals: List<Approval> = emptyList(),
         val turnPhase: AgentRunPhase = AgentRunPhase.IDLE,
         val elicitations: List<Elicitation> = emptyList(),
-        val nativeChildren: List<AcpNativeChildSession> = emptyList(),
-        val nativeSessionMessages: List<AcpSessionMessage> = emptyList(),
+        val nativeChildren: List<AcpNativeChildSession> = transcript.nativeChildrenHistory.map { it.disconnected() },
+        val nativeSessionMessages: List<AcpSessionMessage> = transcript.nativeDirectedHistory,
     ) {
         val approval: Approval? get() = approvals.firstOrNull()
 
@@ -183,6 +185,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         // Live events after the ordered setup response must not enter LOAD history.
         var pendingLiveSessionUpdates: MutableList<JsonObject>? = null
         var subagents: AcpSubagentProjection? = null
+        var cachedChildren: List<AcpNativeChildSession> = emptyList()
+        var cachedDirected: List<AcpSessionMessage> = emptyList()
+        var childCheckpoint: Job? = null
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -1283,7 +1288,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         cancelApprovals(id)
         val executor = executors.remove(id) ?: return
         executor.subagents = null
-        change(id) { it.copy(nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
+        executor.childCheckpoint?.cancel()
+        change(id, persist = true) { it.copy(nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
         executor.idleClose?.cancel()
         executor.steering?.cancel()
         executor.turn?.cancel()
@@ -1398,6 +1404,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
         val revision = ++executor.connectionRevision
         executor.subagents = null
+        executor.childCheckpoint?.cancel()
+        executor.childCheckpoint = null
+        executor.cachedChildren = record.nativeChildrenHistory
+        executor.cachedDirected = record.nativeDirectedHistory
         change(id) { it.copy(nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
         val runtime = RuntimeEnvironments.current(app)
         val directory = resolveDirectory(selectedDirectory(conversation), runtime)
@@ -1425,7 +1435,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     if (executors[id] === executor && executor.connectionRevision == revision) {
                         cancelApprovals(id)
                         executor.subagents = null
-                        change(id) { it.copy(connected = false, canSteer = false,
+                        executor.childCheckpoint?.cancel()
+                        executor.childCheckpoint = null
+                        change(id, persist = true) { it.copy(connected = false, canSteer = false,
                             nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
                     }
                 } },
@@ -1463,6 +1475,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 record.provider.usesManagedAgyAccount || record.provider.id == "opencode" || !client.canRestoreSession
             )
             executor.restoring = conversation.sessionId.isNotBlank() && !newNativeSession
+            if (!executor.restoring) {
+                executor.cachedChildren = emptyList()
+                executor.cachedDirected = emptyList()
+            }
             executor.backgroundMessageId = null
             if (newNativeSession || conversation.sessionId.isBlank()) executor.pendingSessionUpdates = emptyList()
             executor.replay.clear()
@@ -1786,7 +1802,23 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun publishSubagents(id: String, executor: Executor) {
         val projection = executor.subagents ?: return
-        change(id) { it.copy(nativeChildren = projection.snapshot(), nativeSessionMessages = projection.rootDirectedMessages()) }
+        val children = retainAcpChildHistory(executor.cachedChildren, projection.snapshot())
+        val directed = retainAcpDirectedHistory(executor.cachedDirected, projection.rootDirectedMessages())
+        change(id) { state ->
+            state.copy(nativeChildren = children, nativeSessionMessages = directed,
+                transcript = state.transcript.copy(
+                    nativeChildrenHistory = children.map { it.disconnected() },
+                    nativeDirectedHistory = directed,
+                ))
+        }
+        // Coalesce bursty stream updates using the existing atomic transcript
+        // store. Normal disconnect/turn completion also flushes the snapshot.
+        if (executor.childCheckpoint?.isActive != true) {
+            executor.childCheckpoint = scope.launch {
+                delay(1_000)
+                if (executors[id] === executor) stateOrNull(id)?.transcript?.let(transcriptStore::save)
+            }
+        }
     }
 
     private fun replay(id: String, history: MutableList<ChatMessage>, update: JsonObject, routeNativeTools: Boolean,

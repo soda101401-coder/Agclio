@@ -1,10 +1,13 @@
 package ai.antigem.data.agent.acp
 
 import ai.antigem.domain.model.ChatMessage
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** Read-only native transcript; its IDs are not application conversation IDs. */
+@Serializable
 data class AcpNativeChildSession(
     val sessionId: String,
     val parentId: String,
@@ -13,10 +16,16 @@ data class AcpNativeChildSession(
     val historicalUpdates: Map<String, JsonObject>,
     val currentUpdates: Map<String, JsonObject>,
     val connected: Boolean,
+    // Earlier connection snapshots stay separate: LOAD may be incomplete and
+    // chunk streams without stable IDs cannot safely be concatenated.
+    val priorTranscripts: List<List<AcpNativeChildEntry>> = emptyList(),
 )
 
+@Serializable
 sealed interface AcpNativeChildEntry {
+    @Serializable @SerialName("chat")
     data class Message(val message: ChatMessage) : AcpNativeChildEntry
+    @Serializable @SerialName("directed")
     data class Directed(val message: AcpSessionMessage) : AcpNativeChildEntry
 }
 
@@ -152,4 +161,33 @@ internal class AcpSubagentProjection(
 /** Connection loss invalidates live state and config without inventing a final outcome. */
 internal fun AcpNativeChildSession.disconnected(): AcpNativeChildSession =
     copy(metadata = JsonObject(metadata - setOf("state", "capabilities")),
+        entries = entries.map { entry -> if (entry is AcpNativeChildEntry.Message)
+            AcpNativeChildEntry.Message(entry.message.copy(isStreaming = false)) else entry },
         historicalUpdates = historicalUpdates + currentUpdates, currentUpdates = emptyMap(), connected = false)
+
+/** Cached records are display-only and never seed the connection registry.
+ * Retain distinct earlier transcripts without pretending a partial LOAD is
+ * complete. RESUME does not replay, so earlier entries remain visible.
+ */
+internal fun retainAcpChildHistory(
+    cached: List<AcpNativeChildSession>,
+    observed: List<AcpNativeChildSession>,
+): List<AcpNativeChildSession> {
+    val result = cached.associate { it.sessionId to it.disconnected() }.toMutableMap()
+    for (child in observed) {
+        val old = result[child.sessionId]?.takeIf { it.parentId == child.parentId }
+        val earlier = old?.let { it.priorTranscripts + listOf(it.entries) }.orEmpty()
+            .filter { it.isNotEmpty() && it != child.entries }.distinct()
+        result[child.sessionId] = child.copy(
+            historicalUpdates = old?.historicalUpdates.orEmpty() + child.historicalUpdates,
+            priorTranscripts = earlier,
+        )
+    }
+    return result.values.toList()
+}
+
+internal fun retainAcpDirectedHistory(
+    cached: List<AcpSessionMessage>, observed: List<AcpSessionMessage>,
+): List<AcpSessionMessage> =
+    (cached + observed).associateBy { it.messageId }.values.toList()
+
