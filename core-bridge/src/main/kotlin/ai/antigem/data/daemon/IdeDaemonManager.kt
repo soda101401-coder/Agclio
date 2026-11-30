@@ -103,7 +103,6 @@ object IdeDaemonManager {
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private var autoReconnectJob: Job? = null
 
     private val _serverReconnectedEvent = MutableSharedFlow<Unit>(replay = 0, extraBufferCapacity = 1)
     val serverReconnectedEvent: SharedFlow<Unit> = _serverReconnectedEvent.asSharedFlow()
