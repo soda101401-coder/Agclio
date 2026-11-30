@@ -36,13 +36,17 @@ fn json_file<T: serde::de::DeserializeOwned>(root: &Path, path: &Path) -> Result
         Err(e) => Err(e),
     }
 }
+fn null_default<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
+where D: serde::Deserializer<'de>, T: Deserialize<'de> + Default {
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
 #[derive(Default, Deserialize)]
 struct HistoryState {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     chats: BTreeMap<String, ChatEntry>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     applied: BTreeMap<String, Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     excluded: BTreeMap<String, i64>,
 }
 #[derive(Deserialize)]
@@ -62,8 +66,9 @@ fn history_state(state: &SharedStoreState) -> Result<HistoryState> {
         // An existing archive without its mapping cannot safely be assigned chat IDs.
         let directory = state.memory_root().join("history");
         match fs::read_dir(directory) {
-            Ok(mut entries) if entries.next().is_some() => return Err(invalid("history exists without state.json")),
-            Ok(_) => {},
+            Ok(mut entries) => {
+                if entries.next().is_some() { return Err(invalid("history exists without state.json")); }
+            },
             Err(e) if e.kind() == io::ErrorKind::NotFound => {},
             Err(e) => return Err(e),
         }
@@ -142,7 +147,7 @@ pub(super) fn memory_read(state: &SharedStoreState, route: &str, query: &HashMap
             let terms = words(query.get("q").map(String::as_str).unwrap_or(""));
             let project = query.get("project").filter(|s| !s.trim().is_empty())
                 .map(|p| project_path(state, p)).transpose()?;
-            let matches_project = |p: &str| project.as_ref().is_none_or(|wanted| wanted == p);
+            let matches_project = |p: &str| project.as_ref().is_none_or(|wanted| wanted.as_str() == p);
             let mut memories: Vec<_> = collect_memories(&state.memory_root()).into_iter()
                 .filter(|m| m.scope == "global" || matches_project(&m.project))
                 .filter_map(|m| {
@@ -183,7 +188,7 @@ pub(super) fn memory_read(state: &SharedStoreState, route: &str, query: &HashMap
 
 #[derive(Deserialize)]
 struct CheckpointUnit {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     skipped: Vec<String>,
 }
 #[derive(Deserialize)]
@@ -191,7 +196,7 @@ struct CheckpointRecord {
     id: String,
     time: i64,
     kind: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     keys: Vec<String>,
     units: Vec<CheckpointUnit>,
     #[serde(flatten)]
@@ -223,8 +228,8 @@ fn checkpoint_records(state: &SharedStoreState, input: &str) -> Result<Vec<Check
             Err(e) => return Err(e),
         }
     }
-    let mut records: Vec<CheckpointRecord> = json_file(&state.home_dir, &directory.join("records.json"))?
-        .unwrap_or_default();
+    let mut records: Vec<CheckpointRecord> = json_file::<Option<Vec<CheckpointRecord>>>(&state.home_dir, &directory.join("records.json"))?
+        .flatten().unwrap_or_default();
     records.sort_by_key(|r| std::cmp::Reverse(r.time));
     Ok(records)
 }
