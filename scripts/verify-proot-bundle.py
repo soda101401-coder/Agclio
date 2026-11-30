@@ -57,6 +57,10 @@ def verify(root, apk=None, expected_profile=None, expected_provenance=None):
         check(set(p.name for p in (root / "assets").iterdir()) == {"proot"}, "Unexpected candidate asset directory")
     lock_path = LOCK if profile in ("upstream", "enhanced", "socket-review", "hardlink-review", "enhanced-hardlink") else LEGACY_LOCK
     lock = json.loads(lock_path.read_text())
+    if lock_path == LOCK and expected_profile is not None:
+        gradle = (REPO / "app/build.gradle.kts").read_text()
+        check(re.findall(r"(?m)^\s*minSdk\s*=\s*(\d+)\s*$", gradle) == [str(lock["app_min_sdk"])],
+              "App minSdk changed; review source lock before reusing PRoot")
     check(record["source_lock_sha256"] == hash_file(lock_path), "Source lock mismatch")
     for key in ("abi", "app_min_sdk", "native_api", "ndk", "source_date_epoch", "sources"):
         check(record[key] == lock[key], f"Lock mismatch: {key}")
