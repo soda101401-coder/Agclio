@@ -129,3 +129,7 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 ## 阶段二十六：纯 Rust Termux OpenCode 接管
 
 复用 LocalServerManager 的受管 Bridge 跟踪状态、TermuxBridgeAssets 及 Rust HOME 所有权。明确没有已安装或随 APK 提供的 Go Bridge、没有受管启动/会话/旧 endpoint、配置端口的 loopback 监听可用时，允许 Termux Rust 模式直接接管，不为获取 410 额外启动 Go。资产查询错误或不可确认时拒绝；Go 仍存在则保留鉴权后的明确 410 + HOME 校验。配置操作与启动发布前继续检查，Host 代次变化时先终止旧原生服务并凭清理记录恢复所有权；服务级 flock 与持久化 marker 在两种路径均有效。仅适用于 App 受管服务，不证明外部手动启动的任意端口进程不存在。当前 APK 的 Go Bridge 打包/其他 Agent 与公共组件安装职责不在本轮删除范围；没有 Go 资产且没有遗留进程的部署可走独立路径。未构建、未运行测试。
+
+## 构建前收口：执行后端切换与启动异常
+
+复核 TermuxStdioBackendSettings 与 ServersSettingsScreen：旧即时写 preference 会使 OpenCode native/Go 路由先切换而旧服务仍在运行，造成 ownership 410 失败。改为复用 applyLocalRuntimeSelection 停止旧服务、确认原生清理、保存偏好及现有重新打开应用提示；仅在实际当前 Termux 本地环境可操作，异常展示原因，不提前显示已切换。Rust OpenCode 启动在 supervisor 返回 handle 前失败时尝试凭原生 receipt 恢复所有权；复用活跃绑定同时核对实际 executable 与当前 host。未构建、未运行测试。

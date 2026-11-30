@@ -646,13 +646,14 @@ object RustOpenCodeRuntime {
             val app = context.applicationContext
             val runtime = selected(app)
             val version = SharedTools.portableCliVersion(app, "opencode")
-            active?.let {
-                if (!restart && it.runtime == runtime.identity && it.componentVersion == version &&
-                    it.handle.process.isAlive && it.host.isAlive) return@withLock it.connection
-                stopLocked()
-            }
             val executable = resolve(runtime, version) ?: error(if (version != null)
                 "已选 OpenCode 版本与当前运行环境不兼容；请检查组件和运行环境。" else "请先安装 OpenCode CLI。")
+            active?.let {
+                if (!restart && it.runtime == runtime.identity && it.componentVersion == version &&
+                    it.executable == executable && it.handle.process.isAlive &&
+                    LocalServerManager.isCurrentRustHost(it.host)) return@withLock it.connection
+                stopLocked()
+            }
             val host = LocalServerManager.ensureRustHost(app)
             if (runtime is RuntimeEnvironment.Termux) {
                 requireTermuxHandoff(runtime)
@@ -680,12 +681,19 @@ object RustOpenCodeRuntime {
                 val launchEnv = (TermuxProcessEnvironment.variables(app) + runtime.processEnvironmentDefaults() + env).toMutableMap()
                 glibc?.sanitize(launchEnv)
                 val launchArgs = glibc?.argv ?: argv
-                RuntimeExecutions.start(recordId = record, runtimeId = runtime.id, owner = owner) {
-                    RustProcessRuntime.start(app, launchArgs, java.io.File(runtime.homePath), launchEnv,
-                        redirectErrorStream = true, ownedTree = true, recordId = record, beforeLaunch = {
-                            pendingOwner = PendingOwner(runtime, host, record)
-                            configLocked(app, runtime, host, "owner.acquire", ownerRecord = record)
-                        })
+                try {
+                    RuntimeExecutions.start(recordId = record, runtimeId = runtime.id, owner = owner) {
+                        RustProcessRuntime.start(app, launchArgs, java.io.File(runtime.homePath), launchEnv,
+                            redirectErrorStream = true, ownedTree = true, recordId = record, beforeLaunch = {
+                                pendingOwner = PendingOwner(runtime, host, record)
+                                configLocked(app, runtime, host, "owner.acquire", ownerRecord = record)
+                            })
+                    }
+                } catch (failure: Exception) {
+                    // start() can fail before returning a handle. Its supervisor
+                    // already closed the startup stream; release only on receipt.
+                    if (pendingOwner?.record == record) runCatching { recoverPendingOwner(app, host) }
+                    throw failure
                 }
             } else runtime.start(RuntimeLaunchRequest(argv, runtime.homePath, env,
                 redirectErrorStream = true, owner = owner))

@@ -9,6 +9,7 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.TermuxStdioBackends
+import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -31,19 +32,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 @Composable
-internal fun TermuxStdioBackendSettings(prefs: AuthPreferences, cardBg: Color, enabled: Boolean) {
+internal fun TermuxStdioBackendSettings(prefs: AuthPreferences, cardBg: Color, enabled: Boolean,
+    onBackendChanged: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val packaged = remember(context) { TermuxStdioBackends.rustPackaged(context) }
     var rustSelected by remember(prefs) { mutableStateOf(prefs.useRustStdioSync()) }
     var checking by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
 
     DsSectionHeader(stringResource(R.string.termux_execution_backend))
     Column(Modifier.selectableGroup()) {
@@ -64,23 +66,24 @@ internal fun TermuxStdioBackendSettings(prefs: AuthPreferences, cardBg: Color, e
                 enabled = canSelect,
                 modifier = Modifier.selectable(selected, canSelect, Role.RadioButton) {
                     if (!selected) {
-                        failed = false
-                        if (rust) {
-                            checking = true
-                            scope.launch {
-                                try {
-                                    withContext(Dispatchers.IO) { TermuxStdioBackends.checkRust(context) }
-                                    prefs.setUseRustStdio(true)
-                                    rustSelected = true
-                                } catch (_: IOException) {
-                                    failed = true
-                                } finally {
-                                    checking = false
-                                }
+                        failure = null
+                        checking = true
+                        scope.launch {
+                            try {
+                                if (rust) withContext(Dispatchers.IO) { TermuxStdioBackends.checkRust(context) }
+                                // Backend selection changes the owner of native OpenCode.
+                                // Reuse the existing stop-before-commit/reopen transaction.
+                                LocalServerManager.applyLocalRuntimeSelection { prefs.setUseRustStdio(rust) }
+                                rustSelected = prefs.useRustStdioSync()
+                                onBackendChanged()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                failure = error.message?.take(512).orEmpty()
+                                rustSelected = prefs.useRustStdioSync()
+                            } finally {
+                                checking = false
                             }
-                        } else {
-                            prefs.setUseRustStdio(false)
-                            rustSelected = false
                         }
                     }
                 },
@@ -88,9 +91,9 @@ internal fun TermuxStdioBackendSettings(prefs: AuthPreferences, cardBg: Color, e
             )
         }
         if (checking) DsLoadingRow(stringResource(R.string.termux_backend_checking))
-        if (failed) {
+        failure?.let { error ->
             DsHintBanner(
-                text = stringResource(R.string.termux_backend_check_failed),
+                text = error.ifBlank { stringResource(R.string.termux_backend_check_failed) },
                 icon = DsRoundedIcons.Warning,
                 tone = DsStatusTone.WARNING
             )
