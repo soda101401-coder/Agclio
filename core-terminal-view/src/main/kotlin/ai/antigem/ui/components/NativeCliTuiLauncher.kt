@@ -6,6 +6,12 @@ import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.LinuxExecPolicy
+import ai.antigem.data.preferences.AuthPreferences
+import java.io.File
 import java.util.UUID
 
 /**
@@ -189,7 +195,28 @@ object NativeCliTuiLauncher {
                 ai.antigem.data.local.RustClaudeRuntime.managesLocal()) {
                 ai.antigem.data.local.RustClaudeRuntime.terminalTarget(context, workingDir)
             } else null
-            val targetDir = claudeTarget?.let { bound ->
+            // AGY's standalone TUI uses the same managed CLI selection as ACP,
+            // even when optional statusline capture is disabled or unsupported.
+            val agyTarget = if (agent == AgentKind.AGY && !AuthPreferences.isRemoteEndpoint()) {
+                withContext(Dispatchers.IO) {
+                    val selected = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(context))
+                    val requested = workingDir?.trim()?.takeIf { it.isNotEmpty() }
+                    val translated = requested?.let { RuntimeEnvironments.projectPathForRuntime(context, selected, it) }
+                    val distro = RuntimeEnvironments.independentDistro(selected)
+                    val workspace = if (distro != null && requested != null && translated == requested)
+                        File(requested).takeIf { it.isAbsolute && it.isDirectory && it.canExecute() } else null
+                    val runtime = if (distro != null && workspace != null)
+                        RuntimeEnvironments.independentLinux(context, distro, LinuxExecPolicy.DEFAULT, workspace)
+                    else selected
+                    check(runtime.isInstalled && runtime.supportsStdio) { "AGY runtime is unavailable." }
+                    val cwd = if (workspace != null) runtime.projectsPath else translated
+                    val executable = runtime.resolveExecutable(
+                        binaryOverride ?: RuntimeEnvironments.resolveManagedCli(runtime, "agy") ?: "agy",
+                        cwd ?: runtime.homePath)
+                    Triple(runtime, executable, cwd)
+                }
+            } else null
+            val targetDir = agyTarget?.third ?: claudeTarget?.let { bound ->
                 workingDir?.trim()?.takeIf { it.isNotEmpty() }?.let {
                     ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(context, bound.runtime, it)
                 }
@@ -201,7 +228,7 @@ object NativeCliTuiLauncher {
                     ai.antigem.data.local.RustCodexRuntime.workingDirectory(context, it.runtime, workingDir)
                 }
                 val feedback = if (agent == AgentKind.AGY && observeAgyStatusline)
-                    ai.antigem.data.local.AgyStatuslineLease.prepare(context, binaryOverride, resolvedDir)
+                    ai.antigem.data.local.AgyStatuslineLease.prepare(context, agyTarget?.second ?: binaryOverride, targetDir)
                 else null
                 try {
                 val launchCommand = buildLaunchCommand(
@@ -209,7 +236,7 @@ object NativeCliTuiLauncher {
                     sessionId = effectiveSessionId,
                     workingDir = codexDir ?: targetDir,
                     serverUrl = codex?.sharedServerUrl ?: target?.serverUrl,
-                    binaryOverride = codex?.executable ?: target?.executable ?: claudeTarget?.executable ?: feedback?.executable ?: binaryOverride,
+                    binaryOverride = codex?.executable ?: target?.executable ?: claudeTarget?.executable ?: agyTarget?.second ?: feedback?.executable ?: binaryOverride,
                     agySettings = feedback?.settingsJson
                 )
                 return LocalTerminalManager.openDedicatedSession(
@@ -221,7 +248,7 @@ object NativeCliTuiLauncher {
                     command = feedback?.hookEnvironment()?.entries?.joinToString("") { (key, value) ->
                         "export $key=${shellQuote(value)}; "
                     }.orEmpty() + launchCommand,
-                    localRuntime = codex?.runtime ?: target?.runtime ?: claudeTarget?.runtime ?: feedback?.runtime,
+                    localRuntime = codex?.runtime ?: target?.runtime ?: claudeTarget?.runtime ?: agyTarget?.first ?: feedback?.runtime,
                     environment = codex?.environment ?: target?.environment.orEmpty(),
                     nativeFeedback = feedback,
                 )
