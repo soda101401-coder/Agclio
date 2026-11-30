@@ -130,11 +130,11 @@ object LocalSkillsService {
             check(!LocalServerManager.hasServerScript(context)) {
                 "旧 Skills 写入者状态已变化，请重新打开设置。"
             }
-            if (termux) {
-                val port = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()?.port ?: -1
-                check(LocalServerManager.standaloneTermuxWithoutLegacy(context, port)) {
-                    "旧 Skills 写入者尚未完成退役，请先启动或修复本地运行服务。"
-                }
+            val port = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()?.port ?: -1
+            val retired = if (termux) LocalServerManager.standaloneTermuxWithoutLegacy(context, port)
+                else LocalServerManager.standaloneLinuxWithoutLegacy(context, port)
+            check(retired) {
+                "旧 Skills 写入者尚未完成退役，请先启动或修复本地运行服务。"
             }
         }
         val ownership = if (LocalServerManager.hasServerScript(context)) checkNotNull(legacyOwnership()) {
