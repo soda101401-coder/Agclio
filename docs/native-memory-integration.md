@@ -1,0 +1,18 @@
+# Native memory integration
+
+The Android app manages shared instructions and explicit memory sharing. The CLI owns its native memory generation, history, compaction and file formats. The existing Rust public memory service remains the owner of persisted public memories.
+
+## Implemented
+
+- `GlobalContext.prepare` separates prompt construction from delivery bookkeeping. Normal backend behavior remains compatible.
+- ACP ordinary prompts receive configured global context at the native send boundary; raw slash commands, attachment-only prompts and steering are not rewritten. The local transcript keeps the original user text. Delivery state is scoped by runtime/provider/app session/native session and recorded after an end-turn result.
+- Paseo ordinary prompts receive explicit global user instructions only, not Android runtime/file facts. Delivery state is scoped by server and formal conversation ID; rejected or queued sends do not mark delivery.
+- The public memory screen links to Claude Code's existing native memory page. A user can explicitly copy a visible native note to the same local project's public memory store. The source is fetched again, checked for changes and scope, kept unchanged, and the copy is passive. Identical existing project text is skipped. No automatic private memory transfer or extra model invocation is enabled.
+
+## Further work
+
+Native Codex memory RPCs, AGY rules/learning, OpenCode instruction management, public knowledge distribution via native rules/files, account-level provenance, conflict-aware syncing, and a complete unified UI remain separate tasks. Do not turn on legacy auto-injection or sync to simulate these capabilities. Existing public memory storage is environment-scoped, not proof of native account ownership; no automatic cross-account copying.
+
+References: https://github.com/dyoshikawa/rulesync ; https://github.com/basicmachines-co/basic-memory ; https://code.claude.com/docs/en/memory ; https://github.com/openai/codex/tree/main/codex-rs/memories .
+
+No build, CI or runtime test was initiated. The added source test covers prepare, delivery bookkeeping, user-text collapse and changed instructions; ACP/Paseo and storage integration still require device verification.
