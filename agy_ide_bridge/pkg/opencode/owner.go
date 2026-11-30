@@ -60,6 +60,11 @@ func AcquireManagedOwner(home string) (*os.File, error) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return nil, errors.New("OpenCode config ownership unavailable")
 	}
+	// Even if flock was released by host death, a native server may still
+	// be stopping. Only Rust may retire its durable execution marker.
+	if _, err := os.Lstat(filepath.Join(dir, ".opencode-rust-owner.json")); !os.IsNotExist(err) {
+		return nil, errors.New("OpenCode Rust service cleanup requires confirmation")
+	}
 	// Never let Go overwrite an interrupted Rust overlay transaction.
 	overlay := filepath.Join(dir, "opencode")
 	if info, err := os.Lstat(overlay); err == nil {

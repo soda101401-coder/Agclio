@@ -128,6 +128,9 @@ object SharedTools {
     internal fun portableCodexBinary(context: Context, libc: RuntimeLibc): File? =
         bindCli(root(context), "codex", libc)?.let { File(it.source, "bin/codex") }
 
+    internal fun portableOpenCodeBinary(context: Context): File? =
+        bindCli(root(context), "opencode", RuntimeLibc.GLIBC)?.let { File(it.source, "opencode") }
+
     internal suspend fun installPortableCli(
         context: Context, agent: String, reuseInstalled: Boolean, onOutput: (String) -> Unit
     ): String {

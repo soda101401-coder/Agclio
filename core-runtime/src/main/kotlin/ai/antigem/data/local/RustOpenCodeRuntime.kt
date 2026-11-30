@@ -367,6 +367,19 @@ object RustOpenCodeRuntime {
         mapOf("PATH" to (runtime.processEnvironmentDefaults()["PATH"].orEmpty() +
             ":${runtime.homePath}/.opencode/bin:${runtime.homePath}/.local/bin:${runtime.homePath}/.bun/bin:${runtime.homePath}/.npm-global/bin"))
 
+    /** Resolve the exact app-owned release, without reinstalling or modifying the terminal's PATH. */
+    private fun resolveTermux(runtime: RuntimeEnvironment.Termux, managedVersion: String?): String? {
+        val prefs = ai.antigem.data.preferences.AuthPreferences.getInstance(runtime.context)
+        val custom = prefs.getOpenCodeBinaryPathSync().trim()
+        val explicit = custom.isNotEmpty() && custom != prefs.getDefaultOpenCodeBinaryPath()
+        if (!explicit) {
+            val shared = SharedTools.portableOpenCodeBinary(runtime.context)
+            if (shared != null || managedVersion != null) return shared?.absolutePath
+        }
+        val candidate = if (explicit) custom.replaceFirst(Regex("^~/"), "${runtime.homePath}/") else "opencode"
+        return runCatching { runtime.resolveExecutable(candidate, runtime.homePath, environment(runtime)) }.getOrNull()
+    }
+
     private fun resolve(runtime: RuntimeEnvironment.IndependentLinux, managedVersion: String?): String? {
         val managed = runtime.sharedCliPath("opencode")
         if (managed != null || managedVersion != null) return managed
@@ -378,7 +391,8 @@ object RustOpenCodeRuntime {
     /** Same per-guest Go-format files, now owned by the authenticated Rust host.
      * Hold the runtime selection lock and guest lease across persistence and reload. */
     private fun configLocked(context: Context, runtime: RuntimeEnvironment,
-        host: RustLocalBridge.Session, action: String, id: String = "", value: JSONObject? = null): JSONObject {
+        host: RustLocalBridge.Session, action: String, id: String = "", value: JSONObject? = null,
+        ownerRecord: String? = null): JSONObject {
         check("opencode-config-v1" in host.capabilities) { "Rust host lacks OpenCode config support" }
         val body = JSONObject().put("action", action).put("id", id).put("value", value ?: JSONObject.NULL)
         fun request(): JSONObject =
@@ -408,6 +422,10 @@ object RustOpenCodeRuntime {
                 val stat = android.system.Os.stat(home.absolutePath)
                 val identity = java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
                 body.put("runtime", "termux").put("home_identity", identity)
+                ownerRecord?.let {
+                    require(it.matches(Regex("[0-9a-f]{32}")))
+                    body.put("owner_record", it)
+                }
                 request()
             }
             else -> error("Unsupported OpenCode configuration runtime")
