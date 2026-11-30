@@ -17,7 +17,55 @@ fn namespace(headers: &HeaderMap) -> io::Result<PathBuf> {
     if !id.starts_with("agclio-") || id.len()>80 || !id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') || !valid_identity {
         return Err(bad("invalid guest identity"));
     }
-    Ok(Path::new("/@agclio-guest").join(id).join(identity).join("root"))
+    let base = Path::new("/@agclio-guest").join(id).join(identity);
+    match system_scope(headers)? {
+        Some((scope, _, root_identity)) => Ok(base.join("system").join(root_identity).join(scope)),
+        None => Ok(base.join("root")),
+    }
+}
+fn system_scope(headers: &HeaderMap) -> io::Result<Option<(&str, &str, &str)>> {
+    let Some(scope) = headers.get("x-agclio-guest-system-scope") else { return Ok(None); };
+    let scope = scope.to_str().map_err(|_| bad("invalid system scope"))?;
+    let directory = match scope {
+        "etc" => "etc", "logs" => "var/log", "apt" => "etc/apt",
+        "apk" => "etc/apk", "rpm" => "etc/yum.repos.d",
+        "config" => "root/.config", "tools" => "opt/agclio",
+        _ => return Err(bad("unsupported system scope")),
+    };
+    let identity = headers.get("x-agclio-guest-root-identity").and_then(|v| v.to_str().ok())
+        .ok_or_else(|| bad("missing rootfs identity"))?;
+    if !identity.split_once(':').is_some_and(|(a,b)| !a.is_empty() && !b.is_empty() && a.bytes().chain(b.bytes()).all(|c| c.is_ascii_digit())) {
+        return Err(bad("invalid rootfs identity"));
+    }
+    Ok(Some((scope, directory, identity)))
+}
+
+fn system_directory(home: &Path, directory: &str, identity: &str) -> io::Result<PathBuf> {
+    let root = home.parent().ok_or_else(|| bad("missing rootfs"))?;
+    let meta = fs::symlink_metadata(root)?;
+    if !meta.is_dir() || root.canonicalize()? != root || format!("{}:{}",meta.dev(),meta.ino()) != identity {
+        return Err(bad("rootfs changed; reopen file manager"));
+    }
+    let mut target = root.to_owned();
+    for part in Path::new(directory).components() {
+        let Component::Normal(name) = part else { return Err(bad("invalid system scope")); };
+        target.push(name);
+        let m = fs::symlink_metadata(&target)?;
+        if !m.is_dir() || target.canonicalize()? != target || m.dev() != meta.dev() {
+            return Err(bad("linked or mounted directory; use guest terminal"));
+        }
+    }
+    // Refuse physical mounts including same-device bind mounts in or above this scope.
+    let mountinfo = fs::read_to_string("/proc/self/mountinfo")?;
+    for line in mountinfo.lines() {
+        let encoded = line.split_ascii_whitespace().nth(4).ok_or_else(|| bad("mountinfo unavailable"))?;
+        let decoded = encoded.replace("\\040"," ").replace("\\011","\t").replace("\\012","\n").replace("\\134","\\");
+        let mount = Path::new(&decoded);
+        if mount.starts_with(root) && (mount.starts_with(&target) || target.starts_with(mount)) {
+            return Err(bad("mounted system scope; use guest terminal"));
+        }
+    }
+    Ok(target)
 }
 fn relative(path: &Path, prefix: &Path) -> io::Result<PathBuf> {
     let rel = path.strip_prefix(prefix).map_err(|_| bad("guest environment changed; reopen the file manager"))?;
@@ -27,7 +75,12 @@ fn relative(path: &Path, prefix: &Path) -> io::Result<PathBuf> {
 fn scoped<T>(state: &FsState, headers: &HeaderMap, action: impl FnOnce(&Path, &Path) -> io::Result<T>) -> io::Result<T> {
     if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none() { return Err(bad("guest explorer requires Android runtime")); }
     let prefix = namespace(headers)?;
-    with_memory_scope(&SharedStoreState { home_dir: state.home_dir.clone() }, headers, |scope| action(&scope.home_dir, &prefix))
+    with_memory_scope(&SharedStoreState { home_dir: state.home_dir.clone() }, headers, |scope| {
+        if let Some((_, directory, identity)) = system_scope(headers)? {
+            let root = system_directory(&scope.home_dir, directory, identity)?;
+            action(&root, &prefix)
+        } else { action(&scope.home_dir, &prefix) }
+    })
 }
 // Native Termux HOME is the fixed app-owned directory, not a caller-supplied
 // root. Do not use this branch for guest paths or standalone remote servers.

@@ -2,6 +2,9 @@ package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
+import ai.antigem.data.files.ExplorerNav
+import ai.antigem.navigation.AppRoute
+import ai.antigem.navigation.LocalAppNavigator
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.*
 import android.text.format.Formatter
@@ -56,6 +59,7 @@ internal fun LinuxSystemManagementSettings(cardBg: Color, distro: LinuxTerminalR
 private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
     section: SystemSection, onOpenTerminal: () -> Unit) {
     val context = LocalContext.current
+    val navigator = LocalAppNavigator.current
     val scope = rememberCoroutineScope()
     var work by remember { mutableStateOf<Job?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -241,7 +245,12 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         SystemSection.PATHS -> {
             DsHintBanner(text = stringResource(R.string.linux_system_paths_boundary), tone = DsStatusTone.WARNING)
             LinuxSystemManagement.systemPaths(distro).forEach { path ->
-                action(path) {
+                action("Files · " + path) { perform {
+                    val scoped = withContext(Dispatchers.IO) { RustPublicServices.systemExplorerPath(context, distro, path) }
+                    ExplorerNav.open("screen", scoped)
+                    navigator.navigateTo(AppRoute.Files)
+                } }
+                action("Terminal · " + path) {
                     LocalTerminalManager.openLinuxSystemDirectory(context, distro, policy, path)
                     onOpenTerminal()
                 }

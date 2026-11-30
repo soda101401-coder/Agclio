@@ -225,6 +225,8 @@ object RustPublicServices {
             if (!url.encodedPath.startsWith(if (cp != null) "/api/checkpoints/" else "/api/memory/")) throw IOException("无效存储请求。")
             return memoryRoute(context, request, memory, checkpoint = cp != null)
         }
+        val guestAlias = (explorer || rawFile) && listOf("dir", "path").any { request.url.queryParameter(it)?.startsWith("/@agclio-guest/") == true }
+        if (guestAlias && (AuthPreferences.isRemoteEndpoint() || !managesLocal(context))) throw IOException("Local guest path is no longer available")
         if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
         val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull() ?: return null
         val url = request.url
@@ -322,30 +324,71 @@ object RustPublicServices {
             .header(session.authHeaderName, "1").build()
     }
 
+    /** Only the current local guest may open these read-only explorer scopes.
+     * Guest symlinks are not mapped to host paths; use the terminal for them. */
+    private val guestSystemScopes = mapOf("/etc" to "etc", "/var/log" to "logs",
+        "/etc/apt" to "apt", "/etc/apk" to "apk", "/etc/yum.repos.d" to "rpm",
+        "/root/.config" to "config", "/opt/agclio" to "tools")
+
+    private fun guestRootIdentity(context: Context, runtime: RuntimeEnvironment.IndependentLinux): String {
+        val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).absoluteFile
+        require(root.canonicalFile == root && root.isDirectory) { "Guest rootfs unavailable" }
+        val stat = android.system.Os.stat(root.absolutePath)
+        return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
+    }
+
+    fun systemExplorerPath(context: Context, distro: LinuxTerminalRuntime, guestPath: String): String {
+        require(!AuthPreferences.isRemoteEndpoint() && managesLocal(context)) { "Local file service unavailable" }
+        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
+            ?: error("Select the independent Linux environment first")
+        require(runtime.distro == distro && runtime.isInstalled) { "Select this distribution in runtime settings first" }
+        LinuxEnvironmentLease.use(context, distro).use {
+            val base = "/@agclio-guest/" + distro.container + "/" + persistenceHomeIdentity(context, runtime)
+            if (guestPath == "/root") return base + "/root"
+            val scope = requireNotNull(guestSystemScopes[guestPath]) { "Unsupported guest directory" }
+            val root = LinuxEnvironmentManager.rootfs(context, distro).absoluteFile
+            val target = File(root, guestPath.removePrefix("/"))
+            require(target.canonicalFile == target && target.isDirectory) { "Directory missing or linked; use guest terminal" }
+            return base + "/system/" + guestRootIdentity(context, runtime) + "/" + scope
+        }
+    }
+
     private fun guestExplorerRoute(context: Context, request: Request, operation: String, input: String?): Request {
         val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
             ?: throw IOException("当前环境不是独立 Linux。")
         if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")
         val identity = persistenceHomeIdentity(context, runtime)
-        val prefix = "/@agclio-guest/" + runtime.distro.container + "/" + identity + "/root"
+        val base = "/@agclio-guest/" + runtime.distro.container + "/" + identity
+        val rootIdentity = if (input?.startsWith(base + "/system/") == true) guestRootIdentity(context, runtime) else null
+        val systemBase = rootIdentity?.let { base + "/system/" + it + "/" }
+        val systemScope = systemBase?.let { prefix ->
+            require(input != null && input.startsWith(prefix)) { "Guest rootfs changed" }
+            input.removePrefix(prefix).substringBefore('/').also { require(it in guestSystemScopes.values) }
+        }
+        val prefix = if (systemScope != null) systemBase + systemScope else base + "/root"
         if (operation != "roots" && (input == null || input != prefix && !input.startsWith(prefix + "/"))) {
             throw IOException("Linux 文件所属环境已切换，请重新打开文件管理器。")
         }
         if (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw"))
-            throw IOException("Linux HOME 当前只支持浏览、搜索和下载。")
+            throw IOException("Linux 文件当前只支持浏览、搜索和下载。")
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
         val session = host(context)
         check(RuntimeEnvironments.current(context).identity == runtime.identity &&
-            persistenceHomeIdentity(context, runtime) == identity && managesLocal(context)) { "Linux 环境已切换。" }
+            persistenceHomeIdentity(context, runtime) == identity && managesLocal(context) &&
+            (rootIdentity == null || guestRootIdentity(context, runtime) == rootIdentity)) { "Linux 环境已切换。" }
         val address = session.baseUrl.toHttpUrl()
         val url = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
             .encodedPath("/api/fs/guest/" + operation).removeAllQueryParameters("dir")
         if (input != null) url.setQueryParameter("path", input)
-        return request.newBuilder().url(url.build()).removeHeader("Host")
+        val builder = request.newBuilder().url(url.build()).removeHeader("Host")
             .removeHeader(AuthPreferences.currentFramedHeader).removeHeader("Authorization").removeHeader("Cookie")
+            .removeHeader("X-Agclio-Guest-System-Scope").removeHeader("X-Agclio-Guest-Root-Identity")
             .header(session.authHeaderName, "1")
             .header("X-Agclio-Persistence-Environment", runtime.distro.container)
-            .header("X-Agclio-Persistence-Home-Identity", identity).build()
+            .header("X-Agclio-Persistence-Home-Identity", identity)
+        if (systemScope != null) builder.header("X-Agclio-Guest-System-Scope", systemScope)
+            .header("X-Agclio-Guest-Root-Identity", checkNotNull(rootIdentity))
+        return builder.build()
     }
 
     private fun termuxHomeRoot(context: Context): File {
