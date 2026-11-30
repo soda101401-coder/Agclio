@@ -70,8 +70,8 @@ internal fun AgyNativeConfigScreen(
             }
         }
         LaunchedEffect(Unit) { perform(false) }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+            verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
             DsHintBanner(text = when {
                 kind == AgyNativeConfigKind.MCP -> "直接管理 AGY 原生 MCP 配置，不注入工具、不调用模型。"
                 kind == AgyNativeConfigKind.SETTINGS -> "权限规则、沙箱、执行模式及额度相关配置由 CLI 自己解释。"
@@ -133,7 +133,7 @@ internal fun AgyNativeConfigScreen(
             }
             if (saved) DsHintBanner(text = if (kind.markdown)
                 "文件已保存并核对。Skills 列表可通过官方 /skills reload 刷新；加载结果由 CLI 确认。"
-                else "文件已保存并核对。CLI 是否重新加载，请在原生终端或下次连接时确认。")
+                else "文件已保存并核对。CLI 是否重新加载，请在原生终端或下次连接时确认。", tone = DsStatusTone.SUCCESS)
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "官方配置定义", icon = DsRoundedIcons.External,
                     onClick = { uri.openUri(when {
@@ -148,10 +148,10 @@ internal fun AgyNativeConfigScreen(
         }
         if (confirmSave) DsConfirmDialog(title = "保存原生配置？",
             message = "直接修改当前运行环境的官方配置文件。请确认工具来源、权限和额度设置符合预期。",
-            confirmLabel = "保存", dismissLabel = "取消", onDismiss = { confirmSave = false },
+            confirmLabel = "保存", dismissLabel = "取消", confirmEnabled = !busy, onDismiss = { confirmSave = false },
             onConfirm = { confirmSave = false; perform(true) })
         if (confirmReload) DsConfirmDialog(title = "放弃未保存修改？",
-            message = "重新读取 CLI 原始配置，不保存当前编辑。", confirmLabel = "重新读取", dismissLabel = "取消",
+            message = "重新读取 CLI 原始配置，不保存当前编辑。", confirmLabel = "重新读取", dismissLabel = "取消", confirmEnabled = !busy,
             onDismiss = { confirmReload = false }, onConfirm = { confirmReload = false; perform(false) })
     }
 }

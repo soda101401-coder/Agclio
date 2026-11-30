@@ -52,8 +52,8 @@ internal fun AgyNativePluginsScreen() {
         }
     }
     LaunchedEffect(runtime.id) { perform { manager.inspect() } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         DsHintBanner(text = "使用 AGY 官方插件管理。插件中的自定义 Agent 可能增加额度消耗；建议优先使用内置 Agent、Rules 和 Skills。")
         DsSettingsGroup(5) { index ->
             when (index) {
@@ -77,26 +77,27 @@ internal fun AgyNativePluginsScreen() {
         if (busy) DsLoadingRow(label = "正在读取 AGY CLI…")
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         snapshot?.plugins?.let { plugins ->
-            if (plugins.isEmpty()) Text("未安装插件", style = MaterialTheme.typography.bodyMedium)
+            if (!busy && plugins.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Skills, title = "未安装插件", kind = DsEmptyStateKind.INLINE)
             plugins.forEach { plugin ->
                 DsGroupedCard {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(plugin.name, style = MaterialTheme.typography.titleMedium)
-                        Text(listOfNotNull(plugin.version, plugin.source,
-                            when (plugin.enabled) { true -> "已启用"; false -> "已停用"; null -> "状态未知" }).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall)
+                        val details = listOfNotNull(plugin.version, plugin.source).joinToString(" · ")
+                        if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.bodySmall)
+                        DsStatusPill(label = when (plugin.enabled) { true -> "已启用"; false -> "已停用"; null -> "状态未知" },
+                            tone = if (plugin.enabled == true) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL)
                         plugin.components.filterValues { it.isNotEmpty() }.forEach { (kind, names) ->
                             Text("$kind · ${names.size}", style = MaterialTheme.typography.labelLarge)
                             Text(names.joinToString("、"), style = MaterialTheme.typography.bodySmall)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (plugin.enabled != null) DsButton(
-                                text = if (plugin.enabled) "停用" else "启用",
-                                enabled = !busy, kind = DsButtonKind.SECONDARY,
-                                onClick = { pending = plugin.name to if (plugin.enabled) "disable" else "enable" })
-                            DsButton(text = "卸载", enabled = !busy, kind = DsButtonKind.TEXT,
-                                onClick = { pending = plugin.name to "uninstall" })
-                        }
+                        DsActionGroup(actions = buildList {
+                            add(DsAction("卸载", { pending = plugin.name to "uninstall" }, DsButtonKind.TEXT, enabled = !busy))
+                            plugin.enabled?.let { enabled ->
+                                add(DsAction(if (enabled) "停用" else "启用",
+                                    { pending = plugin.name to if (enabled) "disable" else "enable" },
+                                    enabled = !busy))
+                            }
+                        })
                     }
                 }
             }
@@ -125,7 +126,8 @@ internal fun AgyNativePluginsScreen() {
     pending?.let { (target, action) ->
         DsConfirmDialog(title = when (action) { "enable" -> "启用 $target？"; "disable" -> "停用 $target？"; else -> "卸载 $target？" },
             message = if (action == "enable") "启用插件可能增加工具和自定义 Agent 的额度消耗。" else "由 AGY CLI 修改原生插件配置。",
-            confirmLabel = "确认", dismissLabel = "取消", destructive = action == "uninstall",
+            confirmLabel = when (action) { "enable" -> "启用"; "disable" -> "停用"; else -> "卸载" },
+            dismissLabel = "取消", destructive = action == "uninstall", confirmEnabled = !busy,
             onDismiss = { pending = null }, onConfirm = {
                 val before = snapshot
                 pending = null

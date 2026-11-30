@@ -49,7 +49,7 @@ internal fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
         }
         val actual = effective
         if (actual == null) {
-            Text("尚未收到当前会话的服务端权限状态。", style = AntiGemDesign.typography.rowSubtitle)
+            DsHintBanner(text = "尚未收到当前会话的服务端权限状态。")
         } else {
             Text("最近一次服务端确认", style = AntiGemDesign.typography.rowTitle)
             Text(listOfNotNull(actual.profileId?.let { "权限配置：$it" },
@@ -60,7 +60,7 @@ internal fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
                 DsHintBanner(text = "当前生效配置与待应用选择不同。", tone = DsStatusTone.WARNING)
         }
         if (!busy && profiles?.isEmpty() == true)
-            Text("没有可用的原生权限配置", style = AntiGemDesign.typography.rowSubtitle)
+            DsEmptyState(icon = DsRoundedIcons.Security, title = "没有可用的原生权限配置", kind = DsEmptyStateKind.INLINE)
         profiles.orEmpty().forEach { profile ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

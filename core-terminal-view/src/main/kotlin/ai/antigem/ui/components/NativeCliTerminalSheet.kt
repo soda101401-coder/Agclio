@@ -4,19 +4,18 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionGroup
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,14 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,7 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -274,7 +265,6 @@ fun NativeCliTerminalDialog(
         }
         val isSameSessionMode = attachSameSession && canResumeSameSession
         val badgeText = if (isSameSessionMode) "同一会话衔接" else "共享工作区"
-        val badgeColor = if (isSameSessionMode) AppColors.success else AppColors.primary
         val displayDir = workingDir?.trim()?.takeIf { it.isNotEmpty() } ?: "默认工作区"
 
         Column(
@@ -345,6 +335,7 @@ fun NativeCliTerminalDialog(
 
                         Text(
                             text = capability.displayName,
+                            modifier = Modifier.weight(1f),
                             color = AppColors.editorText,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -352,43 +343,18 @@ fun NativeCliTerminalDialog(
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        DsStatusPill(
-                            label = badgeText,
-                            tone = if (isSameSessionMode) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
+                        DsButton(
+                            text = "返回聊天",
+                            onClick = cleanupAndDismiss,
+                            kind = DsButtonKind.TEXT,
+                            leadingIcon = DsRoundedIcons.Back
                         )
-
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        Surface(
-                            color = AppColors.primary.copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                            border = BorderStroke(0.5.dp, AppColors.primary.copy(alpha = 0.5f)),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                                .clickable { cleanupAndDismiss() }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Back,
-                                    contentDescription = "返回统一聊天",
-                                    tint = AppColors.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "返回统一聊天",
-                                    color = AppColors.primary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
                     }
 
+                    DsStatusPill(
+                        label = badgeText,
+                        tone = if (isSameSessionMode) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
+                    )
                     Text(
                         text = "$statusText · $displayDir",
                         color = AppColors.editorText.copy(alpha = 0.65f),
@@ -429,29 +395,19 @@ fun NativeCliTerminalDialog(
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            DsEmptyState(
-                                icon = DsRoundedIcons.Warning,
-                                title = "无法启动 ${capability.displayName} 终端会话",
-                                subtitle = launchError ?: capability.handoffNote
+                            DsHintBanner(
+                                text = "无法启动 ${capability.displayName} 终端会话\n${launchError ?: capability.handoffNote}",
+                                tone = DsStatusTone.DANGER
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                DsButton(
-                                    text = "重试启动",
-                                    onClick = { launchAttempt++ },
-                                    kind = DsButtonKind.PRIMARY,
-                                    leadingIcon = DsRoundedIcons.Refresh
-                                )
-                                if (attachSameSession && canResumeSameSession) DsButton(
-                                    text = "独立终端",
-                                    onClick = { attachSameSession = false },
-                                    kind = DsButtonKind.OUTLINE
-                                )
-                                DsButton(
-                                    text = "返回统一聊天",
-                                    onClick = cleanupAndDismiss,
-                                    kind = DsButtonKind.OUTLINE
-                                )
-                            }
+                            Spacer(Modifier.height(12.dp))
+                            DsActionGroup(actions = buildList {
+                                add(DsAction("返回聊天", cleanupAndDismiss, DsButtonKind.TEXT))
+                                if (attachSameSession && canResumeSameSession) {
+                                    add(DsAction("独立终端", { attachSameSession = false }))
+                                }
+                                add(DsAction("重试启动", { launchAttempt++ }, DsButtonKind.PRIMARY,
+                                    leadingIcon = DsRoundedIcons.Refresh))
+                            })
                         }
                     }
 

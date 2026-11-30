@@ -4,6 +4,10 @@ import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.ui.components.AgentRequestFrame
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -47,13 +51,14 @@ internal fun AcpElicitationPanel(
                 primaryLabel = "提交",
                 onSecondary = { answer("decline") },
                 onPrimary = { answer("accept") },
-                primaryEnabled = valid && !submitted
+                primaryEnabled = valid && !submitted,
+                secondaryEnabled = !submitted
             )
-            DsButton(text = "取消", onClick = { answer("cancel") }, kind = DsButtonKind.TEXT,
+            DsButton(text = "取消", onClick = { answer("cancel") }, enabled = !submitted, kind = DsButtonKind.TEXT,
                 modifier = Modifier.align(Alignment.End))
         }
     ) {
-        Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+        Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("请勿在表单中填写密码、密钥或其他登录凭据。",
                 style = MaterialTheme.typography.bodySmall)
@@ -69,30 +74,43 @@ internal fun AcpElicitationPanel(
                             is JsonPrimitive -> setOf(v.content)
                             else -> emptySet()
                         }
-                        field.choices.forEach { choice ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (field.type == "array") {
-                                    DsCheckbox(checked = choice.value in selected, enabled = !submitted,
-                                        onCheckedChange = { checked ->
-                                            val next = if (checked) selected + choice.value else selected - choice.value
+                        val multiple = field.type == "array"
+                        Column(if (multiple) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().selectableGroup()) {
+                            field.choices.forEach { choice ->
+                                val checked = choice.value in selected
+                                val interaction = if (multiple) {
+                                    Modifier.toggleable(value = checked, enabled = !submitted, role = Role.Checkbox,
+                                        onValueChange = { nextChecked ->
+                                            val next = if (nextChecked) selected + choice.value else selected - choice.value
                                             values[field.id] = JsonArray(field.choices.filter { it.value in next }.map { JsonPrimitive(it.value) })
                                         })
                                 } else {
-                                    DsRadioButton(selected = choice.value in selected, enabled = !submitted,
+                                    Modifier.selectable(selected = checked, enabled = !submitted, role = Role.RadioButton,
                                         onClick = { values[field.id] = JsonPrimitive(choice.value) })
                                 }
-                                Column(Modifier.weight(1f)) {
-                                    Text(choice.title)
-                                    choice.description?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(interaction).padding(horizontal = 8.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (multiple) DsCheckbox(checked = checked, enabled = !submitted, onCheckedChange = null)
+                                    else DsRadioButton(selected = checked, enabled = !submitted, onClick = null)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(choice.title)
+                                        choice.description?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                    }
                                 }
                             }
                         }
                     } else if (field.type == "boolean") {
-                        listOf(true, false).forEach { choice ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                DsRadioButton(selected = values[field.id] == JsonPrimitive(choice), enabled = !submitted,
-                                    onClick = { values[field.id] = JsonPrimitive(choice) })
-                                Text(if (choice) "是" else "否")
+                        Column(Modifier.fillMaxWidth().selectableGroup()) {
+                            listOf(true, false).forEach { choice ->
+                                val selected = values[field.id] == JsonPrimitive(choice)
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .selectable(selected = selected, enabled = !submitted, role = Role.RadioButton,
+                                        onClick = { values[field.id] = JsonPrimitive(choice) })
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    DsRadioButton(selected = selected, enabled = !submitted, onClick = null)
+                                    Text(if (choice) "是" else "否")
+                                }
                             }
                         }
                     } else {

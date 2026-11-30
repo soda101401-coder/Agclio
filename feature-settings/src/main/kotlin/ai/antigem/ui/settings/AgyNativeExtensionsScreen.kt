@@ -24,7 +24,7 @@ internal fun AgyNativeExtensionsScreen() {
         DsSlidingSelector(
             options = listOf(DsSegmentOption(0, "扩展"), DsSegmentOption(1, "插件"), DsSegmentOption(2, "Agent")),
             selected = tab, onSelect = { tab = it }, equalWidth = true,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp)
         )
         Box(Modifier.weight(1f)) {
             when (tab) {
@@ -87,15 +87,15 @@ private fun AgyNativeCustomizationsScreen() {
                 Box(Modifier.weight(1f)) { AgyNativeConfigScreen(target.kind, target) }
             }
         } else {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
                 DsSlidingSelector(
-                    options = listOf(DsSegmentOption(false, "全局"), DsSegmentOption(true, "当前工作区")),
+                    options = listOf(DsSegmentOption(false, "全局"), DsSegmentOption(true, "当前工作区", enabled = projectPath != null)),
                     selected = workspaceScope, onSelect = { if (!it || projectPath != null) workspaceScope = it },
-                    equalWidth = true
+                    equalWidth = true, modifier = Modifier.fillMaxWidth()
                 )
                 if (workspace != null) Text(workspace, style = MaterialTheme.typography.bodySmall)
-                else if (projectPath == null) Text("未选择工作区", style = MaterialTheme.typography.bodySmall)
+                else if (projectPath == null) DsHintBanner(text = "未选择工作区")
                 DsHintBanner(text = "仅展示官方标准目录内的直接文件。内置组件、插件、父目录和额外发现清单的实际加载结果由 AGY 决定。可在原生终端使用 /skills 和 /hooks 核查。")
                 DsSettingsGroup(1) {
                     DsSettingsRow(title = "刷新原生目录", icon = DsRoundedIcons.Refresh,
@@ -171,12 +171,12 @@ private fun AgyNativeAgentDefinitionsScreen() {
                 busy = false
             }
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+            verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
             DsSlidingSelector(
-                options = listOf(DsSegmentOption(false, "主目录"), DsSegmentOption(true, "当前工作区")),
+                options = listOf(DsSegmentOption(false, "主目录"), DsSegmentOption(true, "当前工作区", enabled = projectPath != null)),
                 selected = workspaceScope, onSelect = { if (!it || projectPath != null) workspaceScope = it },
-                equalWidth = true
+                equalWidth = true, modifier = Modifier.fillMaxWidth()
             )
             DsHintBanner(text = "由官方 agy agents 命令返回可用 Agent 定义。不调用模型，不启动自定义 Agent；运行中的子 Agent 由当前会话事件和原生 /agents 面板管理。")
             DsSettingsGroup(1) {
@@ -186,8 +186,10 @@ private fun AgyNativeAgentDefinitionsScreen() {
             if (busy) DsLoadingRow(label = "正在读取 AGY CLI…")
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             output?.let { value ->
-                DsGroupedCard {
-                    Text(value.ifBlank { "CLI 未返回定义内容" }, modifier = Modifier.padding(12.dp),
+                if (value.isBlank()) {
+                    if (!busy) DsEmptyState(icon = DsRoundedIcons.Account, title = "CLI 未返回定义内容", kind = DsEmptyStateKind.INLINE)
+                } else DsGroupedCard {
+                    Text(value, modifier = Modifier.padding(12.dp),
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
