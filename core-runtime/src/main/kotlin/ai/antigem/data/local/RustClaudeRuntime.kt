@@ -211,12 +211,46 @@ object RustClaudeRuntime {
         return state
     }
 
+    /**
+     * First admission of a new independent Linux environment without a Go
+     * executable. Do not infer retirement for an imported/used environment
+     * merely because its port is down. Exclusive environment maintenance
+     * proves that no managed guest execution or unconfirmed ticket remains.
+     */
+    private fun admitFreshGuestWithoutGo(context: Context): Boolean {
+        val runtime = selected(context) as? RuntimeEnvironment.IndependentLinux ?: return false
+        if (LocalServerManager.hasServerScript(context) ||
+            LocalServerManager.serverSession.value?.isExited?.value == false ||
+            LocalServerManager.status.value in listOf(LocalServerStatus.Starting, LocalServerStatus.Stopping) ||
+            LocalServerManager.status.value is LocalServerStatus.Running ||
+            ownerPrefs(context).all.isNotEmpty()) return false
+        val lease = try { LinuxEnvironmentLease.maintenance(context, runtime.distro) }
+        catch (_: java.io.IOException) { return false }
+        lease.use {
+            if (selected(context)?.identity != runtime.identity || LocalServerManager.hasServerScript(context) ||
+                LocalServerManager.serverSession.value?.isExited?.value == false) return false
+            val home = hostHome(context, runtime)
+            val config = File(home, ".claude")
+            if (config.canonicalFile != config.absoluteFile) return false
+            // Fresh storage may have been created by a history/settings read.
+            // Refuse native transcripts, old owner markers and pending rewinds.
+            for (dir in listOf(File(config, "projects"), File(config, "agclio-rust-owned-v1"),
+                File(home, ".antigem/claude-rewinds"))) {
+                if (dir.canonicalFile != dir.absoluteFile) return false
+                if (dir.exists() && (!dir.isDirectory || dir.list()?.isEmpty() != true)) return false
+            }
+            check(ownerPrefs(context).edit().putBoolean("manager_retired_v1", true).commit())
+            return true
+        }
+    }
+
     suspend fun nativeManagerRetired(): Boolean = withContext(Dispatchers.IO) {
         val context = app ?: return@withContext false
         if (selected(context) == null) return@withContext false
         gate.withLock {
             if (selected(context) == null) return@withLock false
-            ownershipProbe(context)
+            val probe = ownershipProbe(context)
+            if (probe == null && !retired(context)) admitFreshGuestWithoutGo(context)
             retired(context)
         }
     }
@@ -244,8 +278,10 @@ object RustClaudeRuntime {
 
     private fun claimLocked(context: Context, host: RustLocalBridge.Session, id: String): Boolean {
         val ownership = ownershipProbe(context)
+        if (ownership == null && !retired(context)) admitFreshGuestWithoutGo(context)
         if (retired(context)) return claimRetired(context, host, id)
-        if (ownership?.optBoolean("handoff_v1") != true) return false
+        check(ownership != null) { "Claude 旧服务所有权尚未确认，不能启动第二个执行进程。" }
+        if (!ownership.optBoolean("handoff_v1")) return false
         val prefs = ownerPrefs(context)
         val legacy = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
         val uri = java.net.URI(legacy)
