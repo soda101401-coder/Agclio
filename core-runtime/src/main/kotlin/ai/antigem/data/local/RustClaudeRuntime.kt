@@ -213,64 +213,41 @@ object RustClaudeRuntime {
         return state
     }
 
-    /**
-     * Admit standalone Termux after checking the old endpoint and stream
-     * writers. For independent Linux, only a fresh environment can be
-     * admitted until a verified upgrade handoff is available.
-     */
-    private fun admitFreshGuestWithoutGo(context: Context): Boolean {
+    /** Check the retired Bridge and its former stream-json writers before
+     * adopting existing native history. The Linux use lease also excludes
+     * unfinished guest execution tickets and concurrent maintenance. */
+    private fun admitStandaloneWithoutGo(context: Context): Boolean {
         val runtime = selected(context) ?: return false
-        if (runtime is RuntimeEnvironment.Termux) {
-            val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
-            if (!LocalServerManager.standaloneTermuxWithoutLegacy(context, port)) return false
-            // The previous Go shutdown sends SIGINT without waiting for all
-            // stream-json children. Existing transcripts are valid Rust inputs,
-            // but must never be adopted while an old writer may still be alive.
-            if (!termuxClaudeWritersAbsent()) return false
-            if (selected(context)?.identity != runtime.identity ||
-                !LocalServerManager.standaloneTermuxWithoutLegacy(context, port)) return false
+        val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
+        fun stillRetired(): Boolean =
+            selected(context)?.identity == runtime.identity &&
+                when (runtime) {
+                    is RuntimeEnvironment.Termux -> LocalServerManager.standaloneTermuxWithoutLegacy(context, port)
+                    is RuntimeEnvironment.IndependentLinux -> LocalServerManager.standaloneLinuxWithoutLegacy(context, port)
+                    else -> false
+                }
+        if (!stillRetired()) return false
+        val lease = if (runtime is RuntimeEnvironment.IndependentLinux) {
+            try { LinuxEnvironmentLease.use(context, runtime.distro) }
+            catch (_: Exception) { return false }
+        } else null
+        try {
+            if (!claudeWritersAbsent() || !stillRetired()) return false
             check(ownerPrefs(context).edit().putBoolean("manager_retired_v1", true).commit())
             return true
-        }
-        if (runtime !is RuntimeEnvironment.IndependentLinux) return false
-        if (LocalServerManager.hasServerScript(context) ||
-            LocalServerManager.serverSession.value?.isExited?.value == false ||
-            LocalServerManager.status.value in listOf(LocalServerStatus.Starting, LocalServerStatus.Stopping) ||
-            LocalServerManager.status.value is LocalServerStatus.Running ||
-            ownerPrefs(context).all.isNotEmpty()) return false
-        val lease = try { LinuxEnvironmentLease.maintenance(context, runtime.distro) }
-        catch (_: java.io.IOException) { return false }
-        lease.use {
-            if (selected(context)?.identity != runtime.identity || LocalServerManager.hasServerScript(context) ||
-                LocalServerManager.serverSession.value?.isExited?.value == false) return false
-            if (!freshClaudeStorage(context, runtime)) return false
-            check(ownerPrefs(context).edit().putBoolean("manager_retired_v1", true).commit())
-            return true
-        }
+        } finally { lease?.close() }
     }
 
-    private fun termuxClaudeWritersAbsent(): Boolean {
+    private fun claudeWritersAbsent(): Boolean {
         if (File("/proc").listFiles() == null) return false
         return AppRuntimeProcesses.list().none { process ->
             val title = process.title()
             if (title == null) return@none AppRuntimeProcesses.find(process.pid) != null
             val args = title.split('\u0000')
-            val bridge = args.firstOrNull()?.substringAfterLast('/') == "agy_ide_bridge"
+            val bridge = args.any { it.substringAfterLast('/') == "agy_ide_bridge" }
             fun stream(flag: String): Boolean = args.any { it == "$flag=stream-json" } ||
                 args.zipWithNext().any { (key, value) -> key == flag && value == "stream-json" }
             bridge || stream("--input-format") && stream("--output-format")
-        }
-    }
-
-    private fun freshClaudeStorage(context: Context, runtime: RuntimeEnvironment): Boolean {
-        val home = hostHome(context, runtime)
-        val config = File(home, ".claude")
-        if (config.canonicalFile != config.absoluteFile) return false
-        // Do not infer retirement for imported transcripts or pending rewinds.
-        return listOf(File(config, "projects"), File(config, "agclio-rust-owned-v1"),
-            File(home, ".antigem/claude-rewinds")).all { dir ->
-            dir.canonicalFile == dir.absoluteFile &&
-                (!dir.exists() || (dir.isDirectory && dir.list()?.isEmpty() == true))
         }
     }
 
@@ -279,10 +256,10 @@ object RustClaudeRuntime {
         // endpoint once its assets are gone. New admission requires the
         // standalone checks, not merely the existence or absence of transcripts.
         if (!LocalServerManager.hasServerScript(context)) {
-            if (!retired(context)) admitFreshGuestWithoutGo(context)
+            if (!retired(context)) admitStandaloneWithoutGo(context)
         } else {
             val probe = ownershipProbe(context)
-            if (probe == null && !retired(context)) admitFreshGuestWithoutGo(context)
+            if (probe == null && !retired(context)) admitStandaloneWithoutGo(context)
         }
         return retired(context)
     }
