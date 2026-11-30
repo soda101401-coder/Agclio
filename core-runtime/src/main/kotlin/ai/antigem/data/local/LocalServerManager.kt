@@ -823,6 +823,11 @@ object LocalServerManager {
                     .any { it != ai.antigem.domain.model.AgentKind.AGY }
                 if ((others || activeBridgeUrl != null) && canStartLegacyBridge(context)) {
                     startServerInternal(context, forceRestart)
+                } else if (!canStartLegacyBridge(context) && activeBridgeUrl == null &&
+                    detachedRuntime == null && _serverSession.value == null) {
+                    // The Hub has its own lifecycle. Clear a stale legacy
+                    // Starting/Error state after native-only startup succeeds.
+                    _status.value = LocalServerStatus.Stopped(exitCode = 0)
                 }
                 return
             }
