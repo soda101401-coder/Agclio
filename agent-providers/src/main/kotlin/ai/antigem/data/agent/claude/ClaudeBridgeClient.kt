@@ -202,10 +202,12 @@ class ClaudeBridgeClient(
         nativeManage<BridgeSimpleResponse>("save-settings", args = org.json.JSONObject().put("settings", org.json.JSONObject(settings.toString()))) ?: call(Request.Builder().url(url("/settings")).put(ClaudeJson.encodeToString(ClaudeSettingsPut(settings)).toRequestBody(jsonType)).build())
 
     // ---- custom providers
-    suspend fun providers(): Result<ClaudeProvidersResponse> = get("/providers")
+    suspend fun providers(): Result<ClaudeProvidersResponse> = nativeManage<ClaudeProvidersResponse>("providers") ?: get("/providers")
 
     /** Adds [provider] (blank id) or updates it. */
     suspend fun saveProvider(provider: ClaudeProvider): Result<ClaudeProviderResponse> {
+        nativeManage<ClaudeProviderResponse>("save-provider", args = org.json.JSONObject().put("id", provider.id)
+            .put("provider", org.json.JSONObject(ClaudeJson.encodeToString(provider))))?.let { return it }
         val body = ClaudeJson.encodeToString(provider).toRequestBody(jsonType)
         return call(
             if (provider.id.isBlank()) Request.Builder().url(url("/providers")).post(body).build()
@@ -214,7 +216,7 @@ class ClaudeBridgeClient(
     }
 
     suspend fun deleteProvider(id: String): Result<BridgeSimpleResponse> =
-        call(Request.Builder().url(url("/providers/$id")).delete().build())
+        nativeManage<BridgeSimpleResponse>("delete-provider", args = org.json.JSONObject().put("id", id)) ?: call(Request.Builder().url(url("/providers/$id")).delete().build())
 
     /** The provider's model list; [freeOnly] (OpenRouter) keeps free models that can call tools. */
     suspend fun fetchProviderModels(id: String, freeOnly: Boolean): Result<ClaudeFetchModelsResponse> =
@@ -260,9 +262,11 @@ class ClaudeBridgeClient(
     private fun autoMemoryQuery(cwd: String?) = "/memory/auto" + (cwd?.let { "?cwd=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
 
     /** Notes Claude saved by itself for the project [cwd] (null = the default workspace). */
-    suspend fun autoMemory(cwd: String?): Result<ClaudeAutoMemoryResponse> = get(autoMemoryQuery(cwd))
+    suspend fun autoMemory(cwd: String?): Result<ClaudeAutoMemoryResponse> =
+        nativeManage<ClaudeAutoMemoryResponse>("auto-memory", cwd) ?: get(autoMemoryQuery(cwd))
 
     suspend fun deleteAutoMemory(cwd: String?, name: String): Result<BridgeSimpleResponse> {
+        nativeManage<BridgeSimpleResponse>("delete-auto-memory", cwd, org.json.JSONObject().put("name", name))?.let { return it }
         val q = autoMemoryQuery(cwd) + (if (cwd == null) "?" else "&") + "name=" + java.net.URLEncoder.encode(name, "UTF-8")
         return call(Request.Builder().url(url(q)).delete().build())
     }

@@ -341,6 +341,58 @@ object RustClaudeRuntime {
                         else host.call("/api/local/claude/storage/memory", body.put("expected_revision", prior(key).getString("revision"))
                             .put("content", args.getString("content"))).also { remember(key, it) }
                     }
+                    "providers" -> remember("providers", host.call("/api/local/claude/storage/providers/list", configBody))
+                    "save-provider", "delete-provider" -> {
+                        val old = prior("providers")
+                        val provider = args.optJSONObject("provider")
+                        val id = args.optString("id").ifBlank {
+                            check(provider != null)
+                            "p-" + java.util.UUID.randomUUID().toString().replace("-", "")
+                        }
+                        host.call("/api/local/claude/storage/providers/change", configBody
+                            .put("id", id).put("expected_revision", old.getString("revision"))
+                            .put("provider", provider ?: JSONObject.NULL)).also {
+                            remember("providers", host.call("/api/local/claude/storage/providers/list",
+                                JSONObject().put("config_dir", config.absolutePath)))
+                        }
+                    }
+                    "auto-memory", "delete-auto-memory" -> {
+                        // Native auto memory is shared by a repository, not by
+                        // each worktree. Refuse ambiguous worktree/custom mappings
+                        // instead of deleting a guessed file in another project.
+                        val dir = workspace()
+                        val repo = generateSequence(dir) { it.parentFile }.firstOrNull { File(it, ".git").exists() }
+                        check(repo == null || File(repo, ".git").isDirectory) { "该工作树需要 Claude 原生记忆目录解析。" }
+                        val project = repo ?: dir
+                        val settingsFiles = listOf(File(config, "settings.json"), File(project, ".claude/settings.json"),
+                            File(project, ".claude/settings.local.json"), File(dir, ".claude/settings.json"),
+                            File(dir, ".claude/settings.local.json"))
+                        check(settingsFiles.none { it.isFile && JSONObject(it.readText()).has("autoMemoryDirectory") }) {
+                            "自定义自动记忆目录请通过 Claude 原生 /memory 管理。"
+                        }
+                        val environment = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
+                        check(environment["CLAUDE_CONFIG_DIR"].isNullOrBlank() && environment["CLAUDE_CODE_PROJECT_DIR_NAME"].isNullOrBlank()) {
+                            "自定义 Claude 配置映射需要原生目录解析。"
+                        }
+                        val encoded = project.absolutePath.replace(Regex("[^A-Za-z0-9]"), "-")
+                        check(encoded.length <= 200) { "长项目路径需要 Claude 原生记忆目录解析。" }
+                        val memory = File(config, "projects/" + encoded + "/memory")
+                        check(memory.canonicalFile == memory.absoluteFile)
+                        val body = JSONObject().put("directory", memory.absolutePath)
+                        val key = "auto-memory:" + memory.absolutePath
+                        if (operation == "auto-memory") remember(key, host.call("/api/local/claude/storage/auto-memory", body))
+                        else {
+                            val name = args.getString("name")
+                            val files = prior(key).getJSONArray("files")
+                            val row = (0 until files.length()).map { files.getJSONObject(it) }.singleOrNull { it.optString("name") == name }
+                                ?: error("记忆文件已变化，请刷新。")
+                            check(!row.isNull("revision")) { "请使用 Claude 原生文件管理删除大文件。" }
+                            host.call("/api/local/claude/storage/auto-memory/delete", body.put("name", name)
+                                .put("expected_revision", row.getString("revision"))).also {
+                                remember(key, host.call("/api/local/claude/storage/auto-memory", JSONObject().put("directory", memory.absolutePath)))
+                            }
+                        }
+                    }
                     "history-list" -> host.call("/api/local/claude/history/list", configBody)
                     "offline-history" -> {
                         val catalog = host.call("/api/local/claude/history/list", configBody)
