@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package ai.antigem.ui.opencode
 
 import ai.antigem.ui.designsystem.DsRoundedIcons

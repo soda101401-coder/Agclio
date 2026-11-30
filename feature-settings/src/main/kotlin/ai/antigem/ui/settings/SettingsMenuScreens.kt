@@ -1,12 +1,12 @@
 @file:OptIn(
-
-import ai.antigem.ui.designsystem.SettingsRowItem
-import ai.antigem.ui.designsystem.SettingsRowList
     androidx.compose.material3.ExperimentalMaterial3Api::class,
     androidx.compose.foundation.layout.ExperimentalLayoutApi::class
 )
 
 package ai.antigem.ui.settings
+
+import ai.antigem.ui.designsystem.SettingsRowItem
+import ai.antigem.ui.designsystem.SettingsRowList
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
