@@ -71,10 +71,6 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Install pinned Android NDK
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
-
       - name: Restore Codex Cloud Android helper cache
         id: codex-cloud-cache
         uses: actions/cache@v4
@@ -92,6 +88,10 @@ jobs:
           key: cloud-deps-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/codex-cloud/Cargo.lock', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/codex-cloud/Cargo.toml', 'native/codex-cloud/src/**', 'native/codex-cloud/build.rs') }}
           restore-keys: |
             cloud-deps-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/codex-cloud/Cargo.lock', 'scripts/build-rust-android.sh') }}-
+      - name: Install pinned Android NDK on Cloud cache miss
+        if: steps.codex-cloud-cache.outputs.cache-hit != 'true'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
       - name: Build required native Codex Cloud helper
         run: |
           set -euo pipefail
