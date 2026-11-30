@@ -4,6 +4,8 @@ import android.content.Context
 import android.system.Os
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
@@ -15,6 +17,21 @@ internal object RustTerminalRuntime {
     fun newId(): String = UUID.randomUUID().toString().replace("-", "")
 
     private fun records(context: Context) = File(context.filesDir, "runtime-pty")
+
+    // A missing or unreadable snapshot is unknown, never proof of termination.
+    internal fun canPrune(snapshot: PersistedRuntimeExecution?, id: String): Boolean =
+        snapshot != null && snapshot.id == id && snapshot.phase.terminal
+
+    internal fun validRecord(directory: File): Boolean =
+        idPattern.matches(directory.name) &&
+            Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS) &&
+            Files.isRegularFile(File(directory, "status.json").toPath(), NOFOLLOW_LINKS)
+
+    private fun recordDirectories(context: Context): List<File> {
+        val root = records(context)
+        if (!Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) return emptyList()
+        return root.listFiles()?.filter(::validRecord).orEmpty()
+    }
 
     private fun tmux(runtime: RuntimeEnvironment.Termux): File? =
         File(LocalEnvironmentManager.getBinDir(runtime.context), "tmux").takeIf(File::canExecute)
@@ -86,7 +103,8 @@ internal object RustTerminalRuntime {
         val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute)
             ?: throw IOException("Rust terminal kernel is unavailable")
         val root = records(context)
-        if (!root.mkdirs() && !root.isDirectory) throw IOException("Could not create runtime directory")
+        if (!root.mkdirs() && !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS))
+            throw IOException("Could not create private runtime directory")
         val directory = File(root, executionId)
         Os.mkdir(directory.absolutePath, 448)
         return LocalPtyLaunch(
@@ -99,12 +117,12 @@ internal object RustTerminalRuntime {
 
     fun pruneRecords(context: Context) {
         val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)
-        records(context).listFiles().orEmpty().asSequence()
-            .filter { idPattern.matches(it.name) && it.lastModified() < cutoff }
+        recordDirectories(context).asSequence()
+            .filter { it.lastModified() < cutoff }
             .take(32)
             .forEach { directory ->
                 val state = runCatching { inspect(context, directory.name) }
-                if (state.isSuccess && state.getOrNull()?.phase?.terminal != false) {
+                if (canPrune(state.getOrNull(), directory.name) && validRecord(directory)) {
                     File(directory, "status.json").delete()
                     File(directory, "status.tmp").delete()
                     File(directory, "lease").delete()
@@ -114,8 +132,7 @@ internal object RustTerminalRuntime {
     }
 
     fun recentIds(context: Context): List<String> =
-        records(context).listFiles().orEmpty().asSequence()
-            .filter { idPattern.matches(it.name) && File(it, "status.json").isFile }
+        recordDirectories(context).asSequence()
             .sortedByDescending { it.lastModified() }
             .take(64).map { it.name }.toList()
 
@@ -124,13 +141,14 @@ internal object RustTerminalRuntime {
         require(idPattern.matches(id))
         val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute) ?: return null
         val directory = File(records(context), id)
-        if (!File(directory, "status.json").isFile) return null
+        if (!Files.isDirectory(records(context).toPath(), NOFOLLOW_LINKS) || !validRecord(directory)) return null
         val process = ProcessBuilder(binary.absolutePath, "session-status-v1", directory.absolutePath)
             .redirectErrorStream(true).apply { environment().clear() }.start()
         try {
             if (!process.waitFor(2, TimeUnit.SECONDS)) throw IOException("Execution status query timed out")
             if (process.exitValue() != 0) throw IOException("Execution status query failed")
             val value = JSONObject(process.inputStream.readNBytes(1024).decodeToString())
+            if (value.getString("id") != id) throw IOException("Execution ID mismatch")
             return PersistedRuntimeExecution(
                 value.getString("id"),
                 RuntimeExecutionPhase.valueOf(value.getString("phase").uppercase(java.util.Locale.ROOT)),

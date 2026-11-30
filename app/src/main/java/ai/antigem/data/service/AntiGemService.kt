@@ -35,6 +35,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 
 open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
@@ -140,13 +143,18 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         super.onDestroy()
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun observeTerminalSessions() {
         serviceScope.launch {
-            kotlinx.coroutines.flow.combine(
-                LocalTerminalManager.sessions,
+            val activeSessions = LocalTerminalManager.sessions.flatMapLatest { sessions ->
+                if (sessions.isEmpty()) flowOf(0)
+                else combine(sessions.map { it.isExited }) { exited -> exited.count { !it } }
+            }
+            combine(
+                activeSessions,
                 ai.antigem.data.run.RunManager.runs
             ) { sessions, runs ->
-                sessions.size to runs.count { it.status == ai.antigem.data.run.RunStatus.RUNNING }
+                sessions to runs.count { it.status == ai.antigem.data.run.RunStatus.RUNNING }
             }.collect { (sessions, running) ->
                 currentSessionCount = sessions
                 currentRunCount = running
@@ -180,7 +188,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     }
 
     private fun buildNotification(): Notification {
-        val wakeLockHeld = wakeLock != null
+        val wakeLockHeld = wakeLock?.isHeld == true
 
         val sessions = resources.getQuantityString(R.plurals.notification_terminal_sessions, currentSessionCount, currentSessionCount)
         val sessionText = if (currentRunCount > 0) getString(R.string.notification_terminal_running, sessions, currentRunCount) else sessions
@@ -228,7 +236,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
 
     @SuppressLint("WakelockTimeout")
     private fun actionAcquireWakeLock() {
-        if (wakeLock != null) {
+        if (wakeLock?.isHeld == true) {
             Log.d(TAG, "Ignoring acquiring WakeLocks since they are already held")
             return
         }

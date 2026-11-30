@@ -78,3 +78,8 @@ Android 17 上按 Default / file-backed / PRoot 交替测量，各运行 10 次�
 - Managed DNS replacements retain guest-readable permissions.
 - Termux PRoot 5.1.107.102 ([source](https://github.com/termux/proot/tree/52d65a4dc140ca554d241a1438ddd4f6b00c9813)) already contains child-event recovery, syscall compatibility and directory-FD handling for link2symlink. Horus uses 5.1.107.92; its patches must be compared individually rather than imported wholesale. Crest already has optional fake-id/link2symlink and built-in proc/dev emulation; do not duplicate these.
 - Static review and test sources only; build, tests, APK and device acceptance deferred.
+
+### Terminal lifecycle: preserve unknown records
+The existing Rust supervisor uses a per-execution lease and session-status-v1; a released lease with a running snapshot is reported LOST. Android previously pruned records even when the status query returned null. Cleanup now requires an explicit terminal state with matching identity; discovery and inspection reject symbolic-link record directories and status files. Missing supervisor/status is unknown, not proof of exit. Foreground notifications count non-exited terminal sessions and read actual wake-lock held state. Regression test sources added; not executed.
+
+The current TermuxService/AntiGemService is in the application process and the Rust owned PTY launch passes that process's PID. The PTY relay treats input EOF as cancellation. Cross-process session ownership, detached output buffering/replay and authenticated IPC must therefore be designed together before moving process ownership to a separate Android service. Do not remove parent-death checks or treat session-status as a reconnect protocol. Existing Termux tmux restoration remains intact.
