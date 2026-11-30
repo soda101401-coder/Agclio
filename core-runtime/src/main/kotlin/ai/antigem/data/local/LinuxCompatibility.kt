@@ -184,7 +184,16 @@ internal object LinuxCompatibility {
             if (!java.nio.file.Files.isRegularFile(path, nofollow) ||
                 java.nio.file.Files.size(path) !in 1..256) return@runCatching null
             val lines = java.nio.file.Files.newInputStream(path, nofollow).use {
-                it.readNBytes(257).decodeToString().lines()
+                // Avoid the newer InputStream.readNBytes API on older Android.
+                val buffer = ByteArray(257)
+                var count = 0
+                while (count < buffer.size) {
+                    val n = it.read(buffer, count, buffer.size - count)
+                    if (n <= 0) break
+                    count += n
+                }
+                if (count > 256) return@runCatching null
+                buffer.decodeToString(endIndex = count).lines()
             }
             if (lines.size != 3 || lines[0] != hintKey(key)) return@runCatching null
             val saved = lines[1].toLongOrNull() ?: return@runCatching null

@@ -242,12 +242,26 @@ object RustOpenCodeRuntime {
     }
 
     private fun supportsResponse(document: JSONObject, op: Operation, endpoint: JSONObject): Boolean {
-        if (op.id in setOf("permission.saved.remove", "session.move", "plugin.update"))
+        if (op.id in setOf("permission.saved.remove", "session.move", "plugin.update", "pty.remove"))
             return endpoint.optJSONObject("responses")?.has("204") == true
         if (op.id !in setOf("mcp.list", "mcp.resource.catalog", "permission.saved.list", "permission.saved.update",
-                "experimental.session.export", "experimental.session.import", "plugin.list", "plugin.check")) return true
+                "experimental.session.export", "experimental.session.import", "plugin.list", "plugin.check",
+                "pty.list", "pty.get", "pty.create", "pty.update", "pty.connect.token")) return true
         val root = responseBodySchema(document, endpoint) ?: return false
         val data = schemaProperty(document, root, "data") ?: return false
+        if (op.id.startsWith("pty.")) {
+            val directory = schemaProperty(document, schemaProperty(document, root, "location"), "directory")
+            if (!acceptsType(document, directory, "string")) return false
+            if (op.id == "pty.connect.token")
+                return acceptsType(document, schemaProperty(document, data, "ticket"), "string")
+            val item = if (op.id == "pty.list") arrayItemSchema(document, data) else data
+            if (item == null) return false
+            return setOf("id", "title", "cwd").all {
+                acceptsType(document, schemaProperty(document, item, it), "string")
+            } && acceptsValues(document, schemaProperty(document, item, "status"), setOf("running", "exited")) &&
+                (acceptsType(document, schemaProperty(document, item, "pid"), "integer") ||
+                    acceptsType(document, schemaProperty(document, item, "pid"), "number"))
+        }
         if (op.id in setOf("plugin.list", "plugin.check")) {
             val item = arrayItemSchema(document, data) ?: return false
             return acceptsType(document, schemaProperty(document, schemaProperty(document, root, "location"), "directory"), "string") &&
