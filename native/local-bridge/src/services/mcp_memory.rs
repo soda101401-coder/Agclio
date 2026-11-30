@@ -286,17 +286,17 @@ pub async fn memory_dispatch(
     Query(query): Query<HashMap<String, String>>,
     body: Option<Json<Value>>,
 ) -> Response {
-    let route = route.trim_matches('/');
-    if matches!((method.as_str(),route),("POST","context"|"sync"|"undo")) {
-        return pending("memory",route);
+    let route = route.trim_matches('/').to_owned();
+    if matches!((method.as_str(),route.as_str()),("POST","context"|"sync"|"undo")) {
+        return pending("memory",&route);
     }
     persistence_reply(tokio::task::spawn_blocking(move || legacy_persistence::locked(&state, || {
-        match (method.as_str(),route) {
+        match (method.as_str(),route.as_str()) {
             ("GET","list") => Ok(json!({"success":true,"memories":collect_memories(&state.memory_root())?,"root":state.memory_root()})),
-            ("GET","search"|"applied"|"history/list"|"history/get") => legacy_persistence::memory_read(&state,route,&query),
+            ("GET","search"|"applied"|"history/list"|"history/get") => legacy_persistence::memory_read(&state,&route,&query),
             ("POST","save"|"delete"|"history/save"|"history/delete"|"history/clear") => {
                 let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
-                legacy_persistence::memory_write(&state,route,&value)
+                legacy_persistence::memory_write(&state,&route,&value)
             }
             _ => Err(io::Error::new(io::ErrorKind::NotFound,"unknown memory operation")),
         }
@@ -314,12 +314,12 @@ pub async fn checkpoints_dispatch(
     Query(query): Query<HashMap<String, String>>,
     body: Option<Json<Value>>,
 ) -> Response {
-    let route=route.trim_matches('/');
-    if matches!((method.as_str(),route),("POST","turn"|"preview"|"restore"|"diff"|"delete")) {
-        return pending("checkpoints",route);
+    let route = route.trim_matches('/').to_owned();
+    if matches!((method.as_str(),route.as_str()),("POST","turn"|"preview"|"restore"|"diff"|"delete")) {
+        return pending("checkpoints",&route);
     }
     persistence_reply(tokio::task::spawn_blocking(move || legacy_persistence::locked(&state, || {
-        match (method.as_str(),route) {
+        match (method.as_str(),route.as_str()) {
             ("GET","settings")=>legacy_persistence::settings_read(&state),
             ("GET","project")=>legacy_persistence::checkpoint_project(&state,&query),
             ("GET","projects")=>legacy_persistence::checkpoint_projects(&state),
@@ -327,7 +327,7 @@ pub async fn checkpoints_dispatch(
             ("POST","lookup"|"settings"|"project"|"bind")=>{
                 let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
                 if route=="lookup"{legacy_persistence::checkpoint_lookup(&state,&value)}
-                else{legacy_persistence::checkpoint_write(&state,route,&value)}
+                else{legacy_persistence::checkpoint_write(&state,&route,&value)}
             }
             _=>Err(io::Error::new(io::ErrorKind::NotFound,"unknown checkpoint operation")),
         }
