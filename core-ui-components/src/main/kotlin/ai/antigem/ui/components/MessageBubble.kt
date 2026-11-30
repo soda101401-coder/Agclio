@@ -672,9 +672,10 @@ fun AssistantMessageFooter(
                 modifier = Modifier.size(32.dp)
             )
         }
-        if (usage != null) {
+        if (message.nativeReportedTokens != null || usage != null) {
             Spacer(Modifier.weight(1f))
-            ReplyUsageLink(message, usage, agent, displayModel, viewPayload)
+            if (message.nativeReportedTokens != null) NativeReportedUsageLink(message, viewPayload)
+            else if (usage != null) ReplyUsageLink(message, usage, agent, displayModel, viewPayload)
         }
     }
 }

@@ -114,9 +114,17 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val approval: Approval? get() = approvals.firstOrNull()
 
         fun contextSnapshot(): ContextWindowState {
-            val ctx = mapControls(connected).controls.context ?: return ContextWindowState.EMPTY
-            val used = ctx.used.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
-            val limit = ctx.limit.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
+            val ctx = mapControls(connected).controls.context
+            val native = if (transcript.provider.id == "agy") transcript.updates.asReversed().firstNotNullOfOrNull {
+                if (acpEnvelopeHasSession(it, transcript.conversation.sessionId))
+                    it.obj("params")?.obj("update")?.takeIf { update -> update.str("sessionUpdate") == "usage_update" }
+                else null
+            } else null
+            if (ctx == null && native == null) return ContextWindowState.EMPTY
+            fun nativeCount(key: String): Long? = (native?.get(key) as? JsonPrimitive)
+                ?.takeUnless { it.isString }?.longOrNull
+            val used = (if (native != null) nativeCount("used") else ctx?.used)?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
+            val limit = (if (native != null) nativeCount("size") else ctx?.limit)?.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
             val source = if (connected) MetricSource.EXACT else MetricSource.LAST_KNOWN
             return ContextWindowState(
                 currentTokens = MetricValue(used, if (used == null) MetricSource.UNKNOWN else source, transcript.contextUsageAtMs),
@@ -130,7 +138,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             // AGY's current prompt reply describes that turn (including its
             // background wake-ups). Other ACP agents can have different scope.
             if (transcript.provider.id != "agy") return SessionUsageSummary.EMPTY
-            val replies = transcript.messages.filter { it.role == MessageRole.ASSISTANT && it.tokenUsage != null }
+            val replies = transcript.messages.filter { it.role == MessageRole.ASSISTANT &&
+                (it.tokenUsage != null || it.nativeReportedTokens != null) }
             val usages = replies.mapNotNull { it.tokenUsage }
             if (usages.isEmpty()) return SessionUsageSummary.EMPTY
             // ACP implementations have differed in whether input includes cache
@@ -150,8 +159,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 totalReasoningTokens = valid.sumOf { it.reasoningTokens.toLong() },
                 totalCacheReadTokens = valid.sumOf { it.cachedTokens.toLong() },
                 totalCacheWriteTokens = valid.sumOf { it.cacheCreationTokens.toLong() },
-                source = if (valid.size == usages.size && transcript.messages.count { it.role == MessageRole.USER } == usages.size)
-                    MetricSource.EXACT else MetricSource.LAST_KNOWN,
+                // Even arithmetically additive turns are only the observed subset;
+                // prompt replacement/background invocations can have different scope.
+                source = MetricSource.LAST_KNOWN,
                 updatedAtMs = replies.maxOf { it.createdAt }
             )
         }
@@ -1058,7 +1068,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     // AGY may end a prompt while native daemon work is still alive.
                     finishAcpMessage(message, terminateUnfinishedWork =
                         current.provider.id != "agy" || result.str("stopReason") != "end_turn"
-                    ).copy(rawPayload = result.toString(), tokenUsage = usage?.takeIf { data ->
+                    ).copy(rawPayload = result.toString(),
+                        nativeReportedTokens = if (current.provider.id == "agy") usage?.let { native ->
+                            listOf("inputTokens", "outputTokens", "cachedReadTokens", "cachedWriteTokens",
+                                "totalTokens", "thoughtTokens").mapNotNull { key ->
+                                (native[key] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+                                    ?.takeIf { it >= 0 }?.let { key to it }
+                            }.toMap()
+                        } else null,
+                        tokenUsage = usage?.takeIf { data ->
                         // TokenUsage has non-null integer fields. Never turn omitted AGY
                         // categories into reported zeros or include them in exact totals.
                         current.provider.id != "agy" || listOf("inputTokens", "outputTokens", "cachedReadTokens",

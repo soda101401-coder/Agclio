@@ -94,6 +94,36 @@ internal fun ReplyUsageLink(
     }
 }
 
+/** Raw counters are intentionally displayed independently of normalized legacy totals. */
+@Composable
+internal fun NativeReportedUsageLink(message: ChatMessage, onViewPayload: (() -> Unit)?) {
+    val counters = message.nativeReportedTokens ?: return
+    var show by remember(message.id) { mutableStateOf(false) }
+    Text(text = stringResource(R.string.reply_usage_short),
+        modifier = Modifier.clickable(role = Role.Button, onClick = { show = true })
+            .sizeIn(minWidth = AntiGemDesign.sizes.touchTarget, minHeight = AntiGemDesign.sizes.touchTarget)
+            .wrapContentSize(Alignment.CenterEnd).padding(horizontal = AntiGemDesign.spacing.xs),
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = AntiGemDesign.typography.rowSubtitle)
+    if (show) DsBottomSheet(onDismiss = { show = false }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = AntiGemDesign.spacing.xl)
+            .padding(bottom = AntiGemDesign.spacing.xxl), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+            Text("AGY 原生回合统计", style = MaterialTheme.typography.titleMedium)
+            Text("以下为本次 prompt 返回的原生口径；缓存与思考可能已计入其他字段，不重复相加。不是上下文占用或订阅额度。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DsGroupedCard {
+                Column(Modifier.padding(AntiGemDesign.spacing.md)) {
+                    listOf("inputTokens" to "输入", "outputTokens" to "输出", "cachedReadTokens" to "缓存读取",
+                        "cachedWriteTokens" to "缓存写入", "thoughtTokens" to "思考", "totalTokens" to "原生总量").forEach { (key, label) ->
+                        CleanStatRow(label, counters[key]?.let { String.format(Locale.US, "%,d", it) + " tokens" } ?: "未知")
+                    }
+                    CleanStatRow("独立模型请求数", "未知")
+                }
+            }
+            onViewPayload?.let { DsButton(text = "查看原生返回", onClick = it, kind = DsButtonKind.SECONDARY) }
+        }
+    }
+}
+
 /** The model name as the usage pill shows it (short); the sheet shows the full id. */
 fun shortModelName(model: String): String = model.substringAfterLast('/').removePrefix("claude-")
 

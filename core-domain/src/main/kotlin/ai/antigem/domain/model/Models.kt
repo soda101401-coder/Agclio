@@ -117,7 +117,9 @@ data class ChatMessage(
     /** Provider-native event/message identifier when available. */
     val nativeEventId: String? = null,
     /** Monotonic ordering sequence within the conversation when available. */
-    val sequence: Int? = null
+    val sequence: Int? = null,
+    /** Native AGY ACP prompt-result counters; absent fields stay absent, scopes are not combined. */
+    val nativeReportedTokens: Map<String, Long>? = null
 )
 
 @Serializable
