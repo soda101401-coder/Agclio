@@ -49,28 +49,56 @@ jobs:
       - name: Check Gradle configuration
         run: ./gradlew :app:help
 
+      - name: Restore Rust compilation cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/runtime-core/target
+            native/local-bridge/target
+            native/target
+            target
+          key: core-rust-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ github.sha }}
+          restore-keys: |
+            core-rust-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-
       - name: Build and test Rust execution core
         run: |
           set -euo pipefail
+          rustup target add aarch64-linux-android
+          cargo_target() {
+            cargo metadata --locked --no-deps --format-version 1 --manifest-path "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])'
+          }
+          runtime_target=$(cargo_target native/runtime-core/Cargo.toml)
+          bridge_target=$(cargo_target native/local-bridge/Cargo.toml)
           cargo build --locked --manifest-path native/runtime-core/Cargo.toml
-          python3 native/runtime-core/smoke.py native/runtime-core/target/debug/agclio-runtime-core
+          python3 native/runtime-core/smoke.py "$runtime_target/debug/agclio-runtime-core"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" "ndk;28.2.13676358"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           rustc --version
           bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
           cargo build --locked --manifest-path native/local-bridge/Cargo.toml
-          python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge native/runtime-core/target/debug/agclio-runtime-core
+          python3 native/local-bridge/smoke.py "$bridge_target/debug/agclio-local-bridge" "$runtime_target/debug/agclio-runtime-core"
           bash native/local-bridge/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
 
+      - name: Restore Codex Cloud Android helper cache
+        if: inputs.native_codex_cloud
+        id: codex-cloud-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so
+          key: codex-cloud-android-arm64-api28-ndk28.2.13676358-rust-${{ hashFiles('rust-toolchain.toml', 'scripts/build-rust-android.sh', 'native/runtime-core/verify_elf.py', 'native/codex-cloud/Cargo.toml', 'native/codex-cloud/Cargo.lock', 'native/codex-cloud/src/**', 'native/codex-cloud/build-android.sh') }}
       - name: Build native Codex Cloud helper (explicit opt-in)
         if: inputs.native_codex_cloud
         run: |
           set -euo pipefail
           test -f native/codex-cloud/Cargo.lock || { echo "::error::Review and commit native/codex-cloud/Cargo.lock first"; exit 1; }
-          rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal --target aarch64-linux-android
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          if [[ "${{ steps.codex-cloud-cache.outputs.cache-hit }}" != true ]]; then
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+            bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          fi
+          python3 native/runtime-core/verify_elf.py "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so"
 
       - name: Build pinned Crest-Chroot launcher
         run: |
