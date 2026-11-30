@@ -452,8 +452,7 @@ object RustClaudeRuntime {
                 }
                 fun control(path: String, timeout: Long, wrap: (JSONObject) -> JSONObject = { it }): JSONObject {
                     val launch = plan()
-                    return if (linux == null) host.call(path, wrap(launch), timeout)
-                    else RustClaudeLinux.management(context, linux, host, launch) { native ->
+                    return RustClaudeLinux.management(context, runtime, host, launch) { native ->
                         host.call(path, wrap(native), timeout)
                     }
                 }
@@ -528,7 +527,9 @@ object RustClaudeRuntime {
                             .put("bwrap", executable("bwrap") ?: JSONObject.NULL)
                             .put("socat", executable("socat") ?: JSONObject.NULL)
                             .put("shell", executable("sh") ?: JSONObject.NULL)
-                        host.call("/api/local/claude/control/sandbox", body, 25)
+                        RustClaudeLinux.management(context, runtime, host, body.getJSONObject("plan")) {
+                            host.call("/api/local/claude/control/sandbox", body.put("plan", it), 25)
+                        }
                     }
                     "settings" -> remember("settings", host.call("/api/local/claude/control/settings/read", configBody))
                     "save-settings" -> {
@@ -540,8 +541,7 @@ object RustClaudeRuntime {
                             remember("settings", JSONObject().put("revision", it.getString("revision")).put("settings", desired))
                         }
                     }
-                    "plugins" -> if (linux == null) control("/api/local/claude/control/plugins", 200)
-                    else {
+                    "plugins" -> {
                         val plugins = control("/api/local/claude/control/catalog/plugins", 130)
                         val marketplaces = control("/api/local/claude/control/catalog/marketplaces", 70)
                         plugins.put("marketplaces", marketplaces.getJSONArray("marketplaces"))
@@ -778,10 +778,19 @@ object RustClaudeRuntime {
             val plan = JSONObject().put("argv_prefix", JSONArray(listOf(executable.absolutePath)))
                 .put("cwd", directory.absolutePath).put("env", JSONObject(environment))
             val result = if (operation == "status") {
-                host.call("/api/local/claude/control/status", plan, 50)
+                val version = runtime.executeArgv(listOf(executable.absolutePath, "--version"),
+                    timeoutSeconds = 15, workingDir = directory.absolutePath, environment = environment)
+                check(version.exitCode == 0 && version.output.trim().length in 1..512) { "Claude version probe failed." }
+                val auth = runtime.executeArgv(listOf(executable.absolutePath, "auth", "status"),
+                    timeoutSeconds = 20, workingDir = directory.absolutePath, environment = environment)
+                check(auth.exitCode in setOf(0, 1)) { "Claude authentication status failed." }
+                JSONObject().put("success", true).put("installed", true)
+                    .put("version", version.output.trim()).put("auth", JSONObject(auth.output))
                     .put("bin_path", executable.absolutePath)
             } else {
-                host.call("/api/local/claude/control/query/$operation", plan, 110).apply {
+                RustClaudeLinux.management(context, runtime, host, plan) {
+                    host.call("/api/local/claude/control/query/$operation", it, 110)
+                }.apply {
                     if (operation == "info") {
                         val mode = settings().optJSONObject("settings")
                             ?.optJSONObject("permissions")?.optString("defaultMode")
