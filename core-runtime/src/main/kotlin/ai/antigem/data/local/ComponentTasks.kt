@@ -63,6 +63,6 @@ internal object ComponentTasks {
         val handle = AndroidHostRuntime.startStdio(app,
             listOf(binary.absolutePath, "component-tool", SharedTools.root(app).absolutePath) + args,
             redirectErrorStream = true)
-        return collectRuntimeCommand(handle, System.nanoTime(), timeoutSeconds, trimOutput, onOutput)
+        return collectRuntimeCommand(handle, System.nanoTime(), timeoutSeconds, trimOutput, onLine = onOutput)
     }
 }

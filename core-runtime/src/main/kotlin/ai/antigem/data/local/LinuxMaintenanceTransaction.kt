@@ -2,7 +2,6 @@ package ai.antigem.data.local
 
 import android.content.Context
 import android.system.Os
-import android.system.OsConstants
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -62,11 +61,6 @@ internal class LinuxMaintenanceTransaction private constructor(
             }
             val stat = Os.lstat(path.toString())
             return "${stat.st_dev}:${stat.st_ino}"
-        }
-
-        private fun syncDirectory(path: Path) {
-            val fd = Os.open(path.toString(), OsConstants.O_RDONLY or OsConstants.O_DIRECTORY or OsConstants.O_NOFOLLOW, 0)
-            try { Os.fsync(fd) } finally { Os.close(fd) }
         }
 
         fun begin(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation,

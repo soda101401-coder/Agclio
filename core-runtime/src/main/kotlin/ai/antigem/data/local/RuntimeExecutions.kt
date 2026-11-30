@@ -55,7 +55,7 @@ data class PersistedRuntimeExecution(
 class RuntimeExecutionHandle internal constructor(
     val id: UUID,
     private val handle: RuntimeStdioProcess,
-    val persistedId: String? = null,
+    override val persistedId: String? = null,
     val runtimeId: String? = null,
     val owner: RuntimeExecutionOwner = RuntimeExecutionOwner()
 ) : RuntimeStdioProcess {

@@ -206,9 +206,7 @@ object LinuxEnvironmentBackups {
         val dest = File(directory(context), id + SUFFIX)
         require(Files.notExists(dest.toPath(), NOFOLLOW_LINKS))
         Files.move(temp.toPath(), dest.toPath(), ATOMIC_MOVE)
-        val fd = Os.open(dest.parentFile!!.path, android.system.OsConstants.O_RDONLY or
-            android.system.OsConstants.O_DIRECTORY or android.system.OsConstants.O_NOFOLLOW, 0)
-        try { Os.fsync(fd) } finally { Os.close(fd) }
+        syncDirectory(dest.parentFile!!.toPath())
         return dest
     }
 

@@ -40,21 +40,20 @@ internal object LinuxPreparationGate {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMillis)
         if (!gate.tryLock(waitMillis, TimeUnit.MILLISECONDS))
             throw IOException("Linux environment preparation is busy; retry")
-        try {
+        return try {
             if (gate.holdCount > 1) return block()
             FileChannel.open(file.toPath(), setOf(CREATE, READ, WRITE, NOFOLLOW_LINKS)).use { channel ->
-                while (true) {
-                    val acquired = channel.tryLock()
-                    if (acquired != null) {
-                        acquired.use { return block() }
-                    }
+                var acquired = channel.tryLock()
+                while (acquired == null) {
                     val remaining = deadline - System.nanoTime()
                     if (remaining <= 0L)
                         throw IOException("Linux environment preparation is busy; retry")
                     // Interruptible wait; never force-unlock another owner or
                     // retry a command that has already been launched.
                     TimeUnit.NANOSECONDS.sleep(minOf(remaining, TimeUnit.MILLISECONDS.toNanos(50)))
+                    acquired = channel.tryLock()
                 }
+                acquired.use { block() }
             }
         } finally { gate.unlock() }
     }

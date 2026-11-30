@@ -47,8 +47,9 @@ val prootInputDir = prootCandidateDir ?: layout.buildDirectory.get().asFile.reso
     if (prootProfile == "stable") "proot" else "proot-source-not-staged")
 val verifyProotCandidate = if (!isX86 && prootProfile != "stable") {
     tasks.register<Exec>("verifyProotCandidate") {
+        val sourceBundleStaged = prootCandidateDir != null
         doFirst {
-            require(prootCandidateDir != null) { "Build and stage the locked PRoot source bundle; no deb fallback" }
+            require(sourceBundleStaged) { "Build and stage the locked PRoot source bundle; no deb fallback" }
         }
         commandLine("python3", rootProject.file("scripts/verify-proot-bundle.py").absolutePath,
             prootInputDir.absolutePath, "--profile", prootProfile, "--provenance-sha256", prootCandidateDigest.orEmpty())
@@ -59,9 +60,12 @@ if (!isX86) {
         if (name in setOf("preDebugBuild", "preReleaseBuild", "mergeDebugJniLibFolders", "mergeDebugNativeLibs",
                 "mergeDebugAssets", "mergeReleaseJniLibFolders", "mergeReleaseNativeLibs", "mergeReleaseAssets")) {
             verifyProotCandidate?.let { dependsOn(it) }
-            if (name.contains("Release")) doFirst {
-                require(prootProfile == "enhanced" && prootCandidateDir != null) {
-                    "Formal ARM64 release requires the locked enhanced PRoot source bundle"
+            if (name.contains("Release")) {
+                val enhancedSourceStaged = prootProfile == "enhanced" && prootCandidateDir != null
+                doFirst {
+                    require(enhancedSourceStaged) {
+                        "Formal ARM64 release requires the locked enhanced PRoot source bundle"
+                    }
                 }
             }
         }
@@ -90,20 +94,22 @@ require(!requireNativeCodexCloud || (rustCodexPackaged &&
 // No APK variant may silently fall back to Go. Keep IDE configuration usable;
 // the currently delivered native runtime is ARM64 only.
 tasks.configureEach {
-    if (name == "preDebugBuild" || name == "preReleaseBuild") doFirst {
-        require(!isX86 && rustCodexPackaged) {
-            "Go-free APK builds require the ARM64 Rust Runtime and Local Bridge"
+    if (name == "preDebugBuild" || name == "preReleaseBuild") {
+        val hasArm64RuntimeAndBridge = !isX86 && rustCodexPackaged
+        doFirst {
+            require(hasArm64RuntimeAndBridge) {
+                "Go-free APK builds require the ARM64 Rust Runtime and Local Bridge"
+            }
         }
     }
-}
-if (!isX86) {
-    tasks.configureEach {
-        if (name == "preReleaseBuild") doFirst {
-            require(rustCodexPackaged &&
-                rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_codex_cloud.so")?.isFile == true) {
+    if (!isX86 && name == "preReleaseBuild") {
+        val cloudHelper = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_codex_cloud.so")
+        val crestLauncher = layout.buildDirectory.file("crest/jniLibs/arm64-v8a/libcrest_chroot.so").get().asFile
+        doFirst {
+            require(cloudHelper?.isFile == true) {
                 "Formal ARM64 release requires Rust Runtime, Rust Local Bridge and Codex Cloud"
             }
-            require(layout.buildDirectory.get().asFile.resolve("crest/jniLibs/arm64-v8a/libcrest_chroot.so").isFile) {
+            require(crestLauncher.isFile) {
                 "Formal ARM64 release requires the pinned Crest launcher"
             }
         }

@@ -133,7 +133,7 @@ internal object RustProcessRuntime {
             listOfNotNull(record?.absolutePath))
             .directory(workingDir)
             .redirectErrorStream(mergeStreams)
-        if (mode == "pty-v1") builder.redirectError(ProcessBuilder.Redirect.DISCARD)
+        if (mode == "pty-v1") builder.redirectError(File("/dev/null"))
         builder.environment().clear()
         val process = builder.start()
         try {

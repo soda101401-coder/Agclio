@@ -286,9 +286,7 @@ object RustClaudeRuntime {
         check(ownerPrefs(context).edit().putString(id, host.generation).commit())
         java.nio.file.Files.createDirectory(marker.toPath())
         android.system.Os.chmod(marker.absolutePath, 448)
-        val fd = android.system.Os.open(parent.absolutePath,
-            android.system.OsConstants.O_RDONLY or android.system.OsConstants.O_DIRECTORY or android.system.OsConstants.O_NOFOLLOW, 0)
-        try { android.system.Os.fsync(fd) } finally { android.system.Os.close(fd) }
+        syncDirectory(parent.toPath())
         return true
         } finally { lease?.close() }
     }
