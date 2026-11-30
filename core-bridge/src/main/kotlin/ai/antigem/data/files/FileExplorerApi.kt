@@ -478,7 +478,7 @@ object FileExplorerApi {
     suspend fun download(path: String, dest: File, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult =
         downloadScoped(path, dest, ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(path)), onProgress = onProgress)
 
-    suspend fun downloadScoped(path: String, dest: File, homeMarker: String?, editorScope: String? = null, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult {
+    suspend fun downloadScoped(path: String, dest: File, homeMarker: String?, editorScope: String? = null, overwrite: Boolean = true, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult {
         val url = rawUrl(path)
         return withContext(Dispatchers.IO) {
         var temporary: File? = null
@@ -514,7 +514,8 @@ object FileExplorerApi {
                 }
                 if (coroutineContext[kotlinx.coroutines.Job]?.isActive == false)
                     throw kotlinx.coroutines.CancellationException("下载已取消")
-                android.system.Os.rename(tmp.absolutePath, dest.absolutePath)
+                if (overwrite) android.system.Os.rename(tmp.absolutePath, dest.absolutePath)
+                else java.nio.file.Files.move(tmp.toPath(), dest.toPath())
                 FsResult(true, dest.absolutePath)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {

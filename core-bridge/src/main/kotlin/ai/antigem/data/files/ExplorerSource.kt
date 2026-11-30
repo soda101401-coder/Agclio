@@ -183,11 +183,16 @@ object PhoneSource : ExplorerSource {
             }
             if (src.isDirectory && to.absolutePath.startsWith(src.absolutePath + "/")) { failed++; error = "无法将文件夹复制到其自身内部"; continue }
             val ok = runCatching {
-                if (move && (!to.exists() || conflict != ConflictPolicy.OVERWRITE) && src.renameTo(to)) true
-                else {
-                    if (to.exists() && conflict == ConflictPolicy.OVERWRITE && !to.isDirectory) to.delete()
-                    src.copyRecursively(to, overwrite = true)
-                    if (move) src.deleteRecursively() else true
+                // Never retire a live source tree after an unverified copy.
+                if (move) {
+                    if (src.renameTo(to)) true else {
+                        error = "无法原子移动 " + src.name + "，源文件已保留；请先复制并核对，再删除源文件。"
+                        false
+                    }
+                } else {
+                    if (to.exists() && src.isDirectory != to.isDirectory)
+                        throw java.io.IOException("源与目标类型不一致，未覆盖目标。")
+                    src.copyRecursively(to, overwrite = conflict == ConflictPolicy.OVERWRITE)
                 }
             }.getOrElse { e -> error = e.message; false }
             if (ok) done++ else { failed++; if (error == null) error = "无法${if (move) "移动" else "复制"} ${src.name}" }
@@ -198,8 +203,12 @@ object PhoneSource : ExplorerSource {
     override suspend fun delete(paths: List<String>): FsResult = withContext(Dispatchers.IO) {
         var done = 0
         var failed = 0
-        for (p in paths) if (resolve(p).deleteRecursively()) done++ else failed++
-        FsResult(failed == 0, error = if (failed > 0) "无法删除 $failed 项" else null, failed = failed, count = done)
+        val completed = mutableSetOf<String>()
+        for (p in paths) {
+            coroutineContext.ensureActive()
+            if (resolve(p).deleteRecursively()) { done++; completed += p } else failed++
+        }
+        FsResult(failed == 0, error = if (failed > 0) "无法删除 $failed 项" else null, failed = failed, count = done, completedPaths = completed)
     }
 
     override suspend fun compress(sources: List<String>, target: String): FsResult = withContext(Dispatchers.IO) {
@@ -295,21 +304,33 @@ object CrossTransfer {
 
     private data class Item(val src: String, val rel: String, val isDir: Boolean, val size: Long)
 
+    private fun validName(name: String): Boolean =
+        name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name && '\u0000' !in name
+
     /** Every file and folder below the selected [roots] on [side], with their path relative to the target. */
     private suspend fun plan(side: ExplorerSide, roots: List<ExplorerEntry>, topNames: Map<String, String>): List<Item> {
         val out = mutableListOf<Item>()
-        suspend fun walk(path: String, rel: String) {
+        val visited = mutableSetOf<String>()
+        fun add(entry: ExplorerEntry, rel: String) {
+            require(validName(entry.name) && !entry.symlink) { "不支持跨设备传输符号链接或无效路径。" }
+            require(out.size < 100_000) { "传输文件数量超过限制。" }
+            out += Item(entry.path, rel, entry.isDir, entry.size)
+        }
+        suspend fun walk(path: String, rel: String, depth: Int) {
             coroutineContext.ensureActive()
+            require(depth <= 128 && visited.add(path)) { "文件目录过深或存在循环。" }
             val listing = ExplorerSource.of(side).list(path).getOrThrow()
             for (e in listing.entries) {
-                out += Item(e.path, "$rel/${e.name}", e.isDir, e.size)
-                if (e.isDir) walk(e.path, "$rel/${e.name}")
+                require(e.path == listing.path.trimEnd('/') + "/" + e.name) { "文件列表路径不一致。" }
+                add(e, "$rel/${e.name}")
+                if (e.isDir) walk(e.path, "$rel/${e.name}", depth + 1)
             }
         }
         for (r in roots) {
             val top = topNames[r.path] ?: continue
-            out += Item(r.path, top, r.isDir, r.size)
-            if (r.isDir) walk(r.path, top)
+            require(validName(top)) { "无效目标文件名。" }
+            add(r, top)
+            if (r.isDir) walk(r.path, top, 1)
         }
         return out
     }
@@ -326,6 +347,9 @@ object CrossTransfer {
         policy: ConflictPolicy,
         onProgress: (Float) -> Unit
     ): FsResult {
+        // Cross-device protocols do not expose transactional source deletion.
+        if (move) return FsResult(false, error = "跨设备移动无法安全验证源文件，请先复制并核对，再删除源文件。", failed = items.size)
+        val bridgeScope = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
         val to = if (from == ExplorerSide.PHONE) ExplorerSide.BRIDGE else ExplorerSide.PHONE
         val existing = ExplorerSource.of(to).list(destDir).getOrElse { return FsResult(false, error = it.message ?: "无法打开目标文件夹") }
         val destPath = existing.path
@@ -333,6 +357,7 @@ object CrossTransfer {
         // the name each selected item gets there
         val topNames = linkedMapOf<String, String>()
         for (e in items) {
+            if (!validName(e.name) || e.symlink) return FsResult(false, error = "不支持跨设备传输符号链接或无效路径。", failed = items.size)
             val name = when {
                 e.name !in taken -> e.name
                 policy == ConflictPolicy.SKIP -> null
@@ -356,20 +381,32 @@ object CrossTransfer {
         }
         val total = plan.filter { !it.isDir }.sumOf { it.size }.coerceAtLeast(1)
         var sent = 0L
-        var failed = 0
-        var done = 0
         var error: String? = null
         val failedTops = mutableSetOf<String>()
+        val completedTops = mutableSetOf<String>()
+        val phoneRoot = if (to == ExplorerSide.PHONE) File(destPath).canonicalFile else null
 
         for (it in plan) {
             coroutineContext.ensureActive()
+            if (bridgeScope != ai.antigem.data.local.RustPublicServices.editorConnectionScope())
+                return FsResult(false, destPath, "连接已切换，传输已停止。", failed = items.size)
             val target = "${destPath.trimEnd('/')}/${it.rel}"
             val top = it.rel.substringBefore('/')
             val ok: Boolean = if (to == ExplorerSide.PHONE) {
-                if (it.isDir) File(target).let { d -> d.isDirectory || d.mkdirs() }
-                else {
+                val root = checkNotNull(phoneRoot)
+                val localTarget = File(root, it.rel)
+                if (localTarget.canonicalFile != localTarget || !localTarget.toPath().startsWith(root.toPath())) {
+                    error = "目标路径包含符号链接，已跳过。"
+                    false
+                } else if (it.isDir) {
+                    localTarget.mkdirs() || (policy == ConflictPolicy.OVERWRITE && localTarget.isDirectory)
+                } else {
                     val base = sent
-                    val r = FileExplorerApi.download(it.src, File(target)) { d, _ -> onProgress(((base + d).toFloat() / total).coerceIn(0f, 1f)) }
+                    val r = FileExplorerApi.downloadScoped(it.src, localTarget,
+                        ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(it.src)),
+                        editorScope = bridgeScope, overwrite = policy == ConflictPolicy.OVERWRITE) { d, _ ->
+                        onProgress(((base + d).toFloat() / total).coerceIn(0f, 1f))
+                    }
                     if (!r.ok) error = r.error
                     r.ok
                 }
@@ -378,11 +415,11 @@ object CrossTransfer {
                     val parent = target.substringBeforeLast('/')
                     val r = FileExplorerApi.create(parent, target.substringAfterLast('/'), isDir = true)
                     // already there (overwrite into an existing folder) is fine
-                    r.ok || BridgeSource.list(target).isSuccess
+                    r.ok || (policy == ConflictPolicy.OVERWRITE && BridgeSource.list(target).isSuccess)
                 } else {
                     val f = File(it.src)
                     val base = sent
-                    val r = FileExplorerApi.upload({ FileInputStream(f) }, f.length(), target, conflict = "overwrite") { d ->
+                    val r = FileExplorerApi.upload({ FileInputStream(f) }, f.length(), target, conflict = if (policy == ConflictPolicy.OVERWRITE) "overwrite" else "fail") { d ->
                         onProgress(((base + d).toFloat() / total).coerceIn(0f, 1f))
                     }
                     if (!r.ok) error = r.error
@@ -390,18 +427,12 @@ object CrossTransfer {
                 }
             }
             if (!it.isDir) sent += it.size
-            if (ok) { if (!it.rel.contains('/')) done++ } else { failed++; failedTops += top }
+            if (ok) { completedTops += top } else { failedTops += top }
             onProgress((sent.toFloat() / total).coerceIn(0f, 1f))
         }
 
-        // a move removes each original whose whole copy worked
-        if (move) {
-            val gone = items.filter { e -> topNames[e.path]?.let { it !in failedTops } == true }.map { it.path }
-            if (gone.isNotEmpty()) {
-                val r = ExplorerSource.of(from).delete(gone)
-                if (!r.ok) error = (error ?: "") + " The originals could not all be removed: ${r.error}"
-            }
-        }
-        return FsResult(failed == 0, destPath, error?.trim(), failed, done)
+        val completed = topNames.filterValues { it in completedTops && it !in failedTops }.keys.toSet()
+        val failed = topNames.values.count { it in failedTops }
+        return FsResult(failed == 0, destPath, error?.trim() ?: if (failed > 0) "部分文件复制失败。" else null, failed, completed.size, completedPaths = completed)
     }
 }
