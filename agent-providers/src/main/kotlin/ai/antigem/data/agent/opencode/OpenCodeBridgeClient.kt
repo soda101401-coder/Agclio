@@ -116,6 +116,7 @@ private data class SimpleResponse(val success: Boolean = false, val error: Strin
 class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.instance,
     context: Context? = null) {
     private val app = context?.applicationContext
+    private fun managedRemote() = app?.let(RemoteServerManager::usesManagedRustOpenCode) == true
     internal suspend fun usesRustRuntime(): Boolean = withContext(Dispatchers.IO) {
         !AuthPreferences.isRemoteEndpoint()
     }
@@ -178,7 +179,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val path = request.url.encodedPath
         val native = scopedNative ?: usesRustRuntime()
         val direct = binding != null || (native && (path == "/api/opencode/x" || path.startsWith("/api/opencode/x/")))
-        if (native && !direct) {
+        if ((native || managedRemote()) && !direct) {
             val relative = path.removePrefix("/api/opencode")
             val segments = request.url.pathSegments.drop(2)
             val id = segments.getOrNull(1).orEmpty()
@@ -199,12 +200,35 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                     it.writeTo(buffer)
                     org.json.JSONObject(buffer.readUtf8())
                 }
-                return@withContext RustOpenCodeRuntime.config(nativeContext(), action, id, body).toString()
+                if (native) return@withContext RustOpenCodeRuntime.config(nativeContext(), action, id, body).toString()
+                val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+                val header = AuthPreferences.currentFramedHeader
+                fun verify() = check(managedRemote() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
+                    header == AuthPreferences.currentFramedHeader) { "OpenCode 远程连接已切换" }
+                verify()
+                val payload = org.json.JSONObject().put("action", action).put("id", id).put("value", body ?: org.json.JSONObject.NULL)
+                val http = client.newBuilder().retryOnConnectionFailure(false).build()
+                val result = readCall(http.newCall(Request.Builder().url("$base/api/opencode/config")
+                    .post(payload.toString().toRequestBody(jsonType)).build())) { response ->
+                    val value = org.json.JSONObject(response.body?.string().orEmpty())
+                    check(response.isSuccessful && value.optBoolean("success")) { value.optString("error", "OpenCode 配置请求失败") }
+                    value.toString()
+                }
+                verify()
+                if (action !in setOf("providers.list", "mcp.list", "models.fetch")) {
+                    try {
+                        readCall(http.newCall(Request.Builder().url("$base/api/opencode/x/location/reload")
+                            .post("{}".toRequestBody(jsonType)).build())) { response -> check(response.isSuccessful) }
+                        verify()
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: Exception) { throw java.io.IOException("配置已保存，但 OpenCode 尚未重新加载；请重启后检查。", failure) }
+                }
+                return@withContext result
             }
             // Local v2 must never silently fall through to a different backend.
             // Install/update is handled explicitly by LocalCliJobs; only
             // remote connections use the old HTTP management routes.
-            throw OpenCodeUnavailableException("当前原生 OpenCode 不支持此管理请求。")
+            if (native) throw OpenCodeUnavailableException("当前原生 OpenCode 不支持此管理请求。")
         }
         val call = if (direct) nativeHttp.newCall(directRequest(request, binding ?: nativeSession()))
             else client.newCall(request)
@@ -889,7 +913,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp")).get().build())).obj()
         if (o.bool("success") == false) error(o.str("error") ?: "Could not list the MCP servers")
         val saved = o.o("servers") ?: JsonObject(emptyMap())
-        val liveStatus = if (location != null) {
+        val liveStatus = if (managedRemote()) get("/mcp", location).getOrThrow().obj()
+        else if (location != null) {
             if (location.native && location.connection == null) null
             else if (!location.native && o.o("status") == null) null
             else get("/mcp", location).getOrThrow().obj()

@@ -17,6 +17,7 @@ struct ConfigState {
     base: PathBuf,
     lock: Arc<Mutex<()>>,
     termux_owner: Arc<Mutex<Option<TermuxOwner>>>,
+    remote: Option<(PathBuf,Arc<File>)>,
 }
 struct TermuxOwner {
     identity: String,
@@ -64,7 +65,10 @@ fn directory(base: &Path, distro: &str) -> io::Result<PathBuf> {
 // Termux shares the legacy HOME. Never accept an arbitrary caller-provided path.
 fn termux_directory(base: &Path, identity: &str) -> io::Result<(PathBuf, File)> {
     let home = base.parent().ok_or_else(|| err("Missing host HOME"))?.join("home");
-    let meta = fs::symlink_metadata(&home)?;
+    owned_directory(&home, identity)
+}
+fn owned_directory(home:&Path,identity:&str)->io::Result<(PathBuf,File)> {
+    let meta = fs::symlink_metadata(home)?;
     if !meta.is_dir() || home.canonicalize()? != home || meta.uid() != unsafe { libc::geteuid() } ||
         identity != format!("{}:{}", meta.dev(), meta.ino()) {
         return Err(err("Termux HOME identity changed"));
@@ -92,7 +96,7 @@ fn termux_directory(base: &Path, identity: &str) -> io::Result<(PathBuf, File)> 
     if unsafe { libc::flock(owner.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return Err(err("Termux OpenCode is owned by the legacy bridge or another operation"));
     }
-    let after = fs::symlink_metadata(&home)?;
+    let after = fs::symlink_metadata(home)?;
     if after.dev() != meta.dev() || after.ino() != meta.ino() || dir.canonicalize()? != dir {
         return Err(err("Termux HOME changed during ownership check"));
     }
@@ -216,6 +220,11 @@ fn remove_owner_marker(dir: &Path) -> io::Result<()> {
     File::open(marker.parent().ok_or_else(|| err("Missing owner directory"))?)?.sync_all()
 }
 fn command_directory(state: &ConfigState, c: &Command) -> io::Result<(PathBuf, Option<Arc<File>>)> {
+    if let Some((dir,lease))=&state.remote {
+        if !c.runtime.is_empty() || !c.distro.is_empty() || !c.home_identity.is_empty() || !c.owner_record.is_empty() ||
+            dir.canonicalize()?!=*dir {return Err(err("Invalid remote OpenCode configuration scope"));}
+        return Ok((dir.clone(),Some(lease.clone())));
+    }
     match c.runtime.as_str() {
         "" | "linux" if c.home_identity.is_empty() && c.owner_record.is_empty() =>
             Ok((directory(&state.base, &c.distro)?, None)),
@@ -402,6 +411,7 @@ fn save(dir: &Path, s: &Snapshot) -> io::Result<()> {
 fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
     let _guard = state.lock.lock().map_err(|_| err("OpenCode config lock unavailable"))?;
     if matches!(c.action.as_str(), "owner.acquire" | "owner.release") {
+        if state.remote.is_some(){return Err(err("Remote OpenCode owner is fixed"));}
         return termux_owner_command(state, &c);
     }
     let (dir, _owner) = command_directory(state, &c)?;
@@ -511,9 +521,32 @@ async fn command(State(state): State<ConfigState>, Json(command): Json<Command>)
     };
     (code, [(header::CACHE_CONTROL,"no-store")], Json(body)).into_response()
 }
+// The Linux daemon holds the same Go-compatible owner lock throughout
+// its lifetime. The HTTP API cannot select another HOME or runtime.
+#[derive(Clone)]
+pub(crate) struct RemoteConfig(ConfigState);
+impl RemoteConfig {
+    pub(crate) fn prepare(home:&Path)->io::Result<Self>{
+        let home=home.canonicalize()?;
+        let meta=home.metadata()?;
+        let (dir,lease)=owned_directory(&home,&format!("{}:{}",meta.dev(),meta.ino()))?;
+        if previous_owner(&dir)?.is_some(){return Err(err("Prior OpenCode runtime cleanup requires confirmation"));}
+        let state=ConfigState{base:home,lock:Arc::new(Mutex::new(())),termux_owner:Arc::new(Mutex::new(None)),
+            remote:Some((dir,Arc::new(lease)))};
+        run(&state,Command{distro:String::new(),runtime:String::new(),home_identity:String::new(),
+            owner_record:String::new(),action:"prepare".into(),id:String::new(),value:Value::Null})?;
+        Ok(Self(state))
+    }
+    pub(crate) fn path(&self)->PathBuf{self.0.remote.as_ref().expect("fixed remote config").0.join(CONFIG)}
+    pub(crate) fn routes<S:Clone+Send+Sync+'static>(self)->Router<S>{
+        Router::new().route("/api/opencode/config",post(command))
+            .layer(axum::extract::DefaultBodyLimit::max(2*1024*1024)).with_state(self.0)
+    }
+}
+
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home: PathBuf) -> Router<S> {
     Router::new().route("/api/local/opencode/config", post(command))
-        .with_state(ConfigState { base: home.canonicalize().unwrap_or(home).join("linux-runtimes"), lock: Arc::new(Mutex::new(())), termux_owner: Arc::new(Mutex::new(None)) })
+        .with_state(ConfigState { base: home.canonicalize().unwrap_or(home).join("linux-runtimes"), lock: Arc::new(Mutex::new(())), termux_owner: Arc::new(Mutex::new(None)), remote:None })
 }
 
 #[cfg(test)]
@@ -527,7 +560,7 @@ mod tests {
         fs::create_dir_all(&config).unwrap();
         write_json(&config.join(PROVIDERS), &json!([{"id":"custom","name":"A","kind":"openai","base_url":"https://example.org/v1","api_key":"secret1234","models":[{"id":"m"}]}])).unwrap();
         write_json(&config.join(CONFIG), &json!({"providers":{"custom":{},"user":{"name":"untouched"}},"other":true})).unwrap();
-        let state = ConfigState { base, lock: Arc::new(Mutex::new(())), termux_owner: Arc::new(Mutex::new(None)) };
+        let state = ConfigState { base, lock: Arc::new(Mutex::new(())), termux_owner: Arc::new(Mutex::new(None)), remote:None };
         let reply = run(&state, Command { distro:"ubuntu".into(), runtime:String::new(), home_identity:String::new(), owner_record:String::new(), action:"providers.update".into(), id:"custom".into(), value:json!({"name":"B","base_url":"https://example.org/v1","models":[{"id":"m"}]}) }).unwrap();
         assert!(reply["provider"].get("api_key").is_none());
         let saved = load(&config).unwrap();
@@ -558,7 +591,7 @@ mod tests {
         let config = base.join("ubuntu/rootfs/root/.antigem_bridge/opencode");
         fs::create_dir_all(&config).unwrap();
         fs::write(config.join(MCP), b"{invalid").unwrap();
-        let state = ConfigState { base, lock: Arc::new(Mutex::new(())), termux_owner: Arc::new(Mutex::new(None)) };
+        let state = ConfigState { base, lock: Arc::new(Mutex::new(())), termux_owner: Arc::new(Mutex::new(None)), remote:None };
         assert!(run(&state, Command { distro:"ubuntu".into(), runtime:String::new(), home_identity:String::new(), owner_record:String::new(), action:"mcp.delete".into(), id:"test".into(), value:Value::Null }).is_err());
         assert_eq!(fs::read(config.join(MCP)).unwrap(), b"{invalid");
     }

@@ -357,9 +357,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .unwrap_or_else(|| home_dir.join("components"));
 
     let mut remote_opencode_cleanup = None;
+    let mut remote_opencode_config=None;
     let owns_opencode = opencode_stdio_arg.is_some();
     if let Some((core,binary)) = opencode_stdio_arg {
-        let (mut proxy,cleanup) = opencode_proxy::start_owned(PathBuf::from(core).as_path(),PathBuf::from(binary).as_path(),&home_dir,shutdown.clone()).await?;
+        let config=opencode_config::RemoteConfig::prepare(&home_dir)?;
+        let (mut proxy,cleanup) = opencode_proxy::start_owned(PathBuf::from(core).as_path(),PathBuf::from(binary).as_path(),&home_dir,config.clone(),shutdown.clone()).await?;
+        remote_opencode_config=Some(config);
         proxy.bind_listener(address.port())?;
         opencode = Some(proxy);
         remote_opencode_cleanup = Some(cleanup);
@@ -398,7 +401,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     if opencode.is_some() {
         capabilities.push("opencode-proxy");
-        if owns_opencode {capabilities.push("opencode-owned-v1");}
+        if owns_opencode {capabilities.extend(["opencode-owned-v1","opencode-remote-config-v1"]);}
     }
     if auth.is_none() {
         capabilities.retain(|cap| *cap == "health");
@@ -420,6 +423,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         if host_core.is_some() {
             protected = protected.merge(opencode_config::routes(home_dir.clone()));
         }
+        if let Some(config)=remote_opencode_config {protected=protected.merge(config.routes());}
         protected = protected
             .route("/api/server/info", any(server_info::info))
             .route("/api/status", any(status))

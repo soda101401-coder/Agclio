@@ -65,6 +65,7 @@ pub(crate) struct OpenCodeProxy {
     client: Client,
     upstream: Upstream,
     listener_port: u16,
+    owner:Option<crate::agy_hub_owner::Identity>,
 }
 
 impl OpenCodeProxy {
@@ -100,6 +101,7 @@ impl OpenCodeProxy {
         Ok(Self {
             upstream,
             listener_port: 0,
+            owner:None,
             client: loopback_client()?,
         })
     }
@@ -125,7 +127,7 @@ impl OpenCodeProxy {
 
 /// Native Linux server owns the daemon through the existing Runtime stdio supervisor.
 /// Android's local owner and the explicit external proxy contract are unchanged.
-pub(crate) async fn start_owned(core: &Path, binary: &Path, home: &Path, shutdown: watch::Receiver<bool>)
+pub(crate) async fn start_owned(core: &Path, binary: &Path, home: &Path, config:crate::opencode_config::RemoteConfig, shutdown: watch::Receiver<bool>)
     -> Result<(OpenCodeProxy, tokio::task::JoinHandle<std::io::Result<()>>), Box<dyn Error>> {
     use crate::runtime_stdio::{launch_runtime, terminate};
     use std::{collections::BTreeMap, io, net::{Ipv4Addr, TcpListener}};
@@ -143,14 +145,20 @@ pub(crate) async fn start_owned(core: &Path, binary: &Path, home: &Path, shutdow
     env.insert("OPENCODE_PASSWORD".into(), password.clone());
     env.insert("OPENCODE_SERVER_PASSWORD".into(), password.clone());
     env.insert("OPENCODE_DISABLE_AUTOUPDATE".into(), "1".into());
+    env.insert("OPENCODE_CONFIG".into(),config.path().to_str().ok_or("Invalid OpenCode overlay")?.into());
     let frame = serde_json::to_vec(&json!({"argv":[binary.to_str().ok_or("invalid OpenCode binary")?,
         "serve","--hostname","127.0.0.1","--port",&port.to_string()],
         "env":env,"owned_tree":true}))?;
     if frame.len()>256*1024 { return Err("OpenCode launch environment too large".into()); }
     let endpoint = Arc::new(Endpoint {port,password,generation:None});
     let live = Arc::new(AtomicBool::new(false));
-    let proxy = OpenCodeProxy::with_upstream(Upstream::Owned(endpoint.clone(),live.clone()))?;
+    let mut proxy = OpenCodeProxy::with_upstream(Upstream::Owned(endpoint.clone(),live.clone()))?;
     let (mut child, input, mut output, mut errors) = launch_runtime(core,home,&frame,None).await?;
+    let owner=match child.id().map(crate::agy_hub_owner::Identity::capture).transpose(){
+        Ok(Some(owner))=>owner,
+        _=>{drop(input);terminate(&mut child).await?;return Err("OpenCode Runtime owner unconfirmed".into());}
+    };
+    proxy.owner=Some(owner);
     // Native logs may contain credentials. Drain, but never export raw output.
     let stdout = tokio::spawn(async move { let _=tokio::io::copy(&mut output,&mut tokio::io::sink()).await; });
     let stderr = tokio::spawn(async move { let _=tokio::io::copy(&mut errors,&mut tokio::io::sink()).await; });
@@ -158,7 +166,8 @@ pub(crate) async fn start_owned(core: &Path, binary: &Path, home: &Path, shutdow
         result = tokio::time::timeout(Duration::from_secs(35), async {
             loop {
                 if child.try_wait()?.is_some() { return Err(io::Error::other("OpenCode process exited during startup")); }
-                if probe_version(&proxy.client,&endpoint).await.is_some() && child.try_wait()?.is_none() {
+                if probe_version(&proxy.client,&endpoint).await.is_some() && child.try_wait()?.is_none() &&
+                    crate::agy_hub_owner::owned_listeners(owner,port).is_ok() {
                     return Ok::<(),io::Error>(());
                 }
                 tokio::time::sleep(Duration::from_millis(250)).await;
@@ -176,6 +185,7 @@ pub(crate) async fn start_owned(core: &Path, binary: &Path, home: &Path, shutdow
     live.store(true,Ordering::Release);
     let cleanup = tokio::spawn(async move {
         let _input = input;
+        let _config=config;
         let status = tokio::select! {
             status = child.wait() => status,
             _ = crate::wait_for_shutdown(shutdown) => {
@@ -207,6 +217,8 @@ where
 {
     Router::new()
         .route("/api/opencode/status", get(status))
+        .route("/api/opencode/credentials", get(credentials))
+        .route("/api/opencode/oauth-callback", axum::routing::post(oauth_callback))
         .route(PREFIX, any(forward))
         .route("/api/opencode/x/", any(forward))
         .route("/api/opencode/x/{*rest}", any(forward))
@@ -264,6 +276,61 @@ async fn probe_version(client:&Client, endpoint:&Endpoint)->Option<String> {
     }
     let info:serde_json::Value=serde_json::from_slice(&body).ok()?;
     info_version(&info).map(str::to_owned)
+}
+
+// Keep the old masked credential contract. Never return native token values.
+async fn credentials(State(upstream):State<OpenCodeProxy>)->Response {
+    let Some(endpoint)=upstream.endpoint()else{return failure(StatusCode::SERVICE_UNAVAILABLE,"OpenCode unavailable");};
+    let result=async{
+        let mut response=upstream.client.get(format!("http://127.0.0.1:{}/api/credential",endpoint.port))
+            .basic_auth("opencode",Some(&endpoint.password)).timeout(Duration::from_secs(20)).send().await.ok()?;
+        if !response.status().is_success(){return None;}
+        let mut data=Vec::new();
+        while let Some(chunk)=response.chunk().await.ok()?{
+            if data.len()+chunk.len()>4*1024*1024{return None;}
+            data.extend_from_slice(&chunk);
+        }
+        let value:serde_json::Value=serde_json::from_slice(&data).ok()?;
+        let rows=value["data"].as_array()?;
+        let safe:Vec<_>=rows.iter().map(|item|{
+            let mut row=serde_json::Map::new();
+            for key in ["id","integrationID","label","active"]{
+                if let Some(v)=item.get(key).filter(|v|v.is_string()||v.is_boolean()){row.insert(key.into(),v.clone());}
+            }
+            if let Some(t)=item["value"]["type"].as_str(){row.insert("type".into(),json!(t));}
+            serde_json::Value::Object(row)
+        }).collect();
+        Some(json!({"success":true,"credentials":safe}))
+    }.await;
+    match result{Some(value)=>Json(value).into_response(),None=>failure(StatusCode::BAD_GATEWAY,"OpenCode credentials unavailable")}
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Callback {url:String}
+async fn oauth_callback(State(upstream):State<OpenCodeProxy>,Json(req):Json<Callback>)->Response{
+    let Some(owner)=upstream.owner.filter(|_|upstream.endpoint().is_some()) else{
+        return failure(StatusCode::CONFLICT,"OpenCode callback requires its managed Runtime owner");
+    };
+    let Ok(mut target)=Url::parse(req.url.trim()) else{return failure(StatusCode::BAD_REQUEST,"Invalid OAuth callback");};
+    if target.scheme()!="http" || !matches!(target.host_str(),Some("127.0.0.1"|"localhost"|"[::1]")) ||
+        !target.username().is_empty() || target.password().is_some() ||
+        !target.path().to_ascii_lowercase().contains("callback") ||
+        !target.query_pairs().any(|(k,v)|matches!(k.as_ref(),"code"|"state")&&!v.is_empty()){
+        return failure(StatusCode::BAD_REQUEST,"Invalid loopback OAuth callback");
+    }
+    let Some(port)=target.port()else{return failure(StatusCode::BAD_REQUEST,"Callback port required");};
+    if port==upstream.listener_port || upstream.endpoint().is_some_and(|e|e.port==port) ||
+        crate::agy_hub_owner::owned_listeners(owner,port).is_err(){
+        return failure(StatusCode::CONFLICT,"OAuth callback listener is not owned by OpenCode");
+    }
+    if target.set_host(Some("127.0.0.1")).is_err(){return failure(StatusCode::BAD_REQUEST,"Invalid callback host");}
+    target.set_fragment(None);
+    // No credentials, redirects or callback response body leave this request.
+    match upstream.client.get(target).timeout(Duration::from_secs(20)).send().await{
+        Ok(response) if response.status().is_success()||response.status().is_redirection()=>
+            Json(json!({"success":true,"status":response.status().as_u16()})).into_response(),
+        _=>failure(StatusCode::BAD_GATEWAY,"OpenCode OAuth callback failed or expired"),
+    }
 }
 
 async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Response {
