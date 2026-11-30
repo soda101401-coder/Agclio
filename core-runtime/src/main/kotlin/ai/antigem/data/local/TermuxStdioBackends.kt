@@ -39,7 +39,7 @@ object TermuxStdioBackends {
         argv: List<String>,
         workingDir: File,
         redirectErrorStream: Boolean
-    ): RuntimeStdioProcess = RustStdioBackend.start(context, argv, workingDir, emptyMap(), redirectErrorStream, ownedTree = true)
+    ): RuntimeStdioProcess = RustStdioBackend.start(context, argv, workingDir, emptyMap(), redirectErrorStream)
 
     /** Blocking health check. Use from an IO dispatcher. */
     fun checkRust(context: Context) = RustProcessRuntime.checkHealth(context)
@@ -49,11 +49,6 @@ private object RustStdioBackend : TermuxStdioBackend {
     override fun start(
         context: Context, argv: List<String>, workingDir: File, overrides: Map<String, String>,
         redirectErrorStream: Boolean
-    ): RuntimeStdioProcess = start(context, argv, workingDir, overrides, redirectErrorStream, false)
-
-    fun start(
-        context: Context, argv: List<String>, workingDir: File, overrides: Map<String, String>,
-        redirectErrorStream: Boolean, ownedTree: Boolean
     ): RuntimeStdioProcess {
         require(argv.isNotEmpty()) { "Missing executable" }
         val executable = TermuxProcessEnvironment.resolveStdioExecutable(context, argv.first(), workingDir, overrides)
@@ -61,6 +56,29 @@ private object RustStdioBackend : TermuxStdioBackend {
         val arguments = glibc?.argv ?: (listOf(executable.absolutePath) + argv.drop(1))
         val environment = (TermuxProcessEnvironment.variables(context) + overrides).toMutableMap()
         glibc?.sanitize(environment)
-        return RustProcessRuntime.start(context, arguments, workingDir, environment, redirectErrorStream, ownedTree)
+        // Hold the same environment lease used by checkpoint restore. The
+        // native supervisor acquires its own OFD read lock before the launch
+        // handshake; publish the durable ticket before sending the CLI frame.
+        val lease = LinuxEnvironmentLease.useTermux(context)
+        val recordId = RustTerminalRuntime.newId()
+        try {
+            val execution = RustProcessRuntime.start(context, arguments, workingDir, environment,
+                redirectErrorStream, ownedTree = true, recordId = recordId,
+                environmentLock = lease.supervisorUseLock(),
+                beforeLaunch = { lease.arm("stdio", recordId, "termux") })
+            Thread({
+                try {
+                    val code = execution.process.waitFor()
+                    lease.complete(LinuxEnvironmentLease.confirmed(context, recordId, code, true))
+                } catch (_: Exception) {
+                    lease.close()
+                }
+            }, "termux-stdio-lease").apply { isDaemon = true; start() }
+            return execution
+        } catch (failure: Exception) {
+            // A published ticket survives ambiguous launch or process death.
+            lease.close()
+            throw failure
+        }
     }
 }
