@@ -14,7 +14,10 @@ enum class RuntimeExecutionPhase(internal val terminal: Boolean) {
 data class RuntimeExecutionStatus(
     val id: UUID,
     val phase: RuntimeExecutionPhase,
-    val exitCode: Int? = null
+    val exitCode: Int? = null,
+    val runtimeId: String? = null,
+    val persistedId: String? = null,
+    val stopRequested: Boolean = false
 )
 
 data class PersistedRuntimeExecution(
@@ -27,7 +30,8 @@ data class PersistedRuntimeExecution(
 class RuntimeExecutionHandle internal constructor(
     val id: UUID,
     private val handle: RuntimeStdioProcess,
-    val persistedId: String? = null
+    val persistedId: String? = null,
+    val runtimeId: String? = null
 ) : RuntimeStdioProcess {
     override val process: Process get() = handle.process
     private val stopping = AtomicBoolean()
@@ -36,30 +40,54 @@ class RuntimeExecutionHandle internal constructor(
         val code = try {
             process.exitValue()
         } catch (_: IllegalThreadStateException) {
-            return RuntimeExecutionStatus(id, if (stopping.get()) RuntimeExecutionPhase.STOPPING else RuntimeExecutionPhase.RUNNING)
+            val requested = stopping.get()
+            return RuntimeExecutionStatus(id, if (requested) RuntimeExecutionPhase.STOPPING else RuntimeExecutionPhase.RUNNING,
+                runtimeId = runtimeId, persistedId = persistedId, stopRequested = requested)
         }
-        return RuntimeExecutionStatus(id, RuntimeExecutionPhase.EXITED, code)
+        // This is the transport process exit, not proof that every descendant
+        // was reaped. Native registration remains the source for that phase.
+        return RuntimeExecutionStatus(id, RuntimeExecutionPhase.EXITED, code, runtimeId, persistedId, stopping.get())
     }
 
     override fun terminateTree() {
-        if (stopping.compareAndSet(false, true)) handle.terminateTree()
+        if (!stopping.compareAndSet(false, true)) return
+        try {
+            handle.terminateTree()
+        } catch (failure: Exception) {
+            stopping.set(false)
+            throw failure
+        }
     }
 }
 
-/** App-process registry for the existing Go and Rust stdio launch paths. */
-object RuntimeExecutions {
+/** Process-local execution inventory. Completed entries contain metadata only,
+ * never Process objects, streams, argv, or output. The native lease is separate. */
+internal class RuntimeExecutionRegistry(private val completedLimit: Int = 128) {
+    init { require(completedLimit > 0) }
     private val lock = Any()
-    private val live = mutableMapOf<UUID, RuntimeExecutionHandle>()
+    private val live = LinkedHashMap<UUID, RuntimeExecutionHandle>()
+    private val completed = LinkedHashMap<UUID, RuntimeExecutionStatus>()
     private var closing = false
 
-    internal fun start(recordId: String? = null, launch: () -> RuntimeStdioProcess): RuntimeExecutionHandle {
+    private fun reapFinished() {
+        val iterator = live.iterator()
+        while (iterator.hasNext()) {
+            val status = iterator.next().value.status()
+            if (!status.phase.terminal) continue
+            iterator.remove()
+            completed[status.id] = status
+            if (completed.size > completedLimit) completed.remove(completed.keys.first())
+        }
+    }
+
+    fun start(recordId: String?, runtimeId: String?, launch: () -> RuntimeStdioProcess): RuntimeExecutionHandle {
         synchronized(lock) {
             if (closing) throw IOException("Runtime is shutting down")
         }
-        val handle = RuntimeExecutionHandle(UUID.randomUUID(), launch(), recordId)
+        val handle = RuntimeExecutionHandle(UUID.randomUUID(), launch(), recordId, runtimeId)
         val accepted = synchronized(lock) {
             if (closing) false else {
-                live.values.removeAll { !it.process.isAlive }
+                reapFinished()
                 live[handle.id] = handle
                 true
             }
@@ -71,18 +99,22 @@ object RuntimeExecutions {
         return handle
     }
 
-    /** Queries an execution still owned by this app process. Never opens new stdio readers. */
+    /** Repeated inspection does not consume a terminal observation. */
     fun inspect(id: UUID): RuntimeExecutionStatus? = synchronized(lock) {
-        val status = live[id]?.status()
-        if (status?.phase?.terminal == true) live.remove(id)
+        val status = live[id]?.status() ?: return@synchronized completed[id]
+        if (status.phase.terminal) {
+            live.remove(id)
+            completed[id] = status
+            if (completed.size > completedLimit) completed.remove(completed.keys.first())
+        }
         status
     }
 
-    fun recentTerminalExecutionIds(context: Context): List<String> = RustTerminalRuntime.recentIds(context)
-
-    /** Blocking query of a native terminal attempt, including after app restart. */
-    fun inspectPersistedTerminal(context: Context, id: String): PersistedRuntimeExecution? =
-        RustTerminalRuntime.inspect(context, id)
+    /** Bounded metadata history plus currently owned processes; no new stdio readers. */
+    fun snapshot(): List<RuntimeExecutionStatus> = synchronized(lock) {
+        reapFinished()
+        live.values.map { it.status() } + completed.values.toList().asReversed()
+    }
 
     fun cancel(id: UUID): Boolean {
         val handle = synchronized(lock) { live[id]?.takeIf { it.process.isAlive } } ?: return false
@@ -90,17 +122,48 @@ object RuntimeExecutions {
         return true
     }
 
-    internal fun onAppExit() {
+    fun shutdown(onError: (UUID, Exception) -> Unit) {
         val handles = synchronized(lock) {
             closing = true
-            live.values.toList().also { live.clear() }
+            reapFinished()
+            live.values.toList()
         }
         for (handle in handles) {
             try {
                 if (handle.process.isAlive) handle.terminateTree()
             } catch (error: Exception) {
-                Log.w("RuntimeExecutions", "Could not stop execution ${handle.id}", error)
+                onError(handle.id, error)
             }
         }
+        // Do not turn a stop request into a terminal state or forget a live handle.
+        synchronized(lock) { reapFinished() }
+    }
+}
+
+/** App-process facade for the existing Go and Rust stdio launch paths. */
+object RuntimeExecutions {
+    private val registry = RuntimeExecutionRegistry()
+
+    internal fun start(recordId: String? = null, runtimeId: String? = null,
+        launch: () -> RuntimeStdioProcess): RuntimeExecutionHandle =
+        registry.start(recordId, runtimeId, launch)
+
+    fun inspect(id: UUID): RuntimeExecutionStatus? = registry.inspect(id)
+    fun snapshot(): List<RuntimeExecutionStatus> = registry.snapshot()
+
+    fun recentTerminalExecutionIds(context: Context): List<String> = RustTerminalRuntime.recentIds(context)
+
+    /** Blocking query of a native terminal attempt, including after app restart. */
+    fun inspectPersistedTerminal(context: Context, id: String): PersistedRuntimeExecution? =
+        RustTerminalRuntime.inspect(context, id)
+
+    /** Native stdio registration is independent of process-local inventory. */
+    fun inspectPersistedStdio(context: Context, id: String): PersistedRuntimeExecution? =
+        RustTerminalRuntime.inspectStdio(context, id)
+
+    fun cancel(id: UUID): Boolean = registry.cancel(id)
+
+    internal fun onAppExit() = registry.shutdown { id, error ->
+        Log.w("RuntimeExecutions", "Could not stop execution $id", error)
     }
 }

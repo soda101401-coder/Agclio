@@ -79,7 +79,7 @@ internal object TermuxProcessEnvironment {
         workingDir: File,
         overrides: Map<String, String>,
         redirectErrorStream: Boolean
-    ): RuntimeExecutionHandle = RuntimeExecutions.start {
+    ): RuntimeExecutionHandle = RuntimeExecutions.start(runtimeId = "app:termux") {
         TermuxStdioBackends.selected(context).start(context, argv, workingDir, overrides, redirectErrorStream)
     }
 
