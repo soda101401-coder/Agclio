@@ -38,4 +38,12 @@
     <string name="runtime_local_role_bridge">Shared Rust Bridge</string>
     <string name="runtime_local_agent_other">Other Agent</string>
     <string name="runtime_local_conversation_id">Conversation %1$s</string>
+    <string name="runtime_native_inventory_title">Native Agent service state</string>
+    <string name="runtime_native_inventory_boundary">Read-only authenticated host inventory. A live transport does not mean an Agent or its tools are running.</string>
+    <string name="runtime_native_host_unavailable">No current authenticated local Rust host</string>
+    <string name="runtime_native_unsupported">Not available on this host</string>
+    <string name="runtime_native_unbound">No bound instance</string>
+    <string name="runtime_native_live">Transport live</string>
+    <string name="runtime_native_reaped">Process reaped</string>
+    <string name="runtime_native_pending_turns">Pending turns: %1$d</string>
 </resources>

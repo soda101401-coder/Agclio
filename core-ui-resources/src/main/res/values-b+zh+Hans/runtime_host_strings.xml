@@ -38,4 +38,12 @@
     <string name="runtime_local_role_bridge">共享 Rust Bridge</string>
     <string name="runtime_local_agent_other">其他 Agent</string>
     <string name="runtime_local_conversation_id">会话 %1$s</string>
+    <string name="runtime_native_inventory_title">Agent 原生服务状态</string>
+    <string name="runtime_native_inventory_boundary">只读查询已认证的本地服务。传输存活不代表 Agent 或工具正在执行。</string>
+    <string name="runtime_native_host_unavailable">当前无已认证的本地 Rust 服务</string>
+    <string name="runtime_native_unsupported">当前服务未提供该能力</string>
+    <string name="runtime_native_unbound">暂无绑定实例</string>
+    <string name="runtime_native_live">传输在线</string>
+    <string name="runtime_native_reaped">进程已回收</string>
+    <string name="runtime_native_pending_turns">待完成回合：%1$d</string>
 </resources>

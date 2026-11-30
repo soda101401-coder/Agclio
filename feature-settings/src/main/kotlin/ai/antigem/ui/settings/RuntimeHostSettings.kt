@@ -41,6 +41,18 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     var stoppingSession by remember { mutableStateOf<RuntimeHostSession?>(null) }
     var localExecutions by remember { mutableStateOf<List<RuntimeExecutionStatus>>(emptyList()) }
     val app = context.applicationContext
+    val rustHostStatus by LocalServerManager.rustHostStatus.collectAsState()
+    val hostGeneration = remember(rustHostStatus) { LocalServerManager.rustHostConnection().generation }
+    val hubStatus by LocalServerManager.agyHubPreviewStatus.collectAsState()
+    var nativeInventory by remember(hostGeneration) { mutableStateOf<NativeServiceInventory?>(null) }
+    LaunchedEffect(hostGeneration) {
+        if (hostGeneration == null) return@LaunchedEffect
+        while (true) {
+            val observed = LocalServerManager.nativeServiceInventory()
+            nativeInventory = observed.takeIf { it.hostGeneration == hostGeneration }
+            delay(5000)
+        }
+    }
 
     fun control(block: () -> Unit) {
         if (busy) return
@@ -191,6 +203,46 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         DsSettingsRow(title = listOfNotNull(agent?.takeUnless { item.owner.role == RuntimeExecutionRole.OPENCODE_SERVER }, role).joinToString(" · "),
             subtitle = listOfNotNull(environment, phase, identity, item.id.toString().take(8),
                 item.exitCode?.let { "exit=$it" }).joinToString(" · "),
+            icon = DsRoundedIcons.Terminal, showChevron = false, enabled = false, onClick = {})
+    }
+    Text(stringResource(R.string.runtime_native_inventory_title), style = AntiGemDesign.typography.rowSubtitle)
+    Text(stringResource(R.string.runtime_native_inventory_boundary), style = AntiGemDesign.typography.rowSubtitle)
+    val nativeRows = nativeInventory?.entries
+    if (hostGeneration == null) Text(stringResource(R.string.runtime_native_host_unavailable),
+        style = AntiGemDesign.typography.rowSubtitle)
+    else if (nativeRows == null) Text(stringResource(R.string.runtime_host_unknown),
+        style = AntiGemDesign.typography.rowSubtitle)
+    else if (nativeRows.isNotEmpty()) DsSettingsGroup(nativeRows.size, containerColor = cardBg) { index ->
+        val row = nativeRows[index]
+        val name = when (row.agent) {
+            RuntimeExecutionAgent.CODEX -> "Codex App Server"
+            RuntimeExecutionAgent.CLAUDE -> "Claude Code"
+            RuntimeExecutionAgent.AGY -> "AGY Hub"
+            RuntimeExecutionAgent.OPENCODE -> "OpenCode"
+            RuntimeExecutionAgent.OTHER -> stringResource(R.string.runtime_local_agent_other)
+        }
+        val phase = if (row.agent == RuntimeExecutionAgent.AGY &&
+            row.phase == NativeServicePhase.STARTING && row.generation == hubStatus.generation) {
+            when (hubStatus.phase) {
+                LocalServerManager.AgyHubPreviewPhase.READY -> NativeServicePhase.LIVE
+                LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> NativeServicePhase.UNKNOWN
+                else -> row.phase
+            }
+        } else row.phase
+        val label = stringResource(when (phase) {
+            NativeServicePhase.UNSUPPORTED -> R.string.runtime_native_unsupported
+            NativeServicePhase.UNBOUND -> R.string.runtime_native_unbound
+            NativeServicePhase.STARTING -> R.string.runtime_host_starting
+            NativeServicePhase.LIVE -> R.string.runtime_native_live
+            NativeServicePhase.STOPPING -> R.string.runtime_host_stopping
+            NativeServicePhase.REAPED -> R.string.runtime_native_reaped
+            NativeServicePhase.FAILED -> R.string.runtime_host_failed
+            NativeServicePhase.UNKNOWN -> R.string.runtime_host_unknown
+        })
+        DsSettingsRow(title = name,
+            subtitle = listOfNotNull(label, row.sessionId?.take(8),
+                row.pendingTurns?.let { stringResource(R.string.runtime_native_pending_turns, it) },
+                row.exitCode?.let { "exit=$it" }).joinToString(" · "),
             icon = DsRoundedIcons.Terminal, showChevron = false, enabled = false, onClick = {})
     }
     target?.let { choice ->
