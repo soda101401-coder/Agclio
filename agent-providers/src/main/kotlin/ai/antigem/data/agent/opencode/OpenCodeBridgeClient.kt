@@ -1,9 +1,10 @@
 package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.agent.AgentCliJobResponse
+import ai.antigem.data.agent.startLocalAgentCliJob
+import ai.antigem.data.agent.readLocalAgentCliJob
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustOpenCodeRuntime
-import ai.antigem.data.local.LocalCliJobs
 import android.content.Context
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -552,30 +553,17 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         if (!r.success) error(r.error ?: "OpenCode 没有重启")
     }
 
-    private fun LocalCliJobs.JobState.asOpenCodeJob() =
-        OpenCodeCliJob(kind = kind, running = running, exit_code = exitCode, log = log)
-
     /** Local install/update is app-owned. Only a remote server owns its own job. */
     suspend fun startCliJob(action: String): Result<OpenCodeCliJob> = runCatching {
         require(action in setOf("install", "update"))
-        val context = app
-        if (context != null && LocalCliJobs.available(context)) {
-            val job = LocalCliJobs.start(context, "opencode", action)
-                ?: error("已有 CLI 组件任务正在进行")
-            return@runCatching job.asOpenCodeJob()
-        }
-        if (usesRustRuntime()) error("本地组件管理器不可用，请检查运行环境。")
+        if (!AuthPreferences.isRemoteEndpoint()) return@runCatching startLocalAgentCliJob(app, "opencode", action)
         val r = OpenCodeJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/$action")).post("{}".toRequestBody(jsonType)).build()))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: OpenCodeCliJob(kind = action, running = true)
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun cliJob(): Result<OpenCodeCliJob?> = runCatching {
-        val context = app
-        if (context != null && LocalCliJobs.available(context)) {
-            return@runCatching LocalCliJobs.states.value["opencode"]?.asOpenCodeJob()
-        }
-        if (usesRustRuntime()) error("本地组件管理器不可用，请检查运行环境。")
+        if (!AuthPreferences.isRemoteEndpoint()) return@runCatching readLocalAgentCliJob(app, "opencode")
         val r = OpenCodeJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
         if (!r.success) error(r.error ?: "无法读取 CLI 任务")
         r.job

@@ -1,6 +1,8 @@
 package ai.antigem.data.agent.codex
 
 import ai.antigem.data.agent.AgentCliJobResponse
+import ai.antigem.data.agent.startLocalAgentCliJob
+import ai.antigem.data.agent.readLocalAgentCliJob
 import ai.antigem.data.local.RustCodexRuntime
 import android.content.Context
 
@@ -433,12 +435,14 @@ class CodexBridgeClient(
 
     /** Starts installing ("install") or updating ("update") Codex on the server. */
     suspend fun startCliJob(action: String): Result<CodexCliJob> = runCatching {
+        if (!AuthPreferences.isRemoteEndpoint()) return@runCatching startLocalAgentCliJob(context, "codex", action)
         val r = CodexJson.decodeFromString<AgentCliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: CodexCliJob(kind = action, running = true)
     }
 
     suspend fun cliJob(): Result<CodexCliJob?> = runCatching {
+        if (!AuthPreferences.isRemoteEndpoint()) return@runCatching readLocalAgentCliJob(context, "codex")
         val r = CodexJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
         if (!r.success) error(r.error ?: "无法读取 CLI 任务")
         r.job
