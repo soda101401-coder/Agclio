@@ -11,6 +11,9 @@ import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeLaunchRequest
 import ai.antigem.data.local.LinuxExecPolicy
 import ai.antigem.data.local.RuntimeStdioProcess
+import ai.antigem.data.agent.agy.AgyNativeConfigKind
+import ai.antigem.data.agent.agy.AgyNativeConfigManager
+import ai.antigem.data.agent.agy.validateNativeAgyConfig
 import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.agent.AgentChatControlBackend
@@ -242,7 +245,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     val agyLoginUrl = mutableAgyLoginUrl.asStateFlow()
     // All credential mutations are serialized on Main, including the interactive PTY.
     @Volatile private var agyAuthOperation: String? = null
-    data class QuotaState(val loading: Boolean = false, val data: JsonObject? = null, val error: String? = null)
+    data class QuotaState(val loading: Boolean = false, val data: JsonObject? = null, val error: String? = null,
+        val runtimeId: String? = null, val accountIdentity: String? = null, val observedAtMs: Long? = null)
 
     private val mutableQuota = MutableStateFlow(QuotaState())
     private var quotaJob: Job? = null
@@ -252,25 +256,48 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
         executionUnavailable(runtime)?.let { message -> mutableQuota.value = QuotaState(error = message); return }
         if (mutableQuota.value.loading || agyAuthOperation != null) return
-        mutableQuota.value = QuotaState(loading = true)
+        val account = mutableAgyAcpAccount.value?.takeIf {
+            it.runtimeId == runtime.id && it.state == "authenticated"
+        }?.email?.takeIf { it.isNotBlank() }
+        if (account == null) {
+            mutableQuota.value = QuotaState(error = "无法确认 AGY CLI 账号，请先检查登录状态。")
+            return
+        }
+        fun stillBound(): Boolean = agyAuthOperation == null && !AuthPreferences.currentRemoteMode &&
+            runtime.id == RuntimeEnvironments.current(app).id &&
+            mutableAgyAcpAccount.value?.let {
+                it.runtimeId == runtime.id && it.state == "authenticated" && it.email == account
+            } == true
+        val binding = QuotaState(loading = true, runtimeId = runtime.id, accountIdentity = account)
+        mutableQuota.value = binding
         quotaJob = scope.launch {
             try {
-                val account = mutableAgyAcpAccount.value?.takeIf { it.runtimeId == runtime.id }?.email
-                val result = runtime.executeArgv(listOf("agy", "-p", "/usage", "--output-format", "json"), timeoutSeconds = 20)
+                // Headless slash commands can be forwarded to the model when disabled.
+                // Never use /usage as a model prompt or override the user's settings.
+                val settings = AgyNativeConfigManager(app).inspect(AgyNativeConfigKind.SETTINGS)
+                check(settings.runtimeId == runtime.id && stillBound()) { "AGY 账号或运行环境已变化。" }
+                val native = validateNativeAgyConfig(AgyNativeConfigKind.SETTINGS, settings.text)
+                val disabled = native["disableSlashCommands"]
+                check(disabled == null || disabled == JsonPrimitive(false)) {
+                    "CLI 已禁用 headless Slash 命令或设置值未知，请在原生终端查看 /usage。"
+                }
+                val result = runtime.executeArgv(listOf("agy", "-p", "/usage", "--output-format", "json"),
+                    timeoutSeconds = 20, workingDir = runtime.homePath)
                 val response = result.output.lineSequence().mapNotNull { line ->
                     runCatching { Json.parseToJsonElement(line) as? JsonObject }.getOrNull()
                 }.firstOrNull { it.obj("command")?.str("name") == "usage" }
                 val data = response?.obj("command")?.obj("data")
-                require(result.exitCode == 0 && data != null) { "未收到 AGY 结构化额度数据" }
-                if (agyAuthOperation == null && !AuthPreferences.currentRemoteMode &&
-                    account == mutableAgyAcpAccount.value?.takeIf { it.runtimeId == runtime.id }?.email &&
-                    runtime.id == RuntimeEnvironments.current(app).id) {
-                    mutableQuota.value = QuotaState(data = data)
-                } else mutableQuota.value = QuotaState()
+                require(result.exitCode == 0 && data != null) { "未收到 AGY 结构化额度数据，请使用原生 /usage 核对。" }
+                currentCoroutineContext().ensureActive()
+                if (stillBound()) mutableQuota.value = binding.copy(loading = false, data = data,
+                    observedAtMs = System.currentTimeMillis())
+                else if (mutableQuota.value == binding) mutableQuota.value = QuotaState()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                mutableQuota.value = mutableQuota.value.copy(loading = false, error = failure.message ?: "额度查询失败")
+                if (stillBound() && mutableQuota.value == binding)
+                    mutableQuota.value = binding.copy(loading = false, error = failure.message ?: "额度查询失败")
+                else if (mutableQuota.value == binding) mutableQuota.value = QuotaState()
             }
         }
     }
@@ -785,11 +812,23 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     override fun quotas(conversationId: String): kotlinx.coroutines.flow.Flow<ai.antigem.data.agent.AgentQuotaStatus?> =
-        if (stateOrNull(conversationId)?.transcript?.provider?.usesManagedAgyAccount == true) quota.map { it.toChatQuota() }
-        else kotlinx.coroutines.flow.flowOf(null)
+        combine(quota, sessions, agyAcpAccount) { snapshot, records, account ->
+            val transcript = records[conversationId]?.transcript
+            if (transcript?.provider?.id != "agy") null
+            else if (transcript.runtimeId == null || transcript.accountIdentity == null ||
+                account?.state != "authenticated" || account.runtimeId != transcript.runtimeId ||
+                account.email != transcript.accountIdentity ||
+                snapshot.runtimeId != transcript.runtimeId || snapshot.accountIdentity != transcript.accountIdentity)
+                QuotaState(error = "尚未确认本会话对应的 CLI 额度。").toChatQuota()
+            else snapshot.toChatQuota()
+        }.distinctUntilChanged()
 
     override fun refreshQuotas(conversationId: String) {
-        if (stateOrNull(conversationId)?.transcript?.provider?.usesManagedAgyAccount == true) refreshAgyQuota()
+        val transcript = stateOrNull(conversationId)?.transcript ?: return
+        val account = agyAcpAccount.value
+        if (transcript.provider.id == "agy" && transcript.accountIdentity != null &&
+            transcript.runtimeId != null && account?.state == "authenticated" &&
+            transcript.accountIdentity == account.email && transcript.runtimeId == account.runtimeId) refreshAgyQuota()
     }
 
     override fun connect(conversationId: String) {
@@ -1002,7 +1041,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     // AGY may end a prompt while native daemon work is still alive.
                     finishAcpMessage(message, terminateUnfinishedWork =
                         current.provider.id != "agy" || result.str("stopReason") != "end_turn"
-                    ).copy(rawPayload = result.toString(), tokenUsage = usage?.let { data ->
+                    ).copy(rawPayload = result.toString(), tokenUsage = usage?.takeIf { data ->
+                        // TokenUsage has non-null integer fields. Never turn omitted AGY
+                        // categories into reported zeros or include them in exact totals.
+                        current.provider.id != "agy" || listOf("inputTokens", "outputTokens", "cachedReadTokens",
+                            "cachedWriteTokens", "totalTokens", "thoughtTokens").all { key ->
+                            (data[key] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull?.let { it >= 0 } == true
+                        }
+                    }?.let { data ->
                         TokenUsage(
                             promptTokens = data.int("inputTokens"),
                             outputTokens = data.int("outputTokens"),

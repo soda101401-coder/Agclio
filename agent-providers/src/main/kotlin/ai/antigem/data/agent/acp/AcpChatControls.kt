@@ -123,7 +123,8 @@ internal fun AcpChatBackend.QuotaState.toChatQuota() = ai.antigem.data.agent.Age
         ai.antigem.data.agent.AgentQuotaGroup(
             group.text("name").orEmpty(),
             (group["buckets"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull { bucket ->
-                val remaining = bucket.text("remaining_fraction")?.toFloatOrNull() ?: return@mapNotNull null
+                val remaining = bucket.text("remaining_fraction")?.toFloatOrNull()
+                    ?.takeIf { it.isFinite() && it in 0f..1f } ?: return@mapNotNull null
                 ai.antigem.data.agent.AgentQuotaWindow(bucket.text("name").orEmpty(), remaining, bucket.text("reset_time"))
             },
         )

@@ -145,3 +145,5 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 
 - 静态复核：非标准原生字段（含未知枚举、非字符串权限列表）禁用结构化编辑，保留原文件编辑入口，避免默认值替换导致权限变化。新增 JSONC 局部更新、注释保留、重复键拒绝、非标准权限规则回归用例源码，未运行。
 - 上阶段 f118db7 反馈边界：接收器当前仅适配 Termux；独立 Linux 等运行环境适配。已有 Statusline（含 disabled）跳过采集，原命令转发待参考 RimZ owned_statusline.rs / cli/statusline.rs 实现；会话级 --settings 与 ACP Hooks 触发仍需安装版本真机验证，不重复开发接收器。
+
+- 额度与上下文统计静态修复：现有独立 headless /usage 查询要求已知 authenticated CLI 账号及相同 runtime，读取原生 settings 并在 disableSlashCommands 非 false/缺省时拒绝，避免将 /usage 当 prompt；结果按已观测账号/runtime 绑定，切换或历史归属不符不展示，保留原生 JSON，百分比映射拒绝非有限或越界值。尚无独立命令返回的账号身份证明，配置检查与 CLI 启动之间非原子；外部并发改配置/账号不能完全排除。AGY prompt usage 缺任何非空统计字段不构造默认零值 TokenUsage，原始结果仍保留供核验。尚未完成全量额度窗口 UI、原生错误映射与同会话 TUI 安全交接；不增加模型探测，不构建或运行测试。依据 https://antigravity.google/docs/settings?tab=cli 及 https://antigravity.google/docs/cli/headless/ 。
