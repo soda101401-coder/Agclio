@@ -287,6 +287,11 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             context?.let { RustOpenCodeRuntime.activeConnection(it) })
     }
 
+    internal suspend fun verifyLocation(location: McpLocation) = checkLocation(location, requireRunning = true)
+
+    internal fun sameServer(a: McpLocation?, b: McpLocation): Boolean =
+        a != null && a.base == b.base && a.native == b.native && a.runtimeId == b.runtimeId && a.connection == b.connection
+
     private suspend fun checkLocation(location: McpLocation, requireRunning: Boolean) {
         if (location.base != AuthPreferences.currentBridgeHttpUrl.trimEnd('/') ||
             location.native != usesRustRuntime()) throw OpenCodeLocationChangedException("OpenCode 连接已切换，请刷新。")
@@ -320,6 +325,32 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             scopedNative = location?.native)
         if (location != null) checkLocation(location, requireRunning = true)
         if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
+    }.onFailure { if (it is CancellationException) throw it }
+
+    internal data class CursorPage(val items: List<JsonObject>, val complete: Boolean)
+
+    /** v2 cursors carry the original filters and order. Do not rebuild them or
+     * pretend a failed/truncated traversal is an authoritative full snapshot. */
+    internal suspend fun readCursorPages(path: String, scope: McpLocation, maxPages: Int): Result<CursorPage> = runCatching {
+        require(maxPages > 0)
+        val items = linkedMapOf<String, JsonObject>()
+        val seen = hashSetOf<String>()
+        var nextPath = path
+        repeat(maxPages) {
+            val body = get(nextPath, scope).getOrThrow().obj() ?: error("OpenCode 未返回分页对象。")
+            val page = body.a("data") ?: error("OpenCode 未返回分页数据。")
+            for (entry in page) {
+                val item = entry.obj() ?: error("OpenCode 分页记录无效。")
+                val id = item.str("id") ?: error("OpenCode 分页记录缺少 ID。")
+                items[id] = item
+            }
+            val next = body.o("cursor").str("next")
+            if (next.isNullOrBlank()) return@runCatching CursorPage(items.values.toList(), true)
+            if (page.isEmpty() || !seen.add(next)) return@runCatching CursorPage(items.values.toList(), false)
+            val route = path.substringBefore('?')
+            nextPath = "$route?cursor=${java.net.URLEncoder.encode(next, "UTF-8")}"
+        }
+        CursorPage(items.values.toList(), false)
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun get(path: String, location: McpLocation? = null) = api("GET", path, location = location)

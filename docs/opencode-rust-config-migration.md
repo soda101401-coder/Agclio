@@ -25,3 +25,7 @@
 基于 4e7f149。LocalServerManager 原生 OpenCode 路径使用已存在且由 Go main.go 支持的 `--no-opencode`，不再传入 OpenCode CLI 路径或 `AGCLIO_OPENCODE_CONFIG_ONLY`。Agent 启用设置仍归 Android；启用 OpenCode 时仅停用 Go 内部 manager，不停用原生 Agent。旧远程、Termux/非原生环境、无 Rust APK 保持原管理器及原数据兼容，不删 Go 源码和历史配置。已运行的旧兼容桥须下次正常重启才能应用启动参数，不在迁移提交中强制停止用户任务。原生 status、配置、模型发现、MCP、认证、SSE、PTY 和 app-owned CLI 管理不依赖旧 OpenCode 路由。
 
 不宣称全 APK Go-free：公共 RustPublicServices 仍受无 Go bridge asset 门控，ChatViewModel 的 HOME 附件上传/清理及其他 Agent 兼容尚需各所有者收口。禁止在 OpenCode 专项中直接删除公共 Go bridge 或绕开公共服务门控。未构建、未运行测试、未合并 main；需在设备验收禁用旧 manager 后的原生服务、账户、会话、工具、MCP 与附件。
+
+## 阶段七：会话/子 Agent 与原生任务所有权
+
+基于 d4573c6。对照 [官方 Session v2 协议](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/session.ts)、[社区 OpenCode Mobile 功能映射](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/docs/opencode-command-feature-map.md) 和 [v2 迁移矩阵](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/docs/opencode2-port-matrix.md)（后者是历史 beta 文档，接口以当前官方为准）。统一原生 cursor 分页读取，保留 parentID，不再分别截断根/子列表；最多 20 页并补读最多 64 个不在窗口内的活跃 session，部分结果不抹掉同一服务此前缓存。绑定当前服务代次，防止跨环境分页混用；导出读取最多 50 页，未完整则提示而非导出截断结果。取消 Android 的 90 秒自动 interrupt 和三次重试强制 interrupt（包括后台子会话）；仅观察原生重试与等待状态，用户仍可主动停止。现有 SSE 与子会话树复用，不增设任务调度器。仍需验收分页边界和真机重连；inbox、回退预览及资源目录另阶段补齐。未构建、未运行测试、未合并 main。

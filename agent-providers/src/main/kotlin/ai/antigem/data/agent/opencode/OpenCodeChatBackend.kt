@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -208,7 +210,6 @@ class OpenCodeChatBackend(
     private var lastActivityAt = 0L
     private var watchdogJob: Job? = null
     // retries counted for chats that are not open (the open one counts in its transcript)
-    private val retriesBySession = HashMap<String, Int>()
 
     // ------------------------------------------------------------------ "/" menu: OpenCode's commands and skills
 
@@ -318,7 +319,6 @@ class OpenCodeChatBackend(
             localConversations.clear()
             lastServerList = emptyList()
             running.clear()
-            retriesBySession.clear()
             synchronized(created) { created.clear() }
             runCatching { ai.antigem.data.local.RustOpenCodeRuntime.stopIfDisabled(application) }
         }
@@ -610,25 +610,40 @@ class OpenCodeChatBackend(
         }
     }
 
-    suspend fun refreshSessions() {
-        val res = client.get("/session?limit=200&parentID=null").getOrElse { return }
-        // sub-agent sessions (made by the task tool) have a parentID: the sidebar nests them under their chat
-        val all = client.get("/session?limit=300").getOrNull()
-        val active = client.get("/session/active").getOrNull().obj().o("data")
-        val roots = res.obj().a("data").orEmpty().mapNotNull { it.obj() }
-        val children = all.obj().a("data").orEmpty().mapNotNull { it.obj() }.filter { !it.str("parentID").isNullOrBlank() }
-        val list = (roots + children).mapNotNull { s -> conversationOf(s, active) }.distinctBy { it.id }
+    private val sessionRefreshLock = Mutex()
+    private var sessionListScope: OpenCodeBridgeClient.McpLocation? = null
+
+    suspend fun refreshSessions() = sessionRefreshLock.withLock {
+        val scope = client.mcpLocation(null)
+        // One unfiltered cursor walk includes both root and child sessions.
+        // Never infer children from titles or discard older ones on a partial page.
+        val snapshot = client.readCursorPages("/session?limit=200&order=desc", scope, 20).getOrElse { return@withLock }
+        val active = client.get("/session/active", scope).getOrNull().obj().o("data")
+        val records = snapshot.items.associateBy { it.str("id").orEmpty() }.toMutableMap()
+        // A long-running child may be older than the bounded list window.
+        for (id in active?.keys.orEmpty().filterNot { it in records }.take(64)) {
+            client.get("/session/$id", scope).getOrNull().obj().o("data")?.let { records[id] = it }
+        }
+        val list = records.values.mapNotNull { conversationOf(it, active) }
         withContext(worker) {
             currentCoroutineContext().ensureActive()
-            synchronized(created) { list.forEach { created.add(it.id) } }
+            try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return@withContext }
+            val same = client.sameServer(sessionListScope, scope)
+            if (!same) {
+                running.clear()
+                lastServerList = emptyList()
+                synchronized(created) { created.clear() }
+            }
+            sessionListScope = scope
             // A failed active-status request is not evidence that all turns stopped.
             if (active != null) {
                 running.clear()
                 running.addAll(active.keys)
             }
-            val serverIds = list.map { it.id }.toSet()
-            localConversations.keys.removeAll(serverIds)
-            publishConversations(list)
+            val merged = if (snapshot.complete) list else (list + lastServerList).distinctBy { it.id }
+            synchronized(created) { merged.forEach { created.add(it.id) } }
+            localConversations.keys.removeAll(merged.map { it.id }.toSet())
+            publishConversations(merged)
         }
     }
 
@@ -727,30 +742,25 @@ class OpenCodeChatBackend(
     /** Loads the chat's messages, pending approvals and questions from OpenCode (on [worker]). */
     private suspend fun reload(id: String) {
         val reloadStartedAt = System.nanoTime()
-        val items = mutableListOf<JsonObject>()
-        var res = client.get("/session/$id/message?limit=200&order=desc")
-        var pages = 0
-        while (true) {
-            val body = res.getOrElse { e ->
+        val scope = client.mcpLocation(null)
+        val history = client.readCursorPages("/session/$id/message?limit=200&order=desc", scope, 10)
+            .getOrElse { e ->
                 if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
                 return
-            }.obj()
-            val page = body.a("data").orEmpty().mapNotNull { it.obj() }
-            items.addAll(page)
-            val next = body.o("cursor").str("next")
-            if (page.isEmpty() || next.isNullOrBlank() || ++pages >= 10) break
-            res = client.get("/session/$id/message?limit=200&cursor=${java.net.URLEncoder.encode(next, "UTF-8")}")
-        }
-        val activeStatus = client.get("/session/active").getOrNull().obj().o("data")
+            }
+        val items = history.items
+        val activeStatus = client.get("/session/active", scope).getOrNull().obj().o("data")
         if (activeStatus == null) {
             if (attachedId == id) _notice.value = "暂无法确认 CLI 任务状态，等待重新同步。"
             return
         }
         val active = activeStatus.containsKey(id)
-        val sessionInfo = client.get("/session/$id").getOrNull().obj().o("data")
-        val perms = client.get("/session/$id/permission").getOrNull().obj().a("data")?.mapNotNull { it.obj() }
-        val forms = client.get("/session/$id/form").getOrNull().obj().a("data")?.mapNotNull { it.obj() }
+        val sessionInfo = client.get("/session/$id", scope).getOrNull().obj().o("data")
+        val perms = client.get("/session/$id/permission", scope).getOrNull().obj().a("data")?.mapNotNull { it.obj() }
+        val forms = client.get("/session/$id/form", scope).getOrNull().obj().a("data")?.mapNotNull { it.obj() }
+        try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return }
         if (attachedId != id) return
+        if (!history.complete) _notice.value = "已加载最近的 2000 条以内消息，历史尚未全部读取。"
         // a turn started while this was loading (a message sent right after the last reply): the snapshot is older than
         // what is on screen, and the turn's end loads it again
         if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return
@@ -1031,9 +1041,15 @@ class OpenCodeChatBackend(
 
     /** Messages of a chat that is not open (export / share from the sidebar). */
     suspend fun loadMessages(id: String): List<ChatMessage> {
-        val res = client.get("/session/$id/message?limit=500&order=desc").getOrNull() ?: return emptyList()
+        val scope = client.mcpLocation(null)
+        val history = client.readCursorPages("/session/$id/message?limit=200&order=desc", scope, 50)
+            .getOrElse { _toasts.tryEmit("无法读取会话历史：${it.message}"); return emptyList() }
+        if (!history.complete) {
+            _toasts.tryEmit("会话历史尚未完整读取，不能导出不完整记录。")
+            return emptyList()
+        }
         val t = OpenCodeTranscript(id)
-        t.loadHistory(res.obj().a("data").orEmpty().mapNotNull { it.obj() }, active = false)
+        t.loadHistory(history.items, active = false)
         return t.toChatMessages(id)
     }
 
@@ -1188,8 +1204,8 @@ class OpenCodeChatBackend(
 
     /**
      * Watches the open chat's turn while it waits for the model: some providers (e.g. a busy NVIDIA NIM model) never
-     * answer and OpenCode waits forever. After [STALL_NOTICE_MS] of silence the notice says so; after [STALL_MS] the
-     * turn is stopped with an error card. Running commands and requests waiting for the user do not count.
+     * answer promptly. Silence is an observation, not proof of failure. The app
+     * reports waiting but only the CLI or an explicit user stop ends execution.
      */
     private fun startWatchdog() {
         if (watchdogJob?.isActive == true) return
@@ -1197,30 +1213,27 @@ class OpenCodeChatBackend(
             var noticeShown = false
             while (isActive && transcript.isTurnActive) {
                 delay(5_000)
-                val id = attachedId ?: break
-                if (!transcript.isTurnActive) break
+                if (attachedId == null || !transcript.isTurnActive) break
                 val quiet = System.currentTimeMillis() - lastActivityAt
                 if (!transcript.isWaitingOnModel) {
-                    if (noticeShown) { transcript.setNotice(null); noticeShown = false; emitNow() }
+                    if (noticeShown) {
+                        if (transcript.retries == 0) transcript.setNotice(null)
+                        noticeShown = false
+                        emitNow()
+                    }
                     continue
                 }
-                when {
-                    quiet >= STALL_MS -> {
-                        val model = _selectedModelId.value.substringAfter('/').ifBlank { "该模型" }
-                        transcript.addError(
-                            "模型没有回答",
-                            "$model 已经 ${STALL_MS / 1000} 秒没有回答了。可能是提供商那边过载或暂时不可用：重试一次，或者换一个模型。"
-                        )
-                        transcript.setNotice(null)
-                        emitNow()
-                        interrupt(id)
-                        break
-                    }
-                    quiet >= STALL_NOTICE_MS -> {
+                if (quiet >= STALL_NOTICE_MS) {
+                    // Preserve the CLI's explicit retry/rate-limit notice.
+                    if (transcript.retries == 0) {
                         transcript.setNotice("等待模型回答…… ${quiet / 1000} 秒")
                         noticeShown = true
                         emitNow()
                     }
+                } else if (noticeShown) {
+                    if (transcript.retries == 0) transcript.setNotice(null)
+                    noticeShown = false
+                    emitNow()
                 }
             }
         }
@@ -1283,14 +1296,8 @@ class OpenCodeChatBackend(
             }
             "skill.updated", "command.updated" -> refreshSlashCommands()
             "session.created", "session.deleted", "session.forked", "session.archived", "session.unarchived", "session.moved" -> scheduleRefresh()
-            "session.execution.started" -> sid?.let {
-                retriesBySession.remove(it)
+            "session.execution.started", "session.retry.scheduled" -> sid?.let {
                 if (running.add(it)) publishConversations()
-            }
-            "session.retry.scheduled" -> if (sid != null && sid != attachedId) {
-                val n = d.long("attempt")?.let { (it - 1).toInt() } ?: ((retriesBySession[sid] ?: 0) + 1)
-                retriesBySession[sid] = n
-                if (n > OpenCodeTranscript.MAX_RETRIES) backendScope.launch { interrupt(sid) }
             }
             "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted", "session.idle" ->
                 sid?.let { if (running.remove(it)) publishConversations() }
@@ -1312,18 +1319,6 @@ class OpenCodeChatBackend(
             startWatchdog()
         }
         val changed = transcript.apply(type, d)
-        if (type == "session.retry.scheduled" && transcript.retries > OpenCodeTranscript.MAX_RETRIES) {
-            // OpenCode would keep retrying a provider that keeps failing: stop after a few tries and say why
-            val why = transcript.lastRetryError
-            transcript.addError(
-                "重试 ${OpenCodeTranscript.MAX_RETRIES} 次后放弃",
-                "提供商一直失败" + (if (why.isNotBlank()) "：$why" else "。") + " 请稍后再试，或换一个模型。"
-            )
-            transcript.setNotice(null)
-            emitNow()
-            backendScope.launch { interrupt(sid) }
-            return
-        }
         when (type) {
             "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted" -> {
                 emitNow()
@@ -1416,7 +1411,6 @@ class OpenCodeChatBackend(
         private const val TAG = "OpenCodeBackend"
         /** Silence while waiting for the model before the notice shows, and before the turn is stopped. */
         private const val STALL_NOTICE_MS = 20_000L
-        private const val STALL_MS = 90_000L
         private val random = SecureRandom()
         private const val BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
         private var lastMs = 0L
