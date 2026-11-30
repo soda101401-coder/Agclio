@@ -17,46 +17,65 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Selected Termux Rust stdio runtime owns explicitly handed-off sessions.
+ * Selected Termux and Linux runtimes own explicitly handed-off sessions.
  * Unclaimed conversations retain their legacy owner.
- * Independent Linux requires execution lease/cleanup attestation.
  */
 object RustClaudeRuntime {
     @Volatile private var app: Context? = null
     private val gate = Mutex()
-    private val claimedChats = ConcurrentHashMap.newKeySet<String>()
     private val bindings = ConcurrentHashMap<String, RustClaudeSessionBinding>()
     private val revisions = mutableMapOf<String, Pair<String, JSONObject>>()
     private var nativeLogin: Pair<String, String>? = null
 
     internal fun initialize(context: Context) { app = context.applicationContext }
 
-    private fun selected(context: Context): RuntimeEnvironment.Termux? {
-        if (AuthPreferences.isRemoteEndpoint() || !RustLocalBridge.packaged(context) ||
-            !TermuxStdioBackends.rustSelected(context)) return null
+    private fun selected(context: Context): RuntimeEnvironment? {
+        if (AuthPreferences.isRemoteEndpoint() || !RustLocalBridge.packaged(context)) return null
         if (AgentPreferences.hasChosenSync(context) &&
             AgentKind.CLAUDE !in AgentPreferences.enabledSync(context)) return null
-        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.Termux ?: return null
+        val runtime = RuntimeEnvironments.current(context)
+        if (runtime is RuntimeEnvironment.Termux && !TermuxStdioBackends.rustSelected(context)) return null
+        if (runtime !is RuntimeEnvironment.Termux && runtime !is RuntimeEnvironment.IndependentLinux) return null
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
+
+    internal fun bindingSelected(context: Context, identity: RuntimeEnvironmentIdentity): Boolean =
+        selected(context)?.identity == identity
+
+    private fun hostHome(context: Context, runtime: RuntimeEnvironment): File =
+        if (runtime is RuntimeEnvironment.IndependentLinux) RustClaudeLinux.hostPath(context, runtime, runtime.homePath)
+        else File(runtime.homePath).canonicalFile
+
+    private fun guestPath(context: Context, runtime: RuntimeEnvironment, path: String): String =
+        if (runtime is RuntimeEnvironment.IndependentLinux) RustClaudeLinux.guestPath(context, runtime, path)
+        else File(path).canonicalPath
+
+    private fun hostPath(context: Context, runtime: RuntimeEnvironment, path: String): File =
+        if (runtime is RuntimeEnvironment.IndependentLinux) RustClaudeLinux.hostPath(context, runtime, path)
+        else File(path).canonicalFile
 
     internal fun acceptsNewChats(context: Context): Boolean = selected(context) != null
 
     private fun marker(context: Context, id: String): File? {
         if (!id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) return null
-        if (AuthPreferences.isRemoteEndpoint() || RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux) return null
-        return File(LocalEnvironmentManager.getHomeDir(context), ".claude/agclio-rust-owned-v1/${id.lowercase()}")
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        val runtime = RuntimeEnvironments.current(context)
+        if (runtime !is RuntimeEnvironment.Termux && runtime !is RuntimeEnvironment.IndependentLinux) return null
+        return File(hostHome(context, runtime), ".claude/agclio-rust-owned-v1/${id.lowercase()}")
     }
 
     /** A durable claimed chat cannot fall back to Go after process death. */
     fun ownsChat(id: String): Boolean {
         val context = app ?: return false
         val path = marker(context, id) ?: return false
-        return id in claimedChats || ownerPrefs(context).contains(id) || path.exists()
+        return ownerPrefs(context).contains(id) || path.exists()
     }
 
-    private fun ownerPrefs(context: Context) =
-        context.getSharedPreferences("claude_rust_session_owners_v1", Context.MODE_PRIVATE)
+    private fun ownerPrefs(context: Context): android.content.SharedPreferences {
+        val runtime = RuntimeEnvironments.current(context)
+        val suffix = if (runtime is RuntimeEnvironment.IndependentLinux) "_" + runtime.distro.container else ""
+        return context.getSharedPreferences("claude_rust_session_owners_v1" + suffix, Context.MODE_PRIVATE)
+    }
 
     private fun retiredHosts(context: Context) =
         context.getSharedPreferences("claude_rust_clean_hosts_v1", Context.MODE_PRIVATE)
@@ -140,7 +159,6 @@ object RustClaudeRuntime {
         // back after an actual handoff request (including timeout).
         if (!supported) return false
         check(prefs.edit().putString(id, host.generation).commit())
-        claimedChats.add(id)
         val request = Request.Builder().url("$legacy/api/claude/sessions/$id/handoff")
             .header(token, "true").post("{}".toRequestBody("application/json".toMediaType())).build()
         val owner = http.newCall(request).execute().use { resp ->
@@ -149,7 +167,6 @@ object RustClaudeRuntime {
         }
         if (owner == "go" && marker(context, id)?.exists() == false) {
             check(prefs.edit().remove(id).commit())
-            claimedChats.remove(id)
             return false
         }
         check(owner == "rust") { "Claude 所有权交接未确认。" }
@@ -167,10 +184,13 @@ object RustClaudeRuntime {
         val runtime = checkNotNull(selected(context))
         check(marker(context, id)?.isDirectory == true)
         check(LocalServerManager.isCurrentRustHost(host))
-        val home = File(runtime.homePath).canonicalFile
-        val cwd = options.optString("cwd").takeIf { it.isNotBlank() }?.let { File(it) } ?: File(runtime.projectsPath)
-        require(cwd.isAbsolute && cwd.isDirectory && cwd.canExecute())
-        val directory = cwd.canonicalFile
+        val linux = runtime as? RuntimeEnvironment.IndependentLinux
+        val use = linux?.let { LinuxEnvironmentLease.use(context, it.distro) }
+        try {
+        val home = hostHome(context, runtime)
+        val cwd = guestPath(context, runtime, options.optString("cwd").ifBlank { runtime.projectsPath })
+        val directory = hostPath(context, runtime, cwd)
+        require(directory.isDirectory && directory.canExecute())
         val config = File(home, ".claude")
         fun directDir(file: File): File {
             check(file.isDirectory || file.mkdirs()) { "Claude native directory unavailable." }
@@ -179,7 +199,7 @@ object RustClaudeRuntime {
         }
         directDir(config)
         val projects = directDir(File(config, "projects"))
-        val project = directory.absolutePath.replace(Regex("[^A-Za-z0-9]"), "-")
+        val project = cwd.replace(Regex("[^A-Za-z0-9]"), "-")
         check(project.length <= 200) { "Long Claude project path requires native directory discovery." }
         val transcriptDir = directDir(File(projects, project))
         val nativeFile = File(transcriptDir, "$id.jsonl")
@@ -187,18 +207,21 @@ object RustClaudeRuntime {
             ?: error("Cannot inspect Claude project history.")
         check(matches.all { it == transcriptDir } && matches.size <= 1) { "Claude session belongs to another project." }
         check(!nativeFile.exists() || nativeFile.isFile && nativeFile.canonicalFile == nativeFile.absoluteFile)
-        val configured = runtime.bridgeRuntime()?.executables?.claude.orEmpty().ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }
-        val environment = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
-        val executable = TermuxProcessEnvironment.resolveStdioExecutable(context, configured, directory, environment)
-        check(!TermuxProcessEnvironment.isGlibcExecutable(executable))
-        val plan = JSONObject().put("argv_prefix", JSONArray(listOf(executable.absolutePath)))
-            .put("cwd", directory.absolutePath).put("env", JSONObject(environment))
-            .put("resume", nativeFile.isFile).put("transcript_dir", transcriptDir.absolutePath)
-            .put("provider_config", JSONObject().put("host_config", config.absolutePath).put("guest_config", config.absolutePath))
+        val plan = if (linux != null) RustClaudeLinux.launch(linux, cwd) else {
+            val configured = runtime.bridgeRuntime()?.executables?.claude.orEmpty().ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }
+            val environment = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
+            val executable = TermuxProcessEnvironment.resolveStdioExecutable(context, configured, directory, environment)
+            check(!TermuxProcessEnvironment.isGlibcExecutable(executable))
+            JSONObject().put("argv_prefix", JSONArray(listOf(executable.absolutePath)))
+                .put("cwd", directory.absolutePath).put("env", JSONObject(environment))
+        }
+        val guestHome = if (linux != null) runtime.homePath else home.absolutePath
+        plan.put("resume", nativeFile.isFile).put("transcript_dir", transcriptDir.absolutePath)
+            .put("provider_config", JSONObject().put("host_config", config.absolutePath).put("guest_config", "$guestHome/.claude"))
         val attachmentDir = directDir(File(home, ".antigem/claude-attachments/$id"))
-        plan.put("attachments", JSONObject().put("host_dir", attachmentDir.absolutePath).put("guest_dir", attachmentDir.absolutePath))
-        val shared = listOf(File(runtime.projectsPath).canonicalFile, File(home, ".antigem/uploads"), File(home, ".antigem/memory"))
-            .map { directDir(it).absolutePath }.distinct()
+        plan.put("attachments", JSONObject().put("host_dir", attachmentDir.absolutePath).put("guest_dir", "$guestHome/.antigem/claude-attachments/$id"))
+        val shared = listOf(guestPath(context, runtime, runtime.projectsPath), "$guestHome/.antigem/uploads", "$guestHome/.antigem/memory").distinct()
+        shared.forEach { directDir(hostPath(context, runtime, it)) }
         plan.put("shared_dirs", JSONArray(shared))
         for (key in listOf("model", "permission_mode", "effort", "thinking")) {
             options.optString(key).takeIf { it.isNotBlank() && !(key in setOf("model", "effort") && it == "default") }
@@ -209,11 +232,13 @@ object RustClaudeRuntime {
                 .optJSONObject("settings")?.optJSONObject("permissions")?.optString("defaultMode")
             plan.put("permission_mode", stored?.takeIf { it in setOf("default", "acceptEdits", "plan", "auto", "dontAsk") } ?: "default")
         }
-        val state = host.call("/api/local/claude/$id/bind", plan, 25)
+        val state = if (linux != null) RustClaudeLinux.bind(context, linux, host, id, plan)
+            else host.call("/api/local/claude/$id/bind", plan, 25)
         val generation = state.getLong("generation")
         check(generation > 0 && LocalServerManager.isCurrentRustHost(host))
         return RustClaudeSessionBinding(context, host, id, generation, runtime.identity, state.getLong("bufferStartSeq"))
             .also { bindings[id] = it }
+        } finally { use?.close() }
     }
 
     internal suspend fun applyRuntimeSelection(apply: suspend () -> Unit) = withContext(Dispatchers.IO) {
@@ -263,20 +288,26 @@ object RustClaudeRuntime {
             if (selected(context) == null) return@withContext null
             gate.withLock {
                 val runtime = selected(context) ?: return@withLock null
+                val linux = runtime as? RuntimeEnvironment.IndependentLinux
+                if (linux != null && operation in setOf("login-start", "login-state", "login-code", "login-cancel",
+                        "logout", "sandbox", "plugins", "plugin", "mcp-add", "mcp-remove")) return@withLock null
+                val use = linux?.let { LinuxEnvironmentLease.use(context, it.distro) }
+                try {
                 val host = LocalServerManager.ensureRustHost(context)
                 check("claude-stream-preview" in host.capabilities && LocalServerManager.isCurrentRustHost(host))
-                val home = File(runtime.homePath).canonicalFile
+                val home = hostHome(context, runtime)
                 val config = File(home, ".claude")
                 check(config.isDirectory || config.mkdirs())
                 check(config.canonicalFile == config.absoluteFile)
                 val configBody = JSONObject().put("config_dir", config.absolutePath)
                 fun workspace(): File {
-                    val p = if (cwd.isNullOrBlank()) File(runtime.projectsPath) else File(cwd)
+                    val p = hostPath(context, runtime, guestPath(context, runtime, cwd?.takeIf { it.isNotBlank() } ?: runtime.projectsPath))
                     require(p.isAbsolute && p.isDirectory)
-                    return p.canonicalFile
+                    return p
                 }
                 fun plan(): JSONObject {
                     val dir = if (cwd.isNullOrBlank()) home else workspace()
+                    check(linux == null) { "Linux CLI management requires a native execution record." }
                     val env = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
                     val executable = TermuxProcessEnvironment.resolveStdioExecutable(context,
                         runtime.bridgeRuntime()?.executables?.claude.orEmpty().ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }, dir, env)
@@ -285,8 +316,8 @@ object RustClaudeRuntime {
                         .put("cwd", dir.absolutePath).put("env", JSONObject(env))
                 }
                 fun remember(key: String, value: JSONObject): JSONObject =
-                    value.also { revisions[key] = host.generation to it }
-                fun prior(key: String): JSONObject = revisions[key]?.takeIf { it.first == host.generation }?.second
+                    value.also { revisions[runtime.identity.id + ":" + key] = host.generation to it }
+                fun prior(key: String): JSONObject = revisions[runtime.identity.id + ":" + key]?.takeIf { it.first == host.generation }?.second
                     ?: error("配置版本已变化，请重新加载后保存。")
                 fun patch(old: JSONObject, next: JSONObject): JSONObject {
                     val out = JSONObject()
@@ -395,8 +426,8 @@ object RustClaudeRuntime {
                     "provider-restart" -> host.call("/api/local/claude/storage/providers/restart",
                         args.put("config_dir", config.absolutePath), 60)
                     "provider-import" -> host.call("/api/local/claude/storage/providers/import", configBody).also {
-                        revisions.remove("settings")
-                        revisions.remove("providers")
+                        revisions.remove(runtime.identity.id + ":settings")
+                        revisions.remove(runtime.identity.id + ":providers")
                     }
                     "providers" -> remember("providers", host.call("/api/local/claude/storage/providers/list", configBody))
                     "save-provider", "delete-provider" -> {
@@ -418,7 +449,9 @@ object RustClaudeRuntime {
                         // each worktree. Refuse ambiguous worktree/custom mappings
                         // instead of deleting a guessed file in another project.
                         val dir = workspace()
-                        val repo = generateSequence(dir) { it.parentFile }.firstOrNull { File(it, ".git").exists() }
+                        val repo = generateSequence(dir) { it.parentFile }.takeWhile { candidate ->
+                            linux == null || runCatching { RustClaudeLinux.guestForHost(context, linux, candidate) }.isSuccess
+                        }.firstOrNull { File(it, ".git").exists() }
                         check(repo == null || File(repo, ".git").isDirectory) { "该工作树需要 Claude 原生记忆目录解析。" }
                         val project = repo ?: dir
                         val settingsFiles = listOf(File(config, "settings.json"), File(project, ".claude/settings.json"),
@@ -431,7 +464,8 @@ object RustClaudeRuntime {
                         check(environment["CLAUDE_CONFIG_DIR"].isNullOrBlank() && environment["CLAUDE_CODE_PROJECT_DIR_NAME"].isNullOrBlank()) {
                             "自定义 Claude 配置映射需要原生目录解析。"
                         }
-                        val encoded = project.absolutePath.replace(Regex("[^A-Za-z0-9]"), "-")
+                        val mapped = if (linux != null) RustClaudeLinux.guestForHost(context, linux, project) else project.absolutePath
+                        val encoded = mapped.replace(Regex("[^A-Za-z0-9]"), "-")
                         check(encoded.length <= 200) { "长项目路径需要 Claude 原生记忆目录解析。" }
                         val memory = File(config, "projects/" + encoded + "/memory")
                         check(memory.canonicalFile == memory.absoluteFile)
@@ -485,6 +519,7 @@ object RustClaudeRuntime {
                 }
                 check(LocalServerManager.isCurrentRustHost(host) && selected(context)?.identity == runtime.identity)
                 result.toString()
+                } finally { use?.close() }
             }
         }
 
@@ -499,6 +534,19 @@ object RustClaudeRuntime {
         if (selected(context) == null) return@withContext null
         gate.withLock {
             val runtime = selected(context) ?: return@withLock null
+            if (runtime is RuntimeEnvironment.IndependentLinux) {
+                if (operation != "status") return@withLock null
+                val executable = try { RustClaudeLinux.executable(runtime) } catch (_: java.io.IOException) {
+                    return@withLock JSONObject().put("success", true).put("installed", false).toString()
+                }
+                val version = runtime.executeArgv(listOf(executable, "--version"), timeoutSeconds = 15)
+                check(version.exitCode == 0) { "Claude version probe failed." }
+                val auth = runtime.executeArgv(listOf(executable, "auth", "status"), timeoutSeconds = 20)
+                check(auth.exitCode in setOf(0, 1)) { "Claude authentication status failed." }
+                check(selected(context)?.identity == runtime.identity)
+                return@withLock JSONObject().put("success", true).put("installed", true)
+                    .put("version", version.output.trim()).put("bin_path", executable).put("auth", JSONObject(auth.output)).toString()
+            }
             val home = File(runtime.homePath).canonicalFile
             val host = LocalServerManager.ensureRustHost(context)
             check("claude-stream-preview" in host.capabilities) { "Rust Claude management is unavailable in this host." }

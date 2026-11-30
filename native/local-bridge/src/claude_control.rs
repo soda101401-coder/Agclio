@@ -33,7 +33,7 @@ impl Plan {
     async fn control(&self,core:&FsPath)->io::Result<Instance> {
         let frame=self.frame(&["-p","--input-format","stream-json","--output-format","stream-json",
             "--verbose","--no-session-persistence","--setting-sources=user,project,local"])?;
-        Instance::spawn(core,self.cwd.clone(),frame,None,None,None).await
+        Instance::spawn(core,self.cwd.clone(),frame,None,None,None,None).await
     }
 }
 
@@ -267,7 +267,7 @@ async fn cli(host:&ControlHost,plan:&Plan,args:&[&str],deadline:Duration)->io::R
 }
 async fn cli_with_input(host:&ControlHost,plan:&Plan,args:&[&str],stdin:Option<Vec<u8>>,deadline:Duration)->io::Result<(i32,Vec<u8>)> {
     let frame=plan.frame(args)?;
-    let (mut child,mut input,reader,mut errors)=launch_runtime(&host.core,&plan.cwd,&frame).await?;
+    let (mut child,mut input,reader,mut errors)=launch_runtime(&host.core,&plan.cwd,&frame,None).await?;
     let drain=tokio::spawn(async move {
         let mut buf=[0u8;4096];
         while let Ok(n)=errors.read(&mut buf).await {if n==0 {break;}}

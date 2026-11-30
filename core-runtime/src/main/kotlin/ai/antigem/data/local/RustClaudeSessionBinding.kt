@@ -26,7 +26,7 @@ class RustClaudeSessionBinding internal constructor(
 ) {
     fun isCurrent(): Boolean = !AuthPreferences.isRemoteEndpoint() &&
         RuntimeEnvironments.current(context).identity == runtime &&
-        TermuxStdioBackends.rustSelected(context) && LocalServerManager.isCurrentRustHost(host)
+        RustClaudeRuntime.bindingSelected(context, runtime) && LocalServerManager.isCurrentRustHost(host)
 
     private fun requireCurrent() {
         check(isCurrent()) { "Claude Rust binding was retired; explicitly reopen the session." }

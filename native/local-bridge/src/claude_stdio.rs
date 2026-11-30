@@ -73,6 +73,7 @@ struct Launch {
     transcript_dir: Option<PathBuf>,
     attachments: Option<feedback::AttachmentMapping>,
     #[serde(default)] shared_dirs: Vec<PathBuf>,
+    execution_id: Option<String>,
     provider_config: Option<native_storage::ProviderMapping>,
 }
 
@@ -109,7 +110,7 @@ impl Launch {
         }
         if self.shared_dirs.len()>8{return Err(invalid("Too many Claude shared directories"));}
         for dir in &self.shared_dirs {
-            if !dir.is_absolute()||dir.components().any(|c|matches!(c,std::path::Component::ParentDir))||!dir.is_dir(){return Err(invalid("Invalid Claude shared directory mapping"));}
+            if !dir.is_absolute()||dir.components().any(|c|matches!(c,std::path::Component::ParentDir))|| (self.execution_id.is_none()&&!dir.is_dir()){return Err(invalid("Invalid Claude shared directory mapping"));}
             argv.extend(["--add-dir".into(),dir.to_str().ok_or_else(||invalid("Invalid Claude shared directory"))?.to_owned()]);
         }
         if let Some(settings)=settings { argv.extend(["--settings".into(),settings.into()]); }
@@ -307,12 +308,13 @@ async fn terminate(child: &mut Child) -> io::Result<std::process::ExitStatus> {
     child.wait().await
 }
 
-async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8]) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,tokio::process::ChildStderr)> {
+async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPath>) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,tokio::process::ChildStderr)> {
         let parent = std::process::id();
         let nonce = format!("{parent:032x}");
-        let mut child = Command::new(core)
-            .args(["stdio-v1", &nonce, &parent.to_string()])
-            .current_dir(cwd).env_clear()
+        let mut command=Command::new(core);
+        command.args(["stdio-v1", &nonce, &parent.to_string()]);
+        if let Some(record)=record {command.arg(record);}
+        let mut child = command.current_dir(cwd).env_clear()
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
             .kill_on_drop(true).spawn()?;
         let mut input = child.stdin.take().expect("piped input");
@@ -335,13 +337,35 @@ async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8]) -> io::Result<(Chi
         Ok((child,input,reader,errors))
 }
 
+fn execution_record(id:&str)->io::Result<PathBuf>{
+    use std::os::unix::fs::MetadataExt;
+    if id.len()!=32||!id.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)){
+        return Err(invalid("Invalid Claude Runtime record identity"));
+    }
+    let leases=std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").map(PathBuf::from).ok_or_else(||invalid("Linux lease root unavailable"))?;
+    let app=leases.parent().and_then(FsPath::parent).ok_or_else(||invalid("Invalid Linux lease root"))?;
+    let path=app.join("files/runtime-stdio").join(id);
+    let meta=std::fs::symlink_metadata(&path)?;
+    if !meta.is_dir()||meta.uid()!=unsafe{libc::geteuid()}||meta.mode()&0o077!=0||path.canonicalize()?!=path{
+        return Err(invalid("Invalid Claude Runtime record"));
+    }
+    let marker=path.join("environment-use");
+    if !std::fs::symlink_metadata(&marker)?.is_file()||std::fs::read_dir(&path)?.any(|e|e.map_or(true,|e|e.file_name()!="environment-use")){
+        return Err(invalid("Claude Runtime record not fresh or lease not armed"));
+    }
+    let lock=PathBuf::from(std::fs::read_to_string(marker)?);
+    if lock.file_name().and_then(|v|v.to_str())!=Some("use.lock")||lock.parent().and_then(FsPath::parent)!=Some(leases.as_path())||
+        lock.canonicalize()?!=lock||!lock.is_file(){return Err(invalid("Invalid Claude environment lock mapping"));}
+    Ok(path)
+}
 impl Instance {
     async fn start(core: &FsPath, id: &str, mut plan: Launch) -> io::Result<Self> {
+        let record=plan.execution_id.as_deref().map(execution_record).transpose()?;
         let overlay=if let Some(model)=plan.model.as_deref().filter(|m|m.starts_with('@')) {
             let mapping=plan.provider_config.as_ref().ok_or_else(||invalid("Claude custom provider mapping missing"))?;
             let (raw,overlay,env)=mapping.prepare(model,id)?;
             plan.model=Some(raw);
-            plan.env.extend(env);
+            if record.is_none(){plan.env.extend(env);}
             Some(overlay)
         } else {None};
         let pending=native_history::pending_launch(&mut plan,id)?;
@@ -354,13 +378,13 @@ impl Instance {
         }
         let mut history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
         if let (Some(h),Some((marker,at)))=(&mut history,pending){h.cut=Some(at);h.rewind_marker=Some(marker);}
-        let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay).await?;
+        let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay,record.as_deref()).await?;
         instance.attachments=plan.attachments;
         Ok(instance)
     }
 
-    async fn spawn(core:&FsPath, cwd:PathBuf, frame:Vec<u8>, session_id:Option<String>, history:Option<Transcript>, overlay:Option<native_storage::ProviderOverlay>) -> io::Result<Self> {
-        let (mut child,input,mut reader,mut errors)=launch_runtime(core,&cwd,&frame).await?;
+    async fn spawn(core:&FsPath, cwd:PathBuf, frame:Vec<u8>, session_id:Option<String>, history:Option<Transcript>, overlay:Option<native_storage::ProviderOverlay>, record:Option<&FsPath>) -> io::Result<Self> {
+        let (mut child,input,mut reader,mut errors)=launch_runtime(core,&cwd,&frame,record).await?;
         let drain = tokio::spawn(async move {
             let mut buf = [0u8; 4096];
             while let Ok(n) = errors.read(&mut buf).await { if n == 0 { break; } }
