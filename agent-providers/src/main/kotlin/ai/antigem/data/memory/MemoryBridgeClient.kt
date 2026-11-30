@@ -104,7 +104,7 @@ object MemoryBridgeClient {
                     error("HTTP ${resp.code}")
                 }
                 val obj = json.parseToJsonElement(text).jsonObject
-                if (obj["success"]?.jsonPrimitive?.booleanOrNull == false) {
+                if (!resp.isSuccessful || obj["success"]?.jsonPrimitive?.booleanOrNull != true) {
                     error(obj["error"]?.jsonPrimitive?.contentOrNull ?: "The bridge refused")
                 }
                 obj
@@ -175,22 +175,22 @@ object MemoryBridgeClient {
 
     /** Every saved chat, newest first. */
     suspend fun historyList(scope: String = storageScope()): Result<List<HistoryChat>> =
-        get("/history/list", scope).mapCatching { it.field<List<HistoryChat>>("chats").orEmpty() }
+        get("/history/list", scope).mapCatching { it.field<List<HistoryChat>>("chats") ?: error("Missing history list") }
 
     /** A saved chat and its file's text. */
     suspend fun historyGet(chatId: String, scope: String = storageScope()): Result<Pair<HistoryChat, String>> =
         get("/history/get?chat_id=${enc(chatId)}", scope).mapCatching {
-            (it.field<HistoryChat>("chat") ?: HistoryChat(chatId = chatId)) to it["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            (it.field<HistoryChat>("chat") ?: error("Missing history record")) to (it["text"]?.jsonPrimitive?.contentOrNull ?: error("Missing history text"))
         }
 
     /** The user's edit of a saved chat (kept from now on). */
     suspend fun historySave(chatId: String, text: String, scope: String = storageScope()): Result<HistoryChat> =
         post("/history/save", JSONObject().put("chat_id", chatId).put("text", text), syncClient, scope)
-            .mapCatching { it.field<HistoryChat>("chat") ?: HistoryChat(chatId = chatId) }
+            .mapCatching { it.field<HistoryChat>("chat") ?: error("Missing saved history record") }
 
     /** Removes every saved chat (they are not saved again; new chats are). Returns how many. */
     suspend fun historyClear(scope: String = storageScope()): Result<Int> =
-        post("/history/clear", JSONObject(), scope = scope).mapCatching { it["removed"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0 }
+        post("/history/clear", JSONObject(), scope = scope).mapCatching { it["removed"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: error("Missing deletion count") }
 
     // ------------------------------------------------------------------ the chip
 

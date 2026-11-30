@@ -70,7 +70,7 @@ object RustPublicServices {
         val context = app
         val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
         return if (AuthPreferences.isRemoteEndpoint()) "remote:$endpoint"
-        else "local:$endpoint:${context?.let { RuntimeEnvironments.current(it).id }.orEmpty()}"
+        else "local:$endpoint:${context?.let { RuntimeEnvironments.current(it).id }.orEmpty()}:${context?.let(::managesLocal) == true}"
     }
 
     private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest): Request? {
@@ -83,13 +83,14 @@ object RustPublicServices {
         val writes = setOf("save", "delete", "history/save", "history/delete", "history/clear")
         if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
             throw IOException("此旧版自动记忆操作已停用。")
+        if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")
         val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
         val home = LinuxSystemBindings.guestIdentity(root, emptyMap()).getValue("HOME")
         if (home != "/root" || !File(root, "root").isDirectory || File(root, "root").canonicalFile != File(root, "root"))
             throw IOException("无法确认独立 Linux 的历史存储目录。")
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
         val session = host(context)
-        check("memory-runtime-scope-v1" in session.capabilities) { "Rust 宿主缺少历史存储绑定能力。" }
+        if ("memory-runtime-scope-v1" !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
         if (tag.scope != memoryScope() || !managesLocal(context)) throw IOException("历史存储环境已切换，请重试。")
         val address = session.baseUrl.toHttpUrl()
         return request.newBuilder().url(request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port).build())
@@ -106,8 +107,19 @@ object RustPublicServices {
         val explorer = request.tag(ExplorerRequest::class.java) != null
         val attachment = request.tag(AttachmentRequest::class.java) != null
         val publicFile = request.method == "GET" && request.url.encodedPath.startsWith("/attachments/project/")
-        if (!ide && !git && !explorer && !attachment && !publicFile) return null
-        val context = app ?: return null
+        val memory = request.tag(MemoryRequest::class.java)
+        if (!ide && !git && !explorer && !attachment && !publicFile && memory == null) return null
+        val context = app ?: if (memory != null) throw IOException("历史存储尚未初始化。") else return null
+        if (memory != null) {
+            if (memory.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
+            val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
+                ?: throw IOException("无效历史连接。")
+            val url = request.url
+            if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port)
+                throw IOException("历史请求连接已切换。")
+            if (!url.encodedPath.startsWith("/api/memory/")) throw IOException("无效历史请求。")
+            return memoryRoute(context, request, memory)
+        }
         if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
         val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull() ?: return null
         val url = request.url

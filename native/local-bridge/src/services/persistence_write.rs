@@ -138,8 +138,8 @@ fn commit(root:&Path,changes:Vec<Change>)->Result<()> {
     recover(root)
 }
 pub(in crate::services::mcp_memory) fn locked<T>(state:&SharedStoreState, action:impl FnOnce()->Result<T>)->Result<T> {
-    // Android host HOME is not the selected Agent's HOME. No implicit writes
-    // or journal recovery in this mode, even if the paths happen to exist.
+    // Host requests must resolve their immutable guest HOME and hold the
+    // environment lease before entering this per-store lock.
     let p=target(&state.home_dir,Path::new(".antigem_bridge/.rust-persistence.lock"),true)?;
     let f=fs::OpenOptions::new().create(true).write(true).mode(0o600)
         .custom_flags(libc::O_NOFOLLOW).open(p)?;

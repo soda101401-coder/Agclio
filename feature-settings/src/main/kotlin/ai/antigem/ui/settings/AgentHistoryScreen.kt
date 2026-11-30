@@ -19,6 +19,9 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +43,9 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.material.icons.outlined.History
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -246,7 +252,37 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
     var error by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val busy = saving || removing
+    val context = LocalContext.current
+    var exporting by remember { mutableStateOf(false) }
+    var exportPending by remember { mutableStateOf(false) }
+    var exportComplete by remember { mutableStateOf(false) }
+    val exportFailure = stringResource(R.string.agclio_history_export_failed)
+    val busy = saving || removing || exporting || exportPending
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        exportPending = false
+        if (uri != null) {
+            val snapshot = original
+            exporting = true
+            error = null
+            exportComplete = false
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val stream = context.contentResolver.openOutputStream(uri, "wt")
+                            ?: throw java.io.IOException(exportFailure)
+                        stream.use { it.write(snapshot.toByteArray(Charsets.UTF_8)) }
+                    }
+                    exportComplete = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = e.message ?: exportFailure
+                } finally {
+                    exporting = false
+                }
+            }
+        }
+    }
 
     LaunchedEffect(chat.chatId) {
         loading = true
@@ -320,6 +356,27 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             error?.let {
                 Spacer(Modifier.height(10.dp))
                 DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+            }
+            Spacer(Modifier.height(8.dp))
+            DsButton(
+                text = stringResource(R.string.agclio_history_export_markdown),
+                onClick = {
+                    val filename = info.file.substringAfterLast('/').takeIf {
+                        it.endsWith(".md", ignoreCase = true) && it.none { c -> c == '\\' || c.isISOControl() }
+                    } ?: "history.md"
+                    exportComplete = false
+                    exportPending = true
+                    try { export.launch(filename) } catch (e: Exception) {
+                        exportPending = false
+                        error = e.message ?: exportFailure
+                    }
+                },
+                kind = DsButtonKind.OUTLINE,
+                enabled = !busy && !loading && failed == null,
+                loading = exporting
+            )
+            if (exportComplete) {
+                Text(stringResource(R.string.agclio_history_export_complete), style = AntiGemDesign.typography.rowSubtitle, color = muted)
             }
             Spacer(Modifier.height(8.dp))
             DsButton(

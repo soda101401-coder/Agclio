@@ -40,4 +40,7 @@
     <string name="project_checkpoints_screen_you_can_change_this_any_time_in">"你可以随时在“设置”→“项目检查点”中更改此设置。"</string>
     <string name="project_checkpoints_screen_keep_checkpoints">"保留检查点"</string>
     <string name="project_checkpoints_screen_not_for_this_project">"不适合这个项目"</string>
+    <string name="agclio_history_export_markdown">导出已保存的 Markdown</string>
+    <string name="agclio_history_export_complete">历史记录已导出。</string>
+    <string name="agclio_history_export_failed">无法导出历史记录。</string>
 </resources>

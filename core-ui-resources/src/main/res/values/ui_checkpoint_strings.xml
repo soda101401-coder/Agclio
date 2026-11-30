@@ -40,4 +40,7 @@
     <string name="project_checkpoints_screen_you_can_change_this_any_time_in">"You can change this any time in Settings → Project checkpoints."</string>
     <string name="project_checkpoints_screen_keep_checkpoints">"Keep checkpoints"</string>
     <string name="project_checkpoints_screen_not_for_this_project">"Not for this project"</string>
+    <string name="agclio_history_export_markdown">Export saved Markdown</string>
+    <string name="agclio_history_export_complete">History exported.</string>
+    <string name="agclio_history_export_failed">Could not export history.</string>
 </resources>
