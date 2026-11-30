@@ -435,6 +435,7 @@ class CodexBridgeClient(
 
     /** Starts installing ("install") or updating ("update") Codex on the server. */
     suspend fun startCliJob(action: String): Result<CodexCliJob> = runCatching {
+        require(action in setOf("install", "update"))
         if (!AuthPreferences.isRemoteEndpoint()) return@runCatching startLocalAgentCliJob(context, "codex", action)
         val r = CodexJson.decodeFromString<AgentCliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法开始 $action")
