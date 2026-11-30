@@ -1304,6 +1304,14 @@ class LocalPtySession(
         }
     }
 
+    /** A PTY exit notification alone does not prove its supervised process tree was reaped. */
+    suspend fun dedicatedExitConfirmed(): Boolean = withContext(Dispatchers.IO) {
+        val record = executionId ?: return@withContext false
+        val code = _exitCode.value ?: return@withContext false
+        persistentTerminalId == null && !isSsh && _isExited.value &&
+            LinuxEnvironmentLease.confirmed(context, record, code, false)
+    }
+
     fun close() {
         Log.d(TAG, "[$id] Closing session...")
         sessionScope.cancel()
