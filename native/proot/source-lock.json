@@ -74,7 +74,9 @@
         "0004",
         "0005",
         "0006",
-        "0007"
+        "0007",
+        "0008",
+        "0009"
       ],
       "files": [
         "src/extension/link2symlink/link2symlink.c",
@@ -193,6 +195,43 @@
       "activation": "--ashmem-memfd optional extension",
       "changes_default_behavior": false,
       "acceptance": "guest-ipc-probe.c seals/mapping, helper reap, actual ashmem",
+      "status": "candidate-unbuilt-unaccepted"
+    },
+    {
+      "id": "0008",
+      "file": "0008-openat2-resolution-candidate.patch",
+      "sha256": "437a1119578c0fdd50a23953476ff5ee13b6539524946890eb95460c072df1bc",
+      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
+      "order": 8,
+      "requires": [],
+      "exclusive_with": [
+        "0001"
+      ],
+      "files": [
+        "src/syscall/enter.c",
+        "src/tracee/seccomp.c"
+      ],
+      "activation": "always when included",
+      "changes_default_behavior": true,
+      "acceptance": "raw openat2 constraints/size/flags, normal and SIGSYS paths",
+      "status": "candidate-unbuilt-unaccepted"
+    },
+    {
+      "id": "0009",
+      "file": "0009-execveat-absolute-candidate.patch",
+      "sha256": "89d3282b01b6eb2b5234b06457d861e023f6c60b03843e653f9c9f09642b35ae",
+      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
+      "order": 9,
+      "requires": [],
+      "exclusive_with": [
+        "0001"
+      ],
+      "files": [
+        "src/syscall/enter.c"
+      ],
+      "activation": "always when included",
+      "changes_default_behavior": true,
+      "acceptance": "absolute path with invalid dirfd, relative non-AT_FDCWD, nonzero flags",
       "status": "candidate-unbuilt-unaccepted"
     }
   ]
