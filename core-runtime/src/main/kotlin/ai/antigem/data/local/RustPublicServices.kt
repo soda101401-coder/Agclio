@@ -143,8 +143,8 @@ object RustPublicServices {
 
     private fun explorerRoute(context: Context, request: Request): Request? {
         val path = request.url.encodedPath
-        val reads = setOf("/api/fs/roots", "/api/fs/browse", "/api/fs/stat", "/api/fs/search", "/api/fs/raw")
-        val writes = setOf("/api/fs/new", "/api/fs/rename", "/api/fs/chmod", "/api/fs/delete", "/api/fs/transfer")
+        val reads = setOf("/api/fs/roots", "/api/fs/browse", "/api/fs/stat", "/api/fs/search", "/api/fs/raw", "/api/fs/archive/list")
+        val writes = setOf("/api/fs/new", "/api/fs/rename", "/api/fs/chmod", "/api/fs/delete", "/api/fs/transfer", "/api/fs/compress", "/api/fs/extract")
         val jsonWrite = request.method == "POST" && path in writes
         if (!(request.method == "GET" && path in reads || request.method == "POST" && path == "/api/fs/upload" || jsonWrite)) return null
         val target = request.url.newBuilder()
@@ -164,6 +164,16 @@ object RustPublicServices {
                     val sources = payload.getJSONArray("sources")
                     payload.put("sources", JSONArray((0 until sources.length()).map { projectPath(context, sources.getString(it), false) }))
                     payload.put("targetDir", projectPath(context, payload.getString("targetDir"), true))
+                }
+                "/api/fs/compress" -> {
+                    val sources = payload.getJSONArray("sources")
+                    payload.put("sources", JSONArray((0 until sources.length()).map { projectPath(context, sources.getString(it), false) }))
+                    payload.put("target", projectPath(context, payload.getString("target"), false))
+                }
+                "/api/fs/extract" -> {
+                    payload.put("path", projectPath(context, payload.getString("path"), false))
+                    val targetDir = payload.optString("targetDir")
+                    if (targetDir.isNotBlank()) payload.put("targetDir", projectPath(context, targetDir, true))
                 }
                 "/api/fs/delete" -> {
                     val paths = payload.getJSONArray("paths")

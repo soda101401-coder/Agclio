@@ -130,3 +130,5 @@ Rust standalone 路由现在直接读取既有 `.antigem_bridge/memory/state.jso
 补齐 standalone Checkpoint projects 真实项目枚举、记录数量和存储体积；修复事务重复目标校验、历史身份冲突、空历史删除 tombstone，并将同步磁盘锁和读取移至 blocking worker。Android Host 仍待正确 HOME 绑定；未启用快照写入或恢复。旧 Go 与 Rust 不可并发写同一 HOME。源码变更未编译/运行。
 
 - `/api/fs/transfer`：接入 FileExplorerApi 批量复制/移动契约及逐项结果；复制在目标目录私有暂存后发布，移动使用原子 rename；拒绝将目录移入自身、符号链接/特殊文件复制及越界，支持 rename/skip/overwrite，覆盖非空目录与跨设备移动暂明确报错，不删除原目标或原文件。复制大小/节点受限；实时进度与取消未接入。删除旧未使用的 Rust transfer handler，Go 兼容入口保留。未构建、未运行测试。
+
+- `/api/fs/compress`、`/api/fs/extract`、`/api/fs/archive/list`：接入 FileExplorerApi 现有请求，生成 ZIP，支持 ZIP/JAR/APK/AAR/WHL/EPUB、TAR、TGZ、GZ 解压（GZ 单文件不可浏览），2000 项浏览上限；复用 Cargo 已有 zip/tar/flate2，暂未支持原 Go 的 bzip2。描述符约束源和目标，拒绝路径穿越、归档链接/特殊文件及重复文件名；归档全量检查后发布，默认新目录原子发布，显式已有目标按顶层项避让冲突、逐项发布（不保证全局事务），显式覆盖暂拒绝。8 GiB/10 万项限制，压缩目标不允许置于源目录内，尚无实时进度/即时取消。删除被替换的旧 Rust 归档 handler。未构建、未运行测试。

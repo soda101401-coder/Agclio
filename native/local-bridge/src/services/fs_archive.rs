@@ -1,0 +1,303 @@
+//! Archive operations for the shared workspace. Never unpack through an
+//! archive-provided link or write directly into a pre-existing destination.
+use super::{
+    fs::FsState,
+    fs_actions::{inside, open_directory, rename_entry, result_response, unique_name, Stage},
+    fs_stream::{c_name, open_at, parent_and_name},
+};
+use axum::{extract::{Query, State}, response::Response, Json};
+use flate2::read::GzDecoder;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    collections::HashSet, ffi::{CString, OsStr}, fs::{self, File}, io::{self, Read},
+    os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::MetadataExt}},
+    path::{Component, Path, PathBuf},
+};
+use tar::Archive;
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
+
+const MAX_BYTES: u64 = 8u64 << 30;
+const MAX_ENTRIES: usize = 100_000;
+const LIST_LIMIT: usize = 2000;
+
+fn invalid(message: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, message) }
+fn zip_error(e: zip::result::ZipError) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, e.to_string()) }
+fn mkdir(dir: &File, name: &OsStr) -> io::Result<()> {
+    let name = c_name(name)?;
+    if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o755) } == 0 { Ok(()) }
+    else { Err(io::Error::last_os_error()) }
+}
+fn open_source(root: &Path, path: &Path) -> io::Result<(File, CString)> {
+    let (parent, _, name) = parent_and_name(root, path)?;
+    let f = open_at(&parent, OsStr::from_bytes(name.as_bytes()), libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
+    Ok((f, name))
+}
+fn archive_file(root: &Path, path: &Path) -> io::Result<File> {
+    let (file, _) = open_source(root, path)?;
+    if !file.metadata()?.is_file() { return Err(invalid("not a regular archive file")); }
+    Ok(file)
+}
+fn publish_unique(from: &File, source: &CString, to: &File, name: &CString) -> io::Result<CString> {
+    for i in 1..=10_000 {
+        let candidate = unique_name(name, i)?;
+        match rename_entry(from, source, to, &candidate, false) {
+            Ok(()) => return Ok(candidate),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("could not reserve archive destination"))
+}
+struct Budget { entries: usize, bytes: u64, files: usize }
+impl Budget {
+    fn new() -> Self { Self { entries: MAX_ENTRIES, bytes: MAX_BYTES, files: 0 } }
+    fn entry(&mut self) -> io::Result<()> {
+        if self.entries == 0 { return Err(invalid("archive entry limit exceeded")); }
+        self.entries -= 1;
+        Ok(())
+    }
+    fn copy(&mut self, input: &mut impl Read, output: &mut impl io::Write, expected: Option<u64>) -> io::Result<()> {
+        if expected.is_some_and(|n| n > self.bytes) { return Err(invalid("archive size limit exceeded")); }
+        let cap = expected.unwrap_or(self.bytes).min(self.bytes);
+        let n = io::copy(&mut input.take(cap.saturating_add(1)), output)?;
+        if n > self.bytes || expected.is_some_and(|len| len != n) { return Err(invalid("archive size mismatch or limit exceeded")); }
+        self.bytes -= n;
+        self.files += 1;
+        Ok(())
+    }
+}
+
+fn zip_item(zip: &mut ZipWriter<File>, mut file: File, name: &str, depth: usize, budget: &mut Budget) -> io::Result<()> {
+    if depth > 128 { return Err(invalid("archive directory depth exceeded")); }
+    budget.entry()?;
+    let meta = file.metadata()?;
+    let opts = SimpleFileOptions::default().unix_permissions(meta.mode() & 0o777);
+    if meta.is_dir() {
+        zip.add_directory(format!("{name}/"), opts).map_err(zip_error)?;
+        for item in fs::read_dir(format!("/proc/self/fd/{}", file.as_raw_fd()))? {
+            let item = item?;
+            let basename = item.file_name();
+            let component = basename.to_str().ok_or_else(|| invalid("non-UTF8 archive name"))?;
+            if component.contains('\\') { return Err(invalid("invalid archive name")); }
+            let child = match open_at(&file, &basename, libc::O_RDONLY | libc::O_NONBLOCK, 0) {
+                Ok(child) => child,
+                Err(e) if e.raw_os_error() == Some(libc::ELOOP) => continue,
+                Err(e) => return Err(e),
+            };
+            let m = child.metadata()?;
+            if m.is_file() || m.is_dir() { zip_item(zip, child, &format!("{name}/{component}"), depth + 1, budget)?; }
+        }
+    } else if meta.is_file() {
+        zip.start_file(name, opts.compression_method(CompressionMethod::Deflated).large_file(meta.len() >= u32::MAX as u64)).map_err(zip_error)?;
+        budget.copy(&mut file, zip, Some(meta.len()))?;
+        if file.metadata()?.modified()? != meta.modified()? { return Err(io::Error::other("source changed during compression")); }
+    } else { return Err(invalid("unsupported archive source")); }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct CompressReq { sources: Vec<String>, target: String }
+fn compress_sync(state: FsState, req: CompressReq) -> io::Result<Value> {
+    if req.sources.is_empty() || req.sources.len() > 1000 { return Err(invalid("invalid archive source count")); }
+    let target = if req.target.to_lowercase().ends_with(".zip") { req.target } else { format!("{}.zip", req.target) };
+    let (dest, shown, name) = parent_and_name(&state.projects_dir, Path::new(&target))?;
+    let mut sources = Vec::new();
+    let mut names = HashSet::new();
+    for source in req.sources {
+        let (file, name) = open_source(&state.projects_dir, Path::new(&source))?;
+        let label = name.to_str().map_err(|_| invalid("non-UTF8 archive name"))?.to_owned();
+        if label.contains('\\') || !names.insert(label.clone()) { return Err(invalid("duplicate or invalid archive root name")); }
+        if file.metadata()?.is_dir() && inside(&file, &dest)? { return Err(invalid("archive destination is inside a source directory")); }
+        sources.push((file, label));
+    }
+    let stage = Stage::new(&dest)?;
+    let output = open_at(&stage.dir, OsStr::new("archive"), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600)?;
+    let mut zip = ZipWriter::new(output);
+    let mut budget = Budget::new();
+    for (file, label) in sources { zip_item(&mut zip, file, &label, 0, &mut budget)?; }
+    let output = zip.finish().map_err(zip_error)?;
+    output.sync_all()?;
+    let size = output.metadata()?.len();
+    let name = publish_unique(&stage.dir, &CString::new("archive").unwrap(), &dest, &name)?;
+    Ok(json!({"success": true, "path": shown.join(OsStr::from_bytes(name.as_bytes())).to_string_lossy(), "files": budget.files, "size": size}))
+}
+pub async fn compress(State(state): State<FsState>, Json(req): Json<CompressReq>) -> Response {
+    result_response(tokio::task::spawn_blocking(move || compress_sync(state, req)).await.map_err(|e| io::Error::other(e.to_string())).and_then(|r| r))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind { Zip, Tar, Tgz, Gz }
+fn kind(path: &Path) -> io::Result<(Kind, String)> {
+    let name = path.file_name().and_then(OsStr::to_str).ok_or_else(|| invalid("invalid archive name"))?;
+    let lower = name.to_lowercase();
+    for (suffix, kind) in [
+        (".tar.gz", Kind::Tgz), (".tgz", Kind::Tgz), (".tar", Kind::Tar),
+        (".zip", Kind::Zip), (".jar", Kind::Zip), (".apk", Kind::Zip), (".aar", Kind::Zip),
+        (".whl", Kind::Zip), (".epub", Kind::Zip), (".gz", Kind::Gz)
+    ] {
+        if lower.ends_with(suffix) && name.len() > suffix.len() { return Ok((kind, name[..name.len()-suffix.len()].to_owned())); }
+    }
+    Err(invalid("unsupported archive format"))
+}
+fn relative_name(path: &Path) -> io::Result<PathBuf> {
+    let mut result = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(name) if !name.as_bytes().contains(&b'\\') => result.push(name),
+            Component::CurDir => {},
+            _ => return Err(invalid("unsafe archive entry path")),
+        }
+        if result.components().count() > 128 { return Err(invalid("archive path too deep")); }
+    }
+    Ok(result)
+}
+fn ensure_dir(parent: &File, name: &OsStr) -> io::Result<File> {
+    match mkdir(parent, name) {
+        Ok(()) => {},
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {},
+        Err(e) => return Err(e),
+    }
+    open_at(parent, name, libc::O_RDONLY | libc::O_DIRECTORY, 0)
+}
+fn unpack_item(root: &File, name: &Path, is_dir: bool, reader: &mut impl Read, size: Option<u64>, budget: &mut Budget) -> io::Result<()> {
+    budget.entry()?;
+    let path = relative_name(name)?;
+    if path.as_os_str().is_empty() { return if is_dir { Ok(()) } else { Err(invalid("empty archive entry")) }; }
+    let mut current = root.try_clone()?;
+    let mut parts = path.components().peekable();
+    while let Some(Component::Normal(name)) = parts.next() {
+        if parts.peek().is_some() || is_dir {
+            current = ensure_dir(&current, name)?;
+        } else {
+            let mut output = open_at(&current, name, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o644)?;
+            budget.copy(reader, &mut output, size)?;
+            output.sync_all()?;
+        }
+    }
+    Ok(())
+}
+fn unpack_tar(root: &File, reader: impl Read, budget: &mut Budget) -> io::Result<()> {
+    // Cap decompressed headers and padding as well as regular file content.
+    let mut archive = Archive::new(reader.take(MAX_BYTES + (256 << 20)));
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        let ty = entry.header().entry_type();
+        if !ty.is_file() && !ty.is_dir() { return Err(invalid("archive contains links or special files")); }
+        let path = entry.path()?.into_owned();
+        let size = entry.size();
+        unpack_item(root, &path, ty.is_dir(), &mut entry, Some(size), budget)?;
+    }
+    Ok(())
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractReq {
+    path: String,
+    #[serde(default)]
+    target_dir: String,
+    #[serde(default)]
+    overwrite: bool,
+}
+fn extract_sync(state: FsState, req: ExtractReq) -> io::Result<Value> {
+    if req.overwrite { return Err(invalid("archive overwrite is not supported; existing entries are preserved")); }
+    let path = Path::new(&req.path);
+    let (kind, stem) = kind(path)?;
+    let input = archive_file(&state.projects_dir, path)?;
+    let explicit = !req.target_dir.trim().is_empty();
+    let dest_path = if explicit { PathBuf::from(&req.target_dir) } else {
+        path.parent().ok_or_else(|| invalid("archive has no parent"))?.to_owned()
+    };
+    let dest = open_directory(&state.projects_dir, &dest_path)?;
+    let stage = Stage::new(&dest)?;
+    let root = ensure_dir(&stage.dir, OsStr::new("payload"))?;
+    let mut budget = Budget::new();
+    match kind {
+        Kind::Zip => {
+            let mut archive = ZipArchive::new(input).map_err(zip_error)?;
+            if archive.len() > MAX_ENTRIES { return Err(invalid("archive entry limit exceeded")); }
+            for i in 0..archive.len() {
+                let mut entry = archive.by_index(i).map_err(zip_error)?;
+                let mode = entry.unix_mode().unwrap_or(0) & 0o170000;
+                if !matches!(mode, 0 | 0o100000 | 0o040000) { return Err(invalid("archive contains links or special files")); }
+                let name = PathBuf::from(entry.name());
+                let is_dir = entry.is_dir();
+                let size = entry.size();
+                unpack_item(&root, &name, is_dir, &mut entry, Some(size), &mut budget)?;
+            }
+        }
+        Kind::Tar => unpack_tar(&root, input, &mut budget)?,
+        Kind::Tgz => unpack_tar(&root, GzDecoder::new(input), &mut budget)?,
+        Kind::Gz => unpack_item(&root, Path::new(&stem), false, &mut GzDecoder::new(input), None, &mut budget)?,
+    }
+    let result_dir = if !explicit && kind != Kind::Gz {
+        let name = c_name(OsStr::new(&stem))?;
+        let name = publish_unique(&stage.dir, &CString::new("payload").unwrap(), &dest, &name)?;
+        dest_path.join(OsStr::from_bytes(name.as_bytes()))
+    } else {
+        // The entire archive is validated before publishing. Each top-level
+        // entry is installed atomically under an unused name.
+        let names: Vec<_> = fs::read_dir(format!("/proc/self/fd/{}", root.as_raw_fd()))?
+            .map(|item| item.map(|e| e.file_name())).collect::<io::Result<_>>()?;
+        for name in names {
+            let name = c_name(&name)?;
+            publish_unique(&root, &name, &dest, &name)?;
+        }
+        dest_path
+    };
+    Ok(json!({"success": true, "targetDir": result_dir.to_string_lossy(), "files": budget.files}))
+}
+pub async fn extract(State(state): State<FsState>, Json(req): Json<ExtractReq>) -> Response {
+    result_response(tokio::task::spawn_blocking(move || extract_sync(state, req)).await.map_err(|e| io::Error::other(e.to_string())).and_then(|r| r))
+}
+
+#[derive(Deserialize)]
+pub struct ListQuery { path: String }
+fn list_tar(reader: impl Read) -> io::Result<(Vec<Value>, bool)> {
+    let mut archive = Archive::new(reader.take(MAX_BYTES + (256 << 20)));
+    let mut out = Vec::new();
+    let mut total = 0u64;
+    for entry in archive.entries()? {
+        let entry = entry?;
+        if out.len() == LIST_LIMIT || total.saturating_add(entry.size()) > MAX_BYTES { return Ok((out, true)); }
+        total += entry.size();
+        out.push(json!({"name": entry.path()?.to_string_lossy(), "size": entry.size(), "isDir": entry.header().entry_type().is_dir()}));
+    }
+    Ok((out, false))
+}
+fn list_sync(state: FsState, req: ListQuery) -> io::Result<Value> {
+    let path = Path::new(&req.path);
+    let (kind, _) = kind(path)?;
+    let file = archive_file(&state.projects_dir, path)?;
+    let (entries, truncated) = match kind {
+        Kind::Zip => {
+            let mut archive = ZipArchive::new(file).map_err(zip_error)?;
+            let mut entries = Vec::new();
+            for i in 0..archive.len().min(LIST_LIMIT) {
+                let entry = archive.by_index(i).map_err(zip_error)?;
+                entries.push(json!({"name": entry.name(), "size": entry.size(), "isDir": entry.is_dir()}));
+            }
+            (entries, archive.len() > LIST_LIMIT)
+        }
+        Kind::Tar => list_tar(file)?,
+        Kind::Tgz => list_tar(GzDecoder::new(file))?,
+        Kind::Gz => return Err(invalid("not a browsable archive")),
+    };
+    Ok(json!({"success": true, "entries": entries, "truncated": truncated}))
+}
+pub async fn list(State(state): State<FsState>, Query(req): Query<ListQuery>) -> Response {
+    result_response(tokio::task::spawn_blocking(move || list_sync(state, req)).await.map_err(|e| io::Error::other(e.to_string())).and_then(|r| r))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reject_escape_paths() {
+        assert!(relative_name(Path::new("../escape")).is_err());
+        assert!(relative_name(Path::new("/etc/passwd")).is_err());
+        assert!(relative_name(Path::new("dir/../../escape")).is_err());
+        assert!(relative_name(Path::new("dir\\escape")).is_err());
+        assert_eq!(relative_name(Path::new("./folder/file")).unwrap(), PathBuf::from("folder/file"));
+    }
+}

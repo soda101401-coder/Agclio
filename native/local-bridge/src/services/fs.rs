@@ -6,7 +6,6 @@ use axum::{
     Json,
 };
 use base64::Engine as _;
-use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -18,8 +17,6 @@ use std::{
     path::{Component, Path, PathBuf},
     time::UNIX_EPOCH,
 };
-use tar::{Archive, Builder};
-use zip::ZipArchive;
 
 #[derive(Clone)]
 pub struct FsState {
@@ -953,156 +950,6 @@ pub async fn fs_chmod(Json(req): Json<ChmodReq>) -> Response {
         Ok(()) => Json(json!({"success": true})).into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct CompressReq {
-    pub sources: Vec<String>,
-    pub destination: String,
-}
-
-pub async fn fs_compress(Json(req): Json<CompressReq>) -> Response {
-    let res = (|| -> io::Result<()> {
-        let out = File::create(&req.destination)?;
-        let enc = GzEncoder::new(out, Compression::default());
-        let mut tar = Builder::new(enc);
-        for src in &req.sources {
-            let p = Path::new(src);
-            let name = p
-                .file_name()
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid source"))?;
-            if p.is_dir() {
-                tar.append_dir_all(name, p)?;
-            } else {
-                tar.append_path_with_name(p, name)?;
-            }
-        }
-        tar.finish()?;
-        Ok(())
-    })();
-    match res {
-        Ok(()) => Json(json!({"success": true, "path": req.destination})).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct ExtractReq {
-    pub archive: String,
-    pub destination: String,
-}
-
-pub async fn fs_extract(Json(req): Json<ExtractReq>) -> Response {
-    let archive = Path::new(&req.archive);
-    let dest = Path::new(&req.destination);
-    let lower = req.archive.to_ascii_lowercase();
-    let res = if lower.ends_with(".zip") {
-        (|| -> io::Result<()> {
-            fs::create_dir_all(dest)?;
-            let f = File::open(archive)?;
-            let mut zip = ZipArchive::new(f)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-            for i in 0..zip.len() {
-                let mut entry = zip
-                    .by_index(i)
-                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-                let Some(rel) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
-                    continue;
-                };
-                let target = dest.join(rel);
-                if entry.is_dir() {
-                    fs::create_dir_all(&target)?;
-                } else {
-                    if let Some(p) = target.parent() {
-                        fs::create_dir_all(p)?;
-                    }
-                    let mut out = File::create(&target)?;
-                    io::copy(&mut entry, &mut out)?;
-                }
-            }
-            Ok(())
-        })()
-    } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
-        fs::create_dir_all(dest)
-            .and_then(|_| crate::components::extract::unpack_tar_gz(archive, dest, ""))
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "unsupported archive format",
-        ))
-    };
-    match res {
-        Ok(()) => Json(json!({"success": true})).into_response(),
-        Err(e) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
-    }
-}
-
-pub async fn fs_archive_list(Query(q): Query<PathQuery>) -> Response {
-    let Some(p) = q.path else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"success": false, "error": "missing path"})),
-        )
-            .into_response();
-    };
-    let lower = p.to_ascii_lowercase();
-    let mut entries = Vec::new();
-    let res = if lower.ends_with(".zip") {
-        File::open(&p)
-            .and_then(|f| {
-                ZipArchive::new(f)
-                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
-            })
-            .and_then(|mut zip| {
-                for i in 0..zip.len().min(5000) {
-                    if let Ok(e) = zip.by_index(i) {
-                        entries.push(json!({
-                            "name": e.name(),
-                            "size": e.size(),
-                            "isDir": e.is_dir(),
-                        }));
-                    }
-                }
-                Ok(())
-            })
-    } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
-        File::open(&p).and_then(|f| {
-            let mut tar = Archive::new(GzDecoder::new(f));
-            for entry in tar.entries()?.take(5000) {
-                if let Ok(e) = entry {
-                    if let Ok(path) = e.path() {
-                        entries.push(json!({
-                            "name": path.to_string_lossy(),
-                            "size": e.header().size().unwrap_or(0),
-                            "isDir": e.header().entry_type().is_dir(),
-                        }));
-                    }
-                }
-            }
-            Ok(())
-        })
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "unsupported archive format",
-        ))
-    };
-    match res {
-        Ok(()) => Json(json!({"success": true, "entries": entries})).into_response(),
-        Err(e) => (
-            StatusCode::BAD_REQUEST,
             Json(json!({"success": false, "error": e.to_string()})),
         )
             .into_response(),
