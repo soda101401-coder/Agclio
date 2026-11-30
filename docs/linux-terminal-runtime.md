@@ -83,3 +83,17 @@ Android 17 上按 Default / file-backed / PRoot 交替测量，各运行 10 次�
 The existing Rust supervisor uses a per-execution lease and session-status-v1; a released lease with a running snapshot is reported LOST. Android previously pruned records even when the status query returned null. Cleanup now requires an explicit terminal state with matching identity; discovery and inspection reject symbolic-link record directories and status files. Missing supervisor/status is unknown, not proof of exit. Foreground notifications count non-exited terminal sessions and read actual wake-lock held state. Regression test sources added; not executed.
 
 The current TermuxService/AntiGemService is in the application process and the Rust owned PTY launch passes that process's PID. The PTY relay treats input EOF as cancellation. Cross-process session ownership, detached output buffering/replay and authenticated IPC must therefore be designed together before moving process ownership to a separate Android service. Do not remove parent-death checks or treat session-status as a reconnect protocol. Existing Termux tmux restoration remains intact.
+
+### 第一阶段续接：Guest 身份及硬链接能力边界
+
+独立 PRoot 统一以 -0 提供 guest UID/GID 0（非 Android root），从普通 guest passwd 的 root 记录读取默认 HOME/SHELL，补齐 USER/LOGNAME、LANG=C.UTF-8、XDG 配置/数据/缓存路径；显式请求环境优先，不修改 passwd、group、home、profile，时区继续由 guest libc 的 /etc/localtime 或显式 TZ 决定。启动时设置 umask 022，login shell 可覆盖。XDG_RUNTIME_DIR 的会话所有权待生命周期阶段，不伪造。Crest 与旧 Termux 启动不变。
+
+PRoot 接入原生 --sysvipc；其 src/extension/sysvipc/sysvipc.c INITIALIZATION/INHERIT_CHILD 为单 tracer tree 创建/共享 namespace，不等于跨独立会话共享。原有 /dev/shm、proc、fd 语义保持；未扩大 /dev 或 /sys 绑定，不以目录可读或合成文件宣称真实 IPC/资源状态。POSIX shm、memfd、ashmem、futex、Unix socket、inotify、O_TMPFILE/linkat、mountinfo、uptime、pts 和 /sys 的实际语义待设备验收。
+
+LinuxCompatibility 继续使用已有缓存和普通/兼容模式探测。区分真实硬链接、隔离模拟硬链接、guest 身份、文件权限、flock、APT/dpkg 前置条件；增加链接写入/重命名/删除、子进程退出及覆盖重命名检查。工具缺失为未知，不自动安装。APT/dpkg 前置条件不代表可实际安装软件。未执行编译或测试。
+
+硬链接模拟仅进入隔离探测：原生链接不可用时使用 --link2symlink + PROOT_L2S_DIR，在 rootfs 同级 hardlink-probes 下每次独立目录中验证，不映射共享工程或 workspace，不使用 Android cache；成功后仅尝试删除空目录，失败或残余数据保留。正式会话不自动启用模拟或迁移 rootfs；独立 Crest 和普通 PRoot 都拒绝已有非空/不安全 .l2s 元数据，而不是将其作为普通符号链接处理。旧 Termux 容器保持原逻辑。当前无跨执行器会话独占协议，不能保证已经运行的不同执行器之间的转换安全。
+
+上游依据：Termux PRoot 固定 52d65a4dc140ca554d241a1438ddd4f6b00c9813 的 src/cli/proot.c、proot.h、src/extension/link2symlink/link2symlink.c（get_l2s_directory、open_l2s_directory、link/rename/unlink 回调、linkat from fd、statx）及 src/extension/sysvipc/sysvipc.c。PRoot-Distro 的 proot_distro/commands/login/proot_cmd.py、proot_distro/l2s.py 和 proot_distro/shm.py 使用 -i、link2symlink、sysvipc、容器独立 backing 和 shm。Horus 固定 2537d3f535a95940d25c9d1ad383e03f24075dfd 的 ProotSessionLauncher.kt 和测试采用 -0/-i、同路径 backing bind，记录 npm 并发 link/unlink/chmod 失败；其 O_TMPFILE fallback 依赖自身补丁，不能直接当作当前 5.1.107.102 支持。参考均未整段移植。
+
+第二阶段阻塞：link2symlink 对整个 tracer tree 生效，当前普通启动必绑定共享工程；需在 src/extension/link2symlink/link2symlink.c 比对路径范围、跨绑定 rename/EXDEV、并发引用计数与锁、fd/linkat 和 O_TMPFILE，再决定真实启用条件及持久 .l2s 元数据迁移/跨执行器互斥。不能用 Kotlin 复制文件替代硬链接。未替换预编译执行器。需真机验证 Ubuntu 24.04 apt update/install/remove/reinstall、_apt 权限、dpkg maintainer scripts、跨进程 fcntl/flock、共享内存跨进程实际读写、IPC 与进程退出回收；测试源码未运行。本次只完成第一阶段可安全落地的子集，不能声明完整包管理可用。

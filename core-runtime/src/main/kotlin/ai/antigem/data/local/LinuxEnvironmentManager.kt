@@ -439,7 +439,8 @@ object LinuxEnvironmentManager {
 
     private fun prootPlan(
         context: Context, root: File, argv: List<String>, workspace: String, projects: String,
-        guestCwd: String, guestEnv: Map<String, String>, compatibility: Boolean, libc: RuntimeLibc
+        guestCwd: String, guestEnv: Map<String, String>, compatibility: Boolean, libc: RuntimeLibc,
+        isolatedProbe: Boolean = false, hardlinkBacking: File? = null
     ): LocalPtyLaunch {
         val native = File(context.applicationInfo.nativeLibraryDir)
         val executable = checkNotNull(prootExecutable(context)) { "This command requires the packaged kernel-exec backend" }
@@ -453,22 +454,37 @@ object LinuxEnvironmentManager {
         val procBinds = LinuxSystemBindings.prepareProcFallbacks(
             root, File("/proc"), LinuxSystemBindings.bootTimeSeconds)
         val args = buildList {
-            addAll(listOf("proot", "-r", root.absolutePath))
+            // Fake UID/GID is guest-only; Android still runs as the app UID.
+            addAll(listOf("proot", "-0", "-r", root.absolutePath))
+            add("--sysvipc")
+            if (hardlinkBacking != null) {
+                require(isolatedProbe)
+                add("--link2symlink")
+                val backing = hardlinkBacking.canonicalPath
+                addAll(listOf("-b", "$backing:$backing"))
+                // Keep the probe's source files and backing on the same private
+                // filesystem, without using an existing guest /tmp or workspace.
+                addAll(listOf("-b", "$backing:/tmp"))
+            }
             LinuxSystemBindings.deviceBinds(File("/dev")).forEach { addAll(listOf("-b", it)) }
             // Preserve live process directories; overlay only unreadable global entries.
             addAll(listOf("-b", "/proc"))
             procBinds.forEach { addAll(listOf("-b", it)) }
-            addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
-            if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
+            if (!isolatedProbe) {
+                addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
+                if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
+            }
             addAll(listOf("-w", guestCwd, "/usr/bin/env", "-i"))
             addAll(effectiveGuestEnv.map { (key, value) -> "$key=$value" })
+            addAll(listOf("/bin/sh", "-c", "umask 022; exec \"\$@\"", "sh"))
             addAll(argv)
         }
         val environment = AndroidHostRuntime.environment(context) + mapOf(
             "PROOT_LOADER" to loader.absolutePath,
             "PROOT_TMP_DIR" to scratch.absolutePath,
             "LD_LIBRARY_PATH" to native.absolutePath
-        ) + if (compatibility) mapOf("PROOT_NO_SECCOMP" to "1") else emptyMap()
+        ) + (if (compatibility) mapOf("PROOT_NO_SECCOMP" to "1") else emptyMap()) +
+            (hardlinkBacking?.let { mapOf("PROOT_L2S_DIR" to it.canonicalPath) } ?: emptyMap())
         return LocalPtyLaunch(executable.absolutePath, context.filesDir.absolutePath,
             args.toTypedArray(), environment.map { "${it.key}=${it.value}" }.toTypedArray())
     }
@@ -520,17 +536,27 @@ object LinuxEnvironmentManager {
             require(bridge == null && bridgeHandoff == null && tools.mounts.isEmpty() && tools.sdk == null) { "PRoot does not provide read-only shared mounts" }
             val executor = checkNotNull(prootExecutable(context)) { "The packaged PRoot executor is unavailable" }
             val loader = File(executor.parentFile, "libagclio_proot_loader.so")
-            val compatibility = LinuxCompatibility.prootMode(context, root, executor, loader) { mode, probe ->
-                prootPlan(context, root, probe, "", projects, "/", guestEnv, mode, distro.libc)
+            require(!LinuxSystemBindings.hasHardlinkMetadata(root)) {
+                "PRoot hardlink metadata requires isolated repair or migration"
+            }
+            val identity = LinuxSystemBindings.guestIdentity(root, guestEnv - "HOME")
+            val finalIdentity = LinuxSystemBindings.guestIdentity(root, (guestEnv - "HOME") + request.environment)
+            val compatibility = LinuxCompatibility.prootMode(context, root, executor, loader) { mode, backing, probe ->
+                prootPlan(context, root, probe, "", projects, "/", identity, mode, distro.libc,
+                    isolatedProbe = true, hardlinkBacking = backing)
             }
             val nodeEnvironment = tools.privateTools[SharedTool.NODE]?.let { guest ->
                 val binary = "$guest/bin/node"
                 LinuxCompatibility.nodeEnvironment(context, root, executor, File(root, binary.removePrefix("/")), binary) { probe, flags ->
-                    prootPlan(context, root, probe, "", projects, "/root", guestEnv + flags, compatibility, distro.libc)
+                    prootPlan(context, root, probe, "", projects, identity.getValue("HOME"), identity + flags, compatibility, distro.libc)
                 }
             }.orEmpty()
-            return prootPlan(context, root, command, workspace, projects, guestCwd,
-                guestEnv + nodeEnvironment + request.environment, compatibility, distro.libc)
+            val cwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
+            return prootPlan(context, root, command, workspace, projects, cwd,
+                finalIdentity + nodeEnvironment + request.environment, compatibility, distro.libc)
+        }
+        require(!LinuxSystemBindings.hasHardlinkMetadata(root)) {
+            "This rootfs contains PRoot hardlink metadata; Crest cannot safely interpret it"
         }
         require(supported(context)) { "Crest-Chroot is unavailable" }
         val crest = distro.crestExecutable(context)

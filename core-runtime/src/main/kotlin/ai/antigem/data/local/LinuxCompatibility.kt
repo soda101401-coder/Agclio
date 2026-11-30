@@ -15,7 +15,21 @@ internal object LinuxCompatibility {
     private data class Stamp(val path: String, val length: Long, val modified: Long)
 
     enum class HardLinks { UNKNOWN, AVAILABLE, UNAVAILABLE }
-    data class ProotCapabilities(val compatibilityMode: Boolean, val hardLinks: HardLinks)
+    enum class Capability { UNKNOWN, AVAILABLE, UNAVAILABLE }
+    data class ProotCapabilities(
+        val compatibilityMode: Boolean,
+        val hardLinks: HardLinks,
+        val simulatedHardLinks: HardLinks = HardLinks.UNKNOWN,
+        val identity: Capability = Capability.UNKNOWN,
+        val permissions: Capability = Capability.UNKNOWN,
+        val fileLocks: Capability = Capability.UNKNOWN,
+        val packagePrerequisites: Capability = Capability.UNKNOWN
+    )
+    internal fun result(output: String, name: String): Capability = when {
+        output.lineSequence().any { it == "$name=unavailable" } -> Capability.UNAVAILABLE
+        output.lineSequence().any { it == "$name=available" } -> Capability.AVAILABLE
+        else -> Capability.UNKNOWN
+    }
     private val environmentModes = ConcurrentHashMap<Key, ProotCapabilities>()
     fun prootCapabilities(root: File, executor: File, loader: File): ProotCapabilities? =
         environmentModes[key(root, File(root, "etc/os-release"), File(root, "usr/bin/env"), executor, loader)]
@@ -35,31 +49,29 @@ internal object LinuxCompatibility {
     )
 
     fun prootMode(context: Context, root: File, executor: File, loader: File,
-        plan: (Boolean, List<String>) -> LocalPtyLaunch): Boolean {
+        plan: (Boolean, File?, List<String>) -> LocalPtyLaunch): Boolean {
         val key = key(root, File(root, "etc/os-release"), File(root, "usr/bin/env"), executor, loader)
         return environmentModes.computeIfAbsent(key) {
-            val argv = listOf("/bin/sh", "-ec", """
-                d=${'$'}(mktemp -d /tmp/agclio-probe.XXXXXX)
-                trap 'rm -rf "${'$'}d"' EXIT
-                (printf agclio > "${'$'}d/marker") & wait "${'$'}!"
-                if ln "${'$'}d/marker" "${'$'}d/link" 2>/dev/null &&
-                    printf changed > "${'$'}d/link" &&
-                    test "${'$'}(cat "${'$'}d/marker")" = changed; then
-                    printf '%s\n' 'hardlink=available'
-                else
-                    printf '%s\n' 'hardlink=unavailable'
-                fi
-                printf agclio > "${'$'}d/marker"
-                mv "${'$'}d/marker" "${'$'}d/renamed"
-                test "${'$'}(cat "${'$'}d/renamed")" = agclio
-            """.trimIndent())
-            val normal = probe(context, plan(false, argv))
-            if (normal != null) ProotCapabilities(false, hardLinkResult(normal))
-            else {
-                val compatible = probe(context, plan(true, argv))
-                    ?: error("PRoot could not run the Linux file and child-process probe")
-                ProotCapabilities(true, hardLinkResult(compatible))
-            }
+            val argv = listOf("/bin/sh", "-ec", filesystemProbe)
+            val normal = probe(context, plan(false, null, argv))
+            val compatible = normal == null
+            val output = normal ?: probe(context, plan(true, null, argv))
+                ?: error("PRoot could not run the Linux file and child-process probe")
+            val native = hardLinkResult(output)
+            // The extension is global to a tracer tree. Do not expose shared
+            // project files to simulated links or silently migrate the rootfs.
+            val simulated = if (native == HardLinks.UNAVAILABLE) {
+                runCatching {
+                    val backing = LinuxSystemBindings.hardlinkProbeDirectory(root)
+                    val result = probe(context, plan(compatible, backing, argv))
+                    // Only remove an empty directory; never discard a residual
+                    // backing chain after a timeout or failed cleanup.
+                    if (result != null) backing.delete()
+                    result?.let(::hardLinkResult) ?: HardLinks.UNKNOWN
+                }.getOrDefault(HardLinks.UNKNOWN)
+            } else HardLinks.UNKNOWN
+            ProotCapabilities(compatible, native, simulated, result(output, "identity"),
+                result(output, "permissions"), result(output, "flock"), result(output, "package-prerequisites"))
         }.compatibilityMode
     }
 
@@ -97,6 +109,42 @@ internal object LinuxCompatibility {
             }
         }
     }
+
+    internal val filesystemProbe = """
+        d=${'$'}(mktemp -d /tmp/agclio-probe.XXXXXX)
+        trap 'rm -rf "${'$'}d"' EXIT
+        (printf agclio > "${'$'}d/marker") & wait "${'$'}!"
+        if (exit 23); then exit 1; else test "${'$'}?" = 23; fi
+        if test "${'$'}(id -u)" = 0 && test "${'$'}(id -g)" = 0; then
+            printf '%s\n' 'identity=available'
+        else printf '%s\n' 'identity=unavailable'; fi
+        if chmod 640 "${'$'}d/marker" && test "${'$'}(stat -c %a "${'$'}d/marker")" = 640; then
+            printf '%s\n' 'permissions=available'
+        else printf '%s\n' 'permissions=unavailable'; fi
+        if ln "${'$'}d/marker" "${'$'}d/link" 2>/dev/null &&
+            printf changed > "${'$'}d/link" &&
+            test "${'$'}(cat "${'$'}d/marker")" = changed &&
+            mv "${'$'}d/link" "${'$'}d/alias" &&
+            rm "${'$'}d/marker" && test "${'$'}(cat "${'$'}d/alias")" = changed; then
+            printf '%s\n' 'hardlink=available'
+        else printf '%s\n' 'hardlink=unavailable'; fi
+        if command -v flock >/dev/null 2>&1; then
+            if (exec 9>"${'$'}d/lock"; flock -n 9 &&
+                (flock -n "${'$'}d/lock" /bin/sh -c ':'; test "${'$'}?" = 1)); then
+                printf '%s\n' 'flock=available'
+            else printf '%s\n' 'flock=unavailable'; fi
+        fi
+        printf agclio > "${'$'}d/marker"
+        printf old > "${'$'}d/renamed"
+        mv -f "${'$'}d/marker" "${'$'}d/renamed"
+        test "${'$'}(cat "${'$'}d/renamed")" = agclio
+        if command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
+            if test "${'$'}(id -u)" = 0 && test -w /var/lib/dpkg &&
+                test -w /var/lib/apt && dpkg --version >/dev/null && apt-get --version >/dev/null; then
+                printf '%s\n' 'package-prerequisites=available'
+            else printf '%s\n' 'package-prerequisites=unavailable'; fi
+        fi
+    """.trimIndent()
 
     private val nodeProbe = """
         const fs = require('node:fs/promises'), crypto = require('node:crypto');

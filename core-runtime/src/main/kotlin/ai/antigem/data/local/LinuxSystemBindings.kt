@@ -49,6 +49,48 @@ internal object LinuxSystemBindings {
         dir
     }
 
+    /** Default identity for guest root, with explicit request overrides. */
+    internal fun guestIdentity(root: File, overrides: Map<String, String>): Map<String, String> {
+        val etc = File(root, "etc")
+        val passwd = File(etc, "passwd")
+        val entry = if (Files.isDirectory(etc.toPath(), NOFOLLOW_LINKS) &&
+            Files.isRegularFile(passwd.toPath(), NOFOLLOW_LINKS) && passwd.length() <= 1024 * 1024)
+            runCatching { passwd.useLines { lines -> lines.map { it.split(':') }
+                .firstOrNull { it.size == 7 && it[0] == "root" && it[2] == "0" && it[3] == "0" } } }.getOrNull()
+        else null
+        fun guestPath(value: String?, fallback: String): String =
+            value?.takeIf { it.startsWith("/") && it.none { c -> c == '\u0000' || c == '\n' || c == '\r' } } ?: fallback
+        val home = overrides["HOME"] ?: guestPath(entry?.get(5), "/root")
+        return mapOf("HOME" to home, "USER" to "root", "LOGNAME" to "root",
+            "SHELL" to guestPath(entry?.get(6), "/bin/sh"), "LANG" to "C.UTF-8",
+            "XDG_CONFIG_HOME" to "$home/.config", "XDG_DATA_HOME" to "$home/.local/share",
+            "XDG_CACHE_HOME" to "$home/.cache") + overrides
+    }
+
+    /** The probe uses persistent private storage, never cache or shared projects.
+     * Each probe gets a separate directory; failure never removes user metadata. */
+    internal fun hardlinkProbeDirectory(root: File): File = synchronized(lock) {
+        val parent = requireNotNull(root.parentFile)
+        require(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) &&
+            Files.isDirectory(parent.toPath(), NOFOLLOW_LINKS))
+        val dir = File(parent, "hardlink-probes")
+        if (!Files.exists(dir.toPath(), NOFOLLOW_LINKS)) {
+            try { Files.createDirectory(dir.toPath()) } catch (_: java.nio.file.FileAlreadyExistsException) { }
+        }
+        require(Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS)) { "Unsafe PRoot hardlink probe directory" }
+        Files.setPosixFilePermissions(dir.toPath(),
+            java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
+        Files.createTempDirectory(dir.toPath(), "probe-").toFile().canonicalFile
+    }
+
+    /** A failed metadata inspection is not proof that switching is safe. */
+    internal fun hasHardlinkMetadata(root: File): Boolean {
+        val path = File(root, ".l2s").toPath()
+        if (Files.notExists(path, NOFOLLOW_LINKS)) return false
+        if (!Files.isDirectory(path, NOFOLLOW_LINKS)) return true
+        return runCatching { Files.newDirectoryStream(path).use { it.iterator().hasNext() } }.getOrDefault(true)
+    }
+
     /** Fill only missing paths. Never follow or replace guest-created links. */
     fun prepareGuestDevices(root: File) = synchronized(lock) {
         require(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS))
