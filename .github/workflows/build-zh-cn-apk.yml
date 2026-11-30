@@ -156,6 +156,7 @@ jobs:
           name: crest-chroot-arm64
           path: |
             app/build/crest/jniLibs/
+            app/build/crest/assets/
             app/build/crest/LICENSE
             app/build/crest/NOTICE
             app/build/crest/source.txt
