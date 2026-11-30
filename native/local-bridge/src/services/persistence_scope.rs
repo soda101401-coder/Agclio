@@ -160,19 +160,17 @@ fn check_unowned_processes(base:&Path)->io::Result<()>{
     let mut ancestors=std::collections::BTreeSet::new();
     let mut ancestor=unsafe{libc::getppid()} as u32;
     for _ in 0..8{
-        if ancestor<=1 || !ancestors.insert(ancestor){break;}
+        if ancestor<=1 || ancestors.contains(&ancestor){break;}
+        let cmd=fs::read(format!("/proc/{ancestor}/cmdline"))?;
+        let first=cmd.split(|b|*b==0).next().and_then(|v|std::str::from_utf8(v).ok()).unwrap_or("");
+        if !Path::new(first).canonicalize().is_ok_and(|path|path==core){break;}
+        ancestors.insert(ancestor);
         let stat=fs::read_to_string(format!("/proc/{ancestor}/stat"))?;
         ancestor=stat.rsplit_once(')').and_then(|(_,fields)|fields.split_whitespace().nth(1))
             .and_then(|v|v.parse().ok()).ok_or_else(||invalid("cannot verify Runtime supervisor ancestry"))?;
         if ancestor<=1{break;}
-        // The JVM's parent is Android system infrastructure; there is no
-        // need to inspect other users' proc entries beyond the runtime chain.
-        let metadata=match fs::metadata(format!("/proc/{ancestor}")){
-            Ok(meta)=>meta,
-            Err(e) if e.kind()==io::ErrorKind::NotFound=>break,
-            Err(e)=>return Err(e),
-        };
-        if metadata.uid()!=uid{break;}
+        // Stop at the first non-supervisor (normally the app JVM) on the
+        // next iteration; never walk into the system zygote's ancestry.
     }
     for entry in fs::read_dir("/proc")?{
         let entry=entry?;
