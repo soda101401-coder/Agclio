@@ -336,7 +336,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         ]);
     }
     if host_core.is_some() {
-        if env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some() { capabilities.extend(["memory-runtime-scope-v1","checkpoint-runtime-scope-v1"]); }
+        if env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some() { capabilities.extend(["memory-runtime-scope-v1","checkpoint-runtime-scope-v1","checkpoint-restore-idle-v1"]); }
         capabilities.extend(["codex-stdio", "codex-dynamic-binding", "git-runtime-binding", "opencode-config-v1"]);
         if env::var_os("AGCLIO_SHARED_MCP_CATALOG").is_some() {
             capabilities.extend(["shared-mcp-catalog-v1", "shared-mcp-credentials-v1", "guest-skills-catalog-v1"]);

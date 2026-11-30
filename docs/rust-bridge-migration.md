@@ -212,3 +212,7 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 ### 公共持久化 Go 所有权退役准备
 
 更新后的 Go 在初始化 Memory/Checkpoint 管理器前获取同 HOME `.antigem_bridge/.rust-persistence.lock` 独占 flock 并持有至退出；`--no-persistence` 或 `AGCLIO_DISABLE_PERSISTENCE=1` 不构造两管理器、不开启旧清理线程，认证路由返回 410 与 `X-Agclio-Persistence-Owner: rust-v1`、generation、home。锁冲突返回 409，不影响其他 Go 服务。Go 不接受尚有 Rust 事务/删除日志的目录；Rust 等待锁最多 3s 后明确返回冲突。旧二进制不具备该契约，必须通过认证所有权证明再切换；本轮不启用 Android 启动开关，不移除 Go。新增所有权 fixture 未运行，未构建。
+
+### Android Host 恢复接入
+
+恢复请求经 checkpoint 独立 Git binding 与选定 HOME；APP 预备所有已知发行版 lease 目录，Rust 在阻塞工作线程对所有既有发行版获取 owner/use 排他 POSIX 锁并检查未确认 execution ticket 和维护 journal，直至恢复结束。运行中的独立 Linux Agent/终端拒绝恢复，不自动停止任务；现有恢复前撤销快照、逐文件核对及原子写入机制继续复用。UI 阻止已知同项目其他任务活跃时文件恢复，部分恢复不触发聊天回退或显示撤销成功。该锁仅约束参与现有 Linux 租约机制的执行路径，不保证其他 Termux/远程/外部进程或未参加租约的宿主调用无写入，仍需用户停止外部编辑；非全工作区事务。仅无 Go 独立 Linux 共享项目路径启用，未编译与真机验收；未开启 Go 持久化禁用开关。

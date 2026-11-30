@@ -103,7 +103,7 @@ object RustPublicServices {
             ?: throw IOException("当前环境不支持 Rust 历史存储。")
         val operation = request.url.encodedPath.removePrefix(if (checkpoint) "/api/checkpoints/" else "/api/memory/")
         val reads = if (checkpoint) setOf("settings", "project", "projects", "history") else setOf("list", "search", "applied", "history/list", "history/get", "history/export")
-        val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete") else setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import")
+        val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete", "restore") else setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import")
         if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
             throw IOException(if (checkpoint) "此检查点操作尚未开放。" else "此旧版自动记忆操作已停用。")
         if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")
@@ -117,6 +117,14 @@ object RustPublicServices {
         if ((if (checkpoint) "checkpoint-runtime-scope-v1" else "memory-runtime-scope-v1") !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
         if (tag.scope != memoryScope() || !tag.scope.endsWith(":$homeIdentity") || !managesLocal(context))
             throw IOException("历史存储环境已切换，请重试。")
+        if (checkpoint && operation == "restore") {
+            if ("checkpoint-restore-idle-v1" !in session.capabilities)
+                throw IOException("Rust 宿主缺少安全恢复能力。")
+            // Prepare all known lease directories before Rust takes exclusive
+            // owner/use locks; otherwise a new distro could create its lease
+            // directory during restore and bypass the enumeration.
+            LinuxTerminalRuntime.entries.forEach { LinuxEnvironmentLease.preparePersistenceLease(context, it) }
+        }
         val address = session.baseUrl.toHttpUrl()
         val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
         val builder = request.newBuilder()

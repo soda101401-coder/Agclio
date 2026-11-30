@@ -178,7 +178,7 @@ fun CheckpointRestoreSheet(
                             RestoreMode.CHAT -> stringResource(R.string.checkpoint_restore_sheet_restore_chat)
                         },
                         onSecondary = onDismiss,
-                        primaryEnabled = !agentBusy && !nothingToRestore,
+                        primaryEnabled = !agentBusy && (!mode.files || otherRunningChats == 0) && !nothingToRestore,
                         onPrimary = {
                             val chosen = mode
                             if (!chosen.files) {
@@ -190,10 +190,11 @@ fun CheckpointRestoreSheet(
                             scope.launch {
                                 ProjectCheckpoints.restore(projectPath, checkpoint.id).fold(
                                     onSuccess = { res ->
-                                        if (chosen.chat) onRestoreChat?.invoke()
-                                        state = SheetState.Done(res, chosen)
+                                        if (chosen.chat && res.errors.isEmpty()) onRestoreChat?.invoke()
+                                        // Partial file restore never implies successful chat rollback.
+                                        state = SheetState.Done(res, if (res.errors.isNotEmpty() && chosen.chat) RestoreMode.FILES else chosen)
                                     },
-                                    onFailure = { state = SheetState.Failed(it.message ?: "还原失败：没有做任何改动") }
+                                    onFailure = { state = SheetState.Failed(it.message ?: "还原未确认完成，请刷新检查点历史确认状态。") }
                                 )
                             }
                         }
@@ -447,7 +448,10 @@ private fun DoneBody(
             onSecondary = {
                 onUndoing()
                 scope.launch {
-                    ProjectCheckpoints.restore(projectPath, undo).fold({ onUndone() }, { onUndoFailed(it.message ?: "无法撤销") })
+                    ProjectCheckpoints.restore(projectPath, undo).fold(
+                        { result -> if (result.errors.isEmpty()) onUndone() else onUndoFailed(result.errors.joinToString("\n")) },
+                        { onUndoFailed(it.message ?: "无法撤销") }
+                    )
                 }
             },
             onPrimary = onDismiss

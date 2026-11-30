@@ -309,7 +309,7 @@ pub async fn memory_dispatch(
 }
 
 // ============================================================================
-// Checkpoints — metadata uses the legacy store; Git snapshots remain pending.
+// Checkpoints — legacy-compatible storage, supervised Git and restore leases.
 // ============================================================================
 
 pub async fn checkpoints_dispatch(
@@ -322,8 +322,8 @@ pub async fn checkpoints_dispatch(
 ) -> Response {
     let route = route.trim_matches('/').to_owned();
     let binding=super::git_runtime::captured();
-    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() && route=="restore" {return pending("checkpoints",&route);}
-    persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_memory_scope(&state,&headers,|state| {
+    let restore=method==Method::POST && route=="restore";
+    persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_scope(&state,&headers,restore,|state| {
         let env=headers.get("x-agclio-persistence-environment").and_then(|h|h.to_str().ok());
         let identity=headers.get("x-agclio-persistence-home-identity").and_then(|h|h.to_str().ok());
         legacy_persistence::checkpoint_scope(state,binding,env,identity,||legacy_persistence::locked(state, || {

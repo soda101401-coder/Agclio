@@ -30,32 +30,23 @@ fn guest_home(base:&Path,id:&str)->io::Result<PathBuf>{
     }
     Ok(path)
 }
-pub(in crate::services) fn with_memory_scope<T>(state:&SharedStoreState,headers:&HeaderMap,action:impl FnOnce(&SharedStoreState)->io::Result<T>)->io::Result<T>{
-    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){
-        if headers.contains_key(HEADER)||headers.contains_key(IDENTITY){return Err(invalid("unexpected environment on standalone bridge"));}
-        return action(state);
-    }
-    let id=headers.get(HEADER).and_then(|v|v.to_str().ok())
-        .filter(|v|distro(v)).ok_or_else(||invalid("explicit persistence environment required"))?;
-    let _guard=ENVIRONMENT_GATE.lock().map_err(|_|io::Error::other("environment gate poisoned"))?;
-    let lease_root=PathBuf::from(std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
-        .ok_or_else(||io::Error::other("persistence lease root not configured"))?);
-    direct_directory(&lease_root)?;
-    let lease_dir=lease_root.join(id);
-    direct_directory(&lease_dir)?;
+
+// Restore needs more than a per-HOME persistence mutex: the shared worktree
+// may be used by another independent distro. Hold each installed distro's
+// owner/use locks exclusively until the restore and its Git children finish.
+fn lock_file(directory:&Path,name:&str,exclusive:bool)->io::Result<fs::File>{
     let file=fs::OpenOptions::new().read(true).write(true).create(true).mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW).open(lease_dir.join("use.lock"))?;
+        .custom_flags(libc::O_NOFOLLOW).open(directory.join(name))?;
     if !file.metadata()?.is_file(){return Err(invalid("invalid environment lease"));}
-    // Same POSIX shared lock as Android LinuxEnvironmentLease. It remains held
-    // until the server operation completes, even if the HTTP caller times out.
     let mut lock:libc::flock=unsafe{std::mem::zeroed()};
-    lock.l_type=libc::F_RDLCK as _;
+    lock.l_type=if exclusive{libc::F_WRLCK as _}else{libc::F_RDLCK as _};
     lock.l_whence=libc::SEEK_SET as _;
     if unsafe{libc::fcntl(file.as_raw_fd(),libc::F_SETLK,&lock)}<0{
-        return Err(io::Error::new(io::ErrorKind::WouldBlock,"environment maintenance is active or lease unavailable"));
+        return Err(io::Error::new(io::ErrorKind::WouldBlock,"environment is in use; stop agents and terminals before restoring"));
     }
-    // The shared use.lock excludes active maintenance, but its owner may
-    // have died. Check the durable journal before resolving or editing HOME.
+    Ok(file)
+}
+fn check_maintenance(lease_root:&Path,id:&str)->io::Result<()>{
     let maintenance=lease_root.parent().ok_or_else(||invalid("missing lease parent"))?.join("linux-maintenance-v1");
     match fs::symlink_metadata(&maintenance) {
         Ok(_) => {
@@ -69,6 +60,57 @@ pub(in crate::services) fn with_memory_scope<T>(state:&SharedStoreState,headers:
         Err(e) if e.kind()==io::ErrorKind::NotFound => {},
         Err(e) => return Err(e),
     }
+    Ok(())
+}
+fn exclusive_leases(lease_root:&Path,selected:&str)->io::Result<Vec<fs::File>>{
+    let mut ids=std::collections::BTreeSet::new();
+    ids.insert(selected.to_owned());
+    for entry in fs::read_dir(lease_root)?{
+        let entry=entry?;
+        let id=entry.file_name().into_string().map_err(|_|invalid("invalid environment lease name"))?;
+        if !distro(&id)||!entry.file_type()?.is_dir(){return Err(invalid("invalid environment lease directory"));}
+        ids.insert(id);
+    }
+    let mut held=Vec::new();
+    for id in ids{
+        let dir=lease_root.join(&id);
+        direct_directory(&dir)?;
+        held.push(lock_file(&dir,"owner.lock",true)?);
+        held.push(lock_file(&dir,"use.lock",true)?);
+        for entry in fs::read_dir(&dir)?{
+            let entry=entry?;
+            let name=entry.file_name();
+            if name!="use.lock"&&name!="owner.lock"&&name!="dns.lock"{
+                return Err(io::Error::new(io::ErrorKind::WouldBlock,"unconfirmed runtime execution; recover execution tickets before restoring"));
+            }
+        }
+        check_maintenance(lease_root,&id)?;
+    }
+    Ok(held)
+}
+
+pub(in crate::services) fn with_memory_scope<T>(state:&SharedStoreState,headers:&HeaderMap,action:impl FnOnce(&SharedStoreState)->io::Result<T>)->io::Result<T>{
+    with_scope(state,headers,false,action)
+}
+pub(in crate::services) fn with_scope<T>(state:&SharedStoreState,headers:&HeaderMap,restore:bool,action:impl FnOnce(&SharedStoreState)->io::Result<T>)->io::Result<T>{
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){
+        if headers.contains_key(HEADER)||headers.contains_key(IDENTITY){return Err(invalid("unexpected environment on standalone bridge"));}
+        return action(state);
+    }
+    let id=headers.get(HEADER).and_then(|v|v.to_str().ok())
+        .filter(|v|distro(v)).ok_or_else(||invalid("explicit persistence environment required"))?;
+    let _guard=ENVIRONMENT_GATE.lock().map_err(|_|io::Error::other("environment gate poisoned"))?;
+    let lease_root=PathBuf::from(std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
+        .ok_or_else(||io::Error::other("persistence lease root not configured"))?);
+    direct_directory(&lease_root)?;
+    let lease_dir=lease_root.join(id);
+    direct_directory(&lease_dir)?;
+    // Shared reads/writes exclude maintenance. Restore excludes all known
+    // independent runtime sessions and stale execution tickets as well.
+    // These guards are retained past HTTP cancellation, until worker return.
+    let _leases=if restore{exclusive_leases(&lease_root,id)?}
+        else{vec![lock_file(&lease_dir,"use.lock",false)?]};
+    check_maintenance(&lease_root,id)?;
     let home=guest_home(&state.home_dir,id)?;
     let meta=fs::metadata(&home)?;
     let identity=format!("{}:{}",meta.dev(),meta.ino());
