@@ -22,7 +22,12 @@ internal object LinuxInstalledImageReceipt {
     private fun path(env: Path) = env.resolve("image-provenance")
     fun present(env: Path): Boolean = !Files.notExists(path(env), NOFOLLOW_LINKS)
 
-    fun read(env: Path, distro: LinuxTerminalRuntime): String {
+    fun read(env: Path, distro: LinuxTerminalRuntime): String = record(env, distro)[1]
+
+    fun source(env: Path, distro: LinuxTerminalRuntime): String =
+        record(env, distro).let { if (it.size == 5) it[4] else "local-marker" }
+
+    private fun record(env: Path, distro: LinuxTerminalRuntime): List<String> {
         val record = path(env)
         require(Files.isRegularFile(record, NOFOLLOW_LINKS) && Files.size(record) in 1..1024) {
             "Invalid image provenance"
@@ -30,17 +35,20 @@ internal object LinuxInstalledImageReceipt {
         val lines = Files.newInputStream(record, NOFOLLOW_LINKS).use {
             it.readNBytes(1025).decodeToString().trimEnd('\n').split('\n')
         }
-        require(lines.size == 4 && lines[0] == "v1" &&
+        require((lines.size == 4 && lines[0] == "v1" ||
+            lines.size == 5 && lines[0] == "v2" && lines[4] == "backup-unverified") &&
             LinuxSystemBindings.validInstalledImage(lines[1], distro.image) &&
             lines[2] == identity(env) && lines[3] == identity(env.resolve("rootfs"))) {
             "Image provenance does not match this environment"
         }
-        return lines[1]
+        return lines
     }
 
-    fun create(env: Path, distro: LinuxTerminalRuntime, image: String) {
+    fun create(env: Path, distro: LinuxTerminalRuntime, image: String, fromBackup: Boolean = false) {
         require(LinuxSystemBindings.validInstalledImage(image, distro.image))
-        val bytes = "v1\n$image\n${identity(env)}\n${identity(env.resolve("rootfs"))}\n".toByteArray()
+        val version = if (fromBackup) "v2" else "v1"
+        val source = if (fromBackup) "backup-unverified\n" else ""
+        val bytes = "$version\n$image\n${identity(env)}\n${identity(env.resolve("rootfs"))}\n$source".toByteArray()
         writeNew(path(env), bytes)
     }
 
