@@ -95,15 +95,23 @@ object ExplorerClipboard {
     var move by mutableStateOf(false)
     /** Which side they are on (this phone, or the bridge's machine): pasting on the other side copies across. */
     var side by mutableStateOf(ExplorerSide.BRIDGE)
+    private var connection: String? = null
+    private var homeMarker: String? = null
+
+    fun isCurrent(): Boolean = side == ExplorerSide.PHONE ||
+        (connection == ai.antigem.data.local.RustPublicServices.editorConnectionScope() &&
+            homeMarker == ai.antigem.data.local.RustPublicServices.homeMutationMarker(entries.map { it.path }))
 
     fun set(list: List<ExplorerEntry>, move: Boolean, side: ExplorerSide = ExplorerSide.BRIDGE) {
         entries.clear()
         entries.addAll(list)
         this.move = move
         this.side = side
+        connection = if (side == ExplorerSide.BRIDGE) ai.antigem.data.local.RustPublicServices.editorConnectionScope() else null
+        homeMarker = if (side == ExplorerSide.BRIDGE) ai.antigem.data.local.RustPublicServices.homeMutationMarker(list.map { it.path }) else null
     }
 
-    fun clear() = entries.clear()
+    fun clear() { entries.clear(); connection = null; homeMarker = null }
 }
 
 private val naturalOrder = Comparator<String> { a, b ->
@@ -294,7 +302,7 @@ fun FileExplorer(
     var conflict by remember { mutableStateOf<PendingConflict?>(null) }
     var notText by remember { mutableStateOf<Pair<ExplorerEntry, String>?>(null) }
     var markdownDoc by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var imageView by remember { mutableStateOf<ExplorerEntry?>(null) }
+    var imageView by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmOverwrite by remember { mutableStateOf<String?>(null) }
 
     fun snack(msg: String) {
@@ -538,10 +546,20 @@ fun FileExplorer(
 
     var nativePreview by remember { mutableStateOf<NativeArtifactPreview?>(null) }
     fun preview(e: ExplorerEntry) {
-        if (e.kind == FileKind.VIDEO) {
-            ai.antigem.ui.components.FullscreenVideo.play(context, e.path, e.name)
-        } else if (e.kind == FileKind.IMAGE) {
-            imageView = e
+        if (e.kind == FileKind.VIDEO || e.kind == FileKind.IMAGE) {
+            if (busy != null) return
+            val local = side == ExplorerSide.PHONE
+            scope.launch {
+                busy = context.getString(R.string.workspace_file_prepare, e.name)
+                busyProgress = null
+                val result = try {
+                    FileOpener.uriFor(context, e.path, e.size, local = local) { busyProgress = it }
+                } finally { busy = null; busyProgress = null }
+                result.onSuccess { uri ->
+                    if (e.kind == FileKind.VIDEO) ai.antigem.ui.components.FullscreenVideo.play(context, uri.toString(), e.name)
+                    else imageView = uri.toString() to e.name
+                }.onFailure { snack(it.message ?: context.getString(R.string.workspace_file_could_not_open, e.name)) }
+            }
         } else if (e.kind == FileKind.PDF || FileKinds.extOf(e.name) == "apk") {
             scope.launch {
                 busy = context.getString(R.string.workspace_file_prepare, e.name)
@@ -598,14 +616,26 @@ fun FileExplorer(
         from: ExplorerSide = side, to: ExplorerSide = side
     ) {
         if (items.isEmpty()) return
+        val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+        val sourceMarker = if (from == ExplorerSide.BRIDGE) ai.antigem.data.local.RustPublicServices.homeMutationMarker(items.map { it.path }) else null
+        val destMarker = if (to == ExplorerSide.BRIDGE) ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(dest)) else null
+        fun stillCurrent() = (from == ExplorerSide.PHONE && to == ExplorerSide.PHONE) ||
+            (connection == ai.antigem.data.local.RustPublicServices.editorConnectionScope() &&
+                (from != ExplorerSide.BRIDGE || sourceMarker == ai.antigem.data.local.RustPublicServices.homeMutationMarker(items.map { it.path })) &&
+                (to != ExplorerSide.BRIDGE || destMarker == ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(dest))))
         scope.launch {
             val across = from != to
+            if (!stillCurrent()) { snack("文件所属环境已切换，请重新选择。"); return@launch }
             if (policy == null) {
                 val destNames = if (dest == path && to == side) entries.map { it.name }.toSet()
                 else ExplorerSource.of(to).list(dest).getOrNull()?.entries?.map { it.name }?.toSet().orEmpty()
                 val clashes = items.filter { it.name in destNames && (across || parentOf(it.path) != dest.trimEnd('/')) }
                 if (clashes.isNotEmpty()) {
-                    conflict = PendingConflict(clashes.map { it.name }, move) { p -> conflict = null; transfer(items, dest, move, p, from, to) }
+                    conflict = PendingConflict(clashes.map { it.name }, move) { p ->
+                        conflict = null
+                        if (stillCurrent()) transfer(items, dest, move, p, from, to)
+                        else snack("文件所属环境已切换，请重新选择。")
+                    }
                     return@launch
                 }
             }
@@ -614,7 +644,8 @@ fun FileExplorer(
             val where = if (!across) "" else if (to == ExplorerSide.PHONE) context.getString(R.string.workspace_file_to_phone) else context.getString(R.string.workspace_file_to_bridge, bridgeTabName(context))
             val streaming = !across && rustFileProgress(to)
             runOp(if (move) context.getString(R.string.workspace_file_moving, noun, where) else context.getString(R.string.workspace_file_copying, noun, where), {
-                if (across) CrossTransfer.run(from, items, dest, move, policy ?: ConflictPolicy.RENAME) { busyProgress = it }
+                if (!stillCurrent()) FsResult(false, error = "文件所属环境已切换，请重新选择。")
+                else if (across) CrossTransfer.run(from, items, dest, move, policy ?: ConflictPolicy.RENAME) { busyProgress = it }
                 else if (streaming) FileExplorerApi.transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME, fileProgress())
                 else ExplorerSource.of(to).transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME)
             }, cancelable = streaming) { r ->
@@ -918,7 +949,12 @@ fun FileExplorer(
                         move = ExplorerClipboard.move,
                         enabled = busy == null && loaded && pasteable,
                         fromLabel = if (clipSide == side) null else if (clipSide == ExplorerSide.PHONE) stringResource(R.string.workspace_file_from_phone) else stringResource(R.string.workspace_file_from_bridge, bridgeTabName(context)),
-                        onPaste = { transfer(ExplorerClipboard.entries.toList(), path, ExplorerClipboard.move, null, from = clipSide, to = side) },
+                        onPaste = {
+                            if (!ExplorerClipboard.isCurrent()) {
+                                ExplorerClipboard.clear()
+                                snack("剪贴板所属连接或 HOME 已切换，请重新选择文件。")
+                            } else transfer(ExplorerClipboard.entries.toList(), path, ExplorerClipboard.move, null, from = clipSide, to = side)
+                        },
                         onCancel = { ExplorerClipboard.clear() }
                     )
                 }
@@ -1209,8 +1245,8 @@ fun FileExplorer(
         )
     }
 
-    imageView?.let { e ->
-        ai.antigem.ui.components.FullScreenImageDialog(imageUrl = e.path, title = e.name, onDismiss = { imageView = null })
+    imageView?.let { (uri, name) ->
+        ai.antigem.ui.components.FullScreenImageDialog(imageUrl = uri, title = name, onDismiss = { imageView = null })
     }
 
     nativePreview?.let { NativeArtifactPreviewDialog(it, onDismiss = { nativePreview = null }) }
