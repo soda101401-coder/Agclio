@@ -284,7 +284,9 @@ sealed class RuntimeEnvironment {
             return selected
         }
         internal fun prepareManagedAgy(): String? = LinuxEnvironmentLease.use(context, distro).use {
-            executorSelection()
+            // Validate the selected release before creating a writable Hub image.
+            // The lazy binding may predate a component activation.
+            resolveManagedCli("agy") ?: return@use null
             tools.cliMount("agy")?.let { mount ->
                 ManagedCliProjection.prepare(context, distro, mount, "managed-hub", "agy")
             }
