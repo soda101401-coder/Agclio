@@ -17,6 +17,7 @@ internal fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
     val scope = rememberCoroutineScope()
     val mode by backend.permissionMode.collectAsState()
     val selected = CodexPreferences.nativeProfileId(mode)
+    val effective by backend.effectivePermission.collectAsState()
     var profiles by remember { mutableStateOf<List<CodexChatBackend.NativePermissionProfile>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -44,7 +45,19 @@ internal fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
             style = AntiGemDesign.typography.rowSubtitle)
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         selected?.let {
-            Text("当前选择：$it" + if (reviewRequired) " · 需要重新确认" else "", style = AntiGemDesign.typography.rowSubtitle)
+            Text("待应用选择：$it" + if (reviewRequired || backend.nativePermissionNeedsReview()) " · 需要重新确认" else "", style = AntiGemDesign.typography.rowSubtitle)
+        }
+        val actual = effective
+        if (actual == null) {
+            Text("尚未收到当前会话的服务端权限状态。", style = AntiGemDesign.typography.rowSubtitle)
+        } else {
+            Text("最近一次服务端确认", style = AntiGemDesign.typography.rowTitle)
+            Text(listOfNotNull(actual.profileId?.let { "权限配置：$it" },
+                actual.approvalPolicy?.let { "审批：$it" },
+                actual.sandboxType?.let { "沙箱：$it" }).joinToString(" · "),
+                style = AntiGemDesign.typography.rowSubtitle)
+            if (selected != null && actual.profileId != null && actual.profileId != selected)
+                DsHintBanner(text = "当前生效配置与待应用选择不同。", tone = DsStatusTone.WARNING)
         }
         if (!busy && profiles?.isEmpty() == true)
             Text("没有可用的原生权限配置", style = AntiGemDesign.typography.rowSubtitle)

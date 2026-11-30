@@ -165,6 +165,14 @@ class CodexChatBackend(
     /** Reasoning effort of the chat on screen. */
     val effort: StateFlow<String> = _effort.asStateFlow()
     val permissionMode: StateFlow<String> = prefs.permissionMode
+    private val _effectivePermission = MutableStateFlow<CodexEffectivePermission?>(null)
+    val effectivePermission: StateFlow<CodexEffectivePermission?> = _effectivePermission.asStateFlow()
+
+    private fun recordEffectivePermission(threadId: String, raw: JsonObject?, fromSettings: Boolean) {
+        if (threadId != wantedId || threadId != store.currentConversation.value?.id) return
+        val snapshot = CodexEffectivePermission.parse(threadId, raw, fromSettings)
+        _effectivePermission.value = snapshot
+    }
     private data class PermissionScope(val conversationId: String, val cwd: String?, val host: String)
     private data class ScopedNativePermission(val mode: String, val scope: PermissionScope)
     @Volatile private var scopedNativePermission: ScopedNativePermission? = null
@@ -329,6 +337,7 @@ class CodexChatBackend(
 
     /** Leaves the chat on screen (another agent's chat opens). */
     override fun detach() {
+        _effectivePermission.value = null
         nativeChildParents.clear()
         scopedNativePermission = null
         _nativeServiceTierChoice.value = null
@@ -727,6 +736,7 @@ class CodexChatBackend(
     // ------------------------------------------------------------------ AgentChatBackend
 
     override fun startNewChat() {
+        _effectivePermission.value = null
         _nativeServiceTierChoice.value = null
         val id = "codex-new-" + UUID.randomUUID()
         _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } }
@@ -822,6 +832,7 @@ class CodexChatBackend(
     }
 
     override fun selectConversation(id: String) {
+        _effectivePermission.value = null
         _nativeServiceTierChoice.value = null
         val conv = _conversations.value.find { it.id == id }
             ?: Conversation(id = id, title = "Codex 聊天", sessionId = id, agent = AgentKind.CODEX)
@@ -1003,6 +1014,7 @@ class CodexChatBackend(
                 }
                 threadId = tid
                 remap(conv.id, tid)
+                recordEffectivePermission(tid, r.getOrNull().obj(), fromSettings = false)
             }
             running.add(threadId)
             sentTo.add(threadId)
@@ -2223,6 +2235,7 @@ class CodexChatBackend(
         }
         localConversations[conv.id] = conv
         remap(conv.id, tid)
+        recordEffectivePermission(tid, r.getOrNull().obj(), fromSettings = false)
         return tid
     }
 
@@ -2576,6 +2589,8 @@ class CodexChatBackend(
                         if (lastSeq < 0 || changed || missed) {
                             lastSeq = next - 1
                             if (changed || missed) {
+                                _effectivePermission.value = null
+                                scopedNativePermission = null
                                 nativeChildParents.clear()
                                 invalidateNativeChildren(wantedId)
                                 running.clear()
@@ -2587,6 +2602,8 @@ class CodexChatBackend(
                     }
                     "exited" -> {
                         // every running turn ended with the process
+                        _effectivePermission.value = null
+                        scopedNativePermission = null
                         nativeChildParents.clear()
                         invalidateNativeChildren(wantedId)
                         running.clear()
@@ -2656,6 +2673,7 @@ class CodexChatBackend(
             "skills/changed" -> refreshSkills(force = false)
             "thread/goal/updated" -> if (tid != null) parseGoal(p.o("goal"))?.let { publishGoal(tid, it) }
             "thread/goal/cleared" -> if (tid != null) publishGoal(tid, null)
+            "thread/settings/updated" -> if (tid != null) recordEffectivePermission(tid, p.o("threadSettings"), fromSettings = true)
             "thread/name/updated" -> if (tid != null) p.str("threadName")?.let { applyTitle(tid, it) }
             "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { _rateLimits.value = it }
             "account/updated" -> backendScope.launch { refreshAccount() }
@@ -2812,6 +2830,7 @@ class CodexChatBackend(
 
     /** Everything that may have been missed while the event stream was down (on [worker]). */
     private suspend fun resync() {
+        _effectivePermission.value = null
         invalidateNativeChildren(wantedId)
         scheduleRefresh()
         attachedId?.takeIf { it in createdSnapshot() }?.let { reload(it) }
