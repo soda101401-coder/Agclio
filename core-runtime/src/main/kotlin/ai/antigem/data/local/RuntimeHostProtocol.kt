@@ -8,13 +8,18 @@ import java.util.UUID
  * foreground lifecycle handoff; it carries the same generation/request ID.
  * No command/output streaming through Binder. */
 internal object RuntimeHostProtocol {
-    const val VERSION = 1
+    const val VERSION = 2
     const val REGISTER = 1
     const val QUERY = 2
     const val STOP = 3
     const val STOP_ALL = 4
     const val DNS = 5
     const val UNREGISTER = 6
+    const val PTY_READ = 7
+    const val PTY_WRITE = 8
+    const val PTY_RESIZE = 9
+    const val MAX_PTY_INPUT = 8192
+    const val MAX_PTY_CHUNK = 32768
     const val REPLY = 100
     const val SNAPSHOT = 101
     const val DNS_STATE = 102
@@ -32,6 +37,8 @@ internal object RuntimeHostProtocol {
     }
 }
 
+enum class RuntimeHostKind { COMMAND, ANDROID_PTY, LINUX_PTY, TERMUX, SSH }
+
 enum class RuntimeHostPhase {
     STARTING, RUNNING, STOPPING, EXITED, NONZERO, CANCELLED, FAILED, LOST, UNKNOWN;
     val active get() = this in setOf(STARTING, RUNNING, STOPPING)
@@ -48,7 +55,11 @@ data class RuntimeHostSession(
     val executionId: String? = null,
     val exitCode: Int? = null,
     val outputTail: String = "",
-    val detail: String? = null
+    val detail: String? = null,
+    val kind: RuntimeHostKind = RuntimeHostKind.COMMAND,
+    val rows: Int = 24,
+    val cols: Int = 80,
+    val startedAt: Long = System.currentTimeMillis()
 ) : Serializable
 
 data class RuntimeHostSnapshot(

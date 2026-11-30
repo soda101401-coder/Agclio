@@ -28,6 +28,15 @@ internal object RustTerminalRuntime {
         return File(root, id).also { Os.mkdir(it.absolutePath, 448) }
     }
 
+    fun createPtyRecord(context: Context, id: String): File {
+        require(idPattern.matches(id))
+        val root = records(context)
+        if (!root.mkdirs() && !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS))
+            throw IOException("Could not create PTY record directory")
+        require(root.canonicalFile == File(context.filesDir.canonicalFile, root.name))
+        return File(root, id).also { Os.mkdir(it.absolutePath, 448) }
+    }
+
     // A missing or unreadable snapshot is unknown, never proof of termination.
     internal fun canPrune(snapshot: PersistedRuntimeExecution?, id: String): Boolean =
         snapshot != null && snapshot.id == id && snapshot.phase.terminal

@@ -185,6 +185,48 @@ object RuntimeHostClient {
         return id
     }
 
+    /** New foreground PTY only after explicit user action; no retries after an uncertain start. */
+    internal fun startPty(context: Context, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy,
+        cwd: String?, rows: Int, cols: Int): String {
+        val current = connect(context)
+        val id = UUID.randomUUID().toString()
+        context.startForegroundService(Intent(context, RuntimeHostService::class.java).apply {
+            action = RuntimeHostProtocol.START
+            putExtra("version", RuntimeHostProtocol.VERSION)
+            putExtra("generation", current.generation)
+            putExtra("requestId", id)
+            putExtra("pty", true)
+            putExtra("distro", distro?.name)
+            putExtra("policy", policy.name)
+            putExtra("cwd", cwd)
+            putExtra("rows", rows)
+            putExtra("cols", cols)
+        })
+        return id
+    }
+
+    private fun ptyCall(context: Context, session: RuntimeHostSession, operation: Int,
+        fields: Bundle.() -> Unit): Bundle =
+        call(context, operation, RuntimeHostProtocol.envelope().apply {
+            putString("generation", session.generation)
+            putString("requestId", session.requestId)
+            fields()
+        })
+
+    internal fun readPty(context: Context, session: RuntimeHostSession, offset: Long) =
+        ptyCall(context, session, RuntimeHostProtocol.PTY_READ) { putLong("offset", offset) }
+
+    internal fun writePty(context: Context, session: RuntimeHostSession, bytes: ByteArray) =
+        ptyCall(context, session, RuntimeHostProtocol.PTY_WRITE) { putByteArray("bytes", bytes) }
+
+    internal fun resizePty(context: Context, session: RuntimeHostSession, rows: Int, cols: Int) =
+        ptyCall(context, session, RuntimeHostProtocol.PTY_RESIZE) {
+            putInt("rows", rows); putInt("cols", cols)
+        }
+
+    internal fun stopPty(context: Context, session: RuntimeHostSession) =
+        ptyCall(context, session, RuntimeHostProtocol.STOP) {}
+
     fun stop(context: Context, requestId: String) {
         val generation = checkNotNull(snapshot.value).generation
         call(context, RuntimeHostProtocol.STOP, RuntimeHostProtocol.envelope().apply {

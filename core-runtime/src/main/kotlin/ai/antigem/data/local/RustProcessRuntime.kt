@@ -46,7 +46,8 @@ internal object RustProcessRuntime {
         environment: Map<String, String>,
         redirectErrorStream: Boolean,
         ownedTree: Boolean,
-        recordId: String? = null
+        recordId: String? = null,
+        terminalSize: Pair<Int, Int>? = null
     ): RuntimeStdioProcess {
         require(argv.isNotEmpty() && File(argv.first()).isAbsolute) { "An absolute host executable is required" }
         require(workingDir.isAbsolute && workingDir.isDirectory) { "Missing host working directory" }
@@ -55,14 +56,24 @@ internal object RustProcessRuntime {
             .put("argv", JSONArray(argv))
             .put("env", JSONObject(environment))
             .put("owned_tree", ownedTree)
+            .apply {
+                terminalSize?.let { (rows, cols) ->
+                    require(rows in 1..65535 && cols in 1..65535)
+                    put("terminal", JSONObject().put("rows", rows).put("cols", cols))
+                }
+            }
             .toString().toByteArray(Charsets.UTF_8)
         require(request.size <= MAX_REQUEST_BYTES) { "Rust runtime launch request is too large" }
 
-        val record = recordId?.let { RustTerminalRuntime.createStdioRecord(context, it) }
-        val process = startSupervisor(context, workingDir, redirectErrorStream, record)
+        val record = recordId?.let {
+            if (terminalSize == null) RustTerminalRuntime.createStdioRecord(context, it)
+            else RustTerminalRuntime.createPtyRecord(context, it)
+        }
+        val process = startSupervisor(context, workingDir, redirectErrorStream, record,
+            if (terminalSize == null) "stdio-v1" else "pty-v1")
         val handle = RustStdioProcess(process)
         try {
-            // The control frame is consumed once. From this point the pipes carry raw CLI stdio.
+            // The launch frame is consumed once; subsequent traffic follows the selected transport.
             DataOutputStream(process.outputStream).apply {
                 writeInt(request.size)
                 write(request)
@@ -75,15 +86,16 @@ internal object RustProcessRuntime {
         }
     }
 
-    private fun startSupervisor(context: Context, workingDir: File, mergeStreams: Boolean, record: File? = null): Process {
+    private fun startSupervisor(context: Context, workingDir: File, mergeStreams: Boolean, record: File? = null, mode: String = "stdio-v1"): Process {
         val binary = executable(context)?.takeIf { it.canExecute() }
             ?: throw IOException("Rust runtime core is unavailable in this APK")
         val nonce = UUID.randomUUID().toString().replace("-", "")
         val parentPid = android.os.Process.myPid().toString()
-        val builder = ProcessBuilder(listOf(binary.absolutePath, "stdio-v1", nonce, parentPid) +
+        val builder = ProcessBuilder(listOf(binary.absolutePath, mode, nonce, parentPid) +
             listOfNotNull(record?.absolutePath))
             .directory(workingDir)
             .redirectErrorStream(mergeStreams)
+        if (mode == "pty-v1") builder.redirectError(ProcessBuilder.Redirect.DISCARD)
         builder.environment().clear()
         val process = builder.start()
         try {

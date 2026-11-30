@@ -20,8 +20,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collect
 
-/** Private :runtime process. Owns only explicitly submitted noninteractive
- * commands, and the one Android/Guest DNS writer. Rust remains the reaper. */
+/** Private :runtime process. Owns explicit commands and PTYs, and the Android/Guest DNS writer. Rust remains the reaper. */
 class RuntimeHostService : Service() {
     private val generation = UUID.randomUUID().toString()
     private val main = Handler(Looper.getMainLooper())
@@ -43,6 +42,7 @@ class RuntimeHostService : Service() {
 
     private class Entry(@Volatile var session: RuntimeHostSession, val distro: LinuxTerminalRuntime? = null) {
         @Volatile var execution: RuntimeExecutionHandle? = null
+        var pty: RuntimeHostPty? = null
         @Volatile var stop = false
         @Volatile var active = true
     }
@@ -76,6 +76,8 @@ class RuntimeHostService : Service() {
                         respond(reply, data) {}
                     }
                     RuntimeHostProtocol.DNS -> dnsRequest(reply, data)
+                    RuntimeHostProtocol.PTY_READ, RuntimeHostProtocol.PTY_WRITE,
+                    RuntimeHostProtocol.PTY_RESIZE -> ptyRequest(reply, data, msg.what)
                 }
             } catch (failure: Exception) {
                 respond(reply, data) { putString("error", failure.message.orEmpty().take(512)) }
@@ -133,19 +135,32 @@ class RuntimeHostService : Service() {
             val id = checkNotNull(intent.getStringExtra("requestId"))
             require(RuntimeHostProtocol.validId(id))
             if (claims.contains(id)) { publish(); idleIfNeeded(); return START_NOT_STICKY }
-            val command = checkNotNull(intent.getStringExtra("command"))
-            require(command.isNotBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
+            val interactive = intent.getBooleanExtra("pty", false)
+            val command = intent.getStringExtra("command")
+            if (!interactive) require(!command.isNullOrBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
             val distro = intent.getStringExtra("distro")?.let(LinuxTerminalRuntime::valueOf)
+            val rows = intent.getIntExtra("rows", 24)
+            val cols = intent.getIntExtra("cols", 80)
+            val cwd = intent.getStringExtra("cwd")
+            require(rows in 1..65535 && cols in 1..65535)
+            require(cwd == null || cwd.length <= 4096 && '\u0000' !in cwd)
             val policy = LinuxExecPolicy.valueOf(checkNotNull(intent.getStringExtra("policy")))
             require(jobs.values.count { it.active } < RuntimeHostProtocol.MAX_ACTIVE) { "Active command limit reached" }
             require(claims.claim(id)) { "Request history full; reconnect to a fresh service after stopping it" }
             val entry = Entry(RuntimeHostSession(id, generation, distro?.container ?: "android",
                 if (distro == null) "Android" else if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest",
-                android.os.Process.myPid(), RuntimeHostPhase.STARTING), distro)
+                android.os.Process.myPid(), RuntimeHostPhase.STARTING,
+                kind = if (!interactive) RuntimeHostKind.COMMAND else
+                    if (distro == null) RuntimeHostKind.ANDROID_PTY else RuntimeHostKind.LINUX_PTY,
+                rows = rows, cols = cols), distro)
+            if (interactive) entry.pty = RuntimeHostPty()
             jobs[id] = entry
             reconcileDns()
             publish()
-            scope.launch { execute(entry, command, distro, policy) }
+            scope.launch {
+                if (interactive) executePty(entry, checkNotNull(entry.pty), distro, policy, cwd, rows, cols)
+                else execute(entry, checkNotNull(command), distro, policy)
+            }
         } catch (failure: Exception) {
             val id = intent?.getStringExtra("requestId")
             if (id != null && RuntimeHostProtocol.validId(id) && !claims.contains(id) &&
@@ -266,6 +281,151 @@ class RuntimeHostService : Service() {
                 entry.active = false
                 entry.session = if (saved) finished else finished.copy(detail = listOfNotNull(finished.detail,
                     "Service metadata write failed").joinToString("; "))
+                reconcileDns()
+                publish()
+                idleIfNeeded()
+            }
+        }
+    }
+
+    private fun ptyRequest(reply: Messenger, data: Bundle, operation: Int) {
+        require(reply.binder in clients) { "Runtime client is not registered" }
+        require(data.getString("generation") == generation) { "Service generation changed" }
+        val entry = checkNotNull(jobs[data.getString("requestId")]) { "PTY not found" }
+        val pty = checkNotNull(entry.pty) { "PTY history no longer retained" }
+        when (operation) {
+            RuntimeHostProtocol.PTY_READ -> {
+                val chunk = pty.history.read(data.getLong("offset", -1))
+                respond(reply, data) {
+                    putLong("start", chunk.start); putLong("end", chunk.end); putLong("next", chunk.next)
+                    putBoolean("gap", chunk.gap); putByteArray("bytes", chunk.bytes)
+                    putSerializable("session", entry.session)
+                }
+            }
+            RuntimeHostProtocol.PTY_WRITE -> {
+                check(entry.active && !entry.stop) { "PTY is not accepting input" }
+                pty.write(checkNotNull(data.getByteArray("bytes")))
+                respond(reply, data) {}
+            }
+            RuntimeHostProtocol.PTY_RESIZE -> {
+                check(entry.active && !entry.stop) { "PTY is not accepting resize" }
+                val rows = data.getInt("rows")
+                val cols = data.getInt("cols")
+                pty.resize(rows, cols)
+                entry.session = entry.session.copy(rows = rows, cols = cols)
+                respond(reply, data) {}
+            }
+        }
+    }
+
+    private suspend fun executePty(entry: Entry, pty: RuntimeHostPty, distro: LinuxTerminalRuntime?,
+        policy: LinuxExecPolicy, cwd: String?, rows: Int, cols: Int) {
+        var lease: LinuxEnvironmentLease.Use? = null
+        var execution: RuntimeExecutionHandle? = null
+        var writer: Job? = null
+        var code: Int? = null
+        var phase = RuntimeHostPhase.FAILED
+        var detail: String? = null
+        var recordId: String? = null
+        var executor = entry.session.executor
+        try {
+            journal.write(entry.session)
+            if (entry.stop || destroyed) { phase = RuntimeHostPhase.CANCELLED; return }
+            val runtime = if (distro == null) RuntimeEnvironments.native(this)
+                else RuntimeEnvironments.independentLinux(this, distro, policy)
+            val owned = runtime as RuntimeEnvironment.Owned
+            val linux = owned as? RuntimeEnvironment.IndependentLinux
+            lease = linux?.let { LinuxEnvironmentLease.use(this, it.distro) }
+            val plan = if (linux == null) AndroidHostRuntime.terminalLaunch(this, cwd)
+                else linux.plan(RuntimeLaunchRequest(linux.terminalArgv(), linux.homePath))
+            executor = linux?.executorSelection()?.executor?.id ?: "Android"
+            if (entry.stop || destroyed) { phase = RuntimeHostPhase.CANCELLED; return }
+            val id = RustTerminalRuntime.newId()
+            recordId = id
+            lease?.arm("pty", id, executor)
+            journal.write(entry.session.copy(executionId = id, executor = executor))
+            val handle = RuntimeExecutions.start(id) {
+                RustProcessRuntime.start(this, listOf(plan.executable) + plan.args.drop(1), java.io.File(plan.cwd),
+                    plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
+                    false, true, id, rows to cols)
+            }
+            execution = handle
+            entry.execution = handle
+            main.post {
+                entry.session = entry.session.copy(executionId = id, executor = executor,
+                    phase = if (entry.stop) RuntimeHostPhase.STOPPING else RuntimeHostPhase.STARTING)
+                publish()
+            }
+            if (entry.stop || destroyed) handle.terminateTree()
+            writer = scope.launch {
+                try { pty.drainInput(handle.process) }
+                catch (_: Exception) { if (handle.process.isAlive) handle.terminateTree() }
+            }
+            val probe = scope.launch {
+                while (handle.process.isAlive && !entry.stop) {
+                    val observed = runCatching { RustTerminalRuntime.inspect(this@RuntimeHostService, id) }.getOrNull()
+                    if (observed?.phase == RuntimeExecutionPhase.RUNNING) {
+                        main.post {
+                            if (entry.active && !entry.stop) {
+                                entry.session = entry.session.copy(phase = RuntimeHostPhase.RUNNING)
+                                publish()
+                            }
+                        }
+                        break
+                    }
+                    delay(250)
+                }
+            }
+            try {
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = handle.process.inputStream.read(buffer)
+                    if (count < 0) break
+                    if (count > 0) pty.history.append(buffer, count)
+                }
+                code = handle.process.waitFor()
+            } finally { probe.cancel() }
+            val observed = runCatching { RustTerminalRuntime.inspect(this, id) }.getOrNull()
+            phase = when {
+                code == 125 || observed == null || observed.exitCode != code -> RuntimeHostPhase.LOST
+                observed.phase == RuntimeExecutionPhase.CANCELLED -> RuntimeHostPhase.CANCELLED
+                observed.phase != RuntimeExecutionPhase.EXITED -> RuntimeHostPhase.LOST
+                code == 0 -> RuntimeHostPhase.EXITED
+                else -> RuntimeHostPhase.NONZERO
+            }
+            if (phase == RuntimeHostPhase.LOST) detail = "PTY supervisor completion not confirmed"
+        } catch (failure: Exception) {
+            phase = if (recordId != null) RuntimeHostPhase.LOST else RuntimeHostPhase.FAILED
+            detail = failure.message.orEmpty().take(512)
+        } finally {
+            pty.finish()
+            execution?.let { handle ->
+                if (handle.process.isAlive) {
+                    runCatching { handle.terminateTree() }
+                    withContext(NonCancellable) {
+                        while (handle.process.isAlive && !destroyed) delay(100)
+                    }
+                }
+                writer?.cancel()
+                runCatching { handle.process.inputStream.close() }
+                runCatching { handle.process.outputStream.close() }
+                runCatching { handle.process.errorStream.close() }
+            }
+            val finalCode = code
+            val finalId = recordId
+            runCatching {
+                lease?.complete(finalCode != null && finalId != null &&
+                    LinuxEnvironmentLease.confirmed(this, finalId, finalCode, false))
+            }
+            val finished = entry.session.copy(phase = phase, exitCode = finalCode, detail = detail,
+                executionId = finalId, executor = executor)
+            val saved = runCatching { journal.write(finished) }.isSuccess
+            main.post {
+                entry.active = false
+                entry.session = if (saved) finished else finished.copy(detail = "PTY metadata write failed")
+                // At most four completed transcripts in RAM; active sessions are never evicted.
+                jobs.values.toList().asReversed().filter { !it.active && it.pty != null }
+                    .drop(4).forEach { it.pty = null }
                 reconcileDns()
                 publish()
                 idleIfNeeded()
