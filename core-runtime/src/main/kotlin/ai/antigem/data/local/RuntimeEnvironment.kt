@@ -222,16 +222,30 @@ sealed class RuntimeEnvironment {
         tools: SharedTools.Binding? = null,
         private val preference: LinuxExecutorPreference = LinuxExecutorSelector.preference(policy),
         private val requirements: LinuxExecutorRequirements = LinuxExecutorRequirements(),
-        selection: LinuxExecutorSelection? = null
+        selection: LinuxExecutorSelection? = null,
+        selectionIdentity: String? = null
     ) : Owned(context) {
         // PRoot projections may require disk IO. Resolve at first execution,
         // not while rendering settings or querying the runtime identity.
-        private val choice: LinuxExecutorSelection by lazy {
+        private val pinnedChoice: Pair<String, LinuxExecutorSelection> by lazy {
             LinuxEnvironmentLease.use(context, distro).use {
-                (selection ?: LinuxEnvironmentManager.selectExecutor(context, distro, preference,
+                val identity = checkNotNull(LinuxMaintenanceTransaction.environmentIdentity(context, distro)) {
+                    "Independent Linux environment is missing"
+                }
+                require(selection == null || selectionIdentity == identity) {
+                    "Independent Linux environment changed; create a new runtime binding"
+                }
+                identity to (selection ?: LinuxEnvironmentManager.selectExecutor(context, distro, preference,
                     requirements.copy(readOnlyMappings = requirements.readOnlyMappings || bridge != null || bridgeHandoff != null)))
                     .also { checkNotNull(it.selected) { it.reason } }
             }
+        }
+        private val choice: LinuxExecutorSelection get() {
+            val (identity, selected) = pinnedChoice
+            check(LinuxMaintenanceTransaction.environmentIdentity(context, distro) == identity) {
+                "Independent Linux environment changed; create a new runtime binding"
+            }
+            return selected
         }
         internal fun executorSelection(): LinuxExecutorSelection = choice
         private val actualPolicy: LinuxExecPolicy get() =
@@ -253,17 +267,21 @@ sealed class RuntimeEnvironment {
         override val temporaryPath = "/tmp"
         override val projectsPath = if (workspace != null) "/workspace" else LinuxEnvironmentManager.GUEST_PROJECTS
         override val shell = "/bin/sh"
-        internal fun sharedCliPath(id: String): String? = tools.cliPath(id)
+        internal fun sharedCliPath(id: String): String? {
+            executorSelection() // Refuse a binding from a replaced rootfs.
+            return tools.cliPath(id)
+        }
         internal fun resolveManagedCli(id: String): String? {
             if (distro.libc != RuntimeLibc.GLIBC || id !in setOf("agy", "claude", "opencode", "codex")) return null
             val installed = SharedTools.configuredCliVersion(context, id) ?: return null
-            val selected = tools.cliPath(id)
+            val selected = sharedCliPath(id)
             if (selected == null || tools.cliVersion(id) != installed) {
                 throw java.io.IOException("Selected $id $installed cannot be bound to the independent Linux runtime")
             }
             return selected
         }
         internal fun prepareManagedAgy(): String? = LinuxEnvironmentLease.use(context, distro).use {
+            executorSelection()
             tools.cliMount("agy")?.let { mount ->
                 ManagedCliProjection.prepare(context, distro, mount, "managed-hub", "agy")
             }
@@ -272,12 +290,13 @@ sealed class RuntimeEnvironment {
         internal fun withBridge(executable: File): IndependentLinux {
             require(choice.executor == LinuxExecutor.CREST) { "Bridge requires a Crest read-only mapping" }
             return IndependentLinux(context, distro, policy, workspace, executable, tools = tools,
-                preference = preference, requirements = requirements.copy(readOnlyMappings = true), selection = choice)
+                preference = preference, requirements = requirements.copy(readOnlyMappings = true), selection = choice,
+                selectionIdentity = pinnedChoice.first)
         }
 
         internal fun withBridgeHandoff(directory: File) =
             IndependentLinux(context, distro, policy, workspace, checkNotNull(bridge), directory, tools,
-                preference, requirements, choice)
+                preference, requirements, choice, pinnedChoice.first)
 
         internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateCliPaths.isEmpty() && tools.privateTools.isEmpty()) "-l" else "-i")
         override val capabilities get(): RuntimeCapabilities {
@@ -313,8 +332,10 @@ sealed class RuntimeEnvironment {
             }
         }
 
-        override fun processEnvironmentDefaults(): Map<String, String> =
-            mapOf("PATH" to tools.path(LinuxEnvironmentManager.GUEST_PATH))
+        override fun processEnvironmentDefaults(): Map<String, String> {
+            executorSelection()
+            return mapOf("PATH" to tools.path(LinuxEnvironmentManager.GUEST_PATH))
+        }
         override fun resolveExecutable(name: String, workingDir: String, overrides: Map<String, String>): String =
             LinuxEnvironmentManager.resolveGuestExecutable(this, name, workingDir, overrides)
         override fun plan(request: RuntimeLaunchRequest): LocalPtyLaunch {
