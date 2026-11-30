@@ -836,7 +836,7 @@ object LinuxEnvironmentManager {
                 }
                 var capabilities = emptyMap<String, String>()
                 val mode = if (executor == LinuxExecutor.CREST) {
-                    LinuxCompatibility.crestMode(context, root, binary) { fileBacked ->
+                    LinuxCompatibility.crestMode(context, root, binary, distro = distro) { fileBacked ->
                         val args = buildList {
                             add(binary.absolutePath)
                             if (fileBacked) add("--file-backed")
@@ -850,7 +850,7 @@ object LinuxEnvironmentManager {
                     val loader = binaries[1]
                     LinuxSystemBindings.prepareGuestDevices(root)
                     val identity = LinuxSystemBindings.guestIdentity(root, mapOf("PATH" to GUEST_PATH, "TERM" to "xterm-256color"))
-                    val compatible = LinuxCompatibility.prootMode(context, root, binary, loader) { mode, backing, probe ->
+                    val compatible = LinuxCompatibility.prootMode(context, root, binary, loader, distro = distro) { mode, backing, probe ->
                         prootPlan(context, root, probe, "", "", "/", identity, mode, distro.libc,
                             isolatedProbe = true, hardlinkBacking = backing)
                     }
@@ -1008,7 +1008,7 @@ object LinuxEnvironmentManager {
             val nodeEnvironment = tools.privateTools[SharedTool.NODE]?.let { guest ->
                 val binary = "$guest/bin/node"
                 LinuxCompatibility.nodeEnvironment(context, root, executor, File(root, binary.removePrefix("/")), binary,
-                    mode, SharedTool.NODE in requirements.sharedTools) { probe, flags ->
+                    mode, SharedTool.NODE in requirements.sharedTools, distro = distro) { probe, flags ->
                     prootPlan(context, root, probe, "", projects, identity.getValue("HOME"), identity + flags, compatibility, distro.libc)
                 }
             }.orEmpty()
@@ -1043,7 +1043,7 @@ object LinuxEnvironmentManager {
         val node = tools.mounts.firstOrNull { it.guest == tools.guestRoot(SharedTool.NODE) }
         val nodeEnvironment = node?.let {
             LinuxCompatibility.nodeEnvironment(context, root, crest, File(it.source, "bin/node"), "${it.guest}/bin/node",
-                mode, SharedTool.NODE in requirements.sharedTools) { probe, flags ->
+                mode, SharedTool.NODE in requirements.sharedTools, distro = distro) { probe, flags ->
                 crestPlan(probe, guestEnv + flags, "/root", "")
             }
         }.orEmpty()

@@ -98,14 +98,15 @@ internal object LinuxCompatibility {
     )
 
     fun crestMode(context: Context, root: File, executor: File,
+        distro: LinuxTerminalRuntime? = null,
         plan: (Boolean) -> LocalPtyLaunch): LinuxExecutorMode =
         crestModes.computeIfAbsent(key(*rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))) {
-            val backed = probe(context, plan(true))
+            val backed = probe(context, plan(true), distro, LinuxExecutor.CREST)
             if (backed.marker("agclio-crest=ready")) LinuxExecutorMode.CREST_FILE_BACKED
             else {
                 // Each mode is separately supervised. Uncertain cleanup throws
                 // before a second mode (or another executor) can be tried.
-                val normal = probe(context, plan(false))
+                val normal = probe(context, plan(false), distro, LinuxExecutor.CREST)
                 check(normal.marker("agclio-crest=ready")) {
                     "Crest rootfs preflight: file-backed " + backed.detail() + "; normal " + normal.detail()
                 }
@@ -114,13 +115,14 @@ internal object LinuxCompatibility {
         }
 
     fun prootMode(context: Context, root: File, executor: File, loader: File,
+        distro: LinuxTerminalRuntime? = null,
         plan: (Boolean, File?, List<String>) -> LocalPtyLaunch): Boolean {
         val key = prootKey(root, executor, loader)
         return environmentModes.computeIfAbsent(key) {
             val argv = listOf("/bin/sh", "-ec", filesystemProbe)
-            val normal = probe(context, plan(false, null, argv))
+            val normal = probe(context, plan(false, null, argv), distro, LinuxExecutor.PROOT)
             val compatible = !normal.marker("agclio-filesystem=ready")
-            val selected = if (compatible) probe(context, plan(true, null, argv)) else normal
+            val selected = if (compatible) probe(context, plan(true, null, argv), distro, LinuxExecutor.PROOT) else normal
             check(selected.marker("agclio-filesystem=ready")) {
                 "PRoot rootfs preflight: normal " + normal.detail() + "; compatible " + selected.detail()
             }
@@ -131,7 +133,7 @@ internal object LinuxCompatibility {
             val simulated = if (native == HardLinks.UNAVAILABLE) {
                 try {
                     val backing = LinuxSystemBindings.hardlinkProbeDirectory(root)
-                    val result = probe(context, plan(compatible, backing, argv))
+                    val result = probe(context, plan(compatible, backing, argv), distro, LinuxExecutor.PROOT)
                     // Only remove an empty directory; never discard residual backing.
                     if (result.marker("agclio-filesystem=ready")) {
                         backing.delete()
@@ -150,6 +152,7 @@ internal object LinuxCompatibility {
 
     fun nodeEnvironment(context: Context, root: File, executor: File, component: File, guest: String,
         mode: LinuxExecutorMode? = null, required: Boolean = false,
+        distro: LinuxTerminalRuntime? = null,
         plan: (List<String>, Map<String, String>) -> LocalPtyLaunch): Map<String, String> {
         val key = if (executor.name == "libagclio_proot.so")
             key(*rootFiles(root), executor, File(executor.parentFile, "libagclio_proot_loader.so"),
@@ -162,7 +165,11 @@ internal object LinuxCompatibility {
         val threads = mapOf("UV_THREADPOOL_SIZE" to "1")
         val argv = listOf(guest, "-e", nodeProbe)
         val flags = listOf(emptyMap(), crypto, threads, crypto + threads)
-            .firstOrNull { passes(context, plan(argv, it)) }
+            .firstOrNull {
+                probe(context, plan(argv, it), distro,
+                    if (executor.name == "libagclio_proot.so") LinuxExecutor.PROOT else LinuxExecutor.CREST)
+                    .marker("agclio-node=ready")
+            }
         if (flags == null) {
             Log.w("LinuxCompatibility", "Shared Node.js failed all four probes")
             check(!required) { "Required shared Node.js failed its runtime probe" }
@@ -172,15 +179,22 @@ internal object LinuxCompatibility {
         return flags
     }
 
-    private fun passes(context: Context, plan: LocalPtyLaunch): Boolean =
-        probe(context, plan).marker("agclio-node=ready")
-
-    private fun probe(context: Context, plan: LocalPtyLaunch): ProbeObservation {
+    /** Guest probes are real executions, not read-only health metadata. Hold
+     * the same durable lease as an Agent, including crash recovery evidence. */
+    private fun probe(context: Context, plan: LocalPtyLaunch,
+        distro: LinuxTerminalRuntime? = null, executor: LinuxExecutor? = null): ProbeObservation {
+        val lease = distro?.let { LinuxEnvironmentLease.use(context, it) }
+        val recordId = lease?.let { RustTerminalRuntime.newId() }
         val handle = try {
-            AndroidHostRuntime.startStdio(context, plan, true)
+            lease?.arm("stdio", checkNotNull(recordId), checkNotNull(executor).id)
+            AndroidHostRuntime.startStdio(context, plan, true, recordId,
+                runtimeId = distro?.let { "linux:" + it.container },
+                environmentLock = lease?.supervisorUseLock())
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            lease?.close()
             throw cancelled
         } catch (failure: Exception) {
+            lease?.close()
             // A failed supervisor handshake/start handoff has no returned handle.
             // Do not assume the process tree has already been reaped.
             throw ProbeCleanupUncertain("Preflight supervisor startup failed: " + failure.message)
@@ -226,8 +240,17 @@ internal object LinuxCompatibility {
             try {
                 if (process.isAlive) handle.terminateTree()
             } finally {
-                process.inputStream.close()
-                process.errorStream.close()
+                try {
+                    process.inputStream.close()
+                    process.errorStream.close()
+                } finally {
+                    if (lease != null) {
+                        val confirmed = !process.isAlive &&
+                            LinuxEnvironmentLease.confirmed(context, checkNotNull(recordId), process.exitValue(), true)
+                        lease.complete(confirmed)
+                        if (!confirmed) throw ProbeCleanupUncertain("Guest probe cleanup not attested; retained execution ticket")
+                    }
+                }
             }
         }
     }
