@@ -1,0 +1,172 @@
+diff --git a/src/tracee/tracee.c b/src/tracee/tracee.c
+--- a/src/tracee/tracee.c
++++ b/src/tracee/tracee.c
+@@ -456,7 +456,7 @@
+ 	return (status == 0 || errno != ECHILD);
+ }
+ 
+-static int attach_child(Tracee *parent, word_t clone_flags, pid_t pid);
++static int attach_child(Tracee *parent, word_t clone_flags, pid_t pid, int event);
+ 
+ /**
+  * Read the Tgid, PPid and TracerPid fields of /proc/@pid/status.  This
+@@ -598,7 +598,7 @@
+ 				continue;
+ 
+ 			parent->pending_child = false;
+-			(void) attach_child(parent, parent->pending_clone_flags, child->pid);
++			(void) attach_child(parent, parent->pending_clone_flags, child->pid, parent->pending_child_event);
+ 			break;
+ 		}
+ 	}
+@@ -651,7 +651,7 @@
+ 		return;
+ 	}
+ 
+-	(void) attach_child(parent, parent->pending_clone_flags, pid);
++	(void) attach_child(parent, parent->pending_clone_flags, pid, parent->pending_child_event);
+ }
+ 
+ /**
+@@ -659,10 +659,11 @@
+  * @clone_flags, some information are copied or shared.  This function
+  * returns -errno if an error occured, otherwise 0.
+  */
+-int new_child(Tracee *parent, word_t clone_flags)
+-{
+-	unsigned long pid = 0;
+-	int status;
++int new_child(Tracee *parent, int event)
++{
++	unsigned long pid = 0;
++	word_t clone_flags = event == PTRACE_EVENT_VFORK ? CLONE_VFORK : 0;
++	int status;
+ 
+ 	/* If the tracee calls clone(2) with the CLONE_VFORK flag,
+ 	 * PTRACE_EVENT_VFORK will be delivered instead [...];
+@@ -677,10 +678,18 @@
+ 	status = fetch_regs(parent);
+ 	if (status >= 0 && get_sysnum(parent, CURRENT) == PR_clone)
+ 		clone_flags = peek_reg(parent, CURRENT, SYSARG_1);
+-        else if (status >= 0 && get_sysnum(parent, CURRENT) == PR_clone3)
+-                // Look at the first word of the clone_args structure, which
+-                // contains the usual clone flags.
+-                clone_flags = peek_word(parent, peek_reg(parent, CURRENT, SYSARG_1));
++	else if (status >= 0 && get_sysnum(parent, CURRENT) == PR_clone3) {
++		/* Read the fixed-width flags, not a guest-sized word. The native
++		 * event already distinguishes the exit signal and vfork cases. */
++		uint64_t flags;
++		if (peek_reg(parent, CURRENT, SYSARG_2) >= sizeof(flags)
++		    && read_data(parent, &flags, peek_reg(parent, CURRENT, SYSARG_1), sizeof(flags)) == 0)
++			clone_flags = (word_t) flags;
++		else
++			VERBOSE(parent, 1, "Could not read clone3 flags at child event");
++	}
++	if (event == PTRACE_EVENT_VFORK)
++		clone_flags |= CLONE_VFORK;
+ 
+ 	/* A fork-like syscall that PRoot restarted in place of one the
+ 	 * outer seccomp policy rejected (see
+@@ -701,19 +710,20 @@
+ 		VERBOSE(parent, 1, "vpid %" PRIu64 ": fork event without the child's pid",
+ 			parent->vpid);
+ 		parent->pending_child = true;
+-		parent->pending_clone_flags = clone_flags;
+-		parent->pending_child_sp = new_child_stack(parent);
++		parent->pending_clone_flags = clone_flags;
++		parent->pending_child_event = event;
++		parent->pending_child_sp = new_child_stack(parent);
+ 		adopt_held_children();
+ 		return 0;
+ 	}
+ 
+-	return attach_child(parent, clone_flags, (pid_t) pid);
+-}
+-
+-/**
+- * Register @pid as the new child of @parent, see new_child().
+- */
+-static int attach_child(Tracee *parent, word_t clone_flags, pid_t pid)
++	return attach_child(parent, clone_flags, (pid_t) pid, event);
++}
++
++/**
++ * Register @pid as the new child of @parent, see new_child().
++ */
++static int attach_child(Tracee *parent, word_t clone_flags, pid_t pid, int event)
+ {
+ 	int ptrace_options;
+ 	Tracee *child;
+@@ -833,10 +843,10 @@
+ 
+ 	/* Depending on how the new process is created, it may be
+ 	 * automatically traced by the parent's tracer.  */
+-	ptrace_options = ( clone_flags == 0			? PTRACE_O_TRACEFORK
+-			: (clone_flags & 0xFF) == SIGCHLD	? PTRACE_O_TRACEFORK
+-			: (clone_flags & CLONE_VFORK) != 0	? PTRACE_O_TRACEVFORK
+-			: 					  PTRACE_O_TRACECLONE);
++	/* Use the actual event rather than re-deriving it from clone flags. */
++	ptrace_options = (event == PTRACE_EVENT_FORK ? PTRACE_O_TRACEFORK
++			: event == PTRACE_EVENT_VFORK ? PTRACE_O_TRACEVFORK
++			: PTRACE_O_TRACECLONE);
+ 	if (parent->as_ptracee.ptracer != NULL
+ 	    && (   (ptrace_options & parent->as_ptracee.options) != 0
+ 		|| (clone_flags & CLONE_PTRACE) != 0)) {
+diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -339,8 +339,9 @@
+ 	 * pending_clone_flags and starting with the stack pointer
+ 	 * pending_child_sp, is then registered later (see new_child()).  */
+ 	bool pending_child;
+-	word_t pending_clone_flags;
+-	word_t pending_child_sp;
++	word_t pending_clone_flags;
++	int pending_child_event;
++	word_t pending_child_sp;
+ 
+ 	/* If true, syscall entry was handled by seccomp and next SIGTRAP | 0x80
+ 	 * has to be ignored as it's same syscall entry */
+@@ -421,7 +422,7 @@
+ extern Tracee *get_stopped_ptracee(const Tracee *ptracer, pid_t pid,
+ 				bool only_with_pevent, word_t wait_options);
+ extern bool has_ptracees(const Tracee *ptracer, pid_t pid, word_t wait_options);
+-extern int new_child(Tracee *parent, word_t clone_flags);
++extern int new_child(Tracee *parent, int event);
+ extern Tracee *get_execve_tracee(Tracee *leader);
+ extern void resolve_pending_child(Tracee *parent);
+ extern void adopt_held_children(void);
+diff --git a/src/tracee/event.c b/src/tracee/event.c
+--- a/src/tracee/event.c
++++ b/src/tracee/event.c
+@@ -792,16 +792,20 @@
+ 			break;
+ 		}
+ 
+-		case SIGTRAP | PTRACE_EVENT_VFORK << 8:
+-			signal = 0;
+-			(void) new_child(tracee, CLONE_VFORK);
+-			break;
+-
+-		case SIGTRAP | PTRACE_EVENT_FORK  << 8:
+-		case SIGTRAP | PTRACE_EVENT_CLONE << 8:
+-			signal = 0;
+-			(void) new_child(tracee, 0);
+-			break;
++		case SIGTRAP | PTRACE_EVENT_VFORK << 8:
++			signal = 0;
++			(void) new_child(tracee, PTRACE_EVENT_VFORK);
++			break;
++
++		case SIGTRAP | PTRACE_EVENT_FORK << 8:
++			signal = 0;
++			(void) new_child(tracee, PTRACE_EVENT_FORK);
++			break;
++
++		case SIGTRAP | PTRACE_EVENT_CLONE << 8:
++			signal = 0;
++			(void) new_child(tracee, PTRACE_EVENT_CLONE);
++			break;
+ 
+ 		case SIGTRAP | PTRACE_EVENT_VFORK_DONE << 8:
+ 		case SIGTRAP | PTRACE_EVENT_EXEC  << 8:

@@ -76,7 +76,8 @@
         "0006",
         "0007",
         "0008",
-        "0009"
+        "0009",
+        "0010"
       ],
       "files": [
         "src/extension/link2symlink/link2symlink.c",
@@ -232,6 +233,26 @@
       "activation": "always when included",
       "changes_default_behavior": true,
       "acceptance": "absolute path with invalid dirfd, relative non-AT_FDCWD, nonzero flags",
+      "status": "candidate-unbuilt-unaccepted"
+    },
+    {
+      "id": "0010",
+      "file": "0010-native-child-event-candidate.patch",
+      "sha256": "1870501b61dfcb6106cd7cd93dc779b5c51b8d68e544096f8d798dbcd3aec9e5",
+      "base": "52d65a4dc140ca554d241a1438ddd4f6b00c9813",
+      "order": 10,
+      "requires": [],
+      "exclusive_with": [
+        "0001"
+      ],
+      "files": [
+        "src/tracee/tracee.c",
+        "src/tracee/tracee.h",
+        "src/tracee/event.c"
+      ],
+      "activation": "always when included",
+      "changes_default_behavior": true,
+      "acceptance": "guest-process-probe.c nested ptrace clone3-trace-fork / clone3-trace-clone; regular fork/vfork and lost-event stress",
       "status": "candidate-unbuilt-unaccepted"
     }
   ]
