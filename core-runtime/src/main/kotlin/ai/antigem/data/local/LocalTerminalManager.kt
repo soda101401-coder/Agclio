@@ -178,10 +178,10 @@ class LocalPtySession(
                         if (!newTitle.isNullOrBlank()) _title.value = newTitle
                     }
                     override fun onCopyTextToClipboard(text: String?) {
-                        if (text != null) copyHostedText(text)
+                        if (!suppressHostReplies && text != null) copyHostedText(text)
                     }
                     override fun onPasteTextFromClipboard() {
-                        pasteHostedText()
+                        if (!suppressHostReplies) pasteHostedText()
                     }
                     override fun onBell() {}
                     override fun onColorsChanged() { notifyTextChanged() }
@@ -1663,17 +1663,29 @@ object LocalTerminalManager {
 
     /** Independent Linux terminal; no Termux executable or PRoot-Distro state. */
     fun openStandaloneLinuxTerminal(context: Context, distro: LinuxTerminalRuntime,
+        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) =
+        openLinuxHostTerminal(context, distro, policy, persistent = false)
+
+    /** Opt-in while the environment owner lease is exclusive across processes. */
+    fun openPersistentLinuxTerminal(context: Context, distro: LinuxTerminalRuntime,
         policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) {
+        if (!RustProcessRuntime.packaged(context.applicationContext)) return
+        openLinuxHostTerminal(context, distro, policy, persistent = true)
+    }
+
+    private fun openLinuxHostTerminal(context: Context, distro: LinuxTerminalRuntime,
+        policy: LinuxExecPolicy, persistent: Boolean) {
         managerScope.launch {
             val app = context.applicationContext
             if (!LinuxEnvironmentManager.installed(app, distro) || !LinuxEnvironmentManager.canExecute(app, policy)) return@launch
-            openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = policy))
+            openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = policy), persistent = persistent)
         }
     }
 
     /** Main-thread session creation, with one immutable host target per tab. */
-    private suspend fun openHostTerminalNow(app: Context, target: HostTerminalTarget, workingDir: String? = null) {
-        if (RustProcessRuntime.packaged(app) && (target !is HostTerminalTarget.Linux || target.workspace == null)) {
+    private suspend fun openHostTerminalNow(app: Context, target: HostTerminalTarget, workingDir: String? = null,
+        persistent: Boolean = target == HostTerminalTarget.Android) {
+        if (persistent && RustProcessRuntime.packaged(app) && (target !is HostTerminalTarget.Linux || target.workspace == null)) {
             hostedCreation.withLock {
                 try {
                     val distro = (target as? HostTerminalTarget.Linux)?.distro

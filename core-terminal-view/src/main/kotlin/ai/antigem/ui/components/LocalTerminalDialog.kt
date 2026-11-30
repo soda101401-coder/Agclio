@@ -881,6 +881,15 @@ fun LocalTerminalContent(
                                         LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy)
                                     }
                                 )
+                                if (AndroidHostRuntime.rustAvailable(context)) {
+                                    DsActionItem(
+                                        text = { Text("${distro.title} · $executorName · 后台持久（与主进程互斥）") },
+                                        onClick = {
+                                            isTabsMenuExpanded = false
+                                            LocalTerminalManager.openPersistentLinuxTerminal(context, distro, policy)
+                                        }
+                                    )
+                                }
                             }
                         }
                         if (independent.isNotEmpty() && policies.isNotEmpty()) DsHairlineDivider()

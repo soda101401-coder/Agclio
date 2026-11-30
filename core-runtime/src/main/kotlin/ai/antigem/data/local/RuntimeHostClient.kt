@@ -91,7 +91,7 @@ object RuntimeHostClient {
             pending.clear()
             _snapshot.value = _snapshot.value?.let { old ->
                 old.copy(foreground = false, wakeHeld = false, activeCount = 0,
-                    sessions = old.sessions.map { if (it.phase.active) it.copy(phase = RuntimeHostPhase.LOST,
+                    sessions = old.sessions.map { if (it.phase.active) it.copy(phase = RuntimeHostPhase.UNKNOWN,
                         detail = detail) else it })
             }
             _dns.value = emptyMap()
