@@ -22,6 +22,8 @@ android {
     }
 
     testOptions {
+        // AGP 9.5 Compose Preview requires the unit-test resource APK.
+        unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
     }
 }
