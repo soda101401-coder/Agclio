@@ -19,8 +19,5 @@ kotlin {
 }
 
 dependencies {
-    implementation(libs.okhttp)
-    implementation("org.jsoup:jsoup:1.18.3")
-    implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
 }
