@@ -191,7 +191,8 @@ class RuntimeHostService : Service() {
                 else RuntimeEnvironments.independentLinux(this, distro, policy)
             val shell = if (distro == null) "/system/bin/sh" else "/bin/sh"
             val execution = (runtime as RuntimeEnvironment.Owned).startOwned(
-                RuntimeLaunchRequest(listOf(shell, "-c", command), redirectErrorStream = true),
+                RuntimeLaunchRequest(listOf(shell, "-c", command), redirectErrorStream = true,
+                    owner = RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)),
                 recordNative = true, beforeLaunch = {
                     if (entry.stop || destroyed) throw CancellationException("Stopped before command launch")
                 })
@@ -349,7 +350,7 @@ class RuntimeHostService : Service() {
             recordId = id
             lease?.arm("pty", id, executor)
             journal.write(entry.session.copy(executionId = id, executor = executor))
-            val handle = RuntimeExecutions.start(id, runtime.id) {
+            val handle = RuntimeExecutions.start(id, runtime.id, RuntimeExecutionOwner(RuntimeExecutionRole.HOST_PTY)) {
                 RustProcessRuntime.start(this, listOf(plan.executable) + plan.args.drop(1), java.io.File(plan.cwd),
                     plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
                     false, true, id, rows to cols)

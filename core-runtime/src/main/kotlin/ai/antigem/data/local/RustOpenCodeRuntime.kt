@@ -276,7 +276,8 @@ object RustOpenCodeRuntime {
             )
             val handle = runtime.start(RuntimeLaunchRequest(
                 listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", port.toString()),
-                runtime.homePath, env, redirectErrorStream = true
+                runtime.homePath, env, redirectErrorStream = true,
+                owner = RuntimeExecutionOwner(RuntimeExecutionRole.OPENCODE_SERVER, RuntimeExecutionAgent.OPENCODE)
             ))
             try {
                 handle.process.outputStream.close()

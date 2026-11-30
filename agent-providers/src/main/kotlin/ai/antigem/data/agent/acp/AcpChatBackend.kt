@@ -10,6 +10,9 @@ import ai.antigem.data.local.AgyNativeFeedbackLease
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeLaunchRequest
+import ai.antigem.data.local.RuntimeExecutionOwner
+import ai.antigem.data.local.RuntimeExecutionRole
+import ai.antigem.data.local.RuntimeExecutionAgent
 import ai.antigem.data.local.LinuxExecPolicy
 import ai.antigem.data.local.RuntimeStdioProcess
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
@@ -467,7 +470,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String, applyPermissionMode: Boolean = true,
-        feedbackEnvironment: Map<String, String> = emptyMap()): RuntimeStdioProcess {
+        feedbackEnvironment: Map<String, String> = emptyMap(), conversationId: String? = null): RuntimeStdioProcess {
         require(provider.id == "agy" || !provider.usesManagedAgyAccount) {
             "AGY 账号仅使用官方内置 ACP Provider。"
         }
@@ -499,8 +502,17 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val opener = runCatching { selected.resolveExecutable("termux-open-url", directory, config.environment) }.getOrNull()
             if (opener != null) config.environment + ("BROWSER" to opener) else config.environment
         } else config.environment
+        val agent = when (provider.id) {
+            "agy" -> RuntimeExecutionAgent.AGY
+            "codex" -> RuntimeExecutionAgent.CODEX
+            "claude" -> RuntimeExecutionAgent.CLAUDE
+            "opencode" -> RuntimeExecutionAgent.OPENCODE
+            else -> RuntimeExecutionAgent.OTHER
+        }
+        val role = if (conversationId == null) RuntimeExecutionRole.ACP_PROBE else RuntimeExecutionRole.ACP_SESSION
         return selected.start(RuntimeLaunchRequest(command, directory,
-            environment + if (provider.id == "agy") feedbackEnvironment else emptyMap()))
+            environment + if (provider.id == "agy") feedbackEnvironment else emptyMap(),
+            owner = RuntimeExecutionOwner(role, agent, conversationId)))
     }
 
     private fun cliRuntime(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String): RuntimeEnvironment {
@@ -1718,7 +1730,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.feedbackLease = feedback
             val launch = try {
                 launch(runtime, record.provider, selectedDirectory(conversation),
-                    feedbackEnvironment = feedback?.environment().orEmpty())
+                    feedbackEnvironment = feedback?.environment().orEmpty(), conversationId = conversation.id)
             } catch (failure: Throwable) {
                 feedback?.close()
                 throw failure

@@ -262,7 +262,8 @@ object RustLocalBridge {
                     addAll(listOf("--legacy-go-port", it.port.toString(), "--legacy-go-token-file", it.tokenFile.absolutePath))
                 }
             }
-            val handle = RuntimeExecutions.start {
+            val handle = RuntimeExecutions.start(runtimeId = "app:android",
+                owner = RuntimeExecutionOwner(RuntimeExecutionRole.SHARED_BRIDGE)) {
                 RustProcessRuntime.start(
                     app,
                     argv,

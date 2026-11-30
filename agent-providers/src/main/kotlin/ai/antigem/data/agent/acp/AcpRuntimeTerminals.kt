@@ -3,6 +3,8 @@ package ai.antigem.data.agent.acp
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeLaunchRequest
+import ai.antigem.data.local.RuntimeExecutionOwner
+import ai.antigem.data.local.RuntimeExecutionRole
 import ai.antigem.data.local.RuntimeStdioProcess
 import ai.antigem.protocol.acp.AcpTerminalCreate
 import ai.antigem.protocol.acp.AcpTerminalExit
@@ -71,7 +73,8 @@ internal class AcpRuntimeTerminals(
             synchronized(lock) { if (closed) reject("Terminal connection closed") }
             val limit = (request.outputByteLimit ?: 256 * 1024L).coerceIn(0L, 1024 * 1024L).toInt()
             val id = UUID.randomUUID().toString()
-            val handle = launch(approved.copy(redirectErrorStream = true))
+            val handle = launch(approved.copy(redirectErrorStream = true,
+                owner = RuntimeExecutionOwner(RuntimeExecutionRole.ACP_TERMINAL)))
             val entry = Entry(handle, AcpTerminalByteTail(limit))
             val accepted = synchronized(lock) {
                 if (closed) false else { entries[id] = entry; true }
