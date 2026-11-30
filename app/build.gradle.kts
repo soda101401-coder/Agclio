@@ -419,8 +419,10 @@ abstract class PackagedAssetsTask : Sync() {
  * same build type of it (debug app: debug am.apk, release app: release am.apk) as assets/bin/am.apk, from its own
  * generated folder so variants built together can't mix them up.
  */
+@CacheableTask
 abstract class TermuxAmAssetTask : DefaultTask() {
     @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val apkDir: DirectoryProperty
 
     @get:OutputDirectory
@@ -461,6 +463,7 @@ abstract class ChangelogHistory : ValueSource<String, ChangelogHistory.Parameter
 // (the newest commit of each wins, dated by that commit). The version.json being built is used for its own version, so
 // an uncommitted bump shows up too. Needs the full history: CI checks out with fetch-depth 0. Without git (or with a
 // shallow clone) only the current version is listed.
+@CacheableTask
 abstract class GenerateChangelogTask : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)

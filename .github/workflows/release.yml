@@ -27,33 +27,19 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            native/runtime-core/target
-            native/local-bridge/target
             native/target
-            target
-          key: core-rust-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'native/Cargo.lock', 'native/runtime-core/Cargo.lock', 'native/local-bridge/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
+          key: core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
           restore-keys: |
-            core-rust-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'native/Cargo.lock', 'native/runtime-core/Cargo.lock', 'native/local-bridge/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-
+            core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-
       - name: Build and test Rust execution core
         run: |
           set -euo pipefail
           rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal --target aarch64-linux-android
-          cargo_target() {
-            cargo metadata --locked --no-deps --format-version 1 --manifest-path "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])'
-          }
-          runtime_target=$(cargo_target native/runtime-core/Cargo.toml)
-          bridge_target=$(cargo_target native/local-bridge/Cargo.toml)
-          if [[ -f native/Cargo.toml ]]; then
-            cargo test --locked --manifest-path native/Cargo.toml -p agclio-runtime-core -p agclio-local-bridge
-            cargo build --locked --manifest-path native/Cargo.toml -p agclio-runtime-core -p agclio-local-bridge
-          else
-            cargo test --locked --manifest-path native/runtime-core/Cargo.toml
-            cargo test --locked --manifest-path native/local-bridge/Cargo.toml
-            cargo build --locked --manifest-path native/runtime-core/Cargo.toml
-            cargo build --locked --manifest-path native/local-bridge/Cargo.toml
-          fi
-          python3 native/runtime-core/smoke.py "$runtime_target/debug/agclio-runtime-core"
-          python3 native/local-bridge/smoke.py "$bridge_target/debug/agclio-local-bridge" "$runtime_target/debug/agclio-runtime-core"
+          target_dir=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path native/Cargo.toml | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
+          cargo test --locked --manifest-path native/Cargo.toml --workspace
+          cargo build --locked --manifest-path native/Cargo.toml --workspace
+          python3 native/runtime-core/smoke.py "$target_dir/debug/agclio-runtime-core"
+          python3 native/local-bridge/smoke.py "$target_dir/debug/agclio-local-bridge" "$target_dir/debug/agclio-runtime-core"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" "ndk;28.2.13676358"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"

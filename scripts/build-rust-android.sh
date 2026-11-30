@@ -7,20 +7,14 @@ if [[ $# != 2 || $2 != /* ]]; then
     exit 2
 fi
 case "$1" in
-    core)
-        # Before the workspace migration is merged, retain the two standalone builds.
-        if [[ ! -f "$root/native/Cargo.toml" ]]; then
-            bash "$0" runtime-core "$2"
-            exec bash "$0" local-bridge "$2"
-        fi
-        components=(runtime-core local-bridge); directory="$root/native" ;;
-    runtime-core|local-bridge)
-        components=("$1"); directory="$root/native/$1" ;;
+    core) components=(runtime-core local-bridge) ;;
+    runtime-core|local-bridge) components=("$1") ;;
     *) echo "Unknown native component: $1" >&2; exit 2 ;;
 esac
 component="$1"
 jni_dir="$2/arm64-v8a"
-cd "$directory"
+cd "$root/native"
+test -f Cargo.toml && test -f Cargo.lock || { echo "Missing unified Rust workspace" >&2; exit 2; }
 : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the Linux x86_64 Android NDK}"
 toolchain=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$root/rust-toolchain.toml")
 test -n "$toolchain"
@@ -44,7 +38,7 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page
 metadata=$(cargo +"$toolchain" metadata --locked --no-deps --format-version 1)
 workspace=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["workspace_root"])' <<< "$metadata")
 target_dir=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])' <<< "$metadata")
-test -f "$workspace/Cargo.lock" || { echo "Missing reviewed lock: $workspace/Cargo.lock" >&2; exit 2; }
+[[ "$workspace" == "$(pwd -P)" ]] && test -f "$workspace/Cargo.lock" || { echo "Unexpected Rust workspace: $workspace" >&2; exit 2; }
 # Keep existing caller settings; bound parallelism explicitly on constrained hosts.
 if [[ -n "${AGCLIO_NATIVE_JOBS:-}" ]]; then
     [[ "$AGCLIO_NATIVE_JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid AGCLIO_NATIVE_JOBS" >&2; exit 2; }
