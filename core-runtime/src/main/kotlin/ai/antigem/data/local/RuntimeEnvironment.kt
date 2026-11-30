@@ -203,9 +203,11 @@ sealed class RuntimeEnvironment {
         internal fun sharedCliPath(id: String): String? = tools.cliPath(id)
         internal fun resolveManagedCli(id: String): String? {
             if (distro.libc != RuntimeLibc.GLIBC || id !in setOf("agy", "claude", "opencode", "codex")) return null
-            val installed = SharedTools.portableCliVersion(context, id) ?: return null
+            val installed = SharedTools.configuredCliVersion(context, id) ?: return null
             val selected = tools.cliPath(id)
-                ?: throw java.io.IOException("Selected $id $installed cannot be bound to the independent Linux runtime")
+            if (selected == null || tools.cliVersion(id) != installed) {
+                throw java.io.IOException("Selected $id $installed cannot be bound to the independent Linux runtime")
+            }
             return selected
         }
         internal fun prepareManagedAgy(): String? = tools.cliMount("agy")?.let {

@@ -628,6 +628,8 @@ object LinuxEnvironmentManager {
             put("PATH", tools.path(GUEST_PATH))
             if (tools.cliPath("agy") != null) put("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
             if (tools.cliPath("opencode") != null) put("OPENCODE_DISABLE_AUTOUPDATE", "1")
+            // The app owns this release. Do not let background self-update replace it.
+            if (tools.cliPath("claude") != null) put("DISABLE_AUTOUPDATER", "1")
             put("TERM", "xterm-256color")
             put("TMPDIR", "/tmp")
             tools.guestRoot(SharedTool.JAVA).takeIf(String::isNotEmpty)?.let { put("JAVA_HOME", it) }

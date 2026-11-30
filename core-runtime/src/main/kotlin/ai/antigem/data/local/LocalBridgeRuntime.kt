@@ -86,7 +86,7 @@ private class IndependentLinuxBridgeRuntime(
         get() = BridgeExecutables(
             bridge = LinuxEnvironmentManager.GUEST_BRIDGE,
             agy = managedAgy ?: "${environment.homePath}/.local/bin/agy",
-            claude = environment.sharedCliPath("claude") ?: RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN,
+            claude = environment.resolveManagedCli("claude") ?: RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN,
             openCode = environment.sharedCliPath("opencode") ?: RuntimeBridgeHooks.DEFAULT_OPENCODE_BIN,
             codex = environment.sharedCliPath("codex") ?: RuntimeBridgeHooks.DEFAULT_CODEX_BIN
         )

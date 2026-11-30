@@ -75,7 +75,7 @@ class AgyStatuslineLease private constructor(
                         } ?: return@withContext null
                     } else null
                     val cwd = workingDir ?: home
-                    val executable = runtime.resolveExecutable(binaryOverride ?: "agy", cwd, emptyMap())
+                    val executable = runtime.resolveExecutable(binaryOverride ?: RuntimeEnvironments.resolveManagedCli(runtime, "agy") ?: "agy", cwd, emptyMap())
                     // No prompt, auth or model calls. Actual flag support must be
                     // advertised by the installed binary, not inferred from its version.
                     val help = runtime.executeArgv(listOf(executable, "--help"), timeoutSeconds = 4, workingDir = cwd)

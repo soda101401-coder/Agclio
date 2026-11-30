@@ -100,7 +100,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         }
         cliAvailable = withContext(Dispatchers.IO) {
             try {
-                selected.resolveExecutable("agy", selected.homePath)
+                RuntimeEnvironments.resolveManagedCli(selected, "agy") ?: selected.resolveExecutable("agy", selected.homePath)
                 true
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -219,7 +219,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                         check(runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX))
                         val selected = RuntimeEnvironments.requireRustStdio(runtime)
                         val bin = withContext(Dispatchers.IO) {
-                            selected.resolveExecutable("agy", selected.homePath)
+                            RuntimeEnvironments.resolveManagedCli(selected, "agy") ?: selected.resolveExecutable("agy", selected.homePath)
                         }
                         check(RuntimeEnvironments.current(context).id == selected.id)
                         val token = backend.prepareAgyTerminalLogin()

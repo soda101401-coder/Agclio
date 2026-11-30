@@ -97,15 +97,18 @@ object SharedTools {
         verifiedRelease(target, tool, version)
     }.getOrNull()
 
-    // Go components.Store validates and publishes CLI releases before activating the version.
+    // The component worker validates and publishes CLI releases before activating the version.
     private fun bindCli(root: File, id: String, libc: RuntimeLibc): Mount? = runCatching {
         val target = target(root, id) ?: return@runCatching null
         val version = activeVersion(target) ?: return@runCatching null
         val release = File(target, version)
         val relative = if (id == "codex") "bin/codex" else id
         val entry = File(release, relative)
+        val marker = File(release, ".agclio-source-sha256")
         if (!Files.isDirectory(release.toPath(), NOFOLLOW_LINKS) ||
             !Files.isRegularFile(entry.toPath(), NOFOLLOW_LINKS) || !entry.canExecute() ||
+            !Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() !in 64L..65L ||
+            !Regex("[a-f0-9]{64}").matches(marker.readText().trim()) ||
             release.canonicalFile != release.absoluteFile || entry.canonicalFile != entry.absoluteFile ||
             ':' in release.path || '\n' in release.path) return@runCatching null
         val elf = RuntimeElf.read(entry) ?: return@runCatching null
@@ -113,6 +116,9 @@ object SharedTools {
         val guest = "/opt/agclio/cli/$id"
         Mount(release.absolutePath, guest, if (id == "codex") "$guest/bin" else guest)
     }.getOrNull()
+
+    internal fun configuredCliVersion(context: Context, id: String): String? =
+        target(root(context), id)?.let(::activeVersion)
 
     internal fun portableCliVersion(context: Context, id: String): String? =
         bindCli(root(context), id, RuntimeLibc.GLIBC)?.let { File(it.source).name }
@@ -311,6 +317,13 @@ object SharedTools {
                 else -> return null
             }
             return privateCliPaths.singleOrNull(paths::matches)?.let { "$it/$id" }
+        }
+        fun cliVersion(id: String): String? {
+            cliMount(id)?.let { return File(it.source).name }
+            val path = cliPath(id) ?: return null
+            val directory = path.substringBeforeLast('/')
+            return if (id == "codex") directory.substringBeforeLast('/').substringAfterLast('/')
+                else directory.substringAfterLast('/')
         }
         fun guestRoot(tool: SharedTool): String = privateTools[tool] ?: mounts.firstOrNull {
             it.guest == "/opt/agclio/tools/${tool.id}"
