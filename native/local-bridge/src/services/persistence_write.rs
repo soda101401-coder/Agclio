@@ -345,11 +345,129 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     }
     Ok(json!({"success":true,"removed":ids.len()}))
 }
+
+// A portable, explicitly requested archive of the legacy history. It does
+// not contain auth tokens, native session databases, applied before-images,
+// or a fabricated account ID. Import does not resume Agent sessions.
+const ARCHIVE_FORMAT:&str="agclio-history-v1";
+const ARCHIVE_MAX:usize=16*1024*1024;
+fn history_archive_path(entry:&ChatEntry)->Result<String>{
+    let p:Vec<_>=entry.file.split('/').collect();
+    if p.len()!=3||p[0]!="history"||p.iter().any(|s|s.is_empty()||*s=="."||*s==".."||s.contains('\\')||s.chars().any(char::is_control))
+        || !p[2].ends_with(".md")||p[2].eq_ignore_ascii_case("INDEX.md")||p[2].starts_with('.') {
+        return Err(input("invalid archive history path"));
+    }
+    Ok(format!("{MEM}/{}",entry.file))
+}
+fn archive_id(id:&str)->Result<()>{
+    if id.is_empty()||id.len()>512||id.chars().any(char::is_control){return Err(input("invalid archive chat ID"));}
+    Ok(())
+}
+pub(in crate::services::mcp_memory) fn history_export(state:&SharedStoreState,query:&HashMap<String,String>)->Result<Value>{
+    let raw=raw_state(state)?;
+    let requested=query.get("chat_id");
+    let chats=object(&raw["chats"])?;
+    let mut entries=Vec::new();
+    let mut paths=BTreeSet::new();
+    let mut total=0usize;
+    for (id,entry) in chats{
+        if raw["excluded"].get(id).is_some()||requested.is_some_and(|wanted|wanted!=id){continue;}
+        archive_id(id)?;
+        let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
+        let path=history_archive_path(&typed)?;
+        if !paths.insert(path){return Err(invalid("duplicate archive history path"));}
+        let file=chat_file(state,&typed)?;
+        let size=fs::metadata(&file)?.len();
+        if size>ARCHIVE_MAX as u64{return Err(input("history archive exceeds size limit"));}
+        let text=fs::read_to_string(file)?;
+        let mut metadata=entry.clone();
+        // Only portable legacy metadata, not arbitrary extra fields that
+        // may contain machine/account credentials.
+        object_mut(&mut metadata)?.retain(|k,_|matches!(k.as_str(),"file"|"title"|"agent"|"project"|"started"|"updated"|"turns"|"edited"));
+        let digest=hex::encode(Sha1::digest(text.as_bytes()));
+        let row=json!({"chat_id":id,"entry":metadata,"text":text,"sha1":digest});
+        total=total.saturating_add(serde_json::to_vec(&row).map_err(io::Error::other)?.len()+1);
+        if total>ARCHIVE_MAX-1024||entries.len()>=2048{return Err(input("history archive exceeds size or count limit"));}
+        entries.push(row);
+    }
+    if requested.is_some()&&entries.is_empty(){return Err(missing("saved chat not found"));}
+    let archive=json!({"format":ARCHIVE_FORMAT,"entries":entries});
+    Ok(json!({"success":true,"archive":archive}))
+}
+fn history_import(state:&SharedStoreState,body:&Value)->Result<Value>{
+    let archive=body.get("archive").ok_or_else(||input("missing history archive"))?;
+    if field(archive,"format")!=ARCHIVE_FORMAT{return Err(input("unsupported history archive format"));}
+    let entries=archive["entries"].as_array().ok_or_else(||input("missing archive entries"))?;
+    if entries.len()>2048||serde_json::to_vec(archive).map_err(io::Error::other)?.len()>ARCHIVE_MAX{
+        return Err(input("history archive exceeds size or count limit"));
+    }
+    let mut raw=raw_state(state)?;
+    let root=&state.home_dir;
+    let mut occupied=BTreeMap::new();
+    for (id,entry) in object(&raw["chats"])?{
+        let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
+        let path=history_archive_path(&typed)?;
+        chat_file(state,&typed)?;
+        if occupied.insert(path,id.clone()).is_some(){return Err(invalid("multiple chat IDs share one history file"));}
+    }
+    let mut ids=BTreeSet::new();
+    let mut paths=BTreeSet::new();
+    let mut changes=Vec::new();
+    let mut dirs=BTreeSet::new();
+    let mut imported=0;
+    let mut unchanged=0;
+    for row in entries{
+        let id=need(row,"chat_id")?;
+        archive_id(id)?;
+        if !ids.insert(id){return Err(input("duplicate chat ID in archive"));}
+        let entry=row.get("entry").ok_or_else(||input("missing archive history metadata"))?;
+        let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
+        let relative=history_archive_path(&typed)?;
+        if !paths.insert(relative.clone()){return Err(input("duplicate history file in archive"));}
+        let text=row.get("text").and_then(Value::as_str).ok_or_else(||input("missing archive text"))?;
+        if field(row,"sha1")!=hex::encode(Sha1::digest(text.as_bytes())){return Err(input("history archive checksum mismatch"));}
+        if raw["excluded"].get(id).is_some(){
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"archive contains a previously deleted chat; import refused"));
+        }
+        let mut entry=entry.clone();
+        object_mut(&mut entry)?.retain(|k,_|matches!(k.as_str(),"file"|"title"|"agent"|"project"|"started"|"updated"|"turns"|"edited"));
+        if typed.started<0||typed.updated<0||entry.get("turns").is_some_and(|v|v.as_u64().is_none()){
+            return Err(input("invalid archive history metadata"));
+        }
+        if let Some(existing)=raw["chats"].get(id){
+            let mut portable=existing.clone();
+            object_mut(&mut portable)?.retain(|k,_|matches!(k.as_str(),"file"|"title"|"agent"|"project"|"started"|"updated"|"turns"|"edited"));
+            if portable==entry&&occupied.get(&relative).is_some_and(|owner|owner==id)&&read(root,&relative)?.as_deref()==Some(text){
+                unchanged+=1;continue;
+            }
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"archive chat already exists with different content or metadata"));
+        }
+        if occupied.contains_key(&relative)||read(root,&relative)?.is_some(){
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"archive history filename already exists"));
+        }
+        // The project value is historical metadata, not a host file access
+        // path. No attempt to infer an account or map to an unrelated project.
+        dirs.insert(typed.file.split('/').nth(1).ok_or_else(||invalid("invalid history directory"))?.to_owned());
+        object_mut(&mut raw["chats"])?.insert(id.to_owned(),entry);
+        changes.push(change(root,relative,Some(text.to_owned()))?);
+        imported+=1;
+    }
+    if imported>0{
+        for dir in dirs{
+            changes.push(change(root,format!("{MEM}/history/{dir}/INDEX.md"),history_index(object(&raw["chats"])?,&dir))?);
+        }
+        changes.push(change(root,STATE.to_owned(),Some(encode(&raw)?))?);
+        commit(root,changes)?;
+    }
+    Ok(json!({"success":true,"imported":imported,"unchanged":unchanged}))
+}
+
 pub(in crate::services::mcp_memory) fn memory_write(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     object(body)?;
     match route{
         "save"|"delete"=>memory_edit(state,route,body),
         "history/save"|"history/delete"|"history/clear"=>history_edit(state,route,body),
+        "history/import"=>history_import(state,body),
         _=>Err(input("unsupported manual memory operation"))
     }
 }

@@ -182,3 +182,7 @@ restore 预检旧树与当前树的 literal blob、权限和文件类型，先�
 ### Checkpoint 自动保留收口
 
 快照 durable record/ref 发布后按年龄、Agent+chat 的数量及项目实际占用执行清理，保留本次最新快照和 24h 内 pre-restore，较老 undo 按原 20 条/保留天数策略清理；容量不足最多四轮按旧到新删除，先尝试回收不可达对象。手动/自动清理复用同一事务与 pending-delete 恢复，并在 GC 前验证每个存活记录与 holder ref 一致。清理失败不冒充新快照失败，通过 cleanup_error/存储超限字段报告。不同于旧 Go 周期全库扫描，本轮只在成功 turn 后执行，不主动清理从未打开的项目；Android 仍未读取新增清理反馈，未构建或运行 fixture。
+
+### Rust 公共历史归档
+
+新增 GET /api/memory/history/export（可选 chat_id）及 POST /api/memory/history/import，使用 agclio-history-v1 JSON 封装原会话 ID、旧 metadata、Markdown 原文及 SHA-1 内容完整性校验。只读已保存且未排除的历史，不包含账户凭据、原生会话数据库或 applied before-image；导入不恢复 Agent 原生会话、不重启自动注入。Rust 校验大小、身份、路径、校验值及重复，完全一致跳过，冲突/墓碑/孤立文件拒绝整批，现有数据不覆盖。复用既有事务、目录和 INDEX。上限 16 MiB/2048 条；已接入 Android 客户端方法及本地路由，尚未增加归档文件选择 UI，未构建测试。

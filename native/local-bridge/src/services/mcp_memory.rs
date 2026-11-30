@@ -297,8 +297,9 @@ pub async fn memory_dispatch(
     persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_memory_scope(&state, &headers, |state| legacy_persistence::locked(state, || {
         match (method.as_str(),route.as_str()) {
             ("GET","list") => Ok(json!({"success":true,"memories":collect_memories(&state.memory_root())?,"root":state.memory_root()})),
+            ("GET","history/export") => legacy_persistence::history_export(state,&query),
             ("GET","search"|"applied"|"history/list"|"history/get") => legacy_persistence::memory_read(state,&route,&query),
-            ("POST","save"|"delete"|"history/save"|"history/delete"|"history/clear") => {
+            ("POST","save"|"delete"|"history/save"|"history/delete"|"history/clear"|"history/import") => {
                 let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
                 legacy_persistence::memory_write(state,&route,&value)
             }

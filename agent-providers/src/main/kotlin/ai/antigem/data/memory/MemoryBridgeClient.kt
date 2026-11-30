@@ -192,6 +192,27 @@ object MemoryBridgeClient {
     suspend fun historyClear(scope: String = storageScope()): Result<Int> =
         post("/history/clear", JSONObject(), scope = scope).mapCatching { it["removed"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: error("Missing deletion count") }
 
+    /** Rust owns serialization and import validation. Android only moves the archive bytes. */
+    suspend fun historyExport(chatId: String? = null, scope: String = storageScope()): Result<String> =
+        get("/history/export" + (chatId?.let { "?chat_id=${enc(it)}" } ?: ""), scope)
+            .mapCatching { it["archive"]?.jsonObject?.toString() ?: error("Missing history archive") }
+
+    data class HistoryImportResult(val imported: Int, val unchanged: Int)
+
+    suspend fun historyImport(archive: String, scope: String = storageScope()): Result<HistoryImportResult> {
+        if (archive.toByteArray(Charsets.UTF_8).size > 16 * 1024 * 1024)
+            return Result.failure(IllegalArgumentException("History archive exceeds 16 MiB"))
+        val payload = runCatching { JSONObject().put("archive", JSONObject(archive)) }.getOrElse {
+            return Result.failure(it)
+        }
+        return post("/history/import", payload, syncClient, scope).mapCatching {
+            HistoryImportResult(
+                it["imported"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: error("Missing import count"),
+                it["unchanged"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: error("Missing unchanged count")
+            )
+        }
+    }
+
     // ------------------------------------------------------------------ the chip
 
     suspend fun applied(key: String): Result<Applied> =

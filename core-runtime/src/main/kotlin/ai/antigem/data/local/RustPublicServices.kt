@@ -92,8 +92,8 @@ object RustPublicServices {
         val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
             ?: throw IOException("当前环境不支持 Rust 历史存储。")
         val operation = request.url.encodedPath.removePrefix("/api/memory/")
-        val reads = setOf("list", "search", "applied", "history/list", "history/get")
-        val writes = setOf("save", "delete", "history/save", "history/delete", "history/clear")
+        val reads = setOf("list", "search", "applied", "history/list", "history/get", "history/export")
+        val writes = setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import")
         if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
             throw IOException("此旧版自动记忆操作已停用。")
         if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")
