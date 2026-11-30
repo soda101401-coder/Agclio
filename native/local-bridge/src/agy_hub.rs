@@ -29,7 +29,7 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A future Android binding supplies the existing RuntimeEnvironment's
 /// complete launch prefix and environment, not a host PATH lookup.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HubLaunchPlan {
     pub argv: Vec<String>,

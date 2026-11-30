@@ -75,8 +75,9 @@ object AgyAccounts {
     }
 
     private suspend fun call(action: String?, body: JSONObject? = null, endpoint: String = base()): State {
-        if (LocalServerManager.ownsAgyHub()) {
-            val value = LocalServerManager.agyHubAccounts(action ?: "state", body ?: JSONObject())
+        if (LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) {
+            val value = if (LocalServerManager.ownsAgyHub()) LocalServerManager.agyHubAccounts(action ?: "state", body ?: JSONObject())
+                else AgyBridgeService.instance.remoteHubAccounts(action ?: "state", body ?: JSONObject())
             if (value.optString("error") == "current_not_saved") throw NotSavedException(value.optString("email"))
             if (!value.optBoolean("success")) error(when (val reason = value.optString("error")) {
                 "native_account_unconfirmed" -> "当前原生账户身份尚未确认，未修改账户文件。"
@@ -148,7 +149,7 @@ object AgyAccounts {
             val res = runCatching {
                 // Do not replace a shared credential file while a managed
                 // AGY request (including ACP) is still in progress.
-                if (accountChanged && LocalServerManager.ownsAgyHub() && replyRunning())
+                if (accountChanged && (LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) && replyRunning())
                     error("AGY 仍有任务正在运行，请先停止任务再切换账户。")
                 call(action, body)
             }

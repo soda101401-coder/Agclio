@@ -191,7 +191,7 @@ class AgyBridgeService(
         _loginUrlEvents.resetReplayCache()
     }
 
-    private suspend fun remoteHubCall(path: String, body: JSONObject? = null): JSONObject =
+    private suspend fun remoteHubCall(path: String, body: JSONObject? = null, accountOperation: Boolean = false): JSONObject =
         withContext(Dispatchers.IO) {
             check(RemoteServerManager.usesManagedRustAgy())
             val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
@@ -199,7 +199,9 @@ class AgyBridgeService(
             val request = Request.Builder().url("$base/api/agy/hub/$path").apply {
                 if (body == null) get() else post(body.toString().toRequestBody("application/json".toMediaType()))
             }.build()
-            fastClient.newCall(request).execute().use { response ->
+            val http = if (accountOperation) client.newBuilder().retryOnConnectionFailure(false)
+                .readTimeout(60, TimeUnit.SECONDS).build() else fastClient
+            http.newCall(request).execute().use { response ->
                 val value = JSONObject(response.body?.string().orEmpty())
                 check(response.isSuccessful && value.optBoolean("success")) { value.optString("error", "远程 Hub 请求未确认") }
                 check(RemoteServerManager.usesManagedRustAgy() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
@@ -208,28 +210,96 @@ class AgyBridgeService(
             }
         }
 
+    private data class RemoteHubObservation(
+        val generation: Long, val port: String, val csrf: String,
+        val auth: ai.antigem.data.local.RuntimeBridgeHooks.AgyAuthObservation
+    )
+
+    private suspend fun observeRemoteHub(state: JSONObject): RemoteHubObservation? {
+        if (state.optString("phase") != "starting") return null
+        val generation = state.getLong("generation")
+        val query = JSONObject().put("generation", generation)
+        val candidate = try { remoteHubCall("probe", query).optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { null } ?: return null
+        val endpoint = AuthPreferences.currentHubUrl
+        val framed = AuthPreferences.currentFramedHeader
+        val observation = ai.antigem.data.remote.services.AgyHubPreviewVerification.verify(endpoint, framed, candidate) ?: return null
+        val after = remoteHubCall("probe", query)
+        check(after.optString("csrfCandidate") == candidate && endpoint == AuthPreferences.currentHubUrl &&
+            framed == AuthPreferences.currentFramedHeader) { "远程 Hub 代际已变化" }
+        return RemoteHubObservation(generation, state.optInt("port").toString(), candidate, observation)
+    }
+
     private suspend fun remoteRustHubStatus(): AgyHubStatus {
         val state = remoteHubCall("status")
         val port = state.optInt("port").toString()
         if (state.optString("phase") != "starting")
             return AgyHubStatus(status = if (state.optString("phase") == "failed") "error" else "stopped", port = port)
-        val generation = state.getLong("generation")
-        val query = JSONObject().put("generation", generation)
-        val candidate = try { remoteHubCall("probe", query).optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { null }
-            ?: return AgyHubStatus(status = "starting", port = port)
-        val endpoint = AuthPreferences.currentHubUrl
-        val framed = AuthPreferences.currentFramedHeader
-        val observation = ai.antigem.data.remote.services.AgyHubPreviewVerification.verify(endpoint, framed, candidate)
-            ?: return AgyHubStatus(status = "starting", port = port)
-        val after = remoteHubCall("probe", query)
-        check(after.optString("csrfCandidate") == candidate && endpoint == AuthPreferences.currentHubUrl &&
-            framed == AuthPreferences.currentFramedHeader) { "远程 Hub 代际已变化" }
-        currentAuthState = observation.loggedIn
+        val observed = observeRemoteHub(state) ?: return AgyHubStatus(status = "starting", port = port)
+        currentAuthState = observed.auth.loggedIn
         currentAuthChecking = false
-        if (observation.loggedIn) clearNativeLoginFeedback()
-        return AgyHubStatus(status = "online", port = port, csrfToken = candidate)
+        if (observed.auth.loggedIn) clearNativeLoginFeedback()
+        return AgyHubStatus(status = "online", port = port, csrfToken = observed.csrf)
+    }
+
+    internal suspend fun remoteHubAccounts(action: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        require(action in setOf("state", "save", "delete", "switch", "clear"))
+        val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        val header = AuthPreferences.currentFramedHeader
+        fun verifySelection() {
+            check(RemoteServerManager.usesManagedRustAgy() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
+                header == AuthPreferences.currentFramedHeader) { "远程 Hub 连接已变化" }
+        }
+        fun digest(email: String) = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(email.trim().lowercase(java.util.Locale.ROOT).toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        suspend fun request(observed: RemoteHubObservation, kind: String, args: JSONObject): JSONObject {
+            verifySelection()
+            val payload = JSONObject(args.toString()).put("generation", observed.generation).put("action", kind)
+                .put("nativeSignedIn", observed.auth.loggedIn)
+            observed.auth.accountIdentity?.let { payload.put("expectedAccount", it) }
+            return remoteHubCall("accounts", JSONObject().put("csrf", observed.csrf).put("request", payload), accountOperation = true)
+        }
+        fun checkedState(value: JSONObject, observed: RemoteHubObservation): JSONObject {
+            val current = value.optJSONObject("current")
+            if (value.optBoolean("success") && current != null &&
+                (current.optBoolean("signedIn") != observed.auth.loggedIn ||
+                    (observed.auth.loggedIn && (current.optString("email").isBlank() ||
+                        digest(current.optString("email")) != observed.auth.accountIdentity)))) {
+                value.put("supported", false)
+                current.put("signedIn", observed.auth.loggedIn).put("saved", false)
+                current.remove("email")
+                current.put("error", "原生认证与远程账户文件不一致")
+            }
+            return value
+        }
+        val before = checkNotNull(observeRemoteHub(remoteHubCall("status"))) { "远程 Hub 原生账户尚未确认" }
+        val response = request(before, action, body)
+        val value = response.getJSONObject("result")
+        if (!value.optBoolean("success")) return@withContext value
+        if (action !in setOf("switch", "clear")) return@withContext checkedState(value, before)
+        AgyCsrfManager.instance.clearToken()
+        val generation = response.getLong("generation")
+        check(generation != before.generation) { "远程 Hub 账户切换未确认" }
+        val expected = if (action == "switch") digest(body.optString("email")) else null
+        val verified = withTimeoutOrNull(30_000L) {
+            while (true) {
+                verifySelection()
+                val observed = try { observeRemoteHub(remoteHubCall("status")) }
+                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { null }
+                if (observed != null && observed.generation == generation &&
+                    (if (expected == null) !observed.auth.loggedIn
+                     else observed.auth.loggedIn && observed.auth.accountIdentity == expected)) return@withTimeoutOrNull observed
+                kotlinx.coroutines.delay(500)
+            }
+            @Suppress("UNREACHABLE_CODE")
+            null
+        }
+        if (verified == null) return@withContext JSONObject().put("success", false)
+            .put("error", "账户文件已更新，但远程原生登录尚未确认；请检查登录状态")
+        checkedState(request(verified, "state", JSONObject()).getJSONObject("result"), verified)
     }
 
     private suspend fun beginRemoteLoginFeedback() {

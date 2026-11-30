@@ -375,8 +375,77 @@ async fn login_url(State(host): State<Host>, Json(request): Json<LoginAttempt>) 
     }
 }
 
-/// Start a fixed Linux Hub, without accepting a launch plan, executable, HOME
-/// or environment from the HTTP caller. Reuse the same lease/image/supervisor.
+/// Fixed Linux launch identity is retained across account replacement.
+/// HTTP callers cannot supply executable paths, environment, or launch arguments.
+struct RemoteDeployment {
+    source: PathBuf,
+    digest: String,
+    token: String,
+    directory: PathBuf,
+    plan: HubLaunchPlan,
+    scope: AccountScope,
+}
+impl RemoteDeployment {
+    async fn prepare(&self) -> io::Result<(HubLease,PrivateHubImage)> {
+        let (source,digest,token,dir)=(self.source.clone(),self.digest.clone(),self.token.clone(),self.directory.clone());
+        tokio::task::spawn_blocking(move || {
+            let lease=HubLease::acquire(&dir)?;
+            let image=PrivateHubImage::prepare(&source,&digest,&dir,&token,&lease)?;
+            Ok((lease,image))
+        }).await.map_err(|_|io::Error::other("Hub image preparation interrupted"))?
+    }
+    async fn start(&self,host:&Host,lease:HubLease,image:PrivateHubImage)->io::Result<HubStatus> {
+        let status=host.manager.start(self.plan.clone(),lease,image,None,None,self.plan.cwd.clone()).await?;
+        *host.account_scope.lock().await=Some((status.generation,self.scope.clone()));
+        Ok(status)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteAccountRequest {
+    csrf: String,
+    request: agy_hub_accounts::Request,
+}
+
+async fn remote_accounts(State(host):State<Host>,axum::Extension(deployment):axum::Extension<Arc<RemoteDeployment>>,
+    Json(input):Json<RemoteAccountRequest>)->Response {
+    let outcome=tokio::spawn(async move {
+        let _operation=host.operations.lock().await;
+        if *host.shutdown.borrow(){return Err(io::Error::other("Bridge stopping"));}
+        let request=input.request;
+        let generation=request.generation;
+        if request.prepare_only || !matches!(request.action.as_str(),"state"|"save"|"delete"|"switch"|"clear"){
+            return Err(io::Error::other("Invalid remote account operation"));
+        }
+        let candidate=host.manager.probe(generation).await?.ok_or_else(||io::Error::other("Hub not ready"))?;
+        if candidate.0!=input.csrf{return Err(io::Error::other("Hub credential changed"));}
+        let scope=deployment.scope.clone();
+        let mut preflight=request.clone();
+        preflight.prepare_only=request.replaces_live();
+        let value=tokio::task::spawn_blocking(move ||agy_hub_accounts::execute(&scope,&preflight))
+            .await.map_err(|_|io::Error::other("Account preflight interrupted"))??;
+        if !request.replaces_live() || value["success"]!=true{
+            return Ok(json!({"success":true,"generation":generation,"result":value}));
+        }
+        // No mutation until native cleanup is confirmed. Keep the fixed
+        // deployment lease across the subsequent credential write and launch.
+        host.manager.stop(generation).await?;
+        if *host.shutdown.borrow(){return Err(io::Error::other("Bridge stopping"));}
+        let (lease,image)=deployment.prepare().await?;
+        let scope=deployment.scope.clone();
+        let changed=tokio::task::spawn_blocking(move ||agy_hub_accounts::execute(&scope,&request)).await;
+        // Resume exactly once even if the write failed or its outcome is unknown.
+        let resumed=deployment.start(&host,lease,image).await?;
+        let result=changed.map_err(|_|io::Error::other("Account write outcome unconfirmed"))??;
+        Ok::<_,io::Error>(json!({"success":true,"generation":resumed.generation,"result":result}))
+    }).await;
+    match outcome{
+        Ok(Ok(value))=>reply(StatusCode::OK,value),
+        _=>failure(StatusCode::CONFLICT,"Remote Hub account operation or recovery not confirmed; refresh status before retrying"),
+    }
+}
+
 pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, source: PathBuf, home: PathBuf, projects: PathBuf,
     port: u16, token: String, shutdown: watch::Receiver<bool>,
@@ -399,11 +468,10 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
             return Err(io::Error::other("Invalid Hub owner directory"));
         }
     }
-    let owner = directory.clone();
-    let (lease,image) = tokio::task::spawn_blocking(move || {
+    let digest_source=source.clone();
+    let digest=tokio::task::spawn_blocking(move || {
         use std::io::Read;
-        let lease=HubLease::acquire(&owner)?;
-        let mut input=fs::File::open(&source)?;
+        let mut input=fs::File::open(digest_source)?;
         let mut digest=Sha256::new();
         let mut buf=[0u8;65536];
         let mut size=0u64;
@@ -414,10 +482,8 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
             if size>512*1024*1024 {return Err(io::Error::other("Hub executable too large"));}
             digest.update(&buf[..count]);
         }
-        let image=PrivateHubImage::prepare(&source,&hex::encode(digest.finalize()),&owner,&token,&lease)?;
-        Ok::<_,io::Error>((lease,image))
-    }).await.map_err(|_|io::Error::other("Hub image preparation interrupted"))??;
-    if *shutdown.borrow(){return Err(io::Error::other("Bridge stopping"));}
+        Ok::<_,io::Error>(hex::encode(digest.finalize()))
+    }).await.map_err(|_|io::Error::other("Hub fingerprint interrupted"))??;
     let mut env:BTreeMap<String,String>=std::env::vars_os()
         .filter_map(|(k,v)|Some((k.into_string().ok()?,v.into_string().ok()?))).collect();
     let home_text=home.to_str().ok_or_else(||io::Error::other("Invalid Hub HOME"))?;
@@ -426,7 +492,7 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
         ("AGY_NO_UPDATE_PROMPT","1"),("AGY_CLI_DISABLE_AUTO_UPDATE","true"),("DEBIAN_FRONTEND","noninteractive")] {
         env.insert(k.into(),v.into());
     }
-    let mut argv=vec![image.path().to_str().ok_or_else(||io::Error::other("Invalid Hub image"))?.to_owned(),
+    let mut argv=vec![directory.join("agy-hub").to_str().ok_or_else(||io::Error::other("Invalid Hub image"))?.to_owned(),
         "--hub".into(),format!("--hub-port={port}"),"--app_data_dir=antigravity-cli".into()];
     for dir in [projects,home.join(".antigem/uploads"),home.join(".antigem/memory")] {
         if !dir.is_absolute(){return Err(io::Error::other("Invalid Hub shared directory"));}
@@ -434,12 +500,15 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
         let dir=dir.canonicalize()?;
         argv.push(format!("--add-dir={}",dir.to_str().ok_or_else(||io::Error::other("Invalid Hub shared directory"))?));
     }
-    let manager=Arc::new(HubManager::new(core)?);
-    let account_scope=AccountScope::new(home.clone())?;
-    let status=manager.start(HubLaunchPlan{argv,cwd:home.clone(),env,port},lease,image,None,None,home).await?;
-    let host=Host{manager,directory:Arc::new(directory),operations:Arc::new(Mutex::new(())),
-        account_scope:Arc::new(Mutex::new(Some((status.generation,account_scope)))),
+    let scope=AccountScope::new(home.clone())?;
+    let deployment=Arc::new(RemoteDeployment{source,digest,token,directory:directory.clone(),
+        plan:HubLaunchPlan{argv,cwd:home,env,port},scope});
+    let host=Host{manager:Arc::new(HubManager::new(core)?),directory:Arc::new(directory),
+        operations:Arc::new(Mutex::new(())),account_scope:Arc::new(Mutex::new(None)),
         store_reservation:Arc::new(Mutex::new(None)),shutdown};
+    let (lease,image)=deployment.prepare().await?;
+    if *host.shutdown.borrow(){return Err(io::Error::other("Bridge stopping"));}
+    deployment.start(&host,lease,image).await?;
     let stopping=host.clone();
     let cleanup=tokio::spawn(async move {
         crate::wait_for_shutdown(stopping.shutdown.clone()).await;
@@ -447,15 +516,15 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
         stopping.manager.shutdown().await
     });
     Ok((Router::new()
-        .route("/api/agy/hub/status",get(status_handler))
+        .route("/api/agy/hub/status",get(status))
         .route("/api/agy/hub/probe",post(probe))
         .route("/api/agy/hub/diagnostics",post(diagnostics))
         .route("/api/agy/hub/begin-login",post(begin_login))
         .route("/api/agy/hub/login-url",post(login_url))
+        .route("/api/agy/hub/accounts",post(remote_accounts))
+        .layer(axum::Extension(deployment))
         .layer(DefaultBodyLimit::max(256*1024)).with_state(host),cleanup))
 }
-
-async fn status_handler(state:State<Host>)->Response {status(state).await}
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, directory: PathBuf, shutdown: watch::Receiver<bool>,
