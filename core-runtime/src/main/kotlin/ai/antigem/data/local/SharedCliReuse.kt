@@ -187,12 +187,11 @@ internal object SharedCliReuse {
         if (distro.libc != RuntimeLibc.GLIBC || !LinuxEnvironmentManager.installed(context, distro)) return@synchronized
         val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
         val home = child(root, "root") ?: return@synchronized
-        val homes = listOf(LocalEnvironmentManager.getHomeDir(context) to true) +
-            LinuxTerminalRuntime.entries.filter {
-                it != distro && it.libc == RuntimeLibc.GLIBC && LinuxEnvironmentManager.installed(context, it)
-            }.mapNotNull {
-                child(LinuxEnvironmentManager.rootfs(context, it), "root")?.let { home -> home to false }
-            }
+        // Resolve other environments only after acquiring their own use lease.
+        // Reuse is optional; an occupied or recovering source is skipped.
+        val sources: List<LinuxTerminalRuntime?> = listOf(null) + LinuxTerminalRuntime.entries.filter {
+            it != distro && it.libc == RuntimeLibc.GLIBC && LinuxEnvironmentManager.installed(context, it)
+        }
         for (name in if (kernelExec) listOf("opencode") else names) {
             try {
                 if (installed(root, home, name)) continue
@@ -200,8 +199,15 @@ internal object SharedCliReuse {
                 val managed = if (name == "codex-acp") SharedTools.version(context, SharedTool.CODEX_ACP) != null
                 else SharedTools.hasPortableCli(context, name)
                 if (managed) continue
-                for ((sourceHome, fromTermux) in homes) {
-                    val file = legacy(sourceHome, name, fromTermux) ?: continue
+                for (source in sources) {
+                    val sourceLease = if (source == null) null else
+                        runCatching { LinuxEnvironmentLease.use(context, source) }.getOrNull() ?: continue
+                    try {
+                    val sourceHome = if (source == null) LocalEnvironmentManager.getHomeDir(context)
+                        else if (LinuxEnvironmentManager.installed(context, source))
+                            child(LinuxEnvironmentManager.rootfs(context, source), "root") ?: continue
+                        else continue
+                    val file = legacy(sourceHome, name, source == null) ?: continue
                     if (name == "codex") {
                         val bundle = codexBundle(sourceHome, file)
                         if (bundle != null) {
@@ -215,6 +221,7 @@ internal object SharedCliReuse {
                         copyExecutable(file, dest, RuntimeLibc.GLIBC)
                     }
                     if (present(dest)) break
+                    } finally { sourceLease?.close() }
                 }
             } catch (failure: Exception) {
                 // Reuse is optional; a failed migration must not prevent the existing runtime from launching.

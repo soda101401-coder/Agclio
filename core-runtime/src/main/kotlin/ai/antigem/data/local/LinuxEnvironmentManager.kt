@@ -36,7 +36,8 @@ enum class LinuxExecPolicy { DEFAULT, KERNEL_EXEC }
 
 enum class LinuxInstallPhase {
     DOWNLOADING, EXTRACTING, VERIFYING, MAINTAINING, READY, FAILED, CANCELLED;
-    val busy get() = this in setOf(DOWNLOADING, EXTRACTING, VERIFYING, MAINTAINING)
+    val cancellable get() = this in setOf(DOWNLOADING, EXTRACTING, VERIFYING)
+    val busy get() = cancellable || this == MAINTAINING
 }
 data class LinuxInstallStatus(val phase: LinuxInstallPhase, val percent: Int = 0, val error: String? = null)
 
@@ -169,6 +170,7 @@ object LinuxEnvironmentManager {
             }
             update(distro, LinuxInstallStatus(if (operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET))
                 LinuxInstallPhase.DOWNLOADING else LinuxInstallPhase.MAINTAINING))
+            var terminalStatus: LinuxInstallStatus? = null
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     if (operation == LinuxMaintenanceOperation.RECOVER && !automatic)
@@ -195,8 +197,13 @@ object LinuxEnvironmentManager {
                                     LinuxMaintenanceOperation.DELETE -> Unit
                                     LinuxMaintenanceOperation.RECOVER -> error("Unexpected recovery operation")
                                 }
-                                currentCoroutineContext().ensureActive()
-                                update(distro, LinuxInstallStatus(LinuxInstallPhase.MAINTAINING))
+                                // Cancel and commit admission use the same lock. After this
+                                // point publication/recovery cannot be interrupted by UI cancellation.
+                                val current = currentCoroutineContext()
+                                synchronized(lock) {
+                                    current.ensureActive()
+                                    update(distro, LinuxInstallStatus(LinuxInstallPhase.MAINTAINING))
+                                }
                                 txn.publish(::deleteStage, cleanup)
                             } catch (failure: Exception) {
                                 // Recover using the durable phase, not an in-memory guess.
@@ -206,12 +213,12 @@ object LinuxEnvironmentManager {
                             }
                         }
                     }
-                    update(distro, LinuxInstallStatus(LinuxInstallPhase.READY, 100))
+                    terminalStatus = LinuxInstallStatus(LinuxInstallPhase.READY, 100)
                 } catch (cancelled: CancellationException) {
-                    update(distro, LinuxInstallStatus(LinuxInstallPhase.CANCELLED))
+                    terminalStatus = LinuxInstallStatus(LinuxInstallPhase.CANCELLED)
                     throw cancelled
                 } catch (failure: Exception) {
-                    update(distro, LinuxInstallStatus(LinuxInstallPhase.FAILED, error = failure.message ?: "Installation failed"))
+                    terminalStatus = LinuxInstallStatus(LinuxInstallPhase.FAILED, error = failure.message ?: "Maintenance failed")
                 }
             }
             jobs[distro] = job
@@ -219,8 +226,10 @@ object LinuxEnvironmentManager {
                 synchronized(lock) {
                     if (jobs[distro] === job) {
                         jobs.remove(distro)
-                        if (job.isCancelled && _states.value[distro]?.phase?.busy == true)
-                            update(distro, LinuxInstallStatus(LinuxInstallPhase.CANCELLED))
+                        activeCalls.remove(job)
+                        // Release admission before exposing the terminal state.
+                        update(distro, terminalStatus ?: LinuxInstallStatus(
+                            if (job.isCancelled) LinuxInstallPhase.CANCELLED else LinuxInstallPhase.FAILED))
                     }
                 }
             }
@@ -230,6 +239,7 @@ object LinuxEnvironmentManager {
 
     fun cancel(distro: LinuxTerminalRuntime) {
         synchronized(lock) {
+            if (_states.value[distro]?.phase?.cancellable != true) return
             jobs[distro]?.let { job ->
                 job.cancel()
                 activeCalls[job]?.cancel()
