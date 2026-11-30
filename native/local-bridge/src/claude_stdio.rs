@@ -68,6 +68,7 @@ struct Launch {
     model: Option<String>,
     permission_mode: Option<String>,
     effort: Option<String>,
+    thinking: Option<String>,
     // Host mapping of the native project transcript directory, never inferred from guest cwd.
     transcript_dir: Option<PathBuf>,
     attachments: Option<feedback::AttachmentMapping>,
@@ -117,6 +118,13 @@ impl Launch {
                 return Err(invalid("Unsupported Claude permission mode"));
             }
             argv.extend(["--permission-mode".into(), mode.clone()]);
+        }
+        if let Some(thinking)=self.thinking.as_deref() {
+            match thinking {
+                "off"=>argv.extend(["--thinking".into(),"disabled".into()]),
+                "on"=>{},
+                _=>return Err(invalid("Invalid Claude thinking setting")),
+            }
         }
         if let Some(effort) = &self.effort {
             if effort.is_empty() || effort.starts_with('-') || effort.contains('\0') {
@@ -499,7 +507,9 @@ impl Host {
             }
         }
         let instance = Instance::start(&self.core,&id,plan).await?;
-        let snapshot = instance.stream.lock().await.snapshot(instance.generation,*instance.reaped.borrow());
+        let mut snapshot = instance.stream.lock().await.snapshot(instance.generation,*instance.reaped.borrow());
+        snapshot["success"]=json!(true);
+        snapshot["historyOffset"]=json!(instance.history_offset());
         sessions.insert(id,instance);
         Ok(snapshot)
     }
@@ -526,6 +536,18 @@ async fn inventory(State(host): State<Host>) -> Response {
         }));
     }
     response(StatusCode::OK, json!({"success":true,"sessions":entries}))
+}
+
+// Read-only recovery after an ambiguous HTTP bind outcome. Never starts a CLI.
+async fn binding(State(host): State<Host>, Path(id): Path<String>) -> Response {
+    if !valid_session(&id) {return fail(StatusCode::BAD_REQUEST,"Invalid Claude session id");}
+    let instance=host.sessions.lock().await.get(&id).cloned();
+    let Some(instance)=instance else {return fail(StatusCode::NOT_FOUND,"Claude binding absent");};
+    let s=instance.stream.lock().await;
+    let mut snapshot=s.snapshot(instance.generation,*instance.reaped.borrow());
+    snapshot["success"]=json!(true);
+    snapshot["historyOffset"]=json!(instance.history_offset());
+    response(StatusCode::OK,snapshot)
 }
 
 async fn bind(State(host): State<Host>, Path(id): Path<String>, Json(plan): Json<Launch>) -> Response {
@@ -651,6 +673,7 @@ async fn serve_socket(socket: WebSocket, instance: Instance, mut cursor:u64) {
         let frame=json!({"type":"bridge_error","error":error});
         let _=timeout(Duration::from_secs(10),output.send(Message::Text(frame.to_string().into()))).await;
     }
+    let _=timeout(Duration::from_secs(2),output.send(Message::Close(None))).await;
 }
 
 async fn history(State(host): State<Host>, Path(id): Path<String>, Query(req): Query<HistoryQuery>) -> Response {
@@ -704,6 +727,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     Ok(Router::new()
         .route("/api/local/claude/inventory",get(inventory))
         .route("/api/local/claude/{id}/bind",post(bind))
+        .route("/api/local/claude/{id}/binding",get(binding))
         .route("/api/local/claude/{id}/send",post(send))
         .route("/api/local/claude/{id}/events",get(events))
         .route("/api/local/claude/{id}/stop",post(stop))

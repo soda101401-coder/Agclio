@@ -1383,21 +1383,30 @@ class ClaudeChatBackend(
         socketJob = backendScope.launch(worker) {
             var nextSince = since
             while (isActive && attachedId == id) {
+                var terminal = false
                 client.connect(id, nextSince, spawnConfig()).collect { ev ->
                     when (ev) {
                         is ClaudeSocketEvent.Opened -> {
                             socket = ev.socket
-                            while (outbox.isNotEmpty()) ev.socket.send(outbox.removeFirst())
+                            while (outbox.isNotEmpty()) {
+                                if (!ev.socket.send(outbox.first())) break
+                                outbox.removeFirst()
+                            }
                         }
                         is ClaudeSocketEvent.Frame -> if (attachedId == id) handleFrame(ev.frame)
                         is ClaudeSocketEvent.Closed -> {
                             socket = null
                             if (ev.error != null) Log.w(TAG, "socket closed: ${ev.error}")
+                            terminal = ev.terminal
+                            if (terminal && ev.error != null && attachedId == id) {
+                                handleFrame(BridgeFrame(type = "bridge_error", error = ev.error))
+                            }
+                            if (terminal) outbox.clear()
                         }
                     }
                 }
                 socket = null
-                if (attachedId != id) break
+                if (attachedId != id || terminal) break
                 delay(1500)
                 nextSince = if (lastSeq >= 0) lastSeq + 1 else -1
             }
