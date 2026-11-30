@@ -55,7 +55,8 @@ internal class PaseoGuestService(private val context: Context) {
     fun prerequisitesReady(location: Location): Boolean =
         PaseoManagedInstallation.prerequisitesReady(location.runtime(context))
 
-    suspend fun install(location: Location, onOutput: (String) -> Unit) {
+    suspend fun install(location: Location, onOutput: (String) -> Unit) =
+        RuntimeEnvironments.withUse(location.runtime(context)) {
         prepareDirectory(location.directory)
         prepareDirectory(location.home)
         PaseoManagedInstallation.install(

@@ -6,6 +6,7 @@ import ai.antigem.data.local.RuntimeEnvironments
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 data class PaseoLocalServiceStatus(
     val version: String? = null,
@@ -43,7 +44,7 @@ internal object PaseoManagedInstallation {
         scriptDirectory: File,
         runtimeScriptDirectory: String,
         onOutput: (String) -> Unit,
-    ) {
+    ) = RuntimeEnvironments.withUse(RuntimeEnvironments.requireRustStdio(runtime)) {
         val owned = RuntimeEnvironments.requireRustStdio(runtime)
         check(prerequisitesReady(owned)) { "Paseo requires working Node.js, npm, bash and Rust runtime." }
         require(listOf(runtimeRoot, runtimeHome, runtimeScriptDirectory).all { it.startsWith("/") })
@@ -51,6 +52,13 @@ internal object PaseoManagedInstallation {
             val executable = owned.resolveExecutable(tool, owned.homePath)
             val probe = owned.executeArgv(listOf(executable, "--version"), timeoutSeconds = 30)
             check(probe.exitCode == 0) { "$tool is unavailable: " + probe.output.takeLast(600) }
+        }
+        // The environment cannot be replaced while creating and executing
+        // this installer. Preserve the ABI-specific version directory.
+        for (directory in listOf(root, scriptDirectory)) {
+            require(directory.canonicalFile == directory.absoluteFile)
+            Files.createDirectories(directory.toPath())
+            require(Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS))
         }
         val script = File.createTempFile(".paseo-install-", ".sh", scriptDirectory)
         try {
@@ -81,13 +89,17 @@ internal object PaseoManagedInstallation {
     fun resolve(root: File): Release? = runCatching {
         val current = File(root, "current")
         if (!Files.isSymbolicLink(current.toPath())) return null
+        if (root.canonicalFile != root.absoluteFile) return null
         val release = current.canonicalFile
-        val releases = File(root, "runtimes").canonicalFile
-        if (release.parentFile != releases ||
+        val releases = File(root, "runtimes")
+        if (releases.canonicalFile != releases.absoluteFile ||
+            !Files.isDirectory(releases.toPath(), NOFOLLOW_LINKS) ||
+            release.parentFile != releases ||
             !release.name.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+(-[a-zA-Z0-9][a-zA-Z0-9.-]*)?"))) return null
         val marker = File(release, ".verified-install")
         val cli = File(release, "node_modules/@getpaseo/cli/bin/paseo")
-        if (!marker.isFile || !cli.isFile || !cli.canonicalPath.startsWith(release.path + File.separator)) return null
+        if (!Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) ||
+            !cli.isFile || !cli.canonicalPath.startsWith(release.path + File.separator)) return null
         Release(release.name, cli)
     }.getOrNull()
 }

@@ -498,6 +498,20 @@ object RuntimeEnvironments {
     /** Explicit Rust-only stdio binding for a caller; preserves the selected environment and HOME.
      * No change to the global engine preference and no fallback to the legacy Termux launcher.
      */
+    /** Hold the existing environment lifetime lease across preparation and
+     * supervised commands. Prevents reset/restore between individual launches.
+     * This is shared use, not exclusive maintenance or package-manager locking. */
+    suspend fun <T> withUse(runtime: RuntimeEnvironment, operation: suspend () -> T): T =
+        withContext(Dispatchers.IO) {
+            val lease = when (runtime) {
+                is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentLease.use(runtime.context, runtime.distro)
+                is RuntimeEnvironment.Termux -> LinuxEnvironmentLease.useTermux(runtime.context)
+                is RuntimeEnvironment.Native -> LinuxEnvironmentLease.useTermux(runtime.context)
+                else -> error("Runtime does not support supervised preparation")
+            }
+            lease.use { operation() }
+        }
+
     fun requireRustStdio(runtime: RuntimeEnvironment): RuntimeEnvironment =
         if (runtime is RuntimeEnvironment.Termux) RuntimeEnvironment.Termux(runtime.context, rust = true) else runtime
 
