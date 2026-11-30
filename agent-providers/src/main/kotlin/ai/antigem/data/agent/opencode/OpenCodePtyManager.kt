@@ -2,6 +2,9 @@ package ai.antigem.data.agent.opencode
 
 import kotlinx.serialization.json.*
 import java.util.UUID
+import ai.antigem.data.local.ExternalPtyTransport
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 
 data class OpenCodePtyInfo(
     val id: String,
@@ -17,6 +20,7 @@ data class OpenCodePtyInfo(
 class OpenCodePtyManager internal constructor(
     val directory: String,
     val generation: String,
+    private val connect: (suspend (String, WebSocketListener) -> WebSocket)? = null,
     private val call: suspend (String, String, JsonObject?) -> JsonElement
 ) {
     suspend fun list(): List<OpenCodePtyInfo> =
@@ -33,6 +37,22 @@ class OpenCodePtyManager internal constructor(
         return entry
     }
 
+    /** Attach only to this exact native PTY. Disposing the renderer never removes it. */
+    fun transport(expected: OpenCodePtyInfo): ExternalPtyTransport {
+        val connector = checkNotNull(connect)
+        return OpenCodePtyAttachment(
+            inspect = { inspect(expected) },
+            connect = { listener -> connector(OpenCodePtyProtocol.id(expected.id), listener) },
+            resizeNative = { rows, cols ->
+                val path = checkedPath(expected)
+                val result = OpenCodePtyProtocol.single(call("PUT", path, buildJsonObject {
+                    put("size", buildJsonObject { put("rows", rows); put("cols", cols) })
+                }), directory)
+                check(result.id == expected.id && result.pid == expected.pid && result.cwd == expected.cwd)
+            }
+        )
+    }
+
     suspend fun rename(expected: OpenCodePtyInfo, title: String): OpenCodePtyInfo {
         require(title.isNotBlank() && title.length <= 128 && title.none(Char::isISOControl))
         val path = checkedPath(expected)
@@ -46,13 +66,18 @@ class OpenCodePtyManager internal constructor(
         check(call("DELETE", path, null) == JsonNull) { "Native PTY removal outcome unconfirmed" }
     }
 
-    private suspend fun checkedPath(expected: OpenCodePtyInfo): String {
+    private suspend fun inspect(expected: OpenCodePtyInfo): OpenCodePtyInfo {
         val path = "/pty/" + OpenCodePtyProtocol.id(expected.id)
         val current = OpenCodePtyProtocol.single(call("GET", path, null), directory)
         check(current.id == expected.id && current.pid == expected.pid && current.cwd == expected.cwd) {
             "Native PTY identity changed"
         }
-        return path
+        return current
+    }
+
+    private suspend fun checkedPath(expected: OpenCodePtyInfo): String {
+        inspect(expected)
+        return "/pty/" + OpenCodePtyProtocol.id(expected.id)
     }
 }
 
@@ -68,6 +93,11 @@ internal object OpenCodePtyProtocol {
         check(directory(value) == directory) { "Native PTY location changed" }
         return (value as JsonObject).getValue("data")
     }
+
+    fun ticket(value: JsonElement, directory: String): String =
+        (data(value, directory) as? JsonObject)?.get("ticket").string()
+            ?.takeIf { it.isNotBlank() && it.length <= 4096 && it.none(Char::isISOControl) }
+            ?: error("Native PTY ticket missing")
 
     fun single(value: JsonElement, directory: String): OpenCodePtyInfo = info(data(value, directory))
     fun list(value: JsonElement, directory: String): List<OpenCodePtyInfo> {

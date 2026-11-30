@@ -276,7 +276,20 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val canonical = OpenCodePtyProtocol.directory(first)
         val pinned = McpLocation(canonical, location.base, location.native, location.runtimeId, location.connection)
         checkLocation(pinned, requireRunning = true)
-        return OpenCodePtyManager(canonical, location.connection.generation) { method, route, body ->
+        val binding = checkNotNull(location.connection)
+        return OpenCodePtyManager(canonical, binding.generation, connect = { id, listener ->
+            checkLocation(pinned, requireRunning = true)
+            val target = (pinned.base + "/api/opencode/x/pty/$id/connect-token").toHttpUrl()
+                .newBuilder().addQueryParameter("location[directory]", canonical).build()
+            val tokenRequest = Request.Builder().url(target).header("x-opencode-ticket", "1")
+                .post("{}".toRequestBody(jsonType)).build()
+            val response = OpenCodeJson.parseToJsonElement(execute(tokenRequest, binding,
+                directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build(), scopedNative = true))
+            val ticket = OpenCodePtyProtocol.ticket(response, canonical)
+            checkLocation(pinned, requireRunning = true)
+            val request = RustOpenCodeRuntime.nativePtySocketRequest(nativeContext(), binding, id, canonical, ticket)
+            directClient.newWebSocket(request, listener)
+        }) { method, route, body ->
             api(method, route, body, pinned).getOrThrow()
         }
     }
