@@ -69,7 +69,8 @@ fun ImageAssetViewer(
     modifier: Modifier = Modifier,
     onToggleXmlSource: (() -> Unit)? = null,
     localFile: Boolean = false,
-    homeMarker: String? = null
+    homeMarker: String? = null,
+    editorScope: String? = null
 ) {
     val context = LocalContext.current
     var scale by remember { mutableFloatStateOf(1f) }
@@ -79,8 +80,8 @@ fun ImageAssetViewer(
     // Background mode: 0 = Checkerboard, 1 = White, 2 = Dark
     var bgMode by remember { mutableIntStateOf(0) }
 
-    var imageSource by remember(filePath, localFile, homeMarker) { mutableStateOf<File?>(null) }
-    var preparing by remember(filePath, localFile, homeMarker) { mutableStateOf(true) }
+    var imageSource by remember(filePath, localFile, homeMarker, editorScope) { mutableStateOf<File?>(null) }
+    var preparing by remember(filePath, localFile, homeMarker, editorScope) { mutableStateOf(true) }
 
     val ext = remember(fileName) { fileName.substringAfterLast('.', "").lowercase() }
     val isSvg = ext == "svg"
@@ -89,13 +90,13 @@ fun ImageAssetViewer(
     var fileSizeText by remember { mutableStateOf<String?>(null) }
 
     // Read dimensions & file size in background
-    LaunchedEffect(filePath, localFile, homeMarker) {
+    LaunchedEffect(filePath, localFile, homeMarker, editorScope) {
         imageDimensions = null
         fileSizeText = null
         preparing = true
         try {
             val file = withContext(Dispatchers.IO) {
-                FileOpener.materializeScoped(context, filePath, homeMarker, local = localFile).getOrNull()
+                FileOpener.materializeScoped(context, filePath, homeMarker, local = localFile, editorScope = editorScope).getOrNull()
             }
             imageSource = file
             withContext(Dispatchers.IO) {
@@ -115,6 +116,10 @@ fun ImageAssetViewer(
                     }
                 }
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            imageSource = null
         } finally {
             preparing = false
         }

@@ -476,15 +476,17 @@ object FileExplorerApi {
 
     /** Downloads a bridge file into [dest] (used to hand files to other apps when the bridge is not on this phone). */
     suspend fun download(path: String, dest: File, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult =
-        downloadScoped(path, dest, ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(path)), onProgress)
+        downloadScoped(path, dest, ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(path)), onProgress = onProgress)
 
-    suspend fun downloadScoped(path: String, dest: File, homeMarker: String?, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult {
+    suspend fun downloadScoped(path: String, dest: File, homeMarker: String?, editorScope: String? = null, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult {
         val url = rawUrl(path)
         return withContext(Dispatchers.IO) {
         var temporary: File? = null
         try {
             val request = Request.Builder().url(url).apply {
                 if (homeMarker != null) header("X-Agclio-Home-Mutation", homeMarker)
+                if (editorScope != null) tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                    ai.antigem.data.local.RustPublicServices.EditorRequest(editorScope))
             }.get().build()
             transferClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext FsResult(false, error = errorOf(resp.code, resp.body?.string()))

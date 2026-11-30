@@ -35,9 +35,11 @@ object FileOpener {
     suspend fun materialize(context: Context, path: String, size: Long = -1, local: Boolean = false, onProgress: (Float) -> Unit = {}): Result<File> =
         materializeScoped(context, path, if (local) null else ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(path)), size, local, onProgress)
 
-    suspend fun materializeScoped(context: Context, path: String, homeMarker: String?, size: Long = -1, local: Boolean = false, onProgress: (Float) -> Unit = {}): Result<File> {
+    suspend fun materializeScoped(context: Context, path: String, homeMarker: String?, size: Long = -1, local: Boolean = false, onProgress: (Float) -> Unit = {}, editorScope: String? = null): Result<File> {
+        if (editorScope != null && editorScope != ai.antigem.data.local.RustPublicServices.editorConnectionScope())
+            return Result.failure(java.io.IOException("编辑器所属连接已切换，请重新打开文件。"))
         val source = File(path)
-        val shared = if (local || homeMarker != null) null else ai.antigem.data.local.RustPublicServices.sharedReadableFile(path)
+        val shared = if (local || homeMarker != null || editorScope != null) null else ai.antigem.data.local.RustPublicServices.sharedReadableFile(path)
         val file = if (local) {
             source
         } else if (shared != null) {
@@ -47,7 +49,7 @@ object FileOpener {
             val dir = File(cacheDir(context), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
             val dest = File(dir, source.name.ifBlank { "file" })
             try {
-                val res = FileExplorerApi.downloadScoped(path, dest, homeMarker) { done, total ->
+                val res = FileExplorerApi.downloadScoped(path, dest, homeMarker, editorScope) { done, total ->
                     val t = if (total > 0) total else size
                     if (t > 0) onProgress((done.toFloat() / t).coerceIn(0f, 1f))
                 }

@@ -126,6 +126,7 @@ fun IdeScreen(
     var isWordWrap by remember { mutableStateOf(false) }
     var showFileManager by remember { mutableStateOf(false) }
     var saveAsDialogTab by remember { mutableStateOf<OpenTab?>(null) }
+    var closeAfterSaveAs by remember { mutableStateOf(false) }
     var tabToClose by remember { mutableStateOf<OpenTab?>(null) }
     var conflictDialogTab by remember { mutableStateOf<OpenTab?>(null) }
     var autoUpdateNotification by remember { mutableStateOf<String?>(null) }
@@ -548,6 +549,7 @@ fun IdeScreen(
                                 onClick = {
                                     if (isExternal) {
                                         // Externally opened file has no location on the daemon server filesystem yet -> prompt where to save
+                                        closeAfterSaveAs = false
                                         saveAsDialogTab = activeTab
                                     } else {
                                         // Normal project/workspace file -> direct save to its server path
@@ -1207,7 +1209,8 @@ fun IdeScreen(
                                 .weight(1f),
                             onToggleXmlSource = if (isSvgFile) { { showSvgSource = true } } else null,
                             localFile = activeTab.isExternal,
-                            homeMarker = activeTab.homeMarker
+                            homeMarker = activeTab.homeMarker,
+                            editorScope = activeTab.editorScope
                         )
                     } else {
                         // the editor follows the app theme's IDE colors (re-applied when the theme changes)
@@ -1305,6 +1308,11 @@ fun IdeScreen(
                     onConfirm = {
                         val target = tabToClose ?: return@DsConfirmDialog
                         tabToClose = null
+                        if (target.isExternal) {
+                            closeAfterSaveAs = true
+                            saveAsDialogTab = target
+                            return@DsConfirmDialog
+                        }
                         coroutineScope.launch {
                             val res = IdeApiClient.saveFileDetailed(
                                 path = target.path,
@@ -1440,9 +1448,11 @@ fun IdeScreen(
                         } else {
                             "$cleanFolder/$cleanFileName"
                         }
-                        val contentToSave = currentEditorView?.getText()
+                        // A close request can refer to a background tab, not the active editor.
+                        val contentToSave = (if (activeTabPath == tabToSave.path) currentEditorView?.getText() else null)
                             ?: IdeDaemonManager.openTabs.value.find { it.path == tabToSave.path }?.content
                             ?: tabToSave.content
+                        val closeOnSuccess = closeAfterSaveAs
 
                         android.util.Log.d("IdeScreen", "[SaveAs] Saving external file: targetFullPath='$fullPath', folder='$cleanFolder', file='$cleanFileName', contentLength=${contentToSave.length}")
 
@@ -1455,8 +1465,11 @@ fun IdeScreen(
                             )
                             if (res is FileSaveResult.Success) {
                                 IdeDaemonManager.closeTab(tabToSave.path)
-                                IdeDaemonManager.openOrSelectTab(fullPath, cleanFileName, contentToSave, res.hash)
-                                IdeDaemonManager.markTabSaved(fullPath, res.hash)
+                                if (!closeOnSuccess) {
+                                    IdeDaemonManager.openOrSelectTab(fullPath, cleanFileName, contentToSave, res.hash)
+                                    IdeDaemonManager.markTabSaved(fullPath, res.hash)
+                                }
+                                closeAfterSaveAs = false
                                 saveAsDialogTab = null
                                 refreshProjects()
                                 AppToastHelper.showToast(context.getString(R.string.ide_screen_saved_to_path, fullPath), ChatToastType.SUCCESS)
@@ -1465,7 +1478,7 @@ fun IdeScreen(
                             }
                         }
                     },
-                    onDismiss = { saveAsDialogTab = null }
+                    onDismiss = { closeAfterSaveAs = false; saveAsDialogTab = null }
                 )
             }
 
