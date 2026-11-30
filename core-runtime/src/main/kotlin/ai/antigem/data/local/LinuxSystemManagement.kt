@@ -1,0 +1,167 @@
+package ai.antigem.data.local
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Explicit local guest. Reads use owned stdio; mutations use RuntimeHostService
+ * and the distribution's native package transaction locks. */
+object LinuxSystemManagement {
+    enum class PackageFamily { APT, APK, RPM }
+    enum class Query { INSTALLED, DETAIL, SEARCH, UPDATES, SOURCES, AUDIT }
+    enum class Action { UPDATE_INDEX, INSTALL, REMOVE, UPGRADE_ONE, UPGRADE_SYSTEM, CLEAN_CACHE }
+    data class PackageRow(val name: String, val version: String, val status: String, val installedKiB: Long?, val protected: Boolean)
+    data class Observation(val exitCode: Int, val output: String)
+    data class Overview(val image: String?, val source: String?, val executor: String?, val mode: String?,
+        val hostKernel: String?, val hostPageSize: Long?, val hostAbi: String?, val guest: Observation,
+        val executorDetail: String, val artifacts: List<String>)
+
+    fun family(distro: LinuxTerminalRuntime): PackageFamily = when (distro) {
+        LinuxTerminalRuntime.UBUNTU, LinuxTerminalRuntime.DEBIAN -> PackageFamily.APT
+        LinuxTerminalRuntime.ALPINE -> PackageFamily.APK
+        LinuxTerminalRuntime.FEDORA, LinuxTerminalRuntime.ROCKY -> PackageFamily.RPM
+    }
+
+    private val name = Regex("[a-z0-9][a-z0-9+.-]{1,127}(:[a-z0-9][a-z0-9-]{0,31})?")
+    internal fun packageName(value: String): String = value.also {
+        require(name.matches(it) && !it.substringBefore(':').endsWith('-') && !it.substringBefore(':').endsWith('+')) {
+            "Enter an exact Debian package name (optional architecture)"
+        }
+    }
+    private fun searchTerm(value: String): String = value.also {
+        require(it.length in 1..100 && it.none { c -> c.isISOControl() } && !it.startsWith("-"))
+    }
+    private fun quote(value: String) = "'" + value.replace("'", "'\"'\"'") + "'"
+
+    internal fun queryArgv(distro: LinuxTerminalRuntime, query: Query, value: String = ""): List<String> =
+        when (family(distro)) {
+            PackageFamily.APT -> when (query) {
+                Query.INSTALLED -> listOf("dpkg-query", "-W", "-f=\${binary:Package}\\t\${Version}\\t\${db:Status-Abbrev}\\t\${Installed-Size}\\t\${Essential}\\t\${Priority}\\n")
+                Query.DETAIL -> listOf("apt-cache", "show", packageName(value))
+                Query.SEARCH -> listOf("apt-cache", "search", "--names-only", "--", searchTerm(value))
+                Query.UPDATES -> listOf("apt", "list", "--upgradable")
+                Query.SOURCES -> listOf("/bin/sh", "-c", "for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f \"\$f\" ] || continue; printf '\\n--- %s ---\\n' \"\$f\"; cat \"\$f\" || exit; done")
+                Query.AUDIT -> listOf("dpkg", "--audit")
+            }
+            PackageFamily.APK -> when (query) {
+                Query.INSTALLED -> listOf("apk", "info", "-v")
+                Query.SOURCES -> listOf("cat", "/etc/apk/repositories")
+                Query.UPDATES -> listOf("apk", "version", "-l", "<")
+                else -> error("This operation is not yet supported for Alpine")
+            }
+            PackageFamily.RPM -> when (query) {
+                Query.INSTALLED -> listOf("rpm", "-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{ARCH}\\n")
+                Query.SOURCES -> listOf("/bin/sh", "-c", "for f in /etc/yum.repos.d/*.repo; do [ -f \"\$f\" ] || continue; printf '\\n--- %s ---\\n' \"\$f\"; cat \"\$f\" || exit; done")
+                else -> error("This operation is not yet supported for RPM distributions")
+            }
+        }
+
+    fun supports(distro: LinuxTerminalRuntime, query: Query): Boolean = when (family(distro)) {
+        PackageFamily.APT -> true
+        PackageFamily.APK -> query in setOf(Query.INSTALLED, Query.SOURCES, Query.UPDATES)
+        PackageFamily.RPM -> query in setOf(Query.INSTALLED, Query.SOURCES)
+    }
+
+    internal fun mutationArgv(distro: LinuxTerminalRuntime, action: Action, value: String): List<String> {
+        require(family(distro) == PackageFamily.APT) { "Use the native terminal for this distribution" }
+        val apt = listOf("apt-get", "-o", "DPkg::Lock::Timeout=30", "-o", "Acquire::Retries=0")
+        val pkg = when (action) {
+            Action.INSTALL, Action.REMOVE, Action.UPGRADE_ONE -> packageName(value)
+            else -> { require(value.isEmpty()); "" }
+        }
+        if (action == Action.REMOVE) require(pkg.substringBefore(':') !in setOf(
+            "apt", "dpkg", "libc6", "libc-bin", "bash", "dash", "coreutils", "base-files", "base-passwd")) {
+            "Core system package removal must be handled explicitly in the native terminal"
+        }
+        return apt + when (action) {
+            Action.UPDATE_INDEX -> listOf("-o", "APT::Update::Error-Mode=any", "update")
+            Action.INSTALL -> listOf("-y", "--no-remove", "install", "--", pkg)
+            Action.REMOVE -> listOf("-y", "remove", "--", pkg)
+            Action.UPGRADE_ONE -> listOf("-y", "--no-remove", "--only-upgrade", "install", "--", pkg)
+            Action.UPGRADE_SYSTEM -> listOf("-y", "--no-remove", "upgrade")
+            Action.CLEAN_CACHE -> listOf("clean")
+        }
+    }
+
+    internal fun packageCommand(distro: LinuxTerminalRuntime, action: Action, value: String): String =
+        "export LC_ALL=C DEBIAN_FRONTEND=noninteractive; exec " + mutationArgv(distro, action, value).joinToString(" ", transform = ::quote)
+
+    /** Simulation is advisory, APT resolves again at execution time. */
+    suspend fun preview(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
+        action: Action, value: String): Observation {
+        require(action in setOf(Action.INSTALL, Action.REMOVE, Action.UPGRADE_ONE, Action.UPGRADE_SYSTEM))
+        val argv = mutationArgv(distro, action, value)
+        return read(context, distro, policy, listOf(argv.first(), "-s") + argv.drop(1).filterNot { it == "-y" })
+    }
+
+    fun parseInstalled(output: String): List<PackageRow> = output.lineSequence().mapNotNull { line ->
+        val f = line.split('\t')
+        if (f.size != 6 || !name.matches(f[0]) || f[2].length !in 2..3) return@mapNotNull null
+        PackageRow(f[0], f[1], f[2], f[3].toLongOrNull()?.takeIf { it >= 0 }, f[4] == "yes" || f[5] == "required")
+    }.toList()
+
+    suspend fun packages(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
+        query: Query, value: String = "") = read(context, distro, policy, queryArgv(distro, query, value))
+
+    /** Only short read probes may be cancelled through the ordinary collector. */
+    private suspend fun read(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
+        argv: List<String>, timeout: Long = 30): Observation = withContext(Dispatchers.IO) {
+        val runtime = RuntimeEnvironments.independentLinux(context, distro, policy)
+        val handle = runtime.start(RuntimeLaunchRequest(argv, workingDirectory = "/", environment = mapOf("LC_ALL" to "C"),
+            redirectErrorStream = true, owner = RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)))
+        val result = collectRuntimeCommand(handle, System.nanoTime(), timeout, trimOutput = true,
+            maxOutputBytes = 2 * 1024 * 1024) {}
+        Observation(result.exitCode, result.output)
+    }
+
+    suspend fun overview(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Overview =
+        withContext(Dispatchers.IO) {
+            LinuxEnvironmentLease.use(context, distro).use {
+                val selection = LinuxEnvironmentManager.selectExecutor(context, distro, LinuxExecutorSelector.preference(policy))
+                val root = LinuxEnvironmentManager.rootfs(context, distro)
+                val image = selection.availability.image
+                val source = if (image == null) null else if (LinuxInstalledImageReceipt.present(root.parentFile!!.toPath()))
+                    LinuxInstalledImageReceipt.source(root.parentFile!!.toPath(), distro) else "legacy-marker"
+                val guest = if (selection.selected == null) Observation(-1, selection.reason)
+                else read(context, distro, policy, listOf("/bin/sh", "-c", overviewScript))
+                Overview(image, source, selection.executor?.title, selection.selected?.mode?.name,
+                    selection.availability.kernel, selection.availability.pageSize, selection.availability.abi,
+                    guest, selection.reason,
+                    selection.executor?.let { selection.availability.artifacts[it] }.orEmpty().map { it.name + " · " + it.size + " bytes" })
+            }
+        }
+
+    private val overviewScript = """
+        printf '%s\n' '--- Guest release ---'
+        if [ -r /etc/os-release ]; then cat /etc/os-release; else printf '%s\n' unknown; fi
+        printf '%s\n' '--- Guest identity ---'
+        id
+        printf 'SHELL=%s\n' "${'$'}SHELL"
+        printf 'Guest architecture: '; uname -m
+        printf '%s\n' '--- libc ---'
+        if command -v getconf >/dev/null 2>&1; then getconf GNU_LIBC_VERSION 2>/dev/null || true; fi
+        if command -v ldd >/dev/null 2>&1; then ldd --version 2>&1 | head -n 4; fi
+        printf '%s\n' '--- Native dependencies ---'
+        for x in sh apt-get dpkg apk rpm dnf dnf5 ps ss netstat git curl; do
+            if command -v "${'$'}x" >/dev/null 2>&1; then printf '%s: available\n' "${'$'}x"; else printf '%s: missing\n' "${'$'}x"; fi
+        done
+        for x in /root /etc /usr /var /tmp /bin/sh; do
+            if [ -e "${'$'}x" ]; then printf '%s: present\n' "${'$'}x"; else printf '%s: missing\n' "${'$'}x"; fi
+        done
+    """.trimIndent()
+
+    suspend fun processes(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy) =
+        read(context, distro, policy, listOf("/bin/sh", "-c",
+            "if command -v ps >/dev/null 2>&1; then exec ps -eo pid,ppid,stat,comm; else echo 'ps unavailable'; exit 127; fi"))
+
+    suspend fun ports(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy) =
+        read(context, distro, policy, listOf("/bin/sh", "-c",
+            "if command -v ss >/dev/null 2>&1; then exec ss -H -lntup; elif command -v netstat >/dev/null 2>&1; then exec netstat -lntu; else echo 'Socket observations unavailable'; exit 127; fi"))
+
+    suspend fun startPackage(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
+        action: Action, value: String): String = withContext(Dispatchers.IO) {
+        mutationArgv(distro, action, value)
+        RuntimeHostClient.connect(context)
+        RuntimeHostClient.startPackage(context, distro, policy, action, value)
+    }
+}
