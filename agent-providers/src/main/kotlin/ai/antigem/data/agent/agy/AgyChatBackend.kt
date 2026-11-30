@@ -254,6 +254,7 @@ class AgyChatBackend(
     private var loginRpcJob: Job? = null
     private val loginRevision = java.util.concurrent.atomic.AtomicLong()
     private val authReadRevision = java.util.concurrent.atomic.AtomicLong()
+    private val quotaReadRevision = java.util.concurrent.atomic.AtomicLong()
 
     // Login can legitimately change the account, but never the owning Hub.
     private fun loginOrigin() = queueOrigin().copy(account = 0, execution = 0)
@@ -2452,8 +2453,6 @@ class AgyChatBackend(
             ai.antigem.domain.model.AgyQuotaGroups.groupOf(model, groups, overrides)?.toModelQuota(model.id, pill)
         }
     }
-
-    private val quotaReadRevision = java.util.concurrent.atomic.AtomicLong()
 
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {
         val origin = queueOrigin()
