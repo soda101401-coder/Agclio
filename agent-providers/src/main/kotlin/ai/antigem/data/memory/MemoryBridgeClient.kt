@@ -230,9 +230,30 @@ object MemoryBridgeClient {
     // ------------------------------------------------------------------ settings
 
     /** Every memory and the folder they are in (on the bridge's machine). */
-    suspend fun list(scope: String = storageScope()): Result<Pair<String, List<Memory>>> = get("/list", scope).mapCatching {
-        (it["root"]?.jsonPrimitive?.contentOrNull.orEmpty()) to it.field<List<Memory>>("memories").orEmpty()
+    // An unreadable inventory must never become an authoritative empty list.
+    // Both current Rust and legacy Go return an explicit array (including []).
+    internal fun decodeInventory(response: JsonObject): Pair<String, List<Memory>> {
+        val root = response["root"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: error("记忆服务未返回存储目录。")
+        val raw = response["memories"] as? kotlinx.serialization.json.JsonArray
+            ?: error("记忆服务未返回有效的记忆列表。")
+        val notes = raw.map { element ->
+            val record = element as? JsonObject ?: error("记忆列表包含无效记录。")
+            require(listOf("id", "file", "scope", "text").all { key ->
+                (record[key] as? kotlinx.serialization.json.JsonPrimitive)?.isString == true
+            }) { "记忆记录不完整，不能用于索引核验。" }
+            json.decodeFromJsonElement<Memory>(record).also {
+                require(it.id.isNotBlank() && it.file.isNotBlank() && it.scope in setOf("global", "project")) {
+                    "记忆记录身份无效。"
+                }
+            }
+        }
+        require(notes.map { it.id }.toSet().size == notes.size) { "记忆服务返回重复身份，请重新读取。" }
+        return root to notes
     }
+
+    suspend fun list(scope: String = storageScope()): Result<Pair<String, List<Memory>>> =
+        get("/list", scope).mapCatching(::decodeInventory)
 
     private fun expectedRevision(memory: Memory): JSONObject = JSONObject()
         .put("id", memory.id).put("file", memory.file).put("scope", memory.scope)

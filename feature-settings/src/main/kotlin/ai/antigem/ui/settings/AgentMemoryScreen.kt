@@ -79,7 +79,18 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
  */
 @Composable
 fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (() -> Unit)? = null, onOpenCodexMemory: (() -> Unit)? = null) {
-    val storageScope = remember { MemoryBridgeClient.storageScope() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val storageScope = remember(runtime.id) { MemoryBridgeClient.storageScope() }
+    key(storageScope) {
+        AgentMemoryScopedScreen(storageScope, onOpenHistory, onOpenClaudeMemory, onOpenCodexMemory)
+    }
+}
+
+@Composable
+private fun AgentMemoryScopedScreen(storageScope: String,
+    onOpenHistory: (() -> Unit)?, onOpenClaudeMemory: (() -> Unit)?, onOpenCodexMemory: (() -> Unit)?) {
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -103,7 +114,10 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (
         val r = MemoryBridgeClient.list(storageScope)
         ensureActive()
         r.onSuccess { (_, list) -> memories = list; loadError = null }
-            .onFailure { loadError = it.message ?: "连不上桥接服务。" }
+            .onFailure {
+                loadError = it.message ?: "连不上桥接服务。"
+                // Retain the last display for context, but never treat it as a fresh inventory.
+            }
         loading = false
     }
 
@@ -131,7 +145,20 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (
 
     val publishing = publishProject
     if (publishing != null) {
-        ProjectMemoryIndexPanel(publishing, memories, storageScope) { publishProject = null }
+        if (loading || loadError != null) {
+            Column(Modifier.fillMaxSize().padding(AntiGemDesign.spacing.screenHorizontal)) {
+                DsSettingsGroup(1) { DsSettingsRow(title = "返回公共记忆", onClick = { publishProject = null }) }
+                if (loading) DsLoadingRow("正在读取完整记忆列表…")
+                else {
+                    DsHintBanner(text = loadError.orEmpty(), tone = DsStatusTone.DANGER)
+                    DsButton(text = "重新读取记忆", onClick = { reload++ })
+                }
+            }
+        } else {
+            key(publishing, storageScope) {
+                ProjectMemoryIndexPanel(publishing, memories, storageScope) { publishProject = null }
+            }
+        }
         return
     }
 
@@ -690,7 +717,8 @@ private fun ProjectMemoryIndexPanel(
             saved = null
             scope.launch {
                 try {
-                    preview = distributor.preview(project, entries.filter { it.id in selected }, storageScope, destination)
+                    preview = distributor.preview(project, entries.filter { it.id in selected }, storageScope, destination,
+                        expectedInventory = entries)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {

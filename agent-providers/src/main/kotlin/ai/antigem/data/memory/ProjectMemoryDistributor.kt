@@ -142,7 +142,8 @@ class ProjectMemoryDistributor(context: Context) {
         val text: String,
         val registration: AgyNativeConfigSnapshot? = null,
         val registrationText: String? = null,
-        internal val openCodeConfigs: List<AgyNativeConfigSnapshot> = emptyList()
+        internal val openCodeConfigs: List<AgyNativeConfigSnapshot> = emptyList(),
+        internal val projectInventory: List<MemoryBridgeClient.Memory> = emptyList()
     ) {
         val beforeBlock get() = ProjectMemoryIndex.managedBlock(target.text)
         val afterBlock get() = ProjectMemoryIndex.managedBlock(text)
@@ -207,12 +208,21 @@ class ProjectMemoryDistributor(context: Context) {
         }
     }
 
+    private fun projectInventory(notes: List<MemoryBridgeClient.Memory>, project: String) =
+        notes.filter { it.isProject && it.project == project }.sortedBy { it.id }
+
     suspend fun preview(project: String, selected: List<MemoryBridgeClient.Memory>, storageScope: String,
-        destination: ProjectMemoryTarget = ProjectMemoryTarget.SHARED): Preview =
+        destination: ProjectMemoryTarget = ProjectMemoryTarget.SHARED,
+        expectedInventory: List<MemoryBridgeClient.Memory>? = null): Preview =
         withContext(Dispatchers.IO) {
             require(project.startsWith("/") && project != "/" &&
                 project.split('/').none { it == ".." } && project.none { it.isISOControl() }) { "请选择明确的本地项目。" }
             verify(storageScope)
+            val inventory = projectInventory(MemoryBridgeClient.list(storageScope).getOrThrow().second, project)
+            check(expectedInventory == null || projectInventory(expectedInventory, project) == inventory) {
+                "项目记忆列表已变化，请返回并刷新后重新选择。"
+            }
+            check(selected.all { it in inventory }) { "选中的记忆已修改或删除，请重新读取。" }
             val target = inspect(project, storageScope, destination)
             val refs = selected.map { ProjectMemoryIndex.reference(it, project) }
             verifyNoOverlap(project, storageScope, destination, refs)
@@ -223,14 +233,15 @@ class ProjectMemoryDistributor(context: Context) {
             }
             val text = ProjectMemoryIndex.render(target.text, refs)
             if (destination != ProjectMemoryTarget.OPENCODE || refs.isEmpty())
-                return@withContext Preview(project, storageScope, selected.toList(), target, text)
+                return@withContext Preview(project, storageScope, selected.toList(), target, text, projectInventory = inventory)
             val configs = inspectOpenCodeConfigs(project, storageScope, target.runtimeId)
             val registered = configs.any { OpenCodeMemoryRegistration.INDEX in OpenCodeMemoryRegistration.entries(it) }
-            if (registered) return@withContext Preview(project, storageScope, selected.toList(), target, text, openCodeConfigs = configs)
+            if (registered) return@withContext Preview(project, storageScope, selected.toList(), target, text,
+                openCodeConfigs = configs, projectInventory = inventory)
             // Prefer an existing project file; otherwise create a root JSONC file.
             val registration = configs.lastOrNull { it.exists } ?: configs[1]
             val registrationText = OpenCodeMemoryRegistration.append(registration.kind, registration.text)
-            Preview(project, storageScope, selected.toList(), target, text, registration, registrationText, configs)
+            Preview(project, storageScope, selected.toList(), target, text, registration, registrationText, configs, inventory)
         }
 
     private suspend fun inspectOpenCodeConfigs(project: String, storageScope: String, runtimeId: String): List<AgyNativeConfigSnapshot> =
@@ -256,8 +267,8 @@ class ProjectMemoryDistributor(context: Context) {
     suspend fun publish(preview: Preview): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
         verify(preview.storageScope, preview.target.runtimeId)
         val (root, fresh) = MemoryBridgeClient.list(preview.storageScope).getOrThrow()
-        check(preview.selected.all { old -> fresh.any { it == old } }) {
-            "选中的记忆已修改或删除，请重新预览。"
+        check(projectInventory(fresh, preview.project) == preview.projectInventory) {
+            "项目记忆列表已变化，请刷新后重新预览。"
         }
         val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
         verify(preview.storageScope, runtime.id)

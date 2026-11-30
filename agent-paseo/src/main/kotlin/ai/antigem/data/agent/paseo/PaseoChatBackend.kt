@@ -813,7 +813,8 @@ class PaseoChatBackend(
                         attachments = uploaded,
                         onCreated = { created ->
                             agentId = created.id
-                            context?.second?.invoke(agentId)
+                            // Agent creation alone does not prove the initial prompt was delivered.
+                            // Keep first-context delivery unconfirmed until a native prompt receipt exists.
                             onDraftPromoted?.invoke(conv.id, agentId)
                             _submissions.update { current ->
                                 if (submission.id in current) {
