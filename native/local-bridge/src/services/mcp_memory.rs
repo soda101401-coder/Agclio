@@ -290,7 +290,7 @@ pub async fn memory_dispatch(
     if matches!((method.as_str(),route),("POST","context"|"sync"|"undo")) {
         return pending("memory",route);
     }
-    persistence_reply(legacy_persistence::locked(&state, || {
+    persistence_reply(tokio::task::spawn_blocking(move || legacy_persistence::locked(&state, || {
         match (method.as_str(),route) {
             ("GET","list") => Ok(json!({"success":true,"memories":collect_memories(&state.memory_root())?,"root":state.memory_root()})),
             ("GET","search"|"applied"|"history/list"|"history/get") => legacy_persistence::memory_read(&state,route,&query),
@@ -300,7 +300,7 @@ pub async fn memory_dispatch(
             }
             _ => Err(io::Error::new(io::ErrorKind::NotFound,"unknown memory operation")),
         }
-    }))
+    })).await.unwrap_or_else(|e| Err(io::Error::other(e))))
 }
 
 // ============================================================================
@@ -315,13 +315,14 @@ pub async fn checkpoints_dispatch(
     body: Option<Json<Value>>,
 ) -> Response {
     let route=route.trim_matches('/');
-    if matches!((method.as_str(),route),("POST","turn"|"preview"|"restore"|"diff"|"delete")|("GET","projects")) {
+    if matches!((method.as_str(),route),("POST","turn"|"preview"|"restore"|"diff"|"delete")) {
         return pending("checkpoints",route);
     }
-    persistence_reply(legacy_persistence::locked(&state, || {
+    persistence_reply(tokio::task::spawn_blocking(move || legacy_persistence::locked(&state, || {
         match (method.as_str(),route) {
             ("GET","settings")=>legacy_persistence::settings_read(&state),
             ("GET","project")=>legacy_persistence::checkpoint_project(&state,&query),
+            ("GET","projects")=>legacy_persistence::checkpoint_projects(&state),
             ("GET","history")=>legacy_persistence::checkpoint_history(&state,&query),
             ("POST","lookup"|"settings"|"project"|"bind")=>{
                 let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
@@ -330,7 +331,7 @@ pub async fn checkpoints_dispatch(
             }
             _=>Err(io::Error::new(io::ErrorKind::NotFound,"unknown checkpoint operation")),
         }
-    }))
+    })).await.unwrap_or_else(|e| Err(io::Error::other(e))))
 }
 
 // ============================================================================

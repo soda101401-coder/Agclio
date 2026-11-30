@@ -119,7 +119,8 @@ impl PublicServices {
 
         let shared_router = Router::new()
             .route("/api/mcp/config", any(mcp_memory::mcp_config))
-            .route("/api/memory/{*route}", any(mcp_memory::memory_dispatch))
+            .route("/api/memory/{*route}", any(mcp_memory::memory_dispatch)
+                .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
             .route(
                 "/api/checkpoints/{*route}",
                 any(mcp_memory::checkpoints_dispatch),

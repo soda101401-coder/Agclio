@@ -129,7 +129,9 @@ fn recover(root: &Path) -> Result<()> {
 }
 fn commit(root:&Path,changes:Vec<Change>)->Result<()> {
     if read(root,JOURNAL)?.is_some() {return Err(invalid("unrecovered persistence transaction"));}
+    let mut seen=BTreeSet::new();
     for c in &changes {
+        if !allowed(&c.path) || !seen.insert(&c.path) {return Err(invalid("duplicate or invalid transaction target"));}
         if read(root,&c.path)?!=c.before {return Err(invalid("persistence changed during operation"));}
     }
     write(root,JOURNAL,Some(&serde_json::to_string(&changes).map_err(io::Error::other)?))?;
@@ -145,6 +147,8 @@ pub(in crate::services::mcp_memory) fn locked<T>(state:&SharedStoreState, action
     let f=fs::OpenOptions::new().create(true).write(true).mode(0o600)
         .custom_flags(libc::O_NOFOLLOW).open(p)?;
     if unsafe {libc::flock(f.as_raw_fd(),libc::LOCK_EX)}!=0 {return Err(io::Error::last_os_error());}
+    // The scanner must not follow a redirected .antigem ancestor.
+    target(&state.home_dir,Path::new(".antigem/memory/INDEX.md"),false)?;
     recover(&state.home_dir)?;
     action()
     // Closing the file releases the lock even on error.
@@ -285,13 +289,25 @@ fn history_index(chats:&serde_json::Map<String,Value>,dir:&str)->Option<String>{
 fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     let root=&state.home_dir;
     let mut raw=raw_state(state)?;
+    let mut unique_files=BTreeSet::new();
+    for entry in object(&raw["chats"])?.values(){
+        let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
+        if !unique_files.insert(typed.file.clone()){return Err(invalid("multiple chat IDs share one history file"));}
+        chat_file(state,&typed)?;
+    }
     let ids:Vec<String>=if route=="history/clear"{object(&raw["chats"])?.keys().cloned().collect()}
         else{vec![need(body,"chat_id")?.to_owned()]};
     let mut changes=Vec::new();
     let mut dirs=BTreeSet::new();
     let mut edited=None;
     for id in &ids{
-        let entry=raw["chats"].get(id).cloned().ok_or_else(||missing("this chat has no saved history"))?;
+        let Some(entry)=raw["chats"].get(id).cloned() else {
+            if route=="history/delete" {
+                object_mut(&mut raw["excluded"])?.insert(id.clone(),json!(now()));
+                continue;
+            }
+            return Err(missing("this chat has no saved history"));
+        };
         let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
         chat_file(state,&typed)?;
         let relative=format!("{MEM}/{}",typed.file);
@@ -375,6 +391,71 @@ pub(in crate::services::mcp_memory) fn checkpoint_project(state:&SharedStoreStat
     let project=project_path(state,required(query,"path")?)?;
     Ok(json!({"success":true,"project":project_status(&settings(state)?,&project)?}))
 }
+
+fn tree_size(dir:&Path)->Result<u64>{
+    let mut todo=vec![dir.to_path_buf()];
+    let mut size=0u64;
+    while let Some(p)=todo.pop(){
+        for entry in fs::read_dir(p)?{
+            let entry=entry?;
+            let meta=fs::symlink_metadata(entry.path())?;
+            if meta.is_symlink(){return Err(invalid("symlink in checkpoint store"));}
+            if meta.is_dir(){todo.push(entry.path());}
+            else if meta.is_file(){size=size.saturating_add(meta.len());}
+        }
+    }
+    Ok(size)
+}
+pub(in crate::services::mcp_memory) fn checkpoint_projects(state:&SharedStoreState)->Result<Value>{
+    let settings=settings(state)?;
+    let mut projects:BTreeSet<String>=object(&settings["projects"])?.keys().cloned().collect();
+    let root=&state.home_dir;
+    let directory=root.join(".antigem_bridge/checkpoints/projects");
+    // Validate the existing hierarchy; the sentinel need not exist.
+    target(root,Path::new(".antigem_bridge/checkpoints/projects/.sentinel"),false)?;
+    match fs::read_dir(&directory){
+        Ok(entries)=>{
+            for entry in entries{
+                let entry=entry?;
+                if entry.file_type()?.is_symlink(){return Err(invalid("symlink in checkpoint projects"));}
+                if !entry.file_type()?.is_dir(){continue;}
+                let name=entry.file_name().into_string().map_err(|_|invalid("invalid checkpoint directory"))?;
+                if name.len()!=16||!name.bytes().all(|b|b.is_ascii_hexdigit()){return Err(invalid("invalid checkpoint project key"));}
+                let meta=read_json(root,&format!(".antigem_bridge/checkpoints/projects/{name}/project.json"))?
+                    .ok_or_else(||invalid("checkpoint project metadata missing"))?;
+                let project=need(&meta,"path")?;
+                let hash=hex::encode(Sha1::digest(project.as_bytes()));
+                if &hash[..16]!=name.as_str(){return Err(invalid("checkpoint project identity mismatch"));}
+                projects.insert(project.to_owned());
+            }
+        }
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>{},
+        Err(e)=>return Err(e),
+    }
+    let mut out=Vec::new();
+    for project in projects{
+        let normalized=project_path(state,&project)?;
+        if normalized!=project{return Err(invalid("checkpoint project path changed; explicit migration required"));}
+        let mut status=project_status(&settings,&project)?;
+        let hash=hex::encode(Sha1::digest(project.as_bytes()));
+        let dir=directory.join(&hash[..16]);
+        let records=checkpoint_records(state,&project)?;
+        let has_data=match fs::symlink_metadata(&dir){
+            Ok(m) if m.is_dir()=>true,
+            Ok(_)=>return Err(invalid("invalid checkpoint directory")),
+            Err(e) if e.kind()==io::ErrorKind::NotFound=>false,
+            Err(e)=>return Err(e),
+        };
+        status["count"]=json!(records.len());
+        status["last_time"]=json!(records.first().map(|r|r.time).unwrap_or(0));
+        status["has_data"]=json!(has_data);
+        status["size_bytes"]=json!(if has_data{tree_size(&dir)?}else{0});
+        out.push(status);
+    }
+    out.sort_by(|a,b|b["last_time"].as_i64().cmp(&a["last_time"].as_i64()).then_with(||field(a,"path").cmp(field(b,"path"))));
+    Ok(json!({"success":true,"settings":settings,"projects":out}))
+}
+
 pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     object(body)?;
     let root=&state.home_dir;
