@@ -97,3 +97,7 @@ LinuxCompatibility 继续使用已有缓存和普通/兼容模式探测。区分
 上游依据：Termux PRoot 固定 52d65a4dc140ca554d241a1438ddd4f6b00c9813 的 src/cli/proot.c、proot.h、src/extension/link2symlink/link2symlink.c（get_l2s_directory、open_l2s_directory、link/rename/unlink 回调、linkat from fd、statx）及 src/extension/sysvipc/sysvipc.c。PRoot-Distro 的 proot_distro/commands/login/proot_cmd.py、proot_distro/l2s.py 和 proot_distro/shm.py 使用 -i、link2symlink、sysvipc、容器独立 backing 和 shm。Horus 固定 2537d3f535a95940d25c9d1ad383e03f24075dfd 的 ProotSessionLauncher.kt 和测试采用 -0/-i、同路径 backing bind，记录 npm 并发 link/unlink/chmod 失败；其 O_TMPFILE fallback 依赖自身补丁，不能直接当作当前 5.1.107.102 支持。参考均未整段移植。
 
 第二阶段阻塞：link2symlink 对整个 tracer tree 生效，当前普通启动必绑定共享工程；需在 src/extension/link2symlink/link2symlink.c 比对路径范围、跨绑定 rename/EXDEV、并发引用计数与锁、fd/linkat 和 O_TMPFILE，再决定真实启用条件及持久 .l2s 元数据迁移/跨执行器互斥。不能用 Kotlin 复制文件替代硬链接。未替换预编译执行器。需真机验证 Ubuntu 24.04 apt update/install/remove/reinstall、_apt 权限、dpkg maintainer scripts、跨进程 fcntl/flock、共享内存跨进程实际读写、IPC 与进程退出回收；测试源码未运行。本次只完成第一阶段可安全落地的子集，不能声明完整包管理可用。
+
+#### 独立原生验收源码
+
+新增 `core-runtime/src/test/resources/linux/guest-ipc-probe.c`，供获准的 Ubuntu 真机验收使用，不集成到日常启动，也不自动安装工具。测试分别执行 POSIX shm 跨进程按名重新打开及读写、System V shm fork 共享映射、memfd 共享映射、futex syscall、Unix pathname socket 实际通信、inotify 创建事件、O_TMPFILE 通过 /proc/self/fd 的 linkat 提交、fcntl 记录锁的进程间冲突。各项独立输出 available/unavailable；整体退出码仅说明测试流程，不能替代逐项判断。System V 跨独立 tracer、futex 跨进程等待唤醒、ashmem 以及 mountinfo/uptime/pts 和 /sys 仍须另外验收。未执行编译、测试或构建。源码不改变执行器或默认策略。
