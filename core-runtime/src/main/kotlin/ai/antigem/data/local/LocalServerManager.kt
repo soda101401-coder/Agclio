@@ -13,6 +13,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import org.json.JSONObject
 
 sealed class LocalServerStatus {
     object Idle : LocalServerStatus()
@@ -48,9 +49,10 @@ object LocalServerManager {
     @Volatile private var rustHost: RustLocalBridge.Session? = null
     private var rustHostPaused = false
     // Guarded by operationLock. Uncertain handoff keeps Go Hub suppressed.
-    private var agyHubPreviewPort: Int? = null
+    @Volatile private var agyHubPreviewPort: Int? = null
+    private var agyHubContext: Context? = null
     private var agyHubPreviewHadLegacy = false
-    private var agyHubPreviewBinding: RustAgyHubRuntime.Binding? = null
+    @Volatile private var agyHubPreviewBinding: RustAgyHubRuntime.Binding? = null
     private var agyHubPreviewObserver: Job? = null
 
     enum class AgyHubPreviewPhase { STOPPED, STARTING, READY, UNREACHABLE, EXITED, FAILED }
@@ -58,7 +60,188 @@ object LocalServerManager {
         val phase: AgyHubPreviewPhase = AgyHubPreviewPhase.STOPPED,
         val generation: Long? = null,
         val loggedIn: Boolean? = null,
+        val selected: Boolean = false,
+        val port: Int? = null,
+        val hostGeneration: String? = null,
+        val accountRevision: Long = 0,
     )
+
+    // Secret-bearing class deliberately has no generated toString.
+    class AgyHubRpcBinding internal constructor(
+        val hostGeneration: String, val generation: Long, val port: Int,
+        val framedHeader: String, val csrf: String, val loggedIn: Boolean,
+        internal val accountIdentity: String?,
+    )
+
+    @Volatile private var agyHubRpcBinding: AgyHubRpcBinding? = null
+    private var observedAccount: String? = null
+    private var accountRevision = 0L
+
+    fun ownsAgyHub(): Boolean = agyHubPreviewPort != null && !AuthPreferences.isRemoteEndpoint()
+
+    fun currentAgyHubRpcBinding(): AgyHubRpcBinding? {
+        val rpc = agyHubRpcBinding ?: return null
+        val current = agyHubPreviewBinding ?: return null
+        val uri = runCatching { java.net.URI(AuthPreferences.currentHubUrl) }.getOrNull() ?: return null
+        return rpc.takeIf { ownsAgyHub() && isCurrentRustHost(current.session) &&
+            rpc.hostGeneration == current.session.generation && rpc.generation == current.generation &&
+            rpc.port == agyHubPreviewPort && uri.scheme == "http" &&
+            uri.host in setOf("127.0.0.1", "localhost") && uri.port == rpc.port &&
+            rpc.framedHeader == AuthPreferences.currentFramedHeader }
+    }
+
+    fun isCurrentAgyHubRpcBinding(value: AgyHubRpcBinding): Boolean {
+        val current = currentAgyHubRpcBinding() ?: return false
+        return current.hostGeneration == value.hostGeneration && current.generation == value.generation &&
+            current.port == value.port && current.framedHeader == value.framedHeader && current.csrf == value.csrf
+    }
+
+    class AgyHubLoginAttempt internal constructor(
+        internal val rpc: AgyHubRpcBinding, internal val attempt: Long,
+    )
+
+    suspend fun beginAgyHubLogin(): AgyHubLoginAttempt = withContext(Dispatchers.IO) {
+        operationLock.withLock {
+            val rpc = checkNotNull(currentAgyHubRpcBinding()) { "Rust Hub RPC not verified" }
+            val binding = checkNotNull(agyHubPreviewBinding)
+            val attempt = binding.session.agyHubRequest("begin-login", rpc.generation).getLong("attempt")
+            check(attempt > 0 && isCurrentAgyHubRpcBinding(rpc))
+            AgyHubLoginAttempt(rpc, attempt)
+        }
+    }
+
+    suspend fun pollAgyHubLogin(attempt: AgyHubLoginAttempt): String? = withContext(Dispatchers.IO) {
+        operationLock.withLock {
+            check(isCurrentAgyHubRpcBinding(attempt.rpc)) { "Hub login binding changed" }
+            val binding = checkNotNull(agyHubPreviewBinding)
+            binding.session.agyHubLoginUrl(attempt.rpc.generation, attempt.attempt).also {
+                check(isCurrentAgyHubRpcBinding(attempt.rpc))
+            }
+        }
+    }
+
+    /**
+     * Local file-store compatibility only. No credentials cross the bridge.
+     * Switch/clear are one serialized stop -> change -> rebind transaction.
+     * An uncertain failure is never retried as a Go account operation.
+     */
+    suspend fun agyHubAccounts(action: String, body: JSONObject = JSONObject()): JSONObject =
+        withContext(Dispatchers.IO) {
+            operationLock.withLock {
+                require(action in setOf("state", "save", "switch", "clear", "delete"))
+                val context = checkNotNull(agyHubContext)
+                val previous = checkNotNull(agyHubPreviewBinding)
+                check(ownsAgyHub() && previous.selectionMatches(context) && isCurrentRustHost(previous.session))
+                val rpc = checkNotNull(previous.verifyRpc()) { "AGY 原生登录状态尚未确认" }
+                publishAgyHubPreview(AgyHubPreviewPhase.READY, previous, rpc)
+                fun request(prepare: Boolean = false) =
+                    previous.session.agyHubAccounts(previous.generation, action, body, rpc, prepare)
+                if (action !in setOf("switch", "clear")) {
+                    return@withLock request().also {
+                        check(isCurrentAgyHubRpcBinding(rpc)) { "Hub binding changed" }
+                        if (action == "state" && it.optBoolean("success")) {
+                            val current = it.optJSONObject("current") ?: JSONObject()
+                            val email = current.optString("email").trim().lowercase(java.util.Locale.ROOT)
+                            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(email.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+                            // A local file does not establish that AGY actually uses it.
+                            if (rpc.loggedIn != current.optBoolean("signedIn") ||
+                                (rpc.loggedIn && (email.isEmpty() || rpc.accountIdentity != digest))) {
+                                it.put("supported", false)
+                                current.put("signedIn", rpc.loggedIn).put("saved", false)
+                                current.remove("email")
+                                current.put("error", "原生认证与本地账户文件不一致")
+                            }
+                        }
+                    }
+                }
+                val preflight = request(prepare = true)
+                if (!preflight.optBoolean("success")) return@withLock preflight
+                val current = preflight.optJSONObject("current")
+                if (action == "switch" && current?.optBoolean("signedIn") == true &&
+                    current.optString("email").equals(body.optString("email"), ignoreCase = true)) {
+                    val accounts = preflight.optJSONArray("accounts")
+                    if (accounts != null && (0 until accounts.length()).any { index ->
+                            accounts.optJSONObject(index)?.let {
+                                it.optBoolean("active") && it.optString("email").equals(body.optString("email"), true)
+                            } == true
+                        }) return@withLock preflight
+                }
+                if (action == "clear" && !rpc.loggedIn && current?.optBoolean("signedIn") != true)
+                    return@withLock preflight
+
+                withContext(NonCancellable) {
+                    // Hold the existing guest lease across stop/rebind, so the
+                    // environment cannot be removed during account replacement.
+                    val runtime = RuntimeEnvironments.current(context)
+                    val lease = (runtime as? RuntimeEnvironment.IndependentLinux)?.let {
+                        LinuxEnvironmentLease.use(context, it.distro)
+                    }
+                    try {
+                        stopAgyHubPreviewLocked()
+                        val result = runCatching {
+                            check(previous.selectionMatches(context) && isCurrentRustHost(previous.session))
+                            request()
+                        }
+                        // Even if preflight changed or a reply was lost, resume
+                        // the same Hub once; do not repeat the account mutation.
+                        val resumed = try {
+                            recoverAgyHubPreviewLocked(context, previous, unchangedBinary = true)
+                        } catch (failure: Exception) {
+                            publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
+                            throw failure
+                        }
+                        try {
+                            val changed = result.getOrThrow()
+                            if (!changed.optBoolean("success")) return@withContext changed
+                            val expected = if (action == "switch") {
+                                java.security.MessageDigest.getInstance("SHA-256")
+                                    .digest(body.optString("email").trim().lowercase(java.util.Locale.ROOT).toByteArray())
+                                    .joinToString("") { "%02x".format(it.toInt() and 255) }
+                            } else null
+                            // A successful file update is not successful sign-in.
+                            val verified = withTimeoutOrNull(30_000L) {
+                                while (true) {
+                                    val observed = runCatching { resumed.verifyRpc() }.getOrNull()
+                                    if (observed != null && (if (expected == null) !observed.loggedIn
+                                            else observed.loggedIn && observed.accountIdentity == expected)) {
+                                        publishAgyHubPreview(AgyHubPreviewPhase.READY, resumed, observed)
+                                        return@withTimeoutOrNull observed
+                                    }
+                                    delay(500L)
+                                }
+                                @Suppress("UNREACHABLE_CODE")
+                                null
+                            }
+                            if (verified == null) {
+                                return@withContext JSONObject().put("success", false)
+                                    .put("error", "账户文件已更新，但原生登录尚未确认；请检查登录状态")
+                            }
+                            resumed.session.agyHubAccounts(resumed.generation, "state", JSONObject(), verified)
+                        } finally {
+                            observeAgyHubPreview(context, resumed)
+                        }
+                    } finally {
+                        lease?.close()
+                    }
+                }
+            }
+        }
+
+    private fun publishAgyHubPreview(phase: AgyHubPreviewPhase, binding: RustAgyHubRuntime.Binding? = null,
+                                     rpc: AgyHubRpcBinding? = null) {
+        agyHubRpcBinding = rpc
+        // Unknown identity is not evidence of an account switch. Logout and
+        // positively identified accounts are the only identity observations.
+        val identity = rpc?.let { if (it.loggedIn) it.accountIdentity else "signed-out" }
+        if (identity != null && observedAccount != identity) {
+            observedAccount = identity
+            accountRevision++
+        }
+        if (agyHubPreviewPort == null) observedAccount = null
+        _agyHubPreviewStatus.value = AgyHubPreviewStatus(phase, binding?.generation, rpc?.loggedIn,
+            agyHubPreviewPort != null, agyHubPreviewPort, binding?.session?.generation, accountRevision)
+    }
     private val _agyHubPreviewStatus = MutableStateFlow(AgyHubPreviewStatus())
     val agyHubPreviewStatus: StateFlow<AgyHubPreviewStatus> = _agyHubPreviewStatus.asStateFlow()
 
@@ -148,13 +331,21 @@ object LocalServerManager {
         val app = context.applicationContext
         if (!rustHostAvailable(app)) return
         managerScope.launch {
-            rustHostLock.withLock {
-                rustHostPaused = false
-                try {
-                    if (restart) stopRustHostLocked()
-                    startRustHostLocked(app)
-                } catch (failure: Exception) {
-                    Log.e(TAG, "Rust host could not start", failure)
+            operationLock.withLock {
+                // The Hub has its own explicit restart/return-to-Go controls.
+                // Do not retire its host during a credential transaction.
+                if (agyHubPreviewPort != null && (restart || rustHost?.isAlive != true)) {
+                    Log.w(TAG, "Return AGY Hub to the compatibility owner before restarting the host")
+                    return@withLock
+                }
+                rustHostLock.withLock {
+                    rustHostPaused = false
+                    try {
+                        if (restart) stopRustHostLocked()
+                        startRustHostLocked(app)
+                    } catch (failure: Exception) {
+                        Log.e(TAG, "Rust host could not start", failure)
+                    }
                 }
             }
         }
@@ -162,9 +353,15 @@ object LocalServerManager {
 
     fun stopRustHost() {
         managerScope.launch {
-            rustHostLock.withLock {
-                rustHostPaused = true
-                stopRustHostLocked()
+            operationLock.withLock {
+                if (agyHubPreviewPort != null) {
+                    Log.w(TAG, "Return AGY Hub to the compatibility owner before stopping the host")
+                    return@withLock
+                }
+                rustHostLock.withLock {
+                    rustHostPaused = true
+                    stopRustHostLocked()
+                }
             }
         }
     }
@@ -469,6 +666,10 @@ object LocalServerManager {
 
     private suspend fun startServerSafely(context: Context, forceRestart: Boolean) {
         try {
+            if (ownsAgyHub() && !agyHubPreviewHadLegacy) {
+                if (forceRestart || agyHubPreviewBinding == null) restartStandaloneHubLocked(context)
+                return
+            }
             startServerInternal(context, forceRestart)
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -808,9 +1009,15 @@ object LocalServerManager {
         }
     }
 
-    private suspend fun stopServerInternal() {
+    private suspend fun stopServerInternal(stopHub: Boolean = true) {
         _status.value = LocalServerStatus.Stopping
-        if (agyHubPreviewBinding != null) stopAgyHubPreviewLocked()
+        if (stopHub && agyHubPreviewPort != null) {
+            stopAgyHubPreviewLocked()
+            if (!agyHubPreviewHadLegacy) {
+                _status.value = LocalServerStatus.Stopped(exitCode = 0)
+                return
+            }
+        }
         detachedRuntime?.let {
             stopDetachedServer(it, activeBridgeUrl)
             return
@@ -842,6 +1049,7 @@ object LocalServerManager {
             stopAgyHubPreviewLocked()
             agyHubPreviewPort = null
             agyHubPreviewHadLegacy = false
+            publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
             // Stop the compatibility bridge before changing its endpoint.
             val previousUrl = activeBridgeUrl
             if (previousUrl != null || detachedRuntime != null || _serverSession.value != null) {
@@ -868,7 +1076,27 @@ object LocalServerManager {
         }
     }
 
-    /** Internal preview; no production UI or preference is switched. */
+    /** Explicit opt-in for the current app lifetime. Never silently switch an
+     * unverified installation or persist a backend preference before device validation. */
+    fun agyHubSelectionAvailable(context: Context): Boolean =
+        rustHostAvailable(context) && RuntimeEnvironments.current(context).let {
+            it.isInstalled && (it is RuntimeEnvironment.Termux ||
+                (it is RuntimeEnvironment.IndependentLinux && it.distro.libc == RuntimeLibc.GLIBC))
+        } && ai.antigem.domain.model.AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(context)
+
+    suspend fun selectAgyHubOwner(context: Context, rust: Boolean) {
+        if (rust) {
+            check(agyHubSelectionAvailable(context)) { "当前环境不支持 Rust Hub 接管" }
+            beginAgyHubPreview(context)
+        } else endAgyHubPreview(context)
+    }
+
+    suspend fun restartSelectedAgyHub(context: Context) {
+        check(ownsAgyHub())
+        restartAgyHubPreview(context)
+    }
+
+    /** Explicit opt-in; runtime ownership remains local to this app lifetime. */
     internal suspend fun beginAgyHubPreview(context: Context): RustAgyHubRuntime.Binding =
         withContext(Dispatchers.IO) {
             activeJob?.cancelAndJoin()
@@ -876,30 +1104,37 @@ object LocalServerManager {
                 check(!AuthPreferences.isRemoteEndpoint() && agyHubPreviewPort == null)
                 check(ai.antigem.domain.model.AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(context))
                 val runtime = RuntimeEnvironments.current(context)
-                val bridge = runtime.bridgeRuntime() ?: error("Local compatibility bridge unavailable")
-                check(bridge is LocalBridgeRuntime.Foreground &&
-                    (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux))
+                check(runtime.isInstalled && (runtime is RuntimeEnvironment.Termux ||
+                    (runtime is RuntimeEnvironment.IndependentLinux && runtime.supportsStdio &&
+                        runtime.distro.libc == RuntimeLibc.GLIBC)))
+                val cliName = RustAgyHubRuntime.cliName(context, runtime)
                 val uri = java.net.URI(AuthPreferences.currentHubUrl)
                 check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost") && uri.port > 0)
-                if (runtime is RuntimeEnvironment.Termux) RustAgyHubRuntime.executable(runtime, bridge.executables.agy)
+                if (runtime is RuntimeEnvironment.Termux) RustAgyHubRuntime.executable(runtime, cliName)
                 val host = ensureRustHost(context)
                 check("agy-hub-preview" in host.capabilities)
                 val existingUrl = activeBridgeUrl
                 val hadLegacy = existingUrl != null && _serverSession.value != null &&
                     _status.value is LocalServerStatus.Running
                 if (!hadLegacy) {
-                    check(runtime is RuntimeEnvironment.IndependentLinux &&
-                        existingUrl == null && _serverSession.value == null &&
+                    // Both Termux and independent Linux may start without a Go
+                    // bridge. A stopped retained log session is not an owner.
+                    check(detachedRuntime == null &&
+                        (_serverSession.value == null || _serverSession.value?.isExited?.value == true) &&
+                        (existingUrl == null || !bridgeStillUp("$existingUrl/api/health")) &&
                         !bridgeStillUp(AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/health") &&
                         RustAgyHubRuntime.portAvailable(uri.port)) { "Local Go bridge ownership is not confirmed" }
                 }
 
                 agyHubPreviewHadLegacy = hadLegacy
+                agyHubContext = context.applicationContext
                 agyHubPreviewPort = uri.port
-                _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.STARTING)
-                withContext(NonCancellable) {
+                publishAgyHubPreview(AgyHubPreviewPhase.STARTING)
+                try {
+                    withContext(NonCancellable) {
                     if (hadLegacy) {
-                        stopServerInternal()
+                        // This is the legacy owner's initial retirement, before any Rust bind.
+                        stopServerInternal(stopHub = false)
                         check(withTimeoutOrNull(5_000L) {
                             while (bridgeStillUp("$existingUrl/api/health") ||
                                 !RustAgyHubRuntime.portAvailable(uri.port)) delay(250)
@@ -917,11 +1152,15 @@ object LocalServerManager {
                         } == true) { "Compatibility bridge without Hub did not start" }
                     }
                     check(RustAgyHubRuntime.portAvailable(uri.port)) { "Hub port occupied after Go restart" }
-                    val plan = RustAgyHubRuntime.plan(context, runtime, bridge.executables.agy, uri.port)
+                    val plan = RustAgyHubRuntime.plan(context, runtime, cliName, uri.port)
                     RustAgyHubRuntime.bind(host, plan).also {
                         agyHubPreviewBinding = it
                         observeAgyHubPreview(context.applicationContext, it)
                     }
+                    }
+                } catch (failure: Exception) {
+                    publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
+                    throw failure
                 }
             }
         }
@@ -930,11 +1169,14 @@ object LocalServerManager {
      * restart or Go fallback, and no retries on mere RPC unreachability. */
     private fun observeAgyHubPreview(context: Context, initial: RustAgyHubRuntime.Binding) {
         agyHubPreviewObserver?.cancel()
-        _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.STARTING, initial.generation)
+        val confirmed = currentAgyHubRpcBinding()?.takeIf {
+            it.hostGeneration == initial.session.generation && it.generation == initial.generation
+        }
+        if (confirmed == null) publishAgyHubPreview(AgyHubPreviewPhase.STARTING, initial)
         agyHubPreviewObserver = managerScope.launch {
             var binding = initial
             var misses = 0
-            var verified = false
+            var verified = confirmed != null
             var retryUsed = false
             while (isActive) {
                 var mayRecover = false
@@ -959,28 +1201,26 @@ object LocalServerManager {
                             status?.optString("phase") == "exited" &&
                             status.has("exitCode") && !status.isNull("exitCode") &&
                             status.optInt("exitCode", 0) != 0
-                        _agyHubPreviewStatus.value = AgyHubPreviewStatus(terminal, binding.generation)
+                        publishAgyHubPreview(terminal, binding)
                         return@withLock terminal
                     }
-                    val loggedIn = try {
+                    val rpc = try {
                         if (status == null) null else binding.verifyRpc()
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
                         null
                     }
-                    val next = if (loggedIn != null) {
+                    val next = if (rpc != null) {
                         misses = 0
                         verified = true
-                        AgyHubPreviewStatus(AgyHubPreviewPhase.READY, binding.generation, loggedIn)
+                        AgyHubPreviewPhase.READY
                     } else {
                         misses++
-                        AgyHubPreviewStatus(
-                            if (misses >= 3) AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING,
-                            binding.generation)
+                        if (misses >= 3) AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
                     }
-                    _agyHubPreviewStatus.value = next
-                    next.phase
+                    publishAgyHubPreview(next, binding, rpc)
+                    next
                 }
                 if (mayRecover) {
                     retryUsed = true
@@ -995,7 +1235,7 @@ object LocalServerManager {
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
-                            _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.FAILED, binding.generation)
+                            publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
                             null
                         }
                     } ?: break
@@ -1022,17 +1262,45 @@ object LocalServerManager {
         check(status.optString("phase") in setOf("stopped", "exited"))
         check(RustAgyHubRuntime.portAvailable(previous.plan.port))
         val runtime = RuntimeEnvironments.current(context)
-        val bridge = runtime.bridgeRuntime() ?: error("Local compatibility bridge unavailable")
-        check(bridge is LocalBridgeRuntime.Foreground &&
-            (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux))
-        val plan = RustAgyHubRuntime.plan(context, runtime, bridge.executables.agy, previous.plan.port)
+        val plan = RustAgyHubRuntime.plan(context, runtime,
+            RustAgyHubRuntime.cliName(context, runtime), previous.plan.port)
         if (unchangedBinary && plan.digest != previous.plan.digest) {
             plan.abandon()
             error("AGY CLI changed during recovery")
         }
         return RustAgyHubRuntime.bind(previous.session, plan).also {
             agyHubPreviewBinding = it
-            _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.STARTING, it.generation)
+            publishAgyHubPreview(AgyHubPreviewPhase.STARTING, it)
+        }
+    }
+
+    /** Restart an explicitly selected standalone Hub without starting Go.
+     * A lost bind response must first pass the same cleanup/owner checks. */
+    private suspend fun restartStandaloneHubLocked(context: Context) {
+        check(ownsAgyHub() && !agyHubPreviewHadLegacy)
+        val port = checkNotNull(agyHubPreviewPort)
+        val previous = agyHubPreviewBinding
+        withContext(NonCancellable) {
+            try {
+                stopAgyHubPreviewLocked()
+                val next = if (previous != null) {
+                    recoverAgyHubPreviewLocked(context, previous, unchangedBinary = false)
+                } else {
+                    check(agyHubSelectionAvailable(context))
+                    check(!bridgeStillUp(AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/health"))
+                    val uri = java.net.URI(AuthPreferences.currentHubUrl)
+                    check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost") && uri.port == port)
+                    val runtime = RuntimeEnvironments.current(context)
+                    val host = ensureRustHost(context)
+                    check("agy-hub-preview" in host.capabilities)
+                    val plan = RustAgyHubRuntime.plan(context, runtime, RustAgyHubRuntime.cliName(context, runtime), port)
+                    RustAgyHubRuntime.bind(host, plan).also { agyHubPreviewBinding = it }
+                }
+                observeAgyHubPreview(context.applicationContext, next)
+            } catch (failure: Exception) {
+                publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
+                throw failure
+            }
         }
     }
 
@@ -1040,6 +1308,10 @@ object LocalServerManager {
      * Does not restart other Agents or override uncertain cleanup. */
     internal suspend fun restartAgyHubPreview(context: Context) = withContext(Dispatchers.IO) {
         operationLock.withLock {
+            if (ownsAgyHub() && !agyHubPreviewHadLegacy) {
+                restartStandaloneHubLocked(context)
+                return@withLock
+            }
             val previous = checkNotNull(agyHubPreviewBinding) { "No confirmed Rust Hub binding" }
             withContext(NonCancellable) {
                 stopAgyHubPreviewLocked()
@@ -1048,7 +1320,7 @@ object LocalServerManager {
                         observeAgyHubPreview(context.applicationContext, it)
                     }
                 } catch (failure: Exception) {
-                    _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.FAILED)
+                    publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
                     throw failure
                 }
             }
@@ -1059,6 +1331,7 @@ object LocalServerManager {
         val port = agyHubPreviewPort ?: return
         agyHubPreviewObserver?.cancel()
         agyHubPreviewObserver = null
+        publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
         val binding = agyHubPreviewBinding
         if (binding != null && binding.session.isAlive) {
             binding.stop()
@@ -1077,8 +1350,15 @@ object LocalServerManager {
             while (!RustAgyHubRuntime.portAvailable(port)) delay(250)
             true
         } == true) { "Rust Hub stop not confirmed; Go remains suppressed" }
+        // A vacant port is not proof that the runtime process tree was reaped.
+        // The shared marker is deliberately preserved on uncertain cleanup.
+        val context = checkNotNull(agyHubContext)
+        val marker = File(RustAgyHubRuntime.ownerDirectory(context), "agy-hub").toPath()
+        check(java.nio.file.Files.notExists(marker, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            "Rust Hub cleanup unconfirmed; Go remains suppressed"
+        }
         agyHubPreviewBinding = null
-        _agyHubPreviewStatus.value = AgyHubPreviewStatus()
+        publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
     }
 
     internal suspend fun endAgyHubPreview(context: Context) = withContext(Dispatchers.IO) {
@@ -1089,9 +1369,10 @@ object LocalServerManager {
             withContext(NonCancellable) {
                 stopAgyHubPreviewLocked()
                 val hadLegacy = agyHubPreviewHadLegacy
-                if (hadLegacy) stopServerInternal()
+                if (hadLegacy) stopServerInternal(stopHub = false)
                 agyHubPreviewPort = null
                 agyHubPreviewHadLegacy = false
+                publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
                 if (hadLegacy) startServerInternal(context, forceRestart = true)
             }
         }
@@ -1104,7 +1385,10 @@ object LocalServerManager {
                 return@withLock false
             }
             // Do not start a previously stopped server merely because a tool was installed.
-            if (_status.value !is LocalServerStatus.Running && _status.value !is LocalServerStatus.Starting) {
+            val standaloneActive = ownsAgyHub() && !agyHubPreviewHadLegacy &&
+                agyHubPreviewBinding != null && agyHubPreviewStatus.value.phase in
+                    setOf(AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING)
+            if (!standaloneActive && _status.value !is LocalServerStatus.Running && _status.value !is LocalServerStatus.Starting) {
                 return@withLock false
             }
             restartLocalLocked(context)
@@ -1114,16 +1398,8 @@ object LocalServerManager {
 
     private suspend fun restartLocalLocked(context: Context) {
         val preview = agyHubPreviewBinding
-        if (preview != null && !agyHubPreviewHadLegacy) {
-            stopAgyHubPreviewLocked()
-            try {
-                recoverAgyHubPreviewLocked(context, preview, unchangedBinary = false).also {
-                    observeAgyHubPreview(context.applicationContext, it)
-                }
-            } catch (failure: Exception) {
-                _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.FAILED)
-                throw failure
-            }
+        if (ownsAgyHub() && !agyHubPreviewHadLegacy) {
+            restartStandaloneHubLocked(context)
             return
         }
         _status.value = LocalServerStatus.Starting
@@ -1143,7 +1419,7 @@ object LocalServerManager {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.FAILED)
+                publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
             }
         }
     }

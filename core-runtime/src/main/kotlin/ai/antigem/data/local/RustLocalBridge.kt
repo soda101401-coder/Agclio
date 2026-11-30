@@ -108,9 +108,30 @@ object RustLocalBridge {
         internal fun agyHubStatus(): JSONObject = call("/api/local/agy/hub/status")
 
         internal fun agyHubRequest(operation: String, generation: Long): JSONObject {
-            require(operation in setOf("stop", "probe", "diagnostics", "login-url") && generation > 0)
+            require(operation in setOf("stop", "probe", "diagnostics", "begin-login") && generation > 0)
             return call("/api/local/agy/hub/$operation", JSONObject().put("generation", generation))
                 .also { check(it.optLong("generation", -1L) == generation) { "Hub binding changed" } }
+        }
+
+        internal fun agyHubLoginUrl(generation: Long, attempt: Long): String? {
+            require(generation > 0 && attempt > 0)
+            val value = call("/api/local/agy/hub/login-url",
+                JSONObject().put("generation", generation).put("attempt", attempt))
+            check(value.getLong("generation") == generation && value.getLong("attempt") == attempt)
+            return value.optString("url").takeIf { !value.isNull("url") && it.isNotBlank() }
+        }
+
+        internal fun agyHubAccounts(generation: Long, action: String, body: JSONObject,
+                                    rpc: LocalServerManager.AgyHubRpcBinding, prepareOnly: Boolean = false): JSONObject {
+            require(generation > 0 && action in setOf("state", "save", "switch", "clear", "delete"))
+            val request = JSONObject().put("generation", generation).put("action", action)
+                .put("email", body.optString("email")).put("saveCurrent", body.optBoolean("saveCurrent"))
+                .put("force", body.optBoolean("force")).put("prepareOnly", prepareOnly)
+                .put("nativeSignedIn", rpc.loggedIn)
+            rpc.accountIdentity?.let { request.put("expectedAccount", it) }
+            val response = call("/api/local/agy/hub/accounts", request)
+            check(response.getLong("generation") == generation) { "Hub binding changed" }
+            return response.getJSONObject("result")
         }
 
         internal fun stopCodex() {

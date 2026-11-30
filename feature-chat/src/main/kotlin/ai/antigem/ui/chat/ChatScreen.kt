@@ -737,7 +737,24 @@ fun ChatScreen(
     val isConversationsLoading by viewModel.isConversationsLoading.collectAsState()
     val hasReceivedInitialSync by viewModel.hasReceivedInitialSync.collectAsState()
 
-    val allSlashCommands by ai.antigem.data.remote.SlashCommandsCache.commands.collectAsState()
+    val agySlashScope = ai.antigem.data.remote.SlashCommandsCache.Scope(
+        agyHubUrl,
+        cascadeId = currentConv?.id.orEmpty().takeIf {
+            currentConv?.title != "New Chat" && conversations.any { conv -> conv.id == it }
+        }.orEmpty(),
+        workspaceUri = currentConv?.workspaceUri.orEmpty().let {
+            if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
+        },
+        projectId = currentConv?.cloudProjectId.orEmpty()
+    )
+    val agySlashSnapshot by ai.antigem.data.remote.SlashCommandsCache.snapshot.collectAsState()
+    val allSlashCommands = agySlashSnapshot.items.takeIf { agySlashSnapshot.scope == agySlashScope }.orEmpty()
+    val agyAccountRevision by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
+    LaunchedEffect(agySlashScope, isAgyChat, systemConnectionState.isHubOnline, agyAccountRevision.accountRevision, agyAccountRevision.generation) {
+        if (isAgyChat && systemConnectionState.isHubOnline) {
+            ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = agySlashScope)
+        }
+    }
     val codexSlashCommands by codexBackend.slashCommands.collectAsState()
     val openCodeSlashCommands by openCodeBackend.slashCommands.collectAsState()
     val paseoSlashCommands by viewModel.paseoBackend.slashCommands.collectAsState()
@@ -771,7 +788,6 @@ fun ChatScreen(
 
     LaunchedEffect(agyHubUrl, systemConnectionState) {
         if (systemConnectionState.isHubOnline) {
-            ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl)
             val curId = currentConv?.id
             val isExisting = currentConv != null && currentConv?.title != "New Chat" && conversations.any { it.id == currentConv?.id }
             if (!curId.isNullOrBlank() && curId != "new" && isExisting && messages.isEmpty()) {
@@ -1313,6 +1329,13 @@ fun ChatScreen(
     val usesAppProject = paseoDraft && paseoConfig.mode == PaseoConnectionMode.AUTO
     val defaultPaseoWorkspace = paseoWorkspaces.firstOrNull { it.id == paseoSelection.workspaceId }
 
+    val reviewConversationId = currentConv?.id?.takeIf {
+        isAgyChat && !isReadOnlyChat && currentConv?.isCloud != true &&
+            systemConnectionState.isHubOnline && conversations.any { conv -> conv.id == it }
+    }
+    var nativeReviewOpen by remember(reviewConversationId, agyHubUrl) { mutableStateOf(false) }
+    var nativeTerminalsOpen by remember(reviewConversationId, agyHubUrl) { mutableStateOf(false) }
+
     // Create the header outside the drawer content so each lambda captures only its own dependencies.
     val chatTopBar: @Composable () -> Unit = {
         ChatTopBar(
@@ -1348,6 +1371,8 @@ fun ChatScreen(
             contextState = activeContextState,
             sessionUsage = activeSessionUsage,
             reportedUsage = activeReportedUsage,
+            onOpenNativeReview = reviewConversationId?.let { { nativeReviewOpen = true } },
+            onOpenNativeTerminals = reviewConversationId?.let { { nativeTerminalsOpen = true } },
             onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
             enabledAgents = enabledAgents,
             newChatAgent = newChatAgent,
@@ -1503,6 +1528,12 @@ fun ChatScreen(
         LocalFileLinkHandler provides fileLinkHandler,
         androidx.compose.ui.platform.LocalUriHandler provides safeUriHandler
     ) {
+        if (nativeReviewOpen && reviewConversationId != null) {
+            AgyHubReviewDialog(reviewConversationId) { nativeReviewOpen = false }
+        }
+        if (nativeTerminalsOpen && reviewConversationId != null) {
+            AgyHubTerminalsSheet(reviewConversationId) { nativeTerminalsOpen = false }
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             ModalNavigationDrawer(
                 drawerState = drawerState,

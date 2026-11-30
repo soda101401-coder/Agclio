@@ -1,6 +1,9 @@
 package ai.antigem.data.remote.services
 
 import android.util.Log
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.remote.AgyBridgeService
+import kotlinx.coroutines.CancellationException
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient.AgyAuthInfo
 import ai.antigem.data.remote.AgyHubClient.AgyAuthStatus
@@ -26,46 +29,54 @@ class AgyAuthService {
 
     suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl): Result<AuthResult?> = withContext(Dispatchers.IO) {
         val req = LoginRequest(is_gcp_tos = false)
-        AgyLanguageService.Login().executeSafely(req).map { it.auth_result }
+        if (!LocalServerManager.ownsAgyHub()) return@withContext withAgyHubTimeout(hubUrl, 120) { it.Login().execute(req).auth_result }
+        try {
+            AgyBridgeService.instance.beginNativeLoginFeedback()
+            // Login can wait on the browser; preserve native streaming client's
+            // existing timeout instead of the short unary management deadline.
+            withAgyHubTimeout(hubUrl, 120) { it.Login().execute(req).auth_result }.also {
+                if (it.isFailure || it.getOrNull()?.has_valid_auth == true)
+                    AgyBridgeService.instance.clearNativeLoginFeedback()
+            }
+        } catch (cancelled: CancellationException) {
+            AgyBridgeService.instance.clearNativeLoginFeedback()
+            throw cancelled
+        } catch (failure: Exception) {
+            AgyBridgeService.instance.clearNativeLoginFeedback()
+            Result.failure(failure)
+        }
     }
 
     suspend fun authLogout(hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> = withContext(Dispatchers.IO) {
         val req = AuthLogoutRequest()
-        AgyLanguageService.AuthLogout().executeSafely(req).map { }
+        if (LocalServerManager.ownsAgyHub()) AgyBridgeService.instance.clearNativeLoginFeedback()
+        withAgyHub(hubUrl) { it.AuthLogout().execute(req); Unit }
     }
 
     suspend fun getAuthStatus(hubUrl: String = AuthPreferences.currentHubUrl): Result<Boolean> = withContext(Dispatchers.IO) {
         val req = GetAuthStatusRequest()
-        AgyLanguageService.GetAuthStatus().executeSafely(req).map { res ->
-            res.auth_result?.has_valid_auth == true
+        withAgyHub(hubUrl) {
+            checkNotNull(it.GetAuthStatus().execute(req).auth_result) { "Hub authentication not confirmed" }.has_valid_auth
         }
     }
 
     suspend fun getLocalUserInfo(hubUrl: String = AuthPreferences.currentHubUrl): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
         val req = GetLocalUserInfoRequest()
-        AgyLanguageService.GetLocalUserInfo().executeSafely(req).map { res ->
-            res.username to res.home_dir_uri
+        withAgyHubAccount(hubUrl) {
+            it.GetLocalUserInfo().execute(req).let { res -> res.username to res.home_dir_uri }
         }
     }
 
     suspend fun fetchDetailedAuthInfo(
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<AgyAuthInfo> = withContext(Dispatchers.IO) {
-        try {
-            val authStatusRes = AgyLanguageService.GetAuthStatus().executeSafely(GetAuthStatusRequest())
-            if (authStatusRes.isFailure) {
-                return@withContext Result.failure(authStatusRes.exceptionOrNull() ?: Exception("Failed to query GetAuthStatus"))
+    ): Result<AgyAuthInfo> = withAgyHubAccount(hubUrl) { client ->
+            val authResult = checkNotNull(client.GetAuthStatus().execute(GetAuthStatusRequest()).auth_result) {
+                "Hub authentication not confirmed"
             }
-
-            val authResult = authStatusRes.getOrThrow().auth_result
-            val hasValidAuth = authResult?.has_valid_auth == true
-
-            if (!hasValidAuth) {
-                return@withContext Result.success(
-                    AgyAuthInfo(
-                        status = AgyAuthStatus.UNAUTHENTICATED,
-                        isLoggedIn = false
-                    )
+            if (!authResult.has_valid_auth) {
+                return@withAgyHubAccount AgyAuthInfo(
+                    status = AgyAuthStatus.UNAUTHENTICATED,
+                    isLoggedIn = false
                 )
             }
 
@@ -87,8 +98,8 @@ class AgyAuthService {
             var profilePic: String? = null
 
             try {
-                val userStatusRes = AgyLanguageService.GetUserStatus().executeSafely(GetUserStatusRequest(metadata = Metadata()))
-                val userStatus = userStatusRes.getOrNull()?.user_status
+                val request = GetUserStatusRequest(metadata = Metadata())
+                val userStatus = client.GetUserStatus().execute(request).user_status
                 if (userStatus != null) {
                     val nameFromStatus = userStatus.name.takeIf { it.isNotBlank() && it != "null" }
                     val emailFromStatus = userStatus.email.takeIf { it.isNotBlank() && it != "null" }
@@ -118,21 +129,22 @@ class AgyAuthService {
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                Log.w(TAG, "GetUserStatus error: ${e.message}")
+                Log.w(TAG, "GetUserStatus error: ${e.javaClass.simpleName}")
             }
 
             var localUsername = ""
             var localHomeDir = ""
             try {
-                val localInfo = getLocalUserInfo(hubUrl).getOrNull()
-                if (localInfo != null) {
-                    localUsername = localInfo.first
-                    localHomeDir = localInfo.second
-                }
+                val localInfo = client.GetLocalUserInfo().execute(GetLocalUserInfoRequest())
+                localUsername = localInfo.username
+                localHomeDir = localInfo.home_dir_uri
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {}
 
-            Result.success(
                 AgyAuthInfo(
                     status = AgyAuthStatus.AUTHENTICATED,
                     isLoggedIn = true,
@@ -155,10 +167,5 @@ class AgyAuthService {
                     grantedScopes = scopesList,
                     isOffline = false
                 )
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "fetchDetailedAuthInfo error: ${e.message}")
-            Result.failure(e)
-        }
     }
 }

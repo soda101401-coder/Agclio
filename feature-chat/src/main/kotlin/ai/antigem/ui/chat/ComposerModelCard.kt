@@ -215,6 +215,32 @@ internal fun ComposerModelCardPopover(
                                 modifier = Modifier.size(18.dp))
                         }
                     }
+                    if (currentModel.nativeMaxTokens != null || currentModel.nativeMaxOutputTokens != null ||
+                        currentModel.nativeContextOptions.isNotEmpty()) {
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("原生模型配置", style = MaterialTheme.typography.labelMedium)
+                            currentModel.nativeMaxTokens?.let {
+                                Text("模型报告最大 Token：$it", style = MaterialTheme.typography.bodySmall)
+                            }
+                            currentModel.nativeMaxOutputTokens?.let {
+                                Text("最大输出 Token：$it", style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (currentModel.nativeContextOptions.isNotEmpty()) {
+                                Text("可用上下文选项（只读）", style = MaterialTheme.typography.labelSmall)
+                                currentModel.nativeContextOptions.forEach { option ->
+                                    Text(option.name + if (option.expensive) " · 高消耗" else "",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    if (option.description.isNotBlank())
+                                        Text(option.description, style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Text("模型配置不等于当前会话的实际上下文窗口。", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     if (workModes.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         ControlOptions(DsRoundedIcons.Lightbulb, stringResource(R.string.chat_controls_work_mode), workModes, track = true)

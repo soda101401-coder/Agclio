@@ -81,20 +81,21 @@ internal object RustAgyHubRuntime {
         }
 
         /** Never populate the legacy/global CSRF cache from a preview. */
-        fun verifyRpc(): Boolean? {
+        fun verifyRpc(): LocalServerManager.AgyHubRpcBinding? {
             if (AuthPreferences.isRemoteEndpoint() ||
                 AuthPreferences.currentFramedHeader != AuthPreferences.buildFramedHeader(plan.framedToken)) return null
             val before = status()
             if (before.optString("phase") != "starting" || before.optInt("port") != plan.port) return null
             val candidate = probe().optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } ?: return null
-            val loggedIn = RuntimeBridgeHooks.verifyAgyHubRpc("http://127.0.0.1:"+plan.port,
+            val auth = RuntimeBridgeHooks.verifyAgyHubRpc("http://127.0.0.1:"+plan.port,
                 AuthPreferences.buildFramedHeader(plan.framedToken), candidate) ?: return null
             val after = probe()
             if (after.optString("csrfCandidate") != candidate ||
                 status().optString("phase") != "starting" ||
                 AuthPreferences.isRemoteEndpoint() ||
                 AuthPreferences.currentFramedHeader != AuthPreferences.buildFramedHeader(plan.framedToken)) return null
-            return loggedIn
+            return LocalServerManager.AgyHubRpcBinding(session.generation, generation,
+                plan.port, AuthPreferences.buildFramedHeader(plan.framedToken), candidate, auth.loggedIn, auth.accountIdentity)
         }
 
         fun status(): JSONObject = session.agyHubStatus().also {
@@ -118,6 +119,15 @@ internal object RustAgyHubRuntime {
         }
         check(directory.isDirectory && directory.canonicalFile == directory)
         return directory
+    }
+
+    // The CLI component belongs to the selected execution environment, not
+    // to the legacy Go bridge executable or its installation status.
+    fun cliName(context: Context, runtime: RuntimeEnvironment): String = when (runtime) {
+        is RuntimeEnvironment.Termux -> AuthPreferences.getInstance(context)
+            .getAgyBinaryPathSync().trim().ifBlank { AuthPreferences.DEFAULT_AGY_BINARY_PATH }
+        is RuntimeEnvironment.IndependentLinux -> "${runtime.homePath}/.local/bin/agy"
+        else -> error("Unsupported Rust Hub execution environment")
     }
 
     fun executable(runtime: RuntimeEnvironment, name: String): File {

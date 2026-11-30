@@ -239,6 +239,23 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 - Git 的 branches/log/commit details/content 不再把命令执行失败伪装为空列表或不存在的提交；命令退出失败返回 422，执行器不可用返回 503。状态页显示状态读取错误，并避免同一错误在轮询时反复弹出。
 - 本阶段初始 Termux HOME 为只读入口；后续读写范围以本文 HOME 文件操作与编辑章节为准。跨 scope 文件传输以后文 HOME 文件操作与编辑章节为准，`$PREFIX` 管理仍未开放。未构建、未运行测试。
 
+- 现有 AgyBridgeService 和两种 Wire transport 接入显式 Rust Hub 所有权：监控结果含 host/session generation、端口与已核实 RPC 凭据，Rust 选中时状态读取及请求使用该来源，不依赖 Go `hub_status` 或旧全局 CSRF；未确认或代次变化失败关闭。凭据不写全局缓存、不记录 token 片段。保留 Go WebSocket 的其他连接职责；当前 Rust 路径仍为内部显式预览，尚未提供用户入口。长流跨代取消、独立无 Go 时的监控、账户监听及登录事件接线仍待补齐。未构建、未测试。
+
+- 官方 CLI 文档明确原生浏览器认证、系统凭据、远程授权 URL 与 `/logout`；CodexBar 的账户匹配经验用于后续状态核实，不引入第三方 OAuth。Rust 登录反馈现由显式 Login 尝试 arm、同实例 attempt 一次性读取，旧启动日志/旧 Go 登录事件不再触发 Rust 认证页面。Android 复用现有 `loginUrlEvents`、原生 Login/AuthLogout RPC 和登录轮询；退出 RPC 失败不再假装成功。登录凭据保存和切换继续由现有实现负责，未修改账户文件。未构建、未测试。
+
+- Rust Hub 原生账户变化观察复用 `GetAuthStatus`/`GetUserStatus`，仅在已认证时读取账户身份，内存中使用规范化 email 摘要，不读取/复制 OAuth 凭据；未知身份不冒充切换事件。状态流按明确 Rust 所有权切换来源，独立 Linux 不再依赖 Go WebSocket 存活；复用原账户变化事件重新核实身份/模型/额度。Login 使用绑定的 Wire RPC（允许 120s 浏览器交互）；其他认证 RPC 在 Rust 选中时也使用同一代次验证。保存/切换账户旧文件管理仍未替换；官方未验证的新登录模式不自动推断。未构建、未测试。
+
+- Rust Hub 本地账户兼容服务复用旧 Go 的 `.gemini/antigem-accounts` 格式与现有登录文件，不重写 OAuth，不迁移/导出凭据。账户作用域由已绑定的 Termux/发行版 HOME 推导并校验目录身份，接口仅返回公开账户元数据；拒绝符号链接、硬链接、非私有或异常格式文件，写入采用 0600 原子替换。save 要求已验证原生账户身份；switch/clear 先只读 preflight，真正修改必须确认 Hub 已回收并重新取得 owner 锁，不自动丢弃未保存的当前登录。账户服务仍需 Android 调用、原生身份复核及其他 CLI 活动防护；仅适用于已存在的旧文件型账户存储，不声称系统 keyring 支持。未构建、未运行测试。
+
+- Android `AgyAccounts` 复用原 UI、NotSavedException 与回调，Rust 所有权期间不再调用 Go 账户端点；读取当前文件型账户与原生认证对照。切换/添加新账号由 LocalServerManager 串行预检、停止、原子修改、重新启动同一 CLI，并在 30s 内用原生账户身份或退出状态确认后返回成功；保留 Linux 环境租约贯穿事务。对已知执行中 AGY（包括 ACP）拒绝切换，不覆盖系统 keyring 未确认账户，不自动重试写入或回退 Go。手动外部 CLI 并发写入尚无完整互斥保证；真机验收未完成。未构建、未测试。
+
+- 账户事件递增执行身份版本，失效旧异步账户读取；Rust 选中时账户页不再提示在已知 AGY/ACP 任务运行中强制切换，要求先停止任务。恢复观察器保留刚确认的原生就绪结果。远程/旧 Go 行为保持兼容。未构建、未测试。
+
+### Hub transport convergence
+- 共同开发分支 2b3df10 已整合到 Hub 暂存分支，保留原生 Linux lease 统一确认、Claude/OpenCode 变更与公共服务。普通聊天 StartCascade/SendUserCascadeMessage/Cancel/HandleInteraction/ResolveOutstandingSteps 均复用账户绑定 RPC，StreamAgentStateUpdates 使用实例与账户守卫流；移除发送队列专用传输分支。审批失败不再自动扩大为 ResolveOutstandingSteps。剩余兼容 Wire getter 按当前 URL 生成客户端，保留共享连接池，禁用自动重试和重定向；非聊天旧流的逐帧身份保护仍待统一。未构建、未测试。
+
+- Hub 生命周期收口：显式宿主启停按 operationLock→rustHostLock 顺序，与账户切换串行；Rust Hub 选中时禁止直接停止/重启整个宿主，需使用 Hub 自身重启或先返回兼容所有权。停止确认不只看端口，还核实共享私有镜像/owner blocker 不存在；丢失绑定响应仍走状态查询和清理保护。连接设置新增显式 Rust Hub 接管、返回 Go 与独立重启入口，保留默认兼容模式，仅当前应用运行有效；已知运行任务禁止 UI 切换。尚未真机验收，未默认启用，不退役 Go。未构建、未测试。
+
 ### 公共文件传输实时反馈
 - 现有 `/api/fs/transfer` 保持 JSON 响应，供 clone 原子发布及旧客户端使用；Android 本地 Rust 文件管理器通过 `Accept: application/x-ndjson` 协商同一接口的进度/最终结果流，不新增任务服务或依赖。进度显示真实写入暂存文件的字节数、已处理顶层项目数；目录总字节未预扫描，不伪造百分比。Tokio `spawn_blocking` 无法直接中止，流关闭通过有界 mpsc receiver 断开通知，复制每 64 KiB、目录递归及发布前协作检查；未发布暂存由 Stage 清理，已发布项保留。取消不是事务回滚，阻塞 I/O、fsync 或已进入 rename 的操作不能立即中止。旧 Go、远程与 PhoneSource 保留既有协议行为。
 - 参考 https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html 和 https://github.com/rclone/rclone/blob/master/docs/content/docs.md 。未构建、未运行测试。
@@ -264,3 +281,21 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 Rust Host 支持固定 app-private home、HOME inode/dev 核对和 Termux 原生 env/Git 监督执行，保留 native 项目路径/hash；无 Go 且显式选择 Rust Termux 后端时可路由 Memory/历史及 Checkpoint 非恢复操作。Termux 不参与独立 Linux 排他执行租约，故不虚构安全恢复能力：Termux 有 Go 的生产路径继续保留旧恢复服务，未开启 Go 禁用开关。无 Go Termux restore 明确拒绝，待实际统一执行所有权验收。原生 Memory 并行开发的 provenance/revision 校验保留。未构建、未运行测试。
 
 构建前收口：Termux 存储不依赖独立 Linux lease 目录存在；未开放的 Termux restore 明确返回 501，保留旧 Go 环境完整兼容路径。此处不将 Go 产物删除或无条件开启禁用开关，避免构建后丢失现有恢复功能。新增固定 Termux HOME fixture（未执行）。
+
+- Hub 非聊天流收口：会话摘要、Jetbox 全局状态、项目发现及音频转写使用同一账户/实例绑定 Wire transport；项目发现与后续 ReadProjects 共用同一绑定，保留旧项目 ID 兼容回退，不跨账户重建请求。摘要注解缓存附原流的身份校验，取消异常向上传播；项目、媒体及音频 unary 使用账户绑定。暂留旧兼容 getter 供其余云端及认证调用，未构建、未运行测试。
+
+- 云端项目列表、详情、改名、删除、GitHub 资源及预览端口统一使用账户绑定 RPC；列表与详情共用原绑定，预热重试限定同账户与同 Hub 的只读操作，切换后拒绝发布旧列表。改名/删除校验原生云端项目身份，保留错误原因供现有 UI 解释。不新增功能，未构建、未测试。
+
+- 认证收口：Go/远程兼容登录、退出及状态改用同一绑定 transport；登录/退出仍允许预期身份变化，认证详情的 GetAuthStatus、GetUserStatus、GetLocalUserInfo 在同一严格账户绑定内读取，空认证响应不再当作未登录。MCP 状态、授权、启停及历史 diff 读取采用严格账户绑定；OkHttp 在请求前和响应头后核验连接，绑定失败以 IOException 传播。未构建、未测试。
+
+- 插件 RPC 收口：目录、已安装插件、Skills、Google 插件安装/卸载与文件写入改用账户绑定；安装/卸载后的 MCP 刷新复用原连接。旧 Cascade MCP 配置安装不再复用跨会话缓存路径、向多路径重复写入或在读取失败时以空 JSON 覆盖；Rust/远程禁用本地 IDE 配置写入。仍保留旧手工安装入口供后续与原生 CLI/配置管理核对，远程无可确认配置 URI 时失败关闭。官方 Marketplace 文档：https://antigravity.google/docs/marketplace?tab=cli 。未构建、未测试。
+
+- 登录 UI 生命周期：认证检查绑定发起时账户/Hub 及读序号，重试和发布前校验；登录轮询允许正常账户变化但拒绝跨宿主代次，取消后旧 RPC 结果不再回写，禁止重叠 Login RPC。Rust 明确登录失败且未收到浏览器授权地址时显示失败；超时不再无限显示登录中。取消仅终止本应用反馈与轮询，不声称撤销 CLI 原生 OAuth。未构建、未测试。
+
+- Hub 独立运行收口：Termux 与独立 Linux 均可在未启动 Go Bridge 时显式接管；CLI 路径直接来自运行环境和现有组件配置，不依赖 Go 可执行文件或安装状态。独立 Hub 停止、启动、重启和 CLI 更新重绑不再启动/停止 Go；丢失绑定后仍须确认旧 owner marker 与端口清理。已有 Go 公共服务时保留 --no-hub 兼容进程。仍为显式选择，不默认启用、不移除 Go 兼容回退；未构建、未测试。
+
+- 移除已核对调用方的旧 Wire getter、executeSafely/asFlowSafely 与动态全局认证拦截器；仅保留实例/账户绑定 transport，OkHttp 基础客户端只共享资源，按实际目标配置 HTTP 协议及心跳。Go/远程兼容模式仍通过原状态接口取得该连接的 token，不移除共享 CSRF 管理或旧 Go 服务。仓库默认分支代码索引与暂存分支实际调用文件交叉核查，完整构建验证待后续。未构建、未测试。
+
+- 构建前 AGY 收口：对齐共同分支新增 sendMessageWithReceipt 接口（仅原生确认成功且非队列消息回执）；Rust Hub 状态监听不再主动查询 Go 版本，启动态清除旧 online；模型/额度刷新与延迟刷新检查原账户及请求序号，退出登录清空旧额度并废弃在途刷新，释放 backend 时终止认证反馈。未构建、未运行测试。
+
+- 构建前同步公共 AgentChatBackend 发送确认契约，与共同分支 fd9e63d 的内容一致；保留默认实现以兼容未接入回执的其他 Agent。将额度请求序号初始化提前到认证状态字段区。未构建。

@@ -200,3 +200,23 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 | 禁用门槛 | ACP/Hub 与 TUI 同会话接管 | native ID、账号、runtime、cwd、profile、跨模式兼容、后台/子会话/待决交互、单一控制权及退出后原生 load 全部通过方可开放；独立 TUI 手动恢复不提供全局互斥 |
 
 当前会话 MCP 实际连接及可调用、完整上下文分类及压缩事件、模型请求明细、非默认数据目录、Project/Shared 权限及高级原生会话操作，按上文边界保留官方入口或未知状态，不追加模拟实现。
+
+## Hub 原生命令发现补充
+
+- 官方 CLI Reference 与 Slash commands overview 确认命令、Skills、工作区作用域；仓库 Wire 契约 `GetSlashCommands` 提供 cascade_id、workspace_uris、project_id、enable_personal 和结构化命令参数。现有 Hub `/` 菜单改用该原生 RPC，不通过 prompt 探测，不注入 custom_agent_spec；按真实会话/工作区/云项目及账户与宿主代次隔离缓存，复用公共菜单。成功空结果不补造命令；仅实际 UNIMPLEMENTED 时兼容 `GetAllSkills` 和有限官方文档命令，认证/网络错误不冒充可用。ACP 动态命令保持原路径。未构建、未测试；当前 CLI 实际支持及云项目作用域待真机验收。
+
+- 官方 MCP 文档（https://antigravity.google/docs/mcp）明确由 AGY 处理 PKCE、客户端发现及令牌，前端浏览器授权后复制原生 code。Hub MCP 页面新增原生 `SubscribeToMcpServerStates`（按 endpoint/host generation/account revision 守卫并取消长流，页面离开即停止），保留 loading、READY、服务器版本、工具错误、auth 状态与插件登录边界；原生状态不与配置缺省行混同。原生 `CompleteMcpOAuth` 仅在用户主动打开且同一服务器 challenge/账户/实例可核实后提交一次授权码，不存储 code/令牌、不实现自有 OAuth、不自动重试；若插件专用登录则保留官方入口。`DisconnectMcpOAuth` 的 account 参数尚无可靠实际来源，暂不猜测。未构建、未测试、未完成真机验收。
+
+- Hub 原生会话变更：依据官方 `/diff`（https://antigravity.google/docs/slash-commands/）及 Wire `GetTrajectoryFileDiffs` 的 conversation_id、original/modified 内容、unavailable_uris，现有会话统计面板增加只读审阅入口，复用 FileDiffCard/IDE 差异查看；仅已知本机/远程 Hub 非云会话，按实例与账户版本核验。采用有限单替换 hunk 前后预览（非最小编辑脚本），不推断新增/删除、行数统计或工作区干净，不执行回退；空列表与不可用内容明确展示，超限/重复 URI 拒绝。空 file_uris 是否返回完整会话差异仍需真实 CLI 验证。未构建、未测试。
+
+- 原生模型配置：依据官方 Context windows and tokens 文档及仓库 `GetAvailableModels`/`GetCascadeModelConfigs` 定义，现有模型请求接入实例绑定 RPC，读取真实 default_agent_model_id、正数模型/输出 token 上限，按精确 model_id 关联原生 context_window_options、description 与 expensive 标记。现有模型面板显示原生可用选项（仅只读，不猜测设置接口），不把模型上限当会话有效窗口。原生配置查询失败保持已有模型数据，不凭标签/别名匹配；额度读取同样验证账户与宿主代次、拒绝无响应和非法比例。未构建、未测试；实际配置 RPC 支持、字段含义与当前上下文选择能力待设备验收。
+
+- Hub 队列管理依据官方 settings `queuedMessages` 与官方仓库 issue #1260 社区实测：NEXT_INVOCATION 是下次模型调用边界插入，而非取消正在执行的工具。修复旧单项提升的隐藏状态、跨会话/实例/账户作用域与重复点击；保留原生队列行直到原生更新，提交不明确或后续删除失败不自动重发，明确提示可能存在旧队列项。原有单项重送再删除并非原子协议，仍无法保证在旧消息并发交付时绝无重复；`SendAllQueuedMessages` 仅有协议定义及社区方法清单，未确认实际请求/配置语义，暂不添加用户入口。删除和队列提升使用账户绑定 RPC。未构建、未测试。
+
+- Hub 原生发现：官方 MCP Store/CLI MCP Manager（https://antigravity.google/docs/cli/mcp/）与 Remote Control（https://antigravity.google/docs/cli/features）确认各自功能边界；社区 RimZ、CAO 仍采用官方 CLI 能力，未确认 Hub 模板的自动安装和 Remote Control 的启停 RPC。新增 `GetMcpServerTemplates` 只读目录、搜索与平台命令/参数/变量说明，复用现有 MCP 设置，不执行模板，不展示环境变量值；新增 `GetRemoteControlInfo` 在当前已连接 Hub 读取官方启用/实例分配状态，不暴露实例 ID、不自动打开 companion_origin、不自动开启远程访问。仅绑定账户 RPC，失败明确未知；原生模板的实际返回和字段语义待设备确认。未构建、未测试。
+
+- Hub 原生终端管理接入 `ListTerminals`/`CloseTerminal`：复用 Codex 后台终端面板的设计系统形式，显示仅明确归属当前非云 Hub 会话的终端，按账户及实例绑定，拒绝重复 ID、缺失归属及跨 project 项；关闭前重新核对 native terminal ID、PID、创建时间及当前清单，用户确认后非强制关闭，重新读取列表而非假装成功。与 Runtime/Android 的独立 PTY 分离。`CreateTerminal`、`StreamTerminalOutput`、`SendTerminalInput` 的输入流偏移/ACK 与重连输出语义尚未获实际验证；保留原生 TUI，不另造终端模拟器或猜测流协议。未构建、未测试。
+
+- 云端项目资源管理：官方 Remote Agents 文档 https://antigravity.google/docs/remote-agents/ 明确 GitHub、Drive 资源与上传文件的区别。复用原云项目编辑器，新增 `ListResourceProviders` 与 `ListAvailableResources` 动态来源、搜索及跨来源选择，使用原生 type+resource_id 而非假定 GitHub 或全局 ID；不返回 picker OAuth token，不实现另一个上传器。创建/更新使用账户绑定 RPC，重读项目核验资源；编辑只增删相对于打开时的选择，保留其他原生 Resource、并行新增及未知字段，拒绝已变化的删除目标。协议无 CAS，读取至更新之间仍可能有外部并发写入。资源是否可列举（特别 Drive picker 专用流程）需设备验收；无法读取时使用官方网页，不假定所有来源可用。未构建、未测试。
+
+- 云端插件连接：原有 `ListRemotePlugins` 仅投影首个连接，本轮保留同插件每个原生 connection_id、account、state；只有唯一且已连接的非空 account 才提供断开入口。`DisconnectRemotePlugin` 前后重读同一账户/实例清单并验证结果，不使用本地 MCP 账户标识猜测。原生 HTTPS 授权地址由用户显式打开；仅 Google Antigravity 官方域名进入 Google AccountChooser，不向第三方链接附加 Google 邮箱。不新增 OAuth 客户端、不存储 token。官方 https://antigravity.google/docs/remote-agents/ 与 /cli-features 说明云端插件独立于本地插件。未构建、未测试；原生多账户返回及断开语义待设备验收。

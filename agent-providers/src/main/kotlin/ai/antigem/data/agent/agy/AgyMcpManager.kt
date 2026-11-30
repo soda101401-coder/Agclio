@@ -75,6 +75,30 @@ class AgyMcpManager(
     private val _installingCascadePluginId = MutableStateFlow<String?>(null)
     val installingCascadePluginId: StateFlow<String?> = _installingCascadePluginId.asStateFlow()
 
+    // Page-scoped subscriber. Config-only rows are merged by the existing
+    // loader; native rows are never inferred from the config file.
+    private val _nativeMcpSnapshot = MutableStateFlow<ai.antigem.data.remote.services.AgyMcpService.Snapshot?>(null)
+    val nativeMcpSnapshot = _nativeMcpSnapshot.asStateFlow()
+    private val _nativeMcpStreamError = MutableStateFlow<String?>(null)
+    val nativeMcpStreamError = _nativeMcpStreamError.asStateFlow()
+
+    suspend fun observeNativeMcp() {
+        _nativeMcpSnapshot.value = null
+        _nativeMcpStreamError.value = null
+        try {
+            ai.antigem.data.remote.services.AgyMcpService.instance.subscribe().collect { update ->
+                _nativeMcpSnapshot.value = update
+            }
+            _nativeMcpStreamError.value = "原生 MCP 状态订阅已结束；可手动刷新。"
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            _nativeMcpStreamError.value = "原生 MCP 状态订阅不可用；可手动刷新。"
+        } finally {
+            _nativeMcpSnapshot.value = null
+        }
+    }
+
     private var loadMcpJob: Job? = null
     fun loadMcpServers() {
         loadMcpJob?.cancel()

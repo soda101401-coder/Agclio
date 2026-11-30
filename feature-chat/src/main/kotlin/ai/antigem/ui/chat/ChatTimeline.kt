@@ -714,8 +714,8 @@ internal fun ChatTimeline(
                     val slashQuery = slash?.query ?: ""
 
                     // opening the "/" menu reads the agent's skills again (at most every 10 s), so ones added meanwhile show
-                    var lastSlashRefresh by remember { mutableStateOf(0L) }
-                    LaunchedEffect(isSlashActive) {
+                    var lastSlashRefresh by remember(currentConv?.id, currentConv?.workspaceUri, currentConv?.cloudProjectId) { mutableStateOf(0L) }
+                    LaunchedEffect(isSlashActive, currentConv?.id, currentConv?.workspaceUri, currentConv?.cloudProjectId) {
                         if (!isSlashActive) return@LaunchedEffect
                         val now = System.currentTimeMillis()
                         if (now - lastSlashRefresh < 10_000) return@LaunchedEffect
@@ -724,7 +724,17 @@ internal fun ChatTimeline(
                             isClaudeChat -> claudeBackend.refreshInfoForChat()
                             isCodexChat -> codexBackend.refreshSkills()
                             isOpenCodeChat -> openCodeBackend.refreshSlashCommands()
-                            systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl)
+                            isAgyChat && systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl,
+                                scope = SlashCommandsCache.Scope(
+                                    agyHubUrl,
+                                    currentConv?.id.orEmpty().takeIf {
+                                        currentConv?.title != "New Chat" && conversations.any { conv -> conv.id == it }
+                                    }.orEmpty(),
+                                    currentConv?.workspaceUri.orEmpty().let {
+                                        if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
+                                    },
+                                    currentConv?.cloudProjectId.orEmpty()
+                                ))
                         }
                     }
 

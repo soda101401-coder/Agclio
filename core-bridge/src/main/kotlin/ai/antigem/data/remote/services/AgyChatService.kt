@@ -123,7 +123,7 @@ class AgyChatService {
             }
         )
 
-        AgyLanguageService.StartCascade().executeSafely(req).map { cid }
+        withAgyHubAccount(hubUrl) { it.StartCascade().execute(req); cid }
     }
 
     /**
@@ -137,7 +137,8 @@ class AgyChatService {
         autoExecutionPolicy: String = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
         media: List<AgyMediaItem> = emptyList(),
         hubUrl: String = AuthPreferences.currentHubUrl,
-        // NEXT_INVOCATION runs it now (idle chat, or "Send now"); WHEN_IDLE queues it after the current work
+        // NEXT_INVOCATION delivers at the next model invocation; it does not cancel the running tool.
+        // WHEN_IDLE queues until the current turn ends.
         deliveryStrategy: MessageDeliveryStrategy = MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE,
         // tagged `client_msg:<id>` (as the hub web UI does), so the echoed step / queued entry can be recognised
         clientMessageId: String? = null,
@@ -208,7 +209,7 @@ class AgyChatService {
             client_message_id = clientMessageId.orEmpty()
         )
 
-        AgyLanguageService.SendUserCascadeMessage().executeSafely(req).map { }
+        withAgyHubAccount(hubUrl) { it.SendUserCascadeMessage().execute(req); Unit }
     }
 
     /**
@@ -218,7 +219,7 @@ class AgyChatService {
         request: SendUserCascadeMessageRequest,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.SendUserCascadeMessage().executeSafely(request).map { }
+        withAgyHubAccount(hubUrl) { it.SendUserCascadeMessage().execute(request); Unit }
     }
 
     /**
@@ -233,7 +234,7 @@ class AgyChatService {
             subscriber_id = UUID.randomUUID().toString(),
             trajectory_verbosity = exa.language_server_pb.ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_PROD_UI
         )
-        return AgyLanguageService.StreamAgentStateUpdates().asFlowSafely(req)
+        return boundAgyHubStream(hubUrl, req) { it.StreamAgentStateUpdates() }
     }
 
 
@@ -243,23 +244,27 @@ class AgyChatService {
     /** Removes a queued (pending) message from a conversation's queue (the hub web UI's "Delete"). */
     suspend fun deleteAgentMessage(
         cascadeId: String,
-        messageId: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.DeleteAgentMessage().executeSafely(
-            DeleteAgentMessageRequest(message_id = messageId, recipient = cascadeId)
-        ).map { }
+        messageId: String,
+        hubUrl: String = AuthPreferences.currentHubUrl
+    ): Result<Unit> = withAgyHubAccount(hubUrl) { client ->
+        require(cascadeId.isNotBlank() && messageId.isNotBlank())
+        client.DeleteAgentMessage().execute(DeleteAgentMessageRequest(message_id = messageId, recipient = cascadeId))
+        Unit
     }
 
     suspend fun cancelCascadeInvocation(
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.CancelCascadeInvocation().executeSafely(
-            CancelCascadeInvocationRequest(
+        withAgyHubAccount(hubUrl) { client ->
+            client.CancelCascadeInvocation().execute(
+                CancelCascadeInvocationRequest(
                 cascade_id = cascadeId,
                 kill_background_tasks = true
             )
-        ).map { }
+            )
+            Unit
+        }
     }
 
     /**
@@ -270,12 +275,15 @@ class AgyChatService {
         stepIndices: List<Int>,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.CancelCascadeSteps().executeSafely(
-            CancelCascadeStepsRequest(
+        withAgyHubAccount(hubUrl) { client ->
+            client.CancelCascadeSteps().execute(
+                CancelCascadeStepsRequest(
                 cascade_id = cascadeId,
                 step_indices = stepIndices
             )
-        ).map { }
+            )
+            Unit
+        }
     }
 
     /**
@@ -335,19 +343,9 @@ class AgyChatService {
             interaction = interaction
         )
 
-        val result = AgyLanguageService.HandleCascadeUserInteraction().executeSafely(req).map { }
-        if (result.isSuccess) {
-            Log.d(TAG, "handleCascadeUserInteraction succeeded via typed AgyLanguageService (type=$interactionType)")
-            return@withContext result
-        }
-
-        // Recovery Strategy: ResolveOutstandingSteps if allow is true
-        if (allow) {
-            val resolveRes = resolveOutstandingSteps(cascadeId, hubUrl)
-            if (resolveRes.isSuccess) return@withContext resolveRes
-        }
-
-        result
+        // A rejected or ambiguous approval must not be replaced with a broader
+        // resolve-all operation. Only the explicit targeted native request.
+        withAgyHubAccount(hubUrl) { it.HandleCascadeUserInteraction().execute(req); Unit }
     }
 
     /**
@@ -391,7 +389,7 @@ class AgyChatService {
             interaction = interaction
         )
 
-        AgyLanguageService.HandleCascadeUserInteraction().executeSafely(req).map { }
+        withAgyHubAccount(hubUrl) { it.HandleCascadeUserInteraction().execute(req); Unit }
     }
 
     /**
@@ -401,9 +399,12 @@ class AgyChatService {
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.ResolveOutstandingSteps().executeSafely(
-            ResolveOutstandingStepsRequest(cascade_id = cascadeId)
-        ).map { }
+        withAgyHubAccount(hubUrl) { client ->
+            client.ResolveOutstandingSteps().execute(
+                ResolveOutstandingStepsRequest(cascade_id = cascadeId)
+            )
+            Unit
+        }
     }
 }
 
