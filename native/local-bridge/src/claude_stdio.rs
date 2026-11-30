@@ -8,6 +8,9 @@ mod native_history;
 mod feedback;
 #[path = "claude_storage.rs"]
 mod native_storage;
+#[path = "claude_remote.rs"]
+mod remote;
+pub(crate) use remote::routes as remote_routes;
 use crate::runtime_stdio::{launch_runtime, terminate};
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, State},
@@ -547,6 +550,10 @@ fn fail(status: StatusCode, message: &str) -> Response {
     response(status,json!({"success":false,"error":message}))
 }
 impl Host {
+    fn new(core: PathBuf, shutdown: watch::Receiver<bool>) -> Self {
+        Self { core:Arc::new(core), sessions:Arc::new(Mutex::new(BTreeMap::new())), sealed:Arc::new(AtomicBool::new(false)), cleanup_unknown:Arc::new(AtomicBool::new(false)), shutdown }
+    }
+
     async fn instance(&self, id: &str, generation: u64) -> Option<Instance> {
         self.sessions.lock().await.get(id).filter(|i| i.generation == generation).cloned()
     }
@@ -800,7 +807,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
 ) -> io::Result<Router<S>> {
     if !core.is_absolute() || !core.is_file() { return Err(invalid("Invalid Runtime Core")); }
     let controls = control::routes(core.clone(),shutdown.clone());
-    let host = Host { core:Arc::new(core), sessions:Arc::new(Mutex::new(BTreeMap::new())), sealed:Arc::new(AtomicBool::new(false)), cleanup_unknown:Arc::new(AtomicBool::new(false)), shutdown };
+    let host = Host::new(core, shutdown);
     let owner = host.clone();
     tokio::spawn(async move {
         crate::wait_for_shutdown(owner.shutdown.clone()).await;

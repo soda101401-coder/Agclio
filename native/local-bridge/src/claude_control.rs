@@ -364,6 +364,50 @@ async fn abandon_record(State(host):State<ControlHost>,Json(req):Json<Unstarted>
     })();
     match result{Ok(v)=>response(StatusCode::OK,v),Err(e)=>fail(StatusCode::CONFLICT,&e.to_string())}
 }
+// Fixed Linux deployment: the phone supplies only a project path, never an
+// Android execution plan, environment or executable.
+#[derive(Deserialize)]
+struct RemoteQuery { cwd: Option<PathBuf> }
+
+fn remote_plan(config: &super::remote::Config, cwd: Option<PathBuf>) -> io::Result<Plan> {
+    Ok(Plan {
+        argv_prefix: vec![config.binary.to_str().ok_or_else(||invalid("Invalid Claude executable path"))?.into()],
+        cwd: config.directory(cwd.as_deref())?,
+        env: config.env.clone(),
+        execution_id: None,
+    })
+}
+
+async fn remote_status(State(host):State<ControlHost>, axum::Extension(config):axum::Extension<super::remote::Config>) -> Response {
+    let plan = match remote_plan(&config, None) {
+        Ok(plan) => plan, Err(_) => return fail(StatusCode::CONFLICT,"Invalid remote Claude plan"),
+    };
+    status_route(State(host), Json(plan)).await
+}
+
+async fn remote_query(State(host):State<ControlHost>, axum::Extension(config):axum::Extension<super::remote::Config>,
+    Path(kind):Path<String>, Query(req):Query<RemoteQuery>) -> Response {
+    if !matches!(kind.as_str(), "info"|"usage"|"mcp") {
+        return fail(StatusCode::NOT_FOUND,"Unsupported Claude query");
+    }
+    let plan = match remote_plan(&config, req.cwd) {
+        Ok(plan) => plan, Err(_) => return fail(StatusCode::CONFLICT,"Invalid remote Claude workspace"),
+    };
+    query_route(State(host), Path(kind), Json(plan)).await
+}
+
+pub(super) fn remote_routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Receiver<bool>,config:super::remote::Config)
+    -> (Router<S>, Arc<Semaphore>) {
+    let host=ControlHost{core:Arc::new(core),shutdown,gate:Arc::new(Semaphore::new(1)),login:Arc::new(Mutex::new(None))};
+    let gate = host.gate.clone();
+    let router = Router::new()
+        .route("/api/claude/status",get(remote_status))
+        .route("/api/claude/{kind}",get(remote_query))
+        .layer(axum::Extension(config))
+        .with_state(host);
+    (router, gate)
+}
+
 pub(super) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Receiver<bool>)->Router<S> {
     let host=ControlHost{core:Arc::new(core),shutdown,gate:Arc::new(Semaphore::new(1)),login:Arc::new(Mutex::new(None))};
     Router::new()

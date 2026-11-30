@@ -157,6 +157,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut opencode_port: Option<u16> = None;
     let mut opencode_password_file: Option<PathBuf> = None;
     let mut codex_stdio_arg: Option<(String, String)> = None;
+    let mut claude_stdio_arg: Option<(String, String)> = None;
     let mut codex_plan_arg: Option<(String, String)> = None;
     let mut components_dir_arg: Option<PathBuf> = None;
     let mut projects_dir_arg: Option<PathBuf> = None;
@@ -190,6 +191,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 opencode_password_file = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
+            "--claude-stdio" if i + 2 < args.len() => {
+                claude_stdio_arg = Some((args[i + 1].clone(), args[i + 2].clone()));
+                i += 3;
+            }
             "--codex-stdio" if i + 2 < args.len() => {
                 codex_stdio_arg = Some((args[i + 1].clone(), args[i + 2].clone()));
                 i += 3;
@@ -216,7 +221,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             _ => {
                 return Err(format!(
-                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--server-managed] [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE]) (unexpected arg: {})",
+                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--server-managed] [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE] [--claude-stdio RUNTIME_CORE CLAUDE]) (unexpected arg: {})",
                     args[i]
                 )
                 .into());
@@ -251,6 +256,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let host_core = env::var_os("AGCLIO_RUNTIME_CORE");
+    if claude_stdio_arg.is_some() && (!server_managed || auth.is_none() || host_core.is_some()) {
+        return Err("fixed Claude requires authenticated server-managed mode, not Android host mode".into());
+    }
     let claude_preview = env::var_os("AGCLIO_CLAUDE_PREVIEW").as_deref() == Some(std::ffi::OsStr::new("1"));
     if claude_preview && host_core.is_none() {
         return Err("Claude preview requires the authenticated Rust host".into());
@@ -356,6 +364,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let mut codex_error = None;
     let mut direct_codex_cleanup = None;
+    let mut remote_claude_cleanup = None;
     let mut cloud_cleanup = None;
     let mut agy_hub_cleanup = None;
     let mut app = Router::new().route("/api/health", any(health));
@@ -373,8 +382,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .route("/api/server/info", any(server_info::info))
             .route("/api/status", any(status))
             .merge(
-                services::PublicServices::new(home_dir, workspace_dir, projects_dir).routes(),
+                services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir).routes(),
             );
+        if let Some((core, binary)) = claude_stdio_arg {
+            let (routes, cleanup) = claude_stdio::remote_routes(
+                PathBuf::from(core), PathBuf::from(binary), home_dir, shutdown.clone(),
+            )?;
+            protected = protected.merge(routes);
+            remote_claude_cleanup = Some(cleanup);
+            capabilities.push("claude-remote-v1");
+        }
         if let Some((core, plan)) = direct_codex {
             let (stop_codex, codex_exited) = watch::channel(false);
             let started = match plan {
@@ -469,6 +486,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         // The fixed-plan Linux service must wait for the Runtime supervisor,
         // not just the HTTP listener, before reporting process exit.
         codex.stop().await?;
+    }
+    if let Some(cleanup) = remote_claude_cleanup {
+        match tokio::time::timeout(Duration::from_secs(12), cleanup).await {
+            Ok(Ok(Ok(()))) => {},
+            _ => return Err("Remote Claude cleanup not confirmed".into()),
+        }
     }
     if let Some(cleanup) = agy_hub_cleanup {
         match tokio::time::timeout(Duration::from_secs(6), cleanup).await {

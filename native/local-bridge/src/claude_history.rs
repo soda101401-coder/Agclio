@@ -360,7 +360,7 @@ fn owned(root:&FsPath,id:&str)->io::Result<()>{
     if !std::fs::symlink_metadata(marker)?.is_dir(){return Err(invalid("Claude session not handed off"));}
     Ok(())
 }
-fn locate(root:&FsPath,id:&str)->io::Result<Option<PathBuf>>{
+pub(super) fn locate(root:&FsPath,id:&str)->io::Result<Option<PathBuf>>{
     let projects=match child_dir(root,"projects"){Ok(p)=>p,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(None),Err(e)=>return Err(e)};
     let mut found=None;
     for (index,entry) in std::fs::read_dir(projects)?.enumerate(){
@@ -496,6 +496,31 @@ async fn mutation(State(host):State<Host>,Path(action):Path<String>,Json(req):Js
         _=>fail(StatusCode::CONFLICT,"Claude history mutation stopped"),
     }
 }
+async fn remote_list(State(host):State<Host>, axum::Extension(config):axum::Extension<super::remote::Config>) -> Response {
+    list(State(host), Json(Location { config_dir: config.config_dir })).await
+}
+
+#[derive(Deserialize)]
+struct RemoteHistoryQuery { #[serde(default)] full: Option<u8> }
+async fn remote_history(State(host):State<Host>, axum::Extension(config):axum::Extension<super::remote::Config>,
+    Path(id):Path<String>, Query(query):Query<RemoteHistoryQuery>) -> Response {
+    if !valid_session(&id) { return fail(StatusCode::BAD_REQUEST,"Invalid Claude session id"); }
+    let instance = host.sessions.lock().await.get(&id).cloned();
+    if let Some(instance) = instance {
+        return super::history(State(host), Path(id), Query(HistoryQuery {
+            generation: instance.generation, full: query.full == Some(1),
+        })).await;
+    }
+    read_session(State(host), Json(SessionHistory { config_dir: config.config_dir, session: id })).await
+}
+
+pub(super) fn remote_routes(config:super::remote::Config)->Router<Host> {
+    Router::new()
+        .route("/api/claude/sessions",get(remote_list))
+        .route("/api/claude/sessions/{id}/history",get(remote_history))
+        .layer(axum::Extension(config))
+}
+
 pub(super) fn routes()->Router<Host> {
     Router::new()
         .route("/api/local/claude/history/list",post(list))

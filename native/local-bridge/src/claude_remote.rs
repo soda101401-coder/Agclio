@@ -1,0 +1,176 @@
+//! Fixed native Claude deployment for remote Linux. Reuses the existing
+//! Runtime-owned stream-json Host, controls, transcript and socket handlers.
+use super::*;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+#[derive(Clone)]
+pub(super) struct Config {
+    pub(super) binary: PathBuf,
+    home: PathBuf,
+    pub(super) config_dir: PathBuf,
+    pub(super) env: BTreeMap<String, String>,
+}
+
+fn direct_dir(path: &FsPath) -> io::Result<PathBuf> {
+    if !path.exists() {
+        std::fs::DirBuilder::new().mode(0o700).create(path)?;
+    }
+    if !path.is_dir() || path.canonicalize()? != path {
+        return Err(invalid("Remote Claude directory is not direct"));
+    }
+    Ok(path.to_owned())
+}
+
+impl Config {
+    fn new(binary: PathBuf, home: PathBuf) -> io::Result<Self> {
+        if !binary.is_absolute() || !binary.is_file() ||
+            std::fs::metadata(&binary)?.permissions().mode() & 0o111 == 0 || !home.is_absolute() {
+            return Err(invalid("Invalid fixed Claude deployment"));
+        }
+        let home = home.canonicalize()?;
+        let config_dir = direct_dir(&home.join(".claude"))?;
+        let mut env: BTreeMap<String,String> = std::env::vars_os()
+            .filter_map(|(k,v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
+        if env.get("CLAUDE_CONFIG_DIR").is_some_and(|p| FsPath::new(p) != config_dir.as_path()) {
+            return Err(invalid("Remote Claude requires the selected HOME configuration directory"));
+        }
+        env.insert("HOME".into(),home.to_str().ok_or_else(||invalid("Invalid HOME"))?.into());
+        env.insert("CLAUDE_CONFIG_DIR".into(),config_dir.to_str().ok_or_else(||invalid("Invalid Claude config path"))?.into());
+        Ok(Self { binary, home, config_dir, env })
+    }
+
+    pub(super) fn directory(&self, cwd: Option<&FsPath>) -> io::Result<PathBuf> {
+        let directory = cwd.filter(|p| !p.as_os_str().is_empty()).unwrap_or(&self.home);
+        if !directory.is_absolute() { return Err(invalid("Remote workspace must be absolute")); }
+        let directory = directory.canonicalize()?;
+        if !directory.is_dir() { return Err(invalid("Remote workspace is not a directory")); }
+        Ok(directory)
+    }
+
+    fn plan(&self, id: &str, options: Options) -> io::Result<Launch> {
+        if !valid_session(id) || id != id.to_ascii_lowercase() {
+            return Err(invalid("Invalid Claude session identity"));
+        }
+        let cwd = self.directory(options.cwd.as_deref())?;
+        let project: String = cwd.to_str().ok_or_else(||invalid("Invalid Claude workspace"))?
+            .chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        if project.len()>200 { return Err(invalid("Long Claude project path requires native discovery")); }
+        let projects = direct_dir(&self.config_dir.join("projects"))?;
+        let transcript_dir = direct_dir(&projects.join(project))?;
+        let previous = native_history::locate(&self.config_dir, id)?;
+        if previous.as_ref().is_some_and(|p| p.parent() != Some(transcript_dir.as_path())) {
+            return Err(invalid("Claude session belongs to another project"));
+        }
+        let model = options.model.filter(|v| !v.is_empty() && v != "default");
+        // Resolve all filesystem identities on the Linux server, never from a
+        // phone-side RuntimeEnvironment or an arbitrary executable in a request.
+        let provider_config = serde_json::from_value(json!({
+            "host_config":self.config_dir, "guest_config":self.config_dir
+        }))?;
+        Ok(Launch {
+            argv_prefix:vec![self.binary.to_str().ok_or_else(||invalid("Invalid Claude binary"))?.into()],
+            cwd, env:self.env.clone(), resume:previous.is_some(),
+            fork_from:options.fork_from, resume_session_at:options.resume_session_at,
+            model, permission_mode:options.permission_mode,
+            effort:options.effort.filter(|v| !v.is_empty() && v != "default"), thinking:options.thinking,
+            transcript_dir:Some(transcript_dir), attachments:None, shared_dirs:Vec::new(),
+            execution_id:None,host_execution_id:None,provider_config:Some(provider_config),
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct Options {
+    cwd: Option<PathBuf>, model: Option<String>, permission_mode:Option<String>,
+    effort:Option<String>, thinking:Option<String>, fork_from:Option<String>, resume_session_at:Option<String>,
+}
+
+async fn prepare(State(host):State<Host>, axum::Extension(config):axum::Extension<Config>,
+    Path(id):Path<String>, Json(options):Json<Options>) -> Response {
+    let result = tokio::spawn(async move {
+        if !valid_session(&id) { return Err(invalid("Invalid Claude session id")); }
+        if *host.shutdown.borrow() || host.sealed.load(Ordering::Acquire) || host.cleanup_unknown.load(Ordering::Acquire) {
+            return Err(invalid("Remote Claude owner unavailable or cleanup unconfirmed"));
+        }
+        let current = host.sessions.lock().await.get(&id).cloned();
+        if let Some(instance) = current {
+            if !*instance.reaped.borrow() {
+                let s = instance.stream.lock().await;
+                if !s.live || *instance.stop.borrow() { return Err(invalid("Claude previous process not reaped")); }
+                // The existing generation owns its launch options. Model changes
+                // use its native controls or an explicit idle restart.
+                let mut snapshot=s.snapshot(instance.generation,false);
+                snapshot["success"]=json!(true);
+                snapshot["newGeneration"]=json!(false);
+                return Ok(snapshot);
+            }
+        }
+        let session = id.clone();
+        let plan = tokio::task::spawn_blocking(move || config.plan(&session,options)).await
+            .map_err(|_|invalid("Claude plan stopped"))??;
+        let mut snapshot = host.bind(id,plan).await?;
+        snapshot["newGeneration"]=json!(true);
+        Ok::<_,io::Error>(snapshot)
+    }).await;
+    match result {
+        Ok(Ok(snapshot)) => response(StatusCode::OK,snapshot),
+        Ok(Err(error)) => fail(StatusCode::CONFLICT,&error.to_string()),
+        _ => fail(StatusCode::CONFLICT,"Remote Claude preparation outcome unknown"),
+    }
+}
+
+pub(crate) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,binary:PathBuf,home:PathBuf,shutdown:watch::Receiver<bool>)
+    -> io::Result<(Router<S>,tokio::task::JoinHandle<io::Result<()>>)> {
+    if !core.is_absolute() || !core.is_file() { return Err(invalid("Invalid Runtime Core")); }
+    let config=Config::new(binary,home)?;
+    let (controls,gate)=control::remote_routes(core.clone(),shutdown.clone(),config.clone());
+    let host=Host::new(core,shutdown.clone());
+    let owner=host.clone();
+    let cleanup=tokio::spawn(async move {
+        crate::wait_for_shutdown(shutdown).await;
+        let sessions={
+            let sessions=owner.sessions.lock().await;
+            owner.sealed.store(true,Ordering::Release);
+            sessions.values().cloned().collect::<Vec<_>>()
+        };
+        for instance in &sessions {instance.stop.send_replace(true);}
+        let stopped=futures_util::future::join_all(sessions.iter().map(Instance::stop)).await;
+        let _permit=gate.acquire().await.map_err(|_|invalid("Claude control cleanup unconfirmed"))?;
+        if owner.cleanup_unknown.load(Ordering::Acquire) || stopped.iter().any(Result::is_err) {
+            return Err(invalid("Claude cleanup unconfirmed"));
+        }
+        Ok(())
+    });
+    let router=Router::new()
+        .route("/api/claude/sessions/{id}/prepare",post(prepare))
+        .route("/api/claude/sessions/{id}/binding",get(binding))
+        .route("/api/claude/sessions/{id}/socket",get(socket))
+        .route("/api/claude/sessions/{id}/stop",post(stop))
+        .route("/api/claude/sessions/{id}/restart-native",post(restart))
+        .layer(DefaultBodyLimit::max(256*1024))
+        .layer(axum::Extension(config.clone()))
+        .merge(native_history::remote_routes(config))
+        .with_state(host)
+        .merge(controls);
+    Ok((router,cleanup))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn remote_plan_uses_server_executable_and_home() {
+        let tmp=tempfile::tempdir().unwrap();
+        let binary=tmp.path().join("claude");
+        std::fs::write(&binary,b"fixture").unwrap();
+        std::fs::set_permissions(&binary,std::fs::Permissions::from_mode(0o700)).unwrap();
+        let config=Config { binary:binary.clone(),home:tmp.path().to_owned(),
+            config_dir:direct_dir(&tmp.path().join(".claude")).unwrap(),env:BTreeMap::new() };
+        let plan=config.plan("12345678-1234-1234-1234-123456789abc",
+            serde_json::from_value(json!({"model":"default","effort":"default"})).unwrap()).unwrap();
+        assert_eq!(plan.argv_prefix,vec![binary.to_str().unwrap()]);
+        assert_eq!(plan.cwd,tmp.path().canonicalize().unwrap());
+        assert!(!plan.resume && plan.model.is_none() && plan.effort.is_none());
+        assert!(config.directory(Some(FsPath::new("relative"))).is_err());
+    }
+}
