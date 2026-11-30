@@ -100,7 +100,9 @@ object RustLocalBridge {
                 .put("image_arg_index", plan.imageArgIndex)
                 .apply {
                     plan.guest?.let { guest ->
-                        put("guest", JSONObject().put("distro", guest.distro.container)
+                        val distro = guest.distro
+                        if (distro == null) put("execution_id", guest.executionId)
+                        else put("guest", JSONObject().put("distro", distro.container)
                             .put("source", guest.source.absolutePath)
                             .put("execution_id", guest.executionId))
                     }
