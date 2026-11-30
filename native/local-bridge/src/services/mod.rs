@@ -1,5 +1,6 @@
 pub mod fs;
 mod fs_stream;
+mod fs_actions;
 pub mod git;
 mod git_runtime;
 pub mod mcp_memory;
@@ -71,11 +72,11 @@ impl PublicServices {
             .route("/api/fs/browse", get(fs::fs_browse))
             .route("/api/fs/stat", get(fs::fs_stat))
             .route("/api/fs/mkdir", post(fs::fs_mkdir))
-            .route("/api/fs/new", post(fs::file_create))
-            .route("/api/fs/rename", post(fs::file_rename))
-            .route("/api/fs/chmod", post(fs::fs_chmod))
+            .route("/api/fs/new", post(fs_actions::create))
+            .route("/api/fs/rename", post(fs_actions::rename))
+            .route("/api/fs/chmod", post(fs_actions::chmod))
             .route("/api/fs/transfer", post(fs::fs_transfer))
-            .route("/api/fs/delete", post(fs::file_delete))
+            .route("/api/fs/delete", post(fs_actions::delete))
             .route("/api/fs/compress", post(fs::fs_compress))
             .route("/api/fs/extract", post(fs::fs_extract))
             .route("/api/fs/archive/list", get(fs::fs_archive_list))

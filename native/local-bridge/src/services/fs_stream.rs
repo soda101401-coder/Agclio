@@ -24,10 +24,10 @@ const MAX_UPLOAD: u64 = 8 * 1024 * 1024 * 1024;
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
-fn c_name(name: &OsStr) -> io::Result<CString> {
+pub(super) fn c_name(name: &OsStr) -> io::Result<CString> {
     CString::new(name.as_bytes()).map_err(|_| invalid("invalid path"))
 }
-fn open_at(dir: &File, name: &OsStr, flags: i32, mode: libc::mode_t) -> io::Result<File> {
+pub(super) fn open_at(dir: &File, name: &OsStr, flags: i32, mode: libc::mode_t) -> io::Result<File> {
     let name = c_name(name)?;
     let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags | libc::O_CLOEXEC | libc::O_NOFOLLOW, mode) };
     if fd < 0 { Err(io::Error::last_os_error()) } else { Ok(unsafe { File::from_raw_fd(fd) }) }
@@ -35,7 +35,7 @@ fn open_at(dir: &File, name: &OsStr, flags: i32, mode: libc::mode_t) -> io::Resu
 
 // The configured shared root is trusted; every component below it is opened
 // without following symlinks, including components replaced concurrently.
-fn parent_and_name(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CString)> {
+pub(super) fn parent_and_name(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CString)> {
     let canonical = root.canonicalize()?;
     let relative = target.strip_prefix(root).or_else(|_| target.strip_prefix(&canonical))
         .map_err(|_| invalid("path outside shared projects"))?;

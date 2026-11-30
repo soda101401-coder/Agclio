@@ -144,20 +144,40 @@ object RustPublicServices {
     private fun explorerRoute(context: Context, request: Request): Request? {
         val path = request.url.encodedPath
         val reads = setOf("/api/fs/roots", "/api/fs/browse", "/api/fs/stat", "/api/fs/search", "/api/fs/raw")
-        if (!(request.method == "GET" && path in reads || request.method == "POST" && path == "/api/fs/upload")) return null
+        val writes = setOf("/api/fs/new", "/api/fs/rename", "/api/fs/chmod", "/api/fs/delete")
+        val jsonWrite = request.method == "POST" && path in writes
+        if (!(request.method == "GET" && path in reads || request.method == "POST" && path == "/api/fs/upload" || jsonWrite)) return null
         val target = request.url.newBuilder()
+        val builder = request.newBuilder()
         val root = LocalEnvironmentManager.getProjectsDir(context).canonicalPath
-        if (path != "/api/fs/roots") {
+        if (jsonWrite) {
+            val body = request.body ?: throw IOException("缺少文件操作参数。")
+            if (body.contentLength() > 2 * 1024 * 1024) throw IOException("请求内容过大。")
+            val buffer = Buffer()
+            body.writeTo(buffer)
+            val payload = try { JSONObject(buffer.readUtf8()) } catch (e: Exception) {
+                throw IOException("无效文件操作参数。", e)
+            }
+            when (path) {
+                "/api/fs/new" -> payload.put("dir", projectPath(context, payload.getString("dir"), true))
+                "/api/fs/delete" -> {
+                    val paths = payload.getJSONArray("paths")
+                    payload.put("paths", JSONArray((0 until paths.length()).map { projectPath(context, paths.getString(it), false) }))
+                }
+                else -> payload.put("path", projectPath(context, payload.getString("path"), false))
+            }
+            builder.method(request.method, payload.toString().toRequestBody("application/json".toMediaType()))
+        } else if (path != "/api/fs/roots") {
             val isDirectory = path in setOf("/api/fs/browse", "/api/fs/search")
             val input = request.url.queryParameter("dir") ?: request.url.queryParameter("path")
             val value = if (isDirectory && (input.isNullOrBlank() || input == "~")) root else input
                 ?: throw IOException("缺少文件路径。")
-            target.removeAllQueryParameters("dir").setQueryParameter("path", projectPath(context, value, isDirectory))
+            target.removeAllQueryParameters("dir").setQueryParameter("path", projectPath(context, value, isDirectory || path == "/api/fs/stat"))
         }
         val session = host(context)
         val address = session.baseUrl.toHttpUrl()
-        // Do not buffer or rebuild the binary RequestBody.
-        return request.newBuilder().url(target.scheme(address.scheme).host(address.host).port(address.port).build())
+        // Binary RequestBody is left untouched; only JSON operations are mapped.
+        return builder.url(target.scheme(address.scheme).host(address.host).port(address.port).build())
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization").removeHeader("Cookie")
             .header(session.authHeaderName, "1").build()
