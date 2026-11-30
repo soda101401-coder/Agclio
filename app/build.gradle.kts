@@ -305,7 +305,6 @@ dependencies {
   implementation(project(":core-navigation"))
   implementation(project(":core-engine"))
   implementation(project(":core-network"))
-  implementation(project(":feature-web"))
   implementation(project(":core-bridge"))
   implementation(project(":agent-paseo"))
   implementation(project(":agent-providers"))

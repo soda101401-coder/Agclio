@@ -4,7 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class WebAndRenderModuleTest {
+class ChemNotationTest {
     @Test
     fun chemNotation_expandsMhchemFormulas() {
         assertTrue(ChemNotation.hasChem("\\ce{2H2O -> 2H2 + O2}"))
