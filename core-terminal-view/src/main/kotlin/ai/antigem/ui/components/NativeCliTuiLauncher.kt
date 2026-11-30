@@ -185,6 +185,15 @@ object NativeCliTuiLauncher {
         return try {
             val target = if (nativeOpenCode)
                 ai.antigem.data.local.RustOpenCodeRuntime.terminalTarget(context) else null
+            val claudeTarget = if (agent == AgentKind.CLAUDE &&
+                ai.antigem.data.local.RustClaudeRuntime.managesLocal()) {
+                ai.antigem.data.local.RustClaudeRuntime.terminalTarget(context, workingDir)
+            } else null
+            val targetDir = claudeTarget?.let { bound ->
+                workingDir?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                    ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(context, bound.runtime, it)
+                }
+            } ?: resolvedDir
             // Match the native backend's executable and runtime. If explicitly enabled,
             // join the same official server; otherwise preserve the resume handoff.
             suspend fun launch(codex: ai.antigem.data.local.RustCodexRuntime.Binding?): LocalPtySession {
@@ -198,9 +207,9 @@ object NativeCliTuiLauncher {
                 val launchCommand = buildLaunchCommand(
                     agent = agent,
                     sessionId = effectiveSessionId,
-                    workingDir = codexDir ?: resolvedDir,
+                    workingDir = codexDir ?: targetDir,
                     serverUrl = codex?.sharedServerUrl ?: target?.serverUrl,
-                    binaryOverride = codex?.executable ?: target?.executable ?: feedback?.executable ?: binaryOverride,
+                    binaryOverride = codex?.executable ?: target?.executable ?: claudeTarget?.executable ?: feedback?.executable ?: binaryOverride,
                     agySettings = feedback?.settingsJson
                 )
                 return LocalTerminalManager.openDedicatedSession(
@@ -208,11 +217,11 @@ object NativeCliTuiLauncher {
                     id = ptyId,
                     title = capability.displayName,
                     tmuxSessionName = "antigem_cli_${agent.name.lowercase()}_${System.currentTimeMillis() % 100000}",
-                    workingDirectory = codexDir ?: resolvedDir,
+                    workingDirectory = codexDir ?: targetDir,
                     command = feedback?.hookEnvironment()?.entries?.joinToString("") { (key, value) ->
                         "export $key=${shellQuote(value)}; "
                     }.orEmpty() + launchCommand,
-                    localRuntime = codex?.runtime ?: target?.runtime ?: feedback?.runtime,
+                    localRuntime = codex?.runtime ?: target?.runtime ?: claudeTarget?.runtime ?: feedback?.runtime,
                     environment = codex?.environment ?: target?.environment.orEmpty(),
                     nativeFeedback = feedback,
                 )
