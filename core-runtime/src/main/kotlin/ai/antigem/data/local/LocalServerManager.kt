@@ -123,6 +123,57 @@ object LocalServerManager {
     }
 
     /**
+     * Native archive compatibility uses the same stopped owner, generation and
+     * Linux lease as account replacement. Never read a live SQLite/WAL snapshot
+     * or modify the native store while the managed Hub is running.
+     */
+    suspend fun <T> withStoppedAgyHubStore(isBusy: () -> Boolean, operation: (File) -> T): T =
+        withContext(Dispatchers.IO) {
+            operationLock.withLock {
+                check(!isBusy()) { "AGY is running a task; stop it before using a native archive" }
+                val context = checkNotNull(agyHubContext) { "Rust Hub is not ready" }
+                val previous = checkNotNull(agyHubPreviewBinding) { "Rust Hub is not ready" }
+                check(ownsAgyHub() && previous.selectionMatches(context) && isCurrentRustHost(previous.session))
+                checkNotNull(previous.verifyRpc()) { "Rust Hub RPC is not ready" }
+                val runtime = RuntimeEnvironments.current(context)
+                val lease = (runtime as? RuntimeEnvironment.IndependentLinux)?.let {
+                    LinuxEnvironmentLease.use(context, it.distro)
+                }
+                try {
+                    val home = when (runtime) {
+                        is RuntimeEnvironment.Termux -> File(runtime.homePath).canonicalFile
+                        is RuntimeEnvironment.IndependentLinux -> File(
+                            LinuxEnvironmentManager.rootfs(context, runtime.distro), "root")
+                        else -> error("Unsupported native AGY storage")
+                    }
+                    check(!isBusy()) { "AGY is running a task" }
+                    withContext(NonCancellable) {
+                        stopAgyHubPreviewLocked()
+                        val result = runCatching {
+                            check(previous.selectionMatches(context) && isCurrentRustHost(previous.session))
+                            check(!isBusy()) { "AGY is running a task" }
+                            operation(home)
+                        }
+                        // Always attempt to rebind once, never repeat an archive mutation.
+                        val resumed = try {
+                            recoverAgyHubPreviewLocked(context, previous, unchangedBinary = true)
+                        } catch (failure: Exception) {
+                            publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
+                            if (result.isFailure) failure.addSuppressed(result.exceptionOrNull()!!)
+                            throw IllegalStateException(
+                                if (result.isSuccess) "Archive operation completed; Rust Hub restart failed"
+                                else "Archive operation and Rust Hub restart failed", failure)
+                        }
+                        observeAgyHubPreview(context, resumed)
+                        result.getOrThrow()
+                    }
+                } finally {
+                    lease?.close()
+                }
+            }
+        }
+
+    /**
      * Local file-store compatibility only. No credentials cross the bridge.
      * Switch/clear are one serialized stop -> change -> rebind transaction.
      * An uncertain failure is never retried as a Go account operation.
