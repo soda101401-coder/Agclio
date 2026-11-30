@@ -26,20 +26,6 @@ internal object TermuxBridgeAssets {
         "paseo-team",
     )
 
-    fun isAvailable(context: Context): Boolean {
-        val binBridge = File(LocalEnvironmentManager.getBinDir(context), "agy_ide_bridge")
-        if (binBridge.exists()) return true
-        return try {
-            context.assets.list("bin")?.contains(BRIDGE_ASSET) == true
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    /** Only the current APK can authorize a compatibility executable launch. */
-    internal fun hasPackagedBridge(context: Context): Boolean =
-        runCatching { context.assets.list("bin")?.contains(BRIDGE_ASSET) == true }.getOrDefault(false)
-
     internal fun packagedBridgeAbsent(context: Context): Boolean =
         runCatching { context.assets.list("bin")?.let { BRIDGE_ASSET !in it } == true }.getOrDefault(false)
 

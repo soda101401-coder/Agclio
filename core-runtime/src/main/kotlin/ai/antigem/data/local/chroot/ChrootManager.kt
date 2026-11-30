@@ -41,7 +41,6 @@ object ChrootManager {
     const val LEGACY_DIR = "/data/local/ubuntu"
     const val BRIDGE_IN_CHROOT = "/usr/local/bin/agy_ide_bridge"
     private const val CTL_ASSET = "chroot/chrootctl.sh"
-    private const val LINUX_BRIDGE_ASSET = "bin/agy_ide_bridge_linux.xz"
 
     private val PLAIN_PATH = Regex("^/[A-Za-z0-9._/-]*$")
     private val USER_NAME = Regex("^[a-z_][a-z0-9_-]{0,30}$")
@@ -625,11 +624,6 @@ object ChrootManager {
     }
 
     // ------------------------------------------------------------------ the bridge
-
-    /** Historical APK asset evidence for upgrade ownership checks only. */
-    @Synchronized
-    internal fun hasLinuxBridgeAsset(context: Context): Boolean =
-        runCatching { context.assets.open(LINUX_BRIDGE_ASSET).use { true } }.getOrDefault(false)
 
     suspend fun stopBridge(context: Context, install: ChrootInstall? = activeInstall(context)): SuResult {
         install ?: return SuResult(-1, emptyList(), "未安装 Ubuntu chroot。")

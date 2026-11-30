@@ -94,9 +94,6 @@ object LocalSkillsService {
         val termux = runtime is RuntimeEnvironment.Termux
         check(termux || distro != null) { "Skills are unavailable in the selected local runtime" }
         fun requireStandalone() {
-            check(!LocalServerManager.hasServerScript(context)) {
-                "旧 Skills 写入者状态已变化，请重新打开设置。"
-            }
             val port = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()?.port ?: -1
             val retired = if (termux) LocalServerManager.standaloneTermuxWithoutLegacy(context, port)
                 else LocalServerManager.standaloneLinuxWithoutLegacy(context, port)

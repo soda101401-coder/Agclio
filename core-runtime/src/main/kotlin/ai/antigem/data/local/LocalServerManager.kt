@@ -533,14 +533,6 @@ object LocalServerManager {
     // Track whether auto-start has already run during the lifetime of this app process
     private var hasInitialAutoStarted = false
 
-    /** Historical executable evidence, never authorization to start a Bridge. */
-    fun hasServerScript(context: Context): Boolean = when (RuntimeEnvironments.current(context)) {
-        is RuntimeEnvironment.Termux -> TermuxBridgeAssets.isAvailable(context)
-        is RuntimeEnvironment.IndependentLinux, is RuntimeEnvironment.Ubuntu ->
-            ai.antigem.data.local.chroot.ChrootManager.hasLinuxBridgeAsset(context)
-        else -> false
-    }
-
     /**
      * Standalone Termux admission. Do not infer legacy retirement from an HTTP
      * timeout, a 404 or merely a missing executable. Confirm the old port and
