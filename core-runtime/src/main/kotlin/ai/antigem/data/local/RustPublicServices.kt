@@ -29,13 +29,12 @@ object RustPublicServices {
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
 
-    /** Public shared-tree services can be owned by Rust in either local
-     * runtime. Termux cutover follows the existing explicit Rust selection;
-     * the legacy bridge may still be needed by unrelated Agent services. */
+    /** Local public files and Git belong to Rust, regardless of legacy assets.
+     * Remote protocol compatibility is selected separately. */
     fun managesLocal(context: Context): Boolean {
-        if (!LocalServerManager.rustHostAvailable(context)) return false
+        if (AuthPreferences.isRemoteEndpoint() || !LocalServerManager.rustHostAvailable(context)) return false
         return when (val runtime = RuntimeEnvironments.current(context)) {
-            is RuntimeEnvironment.IndependentLinux -> !LocalServerManager.hasServerScript(context)
+            is RuntimeEnvironment.IndependentLinux -> runtime.isInstalled
             is RuntimeEnvironment.Termux -> runtime.isInstalled &&
                 TermuxStdioBackends.rustSelected(context) && TermuxStdioBackends.rustPackaged(context)
             else -> false
@@ -266,7 +265,7 @@ object RustPublicServices {
             throw IOException("Termux HOME 所属环境已切换。")
         val homeMarker = if (explorer || ide) request.header("X-Agclio-Home-Mutation") else null
         val scopedMutation = homeMarker != null
-        if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) {
+        if (AuthPreferences.isRemoteEndpoint()) {
             if (scopedMutation) throw IOException("HOME 所属环境已切换。")
             return null
         }
@@ -276,6 +275,7 @@ object RustPublicServices {
             if (scopedMutation || guestAlias || termuxAlias) throw IOException("HOME 所属连接已切换。")
             return null
         }
+        if (!managesLocal(context)) throw IOException("Rust 公共服务不可用，请检查本地运行环境。")
         if (homeMarker != null && homeMarker != "guest") validateTermuxMarker(context, homeMarker)
         val path = url.encodedPath
         if (attachment || publicFile) return attachmentRoute(context, request)
