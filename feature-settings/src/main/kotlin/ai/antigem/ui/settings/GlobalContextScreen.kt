@@ -35,8 +35,11 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.data.memory.NativeGlobalContextPublisher
 import ai.antigem.data.memory.NativeGlobalContextTarget
+import ai.antigem.data.memory.NativeGlobalContextObservation
+import ai.antigem.data.memory.NativeGlobalContextState
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.bouncyVerticalScroll
@@ -246,21 +249,47 @@ private fun EntryEditor(
 private fun NativeGlobalContextPage(onBack: () -> Unit) {
     val context = LocalContext.current
     val publisher = remember(context) { NativeGlobalContextPublisher(context) }
-    val scope = rememberCoroutineScope()
     val entries by GlobalContext.entries.collectAsState()
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    var target by remember(runtime.id) { mutableStateOf(NativeGlobalContextTarget.CODEX) }
-    var preview by remember(runtime.id, target) { mutableStateOf<NativeGlobalContextPublisher.Preview?>(null) }
+    key(runtime.id) {
+        NativeGlobalContextRuntimePage(runtime.id, publisher, entries, onBack)
+    }
+}
+
+@Composable
+private fun NativeGlobalContextRuntimePage(
+    runtimeId: String,
+    publisher: NativeGlobalContextPublisher,
+    entries: List<GlobalContext.Entry>,
+    onBack: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var target by remember { mutableStateOf(NativeGlobalContextTarget.CODEX) }
+    val nativeEntries = remember(entries) { entries.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() } }
+    var preview by remember(target, nativeEntries) { mutableStateOf<NativeGlobalContextPublisher.Preview?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var message by remember(runtime.id, target) { mutableStateOf<String?>(null) }
-    var confirm by remember(runtime.id, target) { mutableStateOf(false) }
+    var message by remember(target) { mutableStateOf<String?>(null) }
+    var confirm by remember(target, nativeEntries) { mutableStateOf(false) }
+    var revision by remember { mutableIntStateOf(0) }
+    var observations by remember(nativeEntries, revision) { mutableStateOf<Map<NativeGlobalContextTarget, NativeGlobalContextObservation>>(emptyMap()) }
+    val checking = observations.size < NativeGlobalContextTarget.entries.size
+    LaunchedEffect(runtimeId, nativeEntries, revision, busy) {
+        if (!busy) {
+            for (destination in NativeGlobalContextTarget.entries) {
+                if (observations.containsKey(destination)) continue
+                val result = publisher.observe(destination, runtimeId, nativeEntries)
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                observations = observations + (destination to result)
+            }
+        }
+    }
     fun inspect(remove: Boolean) {
         busy = true
         preview = null
         message = null
         scope.launch {
-            try { preview = publisher.preview(target, remove) }
+            try { preview = publisher.preview(target, remove, expectedRuntimeId = runtimeId) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) { message = failure.message ?: "读取失败。" }
             finally { busy = false }
@@ -273,6 +302,22 @@ private fun NativeGlobalContextPage(onBack: () -> Unit) {
         }
         ai.antigem.ui.designsystem.DsHintBanner(text = "仅同步标记为原生文件的启用指令，当前 ${entries.count { it.nativeOnly && it.enabled && it.text.isNotBlank() }} 条。不包含应用内置提示、每轮指令或历史。原生文件可被同一运行环境的其他 CLI 使用，不能视为账户隔离。")
         ai.antigem.ui.designsystem.DsHintBanner(text = "此处管理默认用户级路径；自定义配置、CLI 启动参数及真实加载状态以原生客户端为准。每个目标独立发布；停用、修改、删除指令后请重新同步已发布目标。")
+        DsSectionHeader("原生指令同步状态")
+        Text("当前运行环境 · 按实际文件核验，不代表 CLI 已加载", style = AntiGemDesign.typography.rowSubtitle)
+        DsSettingsGroup(NativeGlobalContextTarget.entries.size) { index ->
+            val destination = NativeGlobalContextTarget.entries[index]
+            val observation = observations[destination]
+            val state = observation?.state
+            val label = if (observation?.diagnostic != null && state != NativeGlobalContextState.UNAVAILABLE)
+                "${state?.label.orEmpty()} · 加载路径待确认" else state?.label ?: "核验中"
+            DsSettingsRow(title = destination.label,
+                subtitle = observation?.diagnostic ?: observation?.path,
+                trailingText = label, showChevron = true, enabled = !busy,
+                onClick = { target = destination })
+        }
+        DsButton(text = if (checking && !busy) "重新核验全部" else "刷新同步状态",
+            kind = DsButtonKind.TEXT, enabled = !busy, onClick = { revision++ })
+        DsSectionHeader("同步目标")
         SettingsSegments(NativeGlobalContextTarget.entries.map { it to it.label }, target,
             { if (!busy) target = it })
         DsButton(text = "预览同步", enabled = !busy, onClick = { inspect(false) })
@@ -302,10 +347,12 @@ private fun NativeGlobalContextPage(onBack: () -> Unit) {
                         val result = publisher.publish(p)
                         preview = null
                         message = "已保存并核对 ${result.path}；实际加载由 CLI 确认。"
+                        revision++
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (failure: Exception) {
                         preview = null
                         message = failure.message ?: "同步失败，请重新预览。"
+                        revision++
                     } finally { busy = false }
                 }
             }

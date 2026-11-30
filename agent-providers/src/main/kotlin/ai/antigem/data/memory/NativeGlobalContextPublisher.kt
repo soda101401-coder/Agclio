@@ -7,6 +7,7 @@ import ai.antigem.data.agent.agy.AgyNativeConfigSnapshot
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
+import kotlinx.coroutines.CancellationException
 
 /** Explicit user-level native instructions, not a second prompt injection path. */
 object NativeGlobalContextBlock {
@@ -31,6 +32,19 @@ object NativeGlobalContextBlock {
 
     fun block(original: String): String? = span(original)?.let { original.substring(it) }
 
+    /** Compare managed content only; unrelated changes in the user file are not drift. */
+    fun state(original: String, entries: List<GlobalContext.Entry>): NativeGlobalContextState {
+        val before = block(original)
+        val after = block(render(original, entries))
+        return when {
+            before == null && after == null -> NativeGlobalContextState.NO_INSTRUCTIONS
+            before == null -> NativeGlobalContextState.NOT_PUBLISHED
+            after == null -> NativeGlobalContextState.REMOVE_REQUIRED
+            before == after -> NativeGlobalContextState.IN_SYNC
+            else -> NativeGlobalContextState.UPDATE_REQUIRED
+        }
+    }
+
     fun render(original: String, entries: List<GlobalContext.Entry>): String {
         val range = span(original)
         val active = entries.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() }
@@ -54,6 +68,23 @@ enum class NativeGlobalContextTarget(val label: String, internal val kind: Kind)
     AGY("AGY", Kind.AGENTS_MD),
     OPENCODE("OpenCode", Kind.OPENCODE_USER_AGENTS)
 }
+
+enum class NativeGlobalContextState(val label: String) {
+    NO_INSTRUCTIONS("无需发布"),
+    NOT_PUBLISHED("未发布"),
+    IN_SYNC("文件内容一致"),
+    UPDATE_REQUIRED("待更新"),
+    REMOVE_REQUIRED("待撤销"),
+    UNAVAILABLE("无法核验")
+}
+
+data class NativeGlobalContextObservation(
+    val target: NativeGlobalContextTarget,
+    val state: NativeGlobalContextState,
+    val path: String? = null,
+    /** A preflight blocker does not mean the file is absent or out of sync. */
+    val diagnostic: String? = null
+)
 
 class NativeGlobalContextPublisher(context: Context) {
     private val app = context.applicationContext
@@ -113,10 +144,44 @@ class NativeGlobalContextPublisher(context: Context) {
         verify(snapshot.runtimeId)
     }
 
-    suspend fun preview(destination: NativeGlobalContextTarget, remove: Boolean = false): Preview {
-        verify()
+    /** Read current bytes, never a persisted success flag. A blocked native path
+     * is reported separately from the actual managed-block comparison. */
+    suspend fun observe(destination: NativeGlobalContextTarget, runtimeId: String,
+        entries: List<GlobalContext.Entry>): NativeGlobalContextObservation {
+        var path: String? = null
+        return try {
+            verify(runtimeId)
+            val snapshot = manager.inspect(destination.kind)
+            verify(runtimeId)
+            check(snapshot.runtimeId == runtimeId) { "运行环境已切换。" }
+            path = snapshot.path
+            val state = NativeGlobalContextBlock.state(snapshot.text, entries)
+            val updated = NativeGlobalContextBlock.render(snapshot.text, entries)
+            val diagnostic = try {
+                preflight(destination, snapshot, updated)
+                null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                failure.message ?: "默认原生路径无法确认。"
+            }
+            verify(runtimeId)
+            check(GlobalContext.nativeEntries() == entries) { "应用指令已变化，请重新核验。" }
+            NativeGlobalContextObservation(destination, state, path, diagnostic)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            NativeGlobalContextObservation(destination, NativeGlobalContextState.UNAVAILABLE, path,
+                failure.message ?: "无法读取原生指令。")
+        }
+    }
+
+    suspend fun preview(destination: NativeGlobalContextTarget, remove: Boolean = false,
+        expectedRuntimeId: String? = null): Preview {
+        verify(expectedRuntimeId)
         val snapshot = manager.inspect(destination.kind)
         verify(snapshot.runtimeId)
+        check(expectedRuntimeId == null || expectedRuntimeId == snapshot.runtimeId) { "运行环境已切换。" }
         val entries = GlobalContext.nativeEntries()
         val updated = NativeGlobalContextBlock.render(snapshot.text, if (remove) emptyList() else entries)
         preflight(destination, snapshot, updated)
@@ -129,7 +194,15 @@ class NativeGlobalContextPublisher(context: Context) {
         preflight(preview.destination, preview.snapshot, preview.updated)
         verify(preview.snapshot.runtimeId)
         check(GlobalContext.nativeEntries() == preview.entries) { "应用全局指令已变化，请重新预览。" }
-        if (!preview.changed) return preview.snapshot
+        // Even an unchanged preview must be checked against current bytes.
+        val current = manager.inspect(preview.destination.kind)
+        check(current.runtimeId == preview.snapshot.runtimeId && current.path == preview.snapshot.path &&
+            current.exists == preview.snapshot.exists && current.text == preview.snapshot.text) {
+            "原生文件已变化，请重新预览。"
+        }
+        verify(preview.snapshot.runtimeId)
+        check(GlobalContext.nativeEntries() == preview.entries) { "应用全局指令已变化，请重新预览。" }
+        if (!preview.changed) return current
         return manager.save(preview.snapshot, preview.updated)
     }
 }

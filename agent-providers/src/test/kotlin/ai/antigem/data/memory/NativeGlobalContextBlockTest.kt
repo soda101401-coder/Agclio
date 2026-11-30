@@ -18,6 +18,18 @@ class NativeGlobalContextBlockTest {
         assertNull(NativeGlobalContextBlock.block(revoked))
         assertTrue(revoked.startsWith(user))
     }
+    @Test fun comparesActualManagedContentWithoutTreatingUserEditsAsDrift() {
+        val native = GlobalContext.Entry(title = "Native", text = "persistent", nativeOnly = true)
+        val original = "# User rules\n"
+        assertEquals(NativeGlobalContextState.NO_INSTRUCTIONS, NativeGlobalContextBlock.state(original, emptyList()))
+        assertEquals(NativeGlobalContextState.NOT_PUBLISHED, NativeGlobalContextBlock.state(original, listOf(native)))
+        val published = NativeGlobalContextBlock.render(original, listOf(native))
+        assertEquals(NativeGlobalContextState.IN_SYNC, NativeGlobalContextBlock.state(published + "\nOther rules\n", listOf(native)))
+        assertEquals(NativeGlobalContextState.UPDATE_REQUIRED, NativeGlobalContextBlock.state(published, listOf(native.copy(text = "changed"))))
+        assertEquals(NativeGlobalContextState.REMOVE_REQUIRED, NativeGlobalContextBlock.state(published, emptyList()))
+        assertTrue(runCatching { NativeGlobalContextBlock.state(NativeGlobalContextBlock.START, listOf(native)) }.isFailure)
+    }
+
     @Test fun rejectsBrokenOrInjectedMarkers() {
         assertTrue(runCatching { NativeGlobalContextBlock.render(NativeGlobalContextBlock.START, emptyList()) }.isFailure)
         assertTrue(runCatching { NativeGlobalContextBlock.render("", listOf(GlobalContext.Entry(
