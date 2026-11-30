@@ -199,7 +199,8 @@ internal class ChatTimelineCallbacks(
     val onUserSentMessage: () -> Unit,
     val onHideScrollButton: () -> Unit,
     val onPauseFollowTail: () -> Unit,
-    val onQuote: (String) -> Unit
+    val onQuote: (String) -> Unit,
+    val onOpenAgyNativeChild: (String) -> Unit = {}
 )
 
 /**
@@ -228,6 +229,7 @@ internal fun ChatTimeline(
     val claudeBackend = viewModel.claudeBackend
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
+    val nativeAcp by viewModel.activeAcp.collectAsState()
 
     val claudeCompacting by claudeBackend.isCompacting.collectAsState()
     val bridgeStatusMessage by viewModel.bridgeStatusMessage.collectAsState()
@@ -496,11 +498,25 @@ internal fun ChatTimeline(
                                                 when (val sb = feedItem.block) {
                                                     is ai.antigem.domain.model.StructuredBlock.PlanProgress ->
                                                         ai.antigem.ui.components.PlanProgressCard(sb)
-                                                    is ai.antigem.domain.model.StructuredBlock.SubagentActivity ->
+                                                    is ai.antigem.domain.model.StructuredBlock.SubagentActivity -> {
+                                                        val acp = state.currentConv?.acpProvider == "agy"
+                                                        val child = nativeAcp?.takeIf { it.transcript.conversation.id == state.currentConv?.id }
+                                                            ?.nativeChildren?.firstOrNull { it.sessionId == sb.childConversationId }
+                                                        val live = child?.toActivity()
+                                                        val display = if (!acp) sb else sb.copy(
+                                                            status = live?.status ?: ai.antigem.domain.model.ExecutionState.UNKNOWN,
+                                                            role = live?.role ?: sb.role,
+                                                            agentType = live?.agentType ?: "实时活动未知",
+                                                            resultSummary = live?.resultSummary ?: sb.resultSummary)
                                                         ai.antigem.ui.components.SubagentActivityCard(
-                                                            block = sb,
-                                                            onOpenChild = { childId -> viewModel.selectConversation(childId) }
+                                                            block = display,
+                                                            onOpenChild = when {
+                                                                !acp -> { childId -> viewModel.selectConversation(childId) }
+                                                                child != null && !state.isReadOnlyChat -> callbacks.onOpenAgyNativeChild
+                                                                else -> null
+                                                            }
                                                         )
+                                                    }
                                                     is ai.antigem.domain.model.StructuredBlock.FileDiff ->
                                                         ai.antigem.ui.components.FileDiffCard(sb)
                                                     is ai.antigem.domain.model.StructuredBlock.ArtifactDelivery ->

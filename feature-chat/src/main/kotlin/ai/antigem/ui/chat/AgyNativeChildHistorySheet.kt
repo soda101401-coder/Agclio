@@ -74,7 +74,9 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                     modifier = Modifier.fillMaxWidth(), onClick = { liveChildId = null })
                 val child = liveChildren.firstOrNull { it.sessionId == liveChildId }
                 if (child == null) Text("当前连接未提供该子会话记录。", style = AntiGemDesign.typography.rowSubtitle)
-                else AcpLiveChildDetails(child) { backend.cancelNativeChild(conversationId, child.sessionId) }
+                else AcpLiveChildDetails(child, liveChildren, onOpenChild = { liveChildId = it }) {
+                    backend.cancelNativeChild(conversationId, child.sessionId)
+                }
                 return@Column
             }
             if (childId == null && (liveChildren.isNotEmpty() || session?.nativeSessionMessages?.isNotEmpty() == true)) {
@@ -161,7 +163,7 @@ private fun AcpNativeChildSession.stateLabel(): String {
     }
 }
 
-private fun AcpNativeChildSession.toActivity(): StructuredBlock.SubagentActivity {
+internal fun AcpNativeChildSession.toActivity(): StructuredBlock.SubagentActivity {
     val state = metadata["state"] as? JsonObject
     val status = if (!connected) ExecutionState.UNKNOWN else when (state?.field("state")) {
         "running" -> ExecutionState.RUNNING
@@ -180,7 +182,8 @@ private fun AcpNativeChildSession.toActivity(): StructuredBlock.SubagentActivity
 }
 
 @Composable
-private fun AcpLiveChildDetails(child: AcpNativeChildSession, onCancel: suspend () -> Unit) {
+private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<AcpNativeChildSession>,
+    onOpenChild: (String) -> Unit, onCancel: suspend () -> Unit) {
     val scope = rememberCoroutineScope()
     var sending by remember(child.sessionId) { mutableStateOf(false) }
     var cancellationStatus by remember(child.sessionId) { mutableStateOf<String?>(null) }
@@ -255,6 +258,11 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, onCancel: suspend 
                                 status = if (child.connected) block.status else ExecutionState.UNKNOWN))
                             is StructuredBlock.FileDiff -> FileDiffCard(block.copy(
                                 status = if (child.connected) block.status else ExecutionState.UNKNOWN))
+                            is StructuredBlock.SubagentActivity -> {
+                                val linked = children.firstOrNull { it.sessionId == block.childConversationId }
+                                val display = linked?.toActivity() ?: block.copy(status = ExecutionState.UNKNOWN)
+                                SubagentActivityCard(display, onOpenChild = onOpenChild.takeIf { linked != null })
+                            }
                             else -> Unit
                         }
                     }

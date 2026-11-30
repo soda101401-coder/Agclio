@@ -302,6 +302,7 @@ fun ChatScreen(
     }
     var showNativeCliTerminal by remember { mutableStateOf(false) }
     var nativeChildrenConversation by remember(currentConv?.id) { mutableStateOf<String?>(null) }
+    var nativeLiveChildId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
     var showCodexGoal by remember { mutableStateOf(false) }
     var showCodexBackgroundTerminals by remember { mutableStateOf(false) }
     val activeRunState by viewModel.activeRunState.collectAsState()
@@ -420,6 +421,7 @@ fun ChatScreen(
     val isAgyAcpChat = currentConv?.acpProvider == "agy"
     LaunchedEffect(agyAcpRuntime.id, agyAcpAccount?.email, agyAcpAccount?.verifiedSession) {
         nativeChildrenConversation = null
+        nativeLiveChildId = null
     }
     LaunchedEffect(currentConv?.id, isAgyAcpChat, agyAcpAccount?.verifiedSession, agyAcpAccount?.runtimeId) {
         // A successful login starts a fresh ACP connection to the same conversation.
@@ -1411,6 +1413,12 @@ fun ChatScreen(
         onUserSentMessage = { userSentMessageTrigger++ },
         onHideScrollButton = { showScrollButton = false },
         onPauseFollowTail = { shouldAutoScroll = false; showScrollButton = false },
+        onOpenAgyNativeChild = { childId ->
+            if (isAgyAcpChat && !isReadOnlyChat) {
+                nativeLiveChildId = childId
+                nativeChildrenConversation = currentConv?.id
+            }
+        },
         onQuote = { quoted ->
             if (quoted.isNotBlank() && !isReadOnlyChat) {
                 val limit = 12000
@@ -1538,7 +1546,11 @@ fun ChatScreen(
             CodexGoalSheet(codexBackend, currentConv?.id.orEmpty()) { showCodexGoal = false }
         }
         nativeChildrenConversation?.takeIf { it == currentConv?.id }?.let { conversationId ->
-            if (isAgyAcpChat) AgyNativeChildHistorySheet(viewModel.acpBackend, conversationId) { nativeChildrenConversation = null }
+            if (isAgyAcpChat) AgyNativeChildHistorySheet(viewModel.acpBackend, conversationId,
+                initialLiveChildId = nativeLiveChildId) {
+                nativeChildrenConversation = null
+                nativeLiveChildId = null
+            }
             else if (isCodexChat) CodexNativeChildrenSheet(codexBackend, conversationId) { nativeChildrenConversation = null }
         }
         if (showNativeCliTerminal) {
@@ -1947,7 +1959,7 @@ fun ChatScreen(
         } else null,
         onOpenNativeChildren = if (!isReadOnlyChat && currentConv?.sessionId?.isNotBlank() == true &&
             currentConv?.isCloud != true && (isCodexChat || (isAgyAcpChat && !AuthPreferences.currentRemoteMode))) {
-            { nativeChildrenConversation = currentConv?.id }
+            { nativeLiveChildId = null; nativeChildrenConversation = currentConv?.id }
         } else null,
         showAttachFromFiles = showAttachFromFiles,
         onOpenAttachFromFiles = { showAttachFromFiles = true },
