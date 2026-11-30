@@ -56,9 +56,15 @@ internal object RustTerminalRuntime {
         return File(root, id).also { Os.mkdir(it.absolutePath, 448); bindEnvironment(context, it, environmentLock) }
     }
 
-    // A missing or unreadable snapshot is unknown, never proof of termination.
+    // A terminal label (especially LOST) is not a cleanup receipt. Retain
+    // evidence until the outer supervisor attests cleanup and its lease is inactive.
     internal fun canPrune(snapshot: PersistedRuntimeExecution?, id: String): Boolean =
-        snapshot != null && snapshot.id == id && snapshot.phase.terminal
+        snapshot != null && snapshot.id == id &&
+            snapshot.cleanupConfirmed && snapshot.leaseInactive && snapshot.revision >= 3 &&
+            snapshot.transport in setOf("stdio-v1", "pty-v1", "terminal-v1") &&
+            snapshot.exitCode?.let { it in 0..255 && it != 125 &&
+                (snapshot.phase == RuntimeExecutionPhase.EXITED ||
+                    snapshot.phase == RuntimeExecutionPhase.CANCELLED && it == 143) } == true
 
     internal fun validRecord(directory: File): Boolean =
         idPattern.matches(directory.name) &&

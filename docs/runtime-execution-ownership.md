@@ -8,7 +8,7 @@
 - LinuxEnvironmentLease.use / useTermux：共享 owner.lock 与 use.lock。Rust Runtime Core 通过 environment-use marker 持有同一 use.lock 的 OFD 读锁；不允许降级为仅进程组监管。
 - stdio-v1/pty-v1 先建立原生记录并完成握手，持久发布 execution ticket 后才写入启动帧。直接原生 Agent 宿主及终端记录遵循同样的先记录、后启动约束。
 - RuntimeStdioProcess.persistedId 与 RuntimeExecutionHandle.persistedId 表示实际原生执行记录，不能用随机 UI ID 代替。退出状态、停止请求或 HTTP 完成不等于清理证明。
-- LinuxEnvironmentLease.confirmed / Use.finishFromRecord：核验精确记录 ID、transport、终态、退出码、外层清理确认及不活跃 lease。125 或不可确认清理保留票据。原生 session-seal-unstarted-v1 可在排他维护下封存尚未注册且没有部分状态的记录；封存后迟到启动不得再认领该 ID。
+- LinuxEnvironmentLease.confirmed / Use.finishFromRecord：核验精确记录 ID、transport、终态、退出码、外层清理确认及不活跃 lease。125 或不可确认清理保留票据。原生 session-seal-unstarted-v1 可在排他维护下封存尚未注册且没有部分状态的记录；封存后迟到启动不得再认领该 ID。 终端记录自动回收同样要求 cleanupConfirmed、leaseInactive、有效 transport、退出码及 revision；LOST 或其他未获清理证明的记录永久保留供恢复诊断。
 
 ## 共享项目恢复
 
