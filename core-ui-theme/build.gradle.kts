@@ -28,6 +28,16 @@ android {
     }
 }
 
+androidComponents {
+    // AGP 9.5 realizes Compose Preview for release as well as debug.
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.apply {
+            enable = true
+            includeAndroidResources = true
+        }
+    }
+}
+
 kotlin {
     jvmToolchain(21)
 }
