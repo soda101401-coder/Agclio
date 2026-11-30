@@ -4,7 +4,7 @@ import ai.antigem.data.local.ExternalPtyEvent
 import ai.antigem.data.local.ExternalPtyTransport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -86,7 +86,7 @@ internal class OpenCodePtyAttachment(
             var replayUnits = 0L
             // The cursor must arrive before accepting user input. Bound initial
             // replay wait but do not time out an otherwise idle interactive shell.
-            withTimeout(15_000) {
+            val replayReady = withTimeoutOrNull(15_000) {
                 while (true) {
                     when (val frame = frames.receive()) {
                         is Frame.Text -> {
@@ -102,7 +102,9 @@ internal class OpenCodePtyAttachment(
                         }
                     }
                 }
+                true
             }
+            if (replayReady != true) throw IOException("Native PTY replay deadline expired")
             for (frame in frames) {
                 check(frame is Frame.Text) { "Unexpected second PTY replay boundary" }
                 consume(ExternalPtyEvent.Output(frame.text.toByteArray(Charsets.UTF_8)))

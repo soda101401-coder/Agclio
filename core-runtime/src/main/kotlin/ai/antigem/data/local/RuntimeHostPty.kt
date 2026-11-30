@@ -74,23 +74,47 @@ internal class RuntimeHostPty {
     @Synchronized fun finish() { finished = true; input.clear() }
 }
 
+/** Bound draining after the supervisor exits, even if an unexpected inherited
+ * descriptor keeps writing. A false result is output uncertainty, not proof
+ * of failed process cleanup. */
+internal class RuntimePostExitDrain(
+    private val maxBytes: Long = 1024L * 1024,
+    private val maxNanos: Long = TimeUnit.SECONDS.toNanos(2),
+    private val clock: () -> Long = System::nanoTime
+) {
+    private var start: Long? = null
+    private var bytes = 0L
+    fun allow(alive: Boolean, available: Int): Boolean {
+        if (alive) return true
+        val now = clock()
+        val began = start ?: now.also { start = it }
+        return available <= 0 || (bytes < maxBytes && now - began < maxNanos)
+    }
+    fun received(count: Int) { if (start != null && count > 0) bytes += count }
+}
+
 /** The supervisor's actual exit is the completion boundary. Retained pipe
  * descriptors must not make a finished terminal depend on an unrelated EOF.
  * One consumer reads available bytes; native ownership still handles reaping. */
-internal suspend fun drainRuntimePtyOutput(process: Process, history: RuntimeHostPtyHistory) {
+internal suspend fun drainRuntimePtyOutput(process: Process, history: RuntimeHostPtyHistory,
+    drain: RuntimePostExitDrain = RuntimePostExitDrain()): Boolean {
     val input = process.inputStream
     val buffer = ByteArray(8192)
     while (true) {
         coroutineContext.ensureActive()
+        val alive = process.isAlive
         val available = input.available()
+        if (!drain.allow(alive, available)) return false
         if (available <= 0) {
-            if (!process.isAlive && input.available() == 0) return
+            if (!alive && input.available() == 0) return true
             delay(20)
             continue
         }
         val count = input.read(buffer, 0, minOf(available, buffer.size))
-        if (count > 0) history.append(buffer, count)
-        else if (!process.isAlive) return
+        if (count > 0) {
+            history.append(buffer, count)
+            drain.received(count)
+        } else if (!process.isAlive) return true
         else delay(20)
     }
 }

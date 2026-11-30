@@ -56,8 +56,30 @@ class RuntimeHostPtyHistoryTest {
             override fun destroy() = Unit
         }
         val history = RuntimeHostPtyHistory(16)
-        drainRuntimePtyOutput(process, history)
+        assertTrue(drainRuntimePtyOutput(process, history))
         assertArrayEquals(bytes, history.read(0).bytes)
+    }
+
+    @Test fun postExitDrainCannotBeKeptAliveByInheritedWriter() = runBlocking {
+        val source = object : InputStream() {
+            override fun available() = 8192
+            override fun read() = 65
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                b.fill(65, off, off + len)
+                return len
+            }
+        }
+        val process = object : Process() {
+            override fun getInputStream() = source
+            override fun getOutputStream() = ByteArrayOutputStream()
+            override fun getErrorStream() = ByteArrayInputStream(byteArrayOf())
+            override fun waitFor() = 0
+            override fun exitValue() = 0
+            override fun destroy() = Unit
+        }
+        val history = RuntimeHostPtyHistory(8192)
+        assertFalse(drainRuntimePtyOutput(process, history, RuntimePostExitDrain(maxBytes = 8192)))
+        assertEquals(8192L, history.read(0).end)
     }
 
     @Test fun boundedInputRejectsOverload() {

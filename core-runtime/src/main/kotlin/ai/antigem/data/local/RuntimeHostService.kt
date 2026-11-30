@@ -236,6 +236,8 @@ class RuntimeHostService : Service() {
             var lastUpdate = 0L
             var lastProbe = 0L
             var runningObserved = false
+            var outputComplete = true
+            val drain = RuntimePostExitDrain()
             while (process.isAlive || input.available() > 0) {
                 if (entry.stop || destroyed) execution.terminateTree()
                 val probeAt = android.os.SystemClock.elapsedRealtime()
@@ -255,9 +257,11 @@ class RuntimeHostService : Service() {
                     }
                 }
                 val available = input.available()
+                if (!drain.allow(process.isAlive, available)) { outputComplete = false; break }
                 if (available <= 0) { delay(25); continue }
                 val count = input.read(buffer, 0, minOf(available, buffer.size))
-                if (count > 0) tail.append(buffer, count)
+                if (count > 0) { tail.append(buffer, count); drain.received(count) }
+                else if (!process.isAlive) break
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - lastUpdate >= 500) {
                     lastUpdate = now
@@ -285,6 +289,7 @@ class RuntimeHostService : Service() {
                     if (code != null && code >= 128) "Exit code alone cannot distinguish signal from explicit exit" else null)
                     .joinToString("; ").ifBlank { null }
             }
+            if (!outputComplete) detail = listOfNotNull(detail, "Output drain limit reached; final output may be incomplete").joinToString("; ")
         } catch (failure: Exception) {
             detail = LinuxCompatibility.failureDetail(if (handle == null) "Command launch" else "Command supervision", failure).take(512)
             outcome = if (handle != null) RuntimeHostPhase.LOST else
@@ -408,9 +413,8 @@ class RuntimeHostService : Service() {
                     delay(250)
                 }
             }
-            try {
-                drainRuntimePtyOutput(handle.process, pty.history)
-                code = handle.process.exitValue()
+            val outputComplete = try {
+                drainRuntimePtyOutput(handle.process, pty.history).also { code = handle.process.exitValue() }
             } finally { probe.cancel() }
             val observed = runCatching { RustTerminalRuntime.inspect(this, id) }.getOrNull()
             phase = when {
@@ -421,6 +425,7 @@ class RuntimeHostService : Service() {
                 else -> RuntimeHostPhase.NONZERO
             }
             if (phase == RuntimeHostPhase.LOST) detail = "PTY supervisor completion not confirmed"
+            if (!outputComplete) detail = listOfNotNull(detail, "PTY output drain limit reached; final output may be incomplete").joinToString("; ")
         } catch (failure: Exception) {
             phase = if (recordId != null) RuntimeHostPhase.LOST else RuntimeHostPhase.FAILED
             detail = LinuxCompatibility.failureDetail("PTY launch/supervision", failure).take(512)

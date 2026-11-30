@@ -33,7 +33,7 @@ internal class AcpRuntimeTerminals(
             RuntimeEnvironmentType.INDEPENDENT_LINUX) && runtime.supportsStdio)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val launch = runtime::start
+    private val startCommand = runtime::start
     private val lock = Any()
     private val entries = linkedMapOf<String, Entry>()
     private val released = linkedMapOf<String, AcpTerminalOutput>()
@@ -73,7 +73,7 @@ internal class AcpRuntimeTerminals(
             synchronized(lock) { if (closed) reject("Terminal connection closed") }
             val limit = (request.outputByteLimit ?: 256 * 1024L).coerceIn(0L, 1024 * 1024L).toInt()
             val id = UUID.randomUUID().toString()
-            val handle = launch(approved.copy(redirectErrorStream = true,
+            val handle = startCommand(approved.copy(redirectErrorStream = true,
                 owner = RuntimeExecutionOwner(RuntimeExecutionRole.ACP_TERMINAL)))
             val entry = Entry(handle, AcpTerminalByteTail(limit))
             val accepted = synchronized(lock) {
