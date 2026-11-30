@@ -51,7 +51,7 @@ internal object RustProcessRuntime {
         environmentLock: File? = null,
         beforeLaunch: (() -> Unit)? = null
     ): RuntimeStdioProcess {
-        require(beforeLaunch == null || (ownedTree && recordId != null && terminalSize == null))
+        require(beforeLaunch == null || (ownedTree && recordId != null))
         require(environmentLock == null || (ownedTree && recordId != null))
         require(argv.isNotEmpty() && File(argv.first()).isAbsolute) { "An absolute host executable is required" }
         require(workingDir.isAbsolute && workingDir.isDirectory) { "Missing host working directory" }
@@ -87,11 +87,11 @@ internal object RustProcessRuntime {
             }
             return handle
         } catch (failure: Exception) {
-            if (beforeLaunch != null) {
-                runCatching { process.outputStream.close() }
-                runCatching { process.waitFor(4, TimeUnit.SECONDS) }
-            }
+            // Close the frame pipe first: an incomplete launch cannot create
+            // a child. Wait for the actual supervisor before releasing any ticket.
+            runCatching { process.outputStream.close() }
             handle.terminateTree()
+            runCatching { process.waitFor(4, TimeUnit.SECONDS) }
             throw failure
         }
     }
@@ -119,7 +119,7 @@ internal object RustProcessRuntime {
             }, "termux-stdio-lease").apply { isDaemon = true; start() }
             return execution
         } catch (failure: Exception) {
-            lease.close()
+            lease.finishFromRecord(context, recordId, true)
             throw failure
         }
     }
