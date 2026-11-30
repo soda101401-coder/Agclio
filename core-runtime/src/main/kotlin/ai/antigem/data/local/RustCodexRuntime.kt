@@ -184,7 +184,13 @@ object RustCodexRuntime {
                         ?: LegacyCodexComponent.activeBinary(context)
                     else -> null
                 }
-                val managedExecutable = (runtime as? RuntimeEnvironment.IndependentLinux)?.sharedCliPath("codex")
+                val managedExecutable = (runtime as? RuntimeEnvironment.IndependentLinux)?.resolveManagedCli("codex")
+                if (runtime is RuntimeEnvironment.Termux &&
+                    SharedTools.configuredCliVersion(context, "codex") != null &&
+                    SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC) == null &&
+                    SharedTools.portableCodexBinary(context, RuntimeLibc.GLIBC) == null) {
+                    throw java.io.IOException("Selected Codex component is unavailable in Termux")
+                }
                 val executable = managedExecutable
                     ?: sequenceOf(nativeCodex?.absolutePath, "codex", "$home/.codex/packages/standalone/current/bin/codex")
                         .filterNotNull()
