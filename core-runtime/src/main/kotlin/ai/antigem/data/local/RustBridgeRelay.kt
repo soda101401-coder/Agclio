@@ -18,10 +18,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/** Routes the supported Agent paths in isolated previews. The Go process remains the upstream. */
+/** Transitional AGY Hub compatibility relay. Native Agent clients own their local connections. */
 object RustBridgeRelay {
-    object CodexAccountRequest
-    private class Relay(val go: HttpUrl, val session: RustLocalBridge.Session, val openCodeEndpoint: File?) {
+    private class Relay(val go: HttpUrl, val session: RustLocalBridge.Session) {
         val target = session.baseUrl.toHttpUrl()
     }
 
@@ -97,7 +96,7 @@ object RustBridgeRelay {
         } finally {
             token.delete()
         }
-        val relay = Relay(go, session, endpoint)
+        val relay = Relay(go, session)
         active.getAndSet(relay)?.let(::close)
         return relay
     }
@@ -123,14 +122,9 @@ object RustBridgeRelay {
         val relay = active.get() ?: return null
         val url = request.url
         if (!relay.session.isAlive || url.scheme != relay.go.scheme ||
-            url.host != relay.go.host || url.port != relay.go.port || !supportedPath(url.encodedPath, relay.openCodeEndpoint)
+            url.host != relay.go.host || url.port != relay.go.port || !supportedPath(url.encodedPath)
         ) return null
         val target = url.newBuilder().host(relay.target.host).port(relay.target.port)
-        if (url.encodedPath == "/api/codex/rpc" &&
-            request.tag(CodexAccountRequest::class.java) != null
-        ) {
-            target.encodedPath("/api/codex/account/rpc")
-        }
         val rewritten = request.newBuilder().url(target.build())
         if (url.encodedPath == "/api/server/info") {
             rewritten.header("Host", "${relay.go.host}:${relay.go.port}")
@@ -145,22 +139,8 @@ object RustBridgeRelay {
             .build()
     }
 
-    private fun supportedPath(path: String, openCodeEndpoint: File?): Boolean {
-        if (path == "/api/opencode/x" || path.startsWith("/api/opencode/x/")) {
-            // Choose the route before dispatch. Go handles a cold start if no endpoint is published.
-            return openCodeEndpoint?.let { it.isFile && it.length() > 0 } == true
-        }
-        return when (path) {
-            "/ws", "/api/status", "/api/server/info", "/api/agy/accounts", "/api/agy/hub/diag",
-            "/api/codex/status", "/api/codex/rpc", "/api/codex/requests",
-            "/api/codex/turns-meta", "/api/codex/ws",
-            "/api/claude/status", "/api/claude/usage", "/api/claude/sessions",
-            "/api/claude/session", "/api/claude/voice" -> true
-            else -> path.startsWith("/api/agy/accounts/") ||
-                path.startsWith("/api/auth/") ||
-                path.startsWith("/api/codex/requests/") ||
-                path.startsWith("/api/claude/auth/") ||
-                path.startsWith("/api/claude/sessions/")
-        }
+    private fun supportedPath(path: String): Boolean = when (path) {
+        "/ws", "/api/status", "/api/server/info", "/api/agy/accounts", "/api/agy/hub/diag" -> true
+        else -> path.startsWith("/api/agy/accounts/") || path.startsWith("/api/auth/")
     }
 }
