@@ -242,7 +242,9 @@ class LocalPtySession(
                 require(executionId != null) { "Independent Linux PTY requires Rust supervision" }
                 environmentLease = preparedLinux?.claim(activeRuntime, workingDirectory)
                     ?: LinuxEnvironmentLease.use(context, linux.distro)
-            } else if (activeRuntime is RuntimeEnvironment.Termux && executionId != null && persistentTerminalId == null) {
+            } else if (activeRuntime is RuntimeEnvironment.Termux && executionId != null) {
+                // Admission is shared even for the tmux client. Its detached
+                // server is NOT covered by the client's cleanup receipt.
                 environmentLease = LinuxEnvironmentLease.useTermux(context)
             }
             try {
@@ -260,9 +262,10 @@ class LocalPtySession(
             val launch = executionId?.let {
                 if (activeRuntime is RuntimeEnvironment.Owned) RustTerminalRuntime.launchOwned(context, baseLaunch, it, environmentLease?.supervisorUseLock())
                 else RustTerminalRuntime.launch(activeRuntime as RuntimeEnvironment.Termux, baseLaunch, it,
-                    persistentTerminalId, restoringTerminal, environmentLease?.supervisorUseLock())
+                    persistentTerminalId, restoringTerminal,
+                    environmentLease?.takeIf { persistentTerminalId == null }?.supervisorUseLock())
             } ?: baseLaunch
-            environmentLease?.arm("pty", checkNotNull(executionId),
+            if (persistentTerminalId == null) environmentLease?.arm("pty", checkNotNull(executionId),
                 if (linux == null) "termux" else preparedLinux?.executor ?: linux.executorSelection().executor?.id ?: "unknown")
             terminalSession = TerminalSession(
                 launch.executable,
@@ -1120,8 +1123,9 @@ class LocalPtySession(
             if (lease != null) {
                 val code = finishedSession.exitStatus
                 Thread({
-                    lease.complete(LinuxEnvironmentLease.confirmed(context, checkNotNull(executionId), code, false))
-                }, "linux-pty-lease").apply { isDaemon = true; start() }
+                    if (persistentTerminalId != null) lease.close()
+                    else lease.complete(LinuxEnvironmentLease.confirmed(context, checkNotNull(executionId), code, false))
+                }, "local-pty-lease").apply { isDaemon = true; start() }
             }
             _exitCode.value = finishedSession.exitStatus
             notifySessionClosed(if (finishedSession.exitStatus != 0)
