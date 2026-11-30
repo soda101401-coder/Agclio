@@ -42,6 +42,28 @@ object RustClaudeRuntime {
         AuthPreferences.getInstance(context).getClaudeBinaryPathSync().trim()
             .ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }
 
+    data class TerminalTarget(val runtime: RuntimeEnvironment, val executable: String)
+
+    /** Resolve the native TUI with the same environment and executable policy as Claude stdio. */
+    suspend fun terminalTarget(context: Context, workingDir: String?): TerminalTarget =
+        withContext(Dispatchers.IO) {
+            val runtime = checkNotNull(selected(context)) { "Claude runtime is unavailable." }
+            val cwd = RuntimeEnvironments.projectPathForRuntime(context, runtime,
+                workingDir?.takeIf { it.isNotBlank() } ?: runtime.homePath)
+            val executable = if (runtime is RuntimeEnvironment.IndependentLinux) {
+                LinuxEnvironmentLease.use(context, runtime.distro).use {
+                    RustClaudeLinux.executable(runtime)
+                }
+            } else {
+                val env = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
+                TermuxProcessEnvironment.resolveStdioExecutable(context, termuxClaudeExecutable(context),
+                    File(cwd), env).also {
+                    check(!TermuxProcessEnvironment.isGlibcExecutable(it)) { "Claude executable requires Linux." }
+                }.absolutePath
+            }
+            TerminalTarget(runtime, executable)
+        }
+
     private fun hostHome(context: Context, runtime: RuntimeEnvironment): File =
         if (runtime is RuntimeEnvironment.IndependentLinux) RustClaudeLinux.hostPath(context, runtime, runtime.homePath)
         else File(runtime.homePath).canonicalFile
