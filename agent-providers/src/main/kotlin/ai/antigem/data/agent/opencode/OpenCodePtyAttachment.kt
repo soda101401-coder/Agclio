@@ -39,6 +39,7 @@ internal class OpenCodePtyAttachment(
             return
         }
         val frames = Channel<Frame>(32)
+        val disconnected = AtomicBoolean(false)
         val listener = object : WebSocketListener() {
             private fun offer(ws: WebSocket, frame: Frame) {
                 if (frames.trySend(frame).isFailure) {
@@ -64,14 +65,17 @@ internal class OpenCodePtyAttachment(
                 }
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                disconnected.set(true)
                 ready.set(false)
                 webSocket.close(code, null)
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                disconnected.set(true)
                 ready.set(false)
                 frames.close()
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                disconnected.set(true)
                 ready.set(false)
                 frames.close(IOException("Native PTY socket disconnected"))
             }
@@ -90,9 +94,10 @@ internal class OpenCodePtyAttachment(
                             consume(ExternalPtyEvent.Output(frame.text.toByteArray(Charsets.UTF_8)))
                         }
                         is Frame.Cursor -> {
-                            check(frame.offset >= replayUnits) { "Invalid PTY replay boundary" }
+                            val truncated = replayTruncated(frame.offset, replayUnits)
                             ready.set(true)
-                            consume(ExternalPtyEvent.Ready(frame.offset > replayUnits))
+                            if (disconnected.get()) ready.set(false)
+                            consume(ExternalPtyEvent.Ready(truncated))
                             break
                         }
                     }
@@ -114,6 +119,13 @@ internal class OpenCodePtyAttachment(
         val current = inspect()
         if (!current.running) consume(ExternalPtyEvent.Exited(current.exitCode))
         else throw IOException("Native PTY detached; reconnect explicitly")
+    }
+
+    companion object {
+        internal fun replayTruncated(cursor: Long, deliveredUtf16Units: Long): Boolean {
+            require(deliveredUtf16Units >= 0 && cursor >= deliveredUtf16Units)
+            return cursor > deliveredUtf16Units
+        }
     }
 
     override suspend fun write(bytes: ByteArray) {

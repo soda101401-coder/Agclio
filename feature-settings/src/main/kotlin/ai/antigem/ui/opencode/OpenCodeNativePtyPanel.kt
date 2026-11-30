@@ -136,7 +136,7 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
         // LocalPtySession.close() cancels the attachment only. Explicit native
         // remove remains the sole destructive operation in the inventory.
         DisposableEffect(session) { onDispose { session.close() } }
-        val detach = {
+        val detach: () -> Unit = {
             session.close()
             terminal = null
             val current = manager
