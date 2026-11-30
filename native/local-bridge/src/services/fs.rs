@@ -153,7 +153,6 @@ fn build_tree(root: &Path, dir: &Path, depth: usize, count: &mut usize) -> Vec<T
     nodes
 }
 
-pub async fn file_tree
 pub async fn file_tree(State(state): State<FsState>, Query(q): Query<TreeQuery>) -> Response {
     let root = match state.resolve_project_path(q.project.as_deref(), q.path.as_deref().unwrap_or("")) {
         Ok(p) => p,
@@ -225,9 +224,6 @@ pub async fn file_read(State(state): State<FsState>, Query(q): Query<FileReadQue
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FileSaveReq
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileSaveReq {
@@ -355,9 +351,6 @@ pub async fn file_save(State(state): State<FsState>, Json(req): Json<FileSaveReq
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FilePatchReq
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct FilePatchReq {
     #[serde(default)]
     pub project: Option<String>,
@@ -415,9 +408,6 @@ pub async fn file_patch(State(state): State<FsState>, Json(req): Json<FilePatchR
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FileCreateReq
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct FileCreateReq {
     #[serde(default)]
     pub project: Option<String>,
@@ -463,8 +453,6 @@ pub async fn file_create(State(state): State<FsState>, Json(req): Json<FileCreat
 }
 
 #[derive(Deserialize)]
-pub struct FileDeleteReq
-#[derive(Deserialize)]
 pub struct FileDeleteReq {
     #[serde(default)]
     pub project: Option<String>,
@@ -498,9 +486,6 @@ pub async fn file_delete(State(state): State<FsState>, Json(req): Json<FileDelet
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FileRenameReq
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileRenameReq {
@@ -561,8 +546,6 @@ pub async fn file_copy(State(state): State<FsState>, Json(req): Json<FileRenameR
     }
 }
 
-#[derive(Deserialize)]
-pub struct SearchQuery
 #[derive(Deserialize)]
 pub struct SearchQuery {
     #[serde(default, alias = "dir")]

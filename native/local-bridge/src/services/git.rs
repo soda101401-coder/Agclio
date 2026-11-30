@@ -289,9 +289,6 @@ pub async fn git_config_get(Query(q): Query<ProjectQuery>) -> Response {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GitSetConfigReq
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct GitSetConfigReq {
     pub project: String,
     #[serde(default)]
