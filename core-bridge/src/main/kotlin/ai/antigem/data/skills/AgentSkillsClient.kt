@@ -93,6 +93,7 @@ object AgentSkillsClient {
     private val _changes = kotlinx.coroutines.flow.MutableSharedFlow<AgentKind>(extraBufferCapacity = 8)
     /** An agent's skills or plugins were changed here: its "/" menu is read again (the app's view model listens). */
     val changes: kotlinx.coroutines.flow.SharedFlow<AgentKind> = _changes
+    fun notifyChanged(agent: AgentKind) { _changes.tryEmit(agent) }
     private val jsonType = "application/json".toMediaType()
 
     /** Downloads and agy's installer can take a while on a phone. */

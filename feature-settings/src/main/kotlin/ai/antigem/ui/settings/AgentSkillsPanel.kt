@@ -40,6 +40,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.skills.AgentSkillDto
+import ai.antigem.data.agent.agy.AgyNativePluginManager
+import ai.antigem.data.preferences.AuthPreferences
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CancellationException
 import ai.antigem.data.skills.AgentSkillsClient
 import ai.antigem.data.skills.RepoSkillsInspectResponse
 import ai.antigem.domain.model.AgentKind
@@ -423,24 +427,35 @@ internal fun AgentSkillsSubPage(agent: AgentKind?, accent: Color, title: String,
 }
 
 /**
- * Install an Antigravity plugin from GitHub with agy's own installer (`agy plugin install`): the bridge downloads
- * the repository, agy reads its Antigravity or Claude Code plugin manifest (or Claude Code marketplace) and copies it
- * into ~/.gemini/config/plugins.
+ * Install through the documented AGY CLI repository interface for local root URLs.
+ * Preserve legacy remote and branch/subfolder installation semantics.
  */
 @Composable
 fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
+    val manager = remember(context) { AgyNativePluginManager(context) }
     var source by remember { mutableStateOf("") }
     var installing by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
-    var aiSetup by remember { mutableStateOf<Pair<String, String?>?>(null) }
     fun install() {
         if (source.isBlank() || installing) return
         installing = true
         output = null
         scope.launch {
-            AgentSkillsClient.installAgyPlugin(source.trim())
+            val input = source.trim()
+            val result = if (AuthPreferences.isRemoteEndpoint() ||
+                AgyNativePluginManager.repositoryUrl(input) == null) {
+                // Legacy remote or explicit branch/subdirectory source. Never
+                // retry a native request on another backend after dispatch.
+                AgentSkillsClient.installAgyPlugin(input)
+            } else {
+                runCatching { manager.installRepository(input) }.onSuccess {
+                    AgentSkillsClient.notifyChanged(AgentKind.AGY)
+                }
+            }
+            result.onFailure { if (it is CancellationException) throw it }
                 .onSuccess {
                     failed = false
                     output = it.ifBlank { "已安装。" }
@@ -450,8 +465,6 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
                 .onFailure {
                     failed = true
                     output = it.message ?: "agy 无法安装它"
-                    val why = if (output!!.contains("could not detect plugin structure")) "agy 没有在其中发现插件" else output!!.lines().first()
-                    if (!why.startsWith("Use owner/repo") && !why.startsWith("Invalid")) aiSetup = source.trim() to why
                 }
             installing = false
         }
@@ -479,7 +492,6 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
                 modifier = Modifier.fillMaxWidth()
             )
             if (installing) DsLoadingRow(label = stringResource(R.string.agclio_skills_installing))
-            if (failed) SetupWithAiLink(accent) { aiSetup = source.trim() to output?.lines()?.firstOrNull() }
             output?.let {
                 Spacer(Modifier.height(AntiGemDesign.spacing.md))
                 DsGroupedCard {
@@ -490,7 +502,6 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
             }
         }
     }
-    aiSetup?.let { (src, why) -> SetupWithAiDialog(src, AgentKind.AGY, why) { aiSetup = null } }
 }
 
 /** A slim row at the top of a list: what it adds, and a button that opens the GitHub dialog. */

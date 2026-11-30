@@ -30,3 +30,7 @@ RustLocalBridge.Session 使用启动 nonce 作为本次宿主代次；认证 /ap
 ## Termux 目录兼容
 
 与独立 Linux 共用一套 Rust Skills 管理逻辑。Termux 无 Go 模式读取原 files/home 下各 Agent 目录及 files/components/skills 公共库，保留 Android 两种常用应用路径别名的共享链接；不新建目录仓库。独立 Linux 继续使用 guest /root 布局与环境租约。已有本地 Go 时仍保留原服务，避免双写；root chroot 与远程保持原 Go。现有默认 HOME 和配置目录之外的自定义目录未承诺兼容。
+
+## AGY 原生插件安装
+
+Google 官方文档 https://antigravity.google/docs/plugins?app=antigravity 已列出 `agy plugin install https://github.com/<owner>/<repo>` 及 `agy plugin list --json`。本地仓库根链接走现有 AgyNativePluginManager 的串行管理、原生运行环境和安装后列表核验；不新增插件执行器，不通过 AI 提示词代替安装，失败后不自动重试 Go。远程和指定分支/子目录的链接暂保留旧 Go 接口，避免默认分支误装。无 Go 模式的指定分支/子目录仍待迁移。

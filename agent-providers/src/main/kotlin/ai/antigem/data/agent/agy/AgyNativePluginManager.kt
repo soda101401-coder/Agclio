@@ -35,12 +35,12 @@ class AgyNativePluginManager(context: Context) {
     private fun runtime() = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app)).also {
         check(!AuthPreferences.currentRemoteMode && it.isInstalled && it.supportsStdio) { "本地 AGY CLI 运行环境不可用。" }
     }
-    private suspend fun run(args: List<String>, expectedRuntime: String? = null): Pair<String, String> {
+    private suspend fun run(args: List<String>, expectedRuntime: String? = null, timeoutSeconds: Long = 120): Pair<String, String> {
         val runtime = runtime()
         check(expectedRuntime == null || expectedRuntime == runtime.id) { "运行环境已变化，请刷新后重试。" }
         val binary = runtime.resolveExecutable("agy", runtime.homePath, emptyMap())
         val result = runtime.executeCommand((listOf(binary) + args).joinToString(" ", transform = ::quote),
-            timeoutSeconds = 120, workingDir = runtime.homePath)
+            timeoutSeconds = timeoutSeconds, workingDir = runtime.homePath)
         check(RuntimeEnvironments.current(app).id == runtime.id && !AuthPreferences.currentRemoteMode) {
             "运行环境已变化，请重新刷新。"
         }
@@ -138,7 +138,34 @@ class AgyNativePluginManager(context: Context) {
             }
         }
 
+    /** Google documents direct repository installs. Do not download or synthesize
+     * a plugin in the app, and never replay a failed native install through Go. */
+    suspend fun installRepository(source: String): String = withContext(Dispatchers.IO) {
+        gate.withLock {
+            val url = requireNotNull(repositoryUrl(source)) { "Use a GitHub repository root URL" }
+            val before = list()
+            val (_, output) = run(listOf("plugin", "install", url), before.runtimeId, timeoutSeconds = 180)
+            val after = list(before.runtimeId)
+            check(after.plugins.isNotEmpty() &&
+                (after.plugins != before.plugins || after.plugins.any {
+                    it.source?.trimEnd('/')?.removeSuffix(".git")?.equals(url, ignoreCase = true) == true
+                })) { "CLI 未确认插件安装或更新，请在官方插件列表核对。" }
+            output
+        }
+    }
+
     companion object {
+        /** Only the documented root URL form. Branch/subfolder links must keep
+         * their original meaning rather than silently installing the default branch. */
+        fun repositoryUrl(source: String): String? {
+            val root = source.trim().trimEnd('/').removeSuffix(".git")
+                .replace(Regex("^https://(?:www[.])?github[.]com/", RegexOption.IGNORE_CASE), "")
+            val parts = root.split('/')
+            if (parts.size != 2 || parts.any { it == "." || it == ".." ||
+                    !it.matches(Regex("[A-Za-z0-9_.-]{1,100}")) }) return null
+            return "https://github.com/" + root
+        }
+
         private val gate = Mutex()
         fun validName(value: String) = value.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"))
     }
