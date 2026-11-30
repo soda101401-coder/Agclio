@@ -322,10 +322,20 @@ async fn status_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Res
 }
 
 async fn logout_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Response {
-    // Do not mutate account state until Android explicitly hands off all active
-    // chat/TUI/Go owners. A standalone account query cannot prove that handoff.
-    let _=(host,plan);
-    fail(StatusCode::NOT_IMPLEMENTED,"Claude logout requires account owner handoff")
+    // Same native CLI command as Go. Serialize against the native login and
+    // other management controls; do not terminate existing conversations.
+    let result=tokio::spawn(async move {
+        let _permit=host.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
+        if *host.shutdown.borrow(){return Err(invalid("Bridge stopping"));}
+        let (code,_)=cli(&host,&plan,&["auth","logout"],Duration::from_secs(30)).await?;
+        if code!=0{return Err(invalid("Native Claude logout failed"));}
+        Ok(json!({"success":true}))
+    }).await;
+    match result {
+        Ok(Ok(v))=>response(StatusCode::OK,v),
+        Ok(Err(e))=>fail(StatusCode::CONFLICT,&e.to_string()),
+        _=>fail(StatusCode::CONFLICT,"Claude logout stopped"),
+    }
 }
 
 pub(super) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Receiver<bool>)->Router<S> {
@@ -337,6 +347,7 @@ pub(super) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Rec
         .route("/api/local/claude/control/login",post(login_start))
         .route("/api/local/claude/control/login/{id}",get(login_state).delete(login_cancel))
         .route("/api/local/claude/control/login/{id}/code",post(login_code))
+        .route("/api/local/claude/control/login/{id}/cancel",post(login_cancel))
         .merge(config::routes())
         .layer(DefaultBodyLimit::max(256*1024))
         .with_state(host)

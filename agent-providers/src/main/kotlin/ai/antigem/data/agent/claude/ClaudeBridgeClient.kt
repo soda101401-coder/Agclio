@@ -87,7 +87,7 @@ class ClaudeBridgeClient(
         return get(if (q.isEmpty()) "/info" else "/info?$q")
     }
 
-    suspend fun logout(): Result<BridgeSimpleResponse> = post("/auth/logout")
+    suspend fun logout(): Result<BridgeSimpleResponse> = nativeManage<BridgeSimpleResponse>("logout") ?: post("/auth/logout")
 
     suspend fun listSessions(): Result<ClaudeSessionListResponse> {
         val native = nativeManage<ClaudeSessionListResponse>("history-list") ?: return get("/sessions")
@@ -174,15 +174,28 @@ class ClaudeBridgeClient(
 
     // ---- login
     suspend fun startLogin(method: String): Result<ClaudeLoginResponse> =
-        post("/auth/login", ClaudeJson.encodeToString(ClaudeLoginStartRequest(method)))
+        nativeManage<ClaudeLoginResponse>("login-start", args = org.json.JSONObject().put("method", method))
+            ?: post("/auth/login", ClaudeJson.encodeToString(ClaudeLoginStartRequest(method)))
 
-    suspend fun loginState(loginId: String): Result<ClaudeLoginResponse> = get("/auth/login/$loginId")
+    // Rust login IDs are numeric; legacy Go uses UUIDs. Never dispatch a
+    // callback to a different backend after runtime/host selection changes.
+    private suspend inline fun <reified T> nativeLogin(operation: String, id: String, code: String? = null): Result<T>? {
+        if (id.toLongOrNull() == null) return null
+        return nativeManage<T>(operation, args = org.json.JSONObject().put("id", id).apply {
+            if (code != null) put("code", code)
+        }) ?: Result.failure(IllegalStateException("Claude 登录运行环境已变化，请重新登录。"))
+    }
+
+    suspend fun loginState(loginId: String): Result<ClaudeLoginResponse> =
+        nativeLogin<ClaudeLoginResponse>("login-state", loginId) ?: get("/auth/login/$loginId")
 
     suspend fun submitLoginCode(loginId: String, code: String): Result<ClaudeLoginResponse> =
-        post("/auth/login/$loginId/code", ClaudeJson.encodeToString(ClaudeLoginCodeRequest(code)))
+        nativeLogin<ClaudeLoginResponse>("login-code", loginId, code)
+            ?: post("/auth/login/$loginId/code", ClaudeJson.encodeToString(ClaudeLoginCodeRequest(code)))
 
     suspend fun cancelLogin(loginId: String): Result<BridgeSimpleResponse> =
-        call(Request.Builder().url(url("/auth/login/$loginId")).delete().build())
+        nativeLogin<BridgeSimpleResponse>("login-cancel", loginId)
+            ?: call(Request.Builder().url(url("/auth/login/$loginId")).delete().build())
 
     // ---- configuration
     private suspend inline fun <reified T> nativeManage(operation: String, cwd: String? = null, args: org.json.JSONObject = org.json.JSONObject()): Result<T>? =

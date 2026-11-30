@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Selected Termux Rust stdio runtime owns explicitly handed-off sessions.
- * Legacy account mutations and unclaimed conversations retain their owner.
+ * Unclaimed conversations retain their legacy owner.
  * Independent Linux requires execution lease/cleanup attestation.
  */
 object RustClaudeRuntime {
@@ -27,6 +27,7 @@ object RustClaudeRuntime {
     private val claimedChats = ConcurrentHashMap.newKeySet<String>()
     private val bindings = ConcurrentHashMap<String, RustClaudeSessionBinding>()
     private val revisions = mutableMapOf<String, Pair<String, JSONObject>>()
+    private var nativeLogin: Pair<String, String>? = null
 
     internal fun initialize(context: Context) { app = context.applicationContext }
 
@@ -302,6 +303,27 @@ object RustClaudeRuntime {
                         .apply { if (row.optBoolean("subagent")) put("agent", id) }
                 }
                 val result = when (operation) {
+                    "login-start" -> {
+                        val method = args.getString("method")
+                        require(method in setOf("claudeai", "console"))
+                        host.call("/api/local/claude/control/login", JSONObject().put("method", method).put("plan", plan()), 110)
+                            .also { result ->
+                                val id = result.getJSONObject("login").getString("login_id")
+                                nativeLogin = id to host.generation
+                            }
+                    }
+                    "login-state", "login-code", "login-cancel" -> {
+                        val id = args.getString("id")
+                        require(id.toLongOrNull()?.let { it > 0 } == true)
+                        check(nativeLogin == (id to host.generation)) { "Claude 登录会话已失效，请重新登录。" }
+                        val path = "/api/local/claude/control/login/" + id
+                        when (operation) {
+                            "login-state" -> host.call(path)
+                            "login-code" -> host.call(path + "/code", JSONObject().put("code", args.getString("code")), 70)
+                            else -> host.call(path + "/cancel", JSONObject()).also { nativeLogin = null }
+                        }
+                    }
+                    "logout" -> host.call("/api/local/claude/control/logout", plan(), 40)
                     "settings" -> remember("settings", host.call("/api/local/claude/control/settings/read", configBody))
                     "save-settings" -> {
                         val old = prior("settings")
