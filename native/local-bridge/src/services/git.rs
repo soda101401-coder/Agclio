@@ -1,6 +1,7 @@
 use axum::{
     extract::Query,
-    http::StatusCode,
+    body::Body,
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -437,7 +438,7 @@ pub async fn git_commit(Json(req): Json<GitActionReq>) -> Response {
     action_response(run_git(&req.project, &["commit", "-m", &req.message]).await)
 }
 
-pub async fn git_push(Json(req): Json<GitActionReq>) -> Response {
+pub async fn git_push(headers: HeaderMap, Json(req): Json<GitActionReq>) -> Response {
     // Do not overwrite explicit user settings or persist application defaults.
     let setting = run_git(&req.project, &["config", "--get", "push.autoSetupRemote"]).await;
     let args: &[&str] = match setting {
@@ -445,11 +446,40 @@ pub async fn git_push(Json(req): Json<GitActionReq>) -> Response {
         Ok((false, out, err)) if out.is_empty() && err.is_empty() => &["-c", "push.autoSetupRemote=true", "push"],
         other => return action_response(other),
     };
-    action_response(run_git(&req.project, args).await)
+    remote_action(headers, req.project, args).await
 }
 
-pub async fn git_pull(Json(req): Json<GitActionReq>) -> Response {
-    action_response(run_git(&req.project, &["pull"]).await)
+pub async fn git_pull(headers: HeaderMap, Json(req): Json<GitActionReq>) -> Response {
+    remote_action(headers, req.project, &["pull"]).await
+}
+
+async fn remote_action(headers: HeaderMap, project: String, args: &[&str]) -> Response {
+    let streaming = headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()) == Some("application/x-ndjson");
+    if !streaming { return action_response(run_git(&project, args).await); }
+    // Capture before spawning: the request-local generation cannot be
+    // inherited by the async worker or replaced by a later environment switch.
+    let Some(binding) = super::git_runtime::captured() else {
+        return (StatusCode::NOT_IMPLEMENTED, Json(json!({"success":false,"error":"Git live runtime binding unavailable"}))).into_response();
+    };
+    let mut argv = vec!["--literal-pathspecs".to_owned()];
+    argv.extend(args.iter().map(|arg| (*arg).to_owned()));
+    argv.push("--progress".to_owned());
+    let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(32);
+    tokio::spawn(async move {
+        let args: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let result = match super::git_runtime::run_owned_live(binding, &project, &args, Some(&tx)).await {
+            Ok((true, stdout, stderr)) => json!({"success":true,"output":if stdout.is_empty(){stderr}else{stdout}}),
+            Ok((false, stdout, stderr)) => json!({"success":false,"output":stdout,"error":if stderr.is_empty(){"Git command failed".to_owned()}else{stderr}}),
+            Err(error) => json!({"success":false,"error":error.to_string()}),
+        };
+        let _ = tx.send(super::fs_actions::event_line(json!({"type":"result","result":result}))).await;
+    });
+    let stream = futures_util::stream::unfold(rx, |mut rx| async {
+        rx.recv().await.map(|line| (Ok::<_, std::io::Error>(line), rx))
+    });
+    Response::builder().header(header::CONTENT_TYPE, "application/x-ndjson")
+        .header(header::CACHE_CONTROL, "no-store").body(Body::from_stream(stream))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 pub async fn git_stash(Json(req): Json<GitActionReq>) -> Response {

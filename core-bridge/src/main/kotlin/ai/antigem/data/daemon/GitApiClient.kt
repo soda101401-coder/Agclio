@@ -113,6 +113,23 @@ object GitApiClient {
         }.retryOnConnectionFailure(false).build()
     }
 
+    private val liveClient: OkHttpClient by lazy {
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(620, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
+            .addInterceptor { chain ->
+                val request = chain.request().newBuilder()
+                    .tag(ai.antigem.data.local.RustPublicServices.GitRequest::class.java,
+                        ai.antigem.data.local.RustPublicServices.GitRequest).build()
+                val routed = ai.antigem.data.local.RustPublicServices.route(request)
+                    ?: throw java.io.IOException("运行环境已切换，请重新发起 Git 操作。")
+                chain.proceed(routed)
+            }.build()
+    }
+
+    fun supportsLiveRemote(): Boolean =
+        ai.antigem.data.local.RustPublicServices.active() && !AuthPreferences.isRemoteEndpoint()
+
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
     suspend fun getStatus(projectPath: String): GitStatusResponse? = withContext(Dispatchers.IO) {
@@ -431,20 +448,23 @@ object GitApiClient {
         return pushDetailed(projectPath).success
     }
 
-    suspend fun pushDetailed(projectPath: String): GitActionResult =
-        remoteAction("push", projectPath)
+    suspend fun pushDetailed(projectPath: String, onOutput: ((String) -> Unit)? = null): GitActionResult =
+        remoteAction("push", projectPath, onOutput)
 
     suspend fun pull(projectPath: String): Boolean = pullDetailed(projectPath).success
 
-    suspend fun pullDetailed(projectPath: String): GitActionResult =
-        remoteAction("pull", projectPath)
+    suspend fun pullDetailed(projectPath: String, onOutput: ((String) -> Unit)? = null): GitActionResult =
+        remoteAction("pull", projectPath, onOutput)
 
-    private suspend fun remoteAction(operation: String, projectPath: String): GitActionResult {
-        val request = Request.Builder()
+    private suspend fun remoteAction(operation: String, projectPath: String, onOutput: ((String) -> Unit)?): GitActionResult {
+        if (onOutput != null && !supportsLiveRemote()) return GitActionResult(false, error = "运行环境已切换。")
+        val request = Request.Builder().apply {
+            if (onOutput != null) header("Accept", "application/x-ndjson")
+        }
             .url("$baseUrl/api/git/$operation")
             .post(JSONObject().put("project", projectPath).toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        val call = client.newCall(request)
+        val call = (if (onOutput != null) liveClient else client).newCall(request)
         return suspendCancellableCoroutine { cont ->
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : okhttp3.Callback {
@@ -455,7 +475,20 @@ object GitApiClient {
                 override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
                     val result = try {
                         response.use {
-                            val json = JSONObject(it.body?.string().orEmpty())
+                            val body = it.body ?: throw java.io.IOException("Git 未返回结果")
+                            val json = if (onOutput != null && it.isSuccessful && body.contentType()?.subtype == "x-ndjson") {
+                                val source = body.source()
+                                var result: JSONObject? = null
+                                while (cont.isActive) {
+                                    val line = source.readUtf8Line() ?: break
+                                    val event = JSONObject(line)
+                                    when (event.optString("type")) {
+                                        "output" -> onOutput(event.getString("text"))
+                                        "result" -> { result = event.getJSONObject("result"); break }
+                                    }
+                                }
+                                result ?: throw java.io.IOException("Git 连接中断，操作结果未知，请刷新仓库。")
+                            } else JSONObject(body.string())
                             val ok = it.isSuccessful && json.optBoolean("success", false)
                             GitActionResult(success = ok, output = json.optString("output"),
                                 error = json.optString("error").ifBlank { if (ok) "" else "$operation failed (" + it.code + ")" })

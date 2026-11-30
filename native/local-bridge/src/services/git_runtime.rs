@@ -11,6 +11,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
+use super::fs_actions::{event_line, ProgressSender};
 use std::{
     collections::BTreeMap,
     io,
@@ -159,7 +160,7 @@ impl Binding{
         }
         argv.extend([p.git.clone(),"-C".to_owned(),dir.to_owned()]);
         argv.extend(args.iter().map(|s|(*s).to_owned()));
-        let (ok,out,err)=run_raw(self,argv,stdin,120,32*1024*1024).await?;
+        let (ok,out,err)=run_raw(self,argv,stdin,120,32*1024*1024,None).await?;
         if !ok{return Err(io::Error::other(format!("checkpoint Git failed: {}",String::from_utf8_lossy(&err[..err.len().min(600)]))));}
         Ok(out)
     }
@@ -174,14 +175,45 @@ pub async fn run_bound(dir: &str, args: &[&str]) -> Option<Result<(bool, String,
     Some(run_owned(binding, dir, args).await.map_err(|e| e.to_string()))
 }
 
-async fn read_bounded<R: AsyncRead + Unpin>(reader: R, limit: u64) -> io::Result<Vec<u8>> {
+async fn read_bounded<R: AsyncRead + Unpin>(mut reader: R, limit: u64,
+    sender: Option<&ProgressSender>, stream: &str) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    reader.take(limit + 1).read_to_end(&mut bytes).await?;
-    if bytes.len() as u64 > limit { return Err(io::Error::other("Git output exceeded limit")); }
+    let mut buffer = [0u8; 4096];
+    let mut pending = Vec::new();
+    loop {
+        let count = reader.read(&mut buffer).await?;
+        if count == 0 { break; }
+        if bytes.len() as u64 + count as u64 > limit { return Err(io::Error::other("Git output exceeded limit")); }
+        bytes.extend_from_slice(&buffer[..count]);
+        if let Some(tx) = sender {
+            for &byte in &buffer[..count] {
+                if byte == b'\n' || byte == b'\r' || pending.len() >= 8192 {
+                    if !pending.is_empty() {
+                        tx.send(event_line(json!({"type":"output","stream":stream,"text":String::from_utf8_lossy(&pending)})))
+                            .await.map_err(|_| io::Error::new(io::ErrorKind::Interrupted,"Git connection closed"))?;
+                        pending.clear();
+                    }
+                    if byte == b'\n' || byte == b'\r' { continue; }
+                }
+                pending.push(byte);
+            }
+        }
+    }
+    if let Some(tx) = sender {
+        if !pending.is_empty() {
+            tx.send(event_line(json!({"type":"output","stream":stream,"text":String::from_utf8_lossy(&pending)})))
+                .await.map_err(|_| io::Error::new(io::ErrorKind::Interrupted,"Git connection closed"))?;
+        }
+    }
     Ok(bytes)
 }
 
 async fn run_owned(binding: Arc<Binding>, dir: &str, args: &[&str]) -> io::Result<(bool, String, String)> {
+    run_owned_live(binding, dir, args, None).await
+}
+
+pub(super) async fn run_owned_live(binding: Arc<Binding>, dir: &str, args: &[&str],
+    sender: Option<&ProgressSender>) -> io::Result<(bool, String, String)> {
     let root = binding.root.canonicalize()?;
     let project = Path::new(dir).canonicalize()?;
     let relative = project.strip_prefix(&root).map_err(|_| io::Error::other("Git project is outside shared workspace"))?;
@@ -190,13 +222,13 @@ async fn run_owned(binding: Arc<Binding>, dir: &str, args: &[&str]) -> io::Resul
     argv.extend(["-C".to_owned(), guest.to_string_lossy().into_owned()]);
     argv.extend(args.iter().map(|v| (*v).to_owned()));
     let deadline = if args.iter().any(|arg| matches!(*arg, "push" | "pull" | "fetch")) { 600 } else { 90 };
-    let (ok,stdout,stderr)=run_raw(&binding,argv,b"",deadline,16*1024*1024).await?;
+    let (ok,stdout,stderr)=run_raw(&binding,argv,b"",deadline,16*1024*1024,sender).await?;
     Ok((ok,String::from_utf8_lossy(&stdout).into_owned(),String::from_utf8_lossy(&stderr).into_owned()))
 }
 
 /// Reusable supervised stdio runner for Git plumbing (including NUL input
 /// and binary output). Only authenticated internal bindings can call it.
-async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u64, limit:u64)
+async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u64, limit:u64, sender: Option<&ProgressSender>)
     -> io::Result<(bool,Vec<u8>,Vec<u8>)> {
     let launch = serde_json::to_vec(&json!({
         "argv": argv, "env": binding.plan.env, "owned_tree": true,
@@ -213,6 +245,7 @@ async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u6
     let mut reader = child.stdout.take().ok_or_else(|| io::Error::other("Git stdout pipe missing"))?;
     let stderr = child.stderr.take().ok_or_else(|| io::Error::other("Git stderr pipe missing"))?;
     let result = timeout(Duration::from_secs(deadline), async {
+        let execute = async {
         let expected = format!("AGCLIO/1 {nonce} {parent}\n");
         let mut handshake = vec![0; expected.len()];
         timeout(Duration::from_secs(3), reader.read_exact(&mut handshake)).await??;
@@ -226,9 +259,18 @@ async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u6
             writer.shutdown().await
         };
         let (_, status, stdout, stderr) = tokio::try_join!(
-            send, child.wait(), read_bounded(reader, limit), read_bounded(stderr, limit.min(1024 * 1024))
+            send, child.wait(), read_bounded(reader, limit, sender, "stdout"), read_bounded(stderr, limit.min(1024 * 1024), sender, "stderr")
         )?;
         Ok((status.success(), stdout, stderr))
+        };
+        if let Some(tx) = sender {
+            tokio::select! {
+                result = execute => result,
+                _ = tx.closed() => Err(io::Error::new(io::ErrorKind::Interrupted, "Git connection closed")),
+            }
+        } else {
+            execute.await
+        }
     }).await;
     match result {
         Ok(Ok(result)) => Ok(result),

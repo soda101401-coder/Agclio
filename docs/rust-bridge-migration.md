@@ -250,3 +250,6 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 
 ### 跨挂载点移动收口
 - 同文件系统继续使用 renameat/renameat2；仅 EXDEV 时，普通单硬链接文件复用现有 Stage、64KiB 进度及取消，保留模式、所有权一致性及时间戳检查，拒绝无法保留的扩展属性/特殊权限。完整复制并同步、原子发布、目标目录同步后才尝试移除源；比较 dev/ino/size/mtime/ctime 等，先将源原子移入同文件系统私有暂存再核对、删除，失败尝试无覆盖恢复原名，若恢复冲突则保留并报告恢复路径。取消或源变化时已发布的副本可能保留。运行中的 Agent 持有打开 fd 时仍存在最后检查与删除间的并发修改窗口，不宣称事务保证。跨挂载目录、符号链接、硬链接及复杂元数据暂不自动删除源，保留明确错误和手动复制路径。参考 https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html 与 https://man7.org/linux/man-pages/man2/renameat2.2.html 。未构建、未运行测试。
+
+### Git 原生远程操作实时输出
+- Push/Pull 在原 HTTP 接口通过 `Accept: application/x-ndjson` 协商原生 stdout/stderr 输出与最终结果；`--progress` 强制 Git 在非 TTY 输出真实进度，保留 push.autoSetupRemote 及用户配置。捕获既有 runtime generation/binding，复用 stdio-v1 监管、并发读双流、有界输出、600s 超时及 SIGTERM 清理；连接关闭触发同一清理流程，不另建执行器。Android 使用独立无响应体日志的流式 transport、现有 Git 结果窗口和取消操作，旧 Go/远端客户端 JSON 不变。取消不代表撤销远端已完成的 push 或 pull，需刷新核对。输出按 CR/LF 分割，超长行分片，UI 保留最近 24k 字符，不持久化。参考 https://git-scm.com/docs/git-push https://git-scm.com/docs/git-pull https://docs.rs/tokio/latest/tokio/sync/mpsc/struct.Sender.html 。未构建、未运行测试。
