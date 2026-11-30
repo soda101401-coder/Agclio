@@ -230,9 +230,6 @@ fn head_changed(before:&str,after:&str)->bool{
     if old_sha==old_branch.chars().take(10).collect::<String>(){return false;}
     old_sha!=new_sha
 }
-fn legacy_unit_key(key:&str)->bool{
-    key=="root"||key.strip_prefix('u').is_some_and(|s|s.len()==16&&s.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)))
-}
 fn split_z(raw:&[u8])->Result<Vec<&str>>{
     raw.split(|b|*b==0).filter(|v|!v.is_empty()).map(|v|std::str::from_utf8(v).map_err(io::Error::other)).collect()
 }
@@ -566,25 +563,15 @@ impl<'a> Store<'a>{
         }
         let dropped=self.drop_records(&ids,forget)?;
         if all{
-            // Go's incremental snapshot indices root additional trees under
-            // refs/antigem/last. Rust uses scratch indices, so after an
-            // explicit delete-all these legacy roots must not retain objects.
-            // Do not remove any unrecognized reference or user repository.
-            let git=self.git(None,None);
-            let refs=git.run(&["for-each-ref","--format=%(refname)","refs/antigem/last/"],b"")?;
-            let refs=std::str::from_utf8(&refs).map_err(io::Error::other)?;
-            for reference in refs.lines(){
-                if reference.strip_prefix("refs/antigem/last/").is_some_and(legacy_unit_key){
-                    git.run(&["update-ref","-d",reference],b"")?;
-                }
+            // Go's delete-all removes the entire private shadow store.
+            // Atomically retire the empty store before recursive removal,
+            // so interruption cannot leave a half-deleted active store.
+            let retired=retire_store(&self.state.home_dir,&self.dir)?;
+            let mut result=json!({"deleted":dropped,"size_before":before,"size_after":0});
+            if let Err(e)=fs::remove_dir_all(retired){
+                result["cleanup_error"]=json!(e.to_string());
             }
-            for entry in fs::read_dir(self.dir.join("index"))?{
-                let entry=entry?;
-                if entry.file_name().to_str().is_some_and(legacy_unit_key)&&entry.file_type()?.is_file(){
-                    fs::remove_file(entry.path())?;
-                }
-            }
-            git.run(&["-c","pack.threads=1","gc","--quiet","--prune=now"],b"")?;
+            return Ok(json!({"success":true,"result":result}));
         }
         let after=tree_size(&self.dir)?;
         Ok(json!({"success":true,"result":{"deleted":dropped,"size_before":before,"size_after":after}}))
@@ -858,19 +845,59 @@ fn apply_file(plan:&RestoreFile)->Result<()>{
 }
 
 fn shown(unit:&str,file:&str)->String{if unit=="."{file.to_owned()}else{format!("{unit}/{file}")}}
+const RETIRED_PREFIX:&str=".rust-deleted-";
+fn valid_retired_name(name:&str)->bool{
+    let Some(rest)=name.strip_prefix(RETIRED_PREFIX)else{return false;};
+    let Some((key,nonce))=rest.split_once('-')else{return false;};
+    let Some((time,random))=nonce.split_once('-')else{return false;};
+    let hex=|s:&str|!s.is_empty()&&s.bytes().all(|b|b.is_ascii_hexdigit());
+    key.len()==16&&hex(key)&&time.len()<=16&&hex(time)&&random.len()==32&&hex(random)
+}
+fn retire_store(root:&Path,dir:&Path)->Result<PathBuf>{
+    let projects=root.join(".antigem_bridge/checkpoints/projects");
+    let parent=projects.parent().unwrap();
+    let key=dir.file_name().and_then(|s|s.to_str()).ok_or_else(||invalid("invalid checkpoint directory"))?;
+    if dir.parent()!=Some(projects.as_path())||key.len()!=16||!key.bytes().all(|b|b.is_ascii_hexdigit()){
+        return Err(invalid("invalid checkpoint directory"));
+    }
+    let retired=parent.join(format!("{RETIRED_PREFIX}{key}-{}",id()?));
+    if fs::symlink_metadata(&retired).is_ok(){return Err(invalid("checkpoint retirement collision"));}
+    fs::rename(dir,&retired)?;
+    fs::File::open(&projects)?.sync_all()?;
+    fs::File::open(parent)?.sync_all()?;
+    Ok(retired)
+}
+fn cleanup_retired(root:&Path,errors:&mut Vec<Value>)->Result<()>{
+    target(root,Path::new(".antigem_bridge/checkpoints/.sentinel"),false)?;
+    let entries=match fs::read_dir(root.join(".antigem_bridge/checkpoints")){
+        Ok(entries)=>entries,
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(()),
+        Err(e)=>return Err(e),
+    };
+    for entry in entries{
+        let entry=entry?;
+        let name=entry.file_name().to_string_lossy().into_owned();
+        if !valid_retired_name(&name){continue;}
+        let result=if entry.file_type()?.is_dir(){fs::remove_dir_all(entry.path())}
+            else{Err(invalid("invalid retired checkpoint directory"))};
+        if let Err(e)=result{errors.push(json!({"retired":name,"error":e.to_string()}));}
+    }
+    Ok(())
+}
 /// Run retention for every existing shadow store in this HOME, under the
 /// caller's existing persistence scope and transaction lock. Each project
 /// reports its own failure so a damaged store cannot block other projects.
 pub(super) fn cleanup_projects(state:&SharedStoreState,settings:&Value)->Result<Value>{
     let root=&state.home_dir;
+    let mut errors=Vec::new();
+    cleanup_retired(root,&mut errors)?;
     let relative=".antigem_bridge/checkpoints/projects";
     target(root,Path::new(&format!("{relative}/.sentinel")),false)?;
     let entries=match fs::read_dir(root.join(relative)){
         Ok(entries)=>entries,
-        Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(json!({"pruned":0,"errors":[]})),
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(json!({"pruned":0,"errors":errors})),
         Err(e)=>return Err(e),
     };
-    let mut errors=Vec::new();
     let mut pruned=0usize;
     for entry in entries{
         let entry=entry?;
@@ -969,11 +996,10 @@ mod tests{
         assert!(!head_changed("","main@0123456789"));
     }
     #[test]
-    fn legacy_unit_keys_are_narrow(){
-        assert!(legacy_unit_key("root"));
-        assert!(legacy_unit_key("u0123456789abcdef"));
-        assert!(!legacy_unit_key("rust-0123456789abcdef"));
-        assert!(!legacy_unit_key("u0123456789abcdeg"));
+    fn retired_store_names_are_narrow(){
+        assert!(valid_retired_name(".rust-deleted-0123456789abcdef-1234-0123456789abcdef0123456789abcdef"));
+        assert!(!valid_retired_name(".rust-deleted-0123456789abcdef"));
+        assert!(!valid_retired_name(".rust-deleted-0123456789abcdef-1234-0123456789abcdef0123456789abcdeg"));
     }
     #[test]
     fn snapshot_uses_current_ignore_rules_and_preserves_new_nested_repository(){
@@ -1099,10 +1125,11 @@ mod tests{
         let all=dispatch(&state,"delete",&json!({"project":project,"all":true})).unwrap();
         assert_eq!(all["result"]["deleted"],2);
         assert!(!legacy_index.exists());
-        let store=Store::open(&state,project.to_str().unwrap().to_owned(),settings(&state).unwrap(),false).unwrap();
-        assert!(store.git(None,None).run(&["for-each-ref","--format=%(refname)","refs/antigem/last/"],b"").unwrap().is_empty());
-        assert!(store.records.is_empty());
-        assert!(dir.exists());
+        assert!(!dir.exists());
+        assert_eq!(all["result"]["size_after"],0);
+        assert!(Store::open(&state,project.to_str().unwrap().to_owned(),settings(&state).unwrap(),false).is_err());
+        let fresh=dispatch(&state,"turn",&json!({"project":project,"agent":"codex","chat_id":"c","key":"fresh"})).unwrap();
+        assert_eq!(fresh["result"]["tracked"],true);
         assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"after\n");
     }
 }
