@@ -71,6 +71,7 @@ jobs:
         if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}
         run: ./gradlew :app:compileDebugKotlin --console=plain --max-workers=2
       - name: Cache Rust workspace compiler inputs
+        if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}
         uses: actions/cache@v4
         with:
           path: |
