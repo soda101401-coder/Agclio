@@ -448,7 +448,9 @@ class CodexBridgeClient(
     }
 
     suspend fun cliJob(): Result<CodexCliJob?> = runCatching {
-        CodexJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build())).job
+        val r = CodexJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
+        if (!r.success) error(r.error ?: "无法读取 CLI 任务")
+        r.job
     }
 
     /** Stores the attachment in the active Codex runtime and returns its CLI-visible path. */
