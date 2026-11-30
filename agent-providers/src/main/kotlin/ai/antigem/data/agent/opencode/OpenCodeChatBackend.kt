@@ -1004,6 +1004,7 @@ class OpenCodeChatBackend(
         }
         publishNativeRevert(id, scope, sessionInfo)
         sessionInfo?.let { s ->
+            if (s.str("id") == id) updateNativeLocation(s)
             OpenCodeTranscript.modelRef(s.o("model"))?.let {
                 _selectedModelId.value = it
                 _variant.value = s.o("model").str("variant")
@@ -1043,6 +1044,10 @@ class OpenCodeChatBackend(
         if (content.isBlank() && atts.isEmpty()) return
         val conv = store.currentConversation.value ?: return
         if (conv.agent != AgentKind.OPENCODE) return
+        if (_nativeInbox.value.sessionId == conv.id && _nativeInbox.value.items.any { it.type == "move" }) {
+            _toasts.tryEmit("原生会话移动尚未完成，请等待工作区更新或取消待处理移动。")
+            return
+        }
         if (_state.value.isBlocking) {
             _toasts.tryEmit("OpenCode 不可用：${_state.value.label}。请检查设置 → OpenCode。")
             return
@@ -1287,7 +1292,7 @@ class OpenCodeChatBackend(
         internal val submitted = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 
-    private fun nativeImportDirectory(): String? = defaultWorkspaceUri().removePrefix("file://")
+    private fun nativeTransferDirectory(): String? = defaultWorkspaceUri().removePrefix("file://")
         .takeIf { it.startsWith("/") }
         ?.let { ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(application, it) }
 
@@ -1297,7 +1302,7 @@ class OpenCodeChatBackend(
             check(location.native && location.connection?.operations?.contains("experimental.session.import") == true) {
                 "当前 OpenCode 版本不支持原生会话导入。"
             }
-            val directory = nativeImportDirectory() ?: error("请先通过现有工作区入口选择目标项目。")
+            val directory = nativeTransferDirectory() ?: error("请先通过现有工作区入口选择目标项目。")
             require(text.toByteArray(Charsets.UTF_8).size <= 16 * 1024 * 1024) { "归档超过 16 MiB 上限。" }
             val root = OpenCodeJson.parseToJsonElement(text).obj() ?: error("不是 OpenCode JSON 归档。")
             val data = if (root.containsKey("data")) root.o("data") ?: error("归档 data 无效。") else root
@@ -1306,7 +1311,7 @@ class OpenCodeChatBackend(
             val id = info.str("id")?.takeIf { it.isNotBlank() } ?: error("归档缺少会话 ID。")
             require(messages.all { it is JsonObject }) { "归档包含无效消息记录。" }
             client.verifyLocation(location)
-            check(nativeImportDirectory() == directory) { "目标工作区已切换，请重新选择文件。" }
+            check(nativeTransferDirectory() == directory) { "目标工作区已切换，请重新选择文件。" }
             NativeImportReview(id, info.str("title").orEmpty(), messages.size, info.str("parentID"),
                 directory, info["permissions"] != null && info["permissions"] != JsonNull, info, messages, location)
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
@@ -1315,12 +1320,86 @@ class OpenCodeChatBackend(
     suspend fun confirmNativeImport(review: NativeImportReview): Result<String> = withContext(worker) {
         runCatching {
             client.verifyLocation(review.location)
-            check(nativeImportDirectory() == review.directory) { "目标工作区已切换，请重新审阅。" }
+            check(nativeTransferDirectory() == review.directory) { "目标工作区已切换，请重新审阅。" }
             check(review.submitted.compareAndSet(false, true)) { "该审阅已经提交，请先刷新原生历史。" }
             val id = client.importNativeSession(review.info, review.messages, review.directory, review.location).getOrThrow()
             scheduleRefresh()
             id
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    class NativeMoveReview internal constructor(
+        val id: String, val title: String, val source: String, val destination: String,
+        internal val location: OpenCodeBridgeClient.McpLocation
+    ) {
+        internal val submitted = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+
+    private suspend fun readMoveSource(id: String, location: OpenCodeBridgeClient.McpLocation): JsonObject {
+        check(client.sameServer(sessionListScope, location) && lastServerList.any { it.id == id }) {
+            "原生会话列表已失效，请刷新。"
+        }
+        check(store.currentConversation.value?.id != id) { "请先离开要移动的聊天，再操作历史记录。" }
+        val active = client.get("/session/active", location).getOrThrow().obj().o("data")
+            ?: error("无法确认原生运行状态。")
+        val inbox = client.get("/session/$id/inbox", location).getOrThrow().obj().a("data")
+            ?: error("无法确认原生待处理任务。")
+        val session = client.get("/session/$id", location).getOrThrow().obj().o("data")
+            ?: error("无法确认原生会话位置。")
+        check(session.str("id") == id && session.str("parentID").isNullOrBlank()) { "仅支持从根会话发起移动。" }
+        check(!active.containsKey(id) && inbox.isEmpty() &&
+            (session["revert"] == null || session["revert"] == JsonNull) &&
+            store.currentConversation.value?.id != id) { "会话有正在执行或待处理的任务、暂存回退，或已打开，请先处理。" }
+        return session
+    }
+
+    suspend fun prepareNativeMove(id: String): Result<NativeMoveReview> = withContext(worker) {
+        runCatching {
+            val location = client.mcpLocation(null)
+            check(location.supportsNativeOperation("session.move") && location.supportsNativeOperation("session.inbox.list")) {
+                "当前 OpenCode 未声明兼容的移动与待处理任务接口。"
+            }
+            val destination = nativeTransferDirectory() ?: error("请先通过工作区入口选择目标项目。")
+            val session = readMoveSource(id, location)
+            val source = session.o("location").str("directory") ?: error("会话缺少源目录。")
+            check(source != destination) { "会话已在该工作区。" }
+            check(nativeTransferDirectory() == destination) { "目标项目已切换，请重新审阅。" }
+            client.verifyLocation(location)
+            NativeMoveReview(id, session.str("title").orEmpty(), source, destination, location)
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    /** true means the root location was confirmed; false means accepted but not yet observed. */
+    suspend fun confirmNativeMove(review: NativeMoveReview): Result<Boolean> = withContext(worker) {
+        runCatching {
+            client.verifyLocation(review.location)
+            val before = readMoveSource(review.id, review.location)
+            check(before.o("location").str("directory") == review.source &&
+                nativeTransferDirectory() == review.destination) { "源会话或目标工作区已变化，请重新审阅。" }
+            check(review.submitted.compareAndSet(false, true)) { "移动请求已经提交，请先检查历史和待处理任务。" }
+            try {
+                client.moveNativeSession(review.id, review.destination, review.location).getOrThrow()
+                val after = client.get("/session/${review.id}", review.location).getOrNull().obj().o("data")
+                val confirmed = after.str("id") == review.id &&
+                    after.o("location").str("directory") == review.destination
+                if (confirmed && after != null) updateNativeLocation(after)
+                confirmed
+            } finally { scheduleRefresh() }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    /** A native location change also updates the active chat's app-side workspace metadata. */
+    private fun updateNativeLocation(session: JsonObject) {
+        val id = session.str("id") ?: return
+        val directory = session.o("location").str("directory")?.takeIf { it.startsWith("/") } ?: return
+        val uri = "file://$directory"
+        lastServerList = lastServerList.map {
+            if (it.id == id) it.copy(workspaceUri = uri, workingDirectory = directory) else it
+        }
+        store.currentConversation.value?.takeIf { it.id == id && it.agent == AgentKind.OPENCODE }?.let {
+            store.currentConversation.value = it.copy(workspaceUri = uri, workingDirectory = directory)
+        }
+        publishConversations()
     }
 
     /** Messages of a chat that is not open (export / share from the sidebar). */
@@ -1627,7 +1706,11 @@ class OpenCodeChatBackend(
                 return
             }
             "skill.updated", "command.updated" -> refreshSlashCommands()
-            "session.created", "session.deleted", "session.forked", "session.archived", "session.unarchived", "session.moved" -> scheduleRefresh()
+            "session.created", "session.deleted", "session.forked", "session.archived", "session.unarchived" -> scheduleRefresh()
+            "session.moved" -> {
+                scheduleRefresh()
+                if (sid != null && sid == attachedId) backendScope.launch(worker) { if (attachedId == sid) reload(sid) }
+            }
             "session.execution.started", "session.retry.scheduled" -> sid?.let {
                 if (running.add(it)) publishConversations()
             }

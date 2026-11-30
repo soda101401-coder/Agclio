@@ -362,6 +362,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val p = path.substringBefore('?').split('/').filter { it.isNotEmpty() }
         if (p.size >= 3 && p[0] == "session") {
             return when {
+                p.size == 3 && p[2] == "move" && method == "POST" -> "session.move"
                 p.size == 3 && p[2] == "context" && method == "GET" -> "session.context"
                 p.size == 3 && p[2] == "compact" && method == "POST" -> "session.compact"
                 p.size == 3 && p[2] == "inbox" && method == "GET" -> "session.inbox.list"
@@ -791,6 +792,18 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
         id
     }.onFailure { if (it is CancellationException) throw it }
+
+    /** A 204 only acknowledges admission; the native runner may move at a later boundary. */
+    internal suspend fun moveNativeSession(id: String, directory: String, location: McpLocation): Result<Unit> =
+        runCatching {
+            check(location.supportsNativeOperation("session.move")) { "当前原生 OpenCode 不支持会话移动。" }
+            require(directory.startsWith("/") && '\u0000' !in directory)
+            post("/session/${segment(id)}/move", buildJsonObject {
+                put("directory", JsonPrimitive(directory))
+                put("delivery", JsonPrimitive("queue"))
+            }, location).getOrThrow()
+            Unit
+        }.onFailure { if (it is CancellationException) throw it }
 
     /** Runtime-only controls, deliberately distinct from persisted app assignments. */
     suspend fun setMcpConnected(name: String, enabled: Boolean, location: McpLocation): Result<Unit> =

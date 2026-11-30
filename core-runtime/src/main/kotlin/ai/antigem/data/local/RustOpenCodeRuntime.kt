@@ -66,6 +66,7 @@ object RustOpenCodeRuntime {
         Operation("/api/permission/saved/{id}", "delete", "permission.saved.remove"),
         Operation("/api/experimental/session/{sessionID}/export", "get", "experimental.session.export"),
         Operation("/api/experimental/session/import", "post", "experimental.session.import"),
+        Operation("/api/session/{sessionID}/move", "post", "session.move"),
         Operation("/api/session/{sessionID}/context", "get", "session.context"),
         Operation("/api/session/{sessionID}/compact", "post", "session.compact"),
         Operation("/api/session/{sessionID}/inbox", "get", "session.inbox.list"),
@@ -146,7 +147,7 @@ object RustOpenCodeRuntime {
         if (op.id == "pty.connect") return endpoint.opt("x-websocket") == true
         if (op.id !in setOf("session.revert.stage", "session.inbox.update", "session.permission.reply",
                 "pty.create", "pty.update", "session.compact", "permission.saved.update",
-                "experimental.session.import")) return true
+                "experimental.session.import", "session.move")) return true
         val request = resolveSchema(document, endpoint.optJSONObject("requestBody")) ?: return false
         val body = resolveSchema(document,
             request.optJSONObject("content")?.optJSONObject("application/json")?.optJSONObject("schema")) ?: return false
@@ -177,6 +178,8 @@ object RustOpenCodeRuntime {
                 acceptsValues(document, properties.optJSONObject("decision"), setOf("once", "always", "reject")) &&
                 acceptsType(document, properties.optJSONObject("message"), "string")
             "permission.saved.update" -> type("action", "string") && type("resource", "string")
+            "session.move" -> requires("directory") && type("directory", "string") &&
+                acceptsValues(document, properties.optJSONObject("delivery"), setOf("steer", "queue"))
             "experimental.session.import" -> requires("info") && requires("messages") &&
                 type("info", "object") && type("messages", "array") &&
                 acceptsType(document, schemaProperty(document, properties.optJSONObject("location"), "directory"), "string")
@@ -216,7 +219,7 @@ object RustOpenCodeRuntime {
     }
 
     private fun supportsResponse(document: JSONObject, op: Operation, endpoint: JSONObject): Boolean {
-        if (op.id == "permission.saved.remove")
+        if (op.id == "permission.saved.remove" || op.id == "session.move")
             return endpoint.optJSONObject("responses")?.has("204") == true
         if (op.id !in setOf("mcp.list", "mcp.resource.catalog", "permission.saved.list", "permission.saved.update",
                 "experimental.session.export", "experimental.session.import")) return true

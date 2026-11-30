@@ -1557,6 +1557,11 @@ private fun ChatHistoryItemRow(
                     DsActionItem(text = { Text("导出脱敏 JSON") }, onClick = dismissThen { nativeExport = true })
                     DsActionItem(text = { Text("备份原始 JSON") }, onClick = dismissThen { nativeExport = false })
                 }
+                if (conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE && conv.acpProvider == null &&
+                    !conv.paseo && !isSubagent && !isSelected && !isActivelyRunning && claudeActions?.moveOpenCode != null) {
+                    DsActionItem(text = { Text("移动到当前工作区") },
+                        onClick = dismissThen { claudeActions.moveOpenCode?.invoke(conv.id) })
+                }
                 DsActionItem(
                     text = { Text(stringResource(R.string.share_text)) },
                     leadingIcon = {
@@ -2019,5 +2024,6 @@ class ClaudeDrawerActions(
     val restart: (String, (String) -> Unit) -> Unit,
     /** Archives (true) or unarchives (false) a chat of any agent. */
     val archive: (String, Boolean) -> Unit = { _, _ -> },
-    val exportOpenCode: (suspend (String, Boolean) -> Result<String>)? = null
+    val exportOpenCode: (suspend (String, Boolean) -> Result<String>)? = null,
+    val moveOpenCode: ((String) -> Unit)? = null
 )

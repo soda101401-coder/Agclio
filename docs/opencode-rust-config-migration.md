@@ -93,3 +93,7 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 ## 阶段十七：原生会话导入
 
 按 [官方 SessionTransfer](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/session/transfer.ts)、[协议](https://github.com/anomalyco/opencode/blob/dev/packages/protocol/src/groups/session.ts) 与 [社区双服务验证](https://github.com/Eslamasabry/opencode-mobile-next/blob/master/docs/verification/import-beta-18600.md) 接入 POST /api/experimental/session/import。复用现有历史过滤器、SAF 文件选择、工作区项目入口与确认组件；OpenCode 历史筛选下新增导入。接受官方 data envelope 或裸 info/messages，保留原生字段和 ID，16 MiB 上限，审阅目标为当前选中项目的运行环境路径，提交前再核对目标和服务代次。提示父会话先导入、权限配置可信来源、脱敏不可还原及工作区文件/快照不随导入恢复。由官方服务负责冲突、解码及事务；不复制数据库、不自动生成 ID、不自动重试、不切换正在使用的聊天。响应身份和位置核验后刷新原生历史。未构建、未运行测试，跨项目移动另处理。
+
+## 阶段十八：原生跨项目会话移动
+
+对照 [官方 Session API](https://github.com/anomalyco/opencode/blob/dev/packages/protocol/src/groups/session.ts)、[SessionMove 服务](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/session/move.ts)、[原生 Inbox](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/session/inbox.ts) 和 [社区迁移矩阵](https://github.com/Eslamasabry/opencode-mobile-next/blob/master/docs/opencode2-port-matrix.md)。使用 POST /api/session/{sessionID}/move，能力协商验证 directory、delivery 及 204。复用项目选择、历史菜单和原生待处理队列；先选择目标工作区，从非当前、空闲根会话发起移动，审阅源/目标及服务代次，确认前再读原生状态并排除暂存回退、待处理任务。提交 queue 由官方运行边界执行，204 不冒充位置已改变；重新读取根会话确认或提示待处理，SSE session.moved 触发历史刷新及当前会话位置同步。原生服务可能递归移动子会话但对子会话失败仅记录日志，故不宣称整体成功。不移动项目文件、公共快照、数据库或附件仓库，不自动重试。仅在已读到 pending move 的当前会话阻止新输入；跨客户端仍无 CAS，进入尚未同步的会话存在竞争窗口，需真机验证。未构建、未运行测试。
