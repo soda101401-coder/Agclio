@@ -132,7 +132,7 @@ impl HubManager {
     /// Staged internal entry point. The eventual caller must first complete
     /// security-header preparation and acquire the exclusive Hub owner lease.
     /// Never adopt or kill an already listening external process.
-    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, mut image: PrivateHubImage, guest: Option<(&str, &Path)>, home: PathBuf) -> io::Result<HubStatus> {
+    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, mut image: PrivateHubImage, guest: Option<(&str, &Path)>, native_record: Option<&Path>, home: PathBuf) -> io::Result<HubStatus> {
         let mut active = self.active.lock().await;
         if let Some(previous) = active.as_ref() {
             if !matches!(*previous.done.borrow(), Some(HubPhase::Stopped | HubPhase::Exited(_))) {
@@ -151,7 +151,7 @@ impl HubManager {
                    plan.argv.get(3).map(|arg| Path::new(arg)) == Some(image.path()))) {
                 return Err(io::Error::other("Hub launch does not use the prepared image"));
             }
-            None
+            native_record.map(Path::to_owned)
         };
         let frame = plan.frame()?;
         // This is only an occupancy check, not proof that a later listener
