@@ -774,17 +774,36 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     suspend fun selectInstalledAgyVersion(version: String) = withContext(Dispatchers.Main.immediate) {
         check(!AuthPreferences.currentRemoteMode && LocalCliJobs.available(app))
         val runtime = RuntimeEnvironments.current(app)
-        check(runtime.isInstalled && RuntimeEnvironments.independentDistro(runtime) != null)
+        check(RuntimeEnvironments.supportsManagedAgy(app, runtime))
         val operation = beginAgyAuthentication()
+        AgyAccounts.versionChanging = true
         try {
-            // The app-owned component operation may have committed even if the settings
-            // page is dismissed. Hold the gate until its actual completion.
-            withContext(NonCancellable) { LocalCliJobs.selectInstalledVersion(app, "agy", version) }
+            withContext(NonCancellable) {
+                LocalCliJobs.selectInstalledVersion(app, "agy", version)
+                ai.antigem.data.local.LocalServerManager.applySelectedAgyRelease(app, runtime.identity)
+            }
             check(RuntimeEnvironments.current(app).id == runtime.id) { "运行环境已切换，请重新检查" }
         } finally {
+            AgyAccounts.versionChanging = false
             finishAgyTerminalLogin(operation)
         }
     }
+
+    suspend fun applySelectedAgyRelease(origin: ai.antigem.data.local.RuntimeEnvironmentIdentity) =
+        withContext(Dispatchers.Main.immediate) {
+            check(RuntimeEnvironments.current(app).identity == origin) { "运行环境已切换，请重新检查" }
+            val operation = beginAgyAuthentication()
+            AgyAccounts.versionChanging = true
+            try {
+                withContext(NonCancellable) {
+                    ai.antigem.data.local.LocalServerManager.applySelectedAgyRelease(app, origin)
+                }
+                Unit
+            } finally {
+                AgyAccounts.versionChanging = false
+                finishAgyTerminalLogin(operation)
+            }
+        }
 
     fun finishAgyTerminalLogin(id: String) {
         if (agyAuthOperation != id) return

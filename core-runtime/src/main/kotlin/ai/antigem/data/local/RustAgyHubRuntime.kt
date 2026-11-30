@@ -23,6 +23,7 @@ internal object RustAgyHubRuntime {
         val framedToken: String,
         val guest: Guest? = null,
         val imageArgIndex: Int = 0,
+        val componentVersion: String? = null,
     ) {
         fun abandon() { guest?.close() }
     }
@@ -125,8 +126,12 @@ internal object RustAgyHubRuntime {
     // The CLI component belongs to the selected execution environment, not
     // to the legacy Go bridge executable or its installation status.
     fun cliName(context: Context, runtime: RuntimeEnvironment): String = when (runtime) {
-        is RuntimeEnvironment.Termux -> AuthPreferences.getInstance(context)
-            .getAgyBinaryPathSync().trim().ifBlank { AuthPreferences.DEFAULT_AGY_BINARY_PATH }
+        is RuntimeEnvironment.Termux -> AuthPreferences.getInstance(context).getAgyBinaryPathSync().trim()
+            .ifBlank { AuthPreferences.DEFAULT_AGY_BINARY_PATH }.let { configured ->
+                if (configured == AuthPreferences.DEFAULT_AGY_BINARY_PATH || configured == "agy")
+                    RuntimeEnvironments.resolveManagedCli(runtime, "agy") ?: configured
+                else configured
+            }
         is RuntimeEnvironment.IndependentLinux -> "${runtime.homePath}/.local/bin/agy"
         else -> error("Unsupported Rust Hub execution environment")
     }
@@ -160,7 +165,8 @@ internal object RustAgyHubRuntime {
                 File(home, ".local/bin").absolutePath, defaults["PATH"].orEmpty()).joinToString(":"),
             "AGY_ENABLE_HUB" to "1", "ANTIGRAVITY_VSCODE_HOST" to "1",
             "ANTIGRAVITY_AUTH_SUCCESS_APP" to "vscode", "CI" to "1",
-            "AGY_NO_UPDATE_PROMPT" to "1", "DEBIAN_FRONTEND" to "noninteractive",
+            "AGY_NO_UPDATE_PROMPT" to "1", "AGY_CLI_DISABLE_AUTO_UPDATE" to "true",
+            "DEBIAN_FRONTEND" to "noninteractive",
         )
         val args = buildList {
             addAll(listOf(source.absolutePath, "--hub", "--hub-port=$port", "--app_data_dir=antigravity-cli"))
@@ -179,7 +185,8 @@ internal object RustAgyHubRuntime {
         val launchEnv = env.toMutableMap().also { loader?.sanitize(it) }
         return Plan(runtime.identity, loader?.argv ?: args, home, launchEnv, port, fingerprint(source),
             AuthPreferences.getInstance(context).getSecurityTokenSync(),
-            imageArgIndex = if (loader == null) 0 else 3)
+            imageArgIndex = if (loader == null) 0 else 3,
+            componentVersion = SharedTools.portableAgyBinary(context)?.takeIf { it == source }?.parentFile?.name)
     }
 
     private fun fingerprint(source: File): String {
@@ -215,8 +222,10 @@ internal object RustAgyHubRuntime {
         val lease = LinuxEnvironmentLease.use(context, runtime.distro)
         try {
             val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
-            val guestSource = runtime.prepareManagedAgy() ?: runtime.resolveManagedCli("agy")
-                ?: runtime.resolveExecutable(name.ifBlank { "agy" }, runtime.homePath)
+            val managedVersion = SharedTools.configuredCliVersion(context, "agy")
+            val managedSource = runtime.prepareManagedAgy() ?: runtime.resolveManagedCli("agy")
+            check(managedVersion == null || managedSource != null) { "Selected AGY component unavailable in guest" }
+            val guestSource = managedSource ?: runtime.resolveExecutable(name.ifBlank { "agy" }, runtime.homePath)
             check(guestSource.startsWith("/"))
             val source = File(root, guestSource.removePrefix("/")).canonicalFile
             check(source.toPath().startsWith(root.toPath()) && source.isFile && source.canExecute())
@@ -245,7 +254,8 @@ internal object RustAgyHubRuntime {
             val guest = Guest(context.applicationContext, runtime.distro, source, executor, lease)
             return Plan(runtime.identity, hostArgv, File(launch.cwd), launch.environment.associate {
                 it.substringBefore('=') to it.substringAfter('=')
-            }, port, fingerprint(source), AuthPreferences.getInstance(context).getSecurityTokenSync(), guest)
+            }, port, fingerprint(source), AuthPreferences.getInstance(context).getSecurityTokenSync(), guest,
+                componentVersion = managedVersion.takeIf { managedSource != null })
         } catch (failure: Exception) {
             lease.close()
             throw failure

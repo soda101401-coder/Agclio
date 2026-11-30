@@ -181,6 +181,22 @@ object LocalCliJobs {
             return
         }
 
+        if (agent == "agy") {
+            // The selected release is already saved. Activation has its own
+            // outcome and must not silently interrupt a native turn.
+            try {
+                if (!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin &&
+                    RuntimeEnvironments.supportsManagedAgy(context, RuntimeEnvironments.current(context))) {
+                    RuntimeBridgeHooks.applyAgyRelease(context, origin)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                append(agent, "AGY release saved; apply when idle: " + (failure.message ?: "runtime unavailable"))
+            }
+            return
+        }
+
         if (!refreshLegacyBinding) return
 
         // Installation is already terminal. Refreshing a legacy guest binding

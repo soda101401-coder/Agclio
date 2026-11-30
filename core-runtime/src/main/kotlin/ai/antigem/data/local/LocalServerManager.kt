@@ -63,6 +63,7 @@ object LocalServerManager {
         val port: Int? = null,
         val hostGeneration: String? = null,
         val accountRevision: Long = 0,
+        val componentVersion: String? = null,
     )
 
     // Secret-bearing class deliberately has no generated toString.
@@ -302,7 +303,8 @@ object LocalServerManager {
         }
         if (agyHubPreviewPort == null) observedAccount = null
         _agyHubPreviewStatus.value = AgyHubPreviewStatus(phase, binding?.generation, rpc?.loggedIn,
-            agyHubPreviewPort != null, agyHubPreviewPort, binding?.session?.generation, accountRevision)
+            agyHubPreviewPort != null, agyHubPreviewPort, binding?.session?.generation, accountRevision,
+            binding?.plan?.componentVersion)
     }
     private val _agyHubPreviewStatus = MutableStateFlow(AgyHubPreviewStatus())
     val agyHubPreviewStatus: StateFlow<AgyHubPreviewStatus> = _agyHubPreviewStatus.asStateFlow()
@@ -1486,6 +1488,31 @@ object LocalServerManager {
             throw failure
         }
     }
+
+    /** Caller owns the AGY idle-session gate. Never start a stopped Hub
+     * simply because an app component was downloaded or selected. */
+    suspend fun applySelectedAgyRelease(context: Context, origin: RuntimeEnvironmentIdentity): Boolean =
+        withContext(Dispatchers.IO) {
+            operationLock.withLock {
+                check(!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin) {
+                    "运行环境已切换，请重新检查"
+                }
+                val selected = agyHubPreviewBinding ?: return@withLock false
+                val runtime = RuntimeEnvironments.current(context)
+                if (runtime is RuntimeEnvironment.Termux) {
+                    val configured = AuthPreferences.getInstance(context).getAgyBinaryPathSync().trim()
+                    if (configured.isNotEmpty() && configured != AuthPreferences.DEFAULT_AGY_BINARY_PATH && configured != "agy")
+                        return@withLock false
+                }
+                val version = checkNotNull(SharedTools.portableCliVersion(context, "agy")) { "AGY 组件不可用" }
+                if (selected.plan.componentVersion == version &&
+                    agyHubPreviewStatus.value.phase in setOf(AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING))
+                    return@withLock false
+                check(!RuntimeBridgeHooks.agyTasksRunning()) { "请先结束正在运行的 AGY 任务" }
+                restartStandaloneHubLocked(context)
+                true
+            }
+        }
 
     /** A portable CLI job may finish after the user selects another environment. */
     internal suspend fun rebindManagedCli(context: Context, origin: RuntimeEnvironmentIdentity): Boolean {
