@@ -14,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -24,22 +26,27 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
     var history by remember(parentId, child?.id) { mutableStateOf<CodexChatBackend.NativeChildHistory?>(null) }
     var loading by remember(parentId, child?.id) { mutableStateOf(true) }
     var failure by remember(parentId, child?.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(parentId, child?.id, revision) {
-        loading = true
-        failure = null
+    LaunchedEffect(backend, parentId, child?.id, revision) {
         val selected = child
-        try {
-            if (selected == null) backend.nativeChildren(parentId).onSuccess { inventory = it }
-                .onFailure { inventory = null; failure = it.message ?: "读取原生子 Agent 失败" }
-            else backend.nativeChildHistory(parentId, selected.id).onSuccess { history = it }
-                .onFailure { history = null; failure = it.message ?: "读取原生子会话失败" }
-        } finally { loading = false }
+        // Coalesce events while a read is in flight. The panel owns this collection;
+        // no background polling or extra child thread subscription when closed.
+        backend.nativeChildrenRevision.conflate().collect {
+            loading = true
+            failure = null
+            try {
+                if (selected == null) backend.nativeChildren(parentId).onSuccess { inventory = it }
+                    .onFailure { failure = it.message ?: "读取原生子 Agent 失败" }
+                else backend.nativeChildHistory(parentId, selected.id).onSuccess { history = it }
+                    .onFailure { failure = it.message ?: "读取原生子会话失败" }
+            } finally { loading = false }
+            delay(1_000)
+        }
     }
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(child?.title ?: "原生子 Agent", style = MaterialTheme.typography.titleLarge)
-            Text("只读官方会话记录 · 不接管或重新启动子 Agent", style = AntiGemDesign.typography.rowSubtitle)
+            Text("只读官方会话记录 · 收到原生活动事件后刷新；不接管或重新启动子 Agent", style = AntiGemDesign.typography.rowSubtitle)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (child != null) DsButton(text = "返回列表", kind = DsButtonKind.OUTLINE,
                     modifier = Modifier.weight(1f), onClick = { child = null })

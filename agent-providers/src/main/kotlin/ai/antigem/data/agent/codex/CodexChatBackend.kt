@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -328,6 +329,7 @@ class CodexChatBackend(
 
     /** Leaves the chat on screen (another agent's chat opens). */
     override fun detach() {
+        nativeChildParents.clear()
         scopedNativePermission = null
         _nativeServiceTierChoice.value = null
         _nativeServiceTiers.value = emptyMap()
@@ -1883,6 +1885,45 @@ class CodexChatBackend(
     data class NativeChildInventory(val children: List<NativeChild>, val truncated: Boolean)
     data class NativeChildHistory(val messages: List<ChatMessage>, val truncated: Boolean)
 
+    // Only server-confirmed ancestry enters this index. Tool activity is a discovery signal,
+    // never authority to read a receiver's transcript.
+    private val nativeChildParents = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val _nativeChildrenRevision = MutableStateFlow(0L)
+    val nativeChildrenRevision: StateFlow<Long> = _nativeChildrenRevision.asStateFlow()
+
+    private fun rememberNativeChild(id: String, parentId: String) {
+        if (id != parentId && nativeChildParents.size < 2048) nativeChildParents[id] = parentId
+    }
+
+    private fun invalidateNativeChildren(parentId: String?) {
+        if (parentId != null && parentId == wantedId)
+            _nativeChildrenRevision.update { it + 1 }
+    }
+
+    private fun observeNativeChildEvent(method: String, p: JsonObject, tid: String?) {
+        val parent = wantedId ?: return
+        if (method == "thread/started") {
+            val thread = p.o("thread")
+            val id = thread.str("id")
+            val owner = nativeParentId(thread)
+            if (id != null && owner == parent) {
+                rememberNativeChild(id, owner)
+                invalidateNativeChildren(owner)
+            }
+        }
+        if (tid == parent && method in setOf("item/started", "item/completed")) {
+            val item = p.o("item")
+            if (item.str("type") in setOf("collabAgentToolCall", "subAgentActivity")) {
+                invalidateNativeChildren(parent)
+            }
+        }
+        if (tid != null && nativeChildParents[tid] == parent &&
+            method in setOf("thread/status/changed", "thread/archived", "thread/unarchived",
+                "thread/deleted", "thread/name/updated", "turn/started", "turn/completed", "item/completed")) {
+            invalidateNativeChildren(parent)
+        }
+    }
+
     /** Read-only discovery independent of the sidebar's recent-thread limit. */
     suspend fun nativeChildren(parentId: String): Result<NativeChildInventory> = runCatching {
         requireCurrentCodexThread(parentId)
@@ -1905,6 +1946,7 @@ class CodexChatBackend(
                 for (thread in page.mapNotNull { it.obj() }) {
                     if (nativeParentId(thread) != parentId) continue
                     val child = conversationOf(thread, archived) ?: continue
+                    rememberNativeChild(child.id, parentId)
                     children[child.id] = NativeChild(child.id, child.title, child.subagentRole,
                         child.modelId.takeIf { it.isNotBlank() }, thread.o("status").str("type") ?: "unknown", archived)
                 }
@@ -1928,6 +1970,7 @@ class CodexChatBackend(
         check(thread.str("id") == childId && nativeParentId(thread) == parentId) {
             "无法确认子 Agent 属于当前会话。"
         }
+        rememberNativeChild(childId, parentId)
         val turns = mutableListOf<JsonObject>()
         var cursor: String? = null
         val seen = mutableSetOf<String>()
@@ -2533,6 +2576,8 @@ class CodexChatBackend(
                         if (lastSeq < 0 || changed || missed) {
                             lastSeq = next - 1
                             if (changed || missed) {
+                                nativeChildParents.clear()
+                                invalidateNativeChildren(wantedId)
                                 running.clear()
                                 publishConversations()
                                 resync()
@@ -2542,6 +2587,8 @@ class CodexChatBackend(
                     }
                     "exited" -> {
                         // every running turn ended with the process
+                        nativeChildParents.clear()
+                        invalidateNativeChildren(wantedId)
                         running.clear()
                         publishConversations()
                         attachedId?.takeIf { it in created && transcript.isTurnActive }?.let { reload(it) }
@@ -2585,6 +2632,7 @@ class CodexChatBackend(
 
     private suspend fun handleNotification(method: String, p: JsonObject, key: String?) {
         val tid = p.str("threadId") ?: p.o("thread").str("id")
+        observeNativeChildEvent(method, p, tid)
         // a hidden thread that only makes a title: its reply is the title, nothing of it shows anywhere
         if (tid != null && titleRuns.containsKey(tid)) {
             if (method == "item/completed" && p.o("item").str("type") == "agentMessage") p.o("item").str("text")?.let { titleAnswers[tid] = it }
@@ -2764,6 +2812,7 @@ class CodexChatBackend(
 
     /** Everything that may have been missed while the event stream was down (on [worker]). */
     private suspend fun resync() {
+        invalidateNativeChildren(wantedId)
         scheduleRefresh()
         attachedId?.takeIf { it in createdSnapshot() }?.let { reload(it) }
     }
