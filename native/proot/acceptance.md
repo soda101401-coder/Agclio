@@ -6,6 +6,7 @@ extracts the three pinned Termux packages. No CI or Gradle path selects source.
 After explicit authorization, use a **new external output** for each build:
 ```sh
 bash scripts/build-proot-executor.sh --source /absolute/experiments/upstream --ndk "$ANDROID_NDK_HOME" --profile upstream
+bash scripts/build-proot-executor.sh --source /absolute/experiments/enhanced --ndk "$ANDROID_NDK_HOME" --profile enhanced
 bash scripts/build-proot-executor.sh --source /absolute/experiments/legacy --ndk "$ANDROID_NDK_HOME" --profile legacy-upstream
 bash scripts/build-proot-executor.sh --source /absolute/experiments/p0002 --ndk "$ANDROID_NDK_HOME" --profile selected --patch 0002
 bash scripts/build-proot-executor.sh --source /absolute/experiments/combined --ndk "$ANDROID_NDK_HOME" --profile combined
@@ -94,3 +95,9 @@ New manual `guest-proc-probe.c` (guest cc -pthread, pass absolute guest executab
 ## Current upstream integration
 
 [Termux comparison](https://github.com/termux/proot/compare/52d65a4dc140ca554d241a1438ddd4f6b00c9813...c0b2d098469a64a88c0a7e240b1a1dc252988cdb): 46 upstream commits. In particular 4efb79f (namespace bindings), 4d8b3f3 (bubblewrap 0.12 fd mounts), 95286f9 (second pivot_root), 2d26e34 (removed bind source), d200dae/a52967c/0055b1f (long Unix sockets and rename), 48c903d (close syscall optimization), 4f19ecf (signal exit status). Upstream test notes include Android 14/15, not Agclio Android 17. The active source profile contains all these commits; no selection of individual old patches. Legacy 0001/0002/0003/0004/0006/0007/0008/0009/0010 require a fresh semantic rebase and acceptance before use; 0005 overlaps upstream socket implementation and must not be reapplied mechanically. In particular upstream user-space namespace emulation does not provide a kernel sandbox. Test Bubblewrap 0.12 FD mounts, pivot_root, long socket bind/connect/rename, Agent tool calls and cleanup before promoting any source artifact. Current packaged deb remains unchanged. No source build, archive download, or device test performed in this change.
+
+## Rebased supplemental profile
+
+`enhanced` combines current upstream and five supplemental candidates: 0003 faccessat2 nofollow + zero-only seccomp fallbacks; 0004 opt-in linkable O_TMPFILE fallback adapted to translate_open_path (preserves upstream openat2 and remembered fd paths); 0006 opt-in chmod error preservation; 0007 optional ashmem helper reaping, unsupported flag rejection and callback control-flow fixes; 0009 absolute execveat and refusal of unsupported flags. Each patch was matched uniquely against the pinned upstream source, then the complete ordered series was applied in memory by exact hunk matching. No compilation, git apply execution, or device acceptance. Keep all opt-in activations unchanged.
+
+Hold separately: 0001 scope/locking is valuable but upstream hardlink emulation changed and transaction/lease risks remain; 0002 initial process exit status differs from upstream last-exit semantics and fatal signal handling; 0005 overlapping socket changes require focused verification, do not duplicate; 0008 must preserve new RESOLVE_IN_ROOT and fd remembering, not drop or blanket-reject it; 0010 nested ptrace native event identity is useful but must audit new namespace clone-state transfer and missed event recovery before integrating. Original patches and hashes remain in the legacy lock. Do not treat the new profile as accepted or automatically package it.

@@ -42,7 +42,7 @@ def verify(root, apk=None):
           and record["acceptance"] == "not-run" and record["reproducibility"] == "not-compared",
           "Not an unaccepted source candidate")
     profile = record["profile"]
-    lock_path = LOCK if profile == "upstream" else LEGACY_LOCK
+    lock_path = LOCK if profile in ("upstream", "enhanced") else LEGACY_LOCK
     lock = json.loads(lock_path.read_text())
     check(record["source_lock_sha256"] == hash_file(lock_path), "Source lock mismatch")
     for key in ("abi", "app_min_sdk", "native_api", "ndk", "source_date_epoch", "sources"):

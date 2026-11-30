@@ -1,0 +1,26 @@
+diff --git a/src/extension/fake_id0/fake_id0.c b/src/extension/fake_id0/fake_id0.c
+--- a/src/extension/fake_id0/fake_id0.c
++++ b/src/extension/fake_id0/fake_id0.c
+@@ -600,6 +600,22 @@
+ 	if ((int) result != -EPERM && (int) result != -EACCES)
+ 		return 0;
+ 
++#ifndef USERLAND
++	/* The ordinary Termux build has no persisted guest chmod metadata.
++	 * Do not claim a mode change that Android actually refused. */
++	if (getenv("AGCLIO_STRICT_CHMOD") != NULL) {
++		switch (get_sysnum(tracee, ORIGINAL)) {
++		case PR_chmod:
++		case PR_fchmod:
++		case PR_fchmodat:
++		case PR_fchmodat2:
++			return 0;
++		default:
++			break;
++		}
++	}
++#endif
++
+ 	/* Force success if the tracee was supposed to have
+ 	 * the capability.  */
+ 	if (even_if_not_root || config->euid == 0) /* TODO: || HAS_CAP(...) */

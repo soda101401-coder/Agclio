@@ -1,0 +1,35 @@
+diff --git a/src/syscall/enter.c b/src/syscall/enter.c
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -3489,8 +3489,13 @@
+ 
+ 		status = translate_open_path(tracee, AT_FDCWD, path, SYSARG_1, flags,
+ 					     (flags & O_PATH) != 0);
+-		if (status >= 0)
+-			maybe_redirect_userns_file(tracee, SYSARG_1, flags);
++		if (status >= 0 && getenv("AGCLIO_NO_LINKABLE_TMPFILE") != NULL &&
++		    (flags & O_TMPFILE) == O_TMPFILE && (flags & O_EXCL) == 0) {
++			status = -EOPNOTSUPP;
++			break;
++		}
++		if (status >= 0)
++			maybe_redirect_userns_file(tracee, SYSARG_1, flags);
+ 		break;
+ 
+ 	case PR_fchownat:
+@@ -3653,8 +3658,13 @@
+ 		}
+ 
+ 		status = translate_open_path(tracee, dirfd, path, SYSARG_2, flags, remember);
+-		if (status >= 0)
+-			maybe_redirect_userns_file(tracee, SYSARG_2, flags);
++		if (status >= 0 && getenv("AGCLIO_NO_LINKABLE_TMPFILE") != NULL &&
++		    (flags & O_TMPFILE) == O_TMPFILE && (flags & O_EXCL) == 0) {
++			status = -EOPNOTSUPP;
++			break;
++		}
++		if (status >= 0)
++			maybe_redirect_userns_file(tracee, SYSARG_2, flags);
+ 		break;
+ 	}
+ 

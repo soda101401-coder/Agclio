@@ -1,0 +1,121 @@
+diff --git a/src/extension/ashmem_memfd/ashmem_memfd.c b/src/extension/ashmem_memfd/ashmem_memfd.c
+--- a/src/extension/ashmem_memfd/ashmem_memfd.c
++++ b/src/extension/ashmem_memfd/ashmem_memfd.c
+@@ -3,6 +3,9 @@
+ #include <stdlib.h>
+ #include <signal.h>
+ #include <unistd.h>
++#include <string.h>
++#include <errno.h>
++#include <sys/wait.h>
+ #include <sys/syscall.h>  /* __NR_memfd_create,  */
+ #include <linux/ashmem.h> /* ASHMEM_GET_SIZE,  */
+ #include <linux/memfd.h>  /* MFD_CLOEXEC  */
+@@ -53,14 +56,14 @@
+ 		return -1;
+ 	}
+ 
+-	status = fork();
+-	if (status < 0) {
++	pid_t probe_pid = fork();
++	if (probe_pid < 0) {
+ 		close(reply_pipe[0]);
+ 		close(reply_pipe[1]);
+ 		return -1;
+ 	}
+ 
+-	if (status == 0) {
++	if (probe_pid == 0) {
+ 		/** Child process. Close readable end of pipe.  */
+ 		close(reply_pipe[0]);
+ 
+@@ -80,9 +83,19 @@
+ 	/** Parent process.  */
+ 	close(reply_pipe[1]);
+ 	char reply_value = 0;
+-	read(reply_pipe[0], &reply_value, 1);
++	ssize_t n;
++	do {
++		n = read(reply_pipe[0], &reply_value, 1);
++	} while (n < 0 && errno == EINTR);
+ 	close(reply_pipe[0]);
+-	return reply_value == 1;
++	/* Reap this exact startup helper, not a guest or another child. */
++	pid_t waited;
++	do {
++		waited = waitpid(probe_pid, &status, 0);
++	} while (waited < 0 && errno == EINTR);
++	if (n < 0 || waited != probe_pid)
++		return -1;
++	return n == 1 && reply_value == 1 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+ }
+ 
+ static bool is_ashmem_fd(Tracee *tracee, int fd) {
+@@ -107,6 +120,9 @@
+ 	AshmemMemfdState *state = talloc_get_type_abort(extension->config, AshmemMemfdState);
+ 	if (!state->memfd_supported) {
+ 		word_t flags = peek_reg(tracee, CURRENT, SYSARG_2);
++		/* Ashmem cannot implement seals, hugetlb or executable memfd flags. */
++		if ((flags & ~(word_t) MFD_CLOEXEC) != 0)
++			return -ENOSYS;
+ 		set_sysnum(tracee, PR_openat);
+ 		set_sysarg_data(tracee, "/dev/ashmem", 12, SYSARG_2);
+ 		poke_reg(tracee, SYSARG_1, AT_FDCWD);
+@@ -121,13 +137,12 @@
+ 	return 0;
+ }
+ 
+-static void ashmem_memfd_handle_syscall(Extension *extension) {
++static int ashmem_memfd_handle_syscall(Extension *extension) {
+ 	Tracee *tracee = TRACEE(extension);
+ 	switch (get_sysnum(tracee, CURRENT)) {
+ 	case PR_memfd_create:
+ 	{
+-		ashmem_memfd_handle_memfd_create(extension, tracee, false);
+-		break;
++		return ashmem_memfd_handle_memfd_create(extension, tracee, false);
+ 	}
+ 	case PR_ftruncate:
+ 	case PR_ftruncate64:
+@@ -138,6 +153,7 @@
+ 			poke_reg(tracee, SYSARG_3, peek_reg(tracee, CURRENT, SYSARG_2));
+ 			poke_reg(tracee, SYSARG_2, ASHMEM_SET_SIZE);
+ 		}
++		break;
+ 	}
+ 	case PR_fstat:
+ 		ashmem_memfd_handle_stat(extension, tracee, peek_reg(tracee, CURRENT, SYSARG_1), SYSARG_2);
+@@ -157,6 +173,7 @@
+ 	default:
+ 		break;
+ 	}
++	return 0;
+ }
+ 
+ static void ashmem_memfd_handle_stat_exit(Tracee *tracee, AshmemMemfdState *state) {
+@@ -177,7 +194,8 @@
+ 		AshmemMemfdState *state = talloc_get_type_abort(extension->config, AshmemMemfdState);
+ 
+ 		memset(state, 0, sizeof(*state));
+-		state->memfd_supported = detect_memfd_support();
++		/* An inconclusive probe must not select ashmem. Try the real syscall. */
++		state->memfd_supported = detect_memfd_support() != 0;
+ 
+ 		extension->filtered_sysnums = filtered_sysnums;
+ 
+@@ -196,11 +214,13 @@
+ 		AshmemMemfdState *old_state = talloc_get_type_abort(parent->config, AshmemMemfdState);
+ 		AshmemMemfdState *state = talloc_get_type_abort(extension->config, AshmemMemfdState);
+ 		state->memfd_supported = old_state->memfd_supported;
++		return 0;
+ 	}
+ 
+ 	case SYSCALL_ENTER_END:
+-		ashmem_memfd_handle_syscall(extension);
+-		return 0;
++		if ((int) data1 < 0)
++			return 0;
++		return ashmem_memfd_handle_syscall(extension);
+ 
+ 	case SYSCALL_EXIT_START:
+ 	{
