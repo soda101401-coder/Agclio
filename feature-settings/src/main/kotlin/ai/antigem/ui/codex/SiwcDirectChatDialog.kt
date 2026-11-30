@@ -9,6 +9,7 @@ import ai.antigem.data.agent.openai.SiwcInputLimits
 import ai.antigem.data.files.ImageShrinker
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
+import ai.antigem.ui.components.AgentToolCallCard
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Context
@@ -51,7 +52,7 @@ import androidx.compose.ui.unit.dp
 fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val chat = remember(account.id) { SiwcDirectChat(SiwcAccounts.get(context), account, scope) }
+    val chat = remember(account.id) { SiwcDirectChat(SiwcAccounts.get(context), account, scope, context.applicationContext) }
     val messages by chat.messages.collectAsState()
     val models by chat.models.collectAsState()
     val modelId by chat.modelId.collectAsState()
@@ -62,6 +63,10 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     val attachments by chat.attachments.collectAsState()
     val efforts by chat.efforts.collectAsState()
     val effort by chat.effort.collectAsState()
+    val mcpOptions by chat.mcpOptions.collectAsState()
+    val mcpSelected by chat.mcpSelected.collectAsState()
+    val mcpApproval by chat.approval.collectAsState()
+    var showMcp by remember { mutableStateOf(false) }
     var attachmentMenu by remember { mutableStateOf(false) }
     var preparing by remember { mutableStateOf(false) }
 
@@ -120,7 +125,10 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
             contentPadding = PaddingValues(vertical = 8.dp)) {
             items(messages, key = { it.id }) { message ->
                 if (message.role == MessageRole.USER) UserMessageBubble(message = message, canEdit = false)
-                else MessageBubble(message = message, modelId = message.modelId.orEmpty(), canRetry = false)
+                else Column {
+                    message.toolCalls.forEach { call -> AgentToolCallCard(toolCall = call) }
+                    MessageBubble(message = message.copy(toolCalls = emptyList()), modelId = message.modelId.orEmpty(), canRetry = false)
+                }
             }
         }
         ChatInputBar(
@@ -144,8 +152,29 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     if (attachmentMenu) AttachmentSelectorBottomSheet(
         onPickImage = { photos.launch("image/*") }, onTakePhoto = {},
         onPickFile = { files.launch("*/*") }, onPickFromFiles = {},
-        onDismiss = { attachmentMenu = false }, showCamera = false, showWorkspace = false
+        onDismiss = { attachmentMenu = false }, showCamera = false, showWorkspace = false,
+        onOpenMcp = { chat.refreshMcp(); showMcp = true }
     )
+    if (showMcp) SettingsSubPage(title = "MCP", onBack = { showMcp = false }) {
+        DsHintBanner(text = stringResource(R.string.siwc_mcp_scope))
+        if (mcpOptions.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.siwc_mcp_empty))
+        else DsSettingsGroup(mcpOptions.size) { index ->
+            val option = mcpOptions[index]
+            DsSettingsRow(title = option.name, subtitle = option.host, trailing = {
+                DsSwitch(checked = option.id in mcpSelected, enabled = !streaming,
+                    onCheckedChange = { chat.selectMcp(option.id, it) })
+            })
+        }
+        DsSettingsGroup(1) {
+            DsSettingsRow(title = stringResource(R.string.shared_mcp_refresh), icon = DsRoundedIcons.Refresh, onClick = chat::refreshMcp)
+        }
+    }
+    mcpApproval?.let { request ->
+        DsConfirmDialog(title = stringResource(R.string.siwc_mcp_approve),
+            message = stringResource(R.string.siwc_mcp_arguments, request.server, request.host, request.tool, request.arguments),
+            confirmLabel = stringResource(R.string.codex_chat_ui_allow), dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = { chat.answerMcp(request.id, true) }, onDismiss = { chat.answerMcp(request.id, false) })
+    }
     if (modelSheet) ModelChoiceSheet(
         onDismiss = { modelSheet = false }, refreshing = loading, onRefresh = chat::refreshModels,
         modelCount = models.size

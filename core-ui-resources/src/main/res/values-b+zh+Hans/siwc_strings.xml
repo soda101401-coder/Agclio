@@ -32,4 +32,8 @@
     <string name="siwc_reasoning_effort">推理档位</string>
     <string name="siwc_reasoning_default">模型默认</string>
     <string name="siwc_attachment_limits">仅支持图片和兼容文档。本地限制：单文件 8 MiB，会话重放附件合计 16 MiB。</string>
+    <string name="siwc_mcp_scope">复用公共 MCP 目录中的远程服务。每个新会话默认关闭，仅支持 HTTPS Streamable HTTP。每次调用均须确认，参数将发送给所选服务。</string>
+    <string name="siwc_mcp_empty">暂无兼容远程服务，请在公共 MCP 设置中添加。</string>
+    <string name="siwc_mcp_approve">允许 MCP 调用？</string>
+    <string name="siwc_mcp_arguments">服务：%1$s（%2$s）\n工具：%3$s\n参数：%4$s</string>
 </resources>

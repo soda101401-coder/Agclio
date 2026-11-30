@@ -9,11 +9,14 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ModelFamily
 import ai.antigem.domain.model.TokenUsage
+import ai.antigem.domain.model.ToolCall
+import ai.antigem.domain.model.ToolType
+import android.content.Context
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 
-/** Tool-free, account-pinned Responses conversation. Reuses the shared message/session model.
+/** Account-pinned Responses conversation; tools are off unless selected for this chat. Reuses the shared message/session model.
  * All actions and state publications belong to the UI scope (Main). No CLI/bridge dependency.
  * Only completed turns enter subsequent requests; canceled and failed turns are UI-only.
  */
@@ -21,12 +24,47 @@ class SiwcDirectChat(
     private val accounts: SiwcAccounts,
     val account: SiwcAccount,
     private val scope: CoroutineScope,
+    private val context: Context,
 ) {
     init { require(account.connected && account.planUsage) }
     private val store = ChatSessionStore()
     val messages = store.messages.asStateFlow()
     val attachments = store.attachments.asStateFlow()
     private var catalog = emptyList<SiwcModel>()
+    private val _mcpOptions = MutableStateFlow<List<SiwcMcpOption>>(emptyList())
+    val mcpOptions = _mcpOptions.asStateFlow()
+    private val _mcpSelected = MutableStateFlow<Set<String>>(emptySet())
+    val mcpSelected = _mcpSelected.asStateFlow()
+    private val _approval = MutableStateFlow<SiwcMcpApproval?>(null)
+    val approval = _approval.asStateFlow()
+    private var decision: CompletableDeferred<Boolean>? = null
+
+    fun refreshMcp() {
+        if (_streaming.value) return
+        scope.launch {
+            try {
+                val options = SiwcMcpSession.options(context)
+                _mcpOptions.value = options
+                _mcpSelected.value = _mcpSelected.value.intersect(options.map { it.id }.toSet())
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { _error.value = "mcp_catalog_failed"; _mcpOptions.value = emptyList(); _mcpSelected.value = emptySet() }
+        }
+    }
+    fun selectMcp(id: String, enabled: Boolean) {
+        if (_streaming.value || _mcpOptions.value.none { it.id == id }) return
+        val next = if (enabled) _mcpSelected.value + id else _mcpSelected.value - id
+        if (next.size > SiwcMcpSession.MAX_SERVERS) { _error.value = "mcp_server_limit"; return }
+        _mcpSelected.value = next
+    }
+    fun answerMcp(id: String, allowed: Boolean) {
+        if (_approval.value?.id == id) decision?.complete(allowed)
+    }
+    private suspend fun askMcp(request: SiwcMcpApproval): Boolean {
+        val result = CompletableDeferred<Boolean>()
+        decision = result
+        _approval.value = request
+        return try { result.await() } finally { _approval.value = null; decision = null }
+    }
     private val _effort = MutableStateFlow<String?>(null)
     val effort = _effort.asStateFlow()
     private val _efforts = MutableStateFlow<List<String>>(emptyList())
@@ -115,6 +153,7 @@ class SiwcDirectChat(
         if (_streaming.value) return
         conversation = Conversation(agent = AgentKind.CODEX)
         completed.clear()
+        _mcpSelected.value = emptySet()
         store.attachments.value = emptyList()
         store.messages.value = emptyList()
         _error.value = null
@@ -129,7 +168,8 @@ class SiwcDirectChat(
             _models.value.none { it.id == model }) return false
         val selected = catalog.firstOrNull { it.slug == model } ?: return false
         val userInput = SiwcMessage("user", text, pending)
-        val input = completed.toList() + userInput
+        val input = (completed.toList() + userInput).toMutableList()
+        val selectedMcp = _mcpSelected.value
         if (selected.supportsImages == false && input.any { it.attachments.any { a -> a.isImage } }) {
             _error.value = "model_does_not_support_images"; return false
         }
@@ -144,27 +184,79 @@ class SiwcDirectChat(
         _error.value = null
         _notice.value = null
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            val accumulator = SiwcTextResponse()
+            var accumulator = SiwcTextResponse()
             var success = false
+            val mcp = SiwcMcpSession(context)
+            val toolCards = mutableListOf<ToolCall>()
+            val transcript = mutableListOf<JsonObject>()
+            val seenCalls = mutableSetOf<String>()
+            var aggregateUsage: TokenUsage? = null
+            var priorText = ""
+            var priorSummary = ""
             fun publish(usage: TokenUsage? = null, streaming: Boolean = true) {
                 store.messages.update { messages ->
                     messages.map { message ->
                         if (message.id != assistant.id) message
-                        else message.copy(content = accumulator.text, thoughtText = accumulator.summary.takeIf(String::isNotBlank),
-                            isStreaming = streaming, tokenUsage = usage, modelId = model)
+                        else message.copy(content = priorText + accumulator.text, thoughtText = (priorSummary + accumulator.summary).takeIf(String::isNotBlank),
+                            isStreaming = streaming, tokenUsage = usage, modelId = model, toolCalls = toolCards.toList())
                     }
                 }
             }
             try {
-                accounts.stream(account.id, model, input, reasoning = reasoning).collect { event ->
-                    accumulator.accept(event)
-                    publish()
+                val namespaces = if (selectedMcp.isEmpty()) emptyList() else mcp.discover(selectedMcp)
+                var rounds = 0
+                while (true) {
+                    accounts.stream(account.id, model, input, reasoning = reasoning, toolNamespaces = namespaces).collect { event ->
+                        accumulator.accept(event)
+                        publish()
+                    }
+                    if (!accumulator.completed) throw SiwcException("incomplete_response")
+                    aggregateUsage = mergeSiwcUsage(aggregateUsage, accumulator.usage)
+                    val calls = accumulator.items.filter { it.text("type") == "function_call" }
+                    if (calls.isEmpty()) {
+                        if ((priorText + accumulator.text).isBlank()) throw SiwcException("incomplete_response")
+                        completed.add(userInput)
+                        if (transcript.isEmpty()) completed.add(SiwcMessage("assistant", accumulator.text))
+                        else {
+                            transcript += accumulator.items
+                            completed.add(SiwcMessage("assistant", "", responseItems = transcript.toList()))
+                        }
+                        success = true
+                        publish(aggregateUsage, streaming = false)
+                        break
+                    }
+                    if (namespaces.isEmpty() || ++rounds > SiwcMcpSession.MAX_ROUNDS ||
+                        seenCalls.size + calls.size > SiwcMcpSession.MAX_CALLS)
+                        throw SiwcException("mcp_call_limit")
+                    val continuation = accumulator.items.toMutableList()
+                    for (call in calls) {
+                        val id = call.text("call_id")?.takeIf { it.isNotBlank() && it.length <= 256 }
+                            ?: throw SiwcException("invalid_function_call")
+                        if (!seenCalls.add(id)) throw SiwcException("duplicate_function_call")
+                        val request = mcp.approval(call)
+                        val label = request?.let { it.server + " · " + it.tool } ?: "Unknown MCP tool"
+                        val card = ToolCall(id = id, name = label, toolType = ToolType.MCP, command = label,
+                            status = "RUNNING", inputRaw = request?.arguments)
+                        toolCards += card
+                        publish()
+                        val result = if (request == null) SiwcMcpResult("Tool or arguments not allowed.", false)
+                        else if (!askMcp(request)) SiwcMcpResult("User denied the call.", false)
+                        else {
+                            val state = accounts.state()
+                            if (state.accounts.none { it.id == account.id && it.connected && it.planUsage })
+                                throw SiwcException("plan_usage_not_enabled")
+                            mcp.execute(call, request)
+                        }
+                        toolCards[toolCards.lastIndex] = card.copy(status = if (result.success) "SUCCESS" else "FAILED", output = result.text)
+                        publish()
+                        continuation += siwcFunctionOutput(id, result.text)
+                    }
+                    transcript += continuation
+                    input += SiwcMessage("assistant", "", responseItems = continuation)
+                    priorText += accumulator.text
+                    priorSummary += accumulator.summary
+                    accumulator = SiwcTextResponse()
                 }
-                if (!accumulator.completed || accumulator.text.isBlank()) throw SiwcException("incomplete_response")
-                completed.add(userInput)
-                completed.add(SiwcMessage("assistant", accumulator.text))
-                success = true
-                publish(accumulator.usage, streaming = false)
             } catch (cancelled: CancellationException) {
                 _notice.value = Notice.STOPPED
                 throw cancelled
@@ -181,8 +273,10 @@ class SiwcDirectChat(
                 _error.value = "inference_failed"
                 _notice.value = Notice.INCOMPLETE
             } finally {
+                mcp.close()
                 if (!success) {
-                    if (accumulator.text.isBlank() && accumulator.summary.isBlank())
+                    toolCards.replaceAll { if (it.status == "RUNNING") it.copy(status = "TERMINATED") else it }
+                    if ((priorText + accumulator.text).isBlank() && (priorSummary + accumulator.summary).isBlank() && toolCards.isEmpty())
                         store.messages.update { list -> list.filterNot { it.id == assistant.id } }
                     else publish(streaming = false)
                     // Keep attachment previews for failed turns, but release their replay payloads.
@@ -212,6 +306,8 @@ internal class SiwcTextResponse {
         private set
     var usage: TokenUsage? = null
         private set
+    var items: List<JsonObject> = emptyList()
+        private set
 
     fun accept(event: JsonObject) {
         check(!completed) { "event_after_completion" }
@@ -220,7 +316,9 @@ internal class SiwcTextResponse {
             "response.reasoning_summary_text.delta" -> reasoning.append(event.string("delta").orEmpty())
             "response.completed" -> {
                 val response = event["response"] as? JsonObject ?: throw SiwcException("invalid_completion")
-                val parts = (response["output"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                items = (response["output"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                    .filter { it.text("type") in setOf("message", "reasoning", "function_call") }
+                val parts = items
                     .filter { it.string("type") == "message" && it.string("role") == "assistant" }
                     .flatMap { (it["content"] as? JsonArray).orEmpty().mapNotNull { part -> part as? JsonObject } }
                     .mapNotNull { part ->
@@ -252,4 +350,14 @@ internal class SiwcTextResponse {
         (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
     private fun JsonObject.number(key: String): Int? =
         (get(key) as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }
+}
+
+/** Only aggregate exact counts when every round supplied usage. */
+private fun mergeSiwcUsage(previous: TokenUsage?, next: TokenUsage?): TokenUsage? {
+    if (next == null) return null
+    if (previous == null) return next
+    return next.copy(promptTokens = previous.promptTokens + next.promptTokens,
+        outputTokens = previous.outputTokens + next.outputTokens, cachedTokens = previous.cachedTokens + next.cachedTokens,
+        totalTokens = previous.totalTokens + next.totalTokens, reasoningTokens = previous.reasoningTokens + next.reasoningTokens,
+        requestCount = previous.requestCount + next.requestCount)
 }

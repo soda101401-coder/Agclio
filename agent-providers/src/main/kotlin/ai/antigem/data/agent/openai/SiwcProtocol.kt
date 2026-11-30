@@ -21,7 +21,8 @@ data class SiwcModel(val slug: String, val displayName: String,
     val reasoningEfforts: List<String> = emptyList(), val supportsImages: Boolean? = null,
     val supportsReasoningSummary: Boolean = false)
 data class SiwcMessage(val role: String, val content: String,
-    val attachments: List<ai.antigem.domain.model.ChatAttachment> = emptyList()) {
+    val attachments: List<ai.antigem.domain.model.ChatAttachment> = emptyList(),
+    internal val responseItems: List<JsonObject> = emptyList()) {
     override fun toString() = "SiwcMessage(redacted)"
 }
 data class SiwcReasoning(val effort: String? = null, val summary: Boolean = false)
@@ -173,7 +174,7 @@ internal object SiwcProtocol {
     }
 
     internal fun requestBody(model: String, history: List<SiwcMessage>, instructions: String?,
-        reasoning: SiwcReasoning? = null): JsonObject =
+        reasoning: SiwcReasoning? = null, toolNamespaces: List<JsonObject> = emptyList()): JsonObject =
         buildJsonObject {
             require(model.isNotBlank() && history.isNotEmpty())
             put("model", model)
@@ -182,7 +183,11 @@ internal object SiwcProtocol {
             if (!instructions.isNullOrBlank()) put("instructions", instructions)
             val allAttachments = history.flatMap { it.attachments }
             require(allAttachments.sumOf { it.size } <= SiwcInputLimits.MAX_HISTORY_ATTACHMENT_BYTES)
-            // Preserve the explicit HTTP replay contract. No file IDs, upload endpoint, or tools.
+            // No stored response IDs or hosted tools. Only explicitly enabled function namespaces.
+            if (toolNamespaces.isNotEmpty()) {
+                put("tools", JsonArray(toolNamespaces))
+                put("include", JsonArray(listOf(JsonPrimitive("reasoning.encrypted_content"))))
+            }
             reasoning?.takeIf { it.effort != null || it.summary }?.let { options ->
                 put("reasoning", buildJsonObject {
                     options.effort?.let { effort ->
@@ -194,6 +199,11 @@ internal object SiwcProtocol {
             }
             put("input", buildJsonArray {
                 history.forEach { message ->
+                    if (message.responseItems.isNotEmpty()) {
+                        require(message.role == "assistant" && message.attachments.isEmpty())
+                        message.responseItems.forEach { add(it) }
+                        return@forEach
+                    }
                     require(message.role in setOf("user", "assistant", "developer"))
                     require(message.attachments.isEmpty() || message.role == "user")
                     add(buildJsonObject {
@@ -229,10 +239,10 @@ internal object SiwcProtocol {
         }
 
     fun responseRequest(token: String, model: String, history: List<SiwcMessage>, instructions: String?,
-        reasoning: SiwcReasoning? = null): Request =
+        reasoning: SiwcReasoning? = null, toolNamespaces: List<JsonObject> = emptyList()): Request =
         Request.Builder().url(RESOURCE + "/responses").header("Authorization", "Bearer " + token)
             .header("Accept", "text/event-stream")
-            .post(requestBody(model, history, instructions, reasoning).toString().toRequestBody("application/json".toMediaType()))
+            .post(requestBody(model, history, instructions, reasoning, toolNamespaces).toString().toRequestBody("application/json".toMediaType()))
             .build()
 
     // The managed Codex launcher must use these arguments and restart the process on token renewal.
