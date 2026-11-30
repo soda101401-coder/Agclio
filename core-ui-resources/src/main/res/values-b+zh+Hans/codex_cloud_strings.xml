@@ -33,9 +33,9 @@
     <string name="codex_native_cloud_runtime_changed">Codex 运行环境已变更，请刷新</string>
     <string name="codex_native_cloud_ready">云端已连接</string>
     <string name="codex_native_cloud_pending">尚未连接</string>
-    <string name="codex_native_cloud_readonly">当前支持只读环境列表与会话历史，新建会话和实时聊天尚未接入。</string>
+    <string name="codex_native_cloud_readonly">选择已保存的云端环境以新建会话。云端会话与本地 Codex 独立。</string>
     <string name="codex_native_cloud_failed">云端连接或请求失败，请检查账户和原生组件。</string>
-    <string name="codex_native_cloud_history_order">云端历史，按时间倒序排列。</string>
+    <string name="codex_native_cloud_history_order">云端历史，按时间正序排列。</string>
     <string name="codex_native_cloud_no_history">未返回会话历史</string>
     <string name="codex_native_cloud_user">用户</string>
     <string name="codex_native_cloud_assistant">Codex</string>
@@ -43,4 +43,14 @@
     <string name="codex_native_cloud_files">文件改动</string>
     <string name="codex_native_cloud_other_item">其他云端事件</string>
     <string name="codex_native_cloud_more_history">加载更早的历史</string>
+    <string name="codex_native_cloud_workspace_entry">打开原生云端环境与会话</string>
+    <string name="codex_native_cloud_start_unknown">云端会话准备失败或结果未知，请刷新后再操作。</string>
+    <string name="codex_native_cloud_live">实时连接</string>
+    <string name="codex_native_cloud_detached">实时连接已断开</string>
+    <string name="codex_native_cloud_unsupported">存在尚未支持的云端事件或请求，审批请使用官方客户端。</string>
+    <string name="codex_native_cloud_unknown">消息提交结果未知。请刷新历史核对原消息，应用不会自动重发。</string>
+    <string name="codex_native_cloud_send">发送至云端</string>
+    <string name="codex_native_cloud_interrupt">中断云端任务</string>
+    <string name="codex_native_cloud_interrupt_ack">服务端已确认中断请求，等待实际任务状态。</string>
+    <string name="codex_native_cloud_queued">消息已由云端服务排队，等待任务开始。</string>
 </resources>
