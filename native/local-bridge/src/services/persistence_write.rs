@@ -2,6 +2,8 @@
 //! Go must be stopped before transferring ownership: its old implementation
 //! does not participate in the Rust advisory lock.
 use super::*;
+#[path = "checkpoint_git.rs"]
+mod checkpoint_git;
 use serde::Serialize;
 use std::{io::Write, os::fd::AsRawFd, os::unix::fs::{DirBuilderExt, OpenOptionsExt}, sync::atomic::{AtomicU64, Ordering}};
 
@@ -484,6 +486,7 @@ pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,
             commit(root,vec![change(root,SETTINGS.into(),Some(encode(&s)?))?])?;
             Ok(json!({"success":true,"project":status}))
         }
+        "turn"|"preview"|"diff"=>checkpoint_git::dispatch(state,route,body),
         "bind"=>{
             let project=project_path(state,need(body,"project")?)?;
             let id=need(body,"id")?;

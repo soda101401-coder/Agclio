@@ -156,3 +156,7 @@ APP Memory 请求已接入既有公共路由分发，页面从首次加载到编
 ### GitHub 原生凭据与运行环境
 - GitHubManager 的本地独立 Linux 操作绑定到当前选定 Guest；账户状态包含环境标识，切换环境清除旧状态并取消旧环境任务。登录、仓库列表、Git identity 和 gh auth setup-git 使用相同 Guest 的 HOME/原生凭据；Token 通过现有 Runtime 监管 stdin 管道传递，不复制 Termux 账户数据。旧 Termux/SSH 入口仍保留。
 - 显式安装 gh 使用发行版已有包管理器（apt/dnf/apk；Termux pkg），未新增下载器或服务；GitHub 页面显示环境标签。独立 Linux 登录取消使用既有运行树监管。原生 CLI 的实际安装、登录和私有仓库访问需真机验收。参考 https://cli.github.com/manual/gh_auth_login 与 https://cli.github.com/manual/gh_auth_setup-git 。未构建、未运行测试。
+
+### Checkpoint：独立 Git 对象库实际快照与预览
+
+新增 Rust standalone turn/preview/diff：沿用旧 SHA-1 项目目录、git 对象库、refs/antigem/cp/<id> holder tree、records.json 和消息 key，使用独立临时索引，不写用户 Git index/分支；保留嵌套仓库单位、忽略规则、超限文件记录、late/mid_turn 及其他会话提示。Git 指令参照官方 https://git-scm.com/docs/git-update-index 和 https://git-scm.com/docs/git-ls-files 。为防误删，保留旧引用，暂不自动清理；超过容量/每会话数量上限明确拒绝新快照。预览生成临时索引及不可达对象但不修改工作区。当前独立 Git 执行只适用 standalone；Android Host 仍待 guest Git、HOME、project 三者绑定，恢复和删除未开放。新旧索引策略及全局忽略、filemode/ignoreCase、嵌套 worktree 细节尚未验收；未构建、未运行 fixture。

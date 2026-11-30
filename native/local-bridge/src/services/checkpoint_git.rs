@@ -1,0 +1,405 @@
+//! Go-compatible shadow Git checkpoints. Standalone execution only: the
+//! Android host must first bind Git's guest HOME, project and binary.
+use super::*;
+use std::{io::Read, process::{Command, Stdio}, os::unix::process::CommandExt, time::{Duration,Instant}};
+
+const EXCLUDES:&str="node_modules/\n.gradle/\n.cxx/\n__pycache__/\n.venv/\nvenv/\n.next/\n.nuxt/\n.turbo/\n.DS_Store\n.idea/\n";
+const OUTPUT_LIMIT:u64=32*1024*1024;
+const ZERO:&str="0000000000000000000000000000000000000000";
+fn oid(s:&str)->Result<&str>{
+    if s.len()!=40 || !s.bytes().all(|b|b.is_ascii_hexdigit()){return Err(invalid("invalid checkpoint tree ID"));}
+    Ok(s)
+}
+fn id()->Result<String>{
+    let mut bytes=[0u8;16];
+    fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(format!("{:x}-{}",now(),hex::encode(bytes)))
+}
+fn safe_rel(s:&str)->Result<&Path>{
+    if s.is_empty() || s.split('/').any(|p|p.is_empty()||p=="."||p==".."||p.eq_ignore_ascii_case(".git")) || s.contains('\\'){
+        return Err(invalid("unsafe checkpoint file path"));
+    }
+    Ok(Path::new(s))
+}
+fn safe_file(root:&Path,rel:&str)->Result<PathBuf>{
+    let relative=safe_rel(rel)?;
+    let mut p=root.to_path_buf();
+    let mut parts=relative.components().peekable();
+    while let Some(c)=parts.next(){
+        let Component::Normal(n)=c else{return Err(invalid("unsafe checkpoint path"));};
+        p.push(n);
+        if parts.peek().is_some(){
+            match fs::symlink_metadata(&p){
+                Ok(m) if m.is_dir()=>{},
+                Ok(_)=>return Err(invalid("unsafe checkpoint parent directory")),
+                Err(e) if e.kind()==io::ErrorKind::NotFound=>{},
+                Err(e)=>return Err(e),
+            }
+        }
+    }
+    Ok(p)
+}
+struct Scratch(PathBuf);
+impl Scratch{
+    fn new(parent:&Path)->Result<Self>{
+        let p=parent.join(format!("rust-{}",id()?));
+        fs::DirBuilder::new().mode(0o700).create(&p)?;
+        Ok(Self(p))
+    }
+}
+impl Drop for Scratch{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+struct Git<'a>{scratch:&'a Scratch,dir:PathBuf,shadow:Option<PathBuf>,work:Option<PathBuf>,index:Option<PathBuf>}
+impl<'a> Git<'a>{
+    fn run(&self,args:&[&str],stdin:&[u8])->Result<Vec<u8>>{
+        let work=&self.scratch.0;
+        let input=work.join("stdin");
+        let output=work.join("stdout");
+        let errors=work.join("stderr");
+        fs::write(&input,stdin)?;
+        let mut cmd=Command::new("git");
+        cmd.current_dir(&self.dir);
+        for (key,_) in std::env::vars_os(){if key.to_string_lossy().starts_with("GIT_"){cmd.env_remove(key);}}
+        cmd.env("GIT_CONFIG_NOSYSTEM","1").env("GIT_CONFIG_GLOBAL","/dev/null")
+            .env("GIT_TERMINAL_PROMPT","0").env("GIT_OPTIONAL_LOCKS","0").env("LC_ALL","C")
+            .env("GIT_ATTR_NOSYSTEM","1").env("GIT_NO_REPLACE_OBJECTS","1");
+        cmd.args(["--literal-pathspecs","-c","core.autocrlf=false","-c","core.safecrlf=false",
+            "-c","core.fsmonitor=false","-c","core.untrackedCache=false","-c","core.hooksPath=/dev/null",
+            "-c","core.attributesFile=/dev/null","-c","gc.auto=0","-c","maintenance.auto=false",
+            "-c","core.quotePath=false","-c","core.filemode=true","-c","core.symlinks=true"]);
+        if let Some(p)=&self.shadow{cmd.env("GIT_DIR",p);}
+        if let Some(p)=&self.work{cmd.env("GIT_WORK_TREE",p).args(["-c","core.bare=false"]);}
+        if let Some(p)=&self.index{cmd.env("GIT_INDEX_FILE",p);}
+        cmd.args(args).stdin(Stdio::from(fs::File::open(input)?))
+            .stdout(Stdio::from(fs::File::create(&output)?)).stderr(Stdio::from(fs::File::create(&errors)?));
+        cmd.process_group(0);
+        let mut child=cmd.spawn()?;
+        let started=Instant::now();
+        let status=loop{
+            match child.try_wait(){
+                Ok(Some(s))=>break s,
+                Ok(None)=>{},
+                Err(e)=>{let _=child.kill();let _=child.wait();return Err(e);}
+            }
+            if started.elapsed()>Duration::from_secs(120) || fs::metadata(&output).map(|m|m.len()>OUTPUT_LIMIT).unwrap_or(true)
+                || fs::metadata(&errors).map(|m|m.len()>OUTPUT_LIMIT).unwrap_or(true){
+                unsafe{libc::kill(-(child.id() as i32),libc::SIGKILL);}
+                let _=child.wait();
+                return Err(io::Error::other("checkpoint Git command exceeded time or output limit"));
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        };
+        if !status.success(){
+            let mut bytes=Vec::new();
+            fs::File::open(errors)?.take(600).read_to_end(&mut bytes)?;
+            return Err(io::Error::other(format!("checkpoint Git failed: {}",String::from_utf8_lossy(&bytes))));
+        }
+        if fs::metadata(&output)?.len()>OUTPUT_LIMIT{return Err(invalid("checkpoint Git output too large"));}
+        fs::read(output)
+    }
+    fn tree(&self,args:&[&str],stdin:&[u8])->Result<String>{
+        let raw=self.run(args,stdin)?;
+        let s=std::str::from_utf8(&raw).map_err(io::Error::other)?.trim();
+        Ok(oid(s)?.to_owned())
+    }
+}
+fn split_z(raw:&[u8])->Result<Vec<&str>>{
+    raw.split(|b|*b==0).filter(|v|!v.is_empty()).map(|v|std::str::from_utf8(v).map_err(io::Error::other)).collect()
+}
+#[derive(Serialize,Deserialize,Clone)]
+struct Unit{
+    path:String,tree:String,
+    #[serde(default)] head:String,
+    #[serde(default,deserialize_with="null_default")] skipped:Vec<String>,
+}
+struct Store<'a>{
+    state:&'a SharedStoreState,project:String,relative:String,dir:PathBuf,shadow:PathBuf,
+    scratch:Scratch,settings:Value,records:Vec<Value>,
+}
+impl<'a> Store<'a>{
+    fn open(state:&'a SharedStoreState,project:String,settings:Value,create:bool)->Result<Self>{
+        let hash=hex::encode(Sha1::digest(project.as_bytes()));
+        let relative=format!(".antigem_bridge/checkpoints/projects/{}",&hash[..16]);
+        let dir=state.home_dir.join(&relative);
+        // Never snapshot a directory containing its own checkpoint store.
+        if dir.starts_with(Path::new(&project)) || Path::new(&project).starts_with(state.home_dir.join(".antigem_bridge")){
+            return Err(input("project overlaps checkpoint storage"));
+        }
+        let meta_rel=format!("{relative}/project.json");
+        match read_json(&state.home_dir,&meta_rel)?{
+            Some(meta) if field(&meta,"path")==project=>{},
+            Some(_)=>return Err(invalid("checkpoint project identity mismatch")),
+            None if create=>{
+                if fs::symlink_metadata(&dir).is_ok(){return Err(invalid("checkpoint project metadata missing"));}
+                write(&state.home_dir,&meta_rel,Some(&encode(&json!({"path":project,"created":now()}))?))?;
+            }
+            None=>return Err(missing("this project has no checkpoints")),
+        }
+        let index=target(&state.home_dir,Path::new(&format!("{relative}/index/.sentinel")),true)?;
+        let scratch=Scratch::new(index.parent().unwrap())?;
+        let shadow=dir.join("git");
+        match fs::symlink_metadata(&shadow){
+            Ok(m) if m.is_dir()=>{},
+            Ok(_)=>return Err(invalid("invalid shadow Git directory")),
+            Err(e) if e.kind()==io::ErrorKind::NotFound && create=>{
+                fs::DirBuilder::new().mode(0o700).create(&shadow)?;
+                let g=Git{scratch:&scratch,dir:shadow.clone(),shadow:None,work:None,index:None};
+                g.run(&["init","--bare","--object-format=sha1","-q"],b"")?;
+            }
+            Err(e)=>return Err(e),
+        }
+        // Validate known store directories before invoking Git. No external
+        // object stores or redirected metadata are accepted.
+        for item in ["HEAD","config","objects","refs"]{
+            let p=shadow.join(item);let m=fs::symlink_metadata(&p)?;
+            if (matches!(item,"objects"|"refs")&&!m.is_dir()) || (matches!(item,"HEAD"|"config")&&!m.is_file()){
+                return Err(invalid("invalid shadow Git metadata"));
+            }
+        }
+        for item in ["objects/info/alternates","objects/info/http-alternates"]{
+            match fs::symlink_metadata(shadow.join(item)){
+                Ok(_)=>return Err(invalid("external checkpoint object store")),
+                Err(e) if e.kind()==io::ErrorKind::NotFound=>{},
+                Err(e)=>return Err(e),
+            }
+        }
+        let _=tree_size(&shadow)?;
+        let records=read_json(&state.home_dir,&format!("{relative}/records.json"))?.unwrap_or_else(||json!([]));
+        let records=if records.is_null(){Vec::new()}else{records.as_array().ok_or_else(||invalid("invalid checkpoint records"))?.clone()};
+        for record in &records{let _:CheckpointRecord=serde_json::from_value(record.clone()).map_err(io::Error::other)?;}
+        let store=Self{state,project,relative,dir,shadow,scratch,settings,records};
+        if store.git(None,None).run(&["rev-parse","--show-object-format"],b"")? != b"sha1\n"{
+            return Err(invalid("unsupported checkpoint object format"));
+        }
+        Ok(store)
+    }
+    fn git(&self,work:Option<PathBuf>,index:Option<PathBuf>)->Git<'_>{
+        Git{scratch:&self.scratch,dir:work.clone().unwrap_or_else(||self.dir.clone()),
+            shadow:Some(self.shadow.clone()),work,index}
+    }
+    fn snapshot(&self)->Result<Vec<Unit>>{
+        let mut queue=std::collections::VecDeque::from([(".".to_owned(),PathBuf::from(&self.project),0usize)]);
+        let mut units=Vec::new();
+        let limit=self.settings["max_file_mb"].as_u64().unwrap_or(20).max(1).saturating_mul(1024*1024);
+        while let Some((rel,abs,depth))=queue.pop_front(){
+            if units.len()>=64 || depth>4{return Err(invalid("nested checkpoint repository limit exceeded"));}
+            if !fs::symlink_metadata(&abs)?.is_dir(){return Err(invalid("checkpoint unit is not a directory"));}
+            let index=self.scratch.0.join(format!("index-{}",units.len()));
+            let g=self.git(Some(abs.clone()),Some(index));
+            g.run(&["read-tree","--empty"],b"")?;
+            let exclude=self.scratch.0.join("exclude");
+            let mut exclusions=EXCLUDES.to_owned();
+            let source=abs.join(".git/info/exclude");
+            if fs::symlink_metadata(&source).is_ok_and(|m|m.is_file()){
+                // User-owned exclude file is read, never modified.
+                exclusions.push('\n');exclusions.push_str(&fs::read_to_string(source)?);
+            }
+            fs::write(&exclude,exclusions)?;
+            let exclude=exclude.to_str().ok_or_else(||invalid("invalid index path"))?;
+            let files=g.run(&["ls-files","-z","--others","--exclude-standard","--exclude-from",exclude],b"")?;
+            let mut add=Vec::new();
+            let mut skipped=Vec::new();
+            let mut seen=BTreeSet::new();
+            for raw in split_z(&files)?{
+                if !seen.insert(raw){continue;}
+                let name=raw.trim_end_matches('/');
+                let full=safe_file(&abs,name)?;
+                let meta=fs::symlink_metadata(&full)?;
+                if meta.is_dir(){
+                    let nested=full.join(".git");
+                    if !fs::symlink_metadata(&nested).is_ok_and(|m|m.is_file()||m.is_dir()){
+                        return Err(invalid("unexpected directory in checkpoint enumeration"));
+                    }
+                    let child=if rel=="."{name.to_owned()}else{format!("{rel}/{name}")};
+                    queue.push_back((child,full,depth+1));
+                    continue;
+                }
+                if meta.is_file(){
+                    if meta.len()>limit || fs::File::open(&full).is_err(){skipped.push(name.to_owned());continue;}
+                }else if !meta.file_type().is_symlink(){skipped.push(name.to_owned());continue;}
+                add.extend_from_slice(name.as_bytes());add.push(0);
+            }
+            if !add.is_empty(){g.run(&["update-index","--add","--replace","-z","--stdin"],&add)?;}
+            let tree=g.tree(&["write-tree"],b"")?;
+            let native=Git{scratch:&self.scratch,dir:abs,shadow:None,work:None,index:None};
+            let head=native.run(&["rev-parse","--abbrev-ref","HEAD","HEAD"],b"").ok()
+                .and_then(|v|String::from_utf8(v).ok()).and_then(|s|{
+                    let parts:Vec<_>=s.split_whitespace().collect();
+                    (parts.len()==2).then(||format!("{}@{}",parts[0],parts[1].chars().take(10).collect::<String>()))
+                }).unwrap_or_default();
+            skipped.sort();
+            units.push(Unit{path:rel,tree,head,skipped});
+        }
+        Ok(units)
+    }
+    fn find(&self,id:&str)->Result<&Value>{
+        self.records.iter().find(|v|field(v,"id")==id).ok_or_else(||missing("checkpoint not found"))
+    }
+    fn record_units(&self,record:&Value)->Result<Vec<Unit>>{
+        let units:Vec<Unit>=serde_json::from_value(record["units"].clone()).map_err(io::Error::other)?;
+        let mut paths=BTreeSet::new();
+        if units.is_empty(){return Err(invalid("checkpoint has no trees"));}
+        for u in &units{
+            if u.path!="."{safe_rel(&u.path)?;}
+            if !paths.insert(&u.path){return Err(invalid("duplicate checkpoint unit"));}
+            oid(&u.tree)?;
+        }
+        if !paths.iter().any(|p| p.as_str()=="."){return Err(invalid("checkpoint has no root tree"));}
+        Ok(units)
+    }
+    fn summary(record:&Value)->Result<Value>{
+        Ok(serde_json::from_value::<CheckpointRecord>(record.clone()).map_err(io::Error::other)?.summary())
+    }
+    fn append(&mut self,record:Value,units:&[Unit])->Result<()>{
+        let id=need(&record,"id")?;
+        let mut holder=Vec::new();
+        for (i,u) in units.iter().enumerate(){holder.extend_from_slice(format!("040000 tree {}\tu{i:03}\0",oid(&u.tree)?).as_bytes());}
+        let g=self.git(None,None);
+        let tree=g.tree(&["mktree","-z"],&holder)?;
+        let reference=format!("refs/antigem/cp/{id}");
+        g.run(&["update-ref",&reference,&tree,ZERO],b"")?;
+        // The reference is created before metadata publication. An interrupted
+        // transaction may leave an orphan ref, but cannot publish missing trees.
+        self.records.push(record);
+        let relative=format!("{}/records.json",self.relative);
+        commit(&self.state.home_dir,vec![change(&self.state.home_dir,relative,Some(encode(&json!(self.records))?))?])
+    }
+    fn turn(&mut self,body:&Value,started:Instant,time:i64)->Result<Value>{
+        let chat=field(body,"chat_id");
+        let agent=field(body,"agent");
+        let per_chat=self.settings["max_per_chat"].as_u64().unwrap_or(0);
+        if per_chat>0 && self.records.iter().filter(|r|field(r,"kind")=="turn"&&field(r,"chat_id")==chat&&field(r,"agent")==agent).count() as u64>=per_chat{
+            return Err(io::Error::other("checkpoint retention limit reached; automatic pruning not yet migrated"));
+        }
+        let max=self.settings["max_project_mb"].as_u64().unwrap_or(0).saturating_mul(1024*1024);
+        if max>0 && tree_size(&self.dir)?>=max{return Err(io::Error::other("checkpoint storage limit reached"));}
+        let units=self.snapshot()?;
+        if max>0 && tree_size(&self.dir)?>max{return Err(io::Error::other("checkpoint storage limit exceeded; no checkpoint published"));}
+        let elapsed=started.elapsed().as_millis().min(i64::MAX as u128) as i64;
+        let deadline=body["deadline_ms"].as_i64().unwrap_or(0);
+        let keys:Vec<_>=std::iter::once(field(body,"key")).filter(|s|!s.is_empty()).collect();
+        let record=json!({"id":id()?,"time":time,"kind":"turn","agent":agent,"chat_id":chat,
+            "keys":keys,"title":field(body,"title").chars().take(120).collect::<String>(),
+            "mid_turn":body["mid_turn"].as_bool().unwrap_or(false),"late":deadline>0&&elapsed>deadline,
+            "took_ms":elapsed,"units":units});
+        let summary=Self::summary(&record)?;
+        let skipped:Vec<String>=units.iter().flat_map(|u|u.skipped.iter().map(|s|shown(&u.path,s))).collect();
+        self.append(record,&units)?;
+        Ok(json!({"success":true,"result":{"tracked":true,"checkpoint":summary,"skipped":skipped}}))
+    }
+    fn preview(&self,record:&Value,current:&[Unit])->Result<Value>{
+        let old=self.record_units(record)?;
+        let g=self.git(None,None);
+        let mut files=Vec::new();
+        let mut kept=Vec::new();
+        let mut warnings=Vec::new();
+        let (mut modified,mut deleted,mut recreated)=(0,0,0);
+        for before in &old{
+            let Some(after)=current.iter().find(|u|u.path==before.path)else{
+                warnings.push(json!({"kind":"repo_gone","text":format!("Repository {} is unavailable and will be left unchanged.",before.path)}));continue;
+            };
+            if !before.head.is_empty()&&!after.head.is_empty()&&before.head!=after.head{
+                warnings.push(json!({"kind":"git_head","text":format!("Git HEAD changed in {}. Branches and staging are not restored.",before.path)}));
+            }
+            let names=g.run(&["diff-tree","-r","-z","--no-renames","--name-status",&after.tree,&before.tree],b"")?;
+            let stats=g.run(&["diff-tree","-r","-z","--no-renames","--numstat",&after.tree,&before.tree],b"")?;
+            let mut counts=BTreeMap::new();
+            for line in split_z(&stats)?{
+                let cols:Vec<_>=line.splitn(3,'\t').collect();
+                if cols.len()!=3{return Err(invalid("invalid checkpoint numstat"));}
+                counts.insert(cols[2],(cols[0].parse::<u64>().unwrap_or(0),cols[1].parse::<u64>().unwrap_or(0),cols[0]=="-"));
+            }
+            let names=split_z(&names)?;
+            if names.len()%2!=0{return Err(invalid("invalid checkpoint name-status"));}
+            let abs=if before.path=="."{PathBuf::from(&self.project)}else{safe_file(Path::new(&self.project),&before.path)?};
+            for pair in names.chunks_exact(2){
+                let name=pair[1];let full=safe_file(&abs,name)?;
+                let path=shown(&before.path,name);
+                let present=match fs::symlink_metadata(&full){Ok(_)=>true,Err(e) if e.kind()==io::ErrorKind::NotFound=>false,Err(e)=>return Err(e)};
+                if (pair[0]=="D"&&before.skipped.iter().any(|x|x==name))||(pair[0]=="A"&&present){
+                    kept.push(path.clone());warnings.push(json!({"kind":"kept","text":format!("{path} is not safely captured on both sides; leave unchanged.")}));continue;
+                }
+                let change=match pair[0]{"D"=>{deleted+=1;"deleted"},"A"=>{recreated+=1;"recreated"},"M"|"T"=>{modified+=1;"modified"},_=>return Err(invalid("unsupported checkpoint change"))};
+                let (added,removed,binary)=counts.get(name).copied().unwrap_or((0,0,false));
+                files.push(json!({"path":path,"change":change,"added":added,"removed":removed,"binary":binary}));
+            }
+        }
+        for u in current{if !old.iter().any(|o|o.path==u.path){warnings.push(json!({"kind":"repo_new","text":format!("New repository {} is left unchanged.",u.path)}));}}
+        if record["mid_turn"].as_bool()==Some(true){warnings.push(json!({"kind":"mid_turn","text":"Checkpoint was made during an active turn."}));}
+        if record["late"].as_bool()==Some(true){warnings.push(json!({"kind":"late","text":"Checkpoint completed after the requested deadline."}));}
+        let skipped:usize=old.iter().map(|u|u.skipped.len()).sum();
+        if skipped>0{warnings.push(json!({"kind":"skipped","text":format!("{skipped} files were not captured.")}));}
+        let mut later:BTreeMap<(String,String),Value>=BTreeMap::new();let mut later_in_chat=0;
+        for r in &self.records{
+            if field(r,"kind")!="turn"||r["time"].as_i64().unwrap_or(0)<=record["time"].as_i64().unwrap_or(0){continue;}
+            if !field(record,"chat_id").is_empty()&&field(r,"chat_id")==field(record,"chat_id")&&field(r,"agent")==field(record,"agent"){
+                later_in_chat+=1;continue;
+            }
+            let item=later.entry((field(r,"agent").into(),field(r,"chat_id").into())).or_insert_with(||json!({"agent":r["agent"],"chat_id":r["chat_id"],"turns":0,"time":0}));
+            item["turns"]=json!(item["turns"].as_u64().unwrap_or(0)+1);
+            if r["time"].as_i64()>item["time"].as_i64(){item["time"]=r["time"].clone();item["title"]=r["title"].clone();}
+        }
+        if !later.is_empty(){warnings.push(json!({"kind":"other_chats","text":"Other chats changed this project after the checkpoint."}));}
+        warnings.push(json!({"kind":"outside","text":"Only project files are covered; Agent history, branches and external actions are not reverted."}));
+        Ok(json!({"checkpoint":Self::summary(record)?,"files":files,"modified":modified,"deleted":deleted,
+            "recreated":recreated,"kept":kept,"warnings":warnings,"later_chats":later.into_values().collect::<Vec<_>>(),"later_in_chat":later_in_chat}))
+    }
+    fn diff(&self,record:&Value,current:&[Unit],file:&str)->Result<Value>{
+        safe_rel(file)?;
+        let old=self.record_units(record)?;
+        let before=old.iter().filter(|u|u.path=="."||file.strip_prefix(u.path.as_str()).is_some_and(|s|s.starts_with('/')))
+            .max_by_key(|u|if u.path=="."{0}else{u.path.len()}).ok_or_else(||missing("file not in checkpoint"))?;
+        let after=current.iter().find(|u|u.path==before.path).ok_or_else(||missing("repository unavailable"))?;
+        let rel=if before.path=="."{file}else{file.strip_prefix(before.path.as_str()).and_then(|s|s.strip_prefix('/')).ok_or_else(||invalid("invalid file path"))?};
+        safe_rel(rel)?;
+        let data=self.git(None,None).run(&["diff","--no-color","--no-ext-diff","--no-textconv","--no-renames",&after.tree,&before.tree,"--",rel],b"")?;
+        let cap=400*1024;let mut text=String::from_utf8_lossy(&data[..data.len().min(cap)]).into_owned();
+        if data.len()>cap{text.push_str("\n… (diff cut: too long)\n");}
+        Ok(json!({"success":true,"diff":text}))
+    }
+}
+fn shown(unit:&str,file:&str)->String{if unit=="."{file.to_owned()}else{format!("{unit}/{file}")}}
+pub(super) fn dispatch(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
+    let started=Instant::now();let time=now();
+    let project=project_path(state,need(body,"project")?)?;
+    let settings=settings(state)?;
+    if route=="turn"{
+        let status=project_status(&settings,&project)?;
+        if status["tracked"].as_bool()!=Some(true){return Ok(json!({"success":true,"result":{"tracked":false,"reason":status["reason"]}}));}
+        return Store::open(state,project,settings,true)?.turn(body,started,time);
+    }
+    let store=Store::open(state,project,settings,false)?;
+    let record=store.find(need(body,"id")?)?;
+    let current=store.snapshot()?;
+    match route{
+        "preview"=>Ok(json!({"success":true,"preview":store.preview(record,&current)?})),
+        "diff"=>store.diff(record,&current,need(body,"path")?),
+        _=>Err(input("unsupported checkpoint operation")),
+    }
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn standalone_turn_keeps_user_index_and_legacy_ref(){
+        let home=tempfile::tempdir().unwrap();
+        let project=tempfile::tempdir().unwrap();
+        let p=project.path();
+        assert!(Command::new("git").args(["init","-q"]).current_dir(p).status().unwrap().success());
+        fs::write(p.join("a.txt"),"before\n").unwrap();
+        fs::write(p.join(".gitignore"),"ignored.txt\n").unwrap();
+        fs::write(p.join("ignored.txt"),"private").unwrap();
+        let state=SharedStoreState{home_dir:home.path().canonicalize().unwrap()};
+        write(&state.home_dir,SETTINGS,Some(r#"{"mode":"all"}"#)).unwrap();
+        let project=p.canonicalize().unwrap();
+        let result=dispatch(&state,"turn",&json!({"project":project,"agent":"codex","chat_id":"c","key":"k"})).unwrap();
+        assert_eq!(result["result"]["tracked"],true);
+        assert!(!p.join(".git/index").exists());
+        let id=result["result"]["checkpoint"]["id"].as_str().unwrap();
+        fs::write(p.join("a.txt"),"after\n").unwrap();
+        let preview=dispatch(&state,"preview",&json!({"project":project,"id":id})).unwrap();
+        assert_eq!(preview["preview"]["modified"],1);
+        let diff=dispatch(&state,"diff",&json!({"project":project,"id":id,"path":"a.txt"})).unwrap();
+        assert!(diff["diff"].as_str().unwrap().contains("+before"));
+        assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"after\n");
+    }
+}
