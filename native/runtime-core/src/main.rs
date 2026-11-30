@@ -125,6 +125,12 @@ fn run() -> io::Result<i32> {
     if args.first().is_some_and(|mode| mode == "terminal-v1") {
         return terminal::run(&args[1..]);
     }
+    if let [query, directory, mode] = args.as_slice() {
+        if query == "session-seal-unstarted-v1" {
+            session::seal_unstarted(Path::new(directory), mode)?;
+            return Ok(0);
+        }
+    }
     if let [query, directory] = args.as_slice() {
         if query == "session-status-v1" {
             println!(
