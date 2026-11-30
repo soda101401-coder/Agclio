@@ -6,6 +6,8 @@ import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
@@ -94,7 +96,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("原生子 Agent 与后台任务", style = MaterialTheme.typography.titleLarge)
             if (liveChildId == null && childId == null) {
-                Text("原生后台任务", style = AntiGemDesign.typography.rowTitle)
+                DsSectionHeader("原生后台任务")
                 DsHintBanner(text = "原生记录与 Hook 观测，不是完整实时任务目录。官方 /tasks 可核实状态并控制任务。独立终端不接管当前 ACP。")
                 DsActionGroup(actions = buildList {
                     add(DsAction("刷新任务记录", { taskRefresh++ }, DsButtonKind.TEXT,
@@ -107,17 +109,34 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                     DsHintBanner(text = "任务记录仅覆盖最近 64 KiB 的完整记录。", tone = DsStatusTone.WARNING)
                 }
                 val tasks = ai.antigem.data.agent.acp.mergeAgyNativeTaskHooks(taskSnapshot?.tasks.orEmpty(), session?.nativeHookEvents.orEmpty())
-                if (tasks.isEmpty() && !taskLoading) Text("没有可确认的任务身份 · 当前任务数量未知", style = AntiGemDesign.typography.rowSubtitle)
-                for (task in tasks) {
+                if (tasks.isEmpty() && !taskLoading && taskFailure == null) {
+                    if (taskSnapshot != null) DsEmptyState(icon = DsRoundedIcons.History,
+                        title = "没有可确认的任务身份", subtitle = "当前任务数量未知", kind = DsEmptyStateKind.INLINE)
+                    else DsHintBanner(text = "尚未读取当前任务记录，任务数量未知。")
+                }
+                for (task in tasks) key(task.sessionId, task.taskId) {
+                    var expanded by remember { mutableStateOf(false) }
                     DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(task.taskId, style = AntiGemDesign.typography.rowTitle)
-                            Text(task.status + if (session?.connected != true) " · 已断开，仅历史" else "",
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DsDisclosureHeader(title = "任务 · step ${task.stepIdx}", expanded = expanded,
+                                onToggle = { expanded = !expanded }, summary = task.taskId)
+                            DsStatusPill(label = task.status, tone = when (task.status) {
+                                "原生命令失败" -> DsStatusTone.DANGER
+                                else -> DsStatusTone.NEUTRAL
+                            })
+                            if (session?.connected != true) Text("已断开 · 仅历史观测",
                                 style = AntiGemDesign.typography.rowSubtitle)
-                            Text(listOfNotNull("step " + task.stepIdx, task.toolId, task.action,
-                                task.observedAtMs?.let { java.time.Instant.ofEpochMilli(it).toString() }).joinToString(" · "),
-                                style = AntiGemDesign.typography.rowSubtitle)
-                            task.diagnostic?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                            DsExpandableContent(expanded = expanded) {
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SelectionContainer {
+                                        Text(listOfNotNull("任务 ID：${task.taskId}", "step ${task.stepIdx}",
+                                            task.toolId?.let { "工具 ID：$it" }, task.action?.let { "操作：$it" },
+                                            task.observedAtMs?.let { "观测时间：${java.time.Instant.ofEpochMilli(it)}" })
+                                            .joinToString("\n"), style = AntiGemDesign.typography.rowSubtitle)
+                                    }
+                                    task.diagnostic?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+                                }
+                            }
                         }
                     }
                 }
