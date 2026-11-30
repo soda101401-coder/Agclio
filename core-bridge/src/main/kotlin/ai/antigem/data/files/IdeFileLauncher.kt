@@ -41,7 +41,7 @@ object IdeFileLauncher {
         val res = IdeApiClient.readFileDetailed(path)
             ?: return Outcome.Failed("无法打开 $name。IDE 桥接离线，或文件无法读取。")
         if (res.category == "binary" && !force && kind != FileKind.IMAGE) return Outcome.NeedsConfirm(res.mimeType)
-        IdeDaemonManager.openOrSelectTab(path, name, res.content, hash = res.hash, isReadOnly = res.category != "text", homeMarker = res.homeMarker)
+        IdeDaemonManager.openOrSelectTab(path, name, res.content, hash = res.hash, isReadOnly = res.category != "text", homeMarker = res.homeMarker, editorScope = res.editorScope)
         return Outcome.Opened
     }
 

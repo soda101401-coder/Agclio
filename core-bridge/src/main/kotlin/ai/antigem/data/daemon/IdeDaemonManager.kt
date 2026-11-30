@@ -42,7 +42,8 @@ data class OpenTab(
     val diskContentOnConflict: String = "",
     val isExternal: Boolean = false,
     val agentEventId: String? = null,
-    val homeMarker: String? = null
+    val homeMarker: String? = null,
+    val editorScope: String? = null
 )
 
 enum class TabDiskUpdateResult {
@@ -290,7 +291,7 @@ object IdeDaemonManager {
         }
     }
 
-    fun openOrSelectTab(path: String, name: String, content: String, hash: String = "", isReadOnly: Boolean = false, isExternal: Boolean = false, homeMarker: String? = null) {
+    fun openOrSelectTab(path: String, name: String, content: String, hash: String = "", isReadOnly: Boolean = false, isExternal: Boolean = false, homeMarker: String? = null, editorScope: String? = null) {
         val existing = _openTabs.value.find { it.path == path }
         val finalHash = hash.ifBlank { computeSha256(content) }
         val resolvedIsExternal = isExternal || path.startsWith("content://") || path.startsWith("android.resource://") || path.startsWith("file://")
@@ -303,7 +304,8 @@ object IdeDaemonManager {
                 originalHash = finalHash,
                 isReadOnly = isReadOnly || (path.startsWith("/@agclio-guest/") && path.split('/').getOrNull(4) == "system"),
                 isExternal = resolvedIsExternal,
-                homeMarker = if (resolvedIsExternal) null else homeMarker ?: RustPublicServices.homeMutationMarker(listOf(path).filter { it != "~" && !it.startsWith("~/") })
+                homeMarker = if (resolvedIsExternal) null else homeMarker ?: RustPublicServices.homeMutationMarker(listOf(path).filter { it != "~" && !it.startsWith("~/") }),
+                editorScope = if (resolvedIsExternal) null else editorScope ?: RustPublicServices.editorConnectionScope()
             )
         }
         _activeTabPath.value = path

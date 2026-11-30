@@ -21,6 +21,7 @@ import java.io.IOException
  */
 object RustPublicServices {
     object IdeRequest
+    data class EditorRequest(val scope: String)
     object GitRequest
     object ExplorerRequest
     data class MemoryRequest(val scope: String)
@@ -230,8 +231,27 @@ object RustPublicServices {
         }.getOrNull()
     }
 
+    // Shared projects remain shared across local Termux/Linux selection, but
+    // an editor from a different bridge connection must never save here.
+    fun editorConnectionScope(): String {
+        val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        return (if (AuthPreferences.isRemoteEndpoint()) "remote:" else "local:") + endpoint
+    }
+
+    private fun validateEditorConnection(request: Request) {
+        val editor = request.tag(EditorRequest::class.java) ?: return
+        if (editor.scope != editorConnectionScope())
+            throw IOException("编辑器所属连接已切换，请关闭并重新打开文件。")
+        val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
+            ?: throw IOException("无效编辑器连接。")
+        if (configured.scheme != request.url.scheme || configured.host != request.url.host ||
+            configured.port != request.url.port)
+            throw IOException("编辑器请求连接已切换。")
+    }
+
     /** Returns null only when the route is not owned by this service. */
     fun route(request: Request): Request? {
+        validateEditorConnection(request)
         val ide = request.tag(IdeRequest::class.java) != null
         val git = request.tag(GitRequest::class.java) != null
         val explorer = request.tag(ExplorerRequest::class.java) != null
@@ -243,7 +263,8 @@ object RustPublicServices {
         val cp = request.tag(CheckpointRequest::class.java)
         val memory = request.tag(MemoryRequest::class.java) ?: cp?.let { MemoryRequest(it.scope) }
         if (!ide && !git && !explorer && !attachment && !publicFile && !rawFile && memory == null) return null
-        val context = app ?: if (memory != null || request.header("X-Agclio-Home-Mutation") != null)
+        val context = app ?: if (memory != null || request.header("X-Agclio-Home-Mutation") != null ||
+            (request.tag(EditorRequest::class.java) != null && !AuthPreferences.isRemoteEndpoint()))
             throw IOException("本地存储尚未初始化。") else return null
         if (memory != null) {
             if (memory.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
@@ -367,6 +388,7 @@ object RustPublicServices {
             builder.method(request.method, payload.toString().toRequestBody("application/json".toMediaType()))
         }
         val session = host(context)
+        validateEditorConnection(request)
         val host = session.baseUrl.toHttpUrl()
         return builder.url(target.scheme(host.scheme).host(host.host).port(host.port).build())
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
@@ -448,6 +470,7 @@ object RustPublicServices {
             throw IOException("此 Linux 文件范围不支持该操作。")
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
         val session = host(context)
+        validateEditorConnection(request)
         check(RuntimeEnvironments.current(context).identity == runtime.identity &&
             persistenceHomeIdentity(context, runtime) == identity && managesLocal(context) &&
             (rootIdentity == null || guestRootIdentity(context, runtime) == rootIdentity)) { "Linux 环境已切换。" }
@@ -514,6 +537,7 @@ object RustPublicServices {
         if (marker != null && marker != "termux:$before") throw IOException("Termux HOME 已被替换。")
         val mapped = input?.let { termuxHomePath(context, it) }
         val session = host(context)
+        validateEditorConnection(request)
         if (!managesLocal(context) || RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux ||
             termuxHomeRoot(context) != root || identity() != before) throw IOException("Termux 环境已切换。")
         val address = session.baseUrl.toHttpUrl()

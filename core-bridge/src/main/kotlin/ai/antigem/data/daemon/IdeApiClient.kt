@@ -79,7 +79,8 @@ data class FileReadResult(
     val category: String = "text", // "text", "image", "binary"
     val mimeType: String = "text/plain",
     val homeMarker: String? = null,
-    val hash: String = ""
+    val hash: String = "",
+    val editorScope: String? = null
 )
 
 data class SearchMatch(
@@ -353,12 +354,16 @@ object IdeApiClient {
     }
 
     suspend fun readFileDetailed(path: String): FileReadResult? {
-        val marker = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }?.homeMarker ?: ideHomeMarker(listOf(path))
+        val tab = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }
+        val marker = tab?.homeMarker ?: ideHomeMarker(listOf(path))
+        val editorScope = tab?.editorScope ?: ai.antigem.data.local.RustPublicServices.editorConnectionScope()
         return withContext(Dispatchers.IO) {
         try {
             val url = "$baseUrl/api/file/read?path=${java.net.URLEncoder.encode(path, "UTF-8")}"
             val request = Request.Builder().url(url).apply {
                 if (marker != null) header("X-Agclio-Home-Mutation", marker)
+                tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                    ai.antigem.data.local.RustPublicServices.EditorRequest(editorScope))
             }.get().build()
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
@@ -373,7 +378,7 @@ object IdeApiClient {
                         if (bodyStr.contains('\u0000')) "binary" else "text"
                     }
                     val mime = response.header("X-File-Mime") ?: response.header("Content-Type") ?: "text/plain"
-                    FileReadResult(content = bodyStr, category = category, mimeType = mime, homeMarker = marker, hash = hash)
+                    FileReadResult(content = bodyStr, category = category, mimeType = mime, homeMarker = marker, hash = hash, editorScope = editorScope)
                 } else null
             }
         } catch (e: Exception) {
@@ -397,6 +402,7 @@ object IdeApiClient {
         val tab = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }
         if (tab?.isReadOnly == true) return FileSaveResult.Error("此文件为只读。")
         val marker = tab?.homeMarker ?: ideHomeMarker(listOf(path))
+        val editorScope = tab?.editorScope ?: ai.antigem.data.local.RustPublicServices.editorConnectionScope()
         return withContext(Dispatchers.IO) {
         try {
             val payload = kotlinx.serialization.json.buildJsonObject {
@@ -412,7 +418,11 @@ object IdeApiClient {
             Log.d(TAG, "[saveFileDetailed] Sending save request: url=$baseUrl/api/file/save, path='$path', contentLength=${content.length}, force=$force, expectedHash=$expectedHash")
             val request = Request.Builder()
                 .url("$baseUrl/api/file/save")
-                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
+                .apply {
+                    if (marker != null) header("X-Agclio-Home-Mutation", marker)
+                    tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                        ai.antigem.data.local.RustPublicServices.EditorRequest(editorScope))
+                }
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { response ->
@@ -452,6 +462,7 @@ object IdeApiClient {
         val tab = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }
         if (tab?.isReadOnly == true) return false
         val marker = tab?.homeMarker ?: ideHomeMarker(listOf(path))
+        val editorScope = tab?.editorScope ?: ai.antigem.data.local.RustPublicServices.editorConnectionScope()
         return withContext(Dispatchers.IO) {
         ai.antigem.data.remote.HubMediaResolver.invalidateDocument(path)
         try {
@@ -463,7 +474,11 @@ object IdeApiClient {
             }.toString()
             val request = Request.Builder()
                 .url("$baseUrl/api/file/patch")
-                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
+                .apply {
+                    if (marker != null) header("X-Agclio-Home-Mutation", marker)
+                    tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                        ai.antigem.data.local.RustPublicServices.EditorRequest(editorScope))
+                }
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { it.isSuccessful }
