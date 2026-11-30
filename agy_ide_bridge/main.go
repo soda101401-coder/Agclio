@@ -410,8 +410,17 @@ func main() {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("X-Agclio-Skills-Owner", "rust-v1")
 			w.WriteHeader(http.StatusGone)
+			// Preserve the original service's effective Agent config directories.
+			// Only disclose the three known paths on this authenticated route.
+			configDirs := map[string]string{}
+			for _, key := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"} {
+				if value := os.Getenv(key); value != "" {
+					configDirs[key] = value
+				}
+			}
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"success": false, "owner": "rust-v1", "error": "Managed skills service has moved to the Rust host",
+				"generation": security.BridgeGeneration(), "home": cfg.HomeDir, "config_dirs": configDirs,
 			})
 		})
 	} else {

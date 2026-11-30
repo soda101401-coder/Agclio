@@ -76,19 +76,29 @@ object LocalSkillsService {
             .callTimeout(3, TimeUnit.SECONDS).build()
     }
 
+    private data class LegacyOwnership(val generation: String, val home: String, val dirs: Map<String, String>)
+    private val configKeys = setOf("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME")
+
     /** A 404, timeout or old binary is not evidence that Go relinquished its writer. */
-    private fun legacyRetired(): Boolean {
-        val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/').toHttpUrlOrNull() ?: return false
+    private fun legacyOwnership(): LegacyOwnership? {
+        val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/').toHttpUrlOrNull() ?: return null
         if (base.host !in setOf("127.0.0.1", "localhost", "::1") ||
-            base.username.isNotEmpty() || base.password.isNotEmpty()) return false
+            base.username.isNotEmpty() || base.password.isNotEmpty()) return null
         val request = Request.Builder()
             .url(base.newBuilder().addPathSegments("api/agent-skills/ownership").build())
             .header(AuthPreferences.currentFramedHeader, "true").get().build()
         return try {
             ownershipClient.newCall(request).execute().use {
-                it.code == 410 && it.header("X-Agclio-Skills-Owner") == "rust-v1"
+                if (it.code != 410 || it.header("X-Agclio-Skills-Owner") != "rust-v1") return null
+                val raw = JSONObject(it.body?.string().orEmpty())
+                val generation = raw.getString("generation")
+                check(generation.matches(Regex("[a-f0-9]{32}"))) { "Missing Go ownership generation" }
+                val dirs = raw.getJSONObject("config_dirs")
+                check(dirs.keys().asSequence().all { key -> key in configKeys })
+                LegacyOwnership(generation, raw.getString("home"),
+                    dirs.keys().asSequence().associateWith { key -> dirs.getString(key) })
             }
-        } catch (_: java.io.IOException) { false }
+        } catch (_: java.io.IOException) { null }
     }
 
     suspend fun list(agent: String): String? =
@@ -101,7 +111,13 @@ object LocalSkillsService {
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
         if (!termux && distro == null) return@withContext null
-        if (LocalServerManager.hasServerScript(context) && !legacyRetired()) return@withContext null
+        val legacyAvailable = LocalServerManager.hasServerScript(context)
+        val ownership = if (legacyAvailable) legacyOwnership() ?: return@withContext null else null
+        if (ownership != null) {
+            val sameHome = if (termux) java.io.File(ownership.home).canonicalFile ==
+                java.io.File(runtime.homePath).canonicalFile else ownership.home == runtime.homePath
+            check(sameHome) { "Go skills ownership belongs to a different runtime HOME" }
+        }
         check(runtime.isInstalled && LocalServerManager.rustHostAvailable(context)) {
             "Selected Linux environment or Rust host is unavailable"
         }
@@ -122,11 +138,19 @@ object LocalSkillsService {
                     java.io.File(context.filesDir.canonicalFile, "home")) { "Unexpected Termux HOME" }
             }
             val binding = PublicServiceBinding.acquire(context, "guest-skills-catalog-v1", runtime.identity)
+            val dirs = ownership?.dirs ?: runtime.processEnvironmentDefaults()
+                .filterKeys { it in configKeys }.filterValues { it.isNotEmpty() }
             val payload = JSONObject(body)
                 .put("container", distro?.container.orEmpty()).put("termux", termux)
+                .put("config_dirs", JSONObject(dirs))
                 .put("operation", path.removePrefix("/"))
-            fun call(data: JSONObject): JSONObject =
-                binding.call("/api/local/extensions/skills", data)
+            fun call(data: JSONObject): JSONObject {
+                binding.requireCurrent()
+                if (ownership != null) check(legacyOwnership() == ownership) {
+                    "Go ownership or Agent config changed; refresh before continuing"
+                }
+                return binding.call("/api/local/extensions/skills", data)
+            }
             if (path in setOf("/inspect", "/install", "/update")) {
                 val source = if (path == "/update") {
                     val previous = call(JSONObject(payload.toString()).put("operation", "source")).getJSONObject("source")

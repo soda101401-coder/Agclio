@@ -47,6 +47,8 @@ struct Request {
     replace: bool,
     #[serde(default)]
     expected_source: Option<Value>,
+    #[serde(default)]
+    config_dirs: std::collections::BTreeMap<String, String>,
 }
 
 pub(super) fn routes<S: Clone + Send + Sync + 'static>(home: PathBuf) -> Router<S> {
@@ -115,19 +117,65 @@ struct Layout {
     shared: PathBuf,
     visible_home: PathBuf,
     visible_shared: PathBuf,
+    agent_dirs: std::collections::BTreeMap<String, PathBuf>,
 }
 impl Layout {
     fn independent(home: &Path) -> Self {
         Self { home: home.to_path_buf(), shared: home.join(SHARED),
-            visible_home: PathBuf::from("/root"), visible_shared: Path::new("/root").join(SHARED) }
+            visible_home: PathBuf::from("/root"), visible_shared: Path::new("/root").join(SHARED),
+            agent_dirs: Default::default() }
     }
     fn termux(app: &Path) -> io::Result<Self> {
         let app = fs::canonicalize(app)?;
         let home = checked_dir(&app, Path::new("home"), false)?;
         if !fs::symlink_metadata(&home)?.is_dir() { return Err(invalid("Termux HOME is missing")); }
         let shared = checked_dir(&app, Path::new("components/skills"), false)?;
-        Ok(Self { visible_home: home.clone(), visible_shared: shared.clone(), home, shared })
+        Ok(Self { visible_home: home.clone(), visible_shared: shared.clone(), home, shared, agent_dirs: Default::default() })
     }
+
+    fn relative_agent_dir(&self, agent: &str) -> io::Result<PathBuf> {
+        if let Some(path) = self.agent_dirs.get(agent) { Ok(path.clone()) }
+        else { Ok(PathBuf::from(relative_dir(agent)?)) }
+    }
+
+    // Accept only effective absolute config roots inside this runtime HOME.
+    // No arbitrary host paths, parent traversal, redirected directory or
+    // collision with another Agent or the shared library is permitted.
+    fn configure(&mut self, overrides: &std::collections::BTreeMap<String, String>) -> io::Result<()> {
+        for (key, value) in overrides {
+            let (agent, suffix) = match key.as_str() {
+                "CLAUDE_CONFIG_DIR" => ("claude", "skills"),
+                "CODEX_HOME" => ("codex", "skills"),
+                "XDG_CONFIG_HOME" => ("opencode", "opencode/skills"),
+                _ => return Err(invalid("Unknown Agent config override")),
+            };
+            let path = Path::new(value);
+            if value.len() > 4096 || value.chars().any(char::is_control) || !path.is_absolute() ||
+                path.components().any(|part| matches!(part, Component::ParentDir | Component::CurDir)) {
+                return Err(invalid("Unsafe Agent config directory"));
+            }
+            let visible = if self.visible_home == Path::new("/root") { path.to_path_buf() }
+                else { android_alias(path) };
+            let root = if self.visible_home == Path::new("/root") { self.visible_home.clone() }
+                else { android_alias(&self.visible_home) };
+            let relative = visible.strip_prefix(&root).map_err(|_| invalid("Agent config directory is outside runtime HOME"))?;
+            let relative = relative.join(suffix);
+            if relative.starts_with(".agclio") { return Err(invalid("Agent config overlaps managed extension directory")); }
+            checked_dir(&self.home, &relative, false)?;
+            self.agent_dirs.insert(agent.into(), relative);
+        }
+        let dirs = AGENTS.iter().map(|agent| self.relative_agent_dir(agent)).collect::<io::Result<Vec<_>>>()?;
+        for (i, dir) in dirs.iter().enumerate() {
+            if dirs.iter().skip(i + 1).any(|other| dir.starts_with(other) || other.starts_with(dir)) {
+                return Err(invalid("Agent skills directories overlap"));
+            }
+        }
+        Ok(())
+    }
+}
+fn android_alias(path: &Path) -> PathBuf {
+    path.strip_prefix("/data/data").map(|p| Path::new("/data/user/0").join(p))
+        .unwrap_or_else(|_| path.to_path_buf())
 }
 fn dir(home: &Layout, agent: &str, create: bool) -> io::Result<PathBuf> {
     if agent == "shared" {
@@ -139,12 +187,12 @@ fn dir(home: &Layout, agent: &str, create: bool) -> io::Result<PathBuf> {
         };
         return checked_dir(base, rel, create);
     }
-    checked_dir(&home.home, Path::new(relative_dir(agent)?), create)
+    checked_dir(&home.home, &home.relative_agent_dir(agent)?, create)
 }
 
 fn guest_path(home: &Layout, agent: &str) -> io::Result<PathBuf> {
     if agent == "shared" { Ok(home.visible_shared.clone()) }
-    else { Ok(home.visible_home.join(relative_dir(agent)?)) }
+    else { Ok(home.visible_home.join(home.relative_agent_dir(agent)?)) }
 }
 
 fn normalized_absolute(path: &Path) -> Option<PathBuf> {
@@ -174,12 +222,9 @@ fn owned_link(home: &Layout, agent: &str, id: &str) -> io::Result<bool> {
     let expected = guest_path(home, "shared")?.join(id);
     // Android's legacy /data/data and /data/user/0 aliases refer to the same
     // app directory. Compare only these exact normalized path spellings.
-    fn alias(path: PathBuf) -> PathBuf {
-        path.strip_prefix("/data/data").map(|p| Path::new("/data/user/0").join(p)).unwrap_or(path)
-    }
     let actual = normalized_absolute(&guest);
     Ok(if home.visible_home == Path::new("/root") { actual == Some(expected) }
-        else { actual.map(alias) == Some(alias(expected)) })
+        else { actual.as_deref().map(android_alias) == Some(android_alias(&expected)) })
 }
 
 fn read_small(path: &Path, max: u64) -> io::Result<String> {
@@ -298,10 +343,11 @@ fn assign(home: &Layout, agent: &str, id: &str, enabled: bool) -> io::Result<()>
 }
 
 fn operation(state: &Store, request: Request) -> io::Result<Value> {
-    let home = if request.termux {
+    let mut home = if request.termux {
         if !request.container.is_empty() { return Err(invalid("Unexpected Termux container")); }
         Layout::termux(&state.home)?
     } else { Layout::independent(&guest_home(&state.home, &request.container)?) };
+    home.configure(&request.config_dirs)?;
     match request.operation.as_str() {
         "source" => Ok(json!({"success": true, "source": archive::source_for_update(&home, &request.agent, &request.id)?})),
         "remove" => {
@@ -355,6 +401,21 @@ mod tests {
         assert!(assign(&layout, "codex", "one", true).is_err());
         assert!(assign(&layout, "codex", "one", false).is_err());
         assert!(home.join(".codex/skills/one").is_dir());
+    }
+    #[test]
+    fn custom_config_roots_remain_in_selected_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let mut layout = Layout::independent(home);
+        let mut overrides = std::collections::BTreeMap::new();
+        overrides.insert("CODEX_HOME".into(), "/root/config/codex".into());
+        layout.configure(&overrides).unwrap();
+        assert_eq!(guest_path(&layout, "codex").unwrap(), Path::new("/root/config/codex/skills"));
+        assert_eq!(dir(&layout, "codex", true).unwrap(), home.join("config/codex/skills"));
+        overrides.insert("CODEX_HOME".into(), "/tmp/other".into());
+        assert!(layout.configure(&overrides).is_err());
+        overrides.insert("CODEX_HOME".into(), "/root/.claude".into());
+        assert!(layout.configure(&overrides).is_err());
     }
     #[test]
     fn termux_preserves_legacy_component_library() {

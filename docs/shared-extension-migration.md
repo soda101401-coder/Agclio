@@ -29,7 +29,7 @@ RustLocalBridge.Session 使用启动 nonce 作为本次宿主代次；认证 /ap
 
 ## Termux 目录兼容
 
-与独立 Linux 共用一套 Rust Skills 管理逻辑。Termux 无 Go 模式读取原 files/home 下各 Agent 目录及 files/components/skills 公共库，保留 Android 两种常用应用路径别名的共享链接；不新建目录仓库。独立 Linux 继续使用 guest /root 布局与环境租约。受管本地 Go 可以明确停用旧 Skills 路由；旧版本未确认交接时保留原服务。root chroot 与远程保持原 Go。现有默认 HOME 和配置目录之外的自定义目录未承诺兼容。
+与独立 Linux 共用一套 Rust Skills 管理逻辑。Termux 无 Go 模式读取原 files/home 下各 Agent 目录及 files/components/skills 公共库，保留 Android 两种常用应用路径别名的共享链接；不新建目录仓库。独立 Linux 继续使用 guest /root 布局与环境租约。受管本地 Go 可以明确停用旧 Skills 路由；旧版本未确认交接时保留原服务。root chroot 与远程保持原 Go。受管 Go 交接时保留 CLAUDE_CONFIG_DIR、CODEX_HOME、XDG_CONFIG_HOME；仅支持当前 HOME 内非重叠、无重定向的目录。
 
 ## AGY 原生插件安装
 
@@ -71,3 +71,7 @@ Rust 目录服务补齐与 Kotlin SharedMcpDefinition 一致的字段类型、�
 ## 公共 MCP 凭据保护
 
 复用 SIWC 的 AndroidKeyStore AES-256-GCM 模式，独立密钥别名 agclio-shared-mcp-v1；headers/env 使用绑定服务器 ID 与传输类型的认证密文 credential_v1，继续写入同一 shared-mcp.json、同一 CAS 原子事务，不新增第二个目录或密钥文件。旧明文目录首次读取先完整解密/校验凭据，再经原写入者和 revision 迁移；失败不覆盖原文件。Rust 允许读旧明文供迁移，拒绝新增明文凭据写入；已选 Rust 不回退旧写入者。Android 在原生配置投影时恢复字段，不替换 Agent 自己的 OAuth 或凭据存储。URL/命令参数不在本轮加密范围，原生 Agent 必须使用的配置仍可能按官方格式保存。含密文的新目录不支持旧 APK 编辑（旧严格 JSON 解析拒绝未知字段）；不自动降级、删除密文或重新生成丢失的密钥。Android Keystore 丢失时需用户重新配置凭据，原文件保留。未构建、未运行测试或设备密钥验证。
+
+## 自定义 Skills 目录兼容
+
+Go 的受管交接响应返回原配置目录环境变量、HOME 与原生 BridgeGeneration；Android 核对 HOME，下载完成后每次 Rust 调用前再校验同一 Go 代次和配置。Rust 只接受旧 Go 已支持的 CLAUDE_CONFIG_DIR、CODEX_HOME、XDG_CONFIG_HOME，映射到当前 runtime HOME 内路径，拒绝越界、重叠、共享库冲突及中间符号链接。无 Go 时只使用受管 runtime 明确提供的环境默认值，不读取或执行用户 shell 配置来猜测其他会话的环境；非受管 CLI 自行设置的环境和 HOME 外自定义目录需由原生 CLI 管理。没有改变远程或 root chroot。源码测试未运行。
