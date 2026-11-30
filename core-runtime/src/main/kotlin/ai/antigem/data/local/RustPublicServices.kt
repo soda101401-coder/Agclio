@@ -257,9 +257,15 @@ object RustPublicServices {
             if (!url.encodedPath.startsWith(if (cp != null) "/api/checkpoints/" else "/api/memory/")) throw IOException("无效存储请求。")
             return memoryRoute(context, request, memory, checkpoint = cp != null)
         }
-        val guestAlias = (explorer || rawFile || ide) && listOf("dir", "path").any { request.url.queryParameter(it)?.startsWith("/@agclio-guest/") == true }
-        if (guestAlias && (AuthPreferences.isRemoteEndpoint() || !managesLocal(context))) throw IOException("Local guest path is no longer available")
-        val scopedMutation = (explorer || ide) && request.header("X-Agclio-Home-Mutation") != null
+        val queryPaths = if (explorer || rawFile || ide) listOfNotNull(request.url.queryParameter("dir"), request.url.queryParameter("path")) else emptyList()
+        val guestAlias = queryPaths.any { it.startsWith("/@agclio-guest/") }
+        val termuxAlias = queryPaths.any { isAbsolutePrivateTermuxPath(context, it) }
+        if ((guestAlias || termuxAlias) && (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)))
+            throw IOException("本地 HOME 所属连接已切换。")
+        if (termuxAlias && RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux)
+            throw IOException("Termux HOME 所属环境已切换。")
+        val homeMarker = if (explorer || ide) request.header("X-Agclio-Home-Mutation") else null
+        val scopedMutation = homeMarker != null
         if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) {
             if (scopedMutation) throw IOException("HOME 所属环境已切换。")
             return null
@@ -267,9 +273,10 @@ object RustPublicServices {
         val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
         val url = request.url
         if (configured == null || configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port) {
-            if (scopedMutation) throw IOException("HOME 所属连接已切换。")
+            if (scopedMutation || guestAlias || termuxAlias) throw IOException("HOME 所属连接已切换。")
             return null
         }
+        if (homeMarker != null && homeMarker != "guest") validateTermuxMarker(context, homeMarker)
         val path = url.encodedPath
         if (attachment || publicFile) return attachmentRoute(context, request)
         if (git) return gitRoute(context, request)
@@ -489,7 +496,7 @@ object RustPublicServices {
         }.getOrDefault(false)
     }
 
-    private fun termuxHomeRoute(context: Context, request: Request, operation: String, input: String?): Request {
+    private fun termuxHomeRoute(context: Context, request: Request, operation: String, input: String?, marker: String? = null): Request {
         val mutation = request.method == "POST" && (operation in homeMutations || operation == "upload")
         if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list","ide-read","ide-tree","ide-search")))
             throw IOException("此 Termux 文件范围不支持该操作。")
@@ -499,6 +506,7 @@ object RustPublicServices {
             return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
         }
         val before = identity()
+        if (marker != null && marker != "termux:$before") throw IOException("Termux HOME 已被替换。")
         val mapped = input?.let { termuxHomePath(context, it) }
         val session = host(context)
         if (!managesLocal(context) || RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux ||
@@ -514,10 +522,41 @@ object RustPublicServices {
 
     private val homeMutations = setOf("new", "rename", "chmod", "delete", "transfer", "compress", "extract", "ide-save", "ide-patch")
 
+    // Recognize only absolute paths under this application's native HOME.
+    // Classification must not depend on the currently selected environment:
+    // stale local paths must never be sent to a remote bridge.
+    private fun isAbsolutePrivateTermuxPath(context: Context, input: String): Boolean = runCatching {
+        val path = File(input).toPath()
+        if (!path.isAbsolute) return@runCatching false
+        val root = File(context.filesDir.canonicalFile, "home").toPath()
+        val configured = LocalEnvironmentManager.getHomeDir(context).absoluteFile.toPath()
+        val relative = when {
+            path.startsWith(root) -> root.relativize(path)
+            path.startsWith(configured) -> configured.relativize(path)
+            else -> return@runCatching false
+        }
+        val candidate = root.resolve(relative)
+        !candidate.startsWith(LocalEnvironmentManager.getProjectsDir(context).canonicalFile.toPath()) &&
+            !candidate.startsWith(root.resolve("projects"))
+    }.getOrDefault(false)
+
+    private fun termuxIdentity(context: Context): String {
+        val stat = android.system.Os.stat(termuxHomeRoot(context).absolutePath)
+        return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
+    }
+
+    private fun validateTermuxMarker(context: Context, marker: String) {
+        if (!marker.startsWith("termux:") || RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux ||
+            !managesLocal(context) || marker != "termux:" + termuxIdentity(context))
+            throw IOException("Termux HOME 所属环境已切换，请重新打开文件管理器。")
+    }
+
     /** Explicit local-only request marker, captured before dispatch. */
     fun homeMutationMarker(paths: List<String>): String? {
         if (paths.any { it.startsWith("/@agclio-guest/") }) return "guest"
-        if (paths.any(::isReadOnlyTermuxPath)) return "termux"
+        val context = app ?: return null
+        if (paths.any { isAbsolutePrivateTermuxPath(context, it) || isReadOnlyTermuxPath(it) })
+            return "termux:" + runCatching { termuxIdentity(context) }.getOrDefault("unavailable")
         return null
     }
 
@@ -533,7 +572,7 @@ object RustPublicServices {
                 if (!input.startsWith("/@agclio-guest/")) throw IOException("暂不支持跨文件范围操作。")
                 return input
             }
-            if (marker != "termux" || !isReadOnlyTermuxPath(input))
+            if (!marker.startsWith("termux:") || !isReadOnlyTermuxPath(input))
                 throw IOException("Termux HOME 环境已切换，或文件不属于此范围。")
             return termuxHomePath(context, input)
         }
@@ -558,7 +597,10 @@ object RustPublicServices {
         val mapped = request.newBuilder().removeHeader("X-Agclio-Home-Mutation")
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
         return if (marker == "guest") guestExplorerRoute(context, mapped, operation, input)
-        else termuxHomeRoute(context, mapped, operation, input)
+        else {
+            validateTermuxMarker(context, marker)
+            termuxHomeRoute(context, mapped, operation, input, marker)
+        }
     }
 
     private fun explorerRoute(context: Context, request: Request): Request? {
@@ -568,11 +610,11 @@ object RustPublicServices {
         if (homeMarker != null && path == "/api/fs/upload" && request.method == "POST") {
             val input = inputPath ?: throw IOException("缺少上传路径。")
             val clean = request.newBuilder().removeHeader("X-Agclio-Home-Mutation").build()
-            return when (homeMarker) {
-                "guest" -> guestExplorerRoute(context, clean, "upload", input)
-                "termux" -> {
+            return when {
+                homeMarker == "guest" -> guestExplorerRoute(context, clean, "upload", input)
+                homeMarker.startsWith("termux:") -> {
                     if (!isReadOnlyTermuxPath(input)) throw IOException("Termux HOME 环境已切换。")
-                    termuxHomeRoute(context, clean, "upload", input)
+                    termuxHomeRoute(context, clean, "upload", input, homeMarker)
                 }
                 else -> throw IOException("无效 HOME 范围。")
             }
