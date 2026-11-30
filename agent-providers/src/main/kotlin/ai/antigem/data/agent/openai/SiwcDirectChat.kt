@@ -512,6 +512,16 @@ class SiwcDirectChat private constructor(
         return true
     }
 
+    /** Explicitly prepare a NEW turn from recorded evidence; no request, tool or retry is dispatched. */
+    fun prepareContinuation(): String? {
+        if (!_ready.value || _streaming.value || _historyBusy.value || _notice.value == null) return null
+        val draft = siwcContinuationDraft(store.messages.value, _plan.value, _artifacts.value) ?: return null
+        // The evidence may contain private MCP results. Do not implicitly send it to search or external services.
+        _webSearch.value = false
+        _mcpSelected.value = emptySet()
+        return draft
+    }
+
     fun stop() { turn?.cancel() }
 }
 

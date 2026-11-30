@@ -56,4 +56,6 @@
     <string name="siwc_artifact_export">Save as file</string>
     <string name="siwc_artifact_saved">File saved</string>
     <string name="siwc_artifact_error">Could not save file</string>
+    <string name="siwc_prepare_continuation">Prepare continuation</string>
+    <string name="siwc_continue_replace">Replace the current draft with a reviewable continuation based on recorded evidence? Nothing is sent automatically. Remote tools and search are disabled; you can explicitly re-enable them.</string>
 </resources>

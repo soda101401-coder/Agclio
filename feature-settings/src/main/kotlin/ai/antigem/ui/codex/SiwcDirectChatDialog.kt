@@ -142,6 +142,7 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     val listState = rememberLazyListState()
     var modelSheet by remember { mutableStateOf(false) }
     var confirmNew by remember { mutableStateOf(false) }
+    var confirmContinuation by remember { mutableStateOf(false) }
     LaunchedEffect(chat, ready) { if (ready) chat.refreshModels() }
     LaunchedEffect(currentId, messages.size) {
         if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex)
@@ -183,7 +184,15 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
         }
         notice?.let {
             DsHintBanner(text = stringResource(if (it == SiwcDirectChat.Notice.STOPPED)
-                R.string.siwc_direct_stopped else R.string.siwc_direct_incomplete))
+                R.string.siwc_direct_stopped else R.string.siwc_direct_incomplete),
+                actionLabel = if (!streaming && ready && !historyBusy && messages.any { m -> m.role == MessageRole.USER })
+                    stringResource(R.string.siwc_prepare_continuation) else null,
+                onAction = {
+                    if (draft.text.isNotBlank()) confirmContinuation = true
+                    else chat.prepareContinuation()?.let { prompt ->
+                        draft.edit { replace(0, length, prompt) }
+                    }
+                })
         }
         LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -267,6 +276,11 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
         confirmLabel = stringResource(R.string.siwc_direct_new), dismissLabel = stringResource(R.string.accounts_ui_cancel),
         onConfirm = { confirmNew = false; chat.newConversation(); draft.clearText() },
         onDismiss = { confirmNew = false })
+    if (confirmContinuation) DsConfirmDialog(title = stringResource(R.string.siwc_prepare_continuation),
+        message = stringResource(R.string.siwc_continue_replace),
+        confirmLabel = stringResource(R.string.siwc_prepare_continuation), dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = { confirmContinuation = false; chat.prepareContinuation()?.let { prompt -> draft.edit { replace(0, length, prompt) } } },
+        onDismiss = { confirmContinuation = false })
     if (showWorkOptions) SettingsSubPage(title = stringResource(R.string.siwc_work_options), onBack = { showWorkOptions = false }) {
         DsHintBanner(text = stringResource(R.string.siwc_work_budget_hint))
         DsSettingsGroup(SiwcWorkBudget.entries.size) { index ->

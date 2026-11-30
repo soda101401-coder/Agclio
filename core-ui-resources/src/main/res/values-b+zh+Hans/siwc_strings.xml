@@ -56,4 +56,6 @@
     <string name="siwc_artifact_export">保存为文件</string>
     <string name="siwc_artifact_saved">文件已保存</string>
     <string name="siwc_artifact_error">文件保存失败</string>
+    <string name="siwc_prepare_continuation">准备继续任务</string>
+    <string name="siwc_continue_replace">用已有执行记录生成可审核的续接草稿，替换当前输入？不会自动发送。远程工具和搜索将关闭，可手动重新启用。</string>
 </resources>
