@@ -187,11 +187,9 @@ object LocalCliJobs {
         // is a separate service operation; its outcome must not change the job.
         try {
             val changed = previous != SharedTools.portableCliVersion(context, agent)
-            // The Rust Codex binding checks the selected component version on
-            // its next use. Do not restart the unrelated legacy Go service.
-            if (agent == "codex" && RustCodexRuntime.managesLocal(context)) return
-            if (agent == "opencode" && RustOpenCodeRuntime.managesLocal(context)) return
-            if (agent == "claude" && RustClaudeRuntime.managesLocal()) return
+            // Native Agent bindings own their restart lifecycle. An unavailable
+            // or disabled runtime is not permission to restart a legacy bridge.
+            if (agent in setOf("codex", "opencode", "claude")) return
             val runtime = RuntimeEnvironments.current(context)
             if ((changed || action == "install") && !AuthPreferences.isRemoteEndpoint() &&
                 runtime.identity == origin && canRebind(context, runtime, agent)) {
