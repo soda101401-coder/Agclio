@@ -3,9 +3,8 @@ set -euo pipefail
 
 # -----------------------------------------------------------------------------
 # AntiGem APK Build & Output Packager
-# Builds the app (ai.antigcn for release). --x86_64 builds the x86_64 APK instead of the arm64 one (gradle -Pabi=x86_64);
-# --chroot builds the arm64 APK with the Ubuntu chroot's Linux bridge (gradle -Pchroot=true). The normal arm64 release
-# leaves that bridge out; the x86_64 APK always has it. Debug builds have it unless gradle -Pchroot=false.
+# Builds the Go-free ARM64 app. --chroot preserves the historical package suffix;
+# rooted chroot terminals and system management do not require a bundled Bridge.
 # -----------------------------------------------------------------------------
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,6 +27,10 @@ for arg in "$@"; do
         --proot-dir=*) PROOT_DIR="${arg#*=}" ;;
     esac
 done
+if [[ "$ABI" != arm64 ]]; then
+    echo "Go-free x86_64 APK is unavailable until its native Rust runtime is packaged." >&2
+    exit 1
+fi
 if [[ "$ABI" == arm64 ]]; then
     if [[ -z "$RUST_JNI_DIR" ]]; then
         echo "ARM64 builds require --rust-jni-dir=/absolute/path/to/jniLibs or AGCLIO_RUST_JNI_DIR." >&2

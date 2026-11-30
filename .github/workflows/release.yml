@@ -61,10 +61,6 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: agy_ide_bridge/go.mod
-
       - name: Install Android SDK platforms
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true

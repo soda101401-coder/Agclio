@@ -1,6 +1,5 @@
 import groovy.json.JsonSlurper
 import java.io.File
-import java.security.MessageDigest
 
 val versionFile = rootProject.file("version.json")
 val parsedVersion = if (versionFile.exists()) {
@@ -13,13 +12,6 @@ val parsedVersion = if (versionFile.exists()) {
 val appVersionCode = (parsedVersion["version_code"] as? Number)?.toInt() ?: 1
 val appVersionName = (parsedVersion["version_name"] as? String) ?: "1.0.0"
 
-// The IDE bridge (Go) reports the same version as the app: its build embeds a copy of version.json, refreshed here on
-// each time the bridge needs to build.
-val syncBridgeVersion by tasks.registering(Copy::class) {
-    from(versionFile)
-    into(rootProject.file("agy_ide_bridge/pkg/buildinfo"))
-}
-
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -27,7 +19,7 @@ plugins {
 }
 
 // The CPU the APK is built for. The normal build is arm64 (phones); `-Pabi=x86_64` makes the x86_64 one (emulators,
-// Intel/AMD Chromebooks). The local environment has to match it: the bridge (GOARCH), the bundled glibc
+// Intel/AMD Chromebooks). The local environment has to match it: the Rust runtime, the bundled glibc
 // (src/abi/<abi>/assets) and the native libraries packaged.
 val targetAbi = (findProperty("abi") as String?)?.trim()?.ifEmpty { null } ?: "arm64"
 require(targetAbi == "arm64" || targetAbi == "x86_64") { "-Pabi must be arm64 or x86_64, not $targetAbi" }
@@ -95,7 +87,15 @@ require(!requireNativeCodexCloud || (rustCodexPackaged &&
 // already installed when both the applicationId and the signing certificate match. Resolution order:
 // $ANTIGEM_KEYSTORE (absolute path, see docs/SIGNING.md), then app/release.jks.
 // Defined outside android {} and kept as a plain path so the configuration cache can serialise it.
-// Release cannot silently omit native services. Debug/IDE configuration remains usable.
+// No APK variant may silently fall back to Go. Keep IDE configuration usable;
+// the currently delivered native runtime is ARM64 only.
+tasks.configureEach {
+    if (name == "preDebugBuild" || name == "preReleaseBuild") doFirst {
+        require(!isX86 && rustCodexPackaged) {
+            "Go-free APK builds require the ARM64 Rust Runtime and Local Bridge"
+        }
+    }
+}
 if (!isX86) {
     tasks.configureEach {
         if (name == "preReleaseBuild") doFirst {
@@ -112,17 +112,8 @@ if (!isX86) {
 val releaseKeystorePath = System.getenv("ANTIGEM_KEYSTORE")?.trim()?.takeIf { it.isNotEmpty() }
     ?: file("release.jks").absolutePath
 
-// The rooted Ubuntu chroot runs a Linux build of the bridge (~4 MB), so the normal arm64 release leaves it out and the
-// chroot one carries it: `-Pchroot=true` (AntiGem-v<version>-chroot.apk). The x86_64 APK always has it (there is one
-// x86_64 APK). Without the flag debug builds have it and release builds don't; `-Pchroot=false` leaves it out of debug
-// builds too (to see the normal build's "Get the chroot build" page).
 val chrootProp = (findProperty("chroot") as String?)?.trim()?.lowercase()?.ifEmpty { null }
 require(chrootProp == null || chrootProp == "true" || chrootProp == "false") { "-Pchroot must be true or false, not $chrootProp" }
-fun hasChroot(buildType: String): Boolean = isX86 || when (chrootProp) {
-    "true" -> true
-    "false" -> false
-    else -> buildType == "debug"
-}
 // the APK's name suffix in a release: the in-app updater downloads the file of its own kind
 val apkSuffix = when {
     isX86 -> "-x86_64"
@@ -180,15 +171,14 @@ android {
             buildConfigField("int", "BRIDGE_PORT", if (isolatedRuntimePreview) "25380" else "1238")
             buildConfigField("int", "HUB_PORT", if (isolatedRuntimePreview) "25381" else "1239")
             buildConfigField("int", "BROWSER_MCP_PORT", if (isolatedRuntimePreview) "25382" else "8768")
-            // the Linux bridge for the Ubuntu chroot is packed (see hasChroot)
-            buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
+            buildConfigField("boolean", "HAS_CHROOT", "true")
             buildConfigField("boolean", "RUST_CODEX_PACKAGED", rustCodexPackaged.toString())
         }
         release {
             buildConfigField("int", "BRIDGE_PORT", "1240")
             buildConfigField("int", "HUB_PORT", "1241")
             buildConfigField("int", "BROWSER_MCP_PORT", "8769")
-            buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("release")}")
+            buildConfigField("boolean", "HAS_CHROOT", "true")
             buildConfigField("boolean", "RUST_CODEX_PACKAGED", rustCodexPackaged.toString())
             isMinifyEnabled = true
             isShrinkResources = true
@@ -369,79 +359,6 @@ configurations.all {
 
 // Wire Protobuf & gRPC generation now lives in :protocol-agy-proto
 
-// What decides the bridge binary: its Go sources and modules (version.json is embedded, synced above), the Go toolchain
-// and the target. Declared so Gradle skips `go build` when none changed and rebuilds when any does; the output file is
-// declared too, so a deleted or replaced binary is rebuilt rather than reused.
-val goVersion: Provider<String> = providers.exec { commandLine("go", "version") }.standardOutput.asText
-fun Exec.declareBridgeInputs(goos: String, goarch: String, extra: String = "") {
-  val sources = layout.projectDirectory.dir("../agy_ide_bridge")
-  inputs.files(fileTree(sources) {
-    include("**/*.go", "go.mod", "go.sum", "pkg/buildinfo/version.json")
-    exclude("**/*_test.go")
-  }).withPropertyName("bridgeSources").withPathSensitivity(PathSensitivity.RELATIVE)
-  inputs.property("goVersion", goVersion)
-  inputs.property("goos", goos)
-  inputs.property("goarch", goarch)
-  inputs.property("cgoToolchain", extra)
-}
-
-// The bridge is built into build/ and shipped xz-compressed (13 MB -> 3.8 MB in the APK); the app unpacks it into the
-// terminal's bin/ (LocalServerManager). Preset 6 compresses as well as -9e here, with an 8 MB dictionary, so unpacking
-// needs little memory.
-val agyIdeBridgeRaw = layout.buildDirectory.file("intermediates/agyIdeBridge/agy_ide_bridge")
-val buildAgyIdeBridge = tasks.register<Exec>("buildAgyIdeBridge") {
-  dependsOn(syncBridgeVersion) // the bridge embeds the app's version
-  val bridgeSourceDir = layout.projectDirectory.dir("../agy_ide_bridge")
-  val rawFile = agyIdeBridgeRaw.get().asFile
-  outputs.file(rawFile)
-
-  doFirst {
-    rawFile.parentFile.mkdirs()
-  }
-
-  workingDir = bridgeSourceDir.asFile
-  environment("GOOS", "android")
-  environment("GOARCH", if (isX86) "amd64" else "arm64")
-  if (isX86) {
-    // Go links android/amd64 only through cgo (android/arm64 links on its own): the NDK's clang does it, from
-    // ANDROID_NDK_HOME (set on GitHub's runners) or the newest NDK in the SDK
-    val host = if (System.getProperty("os.name").startsWith("Mac")) "darwin-x86_64" else "linux-x86_64"
-    val sdkDir = androidComponents.sdkComponents.sdkDirectory.get().asFile
-    val ndkRoots = listOfNotNull(System.getenv("ANDROID_NDK_HOME"), System.getenv("ANDROID_NDK_LATEST_HOME")).map(::File) +
-      (sdkDir.resolve("ndk").listFiles()?.sortedByDescending { it.name } ?: emptyList())
-    val clang = ndkRoots.map { File(it, "toolchains/llvm/prebuilt/$host/bin/x86_64-linux-android24-clang") }.firstOrNull { it.exists() }
-      ?: throw GradleException("The x86_64 build needs the Android NDK (Go links the bridge with its clang): install one in $sdkDir/ndk or set ANDROID_NDK_HOME")
-    environment("CGO_ENABLED", "1")
-    environment("CC", clang.absolutePath)
-    declareBridgeInputs("android", "amd64", clang.absolutePath + ":" + clang.lastModified())
-  } else {
-    environment("CGO_ENABLED", "0")
-    declareBridgeInputs("android", "arm64")
-  }
-  commandLine("go", "build", "-ldflags=-s -w", "-o", rawFile.absolutePath, "main.go")
-}
-
-// The rooted Ubuntu chroot runs a plain Linux build of the bridge: the Android one asks for Android's linker
-// (/system/bin/linker64), which a chroot does not have. Static (no cgo), so it runs on any glibc or musl rootfs.
-val agyIdeBridgeLinuxRaw = layout.buildDirectory.file("intermediates/agyIdeBridge/agy_ide_bridge_linux")
-val buildAgyIdeBridgeLinux = tasks.register<Exec>("buildAgyIdeBridgeLinux") {
-  dependsOn(syncBridgeVersion)
-  val bridgeSourceDir = layout.projectDirectory.dir("../agy_ide_bridge")
-  val rawFile = agyIdeBridgeLinuxRaw.get().asFile
-  outputs.file(rawFile)
-  declareBridgeInputs("linux", if (isX86) "amd64" else "arm64")
-
-  doFirst {
-    rawFile.parentFile.mkdirs()
-  }
-
-  workingDir = bridgeSourceDir.asFile
-  environment("GOOS", "linux")
-  environment("GOARCH", if (isX86) "amd64" else "arm64")
-  environment("CGO_ENABLED", "0")
-  commandLine("go", "build", "-ldflags=-s -w", "-o", rawFile.absolutePath, "main.go")
-}
-
 // Remove the generated files left in the source tree by older builds before merging assets.
 val deleteLegacyPackagedAssets = tasks.register<Delete>("deleteLegacyPackagedAssets") {
   val bin = layout.projectDirectory.dir("src/main/assets/bin")
@@ -451,37 +368,6 @@ val deleteLegacyPackagedAssets = tasks.register<Delete>("deleteLegacyPackagedAss
     listOf("backup_bootstrap", "backup_chats", "restore_chats", "backup_projects", "restore_projects", "git_clone", "paseo-team")
       .map { bin.file(it) },
   )
-}
-
-val compressAgyIdeBridge = tasks.register<Exec>("compressAgyIdeBridge") {
-  dependsOn(buildAgyIdeBridge)
-  val binDir = layout.buildDirectory.dir("intermediates/agyIdeBridge/assets").get().asFile
-  val rawFile = agyIdeBridgeRaw.get().asFile
-  val shaFile = File(binDir, "agy_ide_bridge.sha256")
-  // declared, so Gradle knows the asset changed: without it mergeDebugAssets could package the bridge of an earlier
-  // build (seen when switching -Pabi); unchanged bridge bytes skip the compression
-  inputs.file(rawFile)
-  outputs.files(File(binDir, "agy_ide_bridge.xz"), shaFile)
-
-  doFirst {
-    binDir.mkdirs()
-  }
-
-  commandLine("sh", "-c", "xz -6 -T1 -c \"$1\" > \"$2\"", "sh", rawFile.absolutePath, File(binDir, "agy_ide_bridge.xz").absolutePath)
-
-  doLast {
-    val digest = MessageDigest.getInstance("SHA-256")
-    rawFile.inputStream().use { input ->
-      val buf = ByteArray(64 * 1024)
-      while (true) {
-        val read = input.read(buf)
-        if (read <= 0) break
-        digest.update(buf, 0, read)
-      }
-    }
-    val hex = digest.digest().joinToString("") { b -> "%02x".format(b) }
-    shaFile.writeText("$hex\n")
-  }
 }
 
 abstract class PackagedAssetsTask : Sync() {
@@ -515,33 +401,6 @@ abstract class TermuxAmAssetTask : DefaultTask() {
         bin.deleteRecursively()
         bin.mkdirs()
         apk.copyTo(File(bin, "am.apk"), overwrite = true)
-    }
-}
-
-/**
- * The Linux build of the bridge for the Ubuntu chroot, xz-compressed into <outputDir>/bin/agy_ide_bridge_linux.xz (the
- * app unpacks it in ChrootManager.linuxBridgeFile). Used by independent ARM64 Linux and rooted chroot.
- */
-abstract class LinuxBridgeAssetTask : DefaultTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val rawBridge: RegularFileProperty
-
-    @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
-
-    @TaskAction
-    fun compress() {
-        val bin = outputDir.get().asFile.resolve("bin")
-        bin.deleteRecursively()
-        bin.mkdirs()
-        val out = File(bin, "agy_ide_bridge_linux.xz")
-        // preset 6 with an 8 MB dictionary, like the Android bridge: little memory to unpack
-        val xz = ProcessBuilder("xz", "-6", "-T1", "-c", rawBridge.get().asFile.absolutePath)
-            .redirectOutput(out)
-            .redirectError(ProcessBuilder.Redirect.INHERIT)
-            .start()
-        if (xz.waitFor() != 0) throw GradleException("xz failed to compress ${rawBridge.get().asFile}")
     }
 }
 
@@ -666,7 +525,6 @@ androidComponents {
 
         val packagedAssets = tasks.register<PackagedAssetsTask>("package${variant.name.replaceFirstChar { it.uppercase() }}GeneratedAssets") {
             dependsOn(deleteLegacyPackagedAssets)
-            from(compressAgyIdeBridge) { into("bin") }
             from(rootProject.layout.projectDirectory.dir("scripts")) {
                 include(
                     "backup_bootstrap.sh", "backup_chats.sh", "restore_chats.sh", "backup_projects.sh",
@@ -695,11 +553,6 @@ androidComponents {
         }
         variant.sources.assets?.addGeneratedSourceDirectory(termuxAm, TermuxAmAssetTask::outputDir)
 
-        // ARM64 independent Linux and the rooted chroot use the same Linux bridge asset.
-        val linuxBridge = tasks.register<LinuxBridgeAssetTask>("linuxBridgeAsset${variant.name.replaceFirstChar { it.uppercase() }}") {
-            dependsOn(buildAgyIdeBridgeLinux)
-            rawBridge.set(agyIdeBridgeLinuxRaw)
-        }
-        variant.sources.assets?.addGeneratedSourceDirectory(linuxBridge, LinuxBridgeAssetTask::outputDir)
+
     }
 }
