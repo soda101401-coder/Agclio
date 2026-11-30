@@ -380,8 +380,10 @@ internal object LinuxEnvironmentLease {
             val path = File(dir, name).toPath()
             runCatching {
                 val ticket = readTicket(path)
-                if (canRecover(ticket, inspectTicket(context, ticket)) && readTicket(path) == ticket)
-                    Files.delete(path)
+                val record = inspectTicket(context, ticket)
+                val confirmed = canRecover(ticket, record) ||
+                    (record == null && RustTerminalRuntime.sealUnstarted(context, ticket.id, ticket.transport == "stdio"))
+                if (confirmed && readTicket(path) == ticket) Files.delete(path)
             }
         }
         require(outstanding(dir).isEmpty()) { "Unconfirmed execution remains; maintenance refused" }
