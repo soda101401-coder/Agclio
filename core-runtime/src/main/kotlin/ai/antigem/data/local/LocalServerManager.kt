@@ -88,6 +88,37 @@ object LocalServerManager {
         else RustHostConnection(session.generation, status, session.capabilities.toList())
     }
 
+    /** Query only the existing authenticated host. Do not invoke ensureRustHost,
+     * acquire the launch lock, or touch native session streams. */
+    suspend fun nativeServiceInventory(): NativeServiceInventory = withContext(Dispatchers.IO) {
+        val host = rustHost?.takeIf(::isCurrentRustHost)
+            ?: return@withContext NativeServiceInventory(null, emptyList())
+        val capabilities = host.capabilities
+        val rows = coroutineScope {
+            val codex = async {
+                NativeServiceInventoryReader.query(RuntimeExecutionAgent.CODEX,
+                    "codex-dynamic-binding" in capabilities) {
+                    NativeServiceInventoryReader.codex(host.readInventory("/api/codex/status"))
+                }
+            }
+            val claude = async {
+                NativeServiceInventoryReader.query(RuntimeExecutionAgent.CLAUDE,
+                    "claude-stream-preview" in capabilities) {
+                    NativeServiceInventoryReader.claude(host.readInventory("/api/local/claude/inventory"))
+                }
+            }
+            val hub = async {
+                NativeServiceInventoryReader.query(RuntimeExecutionAgent.AGY,
+                    "agy-hub-preview" in capabilities) {
+                    NativeServiceInventoryReader.hub(host.readInventory("/api/local/agy/hub/status"))
+                }
+            }
+            codex.await() + claude.await() + hub.await()
+        }
+        if (isCurrentRustHost(host)) NativeServiceInventory(host.generation, rows)
+        else NativeServiceInventory(null, emptyList())
+    }
+
     fun rustHostAvailable(context: Context): Boolean =
         !AuthPreferences.isRemoteEndpoint() && RustLocalBridge.packaged(context)
 

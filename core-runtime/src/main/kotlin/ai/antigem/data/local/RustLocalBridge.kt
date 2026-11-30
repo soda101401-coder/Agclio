@@ -117,6 +117,19 @@ object RustLocalBridge {
             call("/api/local/codex/stop", JSONObject())
         }
 
+        /** Fast metadata-only reads. No binding, restart, credentials or CLI dispatch. */
+        internal fun readInventory(path: String): JSONObject {
+            require(path in setOf("/api/codex/status", "/api/local/claude/inventory", "/api/local/agy/hub/status"))
+            check(isAlive)
+            return healthClient.newCall(Request.Builder().url(baseUrl + path)
+                .header(authHeaderName, "1").build()).execute().use { response ->
+                check(response.isSuccessful && isAlive)
+                val result = JSONObject(response.body?.string().orEmpty())
+                check(result.opt("success") == true)
+                result
+            }
+        }
+
         internal fun call(path: String, body: JSONObject? = null): JSONObject {
             check(isAlive) { "Rust host is unavailable" }
             val request = Request.Builder().url(baseUrl + path).header(authHeaderName, "1")
