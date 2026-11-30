@@ -204,3 +204,7 @@ restore 预检旧树与当前树的 literal blob、权限和文件类型，先�
 独立 Linux 无 Go 模式下，ProjectCheckpoints 请求复用 Memory HOME identity/环境维护锁，并使用独立的 GitRuntime 绑定代次，运行时 `env` 内设置独立 GIT_DIR/WORK_TREE/INDEX，保留 guest project 原身份与 SHA-1。共享项目真实磁盘路径和 guest HOME 双向映射，拒绝任意 guest-private 项目写入。设置、history、lookup、bind 不需要 Git 进程；project/projects/turn/preview/diff/delete 经明确选择的 Git 运行计划。不允许 Host restore，须另行完成工作区写入并发协调和实际设备验收。旧 Go 环境与远程仍保留，尚未退出 Go 生产依赖。未构建或运行测试。
 
 Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、响应范围复核与必要返回字段检查；普通 Git 与 Checkpoint Git 绑定入口分别验证计划类型。没有移除 Go 启动/打包，现有 Go 环境继续兼容。未构建、未运行测试。
+
+### 公共路由收口核查
+- 对照 Go main.go 的文件/IDE/项目/Git 路由与 Rust services/mod.rs、Android 调用方：公共基础路由均已有 Rust 对应实现；旧 HTTP clone 本地不使用（LocalGitClone），远端兼容仍保留。修复遗漏的 `/api/fs/mkdir` 描述符递归创建边界，删除无路由旧 chmod 实现。项目注册保留名称、兼容旧 Rust 字符串数组和共享根范围内的 Go projects.json（原文件不修改；外部项目不导入，损坏 JSON 不覆盖）。Git discard 按原生 tracked restore / 指定 untracked clean 区分，批量未暂存修改只恢复工作树，空 untracked 列表不触发全量恢复；不清理 ignored 或强删嵌套仓库。
+- Go git_status_changed 事件未发现 Android 消费者，GitSourceControlView 已每 3 秒刷新状态且显式操作后刷新；不为无实际消费者增加一套通知系统。保留旧 Go 源码供 Termux/远端兼容，整机 Go 退役仍取决于运行环境和其他 Agent 负责人。Guest HOME 只读、跨设备移动和流式 Git 日志为增强项，不阻塞当前共享项目基础服务迁移。未构建、未运行测试。

@@ -411,13 +411,31 @@ pub async fn git_unstage(Json(req): Json<GitActionReq>) -> Response {
 
 pub async fn git_discard(Json(req): Json<GitActionReq>) -> Response {
     if req.paths.is_empty() {
-        return action_response(run_git(&req.project, &["checkout", "--", "."]).await);
+        return action_response(run_git(&req.project, &["restore", "--worktree", "--", "."]).await);
     }
-    let mut args = vec!["checkout", "--"];
-    for p in &req.paths {
-        args.push(p.as_str());
+    // Reject directory traversals and pathspec magic. The UI passes exact
+    // repository-relative paths from porcelain status.
+    for path in &req.paths {
+        if path.is_empty() || Path::new(path).is_absolute() ||
+            Path::new(path).components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+            return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":"invalid discard path"}))).into_response();
+        }
     }
-    action_response(run_git(&req.project, &args).await)
+    for path in &req.paths {
+        let tracked = match run_git(&req.project, &["ls-files", "-z", "--", path]).await {
+            Ok((true, out, _)) => !out.is_empty(),
+            other => return action_response(other),
+        };
+        let result = if tracked {
+            run_git(&req.project, &["restore", "--worktree", "--", path]).await
+        } else {
+            // -f (not -ff) respects nested repositories; ignored files are
+            // excluded by default. Never run a repository-wide clean.
+            run_git(&req.project, &["clean", "-f", "-d", "--", path]).await
+        };
+        if !matches!(&result, Ok((true, _, _))) { return action_response(result); }
+    }
+    Json(json!({"success": true})).into_response()
 }
 
 pub async fn git_commit(Json(req): Json<GitActionReq>) -> Response {

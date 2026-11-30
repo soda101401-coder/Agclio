@@ -1042,7 +1042,7 @@ fun GitSourceControlView(
                 val untrackedPaths = status?.untrackedFiles?.map { it.path } ?: emptyList()
                 scope.launch {
                     isOperating = true
-                    GitApiClient.discard(projPath, untrackedPaths)
+                    if (untrackedPaths.isNotEmpty()) GitApiClient.discard(projPath, untrackedPaths)
                     refreshGitData()
                     isOperating = false
                 }

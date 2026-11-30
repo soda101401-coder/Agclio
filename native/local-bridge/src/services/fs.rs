@@ -917,41 +917,31 @@ pub struct MkdirReq {
     pub path: String,
 }
 
-pub async fn fs_mkdir(Json(req): Json<MkdirReq>) -> Response {
-    match fs::create_dir_all(&req.path) {
-        Ok(()) => Json(json!({"success": true, "path": req.path})).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct ChmodReq {
-    pub path: String,
-    pub mode: String,
-}
-
-pub async fn fs_chmod(Json(req): Json<ChmodReq>) -> Response {
-    let parsed = u32::from_str_radix(req.mode.trim().trim_start_matches('0'), 8)
-        .or_else(|_| u32::from_str_radix(req.mode.trim(), 8));
-    let Ok(mode) = parsed else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"success": false, "error": "invalid octal mode"})),
-        )
-            .into_response();
-    };
-    match fs::set_permissions(&req.path, fs::Permissions::from_mode(mode)) {
-        Ok(()) => Json(json!({"success": true})).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response(),
-    }
+pub async fn fs_mkdir(State(state): State<FsState>, Json(req): Json<MkdirReq>) -> Response {
+    use super::fs_stream::{c_name, open_at};
+    use std::{os::fd::AsRawFd, os::unix::fs::OpenOptionsExt};
+    let result = (|| -> io::Result<serde_json::Value> {
+        let root = state.projects_dir.canonicalize()?;
+        let input = Path::new(&req.path);
+        let relative = input.strip_prefix(&state.projects_dir).or_else(|_| input.strip_prefix(&root))
+            .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "directory outside shared projects"))?;
+        if relative.as_os_str().is_empty() || relative.components().any(|c| !matches!(c, Component::Normal(_))) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid directory path"));
+        }
+        let mut dir = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(&root)?;
+        for part in relative.components() {
+            let Component::Normal(name) = part else { unreachable!() };
+            let c = c_name(name)?;
+            let rc = unsafe { libc::mkdirat(dir.as_raw_fd(), c.as_ptr(), 0o755) };
+            if rc != 0 {
+                let err = io::Error::last_os_error();
+                if err.kind() != io::ErrorKind::AlreadyExists { return Err(err); }
+            }
+            dir = open_at(&dir, name, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
+        }
+        Ok(json!({"success": true, "path": root.join(relative)}))
+    })();
+    super::fs_actions::result_response(result)
 }
 
 pub async fn serve_attachment(State(state): State<FsState>, AxumPath(rel): AxumPath<String>, headers: HeaderMap) -> Response {
