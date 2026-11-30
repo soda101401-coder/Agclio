@@ -153,3 +153,5 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - 原生额度投影保留所有 group/bucket ID、名称、比例、绝对剩余量、reset_time/reset_in_seconds、disabled、采集时间及 AI Credits 显式配置；缺失/异常比例不绘制假进度，停用/已到重置时间不画实时比例。公共模型卡展示所有组，包括第三方及无比例额度；不由 token 推算。使用官方独立 /usage、/credits 入口。Headless 命令按官方 headless/settings 契约，额外检查实际 --version（保守仅允许 RimZ b73036e 有 /usage 运行记录的 1.5.12、1.5.14）、默认 HOME、非 GEMINI_HOME/API key/ADC、自定义 provider 与 disableSlashCommands；只接受 SUCCESS command usage 响应。其他安装版本暂走 TUI，非真机通过证明；配置与执行之间仍非原子。未构建或运行测试。
 
 - ACP Token 统计：ChatMessage 单独保留 prompt result 中已报告的原生非负整数（含显式 0、缺省保持缺省），消息底部复用用量入口展示全部字段及未知值，不将重叠缓存/思考重复相加；完整且可加的旧 TokenUsage 仍只用于保守累计，标为 LAST_KNOWN，部分统计不补零或参加累计。当前上下文从同原生会话 usage_update 独立提取 used/size，即使仅一个字段也保留，详细分组仍依赖官方 /context。无单独模型请求 ID/计数时显示未知。旧历史未存 nativeReportedTokens 的消息继续原显示；不重写历史记录。未构建或测试。
+
+- 原生错误：新增 AGY 原生 RPC/result/已绑定根 Stop 事件分类；-32000 认证、1.5.20 -32002 会话不兼容，显式 QUOTA_EXHAUSTED 或带额度与恢复时间的 ResourceExhausted 才标订阅额度，普通 429 保留限流，403 保留权限拒绝；解析明确 reset 时间/Go duration，支持模型/上下文/服务错误、取消与未知。旧版正常结果包装错误优先由根 Stop 补充，不扫描普通聊天文本，不实现 SQLite 私有诊断。原生错误对象缺少明确原因时不推断。新增测试源码未执行。参考 RimZ payloads.rs、T3 AntigravityTurnOutcome.ts 与 1.5.20 release。未自动重试或重建会话。

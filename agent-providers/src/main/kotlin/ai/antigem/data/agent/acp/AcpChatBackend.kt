@@ -1098,9 +1098,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 continuationPending = false,
             ))
         }
+        val nativeOutcome = if (current.provider.id == "agy")
+            AgyNativeOutcomeReader.stop(result.str("stopReason"), result["error"], System.currentTimeMillis()) else null
         change(id) { it.copy(
             canSteer = false,
-            turnPhase = when (result.str("stopReason")) {
+            error = nativeOutcome?.takeUnless { outcome -> outcome.kind == AgyFailureKind.CANCELLED }?.notice() ?: it.error,
+            turnPhase = if (nativeOutcome != null && nativeOutcome.kind !in setOf(AgyFailureKind.CANCELLED,
+                AgyFailureKind.INTERRUPTED, AgyFailureKind.CONTEXT)) AgentRunPhase.FAILED else when (result.str("stopReason")) {
                 "cancelled" -> AgentRunPhase.CANCELED
                 "end_turn" -> AgentRunPhase.COMPLETED
                 "max_tokens", "max_turn_requests", "refusal" -> AgentRunPhase.INTERRUPTED
@@ -1500,7 +1504,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
                 if (executors[id] === executor) {
                     change(id) { it.copy(
-                        error = failure.message ?: "ACP 执行失败",
+                        error = if (it.transcript.provider.id == "agy" && failure is AcpRpcException)
+                            AgyNativeOutcomeReader.rpc(failure.error, System.currentTimeMillis()).notice()
+                            else failure.message ?: "ACP 执行失败",
                         turnPhase = if (generating) AgentRunPhase.FAILED else it.turnPhase,
                     ) }
                 }
@@ -2019,7 +2025,24 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     } == true
                     if (merged.map { it.sequence } != current.nativeHookEvents.map { it.sequence } ||
                         fresh != current.nativeHooksLive) {
-                        change(id) { it.copy(nativeHookEvents = merged, nativeHooksLive = fresh) }
+                        val seen = current.nativeHookEvents.map { it.sequence }.toSet()
+                        val latestRoot = merged.lastOrNull { it.nativeSessionId == root &&
+                            it.event in setOf("PreInvocation", "PostInvocation", "Stop") }
+                        val outcome = latestRoot?.takeIf { fresh && it.event == "Stop" && it.sequence !in seen &&
+                            it.observedAtMs >= current.nativeActivityAtMs && System.currentTimeMillis() - it.observedAtMs in 0L..30_000L }
+                            ?.let { event ->
+                                val nativeError = event.fields.opt("error")?.takeUnless { it == org.json.JSONObject.NULL }
+                                val errorValue = when (nativeError) {
+                                    is String -> JsonPrimitive(nativeError)
+                                    null -> null
+                                    else -> runCatching { Json.parseToJsonElement(nativeError.toString()) }.getOrNull()
+                                }
+                                AgyNativeOutcomeReader.stop(event.terminationReason, errorValue, event.observedAtMs)
+                            }
+                        change(id) { state -> state.copy(nativeHookEvents = merged, nativeHooksLive = fresh,
+                            error = outcome?.takeUnless { it.kind == AgyFailureKind.CANCELLED }?.notice() ?: state.error,
+                            turnPhase = if (outcome == null || state.generating) state.turnPhase
+                                else if (outcome.kind == AgyFailureKind.CANCELLED) AgentRunPhase.CANCELED else AgentRunPhase.FAILED) }
                     }
                     delay(750)
                 }
