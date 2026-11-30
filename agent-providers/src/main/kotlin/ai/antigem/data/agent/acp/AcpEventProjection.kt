@@ -186,3 +186,23 @@ internal fun finishAcpMessage(message: ChatMessage, terminateUnfinishedWork: Boo
         }
     })
 }
+
+// A confirmed native child cancellation changes only locally unfinished tool
+// displays in that child. Later protocol updates can still correct them.
+internal fun cancelAcpChildMessage(message: ChatMessage): ChatMessage {
+    val closed = finishAcpMessage(message, terminateUnfinishedWork = false)
+    val cancelled = closed.toolCalls.filter { ExecutionState.fromLegacyStatus(it.status).isActive }.map { it.id }.toSet()
+    if (cancelled.isEmpty()) return closed
+    val tools = closed.toolCalls.map { if (it.id in cancelled) it.copy(status = "CANCELED") else it }
+    return closed.copy(toolCalls = tools, structuredBlocks = closed.structuredBlocks.map { block ->
+        when (block) {
+            is StructuredBlock.ToolExecution -> if (block.toolCallId in cancelled) {
+                val tool = tools.firstOrNull { it.id == block.toolCallId } ?: block.toolCall
+                block.copy(status = ExecutionState.CANCELED, toolCall = tool)
+            } else block
+            is StructuredBlock.FileDiff -> if (block.nativeEventId?.let { it in cancelled } == true && block.status.isActive)
+                block.copy(status = ExecutionState.CANCELED) else block
+            else -> block
+        }
+    })
+}

@@ -103,6 +103,24 @@ class AcpEventProjectionTest {
     }
 
     @Test
+    fun confirmedChildCancelOnlyMarksUnfinishedToolsAndAcceptsLaterNativeResult() {
+        val initial = message()
+        val running = ToolCall(id = "running", command = "run", status = "RUNNING")
+        val complete = ToolCall(id = "complete", command = "done", status = "SUCCESS")
+        var observed = projectAcpBlocks(initial, initial.copy(toolCalls = listOf(running)),
+            event("""{"sessionUpdate":"tool_call","toolCallId":"running"}"""))
+        observed = projectAcpBlocks(observed, observed.copy(toolCalls = listOf(running, complete)),
+            event("""{"sessionUpdate":"tool_call","toolCallId":"complete"}"""))
+        val cancelled = cancelAcpChildMessage(observed)
+        assertEquals(listOf("CANCELED", "SUCCESS"), cancelled.toolCalls.map { it.status })
+        assertEquals(listOf(ExecutionState.CANCELED, ExecutionState.SUCCESS),
+            cancelled.structuredBlocks.filterIsInstance<StructuredBlock.ToolExecution>().map { it.status })
+        val late = projectAcpBlocks(cancelled, cancelled.copy(toolCalls = listOf(running.copy(status = "SUCCESS"), complete)),
+            event("""{"sessionUpdate":"tool_call_update","toolCallId":"running","status":"completed"}"""))
+        assertEquals(ExecutionState.SUCCESS, late.structuredBlocks.filterIsInstance<StructuredBlock.ToolExecution>().first().status)
+    }
+
+    @Test
     fun sessionReferencesOnlyLinkKnownChildrenAndDoNotAssertActivity() {
         val initial = message()
         val tool = ToolCall(id = "t", command = "delegate")

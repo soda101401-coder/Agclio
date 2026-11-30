@@ -1152,10 +1152,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.subagents === projection && client.isOpen && projection.registry.canCancel(childId)) {
             "当前子会话未声明取消权限"
         }
+        // Resolve pending requests before suspending for the transport write.
+        // New requests may belong to subsequent work; a confirmed cancelled
+        // update handles any requests still pending for this child.
+        cancelApprovals(id, childId)
         client.cancel(childId)
-        if (executors[id] === executor && executor.client === client && executor.subagents === projection) {
-            cancelApprovals(id, childId)
-        }
         // A successful write is not confirmation that work has stopped.
     }
 
@@ -1188,9 +1189,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 // An active prompt retains the existing connection shutdown fallback.
             }
             if (turn != null && executors[id] === executor && executor.turn === turn && turn.isActive) {
-                executor.client?.close()
-                executor.client = null
-                turn.cancel()
+                if (nativeAgy && executor.client?.isOpen == true) {
+                    // Closing an AGY process would also kill descendants not
+                    // covered by the native foreground cancellation.
+                    change(id) { it.copy(error = "已请求 AGY 取消，原生回合尚未结束；仍在等待状态确认。") }
+                } else {
+                    executor.client?.close()
+                    executor.client = null
+                    turn.cancel()
+                }
             }
         }
         executor.cancel = cancellation
@@ -1433,6 +1440,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 terminateTree = launch::terminateTree,
                 onClosed = { scope.launch {
                     if (executors[id] === executor && executor.connectionRevision == revision) {
+                        ++executor.connectionRevision
                         cancelApprovals(id)
                         executor.subagents = null
                         executor.childCheckpoint?.cancel()
@@ -1489,10 +1497,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             // RESUME does not replay history. Keep its early events for the live reducer.
             // LOAD replays until its successful response, which is observed on the
             // transport reader before any following notification.
-            if (record.provider.id == "agy" && executor.restoring) {
-                executor.subagents = newSubagentProjection(id, conversation.sessionId,
-                    if (client.canLoadSession) AcpChildSetup.LOAD else AcpChildSetup.RESUME)
-                if (!client.canLoadSession) executor.pendingLiveSessionUpdates = mutableListOf()
+            if (record.provider.id == "agy") {
+                if (executor.restoring) {
+                    executor.subagents = newSubagentProjection(id, conversation.sessionId,
+                        if (client.canLoadSession) AcpChildSetup.LOAD else AcpChildSetup.RESUME)
+                    if (!client.canLoadSession) executor.pendingLiveSessionUpdates = mutableListOf()
+                } else {
+                    // Until NEW returns its root identity, retain the ordered
+                    // notifications without granting any session ownership.
+                    executor.pendingLiveSessionUpdates = mutableListOf()
+                }
             }
             val onSetupResponse: suspend (JsonObject) -> Unit = { response ->
                 withContext(Dispatchers.Main.immediate) {
@@ -1508,6 +1522,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         val projection = executor.subagents ?: newSubagentProjection(id, returnedId, AcpChildSetup.NEW)
                             .also { executor.subagents = it }
                         projection.completeSetup()
+                        if (!executor.restoring) {
+                            // Register only descendants of the returned root.
+                            // Keep ordinary root notifications for the reducer
+                            // after the application's conversation ID is bound.
+                            val staged = executor.pendingLiveSessionUpdates.orEmpty().toList()
+                            executor.pendingLiveSessionUpdates = staged.filterNot(projection::accept).toMutableList()
+                        }
                     }
                     if (executor.pendingLiveSessionUpdates == null) executor.pendingLiveSessionUpdates = mutableListOf()
                 }
@@ -1521,6 +1542,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 "AGY 恢复返回了不同的原生会话标识，已停止连接，不会自动替换会话。"
             }
             setup = restoreMode(client, record, sessionId, setup)
+            check(client.isOpen && executors[id] === executor && executor.connectionRevision == revision) {
+                "ACP 会话连接已失效"
+            }
             if (record.provider.id == "agy") {
                 publishAgyAccount(accountSnapshot(client, runtime.id,
                     state(id).transcript.authentication, "authenticated", verified = true))
@@ -1608,8 +1632,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun ownsInteraction(executor: Executor, state: SessionState, nativeSessionId: String?): Boolean {
         if (nativeSessionId.isNullOrBlank()) return false
         val projection = executor.subagents
-        return if (state.transcript.provider.id == "agy" && projection != null)
-            projection.registry.owns(nativeSessionId)
+        return if (state.transcript.provider.id == "agy")
+            projection?.registry?.owns(nativeSessionId) == true
         else nativeSessionId == state.transcript.conversation.sessionId
     }
 
@@ -1621,8 +1645,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val accepted = withContext(Dispatchers.Main.immediate) {
                 val current = stateOrNull(id)
                 val accepted = if (executors[id] !== executor || executor.connectionRevision != revision || current == null ||
-                !ownsInteraction(executor, current, approval.nativeSessionId) ||
-                (current.transcript.provider.id == "agy" && (executionUnavailable(id) != null || agyAuthOperation != null))
+                    !ownsInteraction(executor, current, approval.nativeSessionId) ||
+                    (current.transcript.provider.id == "agy" && (executionUnavailable(id) != null || agyAuthOperation != null))
                 ) false
                 else {
                     change(id) { it.copy(approvals = it.approvals + approval) }

@@ -138,7 +138,12 @@ internal class AcpSubagentProjection(
                 val state = event["state"] as? JsonObject
                 if (state?.string("state") == "idle") {
                     transcript.breakBeforeNext = true
-                    if (setup != AcpChildSetup.LOAD && state.string("stopReason") == "cancelled") onChildCancelled(child)
+                    if (setup != AcpChildSetup.LOAD && state.string("stopReason") == "cancelled") {
+                        for (index in transcript.messages.indices) {
+                            transcript.messages[index] = cancelAcpChildMessage(transcript.messages[index])
+                        }
+                        onChildCancelled(child)
+                    }
                 }
             }
             return true
