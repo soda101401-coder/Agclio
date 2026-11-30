@@ -69,7 +69,7 @@ impl Feedback {
 fn login_url(line: &str) -> Option<String> {
     // Same source pattern as Go, additionally verify the parsed origin.
     let re = regex::Regex::new(r#"https://accounts\.google\.com/[^\s"'<>]+"#).ok()?;
-    re.find_iter(line).find_map(|m| {
+    let login = re.find_iter(line).find_map(|m| {
         let value = m.as_str();
         if value.len() > MAX_URL { return None; }
         let parsed = url::Url::parse(value).ok()?;
@@ -80,7 +80,8 @@ fn login_url(line: &str) -> Option<String> {
         } else {
             None
         }
-    })
+    });
+    login
 }
 
 /// Drain both pipes concurrently in fixed-size chunks. Overlong lines are

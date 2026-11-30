@@ -9,14 +9,102 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: agclio-apk-release
   cancel-in-progress: false
 
 jobs:
+  rust-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test Rust execution core
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.92.0 --profile minimal --target aarch64-linux-android
+          export RUSTUP_TOOLCHAIN=1.92.0
+          cargo test --locked --manifest-path native/runtime-core/Cargo.toml
+          cargo build --locked --manifest-path native/runtime-core/Cargo.toml
+          python3 native/runtime-core/smoke.py native/runtime-core/target/debug/agclio-runtime-core
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" "ndk;28.2.13676358"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          rustc --version
+          bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          cargo test --locked --manifest-path native/local-bridge/Cargo.toml
+          cargo build --locked --manifest-path native/local-bridge/Cargo.toml
+          python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge native/runtime-core/target/debug/agclio-runtime-core
+          bash native/local-bridge/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-runtime-jni
+          path: ${{ runner.temp }}/agclio-rust-jni/
+          if-no-files-found: error
+
+  codex-cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Android NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+
+      - name: Build required native Codex Cloud helper
+        run: |
+          set -euo pipefail
+          test -f native/codex-cloud/Cargo.lock || { echo "::error::Review and commit native/codex-cloud/Cargo.lock first"; exit 1; }
+          rustup toolchain install 1.99.1 --profile minimal --target aarch64-linux-android
+          export RUSTUP_TOOLCHAIN=1.99.1
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codex-cloud-jni
+          path: ${{ runner.temp }}/agclio-rust-jni/
+          if-no-files-found: error
+
+  executors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Android NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+
+      - name: Build pinned Crest-Chroot launcher
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu patchelf
+          crest="$RUNNER_TEMP/crest-chroot"
+          git init "$crest"
+          git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
+          git -C "$crest" checkout --detach FETCH_HEAD
+          bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+          proot="$RUNNER_TEMP/agclio-proot-source"
+          python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "$(nproc)"
+          tar -czf "$RUNNER_TEMP/crest.tar.gz" -C app/build crest
+          tar -czf "$RUNNER_TEMP/proot.tar.gz" -C "$RUNNER_TEMP" agclio-proot-source
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crest-proot-inputs
+          path: |
+            ${{ runner.temp }}/crest.tar.gz
+            ${{ runner.temp }}/proot.tar.gz
+          if-no-files-found: error
+
   release:
+    needs: [rust-runtime, codex-cloud, executors]
+    permissions:
+      contents: write
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || (!inputs.publish && github.ref == 'refs/heads/refactor/rust-local-backend')
     runs-on: ubuntu-latest
 
@@ -71,43 +159,32 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
 
-      - name: Build and test Rust execution core
+      - name: Install pinned Android NDK
         run: |
-          set -euo pipefail
-          rustup toolchain install 1.92.0 --profile minimal --target aarch64-linux-android
-          export RUSTUP_TOOLCHAIN=1.92.0
-          cargo build --locked --manifest-path native/runtime-core/Cargo.toml
-          python3 native/runtime-core/smoke.py native/runtime-core/target/debug/agclio-runtime-core
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          "$sdkmanager" "ndk;28.2.13676358"
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          rustc --version
-          bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
-          cargo build --locked --manifest-path native/local-bridge/Cargo.toml
-          python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge native/runtime-core/target/debug/agclio-runtime-core
-          bash native/local-bridge/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
 
-      - name: Build required native Codex Cloud helper
-        run: |
-          set -euo pipefail
-          test -f native/codex-cloud/Cargo.lock || { echo "::error::Review and commit native/codex-cloud/Cargo.lock first"; exit 1; }
-          rustup toolchain install 1.99.1 --profile minimal --target aarch64-linux-android
-          export RUSTUP_TOOLCHAIN=1.99.1
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-runtime-jni
+          path: ${{ runner.temp }}/agclio-rust-jni/
 
-      - name: Build pinned Crest-Chroot launcher
+      - uses: actions/download-artifact@v4
+        with:
+          name: codex-cloud-jni
+          path: ${{ runner.temp }}/agclio-rust-jni/
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: crest-proot-inputs
+          path: ${{ runner.temp }}/executor-inputs/
+
+      - name: Restore executor build inputs
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu patchelf
-          crest="$RUNNER_TEMP/crest-chroot"
-          git init "$crest"
-          git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
-          git -C "$crest" checkout --detach FETCH_HEAD
-          bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+          mkdir -p app/build
+          tar -xzf "$RUNNER_TEMP/executor-inputs/crest.tar.gz" -C app/build
+          tar -xzf "$RUNNER_TEMP/executor-inputs/proot.tar.gz" -C "$RUNNER_TEMP"
           proot="$RUNNER_TEMP/agclio-proot-source"
-          python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "$(nproc)"
           digest=$(sha256sum "$proot/assets/proot/provenance.json")
           printf 'AGCLIO_PROOT_DIR=%s\nAGCLIO_PROOT_SHA256=%s\n' "$proot" "${digest%% *}" >> "$GITHUB_ENV"
 
@@ -116,7 +193,9 @@ jobs:
       - name: Check Gradle configuration and run Release unit tests
         run: |
           ./gradlew :app:help
-          ./gradlew :app:testReleaseUnitTest -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256" -PrequireNativeCodexCloud=true
+          ./gradlew :core-runtime:testReleaseUnitTest :protocol-acp:testReleaseUnitTest \
+            :agent-providers:testReleaseUnitTest :agent-paseo:testReleaseUnitTest :app:testReleaseUnitTest \
+            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256" -PrequireNativeCodexCloud=true
 
       - name: Retain unit test reports
         if: always()

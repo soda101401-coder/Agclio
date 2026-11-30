@@ -1,22 +1,21 @@
 # 构建 AntiGem 简体中文版
 
-正式 ARM64 构建使用 JDK 21、Android SDK、NDK 28.2.13676358、Rust 工具链（按各原生构建脚本）、Python ≥3.12、Git、make 和必要 Linux 工具。目标不依赖 Go 工具链；本轮基准仍有待 Go 退役组移除的 Gradle/CI 生产任务，在完成之前正式构建不可交付。
+正式 ARM64 构建使用 JDK 21、Android SDK、NDK 28.2.13676358、Rust 工具链（按各原生构建脚本）、Python ≥3.12、Git、make 和必要 Linux 工具。正式 APK 由 GitHub Actions 构建。本地 Go Bridge 已从 Gradle 和 CI 构建任务移除。
 安装 SDK Platform 37.1、Termux:AM 所需的 SDK Platform 36 和 Build Tools 36.0.0，并通过 `ANDROID_HOME` 指定 SDK 路径。
 Gradle 版本由仓库中的 Wrapper 固定。
 
 ```sh
-git clone https://github.com/Soda14615/antigem.git
-cd antigem
-git switch zh-cn
+git clone https://github.com/Soda14615/Agclio.git
+cd Agclio
 git submodule update --init --depth 1 termux-am
 sdkmanager 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
 ```
 
 请完整克隆主仓库。构建会读取 `version.json` 的提交历史来生成应用内的更新记录。
 复现某次发布时，请在初始化子模块前检出该 Release 对应的标签。
-历史版本 `v2.0.1` 使用上游构建提交 `bbb2619` 作为基线；后续版本统一在 `zh-cn` 分支同步，不再建立长期版本分支。
+历史版本 `v2.0.1` 使用上游构建提交 `bbb2619` 作为基线；后续版本以 `main` 为长期主线，不再建立长期版本分支。
 
-同步上游时，在第一次克隆后设置 `upstream` 远程。选定新版 Release 对应的构建提交后，更新 `zh-cn` 分支并检查新增的英文资源是否已有对应的 `values-b+zh+Hans` 条目。
+同步上游时，在第一次克隆后设置 `upstream` 远程。选定新版 Release 对应的构建提交后，更新 `main` 分支并检查新增的英文资源是否已有对应的 `values-b+zh+Hans` 条目。
 
 ```sh
 git remote add upstream https://github.com/Santoshkurmi/antigem.git
@@ -35,7 +34,7 @@ git fetch upstream --tags
 ./gradlew :app:testDebugUnitTest --watch-fs
 ```
 
-ARM64 正式本地打包前，先准备与当前提交一致的 Rust Runtime、Rust Local Bridge 和 Codex Cloud 三个 ELF，并放到同一个 `jniLibs/arm64-v8a/`；Crest 放到 `app/build/crest`。本轮基准 Codex Cloud 仍缺真实 Cargo.lock，须先由该任务提交可复核锁文件。PRoot 正式使用当前锁定 c0b2d09 + enhanced（含 0011），脚本默认直接生成新外部源码 bundle；如本机不是锁定的 Linux x86_64 NDK 构建宿主，先在匹配宿主准备并传入 `--proot-dir=/absolute/source-bundle`。不使用旧 deb 回退，不要求隔离预览，不关闭 release variant。可以用云端工作流的原生编译步骤准备这些输入，然后在本地运行：
+ARM64 正式本地打包前，先准备与当前提交一致的 Rust Runtime、Rust Local Bridge 和 Codex Cloud 三个 ELF，并放到同一个 `jniLibs/arm64-v8a/`；Crest 放到 `app/build/crest`。Codex Cloud 使用提交的独立 Cargo.lock 和 Rust 1.99.1；Runtime Core 和 Local Bridge 使用 Rust 1.92.0。PRoot 正式使用当前锁定 c0b2d09 + enhanced（含 0011），脚本默认直接生成新外部源码 bundle；如本机不是锁定的 Linux x86_64 NDK 构建宿主，先在匹配宿主准备并传入 `--proot-dir=/absolute/source-bundle`。不使用旧 deb 回退，不要求隔离预览，不关闭 release variant。可以用云端工作流的原生编译步骤准备这些输入，然后在本地运行：
 
 ```bash
 bash scripts/build_all_apks.sh --rust-jni-dir=/absolute/path/to/jniLibs
@@ -68,12 +67,12 @@ bash scripts/build_all_apks.sh --release
 
 `Build zh-CN ARM64 APK` 生成调试预览和单测报告，并独立检查 Paseo 安装脚本及 npm 包元数据。Android PTY 元数据检查在 Linux 上运行。
 
-正式 APK 发布按 [构建与发布流程](ANDROID_BUILD_AND_RELEASE.md) 执行。发布工作流从 `release/zh-cn-*` 候选分支手动运行，完整 Release 公开之后再更新 `zh-cn` 的在线清单。chroot 和 x86_64 可通过 `scripts/build_all_apks.sh` 的构建选项在本地生成。
+正式 APK 发布按 [构建与发布流程](ANDROID_BUILD_AND_RELEASE.md) 执行。发布工作流默认只上传验签后的 Actions Artifact。公开发布需显式启用 `publish`。
 
 完整 Termux 运行环境通过 `runtime.json` 独立发布。自动下载要求兼容的 ABI、APK 版本、Android SDK 和 SHA-256。更新 APK 时无需同步发布运行环境。
 
 ## 同步上游和补充翻译
 
-首次克隆后可用 `git remote add upstream https://github.com/Santoshkurmi/antigem.git` 关联上游。同步时运行 `git fetch upstream --tags`，核对官方 Release 实际构建的提交，再将该提交合并到 `zh-cn` 分支。
+首次克隆后可用 `git remote add upstream https://github.com/Santoshkurmi/antigem.git` 关联上游。同步时运行 `git fetch upstream --tags`，核对官方 Release 实际构建的提交，再将该提交合并到 `main` 分支。
 
 新增界面文案时，在 `app/src/main/res/values/` 保留英文默认值，在 `app/src/main/res/values-b+zh+Hans/` 添加同名的简体中文资源。保持格式占位符、命令、路径和模型名称一致。用上面的构建命令和两种系统语言验证改动。

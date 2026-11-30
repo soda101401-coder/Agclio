@@ -12,6 +12,11 @@ codex-core = { git = "https://github.com/openai/codex.git", rev = "8cae463a69ace
 codex-login = { git = "https://github.com/openai/codex.git", rev = "8cae463a69aced7705440acaaa9c9cba2d36e056" }
 codex-cloud-client = { git = "https://github.com/openai/codex.git", rev = "8cae463a69aced7705440acaaa9c9cba2d36e056" }
 codex-http-client = { git = "https://github.com/openai/codex.git", rev = "8cae463a69aced7705440acaaa9c9cba2d36e056" }
+# The pinned Codex graph still uses Rama alpha.4. Its prerelease ranges
+# also admit the incompatible 0.3.0 releases of these support crates.
+rama-error = { version = "=0.3.0-alpha.4", default-features = false }
+rama-macros = { version = "=0.3.0-alpha.4", default-features = false }
+rama-utils = { version = "=0.3.0-alpha.4", default-features = false }
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

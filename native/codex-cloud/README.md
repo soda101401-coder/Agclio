@@ -14,9 +14,7 @@ No copied wire protocol, web redirects, browser cookies, or new login storage.
 - The existing account owner supplies a valid native Codex bearer token and selected account ID.
   SIWC inference authorization alone is not proof of Cloud authorization. Credentials are supplied
   through a private inherited stdin pipe, never argv, environment, files, logs or a listening server.
-- The environment/installer owner supplies the absolute path to the executable. This change does not
-  package an Android binary or modify the existing login, Termux/Ubuntu installation, legacy Cloud
-  settings page or local Codex app-server.
+- Android resolves its packaged helper through the runtime environment. Independent Linux installations provision the executable under the guest HOME as described below.
 
 ## Private protocol v1
 
@@ -25,8 +23,8 @@ Offline health probe (no credentials or network):
 
 ```sh
 cd native/codex-cloud
-cargo test
-printf '%s' '{"operation":{"type":"health"}}' | cargo run --quiet
+cargo test --locked
+printf '%s' '{"operation":{"type":"health"}}' | cargo run --locked --quiet
 ```
 
 Authenticated envelope: `{"credentials":{"bearer_token":"<provided by account owner>","account_id":"<selected account>"},"operation":{"type":"environments"}}`.
@@ -67,7 +65,7 @@ The upstream revision is fixed. This independent crate mirrors the upstream root
 tables at that revision because Cargo ignores patch settings in dependency workspaces.
 In particular, preserve the paired SQLx core/SQLite driver override needed for the
 upstream libsqlite3-sys 0.39.1 dependency; review every override with each revision bump.
-Generate and commit the actual Cargo.lock after dependency resolution succeeds:
+When updating the upstream revision, run `Native Codex Cloud check` on GitHub Actions to resolve the standalone graph. Its `native-codex-cloud-lock` artifact is retained independently of host and Android compilation. Review and commit the generated lock. The underlying commands are:
 
 ```sh
 cd native/codex-cloud
@@ -90,4 +88,6 @@ Settings > Codex > Cloud Codex now uses the native catalog (saved environments a
 
 The Codex workspace picker opens the same native cloud management page. Selecting a saved environment prepares a separate native Cloud Thread; existing threads support text submission, live Attach, interruption and paged history. No local thread is created. The client persists an account/thread-scoped pending message ID before admission, reconciles against native history and never retries automatically. Live events are not durable history. Unmapped requests are not auto-approved.
 
-An optional Android ARM64 helper may be staged in the existing `rustRuntimeJniDir/arm64-v8a/libagclio_codex_cloud.so` directory using `native/codex-cloud/build-android.sh` after generating and reviewing the Cargo lockfile. Android uses this signed package executable in the native runtime; independent Linux uses the matching guest helper at `~/.local/bin/agclio-codex-cloud`. These paths do not interchange Bionic and glibc binaries. No automatic installation or fallback to an incompatible runtime. The Android build has not been verified. The formal ARM64 release requires the helper and a reviewed, committed Cargo.lock, builds with the crate’s pinned toolchain and verifies the exact helper bytes in the APK. The separate debug workflow still exposes the optional `native_codex_cloud` input. For a local full build, stage the helper alongside the runtime core and local bridge and pass `-PrequireNativeCodexCloud=true -PrustRuntimeJniDir=/absolute/path/to/jniLibs`. A build with the option disabled is not native Cloud acceptance. Guest Linux still requires the separately provisioned glibc helper.
+The formal ARM64 APK requires the reviewed Cargo.lock and packages the Android Bionic helper as `lib/arm64-v8a/libagclio_codex_cloud.so`. The build uses NDK 28.2.13676358 and Rust 1.99.1. For a local ARM64 build, stage the helper alongside Runtime Core and Local Bridge with `native/codex-cloud/build-android.sh`, and pass `-PrequireNativeCodexCloud=true -PrustRuntimeJniDir=/absolute/path/to/jniLibs`. The debug preview exposes the optional `native_codex_cloud` input.
+
+For independent Linux, use the `native-codex-cloud-linux-<arch>-glibc` artifact for the guest architecture. Extract it and install the executable at `~/.local/bin/agclio-codex-cloud` inside that guest with mode `0755`. The workflow builds against Ubuntu 24.04 glibc. Before deployment, check that the guest satisfies the binary's glibc symbol requirements with `readelf --version-info`, then run the offline health probe in the guest. The Android ELF is built against Bionic and is packaged for Android.
