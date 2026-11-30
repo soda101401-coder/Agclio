@@ -49,19 +49,21 @@ object ConversationShareHelper {
         title: String,
         activeMessages: List<ChatMessage>? = null,
         agyHubClient: AgyHubClient = AgyHubClient(),
-        snackbarHostState: SnackbarHostState? = null
+        snackbarHostState: SnackbarHostState? = null,
+        allowAgyFallback: Boolean = true
     ) = withContext(Dispatchers.IO) {
         try {
             // First attempt to download complete archive from Go bridge server
-            val bridgeArchiveRes = ai.antigem.data.remote.AgyBridgeService.instance.downloadConversationArchive(conversationId)
-            val (bytes, fileName) = if (bridgeArchiveRes.isSuccess && bridgeArchiveRes.getOrNull()?.bytes?.isNotEmpty() == true) {
+            val bridgeArchiveRes = if (allowAgyFallback)
+                ai.antigem.data.remote.AgyBridgeService.instance.downloadConversationArchive(conversationId) else null
+            val (bytes, fileName) = if (bridgeArchiveRes?.isSuccess == true && bridgeArchiveRes.getOrNull()?.bytes?.isNotEmpty() == true) {
                 val res = bridgeArchiveRes.getOrThrow()
                 Pair(res.bytes, res.filename)
             } else {
                 // Fallback to client-side trajectory assembly if bridge server is unreachable
                 var rawSteps: List<Step>? = null
-                val messages: List<ChatMessage> = if (!activeMessages.isNullOrEmpty()) {
-                    activeMessages
+                val messages: List<ChatMessage> = if (!allowAgyFallback || !activeMessages.isNullOrEmpty()) {
+                    activeMessages.orEmpty()
                 } else {
                     val stepsRes = agyHubClient.getCascadeTrajectorySteps(conversationId)
                     if (stepsRes.isSuccess) {

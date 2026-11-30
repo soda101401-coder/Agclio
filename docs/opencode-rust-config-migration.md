@@ -85,3 +85,7 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 - https://github.com/anomalyco/opencode/blob/29a31d0ca4b5f995ee500a9baa6988f0fcc88917/packages/schema/src/permission-saved.ts
 - https://github.com/anomalyco/opencode/blob/58cd16bb6c8472c9c31da247fcc4943100f6d11f/packages/core/src/permission/saved.ts
 - https://github.com/Eslamasabry/opencode-mobile-next/blob/48a5f946d7f8c74d477d7ed739557faa99345ae1/native/feature/servers/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/servers/ui/SavedPermissionsScreen.kt
+
+## 阶段十六：原生会话 JSON 导出与公共分享隔离
+
+复用历史菜单及 ConversationExportHelper。依据当前官方 [Session API](https://github.com/anomalyco/opencode/blob/dev/packages/protocol/src/groups/session.ts)、[SessionTransfer](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/session/transfer.ts) 与社区 [导出验证](https://github.com/Eslamasabry/opencode-mobile-next/blob/master/docs/verification/export-beta-18600.md)，接入 GET /api/experimental/session/{sessionID}/export，operationId 为 experimental.session.export（不是旧 beta 路径）。核对 sanitize query 及 data.info/messages，绑定原生会话列表所在服务代次，限制响应 16 MiB，保留完整官方 envelope。脱敏与原始 JSON 分别明确确认，脱敏文件名不包含原始标题；不宣称可恢复工作区、快照或子会话树。公共 Markdown/HTML/分享收到非 AGY 会话时不再回退 AGY Hub/Go 归档，即使历史读取失败或空列表；AGY 原路径保留。复用 Downloads 写入并处理流失败及 pending 文件清理。未构建、未运行测试。原生导入及跨项目移动仍待目标选择与原生状态核验。

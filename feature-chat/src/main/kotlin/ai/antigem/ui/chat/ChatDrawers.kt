@@ -270,7 +270,8 @@ internal fun ChatHistoryDrawerHost(
                         },
                         rename = { id, title -> viewModel.renameConversation(id, title) },
                         archive = { id, archived -> viewModel.setConversationArchived(id, archived) },
-                        restart = { id, onDone -> viewModel.claudeBackend.restartChat(id, onDone) }
+                        restart = { id, onDone -> viewModel.claudeBackend.restartChat(id, onDone) },
+                        exportOpenCode = viewModel.openCodeBackend::exportNativeSession
                     )
                 }
             )

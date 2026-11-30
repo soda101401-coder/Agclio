@@ -176,7 +176,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     private suspend fun execute(
         request: Request, binding: RustOpenCodeRuntime.Connection? = null,
         nativeHttp: OkHttpClient = directClient,
-        scopedNative: Boolean? = null
+        scopedNative: Boolean? = null,
+        maxResponseBytes: Long? = null
     ): String = withContext(Dispatchers.IO) {
         val path = request.url.encodedPath
         val native = scopedNative ?: usesRustRuntime()
@@ -212,7 +213,11 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val call = if (direct) nativeHttp.newCall(directRequest(request, binding ?: nativeSession()))
             else client.newCall(request)
         readCall(call) { resp ->
-            val text = resp.body?.string().orEmpty()
+            val text = if (maxResponseBytes != null) {
+                val bytes = resp.peekBody(maxResponseBytes + 1).bytes()
+                require(bytes.size.toLong() <= maxResponseBytes) { "OpenCode 响应超过读取上限。" }
+                bytes.toString(Charsets.UTF_8)
+            } else resp.body?.string().orEmpty()
             val isJson = text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
             if (resp.code == 404 && !isJson) throw OpenCodeUnavailableException("这个服务器还不支持 OpenCode，请更新并重启服务器。", outdated = true)
             if (resp.code == 503 && text.contains("\"disabled\":true")) {
@@ -740,6 +745,24 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     suspend fun removeSavedPermission(id: String, location: McpLocation): Result<Unit> =
         api("DELETE", "/permission/saved/${segment(id)}", location = location).map { }
+
+    /** Server-generated projected transcript; never reconstruct from display messages. */
+    internal suspend fun exportNativeSession(id: String, sanitize: Boolean, location: McpLocation): Result<String> = runCatching {
+        check(location.native && location.connection?.operations?.contains("experimental.session.export") == true) {
+            "当前原生 OpenCode 版本未声明兼容的会话导出接口。"
+        }
+        verifyLocation(location)
+        val target = "${location.base}/api/opencode/x/experimental/session/${segment(id)}/export"
+            .toHttpUrl().newBuilder().addQueryParameter("sanitize", sanitize.toString()).build()
+        val text = execute(Request.Builder().url(target).get().build(), location.connection,
+            scopedNative = true, maxResponseBytes = 16L * 1024 * 1024)
+        val data = OpenCodeJson.parseToJsonElement(text).obj().o("data") ?: error("OpenCode 未返回原生会话归档。")
+        check(data.o("info").str("id") == id && data.a("messages") != null) {
+            "OpenCode 原生会话归档身份或结构不匹配。"
+        }
+        verifyLocation(location)
+        text
+    }.onFailure { if (it is CancellationException) throw it }
 
     /** Runtime-only controls, deliberately distinct from persisted app assignments. */
     suspend fun setMcpConnected(name: String, enabled: Boolean, location: McpLocation): Result<Unit> =

@@ -64,6 +64,7 @@ object RustOpenCodeRuntime {
         Operation("/api/permission/saved", "get", "permission.saved.list"),
         Operation("/api/permission/saved/{id}", "patch", "permission.saved.update"),
         Operation("/api/permission/saved/{id}", "delete", "permission.saved.remove"),
+        Operation("/api/experimental/session/{sessionID}/export", "get", "experimental.session.export"),
         Operation("/api/session/{sessionID}/context", "get", "session.context"),
         Operation("/api/session/{sessionID}/compact", "post", "session.compact"),
         Operation("/api/session/{sessionID}/inbox", "get", "session.inbox.list"),
@@ -131,6 +132,16 @@ object RustOpenCodeRuntime {
     }
 
     private fun supportsPayload(document: JSONObject, op: Operation, endpoint: JSONObject): Boolean {
+        if (op.id == "experimental.session.export") {
+            val parameters = endpoint.optJSONArray("parameters") ?: return false
+            return (0 until parameters.length()).any { index ->
+                val parameter = resolveSchema(document, parameters.optJSONObject(index)) ?: return@any false
+                val schema = parameter.optJSONObject("schema")
+                parameter.optString("name") == "sanitize" && parameter.optString("in") == "query" &&
+                    (acceptsType(document, schema, "boolean") ||
+                        acceptsValues(document, schema, setOf("true", "false")))
+            }
+        }
         if (op.id == "pty.connect") return endpoint.opt("x-websocket") == true
         if (op.id !in setOf("session.revert.stage", "session.inbox.update", "session.permission.reply",
                 "pty.create", "pty.update", "session.compact", "permission.saved.update")) return true
@@ -202,10 +213,17 @@ object RustOpenCodeRuntime {
     private fun supportsResponse(document: JSONObject, op: Operation, endpoint: JSONObject): Boolean {
         if (op.id == "permission.saved.remove")
             return endpoint.optJSONObject("responses")?.has("204") == true
-        if (op.id !in setOf("mcp.list", "mcp.resource.catalog", "permission.saved.list", "permission.saved.update"))
-            return true
+        if (op.id !in setOf("mcp.list", "mcp.resource.catalog", "permission.saved.list", "permission.saved.update",
+                "experimental.session.export")) return true
         val root = responseBodySchema(document, endpoint) ?: return false
         val data = schemaProperty(document, root, "data") ?: return false
+        if (op.id == "experimental.session.export") {
+            val info = schemaProperty(document, data, "info")
+            val messages = schemaProperty(document, data, "messages")
+            return schemaHasProperties(document, info, setOf("id", "location")) &&
+                acceptsType(document, schemaProperty(document, info, "id"), "string") &&
+                acceptsType(document, messages, "array")
+        }
         if (op.id == "permission.saved.list") {
             if (!acceptsType(document, data, "array")) return false
             return supportsSavedPermissionInfo(document, arrayItemSchema(document, data))

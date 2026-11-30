@@ -1266,6 +1266,17 @@ class OpenCodeChatBackend(
         }
     }
 
+    /** Export only from the generation that supplied the listed session identity. */
+    suspend fun exportNativeSession(id: String, sanitize: Boolean): Result<String> = withContext(worker) {
+        runCatching {
+            val scope = client.mcpLocation(null)
+            check(client.sameServer(sessionListScope, scope) && lastServerList.any { it.id == id }) {
+                "会话列表已失效或该会话尚未建立，请刷新后重试。"
+            }
+            client.exportNativeSession(id, sanitize, scope).getOrThrow()
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
     /** Messages of a chat that is not open (export / share from the sidebar). */
     suspend fun loadMessages(id: String): List<ChatMessage> {
         val scope = client.mcpLocation(null)
