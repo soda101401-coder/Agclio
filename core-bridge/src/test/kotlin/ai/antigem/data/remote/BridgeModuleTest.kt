@@ -20,6 +20,17 @@ class BridgeModuleTest {
     }
 
     @Test
+    fun rustRemoteCanUseOpenCodeWithoutCodexAndDoesNotPassPasswordValue() {
+        val command = RemoteServerManager.rustLaunchCommand(
+            "/home/user/agclio-local-bridge", "/home/user", "/home/user/agclio-runtime-core",
+            null, "/home/user/bridge.token", 1234, 4096, "/home/user/opencode.password"
+        )
+        assertTrue(command.contains("--opencode-port 4096 --opencode-password-file "))
+        assertTrue(command.contains(RemoteServerManager.q("/home/user/opencode.password")))
+        assertTrue(!command.contains("--codex-stdio"))
+    }
+
+    @Test
     fun slashCommandsCache_hasBuiltInCommands() {
         assertTrue(SlashCommandsCache.BUILTIN_COMMANDS.isNotEmpty())
     }

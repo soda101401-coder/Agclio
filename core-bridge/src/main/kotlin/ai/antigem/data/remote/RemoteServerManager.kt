@@ -5,6 +5,7 @@ import android.util.Log
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.data.ssh.SshSessionFactory
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.ChannelSftp
@@ -127,7 +128,7 @@ object RemoteServerManager {
         val ctx = appContext
         val reachable = if (ctx != null && rustSelected(ctx)) {
             val s = control?.takeIf { it.isConnected }
-            s != null && runCatching { rustOwned(s, ctx) && rustCodexReady() }.getOrDefault(false)
+            s != null && runCatching { rustOwned(s, ctx) && rustAgentsReady(ctx) }.getOrDefault(false)
         } else bridgeReachable()
         if (reachable) {
             downStrikes = 0
@@ -534,13 +535,33 @@ object RemoteServerManager {
             (0 until caps.length()).any { caps.optString(it) == "server-managed-v1" }
     }
 
-    private fun rustCodexReady(): Boolean =
-        rustStatus("/api/codex/status")?.let { it.optBoolean("success") && it.optBoolean("running") } == true
+    fun usesManagedRustOpenCode(context: Context): Boolean =
+        AuthPreferences.isRemoteEndpoint() && isRemote && rustSelected(context) &&
+            AgentKind.OPENCODE in ai.antigem.data.agent.AgentPreferences.enabledSync(context)
 
-    internal fun rustLaunchCommand(bin: String, home: String, core: String, codex: String, tokenFile: String, port: Int): String {
+    private fun rustAgentsReady(context: Context): Boolean {
+        val enabled = ai.antigem.data.agent.AgentPreferences.enabledSync(context)
+        return enabled.isNotEmpty() && enabled.all { agent ->
+            val path = when (agent) {
+                AgentKind.CODEX -> "/api/codex/status"
+                AgentKind.OPENCODE -> "/api/opencode/status"
+                else -> return false
+            }
+            rustStatus(path)?.let { it.optBoolean("success") && it.optBoolean("running") } == true
+        }
+    }
+
+    internal fun rustLaunchCommand(bin: String, home: String, core: String, codex: String?, tokenFile: String,
+        port: Int, opencodePort: Int? = null, opencodePasswordFile: String? = null): String {
         require(port in 1..65535)
-        return "exec ${q(bin)} --server-managed --port $port --token-file ${q(tokenFile)}" +
-            " --home-dir ${q(home)} --codex-stdio ${q(core)} ${q(codex)}"
+        require((opencodePort == null) == (opencodePasswordFile == null))
+        require(codex != null || opencodePort != null)
+        require(opencodePort == null || (opencodePort in 1..65535 && opencodePort != port))
+        return buildString {
+            append("exec ${q(bin)} --server-managed --port $port --token-file ${q(tokenFile)} --home-dir ${q(home)}")
+            if (codex != null) append(" --codex-stdio ${q(core)} ${q(codex)}")
+            if (opencodePort != null) append(" --opencode-port $opencodePort --opencode-password-file ${q(checkNotNull(opencodePasswordFile))}")
+        }
     }
 
     private suspend fun stopRustServer(s: Session, context: Context) {
@@ -568,8 +589,9 @@ object RemoteServerManager {
     private suspend fun startRustServer(context: Context, s: Session, force: Boolean) {
         val p = plan(context)
         check(p.bind == "127.0.0.1") { "Rust 远程服务仅支持 SSH 隧道或回环反向代理。" }
-        check(ai.antigem.data.agent.AgentPreferences.enabledSync(context) == setOf(ai.antigem.domain.model.AgentKind.CODEX)) {
-            "Rust 远程模式当前只接通 Codex 核心协议；请先仅启用 Codex。"
+        val enabled = ai.antigem.data.agent.AgentPreferences.enabledSync(context)
+        check(enabled.isNotEmpty() && enabled.all { it == AgentKind.CODEX || it == AgentKind.OPENCODE }) {
+            "Rust 远程模式当前支持 Codex 和已部署的 OpenCode v2 服务；其他 Agent 尚未迁移。"
         }
         check(exec(s, "command -v tmux >/dev/null && command -v curl >/dev/null").first == 0) {
             "Rust 远程服务需要服务器安装 tmux 和 curl。"
@@ -582,24 +604,40 @@ object RemoteServerManager {
         val token = "$dir/bridge.token"
         val log = "$dir/bridge.log"
         val prefs = AuthPreferences.getInstance(context)
-        val configuredCodex = expandHome(effectiveCodexBin(prefs), home)
-        val codex = if (configuredCodex.startsWith('/')) {
-            configuredCodex.takeIf { exec(s, "test -x ${q(it)}").first == 0 }
-        } else if (!configuredCodex.contains('/')) {
-            val (code, resolved) = exec(s, "export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\"; command -v ${q(configuredCodex)}")
-            resolved.trim().takeIf { code == 0 && it.startsWith('/') && !it.contains('\n') && exec(s, "test -x ${q(it)}").first == 0 }
+        val codex = if (AgentKind.CODEX in enabled) {
+            val configured = expandHome(effectiveCodexBin(prefs), home)
+            val resolved = if (configured.startsWith('/')) {
+                configured.takeIf { exec(s, "test -x ${q(it)}").first == 0 }
+            } else if (!configured.contains('/')) {
+                val (code, path) = exec(s, "export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\"; command -v ${q(configured)}")
+                path.trim().takeIf { code == 0 && it.startsWith('/') && !it.contains('\n') && exec(s, "test -x ${q(it)}").first == 0 }
+            } else null
+            checkNotNull(resolved) { "服务器上的 Codex CLI 尚未安装或不可执行。" }
         } else null
-        checkNotNull(codex) { "服务器上的 Codex CLI 尚未安装或不可执行。" }
-        val checkFiles = "test -x ${q(core)} && test -f ${q(token)} && test ! -L ${q(token)}" +
-            " && test \"\$(stat -c %a ${q(token)})\" = 600" +
-            " && test \"\$(stat -c %u ${q(token)})\" = \"\$(id -u)\""
-        check(exec(s, checkFiles).first == 0) {
-            "请在 Rust 桥接目录安装 agclio-runtime-core，并准备权限 600 的 bridge.token（与应用令牌相同）。"
+        fun privateFile(path: String): String = "test -f ${q(path)} && test ! -L ${q(path)}" +
+            " && test \"\$(stat -c %a ${q(path)})\" = 600" +
+            " && test \"\$(stat -c %u ${q(path)})\" = \"\$(id -u)\""
+        check(exec(s, privateFile(token)).first == 0 &&
+            (codex == null || exec(s, "test -x ${q(core)}").first == 0)) {
+            "请准备权限 600 的 bridge.token（与应用令牌相同），Codex 还需要 agclio-runtime-core。"
         }
+        val opencodePassword = "$dir/opencode.password".takeIf { AgentKind.OPENCODE in enabled }
+        val opencodePort = if (opencodePassword != null) {
+            val portFile = "$dir/opencode.port"
+            check(exec(s, privateFile(opencodePassword)).first == 0) {
+                "请准备由 SSH 用户拥有、权限 600 的 opencode.password。"
+            }
+            val (code, value) = exec(s, privateFile(portFile) + " && cat ${q(portFile)}")
+            val port = value.trim().toIntOrNull()
+            check(code == 0 && port != null && port in 1..65535 && port != p.bridgePort) {
+                "请在权限 600 的 opencode.port 中填写原生 OpenCode 回环端口。"
+            }
+            port
+        } else null
         if (rustSessionExists(s)) {
             check(rustOwned(s, context)) { "已有 Rust tmux 会话，但无法确认服务身份；未停止或覆盖。" }
             if (!force) {
-                check(rustCodexReady()) { "Rust 服务已启动，但 Codex 尚未就绪。" }
+                check(rustAgentsReady(context)) { "Rust 服务已启动，但选定 Agent 尚未通过原生就绪检查。" }
                 return
             }
             stopRustServer(s, context)
@@ -608,16 +646,16 @@ object RemoteServerManager {
             "当前端口或应用地址已有服务；请先停止旧服务，不会自动替换。"
         }
         val command = "umask 077; export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\"; " +
-            "cd ${q(home)} && " + rustLaunchCommand(bin, home, core, codex, token, p.bridgePort) +
+            "cd ${q(home)} && " + rustLaunchCommand(bin, home, core, codex, token, p.bridgePort, opencodePort, opencodePassword) +
             " >> ${q(log)} 2>&1"
         val (code, _) = exec(s, "tmux new-session -d -s $RUST_TMUX_SESSION ${q(command)}", 30_000)
         check(code == 0) { "无法创建 Rust 远程 tmux 会话。" }
         repeat(40) {
-            if (rustOwned(s, context) && rustCodexReady()) return
+            if (rustOwned(s, context) && rustAgentsReady(context)) return
             check(rustSessionExists(s)) { "Rust 远程进程已退出，请查看 $log。" }
             delay(500)
         }
-        error("Rust 远程服务或 Codex 尚未通过认证就绪检查，请查看 $log。")
+        error("Rust 远程服务或选定 Agent 尚未通过认证就绪检查，请查看 $log。")
     }
 
     // ---------------------------------------------------------------------------------------------------------

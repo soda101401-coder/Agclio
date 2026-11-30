@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.buffer
 import okhttp3.Call
 import okhttp3.Response
 import ai.antigem.data.remote.AgyBridgeService
+import ai.antigem.data.remote.RemoteServerManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -549,6 +550,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             RustOpenCodeRuntime.session(nativeContext(), restart = true)
             return@runCatching
         }
+        if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true)
+            error("OpenCode 由远程服务器服务管理器监管，请在服务器重启原生 daemon。")
         val r = OpenCodeJson.decodeFromString<SimpleResponse>(execute(Request.Builder().url(url("/restart")).post("{}".toRequestBody(jsonType)).build()))
         if (!r.success) error(r.error ?: "OpenCode 没有重启")
     }
@@ -557,6 +560,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     suspend fun startCliJob(action: String): Result<OpenCodeCliJob> = runCatching {
         require(action in setOf("install", "update"))
         if (!AuthPreferences.isRemoteEndpoint()) return@runCatching startLocalAgentCliJob(app, "opencode", action)
+        if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true)
+            error("请通过远程服务器的原生包管理器安装或更新 OpenCode。")
         val r = OpenCodeJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/$action")).post("{}".toRequestBody(jsonType)).build()))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: OpenCodeCliJob(kind = action, running = true)
@@ -564,6 +569,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     suspend fun cliJob(): Result<OpenCodeCliJob?> = runCatching {
         if (!AuthPreferences.isRemoteEndpoint()) return@runCatching readLocalAgentCliJob(app, "opencode")
+        if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true) return@runCatching null
         val r = OpenCodeJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
         if (!r.success) error(r.error ?: "无法读取 CLI 任务")
         r.job
