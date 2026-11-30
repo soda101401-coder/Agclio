@@ -144,6 +144,7 @@ internal class LinuxMaintenanceTransaction private constructor(
      * point, rollback to the original environment; afterwards finish cleanup.
      * A failed cleanup leaves the journal so future operations fail closed. */
     fun recover(remove: (Path) -> Unit) {
+        syncDirectory(journal.parent)
         val live = identity(destination)
         val staged = identity(stage)
         val saved = identity(retired)
@@ -152,6 +153,14 @@ internal class LinuxMaintenanceTransaction private constructor(
         require(saved == null || saved == oldIdentity && oldIdentity != null)
         if (phase == "COMMITTED") {
             require(live == candidateIdentity && staged == null) { "Committed environment identity mismatch" }
+            if (live != null) {
+                val marker = destination.resolve("image")
+                require(Files.isRegularFile(marker, NOFOLLOW_LINKS) && Files.size(marker) in 1..256 &&
+                    LinuxSystemBindings.validInstalledImage(Files.readString(marker).trim(), distro.image) &&
+                    LinuxRootfsIdentity.incompatibility(destination.resolve("rootfs").toFile(), distro.libc) == null) {
+                    "Committed candidate no longer validates; preserve previous environment"
+                }
+            }
             if (saved != null) remove(retired)
         } else {
             if (live != null && live == candidateIdentity) {

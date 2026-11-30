@@ -102,7 +102,14 @@ internal object LinuxEnvironmentLease {
     }
 
     fun use(context: Context, distro: LinuxTerminalRuntime): Use = synchronized(lock) {
-        useDirectory(directory(context, distro))
+        val lease = useDirectory(directory(context, distro))
+        try {
+            check(!LinuxMaintenanceTransaction.pending(context, distro)) { "Interrupted maintenance; recover first" }
+            lease
+        } catch (failure: Exception) {
+            lease.close()
+            throw failure
+        }
     }
 
     internal fun useDirectory(dir: File): Use = synchronized(lock) {

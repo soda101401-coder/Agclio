@@ -277,6 +277,8 @@ object LinuxEnvironmentManager {
                         it != LinuxSystemBindings.HardlinkMetadata.CLEAR
                     }?.let { "Hardlink metadata: $it" }
             val state = when {
+                admission.state == "MAINTENANCE" -> "MAINTENANCE"
+                admission.state == "IN_USE_OR_MAINTENANCE" -> admission.state
                 transaction != null -> "INTERRUPTED"
                 admission.state != "IDLE" -> admission.state
                 !exists -> "NOT_INSTALLED"
@@ -295,8 +297,15 @@ object LinuxEnvironmentManager {
         require(installedImage(context, distro) != null) { "Missing trusted image marker; manual recovery required" }
         val root = rootfs(context, distro)
         require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR)
-        require(rootfsProblem(root, distro) == null) { rootfsProblem(root, distro) ?: "Guest damage requires manual recovery" }
+        require(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) &&
+            listOf("/etc", "/root", "/usr").all { LinuxRootfsIdentity.resolve(root, it)?.isDirectory == true }) {
+            "Guest system directories require manual repair"
+        }
+        require(LinuxRootfsIdentity.incompatibility(root, distro.libc) == null) {
+            "Guest ELF or loader damage requires manual recovery"
+        }
         LinuxSystemBindings.prepareGuestDevices(root)
+        require(rootfsProblem(root, distro) == null) { rootfsProblem(root, distro) ?: "Guest damage requires manual recovery" }
         // DNS is repaired by its existing explicit ownership-aware operations
         // after the maintenance writer gate is released.
     }
