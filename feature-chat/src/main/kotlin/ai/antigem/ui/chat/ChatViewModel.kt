@@ -1427,6 +1427,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             // selected runtime's path. Reserved uploads use conflict=fail.
             val path = result.path?.let { if (sharedUpload) "$folder/$safeName" else it }
             if (result.ok && !path.isNullOrBlank()) {
+                ai.antigem.data.files.AttachedFiles.uploadFolderOf(path)?.let { actual -> uploadFolders[id] = actual }
                 val size = sentTotal
                 _attachments.update { list -> list.map { if (it.id == id) it.copy(path = path, size = size) else it } }
             } else if (isActive) {

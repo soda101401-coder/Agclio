@@ -93,6 +93,7 @@ impl PublicServices {
             .route("/api/fs/archive/list", get(fs_archive::list))
             .route("/api/fs/search", get(fs::file_search))
             .route("/api/fs/raw", get(fs_stream::download))
+            .route("/api/claude/attachments/raw", get(fs_stream::download_claude_attachment))
             .route("/api/fs/upload", post(fs_stream::upload))
             .route("/attachments/{*path}", get(fs::serve_attachment))
             .route("/artifacts/{*path}", get(fs::serve_artifact))

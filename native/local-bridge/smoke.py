@@ -663,6 +663,14 @@ else:
             assert status == 200 and uploaded == root / "projects/.antigem/uploads/0123456789abcdef/note.txt"
             assert uploaded.read_bytes() == b"attachment fixture"
             assert request(port, "/api/fs/raw?path=" + quote(str(uploaded)), auth)[2] == b"attachment fixture"
+            old_attachment = root / ".antigem/claude-attachments/12345678-1234-1234-1234-123456789abc/old.txt"
+            old_attachment.parent.mkdir(parents=True, exist_ok=True)
+            old_attachment.write_text("legacy fixture")
+            assert request(port, "/api/claude/attachments/raw?path=" + quote(str(old_attachment)), auth)[2] == b"legacy fixture"
+            assert request(port, "/api/fs/raw?path=" + quote(str(old_attachment)), auth)[2] == b"legacy fixture"
+            (old_attachment.parent / "bad.txt").symlink_to(token)
+            assert request(port, "/api/claude/attachments/raw?path=" + quote(str(old_attachment.parent / "bad.txt")), auth)[0] == 404
+            assert request(port, "/api/claude/attachments/raw?path=" + quote(str(token)), auth)[0] == 403
             project_key = "".join(ch if ch.isascii() and ch.isalnum() else "-" for ch in directory)
             auto_dir = root / ".claude/projects" / project_key / "memory"
             auto_dir.mkdir(parents=True)

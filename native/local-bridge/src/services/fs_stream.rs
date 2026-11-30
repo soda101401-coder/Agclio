@@ -59,8 +59,25 @@ pub(super) fn open_regular(root: &Path, path: &Path) -> io::Result<File> {
 
 #[derive(Deserialize)]
 pub struct StreamQuery { path: String }
+fn legacy_claude_path(home:&Path,path:&Path)->bool{
+    let Ok(relative)=path.strip_prefix(home)else{return false;};
+    let parts:Vec<_>=relative.components().collect();
+    parts.len()==4 && parts[0].as_os_str()==".antigem" && parts[1].as_os_str()=="claude-attachments" &&
+        parts.iter().all(|p|matches!(p,Component::Normal(_))) &&
+        parts[2].as_os_str().to_str().is_some_and(|id|
+            id.len()==36 && id.bytes().enumerate().all(|(i,b)|if matches!(i,8|13|18|23){b==b'-'}else{b.is_ascii_hexdigit()}))
+}
 pub async fn download(State(state): State<FsState>, Query(q): Query<StreamQuery>, headers: HeaderMap) -> Response {
-    stream_under(&state.projects_dir, Path::new(&q.path), &headers).await
+    let path=Path::new(&q.path);
+    if legacy_claude_path(&state.home_dir,path){
+        return stream_under(&state.home_dir,path,&headers).await;
+    }
+    stream_under(&state.projects_dir,path,&headers).await
+}
+pub async fn download_claude_attachment(State(state):State<FsState>,Query(q):Query<StreamQuery>,headers:HeaderMap)->Response{
+    let path=Path::new(&q.path);
+    if !legacy_claude_path(&state.home_dir,path){return fail(StatusCode::FORBIDDEN,"Not a Claude attachment");}
+    stream_under(&state.home_dir,path,&headers).await
 }
 
 // A single inclusive byte range, as used by native media players.
