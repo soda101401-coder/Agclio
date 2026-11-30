@@ -1074,11 +1074,14 @@ object LocalServerManager {
      * restart or Go fallback, and no retries on mere RPC unreachability. */
     private fun observeAgyHubPreview(context: Context, initial: RustAgyHubRuntime.Binding) {
         agyHubPreviewObserver?.cancel()
-        publishAgyHubPreview(AgyHubPreviewPhase.STARTING, initial)
+        val confirmed = currentAgyHubRpcBinding()?.takeIf {
+            it.hostGeneration == initial.session.generation && it.generation == initial.generation
+        }
+        if (confirmed == null) publishAgyHubPreview(AgyHubPreviewPhase.STARTING, initial)
         agyHubPreviewObserver = managerScope.launch {
             var binding = initial
             var misses = 0
-            var verified = false
+            var verified = confirmed != null
             var retryUsed = false
             while (isActive) {
                 var mayRecover = false

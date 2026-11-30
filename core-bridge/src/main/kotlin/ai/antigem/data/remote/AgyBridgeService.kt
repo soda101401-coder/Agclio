@@ -554,8 +554,10 @@ class AgyBridgeService(
                         _connectionState.value = if (current.status == "online")
                             BridgeConnectionState.CONNECTED_READY else BridgeConnectionState.CONNECTING
                         applyHubStatus(current)
-                        if (previousRevision != null && previousRevision != state.accountRevision)
+                        if (previousRevision != null && previousRevision != state.accountRevision) {
+                            AgyAccounts.onNativeAccountChanged()
                             notifyAgyAccountChanged()
+                        }
                         previousRevision = state.accountRevision
                         if (previousStatus != current) {
                             previousStatus = current

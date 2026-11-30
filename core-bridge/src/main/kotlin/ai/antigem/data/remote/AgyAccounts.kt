@@ -109,10 +109,26 @@ object AgyAccounts {
             (!rust || it.error.isNullOrBlank()) }
     }
 
+    private val refreshRevision = java.util.concurrent.atomic.AtomicLong()
+
+    internal fun onNativeAccountChanged() {
+        accountGeneration.incrementAndGet()
+        refreshRevision.incrementAndGet()
+        if (!_busy.value) refresh()
+    }
+
     fun refresh() {
+        if (_busy.value) return
+        val revision = refreshRevision.incrementAndGet()
+        val rust = LocalServerManager.ownsAgyHub()
+        val endpoint = base()
+        val environment = AuthPreferences.currentRemoteMode
         scope.launch {
-            runCatching { call(null) }
-                .onSuccess { _state.value = it; _error.value = null }
+            val result = runCatching { call(null, endpoint = endpoint) }
+            if (revision != refreshRevision.get() || _busy.value ||
+                rust != LocalServerManager.ownsAgyHub() || base() != endpoint ||
+                environment != AuthPreferences.currentRemoteMode) return@launch
+            result.onSuccess { _state.value = it; _error.value = null }
                 .onFailure { _error.value = it.message ?: it.javaClass.simpleName }
         }
     }
@@ -123,6 +139,7 @@ object AgyAccounts {
      */
     private fun perform(action: String, body: JSONObject, accountChanged: Boolean, onDone: (Throwable?) -> Unit) {
         if (!_busy.compareAndSet(false, true)) return
+        refreshRevision.incrementAndGet()
         if (accountChanged) accountGeneration.incrementAndGet()
         scope.launch {
             val res = runCatching {
