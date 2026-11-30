@@ -137,7 +137,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (
 
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal)) {
         ai.antigem.ui.designsystem.DsHintBanner(
-            text = "旧版记忆自动注入与自动同步已停用（新 Memory Core 将独立开发）。原有记忆文件与历史记录已完整保留，仍可在此查看、编辑、删除及用于后续迁移。",
+            text = "公共记忆通过原生索引按需使用。旧版自动注入与自动同步保持停用；原有记忆及历史继续支持查看、编辑和管理。",
             tone = ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
         )
         Spacer(Modifier.height(AntiGemDesign.spacing.md))
@@ -289,6 +289,10 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (
             memory = m,
             knownProjects = knownProjects,
             onDone = { editing = null },
+            onOpenDistribution = if (m.isProject && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+                !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                { editing = null; publishProject = m.project }
+            } else null,
             onDismiss = { editing = null }
         )
     }
@@ -360,8 +364,11 @@ private fun MemoryEditor(
     memory: MemoryBridgeClient.Memory,
     knownProjects: List<String>,
     onDone: () -> Unit,
+    onOpenDistribution: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val distributor = remember(context) { ai.antigem.data.memory.ProjectMemoryDistributor(context) }
     val isNew = memory.id.isBlank()
     var name by remember { mutableStateOf(memory.name) }
     var description by remember { mutableStateOf(memory.description) }
@@ -374,12 +381,31 @@ private fun MemoryEditor(
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    suspend fun verifyCurrent(pathChanging: Boolean) {
+        if (isNew) return
+        val before = MemoryBridgeClient.list(storageScope).getOrThrow().second.singleOrNull { it.id == memory.id }
+        check(before == memory) { "记忆已被其他操作修改或删除，请关闭编辑器并重新读取。" }
+        if (pathChanging) distributor.requireUnpublished(memory, storageScope)
+        val after = MemoryBridgeClient.list(storageScope).getOrThrow().second.singleOrNull { it.id == memory.id }
+        check(after == memory) { "核验期间记忆发生变化，请重新读取。" }
+    }
+
     SettingsEditor(
         title = if (isNew) stringResource(R.string.agent_memory_screen_new_memory) else stringResource(R.string.agent_memory_screen_edit_memory),
         onSave = {
             saving = true
             error = null
             scope.launch {
+                try {
+                    verifyCurrent(!isNew && (name.trim() != memory.name || oneProject != memory.isProject ||
+                        (oneProject && project.trim().trimEnd('/') != memory.project.trimEnd('/'))))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    error = failure.message ?: "无法核验记忆版本及引用。"
+                    saving = false
+                    return@launch
+                }
                 MemoryBridgeClient.save(
                     id = memory.id.ifBlank { null },
                     file = name.trim(),
@@ -480,6 +506,11 @@ private fun MemoryEditor(
             }
             if (!isNew) {
                 Spacer(Modifier.height(8.dp))
+                if (onOpenDistribution != null) {
+                    DsHintBanner(text = "原生索引按文件路径引用记忆。修改正文保留原路径；删除、改名或迁移前需要先撤销现有分配。")
+                    DsButton(text = "查看项目知识分配", kind = DsButtonKind.TEXT,
+                        enabled = !saving, onClick = onOpenDistribution)
+                }
                 DsButton(
                     text = stringResource(R.string.browser_screen_delete),
                     onClick = { confirmDelete = true },
@@ -495,7 +526,8 @@ private fun MemoryEditor(
     if (confirmDelete) {
         DsConfirmDialog(
             title = stringResource(R.string.run_screen_delete, (memory.name.ifBlank { "无标题" }).toString()),
-            message = stringResource(R.string.agent_memory_screen_agents_will_no_longer_get_it_chats),
+            message = if (onOpenDistribution != null) "删除前会核对当前运行环境的 Agclio 原生索引。已分配的记忆必须先撤销；不会修改用户自己的指令文件。"
+                else "删除公共记忆，不删除原生来源或已有会话。此操作不能撤销；远程及用户手写引用不在本地索引核验范围内。",
             confirmLabel = stringResource(R.string.browser_screen_delete),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
@@ -503,6 +535,15 @@ private fun MemoryEditor(
                 saving = true
                 error = null
                 scope.launch {
+                    try {
+                        verifyCurrent(true)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        error = failure.message ?: "无法核验删除条件。"
+                        saving = false
+                        return@launch
+                    }
                     MemoryBridgeClient.delete(memory.id, storageScope).onSuccess {
                         AgentMemory.changed()
                         onDone()
@@ -554,7 +595,21 @@ private fun ProjectMemoryIndexPanel(
     var saved by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
-    LaunchedEffect(project, storageScope, destination, revision) {
+    var inventory by remember(project, storageScope, memories, revision) {
+        mutableStateOf<List<ai.antigem.data.memory.ProjectMemoryIndexObservation>?>(null)
+    }
+    var inventoryError by remember(project, storageScope, memories, revision) { mutableStateOf<String?>(null) }
+    LaunchedEffect(project, storageScope, memories, revision, busy) {
+        if (!busy && inventory == null && inventoryError == null) {
+            try {
+                val result = distributor.observe(project, storageScope, memories)
+                ensureActive()
+                inventory = result
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: Exception) { inventoryError = failure.message ?: "无法核验项目索引。" }
+        }
+    }
+    LaunchedEffect(project, storageScope, destination, revision, memories) {
         busy = true
         loaded = false
         preview = null
@@ -595,6 +650,19 @@ private fun ProjectMemoryIndexPanel(
             equalWidth = true,
             modifier = Modifier.fillMaxWidth()
         )
+        DsSectionHeader("分配状态")
+        val observed = inventory
+        if (observed != null) {
+            DsSettingsGroup(observed.size) { index ->
+                val item = observed[index]
+                DsSettingsRow(title = item.target.label,
+                    subtitle = item.error ?: if (item.unresolved.isEmpty()) "已分配 ${item.references.size} 条"
+                        else "已分配 ${item.references.size} 条 · ${item.unresolved.size} 条未匹配",
+                    showChevron = true, enabled = !busy, onClick = { destination = item.target })
+            }
+        } else if (inventoryError != null) DsHintBanner(text = inventoryError.orEmpty(), tone = DsStatusTone.DANGER)
+        else Text("正在核验各目标索引…", style = AntiGemDesign.typography.rowSubtitle)
+        DsButton(text = "刷新分配状态", kind = DsButtonKind.TEXT, enabled = !busy, onClick = { revision++ })
         if (!loaded && !busy) DsButton(text = "重新读取索引", onClick = { revision++ })
         if (missingRefs > 0) DsHintBanner(text = "有 $missingRefs 条已发布引用没有匹配现存记忆；再次发布将清除它们。")
         if (entries.isNotEmpty()) {
@@ -668,6 +736,7 @@ private fun ProjectMemoryIndexPanel(
                             saved = "已更新 ${result.path}；后续原生会话按 CLI 规则加载。"
                             preview = null
                             missingRefs = 0
+                            revision++
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {

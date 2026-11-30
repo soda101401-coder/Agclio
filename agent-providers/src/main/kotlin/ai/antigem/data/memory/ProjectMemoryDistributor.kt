@@ -55,6 +55,10 @@ object ProjectMemoryIndex {
         ?.map { it.removePrefix("- `").removeSuffix("`") }
         ?.toSet().orEmpty()
 
+    /** Only managed references are known; other user-owned rules remain outside this inventory. */
+    fun unresolved(original: String, knownReferences: Set<String>): Set<String> =
+        references(original) - knownReferences
+
     fun render(original: String, references: List<String>): String {
         val span = bounds(original)
         val refs = references.distinct().sorted()
@@ -119,6 +123,13 @@ internal object OpenCodeMemoryRegistration {
     }
 }
 
+data class ProjectMemoryIndexObservation(
+    val target: ProjectMemoryTarget,
+    val references: Set<String> = emptySet(),
+    val unresolved: Set<String> = emptySet(),
+    val error: String? = null
+)
+
 class ProjectMemoryDistributor(context: Context) {
     private val app = context.applicationContext
     private val config = AgyNativeConfigManager(app)
@@ -155,6 +166,46 @@ class ProjectMemoryDistributor(context: Context) {
             verify(storageScope, target.runtimeId)
             target
         }
+
+    suspend fun observe(project: String, storageScope: String, notes: List<MemoryBridgeClient.Memory>): List<ProjectMemoryIndexObservation> =
+        withContext(Dispatchers.IO) {
+            verify(storageScope)
+            val known = notes.filter { it.isProject && it.project == project }
+                .mapNotNull { runCatching { ProjectMemoryIndex.reference(it, project) }.getOrNull() }.toSet()
+            val runtimeId = RuntimeEnvironments.current(app).id
+            ProjectMemoryTarget.entries.map { destination ->
+                try {
+                    verify(storageScope, runtimeId)
+                    val snapshot = inspect(project, storageScope, destination)
+                    verify(storageScope, runtimeId)
+                    check(snapshot.runtimeId == runtimeId) { "运行环境已切换。" }
+                    ProjectMemoryIndexObservation(destination, ProjectMemoryIndex.references(snapshot.text),
+                        ProjectMemoryIndex.unresolved(snapshot.text, known))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    ProjectMemoryIndexObservation(destination, error = failure.message ?: "无法读取原生索引。")
+                }
+            }
+        }
+
+    /** Path-changing edits and deletion must not strand our own published references.
+     * Read again at the action boundary. This is not a cross-file transaction and
+     * does not discover arbitrary user-authored references or remote files.
+     */
+    suspend fun requireUnpublished(note: MemoryBridgeClient.Memory, storageScope: String) {
+        if (!note.isProject || AuthPreferences.isRemoteEndpoint() || AuthPreferences.currentRemoteMode) return
+        val reference = ProjectMemoryIndex.reference(note, note.project)
+        val observations = observe(note.project, storageScope, listOf(note))
+        val referenced = observations.filter { reference in it.references }
+        check(referenced.isEmpty()) {
+            "记忆已分配给 ${referenced.joinToString("、") { it.target.label }}。请先在项目知识分发中撤销该引用，再删除、改名或迁移。"
+        }
+        val unavailable = observations.filter { it.error != null }
+        check(unavailable.isEmpty()) {
+            "无法核验 ${unavailable.joinToString("、") { it.target.label }} 的原生索引。为避免失效引用，暂不删除或迁移。"
+        }
+    }
 
     suspend fun preview(project: String, selected: List<MemoryBridgeClient.Memory>, storageScope: String,
         destination: ProjectMemoryTarget = ProjectMemoryTarget.SHARED): Preview =
@@ -237,7 +288,12 @@ class ProjectMemoryDistributor(context: Context) {
                 a.path == b.path && a.exists == b.exists && a.text == b.text
             }) { "OpenCode 原生配置已改变，请重新预览。" }
         }
-        val result = if (preview.target.text == preview.text) preview.target
+        val currentTarget = inspect(preview.project, preview.storageScope, destination)
+        check(currentTarget.runtimeId == preview.target.runtimeId && currentTarget.path == preview.target.path &&
+            currentTarget.exists == preview.target.exists && currentTarget.text == preview.target.text) {
+            "原生知识索引已改变，请重新预览。"
+        }
+        val result = if (preview.target.text == preview.text) currentTarget
             else config.save(preview.target, preview.text)
         val registration = preview.registration
         if (registration != null) {

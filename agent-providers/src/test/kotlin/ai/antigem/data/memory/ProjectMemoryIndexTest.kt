@@ -41,6 +41,15 @@ class ProjectMemoryIndexTest {
         assertTrue(runCatching { OpenCodeMemoryRegistration.append(kind, "{\"instructions\": [/* preserve */ \"a.md\"]}") }.isFailure)
     }
 
+    @Test fun unresolvedReferencesAreNotSilentlyDiscarded() {
+        val a = "~/.antigem/memory/projects/example/a.md"
+        val b = "~/.antigem/memory/projects/example/b.md"
+        val published = ProjectMemoryIndex.render("# User rules\n", listOf(a, b))
+        assertEquals(setOf(b), ProjectMemoryIndex.unresolved(published, setOf(a)))
+        assertEquals(setOf(a, b), ProjectMemoryIndex.references(published))
+        assertEquals(emptySet<String>(), ProjectMemoryIndex.unresolved(published, setOf(a, b)))
+    }
+
     @Test fun rejectsCrossProjectAndMalformedReferences() {
         assertTrue(runCatching { ProjectMemoryIndex.reference(note(), "/other") }.isFailure)
         assertTrue(runCatching { ProjectMemoryIndex.reference(note("../bad.md"), project) }.isFailure)
