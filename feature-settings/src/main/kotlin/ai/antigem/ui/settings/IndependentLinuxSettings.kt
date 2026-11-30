@@ -10,6 +10,10 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxExecPolicy
 import ai.antigem.data.local.LinuxInstallPhase
+import ai.antigem.data.local.LinuxMaintenanceOperation
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.CancellationException
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeEnvironments
@@ -45,10 +49,25 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
     val supported = openPolicy != null
     val canInstall = LinuxEnvironmentManager.canInstall()
     val scope = rememberCoroutineScope()
+    var selected by remember { mutableStateOf(LinuxTerminalRuntime.UBUNTU) }
+    var report by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxEnvironmentManager.EnvironmentReport>?>(null) }
+    var diagnosticError by remember { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableStateOf(0) }
+    var confirmation by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxMaintenanceOperation>?>(null) }
+    val selectedStatus = states[selected]
+    LaunchedEffect(selected, selectedStatus, refresh) {
+        report = null
+        diagnosticError = null
+        if (selectedStatus?.phase?.busy != true) {
+            try { report = selected to LinuxEnvironmentManager.inspectEnvironment(context, selected) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { diagnosticError = error.message ?: "Environment inspection failed" }
+        }
+    }
     var running by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxExecPolicy>?>(null) }
     var last by remember { mutableStateOf<Pair<Pair<LinuxTerminalRuntime, LinuxExecPolicy>, RuntimeToolReport>?>(null) }
     val targets = LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) &&
-        states[it]?.phase !in setOf(LinuxInstallPhase.DOWNLOADING, LinuxInstallPhase.EXTRACTING) }.flatMap { distro ->
+        states[it]?.phase?.busy != true }.flatMap { distro ->
         LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }.map { distro to it }
     }
     Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
@@ -59,29 +78,94 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             val distro = LinuxTerminalRuntime.entries[index]
             val state = states[distro]
             val installed = LinuxEnvironmentManager.installed(context, distro)
-            val busy = state?.phase == LinuxInstallPhase.DOWNLOADING || state?.phase == LinuxInstallPhase.EXTRACTING
+            val busy = state?.phase?.busy == true
             val subtitle = when {
-                installed -> stringResource(if (supported) R.string.linux_independent_open else R.string.linux_independent_unavailable) +
-                    (if (openPolicy == LinuxExecPolicy.KERNEL_EXEC) " · PRoot" else "")
                 state?.phase == LinuxInstallPhase.DOWNLOADING -> stringResource(R.string.linux_independent_downloading, state.percent)
                 state?.phase == LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
+                state?.phase == LinuxInstallPhase.VERIFYING -> stringResource(R.string.linux_maintenance_verifying)
+                state?.phase == LinuxInstallPhase.MAINTAINING -> stringResource(R.string.linux_maintenance_working)
                 state?.phase == LinuxInstallPhase.FAILED -> stringResource(R.string.linux_independent_failed, state.error.orEmpty())
                 state?.phase == LinuxInstallPhase.CANCELLED -> stringResource(R.string.linux_independent_cancelled)
-                else -> stringResource(R.string.linux_independent_install)
+                installed -> stringResource(if (supported) R.string.linux_independent_open else R.string.linux_independent_unavailable)
+                else -> stringResource(R.string.linux_maintenance_inspect)
             }
             DsSettingsRow(title = distro.title, subtitle = subtitle,
                 icon = when { installed -> DsRoundedIcons.Terminal; busy -> DsRoundedIcons.Stop; else -> DsRoundedIcons.Download },
-                enabled = if (installed) supported else busy || canInstall, showChevron = (installed && supported) || (!installed && !busy),
-                onClick = {
-                    when {
-                        installed -> {
-                            LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, checkNotNull(openPolicy))
-                            onOpenTerminal()
-                        }
-                        busy -> LinuxEnvironmentManager.cancel(distro)
-                        else -> LinuxEnvironmentManager.start(context, distro)
-                    }
-                })
+                enabled = true, showChevron = true,
+                onClick = { selected = distro; refresh++ })
+        }
+        Text(selected.title, style = AntiGemDesign.typography.rowTitle)
+        val inspected = report?.takeIf { it.first == selected }?.second
+        diagnosticError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+        inspected?.let { info ->
+            val status = when (info.state) {
+                "NOT_INSTALLED" -> stringResource(R.string.linux_maintenance_absent)
+                "INSTALLED" -> stringResource(R.string.linux_maintenance_installed)
+                "OLD_IMAGE" -> stringResource(R.string.linux_maintenance_old)
+                "DAMAGED" -> stringResource(R.string.linux_maintenance_damaged)
+                "EXECUTOR_UNAVAILABLE" -> stringResource(R.string.linux_independent_unavailable)
+                "IN_USE" -> stringResource(R.string.linux_maintenance_in_use)
+                "MAINTENANCE" -> stringResource(R.string.linux_maintenance_working)
+                "IN_USE_OR_MAINTENANCE" -> stringResource(R.string.linux_maintenance_occupied)
+                "UNCONFIRMED" -> stringResource(R.string.linux_maintenance_unconfirmed)
+                "INTERRUPTED" -> stringResource(R.string.linux_maintenance_interrupted)
+                else -> info.state
+            }
+            Text(status, style = AntiGemDesign.typography.rowSubtitle)
+            Text(stringResource(R.string.linux_maintenance_image, info.installedImage ?: "—", info.catalogImage),
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            info.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+            info.tickets.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+        }
+        val busy = selectedStatus?.phase?.busy == true
+        val idle = inspected?.admission == "IDLE" && !busy
+        val installed = inspected?.installedImage != null
+        val interrupted = inspected?.state == "INTERRUPTED"
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        run {
+            actions.add(stringResource(R.string.runtime_host_refresh) to { refresh++ })
+            if (busy) {
+                actions.add(stringResource(R.string.linux_maintenance_cancel) to { LinuxEnvironmentManager.cancel(selected) })
+            } else if (idle && interrupted) {
+                actions.add(stringResource(R.string.linux_maintenance_recover) to { confirmation = selected to LinuxMaintenanceOperation.RECOVER })
+            } else if (idle && inspected?.state == "NOT_INSTALLED" && canInstall) {
+                actions.add(stringResource(R.string.linux_independent_install) to { LinuxEnvironmentManager.start(context, selected) })
+            } else if (inspected != null && !interrupted) {
+                if (installed && supported && inspected.state in setOf("INSTALLED", "OLD_IMAGE", "IN_USE")) {
+                    actions.add(stringResource(R.string.linux_independent_open) to {
+                        LocalTerminalManager.openStandaloneLinuxTerminal(context, selected, checkNotNull(openPolicy))
+                        onOpenTerminal()
+                    })
+                }
+                if (idle && inspected.state != "NOT_INSTALLED") {
+                    actions.add(stringResource(R.string.linux_maintenance_repair) to { confirmation = selected to LinuxMaintenanceOperation.REPAIR })
+                    if (canInstall) add(stringResource(R.string.linux_maintenance_reset) to { confirmation = selected to LinuxMaintenanceOperation.RESET })
+                    actions.add(stringResource(R.string.linux_maintenance_delete) to { confirmation = selected to LinuxMaintenanceOperation.DELETE })
+                }
+            }
+        }
+        DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
+            val action = actions[index]
+            DsSettingsRow(title = action.first, icon = DsRoundedIcons.Terminal, showChevron = false, onClick = action.second)
+        }
+        confirmation?.let { (distro, operation) ->
+            val title = when (operation) {
+                LinuxMaintenanceOperation.RESET -> stringResource(R.string.linux_maintenance_reset)
+                LinuxMaintenanceOperation.DELETE -> stringResource(R.string.linux_maintenance_delete)
+                LinuxMaintenanceOperation.REPAIR -> stringResource(R.string.linux_maintenance_repair)
+                LinuxMaintenanceOperation.RECOVER -> stringResource(R.string.linux_maintenance_recover)
+                else -> stringResource(R.string.linux_independent_install)
+            }
+            val destructive = operation == LinuxMaintenanceOperation.RESET || operation == LinuxMaintenanceOperation.DELETE
+            val message = stringResource(
+                if (destructive) R.string.linux_maintenance_confirm_destructive
+                else R.string.linux_maintenance_confirm_safe, distro.title)
+            DsConfirmDialog(title = title, message = message, confirmLabel = title,
+                dismissLabel = stringResource(R.string.accounts_ui_cancel), destructive = destructive,
+                onConfirm = {
+                    confirmation = null
+                    LinuxEnvironmentManager.maintain(context, distro, operation)
+                }, onDismiss = { confirmation = null })
         }
         IndependentLinuxNetworkSettings(cardBg, LinuxTerminalRuntime.entries.filter {
             LinuxEnvironmentManager.installed(context, it)
