@@ -144,28 +144,29 @@ sealed class RuntimeEnvironment {
         internal fun startOwned(request: RuntimeLaunchRequest, recordNative: Boolean = false,
             beforeLaunch: () -> Unit = {}): RuntimeExecutionHandle {
             val linux = this as? IndependentLinux
-            val lease = linux?.let { LinuxEnvironmentLease.use(context, it.distro) }
-            val recordId = if (lease != null || recordNative) RustTerminalRuntime.newId() else null
+            val lease = if (linux != null) LinuxEnvironmentLease.use(context, linux.distro)
+                else LinuxEnvironmentLease.useTermux(context)
+            val recordId = RustTerminalRuntime.newId()
             try {
                 val launch = plan(request)
                 beforeLaunch()
-                if (lease != null) lease.arm("stdio", checkNotNull(recordId),
-                    checkNotNull(linux).executorSelection().executor?.id ?: "unknown")
+                lease.arm("stdio", recordId,
+                    if (linux != null) checkNotNull(linux.executorSelection().executor).id else "android")
                 val execution = AndroidHostRuntime.startStdio(context, launch, request.redirectErrorStream, recordId, id, request.owner,
-                    environmentLock = lease?.supervisorUseLock())
-                if (lease != null) {
-                    // A reader/collector can disconnect or cancel. Ownership is
-                    // tied to the actual supervisor wait, not that caller.
+                    environmentLock = lease.supervisorUseLock())
+                // A reader/collector can disconnect or cancel. Ownership is
+                // tied to the actual supervisor wait, not that caller.
+                run {
                     Thread({
                         try {
                             val code = execution.process.waitFor()
-                            lease.complete(LinuxEnvironmentLease.confirmed(context, checkNotNull(recordId), code, true))
+                            lease.complete(LinuxEnvironmentLease.confirmed(context, recordId, code, true))
                         } catch (_: Exception) { lease.close() }
-                    }, "linux-stdio-lease").apply { isDaemon = true; start() }
+                    }, "owned-stdio-lease").apply { isDaemon = true; start() }
                 }
                 return execution
             } catch (failure: Exception) {
-                lease?.close() // armed tickets remain on uncertain startup
+                lease.close() // armed tickets remain on uncertain startup
                 throw failure
             }
         }
