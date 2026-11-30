@@ -104,7 +104,7 @@ class LocalPtySession(
     private val hostedSession: RuntimeHostSession? = null,
     private val restoredHosted: Boolean = false,
     private val externalTransport: ExternalPtyTransport? = null,
-    private val preparedLinux: PreparedLinuxPty? = null,
+    preparedLinux: PreparedLinuxPty? = null,
 ) : TerminalSessionClient {
     private val TAG = "AntiGemTerminal"
 
