@@ -415,18 +415,45 @@ fn inventory_payload(store: &Store) -> serde_json::Value {
 /// App-owned one-shot component operations; no daemon, guest or Agent required.
 /// Existing Go-compatible install flags retain their behavior.
 pub async fn tool_main(args: &[String]) -> i32 {
+    let server_managed = args.first().is_some_and(|v| v == "--server-managed");
+    let args = if server_managed { &args[1..] } else { args };
+    let make_store = |root: &str| {
+        if server_managed { Store::for_server(root) } else { Store::new(root) }
+    };
     if args.len() == 2 && args[1] == "--inventory" && Path::new(&args[0]).is_absolute() {
-        println!("{}", inventory_payload(&Store::new(&args[0])));
+        println!("{}", inventory_payload(&make_store(&args[0])));
         return 0;
     }
     if args.len() < 2 || args.len() > 3 || !known_tool(&args[1]) || !Path::new(&args[0]).is_absolute() {
         eprintln!(
-            "usage: component-tool <absolute-store> <tool> [--accept-android-sdk-license|--clear-cache|--list-versions|--version=VERSION|--select=VERSION|--deactivate] or component-tool <absolute-store> --inventory"
+            "usage: component-tool [--server-managed] <absolute-store> <tool> [--active-path|--accept-android-sdk-license|--clear-cache|--list-versions|--version=VERSION|--select=VERSION|--deactivate] or component-tool [--server-managed] <absolute-store> --inventory"
         );
         return 2;
     }
-    let store = Store::new(&args[0]);
+    let store = make_store(&args[0]);
     let tool = &args[1];
+
+    if args.get(2).is_some_and(|v| v == "--active-path") {
+        if !is_cli_tool(tool) {
+            eprintln!("active path is only supported for Agent CLI components");
+            return 2;
+        }
+        let target = store.target_for(tool);
+        let marker = store.root.join(tool).join(target).join("active");
+        // Distinguish no selection from a broken or unverified installation.
+        match fs::symlink_metadata(&marker) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return 3,
+            Err(e) => { eprintln!("{e}"); return 1; }
+            Ok(_) => {}
+        }
+        return match store.active(tool, target).and_then(|path| {
+            validate_cli_elf(&path, target)?;
+            Ok(path)
+        }) {
+            Ok(path) => { println!("{}", path.display()); 0 }
+            Err(e) => { eprintln!("{e}"); 1 }
+        };
+    }
 
     if let Some(flag) = args.get(2) {
         if flag == "--deactivate" || flag.starts_with("--select=") {
@@ -710,6 +737,8 @@ async fn http_clear_cache(
 struct InstallRequest {
     tool: String,
     #[serde(default)]
+    action: Option<String>,
+    #[serde(default)]
     version: Option<String>,
     #[serde(default)]
     accept_sdk_license: bool,
@@ -729,6 +758,11 @@ async fn http_install(
             Json(serde_json::json!({"success": false, "error": "unknown tool"})),
         )
             .into_response();
+    }
+    let action = req.action.as_deref().unwrap_or("install");
+    if !matches!(action, "install" | "update") {
+        return (StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": "invalid component action"}))).into_response();
     }
     if is_sdk_package(&req.tool) && !req.accept_sdk_license {
         return (
@@ -767,7 +801,7 @@ async fn http_install(
         }
         let job = ComponentJob {
             tool: req.tool.clone(),
-            action: "install".to_owned(),
+            action: action.to_owned(),
             running: true,
             exit_code: None,
             downloaded_bytes: None,

@@ -494,6 +494,10 @@ object RemoteServerManager {
     fun usesManagedRustCodex(context: Context): Boolean =
         AuthPreferences.isRemoteEndpoint() && isRemote && rustSelected(context)
 
+    fun usesManagedRustCodexComponent(context: Context): Boolean =
+        usesManagedRustCodex(context) && AuthPreferences.getInstance(context)
+            .getRemoteCodexBinSync().trim().let { it.isBlank() || it == DEFAULT_CODEX_BIN }
+
     /** Restart the fixed-plan Rust Codex service through its existing SSH owner. */
     suspend fun restartManagedRustCodex(context: Context) = opLock.withLock {
         withContext(Dispatchers.IO) {
@@ -641,7 +645,19 @@ object RemoteServerManager {
         val log = "$dir/bridge.log"
         val prefs = AuthPreferences.getInstance(context)
         val codex = if (AgentKind.CODEX in enabled) {
-            val configured = expandHome(effectiveCodexBin(prefs), home)
+            val managed = if (usesManagedRustCodexComponent(context)) {
+                val (code, output) = exec(s, "${q(bin)} component-tool --server-managed ${q("$home/components")} codex --active-path", 10_000)
+                when (code) {
+                    0 -> output.trim().also {
+                        check(it.startsWith('/') && !it.contains('\n') && exec(s, "test -x ${q(it)}").first == 0) {
+                            "远程 Codex 组件路径无效。"
+                        }
+                    }
+                    3 -> null // no selected release; preserve an existing native installation
+                    else -> error("无法读取远程 Codex 组件：${output.take(200)}")
+                }
+            } else null
+            val configured = managed ?: expandHome(effectiveCodexBin(prefs), home)
             val resolved = if (configured.startsWith('/')) {
                 configured.takeIf { exec(s, "test -x ${q(it)}").first == 0 }
             } else if (!configured.contains('/')) {

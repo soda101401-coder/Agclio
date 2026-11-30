@@ -398,6 +398,21 @@ for line in sys.stdin:
                 return next(item for item in json.loads(component_command("--inventory").stdout)["components"]
                             if item["tool"] == "node")
             assert cli_inventory() == inventory()
+            # Native server one-shot installation uses the same architecture as HTTP.
+            import platform
+            server_inventory = subprocess.run(
+                [binary, "component-tool", "--server-managed", str(root), "--inventory"],
+                capture_output=True, text=True, check=True, timeout=20)
+            native_target = "linux-x64" if platform.machine() == "x86_64" else "linux-arm64"
+            assert json.loads(server_inventory.stdout)["cliTarget"] == native_target
+            native_command = [binary, "component-tool", "--server-managed", str(root), "codex", "--active-path"]
+            assert subprocess.run(native_command, capture_output=True, timeout=20).returncode == 3
+            # A corrupt active selection is not mistaken for an uninstalled CLI.
+            cli_target = root / "codex" / native_target
+            cli_target.mkdir(parents=True)
+            (cli_target / "active").write_text("../invalid\n")
+            assert subprocess.run(native_command, capture_output=True, timeout=20).returncode == 1
+            assert post("/api/components/install", {"tool": "codex", "action": "invalid"})[0] == 400
             assert component_command("node", "--select=../bad", check=False).returncode != 0
             assert cli_inventory()["active"] == "v1.0.0"
             component_command("node", "--select=v2.0.0")
