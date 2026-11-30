@@ -571,6 +571,43 @@ object LocalServerManager {
         return compatibilityPortFree(port) && noTrackedLegacy() && TermuxBridgeAssets.definitelyAbsent(context)
     }
 
+    /** Runtime-scoped admission for native services after the Linux compatibility
+     * owner has stopped. Share the same process check as startup; do not take
+     * operationLock while a native service holds its own lock. */
+    internal fun standaloneLinuxWithoutLegacy(context: Context, port: Int): Boolean {
+        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux ?: return false
+        fun ready(): Boolean =
+            !AuthPreferences.isRemoteEndpoint() &&
+                RuntimeEnvironments.current(context).identity == runtime.identity &&
+                context.assets.list("bin")?.let { "agy_ide_bridge_linux.xz" !in it } == true &&
+                activeJob?.isActive != true && activeBridgeUrl == null &&
+                detachedRuntime == null && _serverSession.value == null &&
+                (_status.value is LocalServerStatus.Idle || _status.value is LocalServerStatus.Stopped)
+        return runCatching {
+            port in 1..65535 && ready() && compatibilityPortFree(port) &&
+                legacyLinuxProcessAbsent(context) && ready()
+        }.getOrDefault(false)
+    }
+
+    private fun legacyLinuxProcessAbsent(context: Context): Boolean {
+        val installed = File(context.filesDir.canonicalFile, "chroot/agy_ide_bridge_linux")
+        if (File("/proc").listFiles() == null) return false
+        return AppRuntimeProcesses.list().none { entry ->
+            val exe = File("/proc/${entry.pid}/exe")
+            val target = runCatching { android.system.Os.readlink(exe.absolutePath) }.getOrNull()
+                ?.substringBefore(" (deleted)")
+            val title = entry.title()
+            if (title == null) return@none AppRuntimeProcesses.find(entry.pid) != null
+            val argv = title.split('\u0000')
+            val sameInode = runCatching {
+                java.nio.file.Files.isSameFile(exe.toPath(), installed.toPath())
+            }.getOrDefault(false)
+            sameInode || target == installed.absolutePath ||
+                target == LinuxEnvironmentManager.GUEST_BRIDGE ||
+                argv.any { it == installed.absolutePath || it == LinuxEnvironmentManager.GUEST_BRIDGE }
+        }
+    }
+
     private fun compatibilityPortFree(port: Int): Boolean {
         // Bind, rather than infer absence from a failed HTTP request.
         return try {
@@ -788,21 +825,8 @@ object LocalServerManager {
                 check(port in 1..65535 && compatibilityPortFree(port)) {
                     "旧 Linux Bridge 端口仍被占用，不能确认退役。"
                 }
-                val installed = File(context.filesDir.canonicalFile, "chroot/agy_ide_bridge_linux")
-                check(File("/proc").listFiles() != null) { "无法核查旧 Linux Bridge 进程。" }
-                for (entry in AppRuntimeProcesses.list()) {
-                    val exe = File("/proc/${entry.pid}/exe")
-                    val target = runCatching { android.system.Os.readlink(exe.absolutePath) }.getOrNull()
-                        ?.substringBefore(" (deleted)")
-                    val argv0 = entry.title()?.substringBefore('\u0000')
-                    val sameInode = runCatching {
-                        java.nio.file.Files.isSameFile(exe.toPath(), installed.toPath())
-                    }.getOrDefault(false)
-                    check(!sameInode && target != installed.absolutePath &&
-                        target != LinuxEnvironmentManager.GUEST_BRIDGE &&
-                        argv0 != LinuxEnvironmentManager.GUEST_BRIDGE) {
-                        "旧 Linux Bridge 仍在运行，请先确认旧进程退出。"
-                    }
+                check(legacyLinuxProcessAbsent(context)) {
+                    "旧 Linux Bridge 仍在运行或进程身份无法确认。"
                 }
             }
             if (localAgyEnabled(context)) {
