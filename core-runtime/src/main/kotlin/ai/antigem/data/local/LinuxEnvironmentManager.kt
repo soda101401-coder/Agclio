@@ -145,8 +145,43 @@ object LinuxEnvironmentManager {
         maintain(context, distro, LinuxMaintenanceOperation.INSTALL)
 
     fun maintain(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation,
-        expectedIdentity: String? = null) =
+        expectedIdentity: String? = null) {
+        require(operation != LinuxMaintenanceOperation.RESTORE) { "Use a validated backup restore" }
         maintain(context, distro, operation, automatic = false, expectedIdentity = expectedIdentity)
+    }
+
+    /** Candidate preparation is cancellable. Publication is synchronous and
+     * uses the same durable journal and exclusive gates as reset/delete. */
+    internal suspend fun restoreBackup(context: Context, distro: LinuxTerminalRuntime,
+        expectedIdentity: String?, image: String, prepare: suspend (Path) -> Unit,
+        onCommit: () -> Unit) {
+        val app = context.applicationContext
+        require(canInstall()) { "Linux ARM64 is required" }
+        LinuxEnvironmentLease.maintenance(app, distro).use {
+            require(LinuxMaintenanceTransaction.environmentIdentity(app, distro) == expectedIdentity) {
+                "Environment changed after confirmation; inspect and confirm again"
+            }
+            if (expectedIdentity != null) require(LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) ==
+                LinuxSystemBindings.HardlinkMetadata.CLEAR) { "Unsupported target hardlink metadata" }
+            val txn = LinuxMaintenanceTransaction.begin(app, distro, LinuxMaintenanceOperation.RESTORE, image)
+            val cleanup: (LinuxMaintenanceOperation) -> Unit = { cleanupCommitted(app, distro, it) }
+            try {
+                prepare(txn.stage)
+                val root = txn.stage.resolve("rootfs").toFile()
+                require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR)
+                require(rootfsProblem(root, distro) == null) { rootfsProblem(root, distro) ?: "Invalid guest" }
+                LinuxInstalledImageReceipt.create(txn.stage, distro, image, fromBackup = true)
+                LinuxInstalledImageReceipt.writeMarker(txn.stage, image)
+                currentCoroutineContext().ensureActive()
+                onCommit()
+                txn.publish(::deleteStage, cleanup)
+            } catch (failure: Exception) {
+                runCatching { LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage, cleanup) }
+                    .onFailure(failure::addSuppressed)
+                throw failure
+            }
+        }
+    }
 
     /** Startup only resumes already-authorized, identifiable journal work.
      * Never replays downloads, starts a guest, or clears an uncertain ticket. */
@@ -198,7 +233,7 @@ object LinuxEnvironmentManager {
                                     LinuxMaintenanceOperation.REPAIR -> repairManaged(app, distro)
                                     LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET -> provision(app, distro, txn.stage)
                                     LinuxMaintenanceOperation.DELETE -> Unit
-                                    LinuxMaintenanceOperation.RECOVER -> error("Unexpected recovery operation")
+                                    LinuxMaintenanceOperation.RECOVER, LinuxMaintenanceOperation.RESTORE -> error("Use the dedicated recovery/restore entry")
                                 }
                                 // Cancel and commit admission use the same lock. After this
                                 // point publication/recovery cannot be interrupted by UI cancellation.
@@ -321,7 +356,7 @@ object LinuxEnvironmentManager {
     /** Only paths belonging to this exact distro; never follow a cache symlink
      * or remove unidentified entries in the image cache. */
     private fun cleanupCommitted(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation) {
-        if (operation !in setOf(LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE)) return
+        if (operation !in setOf(LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.RESTORE)) return
         fun ownedDirectory(baseName: String): File? {
             val base = File(context.cacheDir.canonicalFile, baseName)
             val dir = File(base, distro.container)
@@ -396,7 +431,12 @@ object LinuxEnvironmentManager {
                 image != distro.image -> "OLD_IMAGE"
                 else -> "INSTALLED"
             }
-            EnvironmentReport(state, image, distro.image, admission.state, transaction ?: problem,
+            val sourceDetail = if (image != null) runCatching {
+                LinuxInstalledImageReceipt.source(location(app, distro).toPath(), distro)
+            }.getOrNull()?.takeIf { it == "backup-unverified" }?.let {
+                "Restored backup: base image is declared by the archive, not independently verified OCI provenance"
+            } else null
+            EnvironmentReport(state, image, distro.image, admission.state, transaction ?: problem ?: sourceDetail,
                 if (admission.state == "UNCONFIRMED") LinuxEnvironmentLease.diagnoseTickets(app, distro) else emptyList(),
                 runCatching { LinuxMaintenanceTransaction.environmentIdentity(app, distro) }.getOrNull())
         }

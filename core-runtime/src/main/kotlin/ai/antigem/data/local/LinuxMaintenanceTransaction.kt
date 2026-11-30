@@ -15,7 +15,7 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.WRITE
 import java.util.UUID
 
-enum class LinuxMaintenanceOperation { INSTALL, RESET, DELETE, REPAIR, RECOVER }
+enum class LinuxMaintenanceOperation { INSTALL, RESET, DELETE, REPAIR, RECOVER, RESTORE }
 
 /** Private durable intent, sibling staging and retired directory. Caller owns
  * the exclusive environment and DNS writer gates throughout. Unknown paths
@@ -69,17 +69,19 @@ internal class LinuxMaintenanceTransaction private constructor(
             try { Os.fsync(fd) } finally { Os.close(fd) }
         }
 
-        fun begin(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation): LinuxMaintenanceTransaction {
-            require(operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR))
+        fun begin(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation,
+            image: String = distro.image): LinuxMaintenanceTransaction {
+            require(LinuxSystemBindings.validInstalledImage(image, distro.image))
+            require(operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR, LinuxMaintenanceOperation.RESTORE))
             val parent = parent(context)
             val journal = journal(context, distro)
             require(Files.notExists(journal, NOFOLLOW_LINKS)) { "Interrupted maintenance; recover first" }
             val old = identity(parent.resolve(distro.container))
-            require((operation == LinuxMaintenanceOperation.INSTALL) == (old == null)) { "Environment presence changed; inspect first" }
+            require(operation == LinuxMaintenanceOperation.RESTORE || (operation == LinuxMaintenanceOperation.INSTALL) == (old == null)) { "Environment presence changed; inspect first" }
             val txn = LinuxMaintenanceTransaction(parent, journal, distro, UUID.randomUUID().toString(),
-                operation, old, null, "PREPARING", distro.image)
+                operation, old, null, "PREPARING", image)
             txn.persist()
-            if (operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET)) {
+            if (operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.RESTORE)) {
                 Files.createDirectory(txn.stage)
                 Os.chmod(txn.stage.toString(), 448)
                 txn.candidateIdentity = identity(txn.stage)
@@ -96,7 +98,7 @@ internal class LinuxMaintenanceTransaction private constructor(
             val id = j.getString("id")
             require(UUID.fromString(id).toString() == id)
             val op = LinuxMaintenanceOperation.valueOf(j.getString("operation"))
-            require(op in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR))
+            require(op in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR, LinuxMaintenanceOperation.RESTORE))
             val phase = j.getString("phase")
             require(phase in setOf("PREPARING", "READY", "COMMITTED"))
             fun key(name: String): String? = if (j.isNull(name)) null else j.getString(name).also {
@@ -104,7 +106,7 @@ internal class LinuxMaintenanceTransaction private constructor(
             }
             val old = key("old")
             val candidate = key("candidate")
-            require((op == LinuxMaintenanceOperation.INSTALL) == (old == null))
+            require(op == LinuxMaintenanceOperation.RESTORE || (op == LinuxMaintenanceOperation.INSTALL) == (old == null))
             require(op !in setOf(LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR) || candidate == null)
             require(phase == "PREPARING" || op in setOf(LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR) || candidate != null)
             val image = j.getString("image")
