@@ -188,9 +188,18 @@ fn execute(
         // No CLI was started, so this is a confirmed prelaunch cancellation.
         Err(error) if error.kind() == io::ErrorKind::TimedOut =>
             return complete_unlaunched(registration, Phase::Cancelled, 143),
-        Err(error) => return session::complete(registration, Err(error)),
+        Err(error) => {
+            // No complete launch frame was accepted; this is a failed
+            // admission, not an unknown child cleanup or successful command.
+            eprintln!("Agclio runtime launch rejected: {error}");
+            return complete_unlaunched(registration, Phase::Cancelled, 143);
+        }
     };
     let owned = request.owned_tree;
+    if !owned && registration.as_deref().is_some_and(Registration::environment_bound) {
+        eprintln!("Environment-bound execution requires owned-tree supervision");
+        return complete_unlaunched(registration, Phase::Cancelled, 143);
+    }
     let cleanup_directory = registration.as_deref().map(|r| r.directory().to_owned());
     let run = |parent| {
         let result = run_request(mode, parent, request, registration.as_deref_mut());
