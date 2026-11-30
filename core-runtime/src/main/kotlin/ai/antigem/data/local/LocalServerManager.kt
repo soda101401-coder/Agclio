@@ -123,6 +123,7 @@ object LocalServerManager {
         !AuthPreferences.isRemoteEndpoint() && RustLocalBridge.packaged(context)
 
     fun initializeRustHost(context: Context) {
+        RustClaudeRuntime.initialize(context)
         if (!rustHostAvailable(context)) return
         val app = context.applicationContext
         managerScope.launch {

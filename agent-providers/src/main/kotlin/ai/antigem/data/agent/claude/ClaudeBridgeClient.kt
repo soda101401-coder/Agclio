@@ -1,6 +1,8 @@
 package ai.antigem.data.agent.claude
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.RustClaudeRuntime
+import kotlinx.coroutines.CancellationException
 import ai.antigem.data.remote.AgyBridgeService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -59,10 +61,24 @@ class ClaudeBridgeClient(
         }
     }
 
-    suspend fun status(): Result<ClaudeCliStatus> = call(Request.Builder().url(url("/status")).get().build(), slowClient)
+    private suspend inline fun <reified T> rustRead(operation: String, cwd: String? = null): Result<T>? {
+        return try {
+            val raw = RustClaudeRuntime.read(operation, cwd) ?: return null
+            Result.success(ClaudeJson.decodeFromString<T>(raw))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+    }
+
+    suspend fun status(): Result<ClaudeCliStatus> =
+        rustRead<ClaudeCliStatus>("status")
+            ?: call(Request.Builder().url(url("/status")).get().build(), slowClient)
 
     /** Models, commands and skills; [cwd]: the project whose own skills and commands to include (default: the home folder). */
     suspend fun info(refresh: Boolean = false, cwd: String? = null): Result<ClaudeInfoResponse> {
+        rustRead<ClaudeInfoResponse>("info", cwd)?.let { return it }
         val q = listOfNotNull(
             if (refresh) "refresh=1" else null,
             cwd?.takeIf { it.isNotBlank() }?.let { "cwd=" + java.net.URLEncoder.encode(it, "UTF-8") }
@@ -102,7 +118,8 @@ class ClaudeBridgeClient(
     suspend fun delete(sessionId: String): Result<BridgeSimpleResponse> =
         call(Request.Builder().url(url("/sessions/$sessionId")).delete().build())
 
-    suspend fun usage(refresh: Boolean = false): Result<ClaudeUsageResponse> = get(if (refresh) "/usage?refresh=1" else "/usage")
+    suspend fun usage(refresh: Boolean = false): Result<ClaudeUsageResponse> =
+        rustRead<ClaudeUsageResponse>("usage") ?: get(if (refresh) "/usage?refresh=1" else "/usage")
 
     // ---- login
     suspend fun startLogin(method: String): Result<ClaudeLoginResponse> =
@@ -117,7 +134,8 @@ class ClaudeBridgeClient(
         call(Request.Builder().url(url("/auth/login/$loginId")).delete().build())
 
     // ---- configuration
-    suspend fun settings(): Result<ClaudeSettingsResponse> = get("/settings")
+    suspend fun settings(): Result<ClaudeSettingsResponse> =
+        rustRead<ClaudeSettingsResponse>("settings") ?: get("/settings")
 
     suspend fun saveSettings(settings: kotlinx.serialization.json.JsonObject): Result<BridgeSimpleResponse> =
         call(Request.Builder().url(url("/settings")).put(ClaudeJson.encodeToString(ClaudeSettingsPut(settings)).toRequestBody(jsonType)).build())
@@ -187,7 +205,7 @@ class ClaudeBridgeClient(
     }
 
     suspend fun mcpServers(cwd: String? = null): Result<ClaudeMcpResponse> =
-        get("/mcp" + (cwd?.let { "?cwd=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""))
+        rustRead<ClaudeMcpResponse>("mcp", cwd) ?: get("/mcp" + (cwd?.let { "?cwd=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""))
 
     suspend fun addMcpServer(req: ClaudeMcpAddRequest): Result<ClaudeCommandOutput> = post("/mcp", ClaudeJson.encodeToString(req))
 

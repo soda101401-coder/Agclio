@@ -130,11 +130,12 @@ object RustLocalBridge {
             }
         }
 
-        internal fun call(path: String, body: JSONObject? = null): JSONObject {
+        internal fun call(path: String, body: JSONObject? = null, timeoutSeconds: Long? = null): JSONObject {
             check(isAlive) { "Rust host is unavailable" }
             val request = Request.Builder().url(baseUrl + path).header(authHeaderName, "1")
             if (body != null) request.post(body.toString().toRequestBody("application/json".toMediaType()))
-            return hostClient.newCall(request.build()).execute().use { response ->
+            val client = timeoutSeconds?.let { hostClient.newBuilder().callTimeout(it, TimeUnit.SECONDS).build() } ?: hostClient
+            return client.newCall(request.build()).execute().use { response ->
                 val result = JSONObject(response.body?.string().orEmpty())
                 check(response.isSuccessful && result.optBoolean("success")) {
                     result.optString("error").ifBlank { "Rust host request failed: ${response.code}" }
@@ -263,6 +264,7 @@ object RustLocalBridge {
                 workspace?.let { put("WORKSPACE_DIR", it.absolutePath) }
                 if (hostMode) {
                     put("AGCLIO_RUNTIME_CORE", checkNotNull(RustProcessRuntime.executable(app)).absolutePath)
+                    put("AGCLIO_CLAUDE_PREVIEW", "1")
                     val hub = RustAgyHubRuntime.ownerDirectory(app)
                     put("AGCLIO_AGY_HUB_PREVIEW_DIR", hub.absolutePath)
                     put("AGCLIO_SHARED_MCP_CATALOG", File(app.noBackupFilesDir.canonicalFile, "shared-mcp.json").absolutePath)
