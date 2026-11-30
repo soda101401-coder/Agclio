@@ -178,8 +178,8 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
                 trailingText = artifacts.size.toString(), showChevron = true, enabled = ready && !historyBusy,
                 onClick = { showArtifacts = true })
             3 -> DsSettingsRow(title = stringResource(R.string.siwc_projects),
-                subtitle = activeProject?.name ?: stringResource(R.string.siwc_project_none),
-                icon = DsRoundedIcons.File, showChevron = true, enabled = ready && !streaming && !historyBusy && !preparing && !loading && projectsAvailable,
+                subtitle = activeProject?.name ?: stringResource(if (projectId != null) R.string.siwc_project_unavailable else R.string.siwc_project_none),
+                icon = DsRoundedIcons.File, showChevron = true, enabled = ready && !streaming && !historyBusy && !preparing && !loading,
                 onClick = { showProjects = true })
             else -> DsSettingsRow(title = stringResource(R.string.siwc_work_options), icon = DsRoundedIcons.Settings,
                 showChevron = true, enabled = ready && !streaming, onClick = { showWorkOptions = true })
@@ -431,7 +431,9 @@ private fun prepareSiwcAttachment(context: Context, uri: Uri): ChatAttachment {
     val mime = resolver.getType(uri).orEmpty().lowercase()
     if (mime.startsWith("image/")) {
         // Reuse the app's image preprocessing. GIF is converted to a still JPEG via the shared decoder.
-        val shrunk = ImageShrinker.fromUri(context, uri, mime, if (mime == "image/gif") -1L else size)
+        // The provider's SIZE is untrusted. Force the shared scaled decoder rather than its
+        // small-file passthrough, which otherwise reads the complete provider stream.
+        val shrunk = ImageShrinker.fromUri(context, uri, mime, -1L)
             ?: throw SiwcException("unsupported_attachment")
         if (shrunk.bytes.isEmpty() || shrunk.bytes.size > SiwcInputLimits.MAX_ATTACHMENT_BYTES)
             throw SiwcException("attachment_too_large")

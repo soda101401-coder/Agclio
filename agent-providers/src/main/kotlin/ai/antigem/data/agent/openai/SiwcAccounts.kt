@@ -95,6 +95,7 @@ class SiwcAccounts private constructor(context: Context) {
     private val lock = Mutex()
     private data class Running(val accountId: String, val source: EventSource, val stop: () -> Unit)
     private val running = ConcurrentHashMap<String, Running>()
+    private val signingOut = ConcurrentHashMap.newKeySet<String>()
 
     suspend fun state(): SiwcAccountState = withContext(Dispatchers.IO) { lock.withLock { storage.load().summary() } }
 
@@ -103,6 +104,7 @@ class SiwcAccounts private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             lock.withLock {
                 var state = storage.load()
+                if (id != null && id in signingOut) throw SiwcException("sign_out_in_progress")
                 val saved = id?.let { state.accounts.first { a -> a.id == it } }
                 val client = saved?.id ?: SiwcProtocol.DYNAMIC_CLIENT
                 val nonce = SiwcProtocol.randomValue()
@@ -141,18 +143,24 @@ class SiwcAccounts private constructor(context: Context) {
     }
 
     /** Return false if remote revocation could not be confirmed. Local credentials are cleared regardless. */
-    suspend fun signOut(id: String): Boolean = withContext(Dispatchers.IO) {
-        SiwcDirectChat.stopAccount(id)
-        lock.withLock {
-            val state = storage.load()
-            val account = state.accounts.first { it.id == id }
-            running.values.filter { it.accountId == id }.forEach { it.stop(); it.source.cancel() }
-            val confirmed = account.refreshToken?.let { token ->
-                runCatching { SiwcProtocol.revoke(id, token) }.getOrDefault(false)
-            } ?: true
-            storage.save(state.replace(account.copy(accessToken = null, refreshToken = null, idToken = null,
-                scopes = emptySet(), expiresAt = 0)))
-            confirmed
+    suspend fun signOut(id: String): Boolean = withContext(Dispatchers.IO + NonCancellable) {
+        if (!signingOut.add(id)) throw SiwcException("sign_out_in_progress")
+        try {
+            // Gate new requests first, then drain the account's chat jobs before discarding its instance.
+            SiwcDirectChat.stopAccount(id)
+            lock.withLock {
+                val state = storage.load()
+                val account = state.accounts.first { it.id == id }
+                running.values.filter { it.accountId == id }.forEach { it.stop(); it.source.cancel() }
+                // Local sign-out must not depend on a remote revocation response or page lifetime.
+                storage.save(state.replace(account.copy(accessToken = null, refreshToken = null, idToken = null,
+                    scopes = emptySet(), expiresAt = 0)))
+                account.refreshToken?.let { token ->
+                    runCatching { SiwcProtocol.revoke(id, token) }.getOrDefault(false)
+                } ?: true
+            }
+        } finally {
+            signingOut.remove(id)
         }
     }
 
@@ -173,6 +181,7 @@ class SiwcAccounts private constructor(context: Context) {
 
     /** Called only under the account lock; rotating refresh tokens are replaced atomically. */
     private fun valid(id: String): SavedAccount {
+        if (id in signingOut) throw SiwcException("sign_out_in_progress")
         val state = storage.load()
         val profile = state.accounts.first { it.id == id }
         if (!profile.sharing) throw SiwcException("plan_usage_not_enabled")

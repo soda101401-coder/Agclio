@@ -20,6 +20,7 @@ internal fun SiwcWorkProjectsPage(chat: SiwcDirectChat, onDismiss: () -> Unit, o
     val streaming by chat.streaming.collectAsState()
     val loading by chat.loading.collectAsState()
     val error by chat.historyError.collectAsState()
+    val available by chat.projectsAvailable.collectAsState()
     val enabled = !busy && !streaming && !loading
     var editing by remember { mutableStateOf(false) }
     var editId by remember { mutableStateOf<String?>(null) }
@@ -39,11 +40,12 @@ internal fun SiwcWorkProjectsPage(chat: SiwcDirectChat, onDismiss: () -> Unit, o
 
     SettingsSubPage(title = stringResource(R.string.siwc_projects), onBack = onDismiss) {
         DsHintBanner(text = stringResource(R.string.siwc_project_scope))
+        if (!available) DsHintBanner(text = stringResource(R.string.siwc_project_unavailable), tone = DsStatusTone.DANGER)
         if (busy) DsLoadingRow(label = stringResource(R.string.shared_tools_working))
         error?.let { DsHintBanner(text = stringResource(R.string.siwc_error, it), tone = DsStatusTone.DANGER) }
         DsSettingsGroup(2) { index ->
             if (index == 0) DsSettingsRow(title = stringResource(R.string.siwc_project_create),
-                enabled = enabled && projects.size < 16, showChevron = true, onClick = { edit(null) })
+                enabled = available && enabled && projects.size < 16, showChevron = true, onClick = { edit(null) })
             else DsSettingsRow(title = stringResource(R.string.siwc_project_none), enabled = enabled,
                 showChevron = true, onClick = { start(null) })
         }
