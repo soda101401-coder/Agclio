@@ -1,4 +1,6 @@
-# Running AntiGem on a server (Server mode)
+# Running Agclio on a server (Server mode)
+
+The managed server is the Linux Rust Bridge and Runtime Core. The old Go source is no longer part of the active checkout; see the [last historical Go tree](https://github.com/Soda14615/Agclio/tree/bb7e8bec8d4164eee7f4b68a53770854857f1432/agy_ide_bridge) for protocol and stored-data migration references. This source retirement does not attest complete real-account or device parity.
 
 In Server mode the IDE bridge, the Antigravity hub (`agy`) and Claude Code run on a server (a VPS, a home server, any
 Linux box) instead of on the phone. The phone only shows the UI: chats, the editor, the terminal. The agents, your
@@ -22,9 +24,7 @@ server runs*, pick one:
   forwards the same ports on the phone's `127.0.0.1` to them through the SSH connection. You type
   `http://127.0.0.1:1234` and `http://127.0.0.1:1235` as the addresses (the port is the one the service listens on at
   the server).
-* **Server** (domain or open ports): the app reaches the bridge and the hub over the network, either through a reverse
-  proxy with TLS on two sub-domains (`https://bridge.example.com`, `https://hub.example.com`) or straight on two open
-  ports (`http://203.0.113.5:1234`, `:1235`).
+* **Server** (TLS reverse proxy): supported for Codex, Claude and OpenCode through a proxy to the loopback Rust Bridge. AGY Hub currently requires SSH tunnel mode. Direct public binding is not supported by the managed Rust service. Older direct-port or Hub proxy instructions in this guide apply only to externally managed legacy deployments.
 
 ```
 SSH tunnel mode (recommended)
@@ -37,7 +37,7 @@ phone (AntiGem app)                                   server
       · reverse tunnels: the server's agents reach the phone's MCP tools (browser, Android, notes)
       · adb: the server's adb reaches the phone's adb (optional)
 
-Server mode (domain or open ports)
+Server mode (TLS reverse proxy)
 phone (AntiGem app)                              server
  ├─ https://bridge.example.com  ──────────────►  bridge   (REST + WebSocket)   :1234
  ├─ https://hub.example.com     ──────────────►  agy hub  (gRPC over HTTP/2)    :1235
@@ -77,7 +77,7 @@ phone (AntiGem app)                              server
 * **The SSH key is the master key.** Whoever has it has the bridge too (in Server mode they have a shell anyway, so this
   is no worse, but protect the key).
 
-### Server mode (domain or open ports): pros and cons
+### Server mode (TLS reverse proxy): pros and cons
 
 **Pros**
 
@@ -292,7 +292,7 @@ else, find it with `command -v claude` and put that path in the app.
 ### Quick check of everything
 
 ```bash
-ls -l ~/.antigem/agy_ide_bridge ~/.local/bin/agy ~/.local/bin/claude
+ls -l ~/.antigem/agclio-local-bridge ~/.antigem/agclio-runtime-core ~/.local/bin/agy ~/.local/bin/claude
 ```
 
 The bridge must exist and have an `x` in the permissions. `agy` and `claude` can also be installed later from the app
@@ -721,20 +721,8 @@ trust. The tunnel exists only on the server's loopback, never on its public addr
 
 ## 13. Updating
 
-The app never updates anything on the server. You update these yourself:
+Update the two Rust service executables together from a matching Linux server artifact. Stop active Agent work and use **Stop** in the app; confirm the owned service has exited before replacing files. Verify the new archive with `sha256sum -c SHA256SUMS` and install both binaries as in step 3. Do not change `bridge.token` or user data. Start again using the app. Agent CLI updates use the existing component manager for managed installations; custom CLI paths remain administrator-managed.
 
-* **The bridge** (after you update the app or the source): build the new binary (step 3.1), then in the app tap
-  **Stop**, copy it over, **Start**:
-  ```bash
-  scp agy_ide_bridge_linux_amd64 antigem@your.server:~/.antigem/agy_ide_bridge.new
-  ssh antigem@your.server 'chmod +x ~/.antigem/agy_ide_bridge.new && mv -f ~/.antigem/agy_ide_bridge.new ~/.antigem/agy_ide_bridge'
-  ```
-  Copying to `.new` and then `mv` avoids "Text file busy" and half-written files. Tap **Restart server** (or **Start**)
-  in the app afterwards. The app compares the bridge's version with its own on every launch and shows an
-  "Update the IDE bridge" dialog when they differ (*Later* only hides it until you open the app again, so an outdated
-  bridge is not forgotten); **Settings > Servers** and **Settings > About & Info** show the connected bridge's version.
-* **agy**: it updates itself when you run it in a terminal on the server; see its version in Settings > Agents.
-* **claude**: update it the way you installed it (`claude update`). Restart the server from the app afterwards.
 
 ---
 
@@ -748,7 +736,7 @@ Work from the bottom up. Each layer must work before the next one can.
 |---|---|---|---|
 | 1 | **Test SSH** in the app | phone | "SSH works" |
 | 2 | binary is there | server: `ls -l ~/.antigem/agclio-local-bridge ~/.antigem/agclio-runtime-core` | has `x`, right CPU |
-| 3 | bridge is running | server: `tmux ls` | session `antigem-bridge` |
+| 3 | bridge is running | server: `tmux ls` | session `agclio-rust-bridge` |
 | 4 | bridge answers locally | server: `curl -s http://127.0.0.1:1234/api/health` | `{"status":"ok",…}` |
 | 5 | ports are open locally | server: `ss -ltnp \| grep -E '1234\|1235'` | both listening |
 | 6 | proxy reaches it | anywhere: `curl -s https://bridge.example.com/api/health` | same JSON |
@@ -761,14 +749,14 @@ If step 4 works but 6 does not, the problem is DNS, the firewall, TLS or the pro
 
 * **In the app:** Settings > Servers > Server control > **Server log** (Refresh to update).
 * **On the server:** `tail -f ~/.antigem/bridge.log` (or `<Bridge folder>/bridge.log`).
-* **Live:** `tmux attach -t antigem-bridge` (leave with `Ctrl-b` then `d`, never `Ctrl-c`, which stops the bridge).
+* **Live:** `tmux attach -t agclio-rust-bridge` (leave with `Ctrl-b` then `d`, never `Ctrl-c`, which stops the bridge).
 * **nginx:** `/var/log/nginx/error.log` and `access.log`. **sshd:** `journalctl -u ssh` (or `sshd`).
 
 ### 14.3 Messages and what to do
 
 | What the app says | Cause and fix |
 |---|---|
-| *The bridge is not on the server. Copy agy_ide_bridge_linux_… there yourself* | The file is missing at the configured path. Do step 3 (or fix the path in Advanced). |
+| *The Linux Rust server suite is missing* | The file is missing at the configured path. Do step 3 (or fix the path in Advanced). |
 | *The bridge on the server is not executable* | `chmod +x ~/.antigem/agclio-local-bridge ~/.antigem/agclio-runtime-core` |
 | *The bridge path on the server is a folder* | The path points to a directory; point it at the file. |
 | Settings > Agents: *agy was not found on the server* | Tap **Install agy**, or run the installer from step 4 on the server. If it is installed elsewhere, set *agy binary on the server*. |
@@ -776,14 +764,14 @@ If step 4 works but 6 does not, the problem is DNS, the firewall, TLS or the pro
 | *Update the IDE bridge* dialog / red version line in Settings > Servers | The bridge version differs from the app's. Rebuild the bridge from this app's source and replace it (step 13). |
 | *The bridge stopped right after it was started* + last log lines | It crashed. Read the lines. Common: port already in use, cannot write the `agy` file, wrong CPU. |
 | *The bridge did not come up on the server in time* | Slow server or hung start; read the log, then Restart. |
-| *The bridge is running on the server but the app cannot reach https://…* | The bridge is fine; the path from the phone is not. Check DNS, firewall, certificate and the proxy (`curl` from your PC). Start does not kill it; Restart does. |
-| *The bridge is still running on the server after the stop request* | Something keeps it alive. `pgrep -af agy_ide_bridge`, then `kill` it, or `tmux kill-session -t antigem-bridge`. |
+| *The bridge is running on the server but the app cannot reach https://…* | The bridge is fine; the path from the phone is not. Check DNS, firewall, certificate and the proxy (`curl` from your PC). Do not terminate an unidentified service; the app refuses conflicting ownership. |
+| *The bridge is still running on the server after the stop request* | Inspect the exact owned tmux pane and listening port. Use authenticated shutdown or the administrator's service manager; do not kill by process name. |
 | *Could not stop the bridge: SSH is not connected* | Fix SSH first (Test SSH), then Stop again. |
 | *SSH login failed* | Wrong user, password or key (or passphrase). Try the same login from a PC. |
 | *SSH connection timed out / refused* | Wrong host or port, firewall, or sshd not running. |
 | *The server's SSH host key changed* | Server reinstalled: tap **Forget host key**. |
 | *The SSH private key could not be read* | Wrong format or missing passphrase; the key must be the private file. |
-| *Test Bridge*: token rejected / 401 on everything | nginx without `underscores_in_headers on;`, or the server was started with another token (Restart from Server control). |
+| *Test Bridge*: token rejected / 401 on everything | nginx without `underscores_in_headers on;`, or the token differs. A mismatched private token is rejected; reconcile it after the service is stopped. |
 | *Test Hub* green, chats never answer | The proxy does not speak HTTP/2 to the hub or drops gRPC trailers (use nginx or Caddy). |
 | Blocked / HTTP 429 | More than 30 wrong tokens from one address; wait 5 minutes. |
 | Browser plugins: *Node.js is not installed on the server* | `sudo apt install nodejs` (version 18 or newer). |
@@ -791,16 +779,14 @@ If step 4 works but 6 does not, the problem is DNS, the firewall, TLS or the pro
 
 ### 14.4 Port already in use
 
-If the log says `address already in use`, something else holds the port (often an old bridge):
+If the log says `address already in use`, inspect the exact listeners and their owners:
 
 ```bash
-ss -ltnp | grep -E '1234|1235'          # who holds it
-pgrep -af agy_ide_bridge                # old bridges
-tmux kill-session -t antigem-bridge     # the app's session
-pkill -f 'agy --hub-port'               # a leftover hub
+ss -ltnp
+tmux ls
 ```
 
-Then Start again in the app. Start and Restart already try to clean these up; this is for stubborn cases.
+Stop active tasks and use the existing owner's authenticated shutdown or its service manager before starting Rust. The app does not kill an arbitrary process on a conflicting port.
 
 ### 14.5 Testing the proxy by hand
 
@@ -815,11 +801,10 @@ Token card). A `401` with the right token almost always means the proxy dropped 
 
 ### 14.6 Start from scratch
 
-1. In the app: **Stop**.
-2. On the server: `tmux kill-session -t antigem-bridge; pkill -f agy_ide_bridge; pkill -f 'agy --hub-port'`.
-3. Check `~/.antigem/agy_ide_bridge --help` works, then **Start** in the app.
+1. Stop active Agent tasks, then select **Stop** in the app.
+2. Confirm the managed session and its listeners have exited. If cleanup is unconfirmed, inspect the service log and exact process ownership.
+3. Verify the matched Linux artifact and select **Start**. Preserve existing data and the private token.
 
-Your chats and projects are not touched by any of this.
 
 ---
 
@@ -1001,8 +986,7 @@ still passes after the next change.**
 
 ### 15.6 Ask an AI model to look for more bugs
 
-Please do this before you trust a server, and again after updates. Take this repository (above all `agy_ide_bridge/`:
-`main.go`, `pkg/security`, `pkg/handlers`, `pkg/claude`; and in the app `data/remote`, `data/preferences`, `data/ssh`)
+Please do this before you trust a server, and again after updates. Inspect `native/local-bridge`, `native/runtime-core`, and the Android remote, preference and SSH adapters
 **plus your own nginx / Apache / Caddy configuration**, give them to the strongest AI coding model you have access to,
 and ask it, for example:
 
@@ -1018,7 +1002,7 @@ and it can be wrong in both directions. If you find a real problem, please repor
 
 ### 15.7 If you think the server was hacked
 
-1. Stop the bridge: `tmux kill-session -t antigem-bridge; pkill -f agy_ide_bridge; pkill -f 'agy --hub-port'`.
+1. Isolate the compromised server and stop its exact service using your trusted administrative access. Do not rely on the app's service status.
 2. Remove the SSH keys you used from `~/.ssh/authorized_keys` and change the passwords; check that file, `crontab -l`
    and `~/.bashrc` for things you did not add.
 3. On the phone: forget the paired computer in *Developer options > Wireless debugging* and turn adb off.
@@ -1035,24 +1019,7 @@ and it can be wrong in both directions. If you find a real problem, please repor
 
 ---
 
-## 16. Running the bridge by hand
+## 16. Running the Rust bridge by hand
 
-The app does this for you inside tmux, but the command is:
+Normally use the app's authenticated SSH service manager. For a disposable verification service, use the isolated HOME, port, and private token file described above. The managed process uses `--server-managed`, `--port`, `--token-file`, `--home-dir` and the selected native CLI arguments (`--codex-stdio`, `--claude-stdio`, `--opencode-stdio`, `--agy-hub`). Keep the bridge loopback-only. Do not start a second instance over an existing live deployment. For an administrator-managed legacy server, consult its original release's instructions.
 
-```bash
-~/.antigem/agy_ide_bridge -f --token <12 chars> -p 1234 --hub-port 1235 --bind 127.0.0.1 \
-    --bin ~/.local/bin/agy --claude-bin ~/.local/bin/claude
-```
-
-| Flag | Meaning |
-|---|---|
-| `-f` | start the hub without asking |
-| `--token` | the 12-character security token (letters and digits); must be the one in the app |
-| `-p`, `--hub-port` | bridge port, hub port |
-| `--bind` | bridge address; `127.0.0.1` (default) for the SSH tunnel and behind a proxy, `0.0.0.0` for a direct address |
-| `--bin`, `--claude-bin` | paths of `agy` and `claude` |
-| `--no-hub`, `--no-claude` | do not run Antigravity / Claude Code (the app adds these when you turn an agent off) |
-| `--tz-offset` | timezone offset in seconds (the app sends the phone's) |
-
-Run it by hand only to debug (stop the app's session first: `tmux kill-session -t antigem-bridge`), and read its output
-directly. The exact command the app uses is visible in `ps aux | grep agy_ide_bridge` while it runs.
