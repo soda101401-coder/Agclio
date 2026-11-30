@@ -2,6 +2,15 @@ package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.agent.acp.AgyNativeChildSnapshot
+import ai.antigem.data.agent.acp.AcpNativeChildEntry
+import ai.antigem.data.agent.acp.AcpNativeChildSession
+import ai.antigem.data.agent.acp.AcpSessionMessage
+import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.ui.components.SubagentActivityCard
+import ai.antigem.ui.components.ThinkingAccordion
+import ai.antigem.ui.components.PlanProgressCard
+import ai.antigem.ui.components.FileDiffCard
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
@@ -22,17 +31,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.JsonPrimitive
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId: String, onDismiss: () -> Unit) {
+internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId: String,
+    initialLiveChildId: String? = null, onDismiss: () -> Unit) {
+    val sessions by backend.sessions.collectAsState()
+    val session = sessions[conversationId]
+    val liveChildren = session?.nativeChildren.orEmpty()
+    var liveChildId by remember(conversationId, initialLiveChildId) { mutableStateOf(initialLiveChildId) }
     var childId by remember(conversationId) { mutableStateOf<String?>(null) }
     var refresh by remember(conversationId) { mutableIntStateOf(0) }
     var snapshot by remember(conversationId, childId) { mutableStateOf<AgyNativeChildSnapshot?>(null) }
     var loading by remember(conversationId, childId) { mutableStateOf(true) }
     var failure by remember(conversationId, childId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(conversationId, childId, refresh) {
+    LaunchedEffect(conversationId, childId, refresh, liveChildId) {
+        if (liveChildId != null) return@LaunchedEffect
         snapshot = null
         loading = true
         failure = null
@@ -50,6 +68,22 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("原生子 Agent", style = MaterialTheme.typography.titleLarge)
+            if (liveChildId != null) {
+                DsButton(text = "返回列表", kind = DsButtonKind.OUTLINE,
+                    modifier = Modifier.fillMaxWidth(), onClick = { liveChildId = null })
+                val child = liveChildren.firstOrNull { it.sessionId == liveChildId }
+                if (child == null) Text("当前连接未提供该子会话记录。", style = AntiGemDesign.typography.rowSubtitle)
+                else AcpLiveChildDetails(child)
+                return@Column
+            }
+            if (childId == null && (liveChildren.isNotEmpty() || session?.nativeSessionMessages?.isNotEmpty() == true)) {
+                Text("ACP 原生会话", style = AntiGemDesign.typography.rowTitle)
+                for (child in liveChildren) {
+                    SubagentActivityCard(child.toActivity(), onOpenChild = { liveChildId = it })
+                }
+                session?.nativeSessionMessages.orEmpty().forEach { AcpDirectedMessageCard(it) }
+                Text("本地记录（独立兼容来源）", style = AntiGemDesign.typography.rowTitle)
+            }
             Text("只读本地记录 · 不启动或修改会话", style = AntiGemDesign.typography.rowSubtitle)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (childId != null) DsButton(text = "返回列表", kind = DsButtonKind.OUTLINE,
@@ -108,6 +142,116 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+private fun JsonObject.field(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+
+private fun AcpNativeChildSession.stateLabel(): String {
+    if (!connected) return "连接已断开 · 实时活动未知"
+    val state = metadata["state"] as? JsonObject
+    return when (state?.field("state")) {
+        "running" -> "运行中"
+        "requires_action" -> "等待操作"
+        "idle" -> listOfNotNull("空闲", state.field("stopReason")).joinToString(" · ")
+        else -> "实时活动未知"
+    }
+}
+
+private fun AcpNativeChildSession.toActivity(): StructuredBlock.SubagentActivity {
+    val state = metadata["state"] as? JsonObject
+    val status = if (!connected) ExecutionState.UNKNOWN else when (state?.field("state")) {
+        "running" -> ExecutionState.RUNNING
+        "requires_action" -> ExecutionState.WAITING_INPUT
+        "idle" -> when (state.field("stopReason")) {
+            "cancelled" -> ExecutionState.CANCELED
+            "error" -> ExecutionState.FAILED
+            else -> ExecutionState.UNKNOWN
+        }
+        else -> ExecutionState.UNKNOWN
+    }
+    return StructuredBlock.SubagentActivity(id = sessionId, nativeEventId = sessionId,
+        childConversationId = sessionId, parentTaskId = parentId, status = status,
+        role = metadata.field("title").orEmpty().ifBlank { "子 Agent" },
+        agentType = stateLabel(), resultSummary = metadata.field("description").orEmpty())
+}
+
+@Composable
+private fun AcpLiveChildDetails(child: AcpNativeChildSession) {
+    SubagentActivityCard(child.toActivity())
+    Text("会话：${child.sessionId}", style = AntiGemDesign.typography.rowSubtitle)
+    Text("父会话：${child.parentId}", style = AntiGemDesign.typography.rowSubtitle)
+    child.metadata.field("cwd")?.let { Text("工作目录：$it", style = AntiGemDesign.typography.rowSubtitle) }
+    child.metadata["additionalDirectories"]?.let { Text("附加目录：$it", style = AntiGemDesign.typography.rowSubtitle) }
+    if (child.currentUpdates.isNotEmpty() || child.historicalUpdates.isNotEmpty()) {
+        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (child.currentUpdates.isNotEmpty()) {
+                    Text("当前原生配置与用量", style = AntiGemDesign.typography.rowTitle)
+                    child.currentUpdates.values.forEach { Text(it.toString(), style = AntiGemDesign.typography.rowSubtitle) }
+                }
+                if (child.historicalUpdates.isNotEmpty()) {
+                    Text("历史配置与用量（非当前值）", style = AntiGemDesign.typography.rowTitle)
+                    child.historicalUpdates.values.forEach { Text(it.toString(), style = AntiGemDesign.typography.rowSubtitle) }
+                }
+            }
+        }
+    }
+    Text("独立会话记录 · 工具状态为最后一次原生报告", style = AntiGemDesign.typography.rowTitle)
+    if (child.entries.isEmpty()) Text("Agent 尚未公开执行记录。", style = AntiGemDesign.typography.rowSubtitle)
+    child.entries.forEach { entry ->
+        when (entry) {
+            is AcpNativeChildEntry.Directed -> AcpDirectedMessageCard(entry.message)
+            is AcpNativeChildEntry.Message -> {
+                val message = entry.message
+                key(message.id) {
+                    message.thoughtText?.takeIf { it.isNotBlank() }?.let {
+                        ThinkingAccordion(thoughtText = it, durationMs = null, isStreaming = false)
+                    }
+                    if (message.content.isNotBlank()) DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(message.role.name, style = AntiGemDesign.typography.rowSubtitle)
+                            Text(message.content, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    for (tool in message.toolCalls) {
+                        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(tool.name, style = AntiGemDesign.typography.rowTitle)
+                                Text("最后报告：${tool.status} · ${tool.id}", style = AntiGemDesign.typography.rowSubtitle)
+                                if (tool.command.isNotBlank()) Text(tool.command, style = MaterialTheme.typography.bodyMedium)
+                                if (tool.output.isNotBlank()) Text(tool.output, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                    message.structuredBlocks.forEach { block ->
+                        when (block) {
+                            is StructuredBlock.PlanProgress -> PlanProgressCard(block.copy(
+                                status = if (child.connected) block.status else ExecutionState.UNKNOWN))
+                            is StructuredBlock.FileDiff -> FileDiffCard(block.copy(
+                                status = if (child.connected) block.status else ExecutionState.UNKNOWN))
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AcpDirectedMessageCard(message: AcpSessionMessage) {
+    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("会话间消息", style = AntiGemDesign.typography.rowTitle)
+            Text("${message.fields.field("senderSessionId") ?: "发送方未知"} → ${message.fields.field("recipientSessionId") ?: "接收方未知"}",
+                style = AntiGemDesign.typography.rowSubtitle)
+            (message.fields["content"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().forEach { content ->
+                val type = content.field("type") ?: "unknown"
+                Text(if (type == "text") content.field("text").orEmpty() else "[$type]",
+                    style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
