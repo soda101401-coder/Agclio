@@ -263,8 +263,10 @@ fun CloudProjectsDialog(
     val projects by AgyCloud.projects.collectAsState()
     val loading by AgyCloud.loading.collectAsState()
     val error by AgyCloud.error.collectAsState()
+    val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val origin = AgyCloud.resourceOrigin()
     var tab by remember { mutableIntStateOf(initialTab) }
-    var editor by remember { mutableStateOf<EditorTarget?>(if (startWithCreate) EditorTarget.New else null) }
+    var editor by remember(origin, owner.accountRevision) { mutableStateOf<EditorTarget?>(if (startWithCreate) EditorTarget.New else null) }
     var renaming by remember { mutableStateOf<AgyCloud.CloudProject?>(null) }
     var deleting by remember { mutableStateOf<AgyCloud.CloudProject?>(null) }
     /** A rename or delete that failed (shown here: the app's toasts are drawn under this dialog). */
@@ -330,18 +332,20 @@ fun CloudProjectsDialog(
             initialRepos = emptyList(),
             askName = true,
             confirm = "创建",
+            origin = origin,
             onSave = { name, repos ->
-                AgyCloud.createProject(name, repos).map { id -> editor = null; onStartChatIn?.invoke(id) }
+                AgyCloud.createProject(name, repos, origin).map { id -> editor = null; onStartChatIn?.invoke(id) }
             },
             onDismiss = { editor = null }
         )
         is EditorTarget.Repos -> CloudProjectEditor(
-            title = stringResource(R.string.agy_cloud_ui_repos_of, e.project.name),
+            title = "项目资源 · "+e.project.name,
             initialName = e.project.name,
             initialRepos = e.project.repos,
             askName = false,
             confirm = "保存",
-            onSave = { _, repos -> AgyCloud.setRepos(e.project.id, repos).map { editor = null } },
+            origin = origin,
+            onSave = { _, repos -> AgyCloud.setRemoteResources(e.project.id, e.project.repos, repos, origin).map { editor = null } },
             onDismiss = { editor = null }
         )
         null -> Unit
@@ -425,12 +429,12 @@ private fun ProjectCard(
             }
             Spacer(Modifier.height(10.dp))
             if (onNewChat != null) AgentSettingAction(stringResource(R.string.agy_cloud_ui_new_chat_here), DsRoundedIcons.Add, onClick = onNewChat)
-            AgentSettingAction(stringResource(R.string.agy_cloud_ui_repos), DsRoundedIcons.Cloud, onClick = onRepos)
+            AgentSettingAction("项目资源", DsRoundedIcons.Cloud, onClick = onRepos)
         }
     }
 }
 
-/** Name and GitHub repos of a cloud project; the repos come from the GitHub connection on antigravity.google.com. */
+/** Native cloud resource providers and explicitly selected attachments. */
 @Composable
 private fun CloudProjectEditor(
     title: String,
@@ -438,50 +442,60 @@ private fun CloudProjectEditor(
     initialRepos: List<RemoteResource>,
     askName: Boolean,
     confirm: String,
+    origin: AgyCloud.ResourceOrigin,
     onSave: suspend (String, List<RemoteResource>) -> Result<Unit>,
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     var name by remember { mutableStateOf(initialName) }
-    var available by remember { mutableStateOf<List<RemoteResource>?>(null) }
-    var notConnected by remember { mutableStateOf(false) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var picked by remember { mutableStateOf(initialRepos.map { it.resource_id }.toSet()) }
+    var providers by remember(origin) { mutableStateOf<List<AgyCloud.ResourceProvider>?>(null) }
+    var provider by remember(origin) { mutableStateOf<AgyCloud.ResourceProvider?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    var available by remember(origin) { mutableStateOf<List<RemoteResource>?>(null) }
+    // Store selections independently of the currently displayed provider.
+    var picked by remember(origin) { mutableStateOf(initialRepos.associateBy(AgyCloud::resourceKey)) }
     var saving by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
-    /** Why saving (or connecting GitHub) failed: shown in the dialog, the app's toasts are drawn under it. */
+    var resourceReload by remember { mutableIntStateOf(0) }
+    var providerError by remember { mutableStateOf<String?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var saveError by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf("") }
+    OnAppResume { reload++ }
 
-    // back from GitHub's sign-in in the browser: load the repos again
-    var connecting by remember { mutableStateOf(false) }
-    val connectScope = rememberCoroutineScope()
-    OnAppResume { if (connecting) { connecting = false; reload++ } }
-
-    LaunchedEffect(reload) {
-        available = null; notConnected = false; loadError = null
-        AgyCloud.githubRepos()
-            .onSuccess { available = it }
-            .onFailure { if (it is AgyCloud.GitHubNotConnected) notConnected = true else loadError = it.message }
+    LaunchedEffect(origin, reload) {
+        providers = null
+        providerError = null
+        AgyCloud.resourceProviders(origin).onSuccess { list ->
+            providers = list
+            provider = list.firstOrNull { it.type == provider?.type } ?: list.firstOrNull()
+            resourceReload++
+        }.onFailure { provider = null; available = null; providerError = "无法读取原生资源提供方。" }
     }
-    // repos already in the project stay listed even if the connection no longer shows them
-    val all = remember(available, initialRepos) {
-        (available.orEmpty() + initialRepos).distinctBy { it.resource_id }
+    LaunchedEffect(origin, provider, resourceReload) {
+        available = null; loadError = null
+        val selected = provider ?: return@LaunchedEffect
+        AgyCloud.resources(origin, selected)
+            .onSuccess { available = it }
+            .onFailure { loadError = "此资源来源未获确认。可在官方云端页面连接账户或选择资源后刷新。" }
     }
 
     DsConfirmDialog(
         title = title,
         confirmLabel = if (saving) stringResource(R.string.claude_providers_page_saving) else confirm,
         dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = !saving && (!askName || name.isNotBlank()),
+        confirmEnabled = !saving && (!askName || name.isNotBlank()) && AgyCloud.resourceOrigin() == origin,
         onDismiss = { if (!saving) onDismiss() },
         onConfirm = {
             saving = true
             saveError = null
             scope.launch {
-                val repos = all.filter { it.resource_id in picked }
-                onSave(name, repos).onFailure { saveError = "无法保存：${it.message ?: "未知错误"}" }
-                saving = false
+                try {
+                    onSave(name, picked.values.toList()).onFailure {
+                        saveError = "无法确认项目保存，请刷新项目后核对。"
+                    }
+                } finally { saving = false }
             }
         }
     ) {
@@ -490,48 +504,59 @@ private fun CloudProjectEditor(
                 DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.agy_cloud_ui_project_name), modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.agy_cloud_ui_github_repos), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.browser_screen_reload), iconSize = 18.dp, modifier = Modifier.size(30.dp), onClick = { reload++ })
-            }
-            when {
-                notConnected -> {
-                    Text(
-                        "GitHub 尚未连接到你的云智能体。“连接”会用你的 Antigravity Google 账号在浏览器中打开 " +
-                            "Antigravity 的 GitHub 页面：在那里连接 GitHub 并选择允许使用的仓库，然后回到这里。",
-                        fontSize = 12.5.sp, lineHeight = 17.sp, color = subtle()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    DsButton(
-                        text = stringResource(R.string.agy_cloud_ui_connect_github),
-                        kind = DsButtonKind.OUTLINE,
-                        onClick = { saveError = null; openConnect(connectScope, uri, "github", onError = { saveError = it }) { connecting = true } }
-                    )
-                }
-                loadError != null -> DsHintBanner(text = loadError!!, tone = DsStatusTone.DANGER)
-                available == null -> DsLoadingRow(stringResource(R.string.agy_cloud_ui_loading_your_repos))
-                all.isEmpty() -> Text(stringResource(R.string.agy_cloud_ui_no_repos_are_shared_with_antigravity_add), fontSize = 12.5.sp, color = subtle())
-            }
-            if (all.isNotEmpty()) {
-                LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                    items(all, key = { it.resource_id }) { r ->
-                        val on = r.resource_id in picked
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                .clickable { picked = if (on) picked - r.resource_id else picked + r.resource_id },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            DsCheckbox(checked = on, onCheckedChange = { picked = if (on) picked - r.resource_id else picked + r.resource_id })
-                            Column(Modifier.weight(1f)) {
-                                Text(r.display_name.ifBlank { r.resource_id }, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (r.is_private) Text(stringResource(R.string.agy_cloud_ui_private_2), fontSize = 10.5.sp, color = subtle())
-                            }
+            Text("已选择 "+picked.size+" 项资源 · 可跨资源来源选择", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            if (picked.isNotEmpty()) {
+                LazyColumn(Modifier.heightIn(max = 132.dp)) {
+                    items(picked.values.toList(), key = { AgyCloud.resourceKey(it).let { k -> k.type+":"+k.id } }) { r ->
+                        val k = AgyCloud.resourceKey(r)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            DsCheckbox(checked = true, onCheckedChange = { if (!saving) picked = picked - k })
+                            Text(r.display_name.ifBlank { r.resource_id }+" · "+r.type, modifier = Modifier.weight(1f), fontSize = 12.sp)
                         }
                     }
                 }
-                Text(stringResource(R.string.agy_cloud_ui_private_repos_in_one_project_must_have), fontSize = 11.sp, color = subtle(), modifier = Modifier.padding(top = 4.dp))
             }
-            saveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(top = 8.dp)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    DsSettingsRow(title = provider?.name ?: "资源来源", showChevron = true, onClick = { if (!saving) menu = true })
+                    DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
+                        providers.orEmpty().forEach { p ->
+                            DsActionItem(text = { Text(p.name) }, onClick = { menu = false; provider = p; search = "" })
+                        }
+                    }
+                }
+                DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新资源", enabled = !saving, onClick = { reload++ })
+            }
+            if (providerError != null || loadError != null) {
+                DsHintBanner(text = providerError ?: loadError.orEmpty(), tone = DsStatusTone.WARNING)
+                DsButton(text = "打开官方云端页面", kind = DsButtonKind.OUTLINE, onClick = { uri.openUri(AgyCloud.WEB_URL) })
+            } else if (providers == null || provider != null && available == null) {
+                DsLoadingRow(label = "读取原生资源…")
+            } else if (providers?.isEmpty() == true) {
+                Text("Hub 未返回资源提供方。")
+            }
+            DsTextField(value = search, onValueChange = { search = it }, label = "搜索当前资源", singleLine = true)
+            val shown = available.orEmpty().filter { search.isBlank() ||
+                it.display_name.contains(search, true) || it.resource_id.contains(search, true) }
+            if (available != null && shown.isEmpty()) Text("未返回匹配资源。", fontSize = 12.sp)
+            LazyColumn(Modifier.heightIn(max = 230.dp)) {
+                items(shown, key = { AgyCloud.resourceKey(it).let { k -> k.type+":"+k.id } }) { r ->
+                    val k = AgyCloud.resourceKey(r)
+                    val checked = k in picked
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = !saving) {
+                        picked = if (checked) picked - k else picked + (k to r)
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                        DsCheckbox(checked = checked, onCheckedChange = { on ->
+                            if (!saving) picked = if (on) picked + (k to r) else picked - k
+                        })
+                        Column(Modifier.weight(1f)) {
+                            Text(r.display_name.ifBlank { r.resource_id }, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(r.type + if (r.is_private) " · 私有" else "", fontSize = 10.5.sp, color = subtle())
+                        }
+                    }
+                }
+            }
+            saveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         }
     }
 }

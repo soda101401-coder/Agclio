@@ -57,7 +57,7 @@ private fun boundHubEndpoint(value: String) =
 internal suspend fun <T> withAgyHub(hubUrl: String, block: (LanguageServerServiceClient) -> T): Result<T> =
     withAgyHubTimeout(hubUrl, 25, block = block)
 
-internal suspend fun <T> withAgyHubAccount(hubUrl: String, block: (LanguageServerServiceClient) -> T): Result<T> =
+suspend fun <T> withAgyHubAccount(hubUrl: String, block: (LanguageServerServiceClient) -> T): Result<T> =
     withAgyHubTimeout(hubUrl, 25, strictAccount = true, block = block)
 
 private class BoundAgyHub(
