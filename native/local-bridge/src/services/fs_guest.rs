@@ -201,6 +201,18 @@ pub async fn read_termux(State(state):State<FsState>,Route(op):Route<String>,Que
 }
 
 async fn read_home(state:FsState,op:String,q:GuestQuery,headers:HeaderMap,termux:bool)->Response{
+    if op=="ide-read" {
+        let result=tokio::task::spawn_blocking(move||read_scope(&state,&headers,termux,|root,prefix|{
+            let path=q.path.as_deref().ok_or_else(||bad("missing file path"))?;
+            let rel=relative(Path::new(path),prefix)?;
+            Ok(super::fs::file_read_under(root,&root.join(rel),true))
+        })).await;
+        return match result {
+            Ok(Ok(response))=>response,
+            Ok(Err(e))=>result_response(Err(e)),
+            Err(e)=>result_response(Err(io::Error::other(e.to_string()))),
+        };
+    }
     if op=="raw"{
         let scope_headers=headers.clone();
         let result=tokio::task::spawn_blocking(move||read_scope(&state,&scope_headers,termux,|root,prefix|{
@@ -241,7 +253,7 @@ fn protected_home_path(rel: &Path) -> bool {
         Component::Normal(name) => matches!(name.to_str(),
             Some(".antigem" | ".agclio" | "projects" | "storage" | ".agclio-runtime" | ".agclio-stage")),
         _ => true,
-    }) || rel.components().any(|part| part.as_os_str().to_str().is_some_and(|n| n.starts_with(".agclio-stage-")))
+    }) || rel.components().any(|part| part.as_os_str().to_str().is_some_and(|n| n.starts_with(".agclio-stage-") || n.starts_with(".agclio-save-") || n.starts_with(".agclio-upload-")))
 }
 fn writable_path(root:&Path,prefix:&Path,input:&str,allow_root:bool)->io::Result<PathBuf>{
     let rel=relative(Path::new(input),prefix)?;
@@ -363,6 +375,23 @@ pub async fn write_termux(State(state):State<FsState>,Route(op):Route<String>,he
     write_home(state,op,headers,body,true).await
 }
 async fn write_home(state:FsState,op:String,headers:HeaderMap,body:Value,termux:bool)->Response{
+    if op=="ide-save" {
+        let result=tokio::task::spawn_blocking(move||{
+            if system_scope(&headers)?.is_some(){return Err(bad("system directories are read-only"));}
+            read_scope(&state,&headers,termux,|root,prefix|{
+                let req:super::fs::FileSaveReq=serde_json::from_value(body).map_err(io::Error::other)?;
+                if req.content.len()>16<<20{return Err(bad("file too large"));}
+                let displayed=PathBuf::from(&req.path);
+                let path=writable_path(root,prefix,&req.path,false)?;
+                Ok(super::fs::file_save_under(root,&path,&displayed,req))
+            })
+        }).await;
+        return match result {
+            Ok(Ok(response))=>response,
+            Ok(Err(e))=>result_response(Err(e)),
+            Err(e)=>result_response(Err(io::Error::other(e.to_string()))),
+        };
+    }
     if matches!(op.as_str(), "transfer" | "compress" | "extract") {
         let scope_headers=headers.clone();
         return fs_actions::progress_job(headers,move|sender|mutate_home(&state,&scope_headers,termux,&op,body,sender)).await;

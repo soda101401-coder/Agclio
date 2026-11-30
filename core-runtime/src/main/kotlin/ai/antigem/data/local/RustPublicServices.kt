@@ -225,9 +225,9 @@ object RustPublicServices {
             if (!url.encodedPath.startsWith(if (cp != null) "/api/checkpoints/" else "/api/memory/")) throw IOException("无效存储请求。")
             return memoryRoute(context, request, memory, checkpoint = cp != null)
         }
-        val guestAlias = (explorer || rawFile) && listOf("dir", "path").any { request.url.queryParameter(it)?.startsWith("/@agclio-guest/") == true }
+        val guestAlias = (explorer || rawFile || ide) && listOf("dir", "path").any { request.url.queryParameter(it)?.startsWith("/@agclio-guest/") == true }
         if (guestAlias && (AuthPreferences.isRemoteEndpoint() || !managesLocal(context))) throw IOException("Local guest path is no longer available")
-        val scopedMutation = explorer && request.header("X-Agclio-Home-Mutation") != null
+        val scopedMutation = (explorer || ide) && request.header("X-Agclio-Home-Mutation") != null
         if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) {
             if (scopedMutation) throw IOException("HOME 所属环境已切换。")
             return null
@@ -242,6 +242,14 @@ object RustPublicServices {
         if (attachment || publicFile) return attachmentRoute(context, request)
         if (git) return gitRoute(context, request)
         if (explorer || rawFile) return explorerRoute(context, request)
+        if (ide && path == "/api/file/read" && request.method == "GET") {
+            val input = url.queryParameter("path")
+            if (input?.startsWith("/@agclio-guest/") == true) return guestExplorerRoute(context, request, "ide-read", input)
+            if (input != null && isReadOnlyTermuxPath(input) && input != "~" && !input.startsWith("~/")) return termuxHomeRoute(context, request, "ide-read", input)
+        }
+        if (ide && scopedMutation && path == "/api/file/save") {
+            return scopedHomeMutation(context, request, "ide-save", checkNotNull(request.header("X-Agclio-Home-Mutation")))
+        }
         val read = request.method == "GET" && path in reads
         val write = request.method == "POST" && path in writes
         if (!read && !write) return null
@@ -377,7 +385,7 @@ object RustPublicServices {
             throw IOException("Linux 文件所属环境已切换，请重新打开文件管理器。")
         }
         val mutation = request.method == "POST" && operation in homeMutations && systemScope == null
-        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list")))
+        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list","ide-read")))
             throw IOException("此 Linux 文件范围不支持该操作。")
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
         val session = host(context)
@@ -436,7 +444,7 @@ object RustPublicServices {
 
     private fun termuxHomeRoute(context: Context, request: Request, operation: String, input: String?): Request {
         val mutation = request.method == "POST" && operation in homeMutations
-        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list")))
+        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list","ide-read")))
             throw IOException("此 Termux 文件范围不支持该操作。")
         val root = termuxHomeRoot(context)
         fun identity(): String {
@@ -457,7 +465,7 @@ object RustPublicServices {
             .header(session.authHeaderName, "1").header("X-Agclio-Termux-Home-Identity", before).build()
     }
 
-    private val homeMutations = setOf("new", "rename", "chmod", "delete", "transfer", "compress", "extract")
+    private val homeMutations = setOf("new", "rename", "chmod", "delete", "transfer", "compress", "extract", "ide-save")
 
     /** Explicit local-only request marker, captured before dispatch. */
     fun homeMutationMarker(paths: List<String>): String? {
@@ -469,7 +477,7 @@ object RustPublicServices {
     private fun scopedHomeMutation(context: Context, request: Request, operation: String, marker: String): Request {
         if (operation !in homeMutations) throw IOException("此 HOME 操作尚不支持。")
         val body = request.body ?: throw IOException("缺少文件操作参数。")
-        if (body.contentLength() > 2 * 1024 * 1024) throw IOException("请求内容过大。")
+        if (body.contentLength() > (if (operation == "ide-save") 32L * 1024 * 1024 else 2L * 1024 * 1024)) throw IOException("请求内容过大。")
         val buffer = Buffer()
         body.writeTo(buffer)
         val payload = JSONObject(buffer.readUtf8())

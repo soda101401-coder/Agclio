@@ -373,7 +373,9 @@ object IdeApiClient {
         content: String,
         expectedHash: String? = null,
         force: Boolean = false
-    ): FileSaveResult = withContext(Dispatchers.IO) {
+    ): FileSaveResult {
+        val marker = ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(path)).takeIf { !path.startsWith("~/") && path != "~" }
+        return withContext(Dispatchers.IO) {
         try {
             val payload = kotlinx.serialization.json.buildJsonObject {
                 put("path", kotlinx.serialization.json.JsonPrimitive(path))
@@ -388,6 +390,7 @@ object IdeApiClient {
             Log.d(TAG, "[saveFileDetailed] Sending save request: url=$baseUrl/api/file/save, path='$path', contentLength=${content.length}, force=$force, expectedHash=$expectedHash")
             val request = Request.Builder()
                 .url("$baseUrl/api/file/save")
+                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { response ->
@@ -410,6 +413,7 @@ object IdeApiClient {
         } catch (e: Exception) {
             Log.e(TAG, "Error saving file: $path", e)
             FileSaveResult.Error(e.message ?: "Network error saving file")
+        }
         }
     }
 

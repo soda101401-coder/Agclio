@@ -191,7 +191,11 @@ pub async fn file_read(State(state): State<FsState>, Query(q): Query<FileReadQue
         Ok(path) => path,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
     };
-    let read = super::fs_stream::open_regular(&state.projects_dir, &path).and_then(|file| {
+    file_read_under(&state.projects_dir, &path, q.android_compat)
+}
+
+pub(super) fn file_read_under(root: &Path, path: &Path, android_compat: bool) -> Response {
+    let read = super::fs_stream::open_regular(root, path).and_then(|file| {
         let mut bytes = Vec::new();
         file.take((16 << 20) + 1).read_to_end(&mut bytes)?;
         Ok(bytes)
@@ -200,8 +204,8 @@ pub async fn file_read(State(state): State<FsState>, Query(q): Query<FileReadQue
         Ok(bytes) if bytes.len() > 16 << 20 =>
             (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({"success":false,"error":"file too large"}))).into_response(),
         Ok(bytes) => {
-            if q.android_compat {
-                let mime = guess_mime(&path);
+            if android_compat {
+                let mime = guess_mime(path);
                 let category = if mime.starts_with("image/") {"image"}
                     else if mime.starts_with("audio/") {"audio"}
                     else if mime.starts_with("video/") {"video"}
@@ -330,11 +334,15 @@ pub async fn file_save(State(state): State<FsState>, Json(req): Json<FileSaveReq
         Ok(path) => path,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
     };
+    file_save_under(&state.projects_dir, &path, &path, req)
+}
+
+pub(super) fn file_save_under(root: &Path, path: &Path, displayed: &Path, req: FileSaveReq) -> Response {
     let _guard = FILE_WRITES.lock().unwrap_or_else(|e| e.into_inner());
     let expected = req.expected_hash.as_deref().filter(|value| !value.is_empty());
-    match atomic_save_under(&state.projects_dir, &path, req.content.as_bytes(), expected, req.force) {
+    match atomic_save_under(root, path, req.content.as_bytes(), expected, req.force) {
         Ok(AtomicSaveResult::Saved) => Json(json!({
-            "success":true,"path":path.to_string_lossy(),"size":req.content.len(),"hash":digest(req.content.as_bytes())
+            "success":true,"path":displayed.to_string_lossy(),"size":req.content.len(),"hash":digest(req.content.as_bytes())
         })).into_response(),
         Ok(AtomicSaveResult::Conflict(bytes)) => conflict_response(bytes, "File on disk was removed"),
         Err(error) => {
