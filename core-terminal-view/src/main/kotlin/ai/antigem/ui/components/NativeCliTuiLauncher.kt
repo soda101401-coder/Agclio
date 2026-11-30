@@ -32,6 +32,7 @@ object NativeCliTuiLauncher {
         "local-",
         "draft-",
         "new-",
+        "codex-new-",
         "pending-",
         "temp-",
         "placeholder-"

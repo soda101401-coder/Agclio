@@ -142,11 +142,12 @@ class CodexBridgeClient(
             .build()
     }
 
-    private suspend fun execute(request: Request, http: OkHttpClient = client): String = withContext(Dispatchers.IO) {
+    private suspend fun execute(request: Request, http: OkHttpClient = client,
+        localHttp: OkHttpClient = directClient): String = withContext(Dispatchers.IO) {
         val path = request.url.encodedPath
         val local = if (path in setOf("/api/codex/status", "/api/codex/rpc", "/api/codex/requests", "/api/codex/turns-meta") ||
             (path.startsWith("/api/codex/requests/") && path.endsWith("/reply"))) directOrRequireInstalled() else null
-        val call = if (local == null) http.newCall(request) else directClient.newCall(directRequest(request, local))
+        val call = if (local == null) http.newCall(request) else localHttp.newCall(directRequest(request, local))
         call.execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             val isJson = text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
@@ -232,9 +233,16 @@ class CodexBridgeClient(
         return o["result"] ?: JsonNull
     }
 
+    private val requestHttp by lazy {
+        client.newBuilder().retryOnConnectionFailure(false).callTimeout(20, TimeUnit.SECONDS).build()
+    }
+    private val directRequestHttp by lazy {
+        directClient.newBuilder().retryOnConnectionFailure(false).callTimeout(20, TimeUnit.SECONDS).build()
+    }
+
     /** Authoritative pending-request snapshot from the current bridge, not replayed UI state. */
     suspend fun pendingRequests(): Result<List<JsonObject>> = runCatching {
-        val body = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/requests")).get().build())).obj()
+        val body = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/requests")).get().build(), requestHttp, directRequestHttp)).obj()
             ?: error("Invalid Codex pending requests response")
         check(body.bool("success") == true) { body.str("error") ?: "Unable to read Codex requests" }
         val entries = body["requests"] as? kotlinx.serialization.json.JsonArray ?: error("Missing Codex requests")
@@ -248,7 +256,7 @@ class CodexBridgeClient(
 
     /** Answers a waiting request (approval, question) with [result]. */
     suspend fun reply(key: String, result: JsonElement): Result<Unit> = runCatching {
-        val o = CodexJson.parseToJsonElement(execute(post("/requests/$key/reply", buildJsonObject { put("result", result) }))).obj()
+        val o = CodexJson.parseToJsonElement(execute(post("/requests/$key/reply", buildJsonObject { put("result", result) }), requestHttp, directRequestHttp)).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "Codex 没有接受这次回答")
     }
 
