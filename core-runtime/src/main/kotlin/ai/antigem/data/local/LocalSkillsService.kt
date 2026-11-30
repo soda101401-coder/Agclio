@@ -12,8 +12,8 @@ import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 /**
- * Remote/older Go installations keep their skill-management contract.
- * A managed local Go bridge may retire that route while continuing Hub service.
+ * Remote installations keep their skill-management contract.
+ * Local operations never fall back to the old writer.
  * Termux and independent Linux use the same scoped Rust catalog.
  */
 object LocalSkillsService {
@@ -120,14 +120,16 @@ object LocalSkillsService {
         request("/list", JSONObject().put("agent", agent).toString())
 
     suspend fun request(path: String, body: String): String? = withContext(Dispatchers.IO) {
-        val context = app ?: return@withContext null
         if (AuthPreferences.isRemoteEndpoint()) return@withContext null
+        val context = checkNotNull(app) { "Local skills service is not initialized" }
         val runtime = RuntimeEnvironments.current(context)
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
-        if (!termux && distro == null) return@withContext null
+        check(termux || distro != null) { "Skills are unavailable in the selected local runtime" }
         val legacyAvailable = LocalServerManager.hasServerScript(context)
-        val ownership = if (legacyAvailable) legacyOwnership() ?: return@withContext null else null
+        val ownership = if (legacyAvailable) checkNotNull(legacyOwnership()) {
+            "旧 Skills 写入所有权尚未释放，请先完成本地 Bridge 退役。"
+        } else null
         if (ownership != null) {
             val sameHome = if (termux) java.io.File(ownership.home).canonicalFile ==
                 java.io.File(runtime.homePath).canonicalFile else ownership.home == runtime.homePath
