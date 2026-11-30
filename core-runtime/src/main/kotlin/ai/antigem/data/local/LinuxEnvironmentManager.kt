@@ -140,8 +140,9 @@ object LinuxEnvironmentManager {
     fun start(context: Context, distro: LinuxTerminalRuntime) =
         maintain(context, distro, LinuxMaintenanceOperation.INSTALL)
 
-    fun maintain(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation) =
-        maintain(context, distro, operation, automatic = false)
+    fun maintain(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation,
+        expectedIdentity: String? = null) =
+        maintain(context, distro, operation, automatic = false, expectedIdentity = expectedIdentity)
 
     /** Startup only resumes already-authorized, identifiable journal work.
      * Never replays downloads, starts a guest, or clears an uncertain ticket. */
@@ -157,7 +158,7 @@ object LinuxEnvironmentManager {
     }
 
     private fun maintain(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation,
-        automatic: Boolean) {
+        automatic: Boolean, expectedIdentity: String? = null) {
         val app = context.applicationContext
         synchronized(lock) {
             if (jobs.containsKey(distro)) return
@@ -173,9 +174,14 @@ object LinuxEnvironmentManager {
                     if (operation == LinuxMaintenanceOperation.RECOVER && !automatic)
                         LinuxEnvironmentLease.recoverTickets(app, distro)
                     LinuxEnvironmentLease.maintenance(app, distro).use {
+                        if (expectedIdentity != null)
+                            require(LinuxMaintenanceTransaction.environmentIdentity(app, distro) == expectedIdentity) {
+                                "Environment changed after confirmation; inspect and confirm again"
+                            }
+                        val cleanup: (LinuxMaintenanceOperation) -> Unit = { cleanupCommitted(app, distro, it) }
                         if (operation == LinuxMaintenanceOperation.RECOVER) {
                             if (LinuxMaintenanceTransaction.pending(app, distro))
-                                LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage)
+                                LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage, cleanup)
                         } else {
                             if (operation != LinuxMaintenanceOperation.INSTALL) {
                                 require(LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) ==
@@ -191,10 +197,10 @@ object LinuxEnvironmentManager {
                                 }
                                 currentCoroutineContext().ensureActive()
                                 update(distro, LinuxInstallStatus(LinuxInstallPhase.MAINTAINING))
-                                txn.publish(::deleteStage)
+                                txn.publish(::deleteStage, cleanup)
                             } catch (failure: Exception) {
                                 // Recover using the durable phase, not an in-memory guess.
-                                runCatching { LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage) }
+                                runCatching { LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage, cleanup) }
                                     .onFailure(failure::addSuppressed)
                                 throw failure
                             }
@@ -270,8 +276,14 @@ object LinuxEnvironmentManager {
             }
             val cache = imageCache(context, distro)
             val archive = File(cache, layer.first.substringAfter(':') + ".blob")
-            require(stage.toFile().usableSpace >= layer.second + MAX_EXPANDED + 64L * 1024 * 1024 &&
-                cache.usableSpace >= layer.second + 64L * 1024 * 1024) {
+            val retained = listOf(archive, File(cache, archive.name + ".partial"))
+                .filter { Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }
+                .maxOfOrNull { it.length().coerceIn(0L, layer.second) } ?: 0L
+            val remaining = layer.second - retained
+            val headroom = 64L * 1024 * 1024
+            val sameDevice = Os.stat(stage.toString()).st_dev == Os.stat(cache.path).st_dev
+            require(stage.toFile().usableSpace >= MAX_EXPANDED + headroom + (if (sameDevice) remaining else 0L) &&
+                cache.usableSpace >= remaining + headroom) {
                 "Insufficient storage for verified layer and bounded extraction"
             }
             downloadVerified("$registry/blobs/${layer.first}", token, layer.first, layer.second, archive) { percent ->
@@ -294,6 +306,33 @@ object LinuxEnvironmentManager {
         }
     }
 
+    /** Only paths belonging to this exact distro; never follow a cache symlink
+     * or remove unidentified entries in the image cache. */
+    private fun cleanupCommitted(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation) {
+        if (operation !in setOf(LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE)) return
+        fun ownedDirectory(baseName: String): File? {
+            val base = File(context.cacheDir.canonicalFile, baseName)
+            val dir = File(base, distro.container)
+            for (entry in listOf(base, dir)) {
+                if (Files.notExists(entry.toPath(), NOFOLLOW_LINKS)) return null
+                require(Files.isDirectory(entry.toPath(), NOFOLLOW_LINKS) &&
+                    entry.canonicalFile == entry.absoluteFile) { "Unsafe environment cache: $baseName" }
+            }
+            return dir
+        }
+        ownedDirectory("lx")?.let { deleteStage(it.toPath()) }
+        if (operation == LinuxMaintenanceOperation.DELETE) {
+            ownedDirectory("linux-image-cache-v1")?.let { dir ->
+                val entries = checkNotNull(dir.listFiles()) { "Cannot inspect image cache" }
+                for (file in entries) {
+                    if (file.name.matches(Regex("[a-f0-9]{64}\\.blob(\\.partial)?")) &&
+                        Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) Files.deleteIfExists(file.toPath())
+                }
+                if (checkNotNull(dir.list()).isEmpty()) Files.delete(dir.toPath())
+            }
+        }
+    }
+
     private fun imageCache(context: Context, distro: LinuxTerminalRuntime): File {
         val base = File(context.cacheDir.canonicalFile, "linux-image-cache-v1")
         val dir = File(base, distro.container)
@@ -313,7 +352,7 @@ object LinuxEnvironmentManager {
     }
 
     data class EnvironmentReport(val state: String, val installedImage: String?, val catalogImage: String,
-        val admission: String, val detail: String?, val tickets: List<String>)
+        val admission: String, val detail: String?, val tickets: List<String>, val identity: String?)
 
     suspend fun inspectEnvironment(context: Context, distro: LinuxTerminalRuntime): EnvironmentReport =
         kotlinx.coroutines.withContext(Dispatchers.IO) {
@@ -340,7 +379,8 @@ object LinuxEnvironmentManager {
                 else -> "INSTALLED"
             }
             EnvironmentReport(state, image, distro.image, admission.state, transaction ?: problem,
-                if (admission.state == "UNCONFIRMED") LinuxEnvironmentLease.diagnoseTickets(app, distro) else emptyList())
+                if (admission.state == "UNCONFIRMED") LinuxEnvironmentLease.diagnoseTickets(app, distro) else emptyList(),
+                runCatching { LinuxMaintenanceTransaction.environmentIdentity(app, distro) }.getOrNull())
         }
 
     /** Repair only app-owned generated system paths; never rebuild a guest

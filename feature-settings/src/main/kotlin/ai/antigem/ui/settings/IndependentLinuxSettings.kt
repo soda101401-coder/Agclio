@@ -53,7 +53,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
     var report by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxEnvironmentManager.EnvironmentReport>?>(null) }
     var diagnosticError by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
-    var confirmation by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxMaintenanceOperation>?>(null) }
+    var confirmation by remember { mutableStateOf<Triple<LinuxTerminalRuntime, LinuxMaintenanceOperation, String?>?>(null) }
     val selectedStatus = states[selected]
     LaunchedEffect(selected, selectedStatus, refresh) {
         report = null
@@ -127,7 +127,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             if (busy) {
                 actions.add(stringResource(R.string.linux_maintenance_cancel) to { LinuxEnvironmentManager.cancel(selected) })
             } else if (idle && interrupted || !busy && inspected?.admission == "UNCONFIRMED") {
-                actions.add(stringResource(R.string.linux_maintenance_recover) to { confirmation = selected to LinuxMaintenanceOperation.RECOVER })
+                actions.add(stringResource(R.string.linux_maintenance_recover) to { confirmation = Triple(selected, LinuxMaintenanceOperation.RECOVER, null) })
             } else if (idle && inspected?.state == "NOT_INSTALLED" && canInstall) {
                 actions.add(stringResource(R.string.linux_independent_install) to { LinuxEnvironmentManager.start(context, selected) })
             } else if (inspected != null && !interrupted) {
@@ -137,10 +137,10 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                         onOpenTerminal()
                     })
                 }
-                if (idle && inspected.state != "NOT_INSTALLED") {
-                    actions.add(stringResource(R.string.linux_maintenance_repair) to { confirmation = selected to LinuxMaintenanceOperation.REPAIR })
-                    if (canInstall) actions.add(stringResource(R.string.linux_maintenance_reset) to { confirmation = selected to LinuxMaintenanceOperation.RESET })
-                    actions.add(stringResource(R.string.linux_maintenance_delete) to { confirmation = selected to LinuxMaintenanceOperation.DELETE })
+                if (idle && inspected.state != "NOT_INSTALLED" && inspected.identity != null) {
+                    actions.add(stringResource(R.string.linux_maintenance_repair) to { confirmation = Triple(selected, LinuxMaintenanceOperation.REPAIR, inspected?.identity) })
+                    if (canInstall) actions.add(stringResource(R.string.linux_maintenance_reset) to { confirmation = Triple(selected, LinuxMaintenanceOperation.RESET, inspected?.identity) })
+                    actions.add(stringResource(R.string.linux_maintenance_delete) to { confirmation = Triple(selected, LinuxMaintenanceOperation.DELETE, inspected?.identity) })
                 }
             }
         }
@@ -148,7 +148,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             val action = actions[index]
             DsSettingsRow(title = action.first, icon = DsRoundedIcons.Terminal, showChevron = false, onClick = action.second)
         }
-        confirmation?.let { (distro, operation) ->
+        confirmation?.let { (distro, operation, identity) ->
             val title = when (operation) {
                 LinuxMaintenanceOperation.RESET -> stringResource(R.string.linux_maintenance_reset)
                 LinuxMaintenanceOperation.DELETE -> stringResource(R.string.linux_maintenance_delete)
@@ -164,7 +164,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                 dismissLabel = stringResource(R.string.accounts_ui_cancel), destructive = destructive,
                 onConfirm = {
                     confirmation = null
-                    LinuxEnvironmentManager.maintain(context, distro, operation)
+                    LinuxEnvironmentManager.maintain(context, distro, operation, expectedIdentity = identity)
                 }, onDismiss = { confirmation = null })
         }
         IndependentLinuxNetworkSettings(cardBg, LinuxTerminalRuntime.entries.filter {

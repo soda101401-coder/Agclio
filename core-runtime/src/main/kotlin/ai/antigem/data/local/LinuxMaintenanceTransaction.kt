@@ -52,6 +52,9 @@ internal class LinuxMaintenanceTransaction private constructor(
                 .getOrDefault("Unreadable maintenance journal; manual recovery required")
         }
 
+        fun environmentIdentity(context: Context, distro: LinuxTerminalRuntime): String? =
+            identity(File(context.filesDir.canonicalFile, "linux-runtimes/${distro.container}").toPath())
+
         private fun identity(path: Path): String? {
             if (Files.notExists(path, NOFOLLOW_LINKS)) return null
             require(Files.isDirectory(path, NOFOLLOW_LINKS) && path.toFile().canonicalFile == path.toFile().absoluteFile) {
@@ -130,13 +133,13 @@ internal class LinuxMaintenanceTransaction private constructor(
     }
 
     /** Cancellation is checked by the installer before this non-suspending boundary. */
-    fun publish(remove: (Path) -> Unit) {
+    fun publish(remove: (Path) -> Unit, committedCleanup: (LinuxMaintenanceOperation) -> Unit) {
         require(phase == "PREPARING" && identity(destination) == oldIdentity)
         if (operation == LinuxMaintenanceOperation.REPAIR) {
             // Idempotent, non-destructive repair never moves the guest.
             phase = "COMMITTED"
             persist()
-            recover(remove)
+            recover(remove, committedCleanup)
             return
         }
         if (operation != LinuxMaintenanceOperation.DELETE) {
@@ -148,13 +151,13 @@ internal class LinuxMaintenanceTransaction private constructor(
         candidateIdentity?.let { move(stage, destination, it) }
         phase = "COMMITTED"
         persist()
-        recover(remove)
+        recover(remove, committedCleanup)
     }
 
     /** Only known directory identities are touched. Before the durable commit
      * point, rollback to the original environment; afterwards finish cleanup.
      * A failed cleanup leaves the journal so future operations fail closed. */
-    fun recover(remove: (Path) -> Unit) {
+    fun recover(remove: (Path) -> Unit, committedCleanup: (LinuxMaintenanceOperation) -> Unit) {
         syncDirectory(journal.parent)
         val live = identity(destination)
         val staged = identity(stage)
@@ -178,6 +181,9 @@ internal class LinuxMaintenanceTransaction private constructor(
                     "Committed candidate no longer validates; preserve previous environment"
                 }
             }
+            // Cleanup belongs to the committed transaction, not the preparation
+            // phase; repeat it safely if interrupted before journal removal.
+            committedCleanup(operation)
             if (saved != null) remove(retired)
         } else {
             if (live != null && live == candidateIdentity) {
