@@ -246,6 +246,7 @@ fn provider_env(p:&Value,model:&str)->io::Result<BTreeMap<String,String>>{
     Ok(env)
 }
 impl ProviderMapping{
+    pub(super) fn host_config_path(&self)->&FsPath{&self.host_config}
     pub(super) fn prepare(&self,model_ref:&str,id:&str)->io::Result<(String,ProviderOverlay,BTreeMap<String,String>)>{
         if !valid_session(id)||!self.guest_config.is_absolute()||self.guest_config.components().any(|c|matches!(c,std::path::Component::ParentDir)){
             return Err(invalid("Invalid Claude provider mapping"));

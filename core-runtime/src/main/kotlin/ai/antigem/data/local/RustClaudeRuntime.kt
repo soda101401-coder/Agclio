@@ -666,8 +666,12 @@ object RustClaudeRuntime {
                     }
                     "history-list" -> host.call("/api/local/claude/history/list", configBody)
                     "offline-history" -> {
-                        val catalog = host.call("/api/local/claude/history/list", configBody)
-                        host.call("/api/local/claude/history/read", historyRequest(catalog, args.getString("id")))
+                        val id = args.getString("id")
+                        if (id.startsWith("agent-")) {
+                            val catalog = host.call("/api/local/claude/history/list", configBody)
+                            host.call("/api/local/claude/history/read", historyRequest(catalog, id))
+                        } else host.call("/api/local/claude/history/session",
+                            JSONObject().put("config_dir", config.absolutePath).put("session", id))
                     }
                     "rename", "delete", "fork", "rewind" -> {
                         val id = args.getString("id")

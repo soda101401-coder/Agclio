@@ -370,6 +370,7 @@ impl Instance {
     async fn start(core: &FsPath, id: &str, mut plan: Launch) -> io::Result<Self> {
         if plan.execution_id.is_some()&&plan.host_execution_id.is_some(){return Err(invalid("Conflicting Claude execution records"));}
         let record=if let Some(id)=plan.host_execution_id.as_deref(){Some(runtime_record(id,false)?)}else{plan.execution_id.as_deref().map(execution_record).transpose()?};
+        let official_config=if !plan.model.as_deref().is_some_and(|m|m.starts_with('@')) {plan.provider_config.as_ref().map(|p|p.host_config_path().to_owned())}else{None};
         let overlay=if let Some(model)=plan.model.as_deref().filter(|m|m.starts_with('@')) {
             let mapping=plan.provider_config.as_ref().ok_or_else(||invalid("Claude custom provider mapping missing"))?;
             let (raw,overlay,env)=mapping.prepare(model,id)?;
@@ -389,6 +390,12 @@ impl Instance {
         if let (Some(h),Some((marker,at)))=(&mut history,pending){h.cut=Some(at);h.rewind_marker=Some(marker);}
         let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay,record.as_deref()).await?;
         instance.attachments=plan.attachments;
+        if let Some(config)=official_config {
+            if let Err(error)=native_storage::set_session_model(&config,id,"") {
+                let _=instance.stop().await;
+                return Err(error);
+            }
+        }
         Ok(instance)
     }
 

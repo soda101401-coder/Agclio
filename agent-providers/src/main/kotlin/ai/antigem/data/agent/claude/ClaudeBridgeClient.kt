@@ -205,8 +205,8 @@ class ClaudeBridgeClient(
             ?: call(Request.Builder().url(url("/auth/login/$loginId")).delete().build())
 
     // ---- configuration
-    private suspend inline fun <reified T> nativeManage(operation: String, cwd: String? = null, args: org.json.JSONObject = org.json.JSONObject()): Result<T>? =
-        try {
+    private suspend inline fun <reified T> nativeManage(operation: String, cwd: String? = null, args: org.json.JSONObject = org.json.JSONObject()): Result<T>? {
+        return try {
             val raw = RustClaudeRuntime.manage(operation, cwd, args) ?: return null
             Result.success(ClaudeJson.decodeFromString<T>(raw))
         } catch (cancelled: CancellationException) {
@@ -214,6 +214,7 @@ class ClaudeBridgeClient(
         } catch (failure: Exception) {
             Result.failure(failure)
         }
+    }
 
     suspend fun settings(): Result<ClaudeSettingsResponse> =
         nativeManage<ClaudeSettingsResponse>("settings") ?: get("/settings")

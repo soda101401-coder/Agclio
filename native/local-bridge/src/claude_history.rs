@@ -224,6 +224,27 @@ async fn read(State(_host):State<Host>,Json(req):Json<ReadHistory>)->Response {
         _=>fail(StatusCode::CONFLICT,"Claude offline history unavailable or exceeds limits")
     }
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SessionHistory {config_dir:PathBuf,session:String}
+
+async fn read_session(State(_host):State<Host>,Json(req):Json<SessionHistory>)->Response{
+    match tokio::task::spawn_blocking(move||{
+        let root=config_dir(&req.config_dir)?;
+        if !valid_session(&req.session){return Err(invalid("Invalid Claude session id"));}
+        // An allocated but unsent conversation legitimately has no JSONL.
+        // Locate by UUID rather than the sidebar's filtered summary.
+        let entries=if let Some(path)=locate(&root,&req.session)?{
+            let cut=pending_point(&root,&req.session)?.map(|(_,at)|at);
+            read_transcript_cut(open_regular(&path)?,None,false,cut.as_deref())?
+        }else{Vec::new()};
+        let model_ref=native_storage::session_model(&root,&req.session)?;
+        Ok::<_,io::Error>(json!({"success":true,"entries":entries,"model_ref":model_ref}))
+    }).await{
+        Ok(Ok(v))=>response(StatusCode::OK,v),
+        _=>fail(StatusCode::CONFLICT,"Claude native history unavailable")
+    }
+}
 fn archive_write(req:Archive)->io::Result<Value> {
     let root=config_dir(&req.config_dir)?;
     let path=root.join("agy_archived.json");
@@ -479,6 +500,7 @@ pub(super) fn routes()->Router<Host> {
     Router::new()
         .route("/api/local/claude/history/list",post(list))
         .route("/api/local/claude/history/read",post(read))
+        .route("/api/local/claude/history/session",post(read_session))
         .route("/api/local/claude/history/archive",post(archive))
         .route("/api/local/claude/history/mutate/{action}",post(mutation))
 }

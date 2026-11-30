@@ -129,3 +129,7 @@ Baseline `99fef92`. Termux conversations now use the existing private Runtime Co
 ## Consolidation — first Go-free guest admission
 
 Baseline `22db24f`. Independent Linux without an available compatibility bridge can establish native ownership only on first admission: local endpoint refused, no running managed bridge, empty per-distro ownership preferences, no native project/ownership/rewind records, and exclusive existing Linux maintenance lease. No absent-port-only inference for a previously used/imported environment. Persist retirement in the same per-distro store and use existing direct claim thereafter. An unconfirmed unavailable legacy owner now fails explicitly instead of attempting a legacy WebSocket. Termux without prior retirement evidence remains conservative; no new process probe. No builds/tests/main merge.
+
+## Pre-build audit — native history and model contract
+
+Baseline `0d01010`. Correct Kotlin nativeManage block-body return; offline root histories now resolve UUID directly instead of requiring a visible sidebar row (new unsent chats return empty history). Clear stale custom provider association when launching an official model, using the existing catalog helper. No builds/tests/main merge.
