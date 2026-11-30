@@ -123,17 +123,10 @@ pub(in crate::services) fn with_scope<T>(state:&SharedStoreState,headers:&Header
     let id=headers.get(HEADER).and_then(|v|v.to_str().ok())
         .filter(|v|*v=="termux"||distro(v)).ok_or_else(||invalid("explicit persistence environment required"))?;
     let _guard=ENVIRONMENT_GATE.lock().map_err(|_|io::Error::other("environment gate poisoned"))?;
-    if id=="termux" {
-        // Termux has no independent Linux execution lease. Never advertise
-        // exclusive restore safety for its uncoordinated external processes.
-        if restore{return Err(io::Error::new(io::ErrorKind::Unsupported,"Termux checkpoint restore requires execution ownership coordination"));}
-        let home=guest_home(&state.home_dir,id)?;
-        let meta=fs::metadata(&home)?;
-        let identity=format!("{}:{}",meta.dev(),meta.ino());
-        if headers.get(IDENTITY).and_then(|v|v.to_str().ok())!=Some(identity.as_str()){
-            return Err(io::Error::new(io::ErrorKind::WouldBlock,"persistence HOME was replaced; reopen the page"));
-        }
-        return action(&SharedStoreState{home_dir:home});
+    // Reads and writes now share the Termux lease too. Restore still needs
+    // the remaining direct Agent hosts and detached PTYs to be coordinated.
+    if id=="termux" && restore{
+        return Err(io::Error::new(io::ErrorKind::Unsupported,"Termux checkpoint restore requires execution ownership coordination"));
     }
     let lease_root=PathBuf::from(std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
         .ok_or_else(||io::Error::other("persistence lease root not configured"))?);
