@@ -34,7 +34,10 @@ import java.util.zip.GZIPInputStream
 /** Requirements are bound before starting the requested command. */
 enum class LinuxExecPolicy { DEFAULT, KERNEL_EXEC }
 
-enum class LinuxInstallPhase { DOWNLOADING, EXTRACTING, READY, FAILED, CANCELLED }
+enum class LinuxInstallPhase {
+    DOWNLOADING, EXTRACTING, VERIFYING, MAINTAINING, READY, FAILED, CANCELLED;
+    val busy get() = this in setOf(DOWNLOADING, EXTRACTING, VERIFYING, MAINTAINING)
+}
 data class LinuxInstallStatus(val phase: LinuxInstallPhase, val percent: Int = 0, val error: String? = null)
 
 /**
@@ -126,24 +129,54 @@ object LinuxEnvironmentManager {
         else Files.readString(marker).trim().takeIf { LinuxSystemBindings.validInstalledImage(it, distro.image) }
     }.getOrNull()
 
-    fun installed(context: Context, distro: LinuxTerminalRuntime): Boolean = installedImage(context, distro) != null
+    fun installed(context: Context, distro: LinuxTerminalRuntime): Boolean =
+        !LinuxMaintenanceTransaction.pending(context, distro) && installedImage(context, distro) != null
 
     private fun update(distro: LinuxTerminalRuntime, status: LinuxInstallStatus) = synchronized(lock) {
         _states.value = _states.value + (distro to status)
     }
 
-    fun start(context: Context, distro: LinuxTerminalRuntime) {
+    fun start(context: Context, distro: LinuxTerminalRuntime) =
+        maintain(context, distro, LinuxMaintenanceOperation.INSTALL)
+
+    fun maintain(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation) {
         val app = context.applicationContext
         synchronized(lock) {
-            if (jobs.containsKey(distro) || installed(app, distro)) return
-            if (!canInstall()) {
+            if (jobs.containsKey(distro)) return
+            if (operation == LinuxMaintenanceOperation.INSTALL && installed(app, distro)) return
+            if (operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET) && !canInstall()) {
                 update(distro, LinuxInstallStatus(LinuxInstallPhase.FAILED, error = "Linux ARM64 is required"))
                 return
             }
-            update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING))
+            update(distro, LinuxInstallStatus(if (operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET))
+                LinuxInstallPhase.DOWNLOADING else LinuxInstallPhase.MAINTAINING))
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    LinuxEnvironmentLease.maintenance(app, distro).use { provision(app, distro) }
+                    LinuxEnvironmentLease.maintenance(app, distro).use {
+                        if (operation == LinuxMaintenanceOperation.RECOVER) {
+                            LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage)
+                        } else if (operation == LinuxMaintenanceOperation.REPAIR) {
+                            require(!LinuxMaintenanceTransaction.pending(app, distro)) { "Recover interrupted maintenance first" }
+                            repairManaged(app, distro)
+                        } else {
+                            if (operation != LinuxMaintenanceOperation.INSTALL) {
+                                require(LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) ==
+                                    LinuxSystemBindings.HardlinkMetadata.CLEAR) { "Unknown or managed hardlink backing; destructive operation refused" }
+                            }
+                            val txn = LinuxMaintenanceTransaction.begin(app, distro, operation)
+                            try {
+                                if (operation != LinuxMaintenanceOperation.DELETE) provision(app, distro, txn.stage)
+                                currentCoroutineContext().ensureActive()
+                                update(distro, LinuxInstallStatus(LinuxInstallPhase.MAINTAINING))
+                                txn.publish(::deleteStage)
+                            } catch (failure: Exception) {
+                                // Recover using the durable phase, not an in-memory guess.
+                                runCatching { LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage) }
+                                    .onFailure(failure::addSuppressed)
+                                throw failure
+                            }
+                        }
+                    }
                     update(distro, LinuxInstallStatus(LinuxInstallPhase.READY, 100))
                 } catch (cancelled: CancellationException) {
                     update(distro, LinuxInstallStatus(LinuxInstallPhase.CANCELLED))
@@ -157,7 +190,7 @@ object LinuxEnvironmentManager {
                 synchronized(lock) {
                     if (jobs[distro] === job) {
                         jobs.remove(distro)
-                        if (job.isCancelled && _states.value[distro]?.phase == LinuxInstallPhase.DOWNLOADING)
+                        if (job.isCancelled && _states.value[distro]?.phase?.busy == true)
                             update(distro, LinuxInstallStatus(LinuxInstallPhase.CANCELLED))
                     }
                 }
@@ -168,14 +201,9 @@ object LinuxEnvironmentManager {
 
     fun cancel(distro: LinuxTerminalRuntime) { synchronized(lock) { jobs[distro]?.cancel() } }
 
-    private suspend fun provision(context: Context, distro: LinuxTerminalRuntime) {
-        val parent = base(context).toPath()
-        Files.createDirectories(parent)
-        val destination = location(context, distro).toPath()
-        if (Files.exists(destination, NOFOLLOW_LINKS)) throw IOException("Existing environment is preserved; installation cannot overwrite it")
-        val stage = Files.createDirectory(parent.resolve(".stage-" + UUID.randomUUID()))
-        Os.chmod(stage.toString(), 448)
-        try {
+    private suspend fun provision(context: Context, distro: LinuxTerminalRuntime, stage: Path) {
+        require(Files.isDirectory(stage, NOFOLLOW_LINKS))
+        run {
             val repo = "library/" + distro.image.substringBefore(':')
             val digest = distro.image.substringAfter('@')
             require(repo.matches(Regex("library/[a-z]+")) && validDigest(digest))
@@ -189,6 +217,9 @@ object LinuxEnvironmentManager {
             require(config.getString("architecture") == "arm64" && config.getString("os") == "linux") {
                 "Image is not Linux ARM64"
             }
+            require(stage.toFile().usableSpace >= layer.second + MAX_EXPANDED + 64L * 1024 * 1024) {
+                "Insufficient storage for verified layer and bounded extraction"
+            }
             val archive = stage.resolve("layer.tar.gz").toFile()
             downloadVerified("$registry/blobs/${layer.first}", token, layer.first, layer.second, archive) { percent ->
                 update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, percent))
@@ -197,13 +228,62 @@ object LinuxEnvironmentManager {
             val root = Files.createDirectory(stage.resolve("rootfs"))
             extract(archive, root)
             Files.delete(archive.toPath())
-            Files.writeString(stage.resolve("image"), distro.image + "\n")
+            update(distro, LinuxInstallStatus(LinuxInstallPhase.VERIFYING))
+            require(rootfsProblem(root.toFile(), distro) == null) { rootfsProblem(root.toFile(), distro) ?: "Invalid guest" }
+            Files.writeString(stage.resolve("image"), distro.image + "\n", java.nio.file.StandardOpenOption.CREATE_NEW)
+            java.nio.channels.FileChannel.open(stage.resolve("image"), java.nio.file.StandardOpenOption.WRITE, NOFOLLOW_LINKS)
+                .use { it.force(true) }
             currentCoroutineContext().ensureActive()
-            // Both paths are within the same private directory. Publish only a completed install.
-            Files.move(stage, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-        } finally {
-            if (Files.exists(stage, NOFOLLOW_LINKS)) runCatching { deleteStage(stage) }
         }
+    }
+
+    private fun rootfsProblem(root: File, distro: LinuxTerminalRuntime): String? {
+        if (!Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) return "Missing or unsafe rootfs"
+        for (path in listOf("/etc", "/root", "/usr", "/tmp")) {
+            if (LinuxRootfsIdentity.resolve(root, path)?.isDirectory != true) return "Missing guest directory: $path"
+        }
+        return LinuxRootfsIdentity.incompatibility(root, distro.libc)
+    }
+
+    data class EnvironmentReport(val state: String, val installedImage: String?, val catalogImage: String,
+        val admission: String, val detail: String?, val tickets: List<String>)
+
+    suspend fun inspectEnvironment(context: Context, distro: LinuxTerminalRuntime): EnvironmentReport =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val app = context.applicationContext
+            val image = installedImage(app, distro)
+            val admission = LinuxEnvironmentLease.admission(app, distro)
+            val transaction = LinuxMaintenanceTransaction.describe(app, distro)
+            val exists = !Files.notExists(location(app, distro).toPath(), NOFOLLOW_LINKS)
+            val problem = if (!exists || admission.state != "IDLE" || transaction != null) null
+                else if (image == null) "Installation marker missing or invalid; image origin cannot be inferred"
+                else rootfsProblem(rootfs(app, distro), distro)
+                    ?: LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)).takeIf {
+                        it != LinuxSystemBindings.HardlinkMetadata.CLEAR
+                    }?.let { "Hardlink metadata: $it" }
+            val state = when {
+                transaction != null -> "INTERRUPTED"
+                admission.state != "IDLE" -> admission.state
+                !exists -> "NOT_INSTALLED"
+                problem != null -> "DAMAGED"
+                !supported(app) -> "EXECUTOR_UNAVAILABLE"
+                image != distro.image -> "OLD_IMAGE"
+                else -> "INSTALLED"
+            }
+            EnvironmentReport(state, image, distro.image, admission.state, transaction ?: problem,
+                if (admission.state == "UNCONFIRMED") LinuxEnvironmentLease.diagnoseTickets(app, distro) else emptyList())
+        }
+
+    /** Repair only app-owned generated system paths; never rebuild a guest
+     * or infer its original image from a modified filesystem. */
+    private fun repairManaged(context: Context, distro: LinuxTerminalRuntime) {
+        require(installedImage(context, distro) != null) { "Missing trusted image marker; manual recovery required" }
+        val root = rootfs(context, distro)
+        require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR)
+        require(rootfsProblem(root, distro) == null) { rootfsProblem(root, distro) ?: "Guest damage requires manual recovery" }
+        LinuxSystemBindings.prepareGuestDevices(root)
+        // DNS is repaired by its existing explicit ownership-aware operations
+        // after the maintenance writer gate is released.
     }
 
     internal fun validDigest(value: String) = value.matches(Regex("sha256:[0-9a-f]{64}"))

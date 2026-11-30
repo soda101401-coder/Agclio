@@ -59,7 +59,7 @@ internal object LinuxEnvironmentLease {
 
     private fun outstanding(directory: File): Set<String> =
         checkNotNull(directory.list()) { "Cannot inspect environment leases" }
-            .filter { it != "use.lock" && it != "owner.lock" }.toSet()
+            .filter { it != "use.lock" && it != "owner.lock" && it != "dns.lock" }.toSet()
 
     class Use internal constructor(private val directory: File, private val ticket: String) : Closeable {
         private var armed = false
@@ -128,8 +128,70 @@ internal object LinuxEnvironmentLease {
         Use(dir, ticket)
     }
 
+    private val dnsHolders = mutableSetOf<File>()
+
+    /** Separate short writer gate: resolver writes may coexist with executing guests,
+     * but not with maintenance, even when the runtime service lives in another process. */
+    fun dnsWrite(context: Context, distro: LinuxTerminalRuntime): Closeable = synchronized(lock) {
+        val dir = directory(context, distro)
+        check(dir !in dnsHolders) { "Environment DNS writer or maintenance is active" }
+        val held = acquire(File(dir, "dns.lock"), false)
+        dnsHolders.add(dir)
+        var closed = false
+        Closeable { synchronized(lock) {
+            if (!closed) {
+                closed = true
+                try { held.close() } finally { dnsHolders.remove(dir) }
+            }
+        } }
+    }
+
     fun maintenance(context: Context, distro: LinuxTerminalRuntime): Closeable = synchronized(lock) {
-        maintenanceDirectory(directory(context, distro))
+        val lease = maintenanceDirectory(directory(context, distro))
+        try {
+            val dns = dnsWrite(context, distro)
+            Closeable { try { dns.close() } finally { lease.close() } }
+        } catch (failure: Exception) {
+            lease.close()
+            throw failure
+        }
+    }
+
+    internal data class Admission(val state: String, val tickets: List<String>)
+
+    fun admission(context: Context, distro: LinuxTerminalRuntime): Admission = synchronized(lock) {
+        val dir = directory(context, distro)
+        val tickets = outstanding(dir).sorted()
+        val local = holders[dir]
+        if (local != null) return@synchronized Admission(
+            if (local.exclusive) "MAINTENANCE" else "IN_USE", tickets.filterNot { it in local.tickets })
+        // Never open a second fcntl descriptor for a lock held in this process.
+        val owner = try { acquire(File(dir, "owner.lock"), false) }
+        catch (_: Exception) { return@synchronized Admission("IN_USE_OR_MAINTENANCE", tickets) }
+        try {
+            val use = try { acquire(File(dir, "use.lock"), false) }
+            catch (_: Exception) { return@synchronized Admission("IN_USE_OR_MAINTENANCE", tickets) }
+            use.use { Admission(if (tickets.isEmpty()) "IDLE" else "UNCONFIRMED", tickets) }
+        } finally { owner.close() }
+    }
+
+    /** Diagnostic only: a worker's terminal record does not by itself prove
+     * that the outer Rust subreaper completed its final descendant cleanup. */
+    fun diagnoseTickets(context: Context, distro: LinuxTerminalRuntime): List<String> = synchronized(lock) {
+        val dir = directory(context, distro)
+        outstanding(dir).sorted().take(64).map { name ->
+            val path = File(dir, name).toPath()
+            runCatching {
+                require(name.matches(Regex("execution-[0-9a-f-]{36}")) &&
+                    Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) in 1..512)
+                val lines = Files.readAllLines(path)
+                require(lines.size == 3 && lines[0] in setOf("stdio", "pty") &&
+                    lines[1].matches(Regex("[0-9a-f]{32}")))
+                val record = if (lines[0] == "stdio") RustTerminalRuntime.inspectStdio(context, lines[1])
+                    else RustTerminalRuntime.inspect(context, lines[1])
+                "${lines[0]} ${lines[1]} ${lines[2]}: ${record?.phase ?: "UNKNOWN"} / ${record?.exitCode ?: "?"}; cleanup not confirmed"
+            }.getOrElse { "$name: invalid or unreadable ticket; preserved" }
+        }
     }
 
     internal fun maintenanceDirectory(dir: File): Closeable = synchronized(lock) {

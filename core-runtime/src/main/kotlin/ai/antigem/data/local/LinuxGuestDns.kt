@@ -215,16 +215,22 @@ internal object LinuxGuestDns {
         val app = context.applicationContext
         check(RuntimeHostService.isRuntimeProcess(app)) { "DNS writer belongs to the runtime process" }
         require(LinuxEnvironmentManager.installed(app, distro)) { "Linux environment not installed" }
-        require(LinuxGuestDnsFiles.ownership(LinuxEnvironmentManager.rootfs(app, distro)) ==
-            LinuxGuestDnsFiles.Result.MANAGED) { "Guest owns resolver; explicit takeover required" }
-        save(app, distro, normalize(servers)?.joinToString(","))
+        LinuxEnvironmentLease.dnsWrite(app, distro).use {
+            require(LinuxEnvironmentManager.installed(app, distro)) { "Environment changed during DNS request" }
+            require(LinuxGuestDnsFiles.ownership(LinuxEnvironmentManager.rootfs(app, distro)) ==
+                LinuxGuestDnsFiles.Result.MANAGED) { "Guest owns resolver; explicit takeover required" }
+            save(app, distro, normalize(servers)?.joinToString(","))
+        }
         prepare(app, distro)
     }
 
     fun guest(context: Context, distro: LinuxTerminalRuntime): LinuxDnsState = synchronized(lock) {
         check(RuntimeHostService.isRuntimeProcess(context)) { "DNS writer belongs to the runtime process" }
         require(LinuxEnvironmentManager.installed(context, distro)) { "Linux environment not installed" }
-        save(context, distro, "guest")
+        LinuxEnvironmentLease.dnsWrite(context, distro).use {
+            require(LinuxEnvironmentManager.installed(context, distro)) { "Environment changed during DNS request" }
+            save(context, distro, "guest")
+        }
         prepare(context, distro)
     }
 
@@ -238,10 +244,13 @@ internal object LinuxGuestDns {
         observe(app)
         val root = LinuxEnvironmentManager.rootfs(app, distro)
         // A failed preference commit must not resume automatic writes after takeover.
-        save(app, distro, "guest")
-        check(LinuxGuestDnsFiles.takeover(root, snapshot.directServers(manual)) ==
-            LinuxGuestDnsFiles.Result.MANAGED) { "Unsafe resolver path" }
-        save(app, distro, manual?.joinToString(","))
+        LinuxEnvironmentLease.dnsWrite(app, distro).use {
+            require(LinuxEnvironmentManager.installed(app, distro)) { "Environment changed during DNS request" }
+            save(app, distro, "guest")
+            check(LinuxGuestDnsFiles.takeover(root, snapshot.directServers(manual)) ==
+                LinuxGuestDnsFiles.Result.MANAGED) { "Unsafe resolver path" }
+            save(app, distro, manual?.joinToString(","))
+        }
         refresh(app, distro)
     }
 
@@ -250,8 +259,11 @@ internal object LinuxGuestDns {
         require(LinuxEnvironmentManager.installed(context, distro)) { "Linux environment not installed" }
         // Persist Guest mode first so even an interrupted restore cannot
         // automatically adopt an originally absent resolver again.
-        save(context, distro, "guest")
-        LinuxGuestDnsFiles.restore(LinuxEnvironmentManager.rootfs(context, distro))
+        LinuxEnvironmentLease.dnsWrite(context, distro).use {
+            require(LinuxEnvironmentManager.installed(context, distro)) { "Environment changed during DNS request" }
+            save(context, distro, "guest")
+            LinuxGuestDnsFiles.restore(LinuxEnvironmentManager.rootfs(context, distro))
+        }
         prepare(context, distro)
     }
 
@@ -268,6 +280,8 @@ internal object LinuxGuestDns {
     private fun refresh(context: Context, distro: LinuxTerminalRuntime): LinuxDnsState {
         val root = LinuxEnvironmentManager.rootfs(context, distro)
         val result = try {
+            LinuxEnvironmentLease.dnsWrite(context, distro).use {
+            require(LinuxEnvironmentManager.installed(context, distro)) { "Environment unavailable or maintenance pending" }
             val stored = setting(context, distro)
             val guest = stored == "guest"
             val manual = stored?.takeUnless { guest }?.split(',')?.let(LinuxGuestDnsFiles::normalizeServers)
@@ -304,6 +318,7 @@ internal object LinuxGuestDns {
                     LinuxGuestDnsFiles.Result.GUEST_OWNED -> LinuxDnsConfiguration.GUEST
                     LinuxGuestDnsFiles.Result.UNSAFE_PATH -> LinuxDnsConfiguration.UNAVAILABLE
                 }, resolver, LinuxGuestDnsFiles.hasBackup(root), manual.orEmpty())
+            }
         } catch (error: Exception) {
             Log.w("LinuxGuestDns", "Guest DNS update failed", error)
             LinuxDnsState(LinuxDnsMode.UNAVAILABLE, defaultNetworkPresent = snapshot.present,
