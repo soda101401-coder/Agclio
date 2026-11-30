@@ -1907,8 +1907,8 @@ class CodexChatBackend(
             val id = thread.str("id")
             val owner = nativeParentId(thread)
             if (id != null && owner == parent) {
-                rememberNativeChild(id, owner)
-                invalidateNativeChildren(owner)
+                rememberNativeChild(id, parent)
+                invalidateNativeChildren(parent)
             }
         }
         if (tid == parent && method in setOf("item/started", "item/completed")) {
@@ -1939,7 +1939,7 @@ class CodexChatBackend(
                     put("archived", archived)
                     put("sourceKinds", buildJsonArray { add(JsonPrimitive("subAgentThreadSpawn")) })
                     cursor?.let { put("cursor", it) }
-                }).getOrThrow().obj()
+                }, timeoutMs = 10_000).getOrThrow().obj()
                 requireCurrentCodexThread(parentId)
                 val page = result.a("data") ?: error("Invalid child thread list")
                 check(page.size <= 100) { "Unexpected child thread page size" }
@@ -1966,7 +1966,7 @@ class CodexChatBackend(
         check(childId.isNotBlank() && childId != parentId)
         val thread = client.rpc("thread/read", buildJsonObject {
             put("threadId", childId)
-        }).getOrThrow().obj().o("thread")
+        }, timeoutMs = 10_000).getOrThrow().obj().o("thread")
         check(thread.str("id") == childId && nativeParentId(thread) == parentId) {
             "无法确认子 Agent 属于当前会话。"
         }
@@ -1983,7 +1983,7 @@ class CodexChatBackend(
                 put("itemsView", "full")
                 put("sortDirection", "desc")
                 cursor?.let { put("cursor", it) }
-            }).getOrThrow().obj()
+            }, timeoutMs = 10_000).getOrThrow().obj()
             val page = response.a("data") ?: error("Invalid child history")
             check(page.size <= 30)
             turns.addAll(page.mapNotNull { it.obj() })

@@ -15,7 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.collect
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,7 +30,7 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
         val selected = child
         // Coalesce events while a read is in flight. The panel owns this collection;
         // no background polling or extra child thread subscription when closed.
-        backend.nativeChildrenRevision.conflate().collect {
+        backend.nativeChildrenRevision.collect {
             loading = true
             failure = null
             try {
