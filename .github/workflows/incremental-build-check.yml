@@ -1,0 +1,91 @@
+name: Incremental build configuration and compilation check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [staging/incremental-build-cache]
+    paths: ['.github/workflows/incremental-build-check.yml']
+
+permissions:
+  contents: read
+  statuses: write
+
+concurrency:
+  group: agclio-incremental-build-check
+  cancel-in-progress: false
+
+jobs:
+  compile-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      BASE_SHA: 19e7af6edb749cedf749d159fb28e22bca0ea9c9
+      WORKSPACE_SHA: b0158f3f219f1486c8730b8185c57eabc3a9f388
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Mark cloud check running
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=incremental-build-check -f description="Cloud configuration and compilation" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Merge pinned parallel development inputs locally
+        run: |
+          git config user.name "Agclio CI"
+          git config user.email "ci@users.noreply.github.com"
+          git merge --no-edit "$BASE_SHA"
+          git merge --no-edit "$WORKSPACE_SHA"
+          git submodule update --init --depth 1 termux-am
+          git rev-parse HEAD
+      - name: Shell and Python syntax
+        run: |
+          set -euo pipefail
+          bash -n scripts/build-rust-android.sh scripts/build-crest-executor.sh scripts/build_all_apks.sh
+          python3 -m py_compile scripts/verify-proot-bundle.py
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Android SDK
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
+      - name: Gradle task graph and configuration
+        id: gradle-config
+        run: |
+          set -euo pipefail
+          ./gradlew tasks --all --console=plain
+          ./gradlew tasks --all --console=plain
+          ./gradlew :app:compileDebugKotlin --dry-run --console=plain | tee "$RUNNER_TEMP/kotlin-task-graph.txt"
+          if grep -E ':(verifyProotCandidate|verifyDebugNativeInputs|verifyReleaseNativeInputs) SKIPPED' "$RUNNER_TEMP/kotlin-task-graph.txt"; then
+            echo "::error::Code-only compile still schedules native packaging validation"
+            exit 1
+          fi
+      - name: Compile Kotlin without assembling an APK
+        id: kotlin
+        run: ./gradlew :app:compileDebugKotlin --console=plain --max-workers=2
+      - name: Rust Workspace compiler check
+        id: rust
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain
+          cargo metadata --locked --no-deps --format-version 1 --manifest-path native/Cargo.toml > "$RUNNER_TEMP/core-metadata.json"
+          cargo check --locked --workspace --manifest-path native/Cargo.toml --jobs 2
+      - name: Report cloud verification result
+        if: always()
+        env:
+          CONFIG: ${{ steps.gradle-config.outcome }}
+          KOTLIN: ${{ steps.kotlin.outcome }}
+          RUST: ${{ steps.rust.outcome }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          state=failure
+          if [[ "$JOB_STATUS" == success && "$CONFIG" == success && "$KOTLIN" == success && "$RUST" == success ]]; then state=success; fi
+          desc="Gradle: $CONFIG; Kotlin: $KOTLIN; Rust: $RUST"
+          printf '%s\n' "$desc" >> "$GITHUB_STEP_SUMMARY"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=incremental-build-check -f description="$desc" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
