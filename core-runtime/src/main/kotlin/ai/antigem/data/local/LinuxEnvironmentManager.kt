@@ -867,7 +867,7 @@ object LinuxEnvironmentManager {
                         prootPlan(context, root, probe, "", "", "/", identity, mode, distro.libc,
                             isolatedProbe = true, hardlinkBacking = backing)
                     }
-                    val observed = LinuxCompatibility.prootCapabilities(root, binary, loader)
+                    val observed = LinuxCompatibility.prootCapabilities(context, root, binary, loader)
                     val hardlinks = LinuxCompatibility.hardlinkState(LinuxSystemBindings.hardlinkMetadata(root), observed)
                     capabilities = buildMap {
                         put("hardlinks", hardlinks.name)
@@ -1016,7 +1016,7 @@ object LinuxEnvironmentManager {
             val finalIdentity = LinuxSystemBindings.guestIdentity(root, (guestEnv - "HOME") + request.environment)
             val compatibility = mode == LinuxExecutorMode.PROOT_COMPATIBLE
             val hardlinkState = LinuxCompatibility.hardlinkState(metadata,
-                LinuxCompatibility.prootCapabilities(root, executor, loader))
+                LinuxCompatibility.prootCapabilities(context, root, executor, loader))
             android.util.Log.i("LinuxEnvironmentManager", "PRoot hardlink state: $hardlinkState")
             val nodeEnvironment = tools.privateTools[SharedTool.NODE]?.let { guest ->
                 val binary = "$guest/bin/node"

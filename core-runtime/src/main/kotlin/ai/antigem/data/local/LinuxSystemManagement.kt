@@ -168,15 +168,64 @@ object LinuxSystemManagement {
                     listOf("libagclio_local_bridge.so", "libagclio_codex_cloud.so")
                         .map { File(native, it) }.filter { it.exists() } +
                     selection.attempts.flatMap { LinuxEnvironmentManager.executorFiles(context, it.executor) })
-                    .distinctBy { it.absolutePath }.map(::artifactObservation)
+                    .distinctBy { it.absolutePath }.map(::artifactObservation) +
+                    (if (selection.attempts.any { it.executor == LinuxExecutor.PROOT })
+                        listOf(prootBundleObservation(context)) else emptyList())
                 Overview(image, source, selection.executor?.title, selection.selected?.mode?.name,
                     selection.availability.kernel, selection.availability.pageSize, selection.availability.abi,
                     guest, selection.reason,
                     artifacts,
-                    selection.executor?.let { LinuxCompatibility.observedHostVersion(LinuxEnvironmentManager.executorFiles(context, it)) },
+                    selection.executor?.let { LinuxCompatibility.observedHostVersion(context, LinuxEnvironmentManager.executorFiles(context, it)) },
                     selection.availability.api, context.applicationInfo.targetSdkVersion)
             }
         }
+
+    /** Explicit overview only, never another startup probe or acceptance decision. */
+    private fun prootBundleObservation(context: Context): String = runCatching {
+        val expectedPaths = LinuxEnvironmentManager.executorFiles(context, LinuxExecutor.PROOT)
+            .associateBy { "jniLibs/arm64-v8a/" + it.name }
+        fun asset(name: String) = context.assets.open("proot/$name").use { input ->
+            val bytes = input.readNBytes(1024 * 1024 + 1)
+            require(bytes.size <= 1024 * 1024) { "Oversized PRoot manifest" }
+            bytes
+        }
+        fun digest(input: java.io.InputStream): String {
+            val hash = java.security.MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(65536)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                if (n > 0) hash.update(buffer, 0, n)
+            }
+            return hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        }
+        val entries = asset("SHA256SUMS").decodeToString().lineSequence().filter { it.isNotBlank() }.map { line ->
+            val match = checkNotNull(Regex("([0-9a-f]{64})  (jniLibs/arm64-v8a/[^/]+)").matchEntire(line))
+            match.groupValues[2] to match.groupValues[1]
+        }.toList()
+        val sums = entries.toMap()
+        require(entries.size == expectedPaths.size && sums.keys == expectedPaths.keys) { "PRoot checksum file set mismatch" }
+        val matches = expectedPaths.all { (path, file) ->
+            file.isFile && file.inputStream().use(::digest) == sums[path]
+        }
+        val names = context.assets.list("proot").orEmpty().toSet()
+        val origin = when {
+            "provenance.json" in names && "packages.tsv" !in names -> {
+                val bytes = asset("provenance.json")
+                val metadata = org.json.JSONObject(bytes.decodeToString())
+                val hashes = metadata.getJSONObject("artifact_sha256")
+                require(metadata.getString("origin") == "source" &&
+                    hashes.keys().asSequence().toSet() == sums.keys &&
+                    sums.all { (path, hash) -> hashes.getString(path) == hash }) { "Candidate provenance mismatch" }
+                "source " + metadata.getString("profile") + " · provenance SHA256=" +
+                    bytes.inputStream().use(::digest)
+            }
+            "packages.tsv" in names && "provenance.json" !in names ->
+                "stable deb · packages manifest SHA256=" + asset("packages.tsv").inputStream().use(::digest)
+            else -> error("Unknown or ambiguous PRoot origin")
+        }
+        "PRoot $origin · installed hashes " + if (matches) "match packaged record (acceptance not established)" else "MISMATCH"
+    }.getOrElse { LinuxCompatibility.failureDetail("PRoot artifact observation", it).take(1024) }
 
     /** Observation only: inode identity and load geometry do not attest execution. */
     private fun artifactObservation(file: File): String {

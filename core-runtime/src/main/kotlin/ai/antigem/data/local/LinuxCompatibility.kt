@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit
 internal object LinuxCompatibility {
     private data class Key(
         val device: String, val kernel: String?, val abi: List<String>, val pageSize: Long?,
+        val packageName: String, val targetSdk: Int, val apk: List<Stamp>,
         val files: List<Stamp>
     )
     internal data class Stamp(val path: String, val canonical: String?, val length: Long, val modified: Long,
@@ -20,16 +21,16 @@ internal object LinuxCompatibility {
             file.length(), file.lastModified(), stat?.st_dev, stat?.st_ino, stat?.st_ctime)
     }
     private fun rootFiles(root: File) = LinuxRootfsIdentity.keyFiles(root).toTypedArray()
-    private fun prootKey(root: File, executor: File, loader: File) = key(*rootFiles(root), executor, loader,
+    private fun prootKey(context: Context, root: File, executor: File, loader: File) = key(context, *rootFiles(root), executor, loader,
         File(executor.parentFile, "libagclio_proot_talloc.so"), File(executor.parentFile, "libagclio_proot_shmem.so"), File(executor.parentFile, "libagclio_runtime_core.so"))
     private val crestModes = ConcurrentHashMap<Key, LinuxExecutorMode>()
     internal class ProbeCleanupUncertain(message: String) : java.io.IOException(message)
     internal class HostProbeFailed(message: String) : java.io.IOException(message)
     private val hostChecks = ConcurrentHashMap<Key, String>()
 
-    fun observedHostVersion(files: List<File>): String? {
+    fun observedHostVersion(context: Context, files: List<File>): String? {
         if (files.isEmpty()) return null
-        val key = key(*(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
+        val key = key(context, *(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
         return hostChecks[key]?.lineSequence()?.firstOrNull { line ->
             line.contains("version", ignoreCase = true) || Regex("(?i)\\b(?:proot|crest)\\s+v?[0-9]+\\.[0-9]+").containsMatchIn(line)
         }?.take(256)
@@ -88,7 +89,7 @@ internal object LinuxCompatibility {
     }
 
     fun hostCheck(context: Context, executor: LinuxExecutor, files: List<File>, plan: LocalPtyLaunch) {
-        val key = key(*(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
+        val key = key(context, *(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
         hostChecks.computeIfAbsent(key) {
             val result = probe(context, plan)
             val ok = if (executor == LinuxExecutor.CREST)
@@ -133,8 +134,8 @@ internal object LinuxCompatibility {
         else -> Capability.UNKNOWN
     }
     private val environmentModes = ConcurrentHashMap<Key, ProotCapabilities>()
-    fun prootCapabilities(root: File, executor: File, loader: File): ProotCapabilities? =
-        environmentModes[prootKey(root, executor, loader)]
+    fun prootCapabilities(context: Context, root: File, executor: File, loader: File): ProotCapabilities? =
+        environmentModes[prootKey(context, root, executor, loader)]
 
     internal fun hardLinkResult(output: String): HardLinks = when {
         output.lineSequence().any { it == "hardlink=available" } -> HardLinks.AVAILABLE
@@ -145,9 +146,11 @@ internal object LinuxCompatibility {
     private data class NodeKey(val key: Key, val mode: LinuxExecutorMode?)
     private val nodeModes = ConcurrentHashMap<NodeKey, NodeResult>()
 
-    private fun key(vararg files: File) = Key(
+    private fun key(context: Context, vararg files: File) = Key(
         Build.FINGERPRINT, System.getProperty("os.version"), Build.SUPPORTED_ABIS.toList(),
         runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrNull(),
+        context.packageName, context.applicationInfo.targetSdkVersion,
+        (listOf(context.applicationInfo.sourceDir) + context.applicationInfo.splitSourceDirs.orEmpty()).map { stamp(File(it)) },
         files.map(::stamp)
     )
 
@@ -208,7 +211,7 @@ internal object LinuxCompatibility {
     fun crestMode(context: Context, root: File, executor: File,
         distro: LinuxTerminalRuntime? = null,
         plan: (Boolean) -> LocalPtyLaunch): LinuxExecutorMode {
-        val key = key(*rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))
+        val key = key(context, *rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))
         return crestModes.computeIfAbsent(key) {
             val hint = readHint(context, distro, "crest", key)?.toBooleanStrictOrNull()
             val attempts = mutableListOf<String>()
@@ -227,7 +230,7 @@ internal object LinuxCompatibility {
     fun prootMode(context: Context, root: File, executor: File, loader: File,
         distro: LinuxTerminalRuntime? = null,
         plan: (Boolean, File?, List<String>) -> LocalPtyLaunch): Boolean {
-        val key = prootKey(root, executor, loader)
+        val key = prootKey(context, root, executor, loader)
         return environmentModes.computeIfAbsent(key) {
             val argv = listOf("/bin/sh", "-ec", filesystemProbe)
             val hint = readHint(context, distro, "proot", key)?.toBooleanStrictOrNull()
@@ -271,10 +274,10 @@ internal object LinuxCompatibility {
         distro: LinuxTerminalRuntime? = null,
         plan: (List<String>, Map<String, String>) -> LocalPtyLaunch): Map<String, String> {
         val key = if (executor.name == "libagclio_proot.so")
-            key(*rootFiles(root), executor, File(executor.parentFile, "libagclio_proot_loader.so"),
+            key(context, *rootFiles(root), executor, File(executor.parentFile, "libagclio_proot_loader.so"),
                 File(executor.parentFile, "libagclio_proot_talloc.so"),
                 File(executor.parentFile, "libagclio_proot_shmem.so"), File(executor.parentFile, "libagclio_runtime_core.so"), component)
-            else key(*rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"), component)
+            else key(context, *rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"), component)
         val nodeKey = NodeKey(key, mode)
         nodeModes[nodeKey]?.flags?.let { return it }
         val crypto = mapOf("OPENSSL_armcap" to "0")

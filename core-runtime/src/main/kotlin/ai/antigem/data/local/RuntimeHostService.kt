@@ -374,7 +374,8 @@ class RuntimeHostService : Service() {
             val linux = owned as? RuntimeEnvironment.IndependentLinux
             lease = linux?.let { LinuxEnvironmentLease.use(this, it.distro) }
             val plan = if (linux == null) AndroidHostRuntime.terminalLaunch(this, cwd)
-                else linux.plan(RuntimeLaunchRequest(linux.terminalArgv(), linux.homePath))
+                else linux.plan(RuntimeLaunchRequest(linux.terminalArgv(),
+                    cwd?.let { RuntimeEnvironments.projectPathForRuntime(this, linux, it) } ?: linux.homePath))
             executor = linux?.executorSelection()?.executor?.id ?: "Android"
             if (entry.stop || destroyed) { phase = RuntimeHostPhase.CANCELLED; return }
             val id = RustTerminalRuntime.newId()
