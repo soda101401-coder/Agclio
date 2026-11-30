@@ -717,21 +717,26 @@ fun ChatScreen(
     // Project checkpoints: the open chat's restore points, the "go back" sheet, and the one-time "track this project?"
     val messageCheckpoints by viewModel.messageCheckpoints.collectAsState()
     val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsState()
-    var restoreSheetFor by remember { mutableStateOf<Pair<ChatMessage, ai.antigem.data.checkpoint.CheckpointSummary>?>(null) }
-    var trackProjectAsk by remember { mutableStateOf<ai.antigem.data.checkpoint.CheckpointProjectState?>(null) }
-    val askedTrackProjects = remember { mutableSetOf<String>() }
+    var restoreSheetFor by remember(currentConv?.id, currentConv?.workspaceUri, currentConv?.agent) { mutableStateOf<Pair<ChatMessage, ai.antigem.data.checkpoint.CheckpointSummary>?>(null) }
+    var trackProjectAsk by remember(currentConv?.id, currentConv?.workspaceUri) { mutableStateOf<Pair<ai.antigem.data.checkpoint.CheckpointProjectState, String>?>(null) }
+    val askedTrackProjects = remember { mutableSetOf<Pair<String, String>>() }
     val newChatProjectPath = ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(currentConv?.workspaceUri)
     val newChatEmpty = messages.isEmpty()
     LaunchedEffect(newChatProjectPath, newChatEmpty, checkpointSettings?.mode, currentConv?.isCloud) {
         val path = newChatProjectPath ?: return@LaunchedEffect
         if (!newChatEmpty || currentConv?.isCloud == true) return@LaunchedEffect
         if (checkpointSettings?.mode != ai.antigem.data.checkpoint.CheckpointSettings.MODE_SELECTED) return@LaunchedEffect
-        if (path in askedTrackProjects) return@LaunchedEffect
+        val storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope()
+        val requestKey = storage to path
+        if (requestKey in askedTrackProjects) return@LaunchedEffect
         delay(400) // the project picker closes first
-        val st = ai.antigem.data.checkpoint.ProjectCheckpoints.projectState(path).getOrNull() ?: return@LaunchedEffect
+        val st = ai.antigem.data.checkpoint.ProjectCheckpoints.projectState(path, storage).getOrElse {
+            AppToastHelper.showToast(it.message ?: "无法读取项目检查点设置", ChatToastType.ERROR)
+            return@LaunchedEffect
+        }
         if (st.shouldAsk) {
-            askedTrackProjects.add(path)
-            trackProjectAsk = st
+            askedTrackProjects.add(requestKey)
+            trackProjectAsk = st to storage
         }
     }
     val isConversationsLoading by viewModel.isConversationsLoading.collectAsState()
@@ -1871,30 +1876,41 @@ fun ChatScreen(
 
     // Project checkpoints: go back to before a message (files, chat, or both), with a preview
     restoreSheetFor?.let { (msg, cp) ->
+        val conversationId = currentConv?.id
         val path = ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(currentConv?.workspaceUri)
-        if (path == null) {
+        if (path == null || conversationId == null) {
             restoreSheetFor = null
         } else {
             ai.antigem.ui.checkpoint.CheckpointRestoreSheet(
                 projectPath = path,
                 checkpoint = cp,
                 onDismiss = { restoreSheetFor = null },
-                onRestoreChat = if (isReadOnlyChat) null else {
+                onRestoreChat = if (isReadOnlyChat || isAcpChat || isPaseoChat) null else {
                     {
-                        viewModel.revertAndEditLastUserMessage(msg) { restoredText ->
-                            inputState.setTextAndPlaceCursorAtEnd(restoredText)
+                        val active = viewModel.currentConversation.value
+                        if (active?.id != conversationId || ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(active.workspaceUri) != path) {
+                            AppToastHelper.showToast("对话所属项目已切换，未回退对话。", ChatToastType.ERROR)
+                        } else {
+                            viewModel.revertAndEditLastUserMessage(msg) { restoredText ->
+                                inputState.setTextAndPlaceCursorAtEnd(restoredText)
+                            }
                         }
                     }
                 },
                 agentBusy = isActivelyRunning,
-                otherRunningChats = remember(path) { viewModel.runningChatsInProject(path) }
+                otherRunningChats = viewModel.runningChatsInProject(path)
             )
         }
     }
-    trackProjectAsk?.let { st ->
+    trackProjectAsk?.let { (st, storage) ->
         ai.antigem.ui.checkpoint.TrackProjectDialog(st) { answer ->
             trackProjectAsk = null
-            if (answer != null) scope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.setDecision(st.path, answer) }
+            if (answer != null) scope.launch {
+                ai.antigem.data.checkpoint.ProjectCheckpoints.setDecision(st.path, answer, storage).onFailure {
+                    askedTrackProjects.remove(storage to st.path)
+                    AppToastHelper.showToast(it.message ?: "无法保存项目检查点设置", ChatToastType.ERROR)
+                }
+            }
         }
     }
 
