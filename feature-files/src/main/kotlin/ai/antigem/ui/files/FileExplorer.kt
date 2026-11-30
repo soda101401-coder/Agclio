@@ -85,6 +85,9 @@ import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 
 /** Files picked with Copy / Cut, shared by every explorer (copy in the Files screen, paste in a picker). */
 object ExplorerClipboard {
@@ -266,6 +269,8 @@ fun FileExplorer(
     var deepTruncated by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }
     var busyProgress by remember { mutableStateOf<Float?>(null) }
+    var busyTransferDetail by remember { mutableStateOf<String?>(null) }
+    var busyTransferJob by remember { mutableStateOf<Job?>(null) }
     var saveName by remember(saveFileName) { mutableStateOf(saveFileName ?: "") }
 
     // ----- sheets & dialogs -----
@@ -440,13 +445,27 @@ fun FileExplorer(
         }
     }
 
-    fun runOp(label: String, op: suspend () -> FsResult, after: suspend (FsResult) -> Unit = {}) {
+    fun runOp(label: String, op: suspend () -> FsResult, cancelable: Boolean = false, after: suspend (FsResult) -> Unit = {}) {
         if (busy != null) return
         scope.launch {
             busy = label
             busyProgress = null
-            val r = op()
-            busy = null
+            busyTransferDetail = null
+            busyTransferJob = if (cancelable) currentCoroutineContext()[Job] else null
+            val r = try {
+                op()
+            } catch (cancelled: CancellationException) {
+                if (cancelable) {
+                    snack("已请求取消传输；已完成的文件保留，请刷新目录确认。")
+                    reload()
+                }
+                throw cancelled
+            } finally {
+                busy = null
+                busyProgress = null
+                busyTransferDetail = null
+                busyTransferJob = null
+            }
             reload()
             val err = r.error
             if (!r.ok && err != null) snack(err)
@@ -570,10 +589,17 @@ fun FileExplorer(
             val n = items.size
             val noun = if (n == 1) "\"${items.first().name}\"" else context.getString(R.string.workspace_file_items, n)
             val where = if (!across) "" else if (to == ExplorerSide.PHONE) context.getString(R.string.workspace_file_to_phone) else context.getString(R.string.workspace_file_to_bridge, bridgeTabName(context))
+            val streaming = !across && to == ExplorerSide.BRIDGE &&
+                ai.antigem.data.local.RustPublicServices.active() &&
+                !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
             runOp(if (move) context.getString(R.string.workspace_file_moving, noun, where) else context.getString(R.string.workspace_file_copying, noun, where), {
                 if (across) CrossTransfer.run(from, items, dest, move, policy ?: ConflictPolicy.RENAME) { busyProgress = it }
+                else if (streaming) FileExplorerApi.transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME) { p ->
+                    val bytes = android.text.format.Formatter.formatShortFileSize(context, p.bytesCopied)
+                    busyTransferDetail = p.processed.toString() + "/" + p.total + " · " + bytes
+                }
                 else ExplorerSource.of(to).transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME)
-            }) { r ->
+            }, cancelable = streaming) { r ->
                 if (r.ok) {
                     if (ExplorerClipboard.entries.map { it.path }.toSet() == items.map { it.path }.toSet()) ExplorerClipboard.clear()
                     val place = if (dest == path && to == side) context.getString(R.string.workspace_file_here)
@@ -847,9 +873,15 @@ fun FileExplorer(
                             DsActivityIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface)
                             Spacer(Modifier.width(12.dp))
                             Text(
-                                (busy ?: "") + (busyProgress?.let { "  ${(it * 100).toInt()}%" } ?: ""),
+                                (busy ?: "") + (busyTransferDetail?.let { "  " + it } ?: busyProgress?.let { "  ${(it * 100).toInt()}%" } ?: ""),
+                                modifier = Modifier.weight(1f),
                                 color = MaterialTheme.colorScheme.inverseOnSurface, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
+                            if (busyTransferJob != null) {
+                                TextButton(onClick = { busyTransferJob?.cancel() }) {
+                                    Text(stringResource(R.string.accounts_ui_cancel), color = MaterialTheme.colorScheme.inverseOnSurface)
+                                }
+                            }
                         }
                     }
                 }

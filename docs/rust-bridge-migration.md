@@ -238,3 +238,7 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 - `/api/tree`、`/api/file/read|save|patch|create|delete|rename|copy`、`/api/fs/browse|stat|search` 及 `/api/search` 内容检索均在 Rust 路由中保留；文件树、名称检索、内容检索、浏览和详情改用已打开目录 fd 遍历，拒绝符号链接目录递归。IDE 文件写入通过同目录临时文件、文件/目录 fsync 与原子发布；patch 使用读取哈希二次检查。旧文件 API 的 copy/rename 现在拒绝覆盖目标，避免隐式数据丢失。
 - Git 的 branches/log/commit details/content 不再把命令执行失败伪装为空列表或不存在的提交；命令退出失败返回 422，执行器不可用返回 503。状态页显示状态读取错误，并避免同一错误在轮询时反复弹出。
 - Termux HOME 目前是受身份校验的只读浏览/搜索/下载入口；其文件编辑、归档、移动/复制到共享项目，以及 `$PREFIX` 管理仍未开放。共享项目树的文件、IDE、Git、项目、附件与归档操作才是完整 Rust 公共写入范围。未构建、未运行测试。
+
+### 公共文件传输实时反馈
+- 现有 `/api/fs/transfer` 保持 JSON 响应，供 clone 原子发布及旧客户端使用；Android 本地 Rust 文件管理器通过 `Accept: application/x-ndjson` 协商同一接口的进度/最终结果流，不新增任务服务或依赖。进度显示真实写入暂存文件的字节数、已处理顶层项目数；目录总字节未预扫描，不伪造百分比。Tokio `spawn_blocking` 无法直接中止，流关闭通过有界 mpsc receiver 断开通知，复制每 64 KiB、目录递归及发布前协作检查；未发布暂存由 Stage 清理，已发布项保留。取消不是事务回滚，阻塞 I/O、fsync 或已进入 rename 的操作不能立即中止。旧 Go、远程与 PhoneSource 保留既有协议行为。
+- 参考 https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html 和 https://github.com/rclone/rclone/blob/master/docs/content/docs.md 。未构建、未运行测试。

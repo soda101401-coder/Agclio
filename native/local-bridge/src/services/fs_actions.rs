@@ -1,9 +1,9 @@
 //! Explorer mutations use the same anchored directory traversal as uploads.
 use super::{fs::FsState, fs_stream::{c_name, open_at, parent_and_name}};
-use axum::{extract::State, http::StatusCode, response::{IntoResponse, Response}, Json};
+use axum::{body::Body, extract::State, http::{header, HeaderMap, StatusCode}, response::{IntoResponse, Response}, Json};
 use serde::Deserialize;
 use serde_json::json;
-use std::{ffi::{CString, OsStr}, fs::{self, File}, io::{self, Read}, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}}}, path::Path};
+use std::{ffi::{CString, OsStr}, fs::{self, File}, io::{self, Read, Write}, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}}}, path::Path};
 
 fn bad(message: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, message) }
 fn valid_name(name: &str) -> io::Result<CString> {
@@ -209,7 +209,13 @@ pub(super) fn unique_name(original: &CString, i: usize) -> io::Result<CString> {
     CString::new(format!("{stem} ({i}){ext}")).map_err(|_| bad("invalid name"))
 }
 
-pub(super) fn copy_opened(mut source: File, dest: &File, name: &OsStr, depth: usize, nodes: &mut usize, bytes: &mut u64) -> io::Result<()> {
+pub(super) fn copy_opened(source: File, dest: &File, name: &OsStr, depth: usize, nodes: &mut usize, bytes: &mut u64) -> io::Result<()> {
+    copy_opened_with(source, dest, name, depth, nodes, bytes, &mut |_| Ok(()))
+}
+
+fn copy_opened_with(mut source: File, dest: &File, name: &OsStr, depth: usize,
+    nodes: &mut usize, bytes: &mut u64, progress: &mut impl FnMut(u64) -> io::Result<()>) -> io::Result<()> {
+    progress(0)?;
     if depth > 128 || *nodes == 0 { return Err(bad("copy entry limit exceeded")); }
     *nodes -= 1;
     let meta = source.metadata()?;
@@ -220,15 +226,30 @@ pub(super) fn copy_opened(mut source: File, dest: &File, name: &OsStr, depth: us
         for entry in fs::read_dir(format!("/proc/self/fd/{}", source.as_raw_fd()))? {
             let name = entry?.file_name();
             let item = open_at(&source, &name, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
-            copy_opened(item, &child, &name, depth + 1, nodes, bytes)?;
+            copy_opened_with(item, &child, &name, depth + 1, nodes, bytes, progress)?;
         }
         child.set_permissions(fs::Permissions::from_mode(meta.mode() & 0o777))?;
     } else if meta.is_file() {
         if meta.len() > *bytes { return Err(bad("copy size limit exceeded")); }
         let mut out = open_at(dest, name, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600)?;
-        let n = io::copy(&mut std::io::Read::by_ref(&mut source).take(meta.len().saturating_add(1)), &mut out)?;
+        let mut input = Read::by_ref(&mut source).take(meta.len().saturating_add(1));
+        let mut buffer = vec![0u8; 64 * 1024];
+        let mut n = 0u64;
+        loop {
+            progress(0)?;
+            let count = match input.read(&mut buffer) {
+                Ok(count) => count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            };
+            if count == 0 { break; }
+            if count as u64 > *bytes { return Err(bad("copy size limit exceeded")); }
+            out.write_all(&buffer[..count])?;
+            n += count as u64;
+            *bytes -= count as u64;
+            progress(count as u64)?;
+        }
         if n != meta.len() || source.metadata()?.modified()? != meta.modified()? { return Err(io::Error::other("source changed during copy")); }
-        *bytes -= n;
         out.set_permissions(fs::Permissions::from_mode(meta.mode() & 0o777))?;
         out.sync_all()?;
     } else { return Err(bad("unsupported file type")); }
@@ -247,8 +268,9 @@ pub struct TransferReq {
 }
 fn rename_policy() -> String { "rename".into() }
 
-fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes: &mut usize, bytes: &mut u64)
-    -> io::Result<serde_json::Value> {
+fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes: &mut usize, bytes: &mut u64,
+    progress: &mut impl FnMut(u64) -> io::Result<()>) -> io::Result<serde_json::Value> {
+    progress(0)?;
     let (parent, _, name) = parent_and_name(root, Path::new(source))?;
     let original = OsStr::from_bytes(name.as_bytes());
     let input = open_at(&parent, original, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
@@ -261,12 +283,13 @@ fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes
     let policy = if same_parent { "rename" } else { req.conflict.as_str() };
     let stage = if req.moving { None } else {
         let stage = Stage::new(dest)?;
-        copy_opened(input, &stage.dir, OsStr::new("payload"), 0, nodes, bytes)?;
+        copy_opened_with(input, &stage.dir, OsStr::new("payload"), 0, nodes, bytes, progress)?;
         Some(stage)
     };
     let payload = CString::new("payload").unwrap();
     let (from, old) = if let Some(stage) = &stage { (&stage.dir, &payload) } else { (&parent, &name) };
     for i in 1..=10_000 {
+        progress(0)?;
         let candidate = unique_name(&name, i)?;
         let overwrite = policy == "overwrite";
         match rename_entry(from, old, dest, &candidate, overwrite) {
@@ -280,26 +303,83 @@ fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes
     Err(io::Error::other("could not reserve destination name"))
 }
 
-pub async fn transfer(State(state): State<FsState>, Json(req): Json<TransferReq>) -> Response {
+// The existing JSON contract remains available to clone publication and older clients.
+// NDJSON is opt-in; dropping its response closes the bounded channel and the
+// blocking worker cooperatively stops before the next chunk or publication.
+type ProgressSender = tokio::sync::mpsc::Sender<Vec<u8>>;
+fn event_line(value: serde_json::Value) -> Vec<u8> {
+    let mut line = value.to_string().into_bytes();
+    line.push(b'\n');
+    line
+}
+fn check_connected(sender: Option<&ProgressSender>) -> io::Result<()> {
+    if sender.is_some_and(|sender| sender.is_closed()) {
+        Err(io::Error::new(io::ErrorKind::Interrupted, "transfer cancelled"))
+    } else { Ok(()) }
+}
+fn transfer_sync(state: FsState, req: TransferReq, sender: Option<&ProgressSender>) -> io::Result<serde_json::Value> {
+    check_connected(sender)?;
+    let dest = open_directory(&state.projects_dir, Path::new(&req.target_dir))?;
+    let total = req.sources.len();
+    let mut results = Vec::with_capacity(total);
+    let mut failed = 0;
+    let mut nodes = 100_000;
+    let mut bytes = 8u64 << 30;
+    let mut copied = 0u64;
+    for source in &req.sources {
+        check_connected(sender)?;
+        let processed = results.len();
+        let mut last = std::time::Instant::now();
+        if let Some(tx) = sender {
+            let _ = tx.try_send(event_line(json!({"type":"progress","processed":processed,"total":total,"bytesCopied":copied})));
+        }
+        let mut progress = |delta: u64| -> io::Result<()> {
+            check_connected(sender)?;
+            copied += delta;
+            if last.elapsed() >= std::time::Duration::from_millis(200) {
+                if let Some(tx) = sender {
+                    let _ = tx.try_send(event_line(json!({"type":"progress","processed":processed,"total":total,"bytesCopied":copied})));
+                }
+                last = std::time::Instant::now();
+            }
+            Ok(())
+        };
+        let result = transfer_one(&state.projects_dir, source, &dest, &req, &mut nodes, &mut bytes, &mut progress);
+        check_connected(sender)?;
+        match result {
+            Ok(value) => results.push(value),
+            Err(error) => {
+                failed += 1;
+                results.push(json!({"source":source,"error":error.to_string()}));
+            }
+        }
+        if let Some(tx) = sender {
+            let _ = tx.try_send(event_line(json!({"type":"progress","processed":results.len(),"total":total,"bytesCopied":copied})));
+        }
+    }
+    Ok(json!({"success":failed==0,"failed":failed,"results":results}))
+}
+
+pub async fn transfer(State(state): State<FsState>, headers: HeaderMap, Json(req): Json<TransferReq>) -> Response {
     if req.sources.is_empty() || req.sources.len() > 1000 || !matches!(req.conflict.as_str(), "rename" | "skip" | "overwrite") {
         return result_response(Err(bad("invalid transfer request")));
     }
-    let result = tokio::task::spawn_blocking(move || -> io::Result<serde_json::Value> {
-        let dest = open_directory(&state.projects_dir, Path::new(&req.target_dir))?;
-        let mut results = Vec::with_capacity(req.sources.len());
-        let mut failed = 0;
-        let mut nodes = 100_000;
-        let mut bytes = 8u64 << 30;
-        for source in &req.sources {
-            match transfer_one(&state.projects_dir, source, &dest, &req, &mut nodes, &mut bytes) {
-                Ok(result) => results.push(result),
-                Err(e) => {
-                    failed += 1;
-                    results.push(json!({"source": source, "error": e.to_string()}));
-                }
-            }
-        }
-        Ok(json!({"success": failed == 0, "failed": failed, "results": results}))
-    }).await;
-    result_response(result.map_err(|e| io::Error::other(e.to_string())).and_then(|v| v))
+    let streaming = headers.get(header::ACCEPT).and_then(|v|v.to_str().ok()) == Some("application/x-ndjson");
+    if !streaming {
+        let result = tokio::task::spawn_blocking(move || transfer_sync(state, req, None)).await;
+        return result_response(result.map_err(|e| io::Error::other(e.to_string())).and_then(|v| v));
+    }
+    let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(8);
+    tokio::task::spawn_blocking(move || {
+        let result = transfer_sync(state, req, Some(&tx))
+            .unwrap_or_else(|error| json!({"success":false,"error":error.to_string()}));
+        let _ = tx.blocking_send(event_line(json!({"type":"result","result":result})));
+    });
+    let stream = futures_util::stream::unfold(rx, |mut rx| async {
+        rx.recv().await.map(|line| (Ok::<_, io::Error>(line), rx))
+    });
+    Response::builder().header(header::CONTENT_TYPE, "application/x-ndjson")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from_stream(stream))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
