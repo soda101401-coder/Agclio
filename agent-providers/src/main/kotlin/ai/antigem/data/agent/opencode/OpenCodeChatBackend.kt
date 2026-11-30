@@ -193,6 +193,9 @@ class OpenCodeChatBackend(
         val unavailable: Boolean = false, val busyId: String? = null)
     private val _nativeInbox = MutableStateFlow(NativeInboxState())
     val nativeInbox = _nativeInbox.asStateFlow()
+    private var permissionScope: OpenCodeBridgeClient.McpLocation? = null
+    private var formScope: OpenCodeBridgeClient.McpLocation? = null
+    private val pendingInteractionRequests = HashSet<Pair<String, String>>()
     private var inboxScope: OpenCodeBridgeClient.McpLocation? = null
     private var inboxReadSequence = 0L
     private var inboxRefreshJob: Job? = null
@@ -508,7 +511,10 @@ class OpenCodeChatBackend(
                 onDisconnected = { e ->
                     withContext(worker) {
                         connected = false
+                        permissionScope = null
+                        formScope = null
                         _mcpRevision.value += 1
+                        _nativePluginRevision.value += 1
                         if (e is OpenCodeUnavailableException) {
                             _state.value = if (e.disabled) OpenCodeState.DISABLED else OpenCodeState.OUTDATED
                         } else if (_state.value == OpenCodeState.READY) {
@@ -800,17 +806,33 @@ class OpenCodeChatBackend(
     /** Reads OpenCode's server config (`compaction` buffer and official `warming` cache keepalive settings) if available. */
     fun refreshConfig() {
         backendScope.launch {
-            val res = client.get("/config").getOrNull() ?: return@launch
-            val root = res.obj()?.let { it.o("data") ?: it } ?: return@launch
+            val directory = mcpDirectory(store.currentConversation.value) ?: nativeTransferDirectory()
+            val scope = client.mcpLocation(directory)
+            val res = client.get("/config", scope).getOrNull() ?: return@launch
+            // Config.latest chooses the last document declaring the requested field.
+            val documents = (res as? JsonArray)?.mapNotNull { entry ->
+                entry.obj()?.takeIf { it.str("type") == "document" }?.o("info")
+            }
+            val root = if (documents != null) buildJsonObject {
+                for (key in listOf("compaction", "warming")) {
+                    documents.lastOrNull { it.containsKey(key) }?.get(key)?.let { put(key, it) }
+                }
+            } else res.obj()?.let { it.o("data") ?: it } ?: return@launch
+            if ((mcpDirectory(store.currentConversation.value) ?: nativeTransferDirectory()) != directory) return@launch
             compactionConfig = OpenCodeTranscript.parseCompactionConfig(root.o("compaction"))
             _warmingState.value = parseWarmingStatus(root["warming"])
             backendScope.launch(worker) { if (attachedId != null) emitNow() }
         }
     }
 
-    /** Updates OpenCode's official server-side cache warming config (`PATCH /config`). */
+    /** Legacy compatibility only: current native v2 config patch exposes shell, not warming. */
     fun setWarmingEnabled(enabled: Boolean, interval: String? = null, duration: String? = null) {
         backendScope.launch {
+            val scope = client.mcpLocation(null)
+            if (scope.isNative) {
+                _toasts.tryEmit("当前 OpenCode 原生配置接口不支持修改缓存保温，请通过原生配置管理。")
+                return@launch
+            }
             val current = _warmingState.value
             val effInterval = interval ?: current.interval
             val effDuration = duration ?: current.duration
@@ -821,12 +843,8 @@ class OpenCodeChatBackend(
                     if (!effDuration.isNullOrBlank()) put("duration", effDuration)
                 })
             }
-            client.api("PATCH", "/config", body)
-                .onSuccess { res ->
-                    val root = res.obj()?.let { it.o("data") ?: it }
-                    _warmingState.value = root?.get("warming")?.let { parseWarmingStatus(it) }
-                        ?: current.copy(enabled = enabled, interval = effInterval, duration = effDuration, supported = true)
-                }
+            client.api("PATCH", "/config", body, scope)
+                .onSuccess { refreshConfig() }
                 .onFailure { _toasts.tryEmit("无法更新缓存保温设置：${it.message}") }
         }
     }
@@ -993,6 +1011,8 @@ class OpenCodeChatBackend(
         // what is on screen, and the turn's end loads it again
         if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return
         transcript.loadHistory(items, active)
+        permissionScope = scope.takeIf { perms != null }
+        formScope = scope.takeIf { forms != null }
         if (perms != null) {
             transcript.pendingPermissions.clear()
             for (p in perms) permissionOf(p)?.let { transcript.addPermission(it) }
@@ -1530,16 +1550,35 @@ class OpenCodeChatBackend(
     /** [decision]: "once", "always" or "reject". */
     fun replyPermission(requestId: String, decision: String, message: String? = null) {
         backendScope.launch(worker) {
-            val perm = transcript.pendingPermissions[requestId]
-            val sid = perm?.sessionId?.ifBlank { null } ?: attachedId ?: return@launch
-            transcript.removePermission(requestId, rejected = decision == "reject")
-            emitNow()
-            client.post("/session/$sid/permission/$requestId/reply", buildJsonObject {
-                put("decision", decision)
-                if (!message.isNullOrBlank()) put("message", message)
-            }).onFailure { e ->
-                _toasts.tryEmit("无法回复请求：${e.message}")
-                reload(sid)
+            val perm = transcript.pendingPermissions[requestId] ?: return@launch
+            val sid = perm.sessionId
+            val scope = permissionScope
+            if (scope == null || !isCurrentNativeSession(sid) || decision !in setOf("once", "always", "reject")) {
+                _toasts.tryEmit("审批状态尚未同步，请刷新后再操作。")
+                return@launch
+            }
+            val key = sid to requestId
+            if (!pendingInteractionRequests.add(key)) return@launch
+            try {
+                val pending = client.get("/session/$sid/permission", scope).getOrThrow().obj().a("data")
+                    ?: error("无法确认待审批请求。")
+                check(pending.any { it.obj()?.let(::permissionOf) == perm } &&
+                    isCurrentNativeSession(sid) && permissionScope == scope &&
+                    transcript.pendingPermissions[requestId] == perm) { "审批请求已变化，请重新审阅。" }
+                client.post("/session/$sid/permission/$requestId/reply", buildJsonObject {
+                    put("decision", decision)
+                    if (!message.isNullOrBlank()) put("message", message)
+                }, scope).getOrThrow()
+                if (isCurrentNativeSession(sid) && permissionScope == scope) {
+                    transcript.removePermission(requestId, rejected = decision == "reject")
+                    emitNow()
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _toasts.tryEmit("审批结果未确认：${e.message}。请检查状态，不会自动重试。")
+            } finally {
+                pendingInteractionRequests.remove(key)
+                if (isCurrentNativeSession(sid) && permissionScope == scope) reload(sid)
             }
         }
     }
@@ -1583,22 +1622,49 @@ class OpenCodeChatBackend(
                     }
                 }
             }
-            transcript.removeForm(form.id)
-            emitNow()
-            client.post("/session/${form.sessionId}/form/${form.id}/reply", buildJsonObject { put("answer", answer) })
-                .onFailure { e ->
-                    _toasts.tryEmit("无法发送答复：${e.message}")
-                    reload(form.sessionId)
-                }
+            settleForm(form, answer)
         }
     }
 
     fun cancelChoices(toolCall: ToolCall) {
         backendScope.launch(worker) {
             val form = transcript.pendingForms.values.firstOrNull { OpenCodeTranscript.formToolId(it.id) == toolCall.id } ?: return@launch
-            transcript.removeForm(form.id)
-            emitNow()
-            client.api("DELETE", "/session/${form.sessionId}/form/${form.id}")
+            settleForm(form, null)
+        }
+    }
+
+    private suspend fun settleForm(form: OpenCodeTranscript.Form, answer: JsonObject?) {
+        val sid = form.sessionId
+        val scope = formScope
+        if (scope == null || !isCurrentNativeSession(sid)) {
+            _toasts.tryEmit("表单状态尚未同步，请刷新后再操作。")
+            return
+        }
+        val key = sid to form.id
+        if (!pendingInteractionRequests.add(key)) return
+        try {
+            val pending = client.get("/session/$sid/form", scope).getOrThrow().obj().a("data")
+                ?: error("无法确认原生表单状态。")
+            check(pending.any { raw ->
+                val item = raw.obj()
+                item.str("id") == form.id && item.str("sessionID") == sid &&
+                    item.o("state").str("status") == "pending" &&
+                    item.a("fields")?.mapNotNull { it.obj() } == form.fields
+            } && isCurrentNativeSession(sid) && formScope == scope &&
+                transcript.pendingForms[form.id] == form) { "表单已变化，请重新审阅。" }
+            val route = "/session/$sid/form/${form.id}"
+            if (answer == null) client.api("DELETE", route, location = scope).getOrThrow()
+            else client.post("$route/reply", buildJsonObject { put("answer", answer) }, scope).getOrThrow()
+            if (isCurrentNativeSession(sid) && formScope == scope) {
+                transcript.removeForm(form.id)
+                emitNow()
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            _toasts.tryEmit("表单操作未确认：${e.message}。请检查状态，不会自动重试。")
+        } finally {
+            pendingInteractionRequests.remove(key)
+            if (isCurrentNativeSession(sid) && formScope == scope) reload(sid)
         }
     }
 
@@ -1745,6 +1811,7 @@ class OpenCodeChatBackend(
                 return
             }
             "plugin.updated" -> { _nativePluginRevision.value += 1; return }
+            "config.updated" -> { refreshConfig(); return }
             "skill.updated", "command.updated" -> refreshSlashCommands()
             "session.created", "session.deleted", "session.forked", "session.archived", "session.unarchived" -> scheduleRefresh()
             "session.moved" -> {

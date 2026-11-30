@@ -101,3 +101,7 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 ## 阶段十九：OpenCode 原生插件库存与更新
 
 核对 [官方插件协议](https://github.com/anomalyco/opencode/blob/dev/packages/protocol/src/groups/plugin.ts)、[插件状态 schema](https://github.com/anomalyco/opencode/blob/dev/packages/schema/src/plugin.ts)、[handler](https://github.com/anomalyco/opencode/blob/dev/packages/server/src/handlers/plugin.ts) 与 [更新服务](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/plugin/update.ts)；社区迁移矩阵将 plugin.list 列为诊断能力。公共扩展已有 Skills/AGY 插件安装，OpenCode native plugin inventory 未接入。本阶段复用 OpenCode Skills 页面并区分原生插件库存，接入 plugin.list/check/update 及 plugin.updated 事件。绑定显式项目目录及原生代次，显示来源/版本/加载状态/能力；仅更新库存已声明且过期的包目标，复核状态并确认当前无活动会话，官方执行包更新及 reload。不执行桌面 GUI CommonJS、不新增包安装器、不绕过配置实现 install/remove。官方 check 可能在注册表查询失败时返回缓存值，不把未标记 outdated 视为已证实最新。无跨客户端原子锁，且更新可能影响其他位置；需真机核验。未构建、未运行测试。
+
+## 阶段二十：协议收口与交互确认
+
+对照官方 session、permission、form、config 协议及社区 OC2 validate_openapi，将现有会话更新/删除/分叉、模型与 Agent 切换、命令、表单、配置读取和标题生成纳入原生能力检查。审批与表单依赖原生读取的服务代次，发送前重新核对待处理记录与当前会话，同一请求本地防重复提交，成功后才移除，失败重新同步而非自动重试。当前 config.get 返回从低到高优先级的配置文档列表，按官方 Config.latest 读取 compaction/warming，保留旧对象兼容；新版 config.update 仅支持 shell，不再发送旧 warming patch 或乐观报告成功。参考 https://github.com/anomalyco/opencode/blob/dev/packages/core/src/config.ts 与 https://github.com/anomalyco/opencode/blob/dev/packages/protocol/src/groups/config.ts 。仍无跨客户端原子 CAS；未构建、未运行测试。独立 glibc Linux 的 OpenCode 专属 Go manager 已退役，Termux、其他旧环境及远程仍保留旧路径；公共服务不在本专项删除范围。

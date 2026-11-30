@@ -360,8 +360,19 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     // actual server generation. Older remote bridges keep their existing wire path.
     private fun optionalOperation(method: String, path: String): String? {
         val p = path.substringBefore('?').split('/').filter { it.isNotEmpty() }
-        if (p.size >= 3 && p[0] == "session") {
+        if (p.size >= 2 && p[0] == "session") {
             return when {
+                p.size == 2 && p[1] != "active" && method == "PATCH" -> "session.update"
+                p.size == 2 && p[1] != "active" && method == "DELETE" -> "session.remove"
+                p.size == 3 && p[2] == "fork" && method == "POST" -> "session.fork"
+                p.size == 3 && p[2] == "agent" && method == "POST" -> "session.switchAgent"
+                p.size == 3 && p[2] == "model" && method == "POST" -> "session.switchModel"
+                p.size == 3 && p[2] == "command" && method == "POST" -> "session.command"
+                p.size == 3 && p[2] == "permission" && method == "GET" -> "session.permission.list"
+                p.size == 5 && p[2] == "permission" && p[4] == "reply" && method == "POST" -> "session.permission.reply"
+                p.size == 3 && p[2] == "form" && method == "GET" -> "session.form.list"
+                p.size == 5 && p[2] == "form" && p[4] == "reply" && method == "POST" -> "session.form.reply"
+                p.size == 4 && p[2] == "form" && method == "DELETE" -> "session.form.cancel"
                 p.size == 3 && p[2] == "move" && method == "POST" -> "session.move"
                 p.size == 3 && p[2] == "context" && method == "GET" -> "session.context"
                 p.size == 3 && p[2] == "compact" && method == "POST" -> "session.compact"
@@ -375,6 +386,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             }
         }
         return when {
+            p == listOf("config") && method == "GET" -> "config.get"
+            p == listOf("experimental", "generate", "text") && method == "POST" -> "experimental.generate.text"
             p == listOf("pty") && method == "GET" -> "pty.list"
             p == listOf("pty") && method == "POST" -> "pty.create"
             p.size == 2 && p[0] == "pty" && method == "GET" -> "pty.get"

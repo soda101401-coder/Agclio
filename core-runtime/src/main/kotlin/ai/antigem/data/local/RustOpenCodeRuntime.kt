@@ -61,6 +61,17 @@ object RustOpenCodeRuntime {
         Operation("/api/session/{sessionID}/message", "get", "session.message.list", true),
         Operation("/api/session/{sessionID}/permission", "get", "session.permission.list", true),
         Operation("/api/session/{sessionID}/permission/{requestID}/reply", "post", "session.permission.reply", true),
+        Operation("/api/session/{sessionID}/form", "get", "session.form.list"),
+        Operation("/api/session/{sessionID}/form/{formID}/reply", "post", "session.form.reply"),
+        Operation("/api/session/{sessionID}/form/{formID}", "delete", "session.form.cancel"),
+        Operation("/api/session/{sessionID}", "patch", "session.update"),
+        Operation("/api/session/{sessionID}", "delete", "session.remove"),
+        Operation("/api/session/{sessionID}/fork", "post", "session.fork"),
+        Operation("/api/session/{sessionID}/agent", "post", "session.switchAgent"),
+        Operation("/api/session/{sessionID}/model", "post", "session.switchModel"),
+        Operation("/api/session/{sessionID}/command", "post", "session.command"),
+        Operation("/api/config", "get", "config.get"),
+        Operation("/api/experimental/generate/text", "post", "experimental.generate.text"),
         Operation("/api/permission/saved", "get", "permission.saved.list"),
         Operation("/api/permission/saved/{id}", "patch", "permission.saved.update"),
         Operation("/api/permission/saved/{id}", "delete", "permission.saved.remove"),
@@ -150,7 +161,8 @@ object RustOpenCodeRuntime {
         if (op.id == "pty.connect") return endpoint.opt("x-websocket") == true
         if (op.id !in setOf("session.revert.stage", "session.inbox.update", "session.permission.reply",
                 "pty.create", "pty.update", "session.compact", "permission.saved.update",
-                "experimental.session.import", "session.move", "plugin.check", "plugin.update")) return true
+                "experimental.session.import", "session.move", "plugin.check", "plugin.update",
+                "session.form.reply", "session.switchAgent", "session.switchModel", "session.update")) return true
         val request = resolveSchema(document, endpoint.optJSONObject("requestBody")) ?: return false
         val body = resolveSchema(document,
             request.optJSONObject("content")?.optJSONObject("application/json")?.optJSONObject("schema")) ?: return false
@@ -181,6 +193,11 @@ object RustOpenCodeRuntime {
                 acceptsValues(document, properties.optJSONObject("decision"), setOf("once", "always", "reject")) &&
                 acceptsType(document, properties.optJSONObject("message"), "string")
             "permission.saved.update" -> type("action", "string") && type("resource", "string")
+            "session.form.reply" -> requires("answer") && type("answer", "object")
+            "session.switchAgent" -> requires("agent") && type("agent", "string")
+            "session.switchModel" -> requires("model") && type("model", "object") &&
+                schemaHasProperties(document, properties.optJSONObject("model"), setOf("id", "providerID"))
+            "session.update" -> type("title", "string") && type("archived", "boolean") && type("permissions", "array")
             "plugin.check" -> type("target", "string")
             "plugin.update" -> requires("targets") && type("targets", "array") &&
                 acceptsType(document, arrayItemSchema(document, properties.optJSONObject("targets")), "string")
