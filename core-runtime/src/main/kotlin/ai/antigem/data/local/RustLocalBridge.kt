@@ -108,7 +108,7 @@ object RustLocalBridge {
         internal fun agyHubStatus(): JSONObject = call("/api/local/agy/hub/status")
 
         internal fun agyHubRequest(operation: String, generation: Long): JSONObject {
-            require(operation in setOf("stop", "probe", "diagnostics", "begin-login") && generation > 0)
+            require(operation in setOf("stop", "probe", "diagnostics", "begin-login", "reserve-store", "release-store") && generation > 0)
             return call("/api/local/agy/hub/$operation", JSONObject().put("generation", generation))
                 .also { check(it.optLong("generation", -1L) == generation) { "Hub binding changed" } }
         }

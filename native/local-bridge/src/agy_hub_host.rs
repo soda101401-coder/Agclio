@@ -1,5 +1,5 @@
-//! Explicitly enabled preview routes on the authenticated Android Rust host.
-//! Do not mount in the Go relay or switch the production Hub selection.
+//! Local AGY Hub routes on the authenticated Android Rust host.
+//! Never mount these ownership and storage routes in a remote or Go relay.
 use crate::agy_hub::{HubLaunchPlan, HubManager, HubPhase, HubStatus};
 use crate::agy_hub_accounts::{self, AccountScope};
 use crate::agy_hub_image::{HubLease, PrivateHubImage};
@@ -21,6 +21,7 @@ struct Host {
     directory: Arc<PathBuf>,
     operations: Arc<Mutex<()>>,
     account_scope: Arc<Mutex<Option<(u64, AccountScope)>>>,
+    store_reservation: Arc<Mutex<Option<(u64, HubLease)>>>,
     shutdown: watch::Receiver<bool>,
 }
 
@@ -129,6 +130,9 @@ impl Host {
         let _operation = self.operations.lock().await;
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
+        }
+        if self.store_reservation.lock().await.is_some() {
+            return Err(io::Error::other("Native conversation store is reserved"));
         }
         if self.manager.status().await.is_some_and(|s|
             matches!(s.phase, HubPhase::Starting | HubPhase::Failed)) {
@@ -252,6 +256,52 @@ async fn accounts(State(host): State<Host>, Json(request): Json<agy_hub_accounts
     }
 }
 
+// Keep the same kernel flock used by the Hub supervisor across the
+// Android SQLite/ZIP operation. The Android caller never obtains the path
+// or lock handle from HTTP, and the reservation cannot cross generations.
+async fn reserve_store(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
+    let generation = request.generation;
+    let result = tokio::spawn(async move {
+        let _operation = host.operations.lock().await;
+        if *host.shutdown.borrow() { return Err(io::Error::other("Bridge stopping")); }
+        let status = host.manager.status().await.filter(|s| s.generation == generation)
+            .ok_or_else(|| io::Error::other("Hub generation changed"))?;
+        if !matches!(status.phase, HubPhase::Stopped | HubPhase::Exited(_)) {
+            return Err(io::Error::other("Stop Hub before reserving its store"));
+        }
+        let mut reservation = host.store_reservation.lock().await;
+        if let Some((owner, _)) = reservation.as_ref() {
+            return if *owner == generation { Ok(()) }
+                else { Err(io::Error::other("Store is already reserved")) };
+        }
+        let lease = HubLease::acquire(&host.directory)?;
+        if !matches!(std::fs::symlink_metadata(host.directory.join("agy-hub")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound) {
+            return Err(io::Error::other("Hub cleanup unconfirmed"));
+        }
+        *reservation = Some((generation, lease));
+        Ok(())
+    }).await;
+    match result {
+        Ok(Ok(())) => reply(StatusCode::OK, json!({"success":true,"generation":generation})),
+        _ => failure(StatusCode::CONFLICT, "Native conversation store reservation failed"),
+    }
+}
+
+async fn release_store(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
+    let generation = request.generation;
+    let _operation = host.operations.lock().await;
+    if !host.manager.status().await.is_some_and(|s| s.generation == generation) {
+        return failure(StatusCode::CONFLICT, "Hub generation changed");
+    }
+    let mut reservation = host.store_reservation.lock().await;
+    if reservation.as_ref().is_some_and(|(owner, _)| *owner != generation) {
+        return failure(StatusCode::CONFLICT, "Store reservation changed");
+    }
+    reservation.take();
+    reply(StatusCode::OK, json!({"success":true,"generation":generation}))
+}
+
 async fn diagnostics(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
     match host.manager.diagnostics(request.generation).await {
         Ok((diagnostic, lines, oversized)) => reply(StatusCode::OK, json!({
@@ -288,6 +338,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         manager: Arc::new(HubManager::new(core)?),
         directory: Arc::new(directory), operations: Arc::new(Mutex::new(())),
         account_scope: Arc::new(Mutex::new(None)),
+        store_reservation: Arc::new(Mutex::new(None)),
         shutdown,
     };
     let stopping = host.clone();
@@ -303,6 +354,8 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/local/agy/hub/probe", post(probe))
         .route("/api/local/agy/hub/diagnostics", post(diagnostics))
         .route("/api/local/agy/hub/accounts", post(accounts))
+        .route("/api/local/agy/hub/reserve-store", post(reserve_store))
+        .route("/api/local/agy/hub/release-store", post(release_store))
         .route("/api/local/agy/hub/begin-login", post(begin_login))
         .route("/api/local/agy/hub/login-url", post(login_url))
         .layer(DefaultBodyLimit::max(256 * 1024))

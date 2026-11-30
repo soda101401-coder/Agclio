@@ -194,8 +194,17 @@ object AgyNativeConversationArchive {
                     if (name == "manifest.json") {
                         check(!entry.isDirectory && entry.size in 1..65536)
                         val output = ByteArrayOutputStream()
-                        zip.getInputStream(entry).use { budget.copy(it, output) }
-                        check(output.size() <= 65536)
+                        zip.getInputStream(entry).use { stream ->
+                            val manifestBytes = ByteArray(65537)
+                            var count = 0
+                            while (count < manifestBytes.size) {
+                                val n = stream.read(manifestBytes, count, manifestBytes.size - count)
+                                if (n < 0) break
+                                count += n
+                            }
+                            check(count in 1..65536 && count.toLong() == entry.size) { "Invalid manifest size" }
+                            output.write(manifestBytes, 0, count)
+                        }
                         manifest = JSONObject(output.toString("UTF-8"))
                         continue
                     }
