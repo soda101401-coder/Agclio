@@ -1759,8 +1759,7 @@ class AgyChatBackend(
                     thinkingBudget = thinkingBudget, autoExecutionPolicy = policy,
                     hubUrl = origin.hub,
                     deliveryStrategy = exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
-                    clientMessageId = clientMessageId, rawMedia = entry.media, cloud = conv.isCloud,
-                    boundQueueAction = true
+                    clientMessageId = clientMessageId, rawMedia = entry.media, cloud = conv.isCloud
                 ).getOrThrow()
                 if (queueOrigin() != origin) {
                     notice = "发送已获确认，但账户或连接已变化；未删除旧队列项。"

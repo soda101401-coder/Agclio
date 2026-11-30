@@ -5,6 +5,10 @@ import ai.antigem.data.local.LocalServerManager
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -14,6 +18,39 @@ import java.util.concurrent.TimeUnit
 object AgyOkHttpClient {
     // how long a request waits for the hub's CSRF token when the hub is starting / just came up
     private const val CSRF_WAIT_MS = 10_000L
+
+    // Compatibility callers select their current endpoint at call creation;
+    // the base client retains shared resources, not the initial URL/protocol.
+    fun forHub(hub: HttpUrl): OkHttpClient {
+        val bridge = AuthPreferences.currentBridgeHttpUrl
+        val framed = AuthPreferences.currentFramedHeader
+        val edge = AuthPreferences.edgeHeader()
+        val rustOwned = LocalServerManager.ownsAgyHub()
+        val rpc = LocalServerManager.currentAgyHubRpcBinding()
+        fun verify() {
+            val selected = AuthPreferences.currentHubUrl.ifBlank { AuthPreferences.DEFAULT_HUB_URL }
+            val normalized = (if (selected.contains("://")) selected else "http://$selected").trimEnd('/').toHttpUrl()
+            if (hub != normalized || bridge != AuthPreferences.currentBridgeHttpUrl ||
+                framed != AuthPreferences.currentFramedHeader || edge != AuthPreferences.edgeHeader() ||
+                rustOwned != LocalServerManager.ownsAgyHub() ||
+                (rustOwned && (rpc == null || !LocalServerManager.isCurrentAgyHubRpcBinding(rpc)))) {
+                throw IOException("Hub connection changed")
+            }
+        }
+        val builder = client.newBuilder()
+            .protocols(if (hub.isHttps) listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1)
+                else listOf(okhttp3.Protocol.H2_PRIOR_KNOWLEDGE))
+        if (rustOwned) builder.proxy(java.net.Proxy.NO_PROXY)
+        builder.interceptors().add(0, Interceptor { chain ->
+            verify()
+            val target = chain.request().url
+            if (target.scheme != hub.scheme || target.host != hub.host || target.port != hub.port)
+                throw IOException("Hub endpoint changed")
+            val response = chain.proceed(chain.request())
+            try { verify(); response } catch (failure: Exception) { response.close(); throw failure }
+        })
+        return builder.build()
+    }
 
     val client: OkHttpClient by lazy {
         val dispatcher = Dispatcher().apply {
@@ -41,7 +78,8 @@ object AgyOkHttpClient {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS) // Indefinite read timeout for streaming
             .writeTimeout(30, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
+            .retryOnConnectionFailure(false)
+            .followRedirects(false).followSslRedirects(false)
 
         builder.addInterceptor { chain ->
                 val hubUrl = AuthPreferences.currentHubUrl

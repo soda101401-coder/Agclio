@@ -250,3 +250,6 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 - Android `AgyAccounts` 复用原 UI、NotSavedException 与回调，Rust 所有权期间不再调用 Go 账户端点；读取当前文件型账户与原生认证对照。切换/添加新账号由 LocalServerManager 串行预检、停止、原子修改、重新启动同一 CLI，并在 30s 内用原生账户身份或退出状态确认后返回成功；保留 Linux 环境租约贯穿事务。对已知执行中 AGY（包括 ACP）拒绝切换，不覆盖系统 keyring 未确认账户，不自动重试写入或回退 Go。手动外部 CLI 并发写入尚无完整互斥保证；真机验收未完成。未构建、未测试。
 
 - 账户事件递增执行身份版本，失效旧异步账户读取；Rust 选中时账户页不再提示在已知 AGY/ACP 任务运行中强制切换，要求先停止任务。恢复观察器保留刚确认的原生就绪结果。远程/旧 Go 行为保持兼容。未构建、未测试。
+
+### Hub transport convergence
+- 共同开发分支 2b3df10 已整合到 Hub 暂存分支，保留原生 Linux lease 统一确认、Claude/OpenCode 变更与公共服务。普通聊天 StartCascade/SendUserCascadeMessage/Cancel/HandleInteraction/ResolveOutstandingSteps 均复用账户绑定 RPC，StreamAgentStateUpdates 使用实例与账户守卫流；移除发送队列专用传输分支。审批失败不再自动扩大为 ResolveOutstandingSteps。剩余兼容 Wire getter 按当前 URL 生成客户端，保留共享连接池，禁用自动重试和重定向；非聊天旧流的逐帧身份保护仍待统一。未构建、未测试。

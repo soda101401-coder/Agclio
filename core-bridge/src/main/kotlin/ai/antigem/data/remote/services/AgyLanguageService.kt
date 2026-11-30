@@ -32,27 +32,20 @@ import java.io.IOException
  * Single shared typed entrypoint for Antigravity LanguageServerService gRPC APIs.
  * Connects to the active Hub URL using the shared OkHttpClient connection pool.
  */
-val AgyLanguageService: LanguageServerServiceClient by lazy {
-    val hubUrl = AuthPreferences.currentHubUrl.ifBlank { AuthPreferences.DEFAULT_HUB_URL }
-    val normalizedUrl = if (!hubUrl.startsWith("http://") && !hubUrl.startsWith("https://")) {
-        "http://$hubUrl"
-    } else {
-        hubUrl
-    }.trimEnd('/')
-
-    GrpcLanguageServerServiceClient(
-        GrpcClient.Builder()
-            .client(AgyOkHttpClient.client)
-            .baseUrl(normalizedUrl)
-            .build()
-    )
-}
+val AgyLanguageService: LanguageServerServiceClient
+    get() {
+        val hub = boundHubEndpoint(AuthPreferences.currentHubUrl.ifBlank { AuthPreferences.DEFAULT_HUB_URL })
+        return GrpcLanguageServerServiceClient(
+            GrpcClient.Builder().client(AgyOkHttpClient.forHub(hub))
+                .baseUrl(hub.toString().trimEnd('/')).build()
+        )
+    }
 
 private fun boundHubEndpoint(value: String) =
     (if (value.contains("://")) value else "http://$value").trimEnd('/').toHttpUrl()
 
 /** Bound unary RPCs target the selected Hub only, never an ACP process.
- * Bind URL, bridge status token and headers per operation; the shared legacy language service retains its original base URL after endpoint switches.
+ * Bind URL, bridge status token and headers per operation. The remaining compatibility getter also binds its selected endpoint per call.
  */
 internal suspend fun <T> withAgyHub(hubUrl: String, block: (LanguageServerServiceClient) -> T): Result<T> =
     withAgyHubTimeout(hubUrl, 25, block = block)
@@ -138,6 +131,7 @@ internal fun <Req : Any, Resp : Any> boundAgyHubStream(
 ): Flow<Resp> = kotlinx.coroutines.flow.channelFlow {
     val bound = openBoundAgyHub(hubUrl, 0, strictAccount = true)
     try {
+        bound.verify()
         val (requests, responses) = open(bound.client).executeIn(this)
         val guard = launch {
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
@@ -194,7 +188,6 @@ suspend fun <Req : Any, Resp : Any> GrpcCall<Req, Resp>.executeSafely(
     // the token this call goes out with: a rejection only drops the cached token if it is still this one
     val tokenAtStart = AgyCsrfManager.instance.token
     return try {
-    val reqStr = request.toString().take(120)
     val res = execute(request)
     Result.success(res)
 } catch (e: CancellationException) {
@@ -231,7 +224,6 @@ fun <Req : Any, Resp : Any> GrpcStreamingCall<Req, Resp>.asFlowSafely(
     request: Req
 ): Flow<Resp> = callbackFlow {
     val tokenAtStart = AgyCsrfManager.instance.token
-    val reqStr = request.toString().take(120)
     val (requestChannel, responseChannel) = executeIn(this)
     try {
         requestChannel.send(request)
