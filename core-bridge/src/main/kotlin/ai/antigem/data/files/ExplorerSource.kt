@@ -9,7 +9,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.coroutines.coroutineContext
 
@@ -211,44 +210,160 @@ object PhoneSource : ExplorerSource {
         FsResult(failed == 0, error = if (failed > 0) "无法删除 $failed 项" else null, failed = failed, count = done, completedPaths = completed)
     }
 
+    private val archiveEntryLimit = 100_000
+    private val archiveByteLimit = 8L * 1024 * 1024 * 1024
+
+    private fun publishUnique(staged: File, directory: File, name: String): File {
+        repeat(10_000) {
+            val candidate = uniqueFile(directory, name)
+            try {
+                java.nio.file.Files.move(staged.toPath(), candidate.toPath())
+                return candidate
+            } catch (_: java.nio.file.FileAlreadyExistsException) {
+                // A concurrent writer claimed this name. Never overwrite it.
+            }
+        }
+        throw java.io.IOException("无法保留唯一目标名称")
+    }
+
     override suspend fun compress(sources: List<String>, target: String): FsResult = withContext(Dispatchers.IO) {
-        val out = uniqueFile(resolve(target).parentFile ?: File(home), resolve(target).name)
-        var count = 0
-        runCatching {
-            ZipOutputStream(out.outputStream().buffered()).use { zip ->
-                for (s in sources) {
-                    val root = resolve(s)
-                    for (f in root.walkTopDown()) {
+        var staged: File? = null
+        try {
+            val requested = resolve(target)
+            val directory = (requested.parentFile ?: File(home)).canonicalFile
+            require(directory.isDirectory && sources.isNotEmpty()) { "无效压缩目标或源文件" }
+            val roots = sources.map { resolve(it).absoluteFile }
+            val names = mutableSetOf<String>()
+            for (root in roots) {
+                require(root.exists() && root.name.isNotBlank() && names.add(root.name)) { "源文件不存在或压缩名称重复" }
+                require(!java.nio.file.Files.isSymbolicLink(root.toPath())) { "不支持压缩符号链接" }
+                require(!root.isDirectory || !directory.toPath().startsWith(root.canonicalFile.toPath())) { "不能将压缩包生成在被压缩的文件夹内部" }
+            }
+            val temporary = File.createTempFile(".agclio-archive-", ".part", directory)
+            staged = temporary
+            var entries = 0
+            var count = 0
+            var total = 0L
+            val buffer = ByteArray(64 * 1024)
+            ZipOutputStream(temporary.outputStream().buffered()).use { zip ->
+                for (root in roots) {
+                    for (file in root.walkTopDown().maxDepth(129).onFail { _, error -> throw error }) {
                         coroutineContext.ensureActive()
-                        val rel = root.name + f.absolutePath.removePrefix(root.absolutePath).let { if (f.isDirectory) "$it/" else it }
-                        zip.putNextEntry(ZipEntry(rel))
-                        if (f.isFile) { FileInputStream(f).use { it.copyTo(zip) }; count++ }
+                        require(++entries <= archiveEntryLimit) { "压缩文件数量超过限制" }
+                        require(!java.nio.file.Files.isSymbolicLink(file.toPath())) { "不支持压缩符号链接" }
+                        val relative = root.toPath().relativize(file.toPath())
+                        require(relative.nameCount < 129 && (file.isDirectory || file.isFile)) { "文件目录过深或包含特殊文件" }
+                        val name = root.name + file.absolutePath.removePrefix(root.absolutePath) + if (file.isDirectory) "/" else ""
+                        zip.putNextEntry(ZipEntry(name))
+                        if (file.isFile) {
+                            val before = file.length()
+                            val modified = file.lastModified()
+                            var bytes = 0L
+                            FileInputStream(file).use { input ->
+                                while (true) {
+                                    coroutineContext.ensureActive()
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    bytes += n
+                                    total += n
+                                    require(total <= archiveByteLimit && bytes <= before) { "压缩大小超过限制或源文件已改变" }
+                                    zip.write(buffer, 0, n)
+                                }
+                            }
+                            require(bytes == before && file.length() == before && file.lastModified() == modified) { "源文件在压缩期间发生变化" }
+                            count++
+                        }
                         zip.closeEntry()
                     }
                 }
             }
-            FsResult(true, out.absolutePath, count = count)
-        }.getOrElse { e -> out.delete(); FsResult(false, error = e.message ?: "压缩失败") }
+            coroutineContext.ensureActive()
+            val published = publishUnique(temporary, directory, requested.name)
+            FsResult(true, published.absolutePath, count = count)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            FsResult(false, error = e.message ?: "压缩失败")
+        } finally {
+            staged?.delete()
+        }
     }
 
     override suspend fun extract(path: String, targetDir: String?): FsResult = withContext(Dispatchers.IO) {
         val zipFile = resolve(path)
         if (!zipFile.name.endsWith(".zip", true)) return@withContext FsResult(false, error = "在本机存储上只能解压 ZIP 文件")
-        val base = targetDir?.let(::resolve) ?: uniqueFile(zipFile.parentFile ?: File(home), zipFile.nameWithoutExtension)
-        var count = 0
-        runCatching {
-            ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
-                while (true) {
-                    val e = zip.nextEntry ?: break
+        var staged: File? = null
+        try {
+            val directory = (targetDir?.let(::resolve) ?: zipFile.parentFile ?: File(home)).canonicalFile
+            require(directory.isDirectory) { "无效解压目录" }
+            val stage = java.nio.file.Files.createTempDirectory(directory.toPath(), ".agclio-extract-").toFile()
+            staged = stage
+            var count = 0
+            var entries = 0
+            var total = 0L
+            val buffer = ByteArray(64 * 1024)
+            val names = mutableSetOf<String>()
+            java.util.zip.ZipFile(zipFile).use { archive ->
+                require(archive.size() <= archiveEntryLimit) { "压缩包文件数量超过限制" }
+                val iterator = archive.entries()
+                while (iterator.hasMoreElements()) {
                     coroutineContext.ensureActive()
-                    val f = File(base, e.name)
-                    // never write outside the target folder ("zip slip")
-                    if (!f.canonicalPath.startsWith(base.canonicalPath + File.separator) && f.canonicalPath != base.canonicalPath) continue
-                    if (e.isDirectory) f.mkdirs() else { f.parentFile?.mkdirs(); f.outputStream().use { zip.copyTo(it) }; count++ }
+                    val entry = iterator.nextElement()
+                    val name = entry.name.trimEnd('/')
+                    val parts = name.split('/')
+                    require(++entries <= archiveEntryLimit && parts.size <= 128 &&
+                        parts.all { it.isNotBlank() && it != "." && it != ".." && '\\' !in it && '\u0000' !in it } &&
+                        names.add(name)) { "压缩包包含不安全路径或重复条目" }
+                    val file = File(stage, name)
+                    require(file.canonicalFile == file && file.toPath().startsWith(stage.toPath())) { "无效解压路径" }
+                    if (entry.isDirectory) {
+                        require(file.mkdirs() || file.isDirectory) { "无法创建解压目录" }
+                    } else {
+                        val parent = checkNotNull(file.parentFile)
+                        require(parent.mkdirs() || parent.isDirectory) { "无法创建解压目录" }
+                        require(file.createNewFile()) { "压缩包条目冲突" }
+                        require(entry.size >= 0 && entry.size <= archiveByteLimit - total) { "解压大小超过限制" }
+                        var bytes = 0L
+                        val crc = java.util.zip.CRC32()
+                        archive.getInputStream(entry).use { input ->
+                            file.outputStream().buffered().use { output ->
+                                while (true) {
+                                    coroutineContext.ensureActive()
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    bytes += n
+                                    total += n
+                                    require(total <= archiveByteLimit && bytes <= entry.size) { "解压大小超过限制" }
+                                    crc.update(buffer, 0, n)
+                                    output.write(buffer, 0, n)
+                                }
+                            }
+                        }
+                        require(bytes == entry.size && crc.value == entry.crc) { "压缩包文件校验失败" }
+                        count++
+                    }
                 }
             }
-            FsResult(true, base.absolutePath, count = count)
-        }.getOrElse { e -> FsResult(false, error = e.message ?: "解压失败") }
+            coroutineContext.ensureActive()
+            if (targetDir == null) {
+                val published = publishUnique(stage, directory, zipFile.nameWithoutExtension.ifBlank { "archive" })
+                FsResult(true, published.absolutePath, count = count)
+            } else {
+                // As on the Rust service, publish validated top-level entries
+                // under unused names; never overwrite pre-existing user files.
+                for (entry in checkNotNull(stage.listFiles())) {
+                    coroutineContext.ensureActive()
+                    publishUnique(entry, directory, entry.name)
+                }
+                FsResult(true, directory.absolutePath, count = count)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            FsResult(false, error = e.message ?: "解压失败")
+        } finally {
+            staged?.deleteRecursively()
+        }
     }
 
     override suspend fun archiveEntries(path: String): Result<Pair<List<ArchiveEntry>, Boolean>> = withContext(Dispatchers.IO) {
@@ -256,16 +371,16 @@ object PhoneSource : ExplorerSource {
         if (!f.name.endsWith(".zip", true)) return@withContext Result.failure(Exception("这台手机的存储上只能查看 ZIP 压缩包的内容"))
         runCatching {
             val out = mutableListOf<ArchiveEntry>()
-            var more = false
-            ZipInputStream(f.inputStream().buffered()).use { zip ->
-                while (true) {
-                    val e = zip.nextEntry ?: break
-                    if (out.size >= 500) { more = true; break }
-                    out += ArchiveEntry(e.name, e.size.coerceAtLeast(0), e.isDirectory)
+            java.util.zip.ZipFile(f).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements() && out.size < 500) {
+                    coroutineContext.ensureActive()
+                    val entry = entries.nextElement()
+                    out += ArchiveEntry(entry.name, entry.size.coerceAtLeast(0), entry.isDirectory)
                 }
+                out.toList() to entries.hasMoreElements()
             }
-            out.toList() to more
-        }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
     override suspend fun search(dir: String, query: String, includeHidden: Boolean): Result<Pair<List<ExplorerEntry>, Boolean>> = withContext(Dispatchers.IO) {
@@ -298,7 +413,7 @@ object PhoneSource : ExplorerSource {
 
 /**
  * Copies / moves between the two sides of the Files screen (this phone ⇄ the bridge's machine): files stream through the
- * bridge's raw download and upload, folders are walked. A move deletes the original only after its copy worked.
+ * bridge's raw download and upload, folders are walked. Sources are retained across devices.
  */
 object CrossTransfer {
 
