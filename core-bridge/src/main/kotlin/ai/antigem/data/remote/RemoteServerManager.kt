@@ -44,6 +44,7 @@ object RemoteServerManager {
 
     private const val TAG = "RemoteServerManager"
     private const val TMUX_SESSION = "antigem-bridge"
+    private const val RUST_TMUX_SESSION = "agclio-rust-bridge"
 
     data class SshState(val connected: Boolean, val message: String)
 
@@ -123,7 +124,12 @@ object RemoteServerManager {
         if (pendingOps.isNotEmpty() || opLock.isLocked) return
         val st = LocalServerManager.status.value
         if (st is LocalServerStatus.Starting || st is LocalServerStatus.Stopping) return
-        if (bridgeReachable()) {
+        val ctx = appContext
+        val reachable = if (ctx != null && rustSelected(ctx)) {
+            val s = control?.takeIf { it.isConnected }
+            s != null && runCatching { rustOwned(s, ctx) && rustCodexReady() }.getOrDefault(false)
+        } else bridgeReachable()
+        if (reachable) {
             downStrikes = 0
             if (st !is LocalServerStatus.Running) LocalServerManager.publishRemoteStatus(LocalServerStatus.Running())
         } else if (st is LocalServerStatus.Running && ++downStrikes >= 2) {
@@ -403,7 +409,7 @@ object RemoteServerManager {
             "noexec" -> throw IllegalStateException("服务器上的桥接没有执行权限。请在服务器上运行：chmod +x $path")
             else -> {
                 val arch = exec(s, "uname -m").second.trim().ifBlank { "未知 CPU" }
-                val build = when (arch) {
+                val build = if (isRustBridgePath(path)) "Linux agclio-local-bridge ($arch)" else when (arch) {
                     "x86_64", "amd64" -> "agy_ide_bridge_linux_amd64"
                     "aarch64", "arm64" -> "agy_ide_bridge_linux_arm64"
                     else -> "适用于 $arch 的 Linux 版本"
@@ -464,6 +470,122 @@ object RemoteServerManager {
             fi
             true
         """.trimIndent()
+    }
+
+    // Explicit opt-in using the existing remote binary path field. Do not
+    // silently change the default legacy deployment or launch unsupported agents.
+    internal fun isRustBridgePath(path: String): Boolean =
+        path.substringAfterLast('/') == "agclio-local-bridge"
+
+    private fun rustSelected(context: Context): Boolean =
+        isRustBridgePath(effectiveBridgeBin(AuthPreferences.getInstance(context)))
+
+    private fun rustStatus(path: String = "/api/status"): org.json.JSONObject? = runCatching {
+        val request = Request.Builder()
+            .url(AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + path).get().build()
+        AgyBridgeService.instance.fastClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) null else response.body?.string()?.let { org.json.JSONObject(it) }
+        }
+    }.getOrNull()
+
+    private fun rustPanePid(s: Session): Long? {
+        val (code, output) = exec(s, "tmux display-message -p -t $RUST_TMUX_SESSION '#{pane_pid}'", 8_000)
+        return if (code == 0) output.trim().toLongOrNull()?.takeIf { it > 1 } else null
+    }
+
+    private fun rustSessionExists(s: Session): Boolean {
+        val (code, _) = exec(s, "tmux has-session -t $RUST_TMUX_SESSION 2>/dev/null", 8_000)
+        check(code == 0 || code == 1) { "无法确认 Rust 远程服务的 tmux 状态。" }
+        return code == 0
+    }
+
+    private fun rustOwned(s: Session, context: Context): Boolean {
+        if (!rustSelected(context)) return false
+        val pid = rustPanePid(s) ?: return false
+        val status = rustStatus() ?: return false
+        val caps = status.optJSONArray("capabilities") ?: return false
+        return status.optString("backend") == "rust" && status.optLong("pid") == pid &&
+            (0 until caps.length()).any { caps.optString(it) == "server-managed-v1" }
+    }
+
+    private fun rustCodexReady(): Boolean =
+        rustStatus("/api/codex/status")?.let { it.optBoolean("success") && it.optBoolean("running") } == true
+
+    internal fun rustLaunchCommand(bin: String, home: String, core: String, codex: String, tokenFile: String, port: Int): String {
+        require(port in 1..65535)
+        return "exec ${q(bin)} --server-managed --port $port --token-file ${q(tokenFile)}" +
+            " --home-dir ${q(home)} --codex-stdio ${q(core)} ${q(codex)}"
+    }
+
+    private suspend fun stopRustServer(s: Session, context: Context) {
+        if (!rustSessionExists(s)) {
+            check(!serverLoopbackHealthy(s, plan(context).bridgePort)) {
+                "端口上仍有服务，但不属于应用管理的 Rust tmux 会话；请在服务器上确认。"
+            }
+            return
+        }
+        check(rustOwned(s, context)) { "无法确认 Rust 远程进程身份或认证，未停止任何进程。" }
+        val request = Request.Builder()
+            .url(AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/shutdown")
+            .post("{}".toRequestBody(null)).build()
+        val accepted = AgyBridgeService.instance.fastClient.newCall(request).execute().use { response ->
+            response.isSuccessful && response.body?.string()?.let { org.json.JSONObject(it).optBoolean("success") } == true
+        }
+        check(accepted) { "Rust 远程服务没有接受关闭请求。" }
+        repeat(20) {
+            if (!rustSessionExists(s) && !serverLoopbackHealthy(s, plan(context).bridgePort)) return
+            delay(500)
+        }
+        error("Rust 远程服务退出尚未确认；未强制结束其他进程。")
+    }
+
+    private suspend fun startRustServer(context: Context, s: Session, force: Boolean) {
+        val p = plan(context)
+        check(p.bind == "127.0.0.1") { "Rust 远程服务仅支持 SSH 隧道或回环反向代理。" }
+        check(ai.antigem.data.agent.AgentPreferences.enabledSync(context) == setOf(ai.antigem.domain.model.AgentKind.CODEX)) {
+            "Rust 远程模式当前只接通 Codex 核心协议；请先仅启用 Codex。"
+        }
+        check(exec(s, "command -v tmux >/dev/null && command -v curl >/dev/null").first == 0) {
+            "Rust 远程服务需要服务器安装 tmux 和 curl。"
+        }
+        val home = serverHome(s)
+        val bin = ensureBridgeBinary(context, s, home)
+        check(bin.startsWith('/')) { "Rust 桥接路径必须是绝对路径或 ~/ 路径。" }
+        val dir = bin.substringBeforeLast('/')
+        val core = "$dir/agclio-runtime-core"
+        val token = "$dir/bridge.token"
+        val log = "$dir/bridge.log"
+        val prefs = AuthPreferences.getInstance(context)
+        val codex = agentPathOrNull(s, expandHome(effectiveCodexBin(prefs), home))
+            ?: error("服务器上的 Codex CLI 尚未安装或不可执行。")
+        val checkFiles = "test -x ${q(core)} && test -f ${q(token)} && test ! -L ${q(token)}" +
+            " && test \"\$(stat -c %a ${q(token)})\" = 600" +
+            " && test \"\$(stat -c %u ${q(token)})\" = \"\$(id -u)\""
+        check(exec(s, checkFiles).first == 0) {
+            "请在 Rust 桥接目录安装 agclio-runtime-core，并准备权限 600 的 bridge.token（与应用令牌相同）。"
+        }
+        if (rustSessionExists(s)) {
+            check(rustOwned(s, context)) { "已有 Rust tmux 会话，但无法确认服务身份；未停止或覆盖。" }
+            if (!force) {
+                check(rustCodexReady()) { "Rust 服务已启动，但 Codex 尚未就绪。" }
+                return
+            }
+            stopRustServer(s, context)
+        }
+        check(!serverLoopbackHealthy(s, p.bridgePort) && !bridgeReachable()) {
+            "当前端口或应用地址已有服务；请先停止旧服务，不会自动替换。"
+        }
+        val command = "umask 077; export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\"; " +
+            "cd ${q(home)} && " + rustLaunchCommand(bin, home, core, codex, token, p.bridgePort) +
+            " >> ${q(log)} 2>&1"
+        val (code, _) = exec(s, "tmux new-session -d -s $RUST_TMUX_SESSION ${q(command)}", 30_000)
+        check(code == 0) { "无法创建 Rust 远程 tmux 会话。" }
+        repeat(40) {
+            if (rustOwned(s, context) && rustCodexReady()) return
+            check(rustSessionExists(s)) { "Rust 远程进程已退出，请查看 $log。" }
+            delay(500)
+        }
+        error("Rust 远程服务或 Codex 尚未通过认证就绪检查，请查看 $log。")
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -533,6 +655,15 @@ object RemoteServerManager {
                 val s = session()
                 val p = plan(context)
                 val prefs = AuthPreferences.getInstance(context)
+
+                if (rustSelected(context)) {
+                    startRustServer(context, s, force)
+                    LocalServerManager.publishRemoteStatus(LocalServerStatus.Running())
+                    syncTunnels(s)
+                    _detail.value = ""
+                    refreshLogInternal(context, s)
+                    return@withContext
+                }
 
                 if (!force) {
                     if (bridgeReachable()) {
@@ -616,7 +747,10 @@ object RemoteServerManager {
                 val ctx = appContext
                 // try to bring SSH back if it dropped: stopping through the tmux session is the reliable way
                 val s = runCatching { session() }.getOrNull()
-                if (s != null && ctx != null) {
+                if (ctx != null && rustSelected(ctx)) {
+                    check(s != null) { "SSH 未连接，无法确认 Rust 远程进程身份。" }
+                    stopRustServer(s, ctx)
+                } else if (s != null && ctx != null) {
                     stopServerProcesses(s, ctx, graceful = true)
                 } else {
                     gracefulShutdownOverHttp()

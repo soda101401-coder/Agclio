@@ -82,6 +82,7 @@ async fn status(State(state): State<BridgeState>) -> Json<serde_json::Value> {
         "backend": "rust",
         "mode": "standalone",
         "uptime": state.started.elapsed().as_secs_f64(),
+        "pid": std::process::id(),
         "timestamp": timestamp(),
         "version": state.version,
         "capabilities": state.capabilities,

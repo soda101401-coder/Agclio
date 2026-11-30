@@ -203,6 +203,12 @@ Use a separate SSH shell to verify `/api/health`, authenticated `/api/status`, a
 
 The isolated HOME and distinct port prevent a verification process from competing with the live legacy service for persistent data or its listener. Do not migrate a live HOME or change the default SSH binary until remote Agent protocol parity, process ownership, architecture-specific component installation and existing-data compatibility have passed end-to-end validation. The legacy instructions below remain applicable to full remote Agent service.
 
+### Explicit Android SSH integration (Codex only)
+
+For a separate server configuration, install the matching Linux `agclio-local-bridge` and `agclio-runtime-core` binaries side by side, and install Codex CLI on the server. Configure the existing **Bridge binary on the server** field to the absolute path or `~/...` path ending in `agclio-local-bridge`; keep the legacy default unchanged for other Agent configurations. Place `bridge.token` beside the binaries, containing the same 12-character token as the app, mode 0600 and owned by the SSH user. Do not put the token in command-line arguments. Enable only Codex and choose SSH tunnel or loopback reverse proxy. The server requires tmux and curl.
+
+The app starts a dedicated `agclio-rust-bridge` tmux session using the existing Rust Codex stdio routes. It requires authenticated status, the tmux pane PID and the server-managed capability to match, and Codex to report running. Shutdown is authenticated and confirmed; no legacy process or arbitrary port owner is killed. Do not switch a live legacy deployment without stopping it first. Codex CLI install/update, individual Agent restart and Cloud, other Agent backends, and complete remote business parity still require migration and real-server testing. This opt-in does not replace the legacy default.
+
 ---
 
 ## 3. Get the bridge binary on the server

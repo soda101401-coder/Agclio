@@ -5,6 +5,21 @@ import org.junit.Test
 
 class BridgeModuleTest {
     @Test
+    fun rustRemoteRequiresExplicitBinaryAndQuotesLaunchArguments() {
+        assertTrue(RemoteServerManager.isRustBridgePath("~/.antigem/agclio-local-bridge"))
+        assertTrue(!RemoteServerManager.isRustBridgePath("~/.antigem/agy_ide_bridge"))
+        val command = RemoteServerManager.rustLaunchCommand(
+            "/home/user's dir/agclio-local-bridge", "/home/user's dir",
+            "/home/user's dir/agclio-runtime-core", "/usr/bin/codex",
+            "/home/user's dir/bridge.token", 1234
+        )
+        assertTrue(command.startsWith("exec "))
+        assertTrue(command.contains("--server-managed --port 1234 --token-file "))
+        assertTrue(command.contains(RemoteServerManager.q("/home/user's dir/bridge.token")))
+        assertTrue(command.contains("--codex-stdio "))
+    }
+
+    @Test
     fun slashCommandsCache_hasBuiltInCommands() {
         assertTrue(SlashCommandsCache.BUILTIN_COMMANDS.isNotEmpty())
     }
