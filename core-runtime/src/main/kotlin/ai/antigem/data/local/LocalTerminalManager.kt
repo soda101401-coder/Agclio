@@ -1521,8 +1521,6 @@ object LocalTerminalManager {
                 _restoreStatus.value = failure.message?.takeIf { it.isNotBlank() } ?: "终端恢复失败"
             }
             _sessions.value
-        } finally {
-            _isSyncingTmux.value = false
         }
     }
 
@@ -1603,10 +1601,13 @@ object LocalTerminalManager {
         val (host, port, user, pass) = ssh
         _isSyncingTmux.value = true
         Log.d(TAG, "[Manager] Probing remote tmux windows...")
-        val discoveredWindows = withContext(Dispatchers.IO) {
-            probeRemoteTmuxWindows(host, port, user, pass)
+        val discoveredWindows = try {
+            withContext(Dispatchers.IO) {
+                probeRemoteTmuxWindows(host, port, user, pass)
+            }
+        } finally {
+            _isSyncingTmux.value = false
         }
-        _isSyncingTmux.value = false
         Log.d(TAG, "[Manager] Probing complete, discovered ${discoveredWindows.size} windows")
 
         return withContext(Dispatchers.Main) {
