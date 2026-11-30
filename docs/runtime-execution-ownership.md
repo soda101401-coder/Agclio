@@ -15,8 +15,8 @@
 - Android 调用 LinuxEnvironmentLease.prepareSharedRestore(context)（IO 线程）可准备所有环境目录及回收已确认闲置的执行票据。这只是预检，不是恢复授权；不强停活动执行、不删除未知票据。
 - Rust 服务通过 persistence_scope::acquire_restore(lease_root, selected, app_files) 获得 RAII guard，或使用既有 with_scope(..., restore=true, ...) 持有整个业务工作线程期间的 guard。Termux 与 Linux 同样适用。必须持有至实际文件修改和 Git 子进程清理结束。
 - 排他锁顺序：全局 no_backup/linux-environment-admission-v1.lock → 按环境 ID 排序的 owner.lock/use.lock；新租约目录发布与全局锁互斥。现有维护标记及未确认票据阻止恢复。
-- Rust 非恢复公共项目执行可调用 acquire_shared_project_use()；普通 Git 已在独立 worker 内持有该 guard，不因 HTTP future 被取消就提前释放。Checkpoint Git 复用其外层恢复 guard，禁止在排他持有期间嵌套取得共享锁。
-- Android-hosted restore 对同 UID 可见进程做额外空闲检查，仅排除已核验的 Android 应用进程、当前 Rust Host 及其真实 Runtime Core 祖先。无法验证的本地进程阻止恢复，不自动杀死或认领它们。
+- Rust 非恢复公共项目执行可调用 acquire_shared_project_use()；普通 Git、IDE、共享项目文件管理、HOME 跨范围传输、压缩/解压及上传已在实际写入路径持有该 guard。阻塞与流式任务在工作线程内持有，直到真实操作结束，不因 HTTP future 被取消就提前释放。短同步操作持有至返回，流式上传在临时文件发布或清理前保留准入。Checkpoint Git 复用其外层恢复 guard，禁止在排他持有期间嵌套取得共享锁。
+- Android-hosted restore 对同 UID 可见进程做额外空闲检查，仅排除已核验的 Android 应用进程、当前 Rust Host 及其真实 Runtime Core 祖先。无法验证的本地进程阻止恢复，不自动杀死或认领它们。通过 /proc stat 识别已停止执行的僵尸/死亡进程，并校验进程启动时间，避免把 PID 复用或空 cmdline 误认作退出。
 
 ## 持久终端及后台服务
 
