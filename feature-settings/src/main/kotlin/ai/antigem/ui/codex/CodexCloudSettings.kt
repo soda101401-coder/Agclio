@@ -26,7 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -34,13 +33,12 @@ import kotlinx.coroutines.launch
 private data class CloudReview(val task: CodexCloudTask, val attempt: Int, val result: CodexCloudResult)
 
 @Composable
-internal fun CodexCloudSettings(backend: CodexChatBackend) {
+internal fun LegacyCodexCloudSettings(backend: CodexChatBackend) {
     val context = LocalContext.current
     val cloud = remember(context, backend) { CodexCloud(context, backend.client) }
     val enabled by cloud.enabled.collectAsState()
     val activeProject by IdeDaemonManager.activeProject.collectAsState()
     val scope = rememberCoroutineScope()
-    val browser = LocalUriHandler.current
     var tasks by remember { mutableStateOf<List<CodexCloudTask>>(emptyList()) }
     var cursor by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
@@ -76,13 +74,6 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
             finally { busy = false }
         }
     }
-    fun web(url: String = CodexCloud.WEB_URL) {
-        try {
-            val parsed = android.net.Uri.parse(url)
-            require(parsed.scheme == "https" && parsed.host == "chatgpt.com" && parsed.userInfo == null && parsed.port == -1)
-            browser.openUri(url)
-        } catch (_: Exception) { failure = "Browser unavailable" }
-    }
     val workspace = activeProject?.path.orEmpty().removePrefix("file://")
     LaunchedEffect(enabled) {
         if (enabled && !loaded && !busy) run { refresh() }
@@ -99,10 +90,8 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
                     }
                 }, enabled = !busy) })
         }
-        DsSettingsGroup(if (enabled) 3 else 1) { index ->
-            if (!enabled || index == 0) DsSettingsRow(title = stringResource(R.string.codex_cloud_web),
-                icon = DsRoundedIcons.External, showChevron = true, onClick = { web() })
-            else if (index == 1) DsSettingsRow(title = stringResource(R.string.codex_cloud_new),
+        if (enabled) DsSettingsGroup(2) { index ->
+            if (index == 0) DsSettingsRow(title = stringResource(R.string.codex_cloud_new),
                 icon = DsRoundedIcons.Add, enabled = !busy, onClick = {
                     submitWorkspace = workspace
                     prompt = ""; branch = ""; editor = true
@@ -161,12 +150,12 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
     }
     selected?.let { task ->
         SettingsSubPage(title = task.title ?: task.id, onBack = { if (!busy) { selected = null; review = null } }) {
-            DsSettingsGroup(3) { index ->
+            DsSettingsGroup(2) { index ->
                 when (index) {
                     0 -> DsSettingsRow(title = stringResource(R.string.codex_cloud_status), icon = DsRoundedIcons.Refresh, enabled = !busy, onClick = {
                         run { statusText = cloud.status(task).output }
                     })
-                    1 -> DsSettingsRow(title = stringResource(R.string.codex_cloud_diff), icon = DsRoundedIcons.Code, enabled = !busy, onClick = {
+                    else -> DsSettingsRow(title = stringResource(R.string.codex_cloud_diff), icon = DsRoundedIcons.Code, enabled = !busy, onClick = {
                         run {
                             review = null
                             val result = cloud.diff(task, attempt)
@@ -174,8 +163,6 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
                             applyWorkspace = workspace
                         }
                     })
-                    else -> DsSettingsRow(title = stringResource(R.string.codex_cloud_web), showChevron = true,
-                        onClick = { web(task.url ?: CodexCloud.WEB_URL) })
                 }
             }
             val total = (task.attemptTotal ?: 1).coerceIn(1,4)

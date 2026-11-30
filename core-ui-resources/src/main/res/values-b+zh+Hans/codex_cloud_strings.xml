@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="codex_cloud_title">云端 Codex</string>
-    <string name="codex_cloud_scope">使用 Codex 原生账户与 OpenAI 托管任务。云端任务与本地聊天独立；当前 CLI 可能无法发现新版云端环境。</string>
+    <string name="codex_cloud_scope">使用已登录的 Codex 账户管理云端环境和会话。当前本地运行环境需要安装原生 Cloud 组件。</string>
     <string name="codex_cloud_web">打开 Codex Cloud</string>
     <string name="codex_cloud_new">新建云端任务</string>
     <string name="codex_cloud_refresh">刷新任务</string>
@@ -19,5 +19,28 @@
     <string name="codex_cloud_apply">应用已查看的变更</string>
     <string name="codex_cloud_apply_scope">将已查看的补丁应用到 %1$s。请确认仓库与分支对应，工作区必须干净。不会自动提交或推送。</string>
     <string name="codex_cloud_applied">变更已应用到工作区，请在本地检查并提交。</string>
-    <string name="codex_cloud_diff_too_large">变更过大，无法在此完整查看。请前往 Codex Cloud 检查；本页不会应用此补丁。</string>
+    <string name="codex_cloud_diff_too_large">差异过大，无法在此完整预览，已禁用应用。</string>
+    <string name="codex_native_cloud_scope">使用已登录的 Codex 账户管理云端环境和会话。当前本地运行环境需要安装原生 Cloud 组件。</string>
+    <string name="codex_native_cloud_environments">云端环境</string>
+    <string name="codex_native_cloud_threads">云端会话（最近 50 条）</string>
+    <string name="codex_native_cloud_empty_env">没有已保存的云端环境</string>
+    <string name="codex_native_cloud_empty_threads">没有云端会话</string>
+    <string name="codex_native_cloud_legacy">旧版云端任务</string>
+    <string name="codex_native_cloud_refresh">刷新云端管理</string>
+    <string name="codex_native_cloud_account">Codex 账户</string>
+    <string name="codex_native_cloud_signin">请在 Codex 账户设置中登录 ChatGPT</string>
+    <string name="codex_native_cloud_unavailable">当前运行环境尚未安装原生 Cloud 组件</string>
+    <string name="codex_native_cloud_runtime_changed">Codex 运行环境已变更，请刷新</string>
+    <string name="codex_native_cloud_ready">云端已连接</string>
+    <string name="codex_native_cloud_pending">尚未连接</string>
+    <string name="codex_native_cloud_readonly">当前支持只读环境列表与会话历史，新建会话和实时聊天尚未接入。</string>
+    <string name="codex_native_cloud_failed">云端连接或请求失败，请检查账户和原生组件。</string>
+    <string name="codex_native_cloud_history_order">云端历史，按时间倒序排列。</string>
+    <string name="codex_native_cloud_no_history">未返回会话历史</string>
+    <string name="codex_native_cloud_user">用户</string>
+    <string name="codex_native_cloud_assistant">Codex</string>
+    <string name="codex_native_cloud_command">命令</string>
+    <string name="codex_native_cloud_files">文件改动</string>
+    <string name="codex_native_cloud_other_item">其他云端事件</string>
+    <string name="codex_native_cloud_more_history">加载更早的历史</string>
 </resources>

@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicReference
 class NativeCodexCloudClient(
     private val runtime: RuntimeEnvironment,
     private val executable: String,
+    private val environment: Map<String, String> = emptyMap(),
 ) {
     init {
         require(File(executable).isAbsolute) { "Cloud helper requires an absolute executable path" }
@@ -37,7 +38,7 @@ class NativeCodexCloudClient(
      * A separate attach process may coexist with send/interrupt operations.
      * Cancelling attach detaches only; it does not interrupt the cloud turn.
      */
-    fun exchange(operation: JsonObject, credentials: JsonObject? = null): Flow<JsonObject> = callbackFlow {
+    fun exchange(operation: JsonObject, credentials: JsonObject? = null, expectedAccountId: String? = null): Flow<JsonObject> = callbackFlow {
         val active = AtomicReference<RuntimeExecutionHandle?>(null)
         val worker = launch(Dispatchers.IO) {
             var handle: RuntimeExecutionHandle? = null
@@ -45,11 +46,12 @@ class NativeCodexCloudClient(
                 val request = buildJsonObject {
                     put("operation", operation)
                     if (credentials != null) put("credentials", credentials)
+                    if (expectedAccountId != null) put("expected_account_id", expectedAccountId)
                 }.toString().toByteArray(Charsets.UTF_8)
                 try {
                     require(request.size <= 1024 * 1024) { "Cloud request exceeds protocol limit" }
                     val execution = runtime.startStdioProcess(
-                        listOf(executable), runtime.homePath, redirectErrorStream = false
+                        listOf(executable), runtime.homePath, overrides = environment, redirectErrorStream = false
                     )
                     handle = execution
                     active.set(execution)
@@ -104,13 +106,14 @@ class NativeCodexCloudClient(
         }
     }
 
-    suspend fun call(operation: JsonObject, credentials: JsonObject? = null): JsonObject {
-        val frame = exchange(operation, credentials).single()
+    suspend fun call(operation: JsonObject, credentials: JsonObject? = null, expectedAccountId: String? = null): JsonObject {
+        val frame = exchange(operation, credentials, expectedAccountId).single()
         if ((frame["type"] as? JsonPrimitive)?.content != "result")
-            throw IOException("Cloud operation failed: " +
-                ((frame["code"] as? JsonPrimitive)?.content ?: "unknown_error"))
+            throw CloudFailure((frame["code"] as? JsonPrimitive)?.content ?: "unknown_error")
         return frame
     }
+
+    class CloudFailure(val code: String) : IOException("Cloud operation failed")
 
     suspend fun health(): JsonObject = call(buildJsonObject { put("type", "health") })
 }
