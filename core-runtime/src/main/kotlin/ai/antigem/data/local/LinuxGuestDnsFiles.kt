@@ -143,6 +143,44 @@ internal object LinuxGuestDnsFiles {
         writeMetadata(policyPath(root), checkedPolicy(value) ?: "auto")
     }
 
+    /** Snapshot metadata without modifying the live resolver. A pending
+     * DNS transaction requires resolution before the environment is backed up. */
+    fun backupMetadata(root: File, legacy: () -> String?): org.json.JSONObject {
+        val p = requireNotNull(paths(root)) { "Unsafe resolver directory" }
+        require(Files.notExists(p.journal, NOFOLLOW_LINKS)) { "Interrupted DNS transaction; repair before backup" }
+        val original = metadata(p.backup)
+        if (original != null) Entry.decode(original)
+        val owner = metadata(p.receipt, MAX_BYTES)
+        if (owner != null) require(owner.startsWith(HEADER))
+        entry(p.resolver)
+        return org.json.JSONObject().put("policy", readPolicy(root, legacy) ?: "auto")
+            .put("owner", owner ?: org.json.JSONObject.NULL)
+            .put("original", original ?: org.json.JSONObject.NULL)
+    }
+
+    /** Fresh staging only. Preserve ownership receipt and original, never
+     * overwrite the restored resolver or adopt a guest-modified file. */
+    fun restoreMetadata(root: File, value: org.json.JSONObject) {
+        val p = requireNotNull(paths(root)) { "Unsafe restored resolver directory" }
+        require(Files.notExists(p.journal, NOFOLLOW_LINKS))
+        val policy = checkedPolicy(value.getString("policy"))
+        val owner = if (value.isNull("owner")) null else value.getString("owner")
+        val original = if (value.isNull("original")) null else value.getString("original")
+        require(owner == null || owner.toByteArray().size <= MAX_BYTES && owner.startsWith(HEADER))
+        if (original != null) {
+            require(original.toByteArray().size <= 256 * 1024)
+            val decoded = Entry.decode(original)
+            val payload = bytes(decoded.payload)
+            require(payload.size <= MAX_BYTES)
+            if (decoded.kind == "missing") require(payload.isEmpty())
+            if (decoded.kind == "link") require(payload.isNotEmpty() && !payload.decodeToString().contains('\u0000'))
+        }
+        entry(p.resolver)
+        writePolicy(root, policy)
+        writeMetadata(p.receipt, owner)
+        writeMetadata(p.backup, original)
+    }
+
     // A pending record is written before replacement. Only exact before/after
     // entries can be recovered. Unknown guest modifications are never overwritten.
     private data class Change(val before: Entry, val after: Entry, val receipt: String?, val restore: Boolean) {
