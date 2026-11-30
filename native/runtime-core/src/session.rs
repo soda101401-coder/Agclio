@@ -301,6 +301,83 @@ pub fn query(directory: &Path) -> io::Result<Snapshot> {
     Ok(snapshot)
 }
 
+// Caller holds exclusive host owner/use locks. Only the fixed app socket is
+// eligible, and a missing/unresponsive socket alone is not process evidence.
+pub fn recover_tmux_socket(base: &Path) -> io::Result<()> {
+    use std::os::unix::fs::FileTypeExt;
+    let base = base.canonicalize()?;
+    if base.file_name().and_then(|n| n.to_str()) != Some("files") {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid app files directory"));
+    }
+    let socket = base.join("usr/tmp/agclio-pty.sock");
+    let meta = match fs::symlink_metadata(&socket) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let parent = socket.parent().ok_or_else(|| io::Error::other("missing socket parent"))?;
+    if !meta.file_type().is_socket() || meta.uid() != unsafe { libc::geteuid() } ||
+        meta.nlink() != 1 || parent.canonicalize()? != parent {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "invalid tmux socket identity"));
+    }
+    // tmux can recreate a removed socket with SIGUSR1. Do not assume that a
+    // stale inode means the former server is gone; inspect visible own-UID tasks.
+    for entry in fs::read_dir("/proc")? {
+        let entry = entry?;
+        if entry.file_name().to_str().and_then(|s| s.parse::<u32>().ok()).is_none() { continue; }
+        let path = entry.path();
+        let owner = match fs::metadata(&path) {
+            Ok(m) => m.uid(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        if owner != unsafe { libc::geteuid() } { continue; }
+        let cmd = match fs::File::open(path.join("cmdline")) {
+            Ok(f) => { let mut bytes = Vec::new(); f.take(4096).read_to_end(&mut bytes)?; bytes },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        let first = String::from_utf8_lossy(cmd.split(|b| *b == 0).next().unwrap_or_default());
+        let executable = fs::read_link(path.join("exe")).ok();
+        if first.starts_with("tmux:") || first == "tmux" ||
+            Path::new(first.as_ref()).file_name().and_then(|v| v.to_str()) == Some("tmux") ||
+            executable.as_deref().and_then(Path::file_name).and_then(|v| v.to_str()) == Some("tmux") {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "a local tmux process is still present"));
+        }
+    }
+    if !socket_refuses_connection(&socket)? {
+        return Err(io::Error::new(io::ErrorKind::WouldBlock, "tmux socket is live or indeterminate"));
+    }
+    let current = fs::symlink_metadata(&socket)?;
+    if !current.file_type().is_socket() || current.dev() != meta.dev() ||
+        current.ino() != meta.ino() || current.uid() != meta.uid() || current.nlink() != 1 {
+        return Err(io::Error::new(io::ErrorKind::WouldBlock, "tmux socket changed during recovery"));
+    }
+    fs::remove_file(socket)
+}
+
+fn socket_refuses_connection(path: &Path) -> io::Result<bool> {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = path.as_os_str().as_bytes();
+    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    if bytes.is_empty() || bytes.len() >= address.sun_path.len() || bytes.contains(&0) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid tmux socket path"));
+    }
+    address.sun_family = libc::AF_UNIX as _;
+    for (dst, src) in address.sun_path.iter_mut().zip(bytes) { *dst = *src as _; }
+    let raw = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC, 0) };
+    if raw < 0 { return Err(io::Error::last_os_error()); }
+    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+    let rc = unsafe { libc::connect(fd.as_raw_fd(), &address as *const _ as *const libc::sockaddr,
+        std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t) };
+    if rc == 0 { return Ok(false); }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::ECONNREFUSED) { Ok(true) }
+    else if matches!(error.raw_os_error(), Some(libc::EAGAIN) | Some(libc::EINPROGRESS) | Some(libc::EALREADY)) { Ok(false) }
+    else { Err(error) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,6 +403,16 @@ mod tests {
         }
     }
     impl Drop for Fixture { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.base); } }
+
+    #[test]
+    fn socket_probe_distinguishes_listener_and_stale_inode() {
+        let f = Fixture::new();
+        let socket = f.base.join("tmux.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        assert!(!socket_refuses_connection(&socket).unwrap());
+        drop(listener);
+        assert!(socket_refuses_connection(&socket).unwrap());
+    }
 
     #[test]
     fn sealed_execution_cannot_be_claimed() {

@@ -132,6 +132,10 @@ fn run() -> io::Result<i32> {
         }
     }
     if let [query, directory] = args.as_slice() {
+        if query == "tmux-recover-socket-v1" {
+            session::recover_tmux_socket(Path::new(directory))?;
+            return Ok(0);
+        }
         if query == "session-status-v1" {
             println!(
                 "{}",
