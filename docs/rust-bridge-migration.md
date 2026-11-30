@@ -132,3 +132,5 @@ Rust standalone 路由现在直接读取既有 `.antigem_bridge/memory/state.jso
 - `/api/fs/transfer`：接入 FileExplorerApi 批量复制/移动契约及逐项结果；复制在目标目录私有暂存后发布，移动使用原子 rename；拒绝将目录移入自身、符号链接/特殊文件复制及越界，支持 rename/skip/overwrite，覆盖非空目录与跨设备移动暂明确报错，不删除原目标或原文件。复制大小/节点受限；实时进度与取消未接入。删除旧未使用的 Rust transfer handler，Go 兼容入口保留。未构建、未运行测试。
 
 - `/api/fs/compress`、`/api/fs/extract`、`/api/fs/archive/list`：接入 FileExplorerApi 现有请求，生成 ZIP，支持 ZIP/JAR/APK/AAR/WHL/EPUB、TAR、TGZ、GZ 解压（GZ 单文件不可浏览），2000 项浏览上限；复用 Cargo 已有 zip/tar/flate2，暂未支持原 Go 的 bzip2。描述符约束源和目标，拒绝路径穿越、归档链接/特殊文件及重复文件名；归档全量检查后发布，默认新目录原子发布，显式已有目标按顶层项避让冲突、逐项发布（不保证全局事务），显式覆盖暂拒绝。8 GiB/10 万项限制，压缩目标不允许置于源目录内，尚无实时进度/即时取消。删除被替换的旧 Rust 归档 handler。未构建、未运行测试。
+
+- Hub 宿主关闭现在等待独立的管理器清理任务（最多 6s），不再被原 HTTP 750ms 关闭窗口直接取消；Android 对具备 Hub 预览能力的宿主保留 8s 等待。Runtime 报告清理不明确时保留私有镜像作为恢复阻断标记，并在宿主存活时继续持有 owner 锁；更新后的本地 Go 也拒绝在锁内发现该镜像时启动 Hub。正常确认退出仍清理镜像并释放锁。未证明异常宿主退出的进程树已回收时不自动删除阻断标记；不声称 SIGKILL 后可自动恢复。未构建、未测试。

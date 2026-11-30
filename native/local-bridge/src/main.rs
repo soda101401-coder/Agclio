@@ -351,6 +351,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let mut codex_error = None;
+    let mut agy_hub_cleanup = None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let mut protected = Router::new()
@@ -405,7 +406,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 protected = protected.merge(claude_stdio::routes(core.clone(), shutdown_requested.subscribe())?);
             }
             if let Some(directory) = agy_hub_preview {
-                protected = protected.merge(agy_hub_host::routes(core, directory, shutdown_requested.subscribe())?);
+                let (routes, cleanup) = agy_hub_host::routes(core, directory, shutdown_requested.subscribe())?;
+                protected = protected.merge(routes);
+                agy_hub_cleanup = Some(cleanup);
             }
         }
         app = app
@@ -440,14 +443,24 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .with_graceful_shutdown(wait_for_shutdown(shutdown.clone()))
             .await
     };
-    tokio::select! {
-        result = server => result?,
+    let server_result = tokio::select! {
+        result = server => result,
         _ = async {
             wait_for_shutdown(shutdown.clone()).await;
             // Long-lived HTTP/SSE connections cannot keep the process past App teardown.
             tokio::time::sleep(Duration::from_millis(750)).await;
-        } => {},
+        } => Ok(()),
+    };
+    // HTTP stream teardown is independent of an owned Hub tree's cleanup.
+    // A fast server exit must not abort the supervisor's stop task.
+    shutdown_requested.send_replace(true);
+    if let Some(cleanup) = agy_hub_cleanup {
+        match tokio::time::timeout(Duration::from_secs(6), cleanup).await {
+            Ok(Ok(Ok(()))) => {},
+            _ => return Err("AGY Hub cleanup not confirmed".into()),
+        }
     }
+    server_result?;
     Ok(())
 }
 

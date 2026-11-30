@@ -82,6 +82,7 @@ struct Instance {
     feedback: Arc<Mutex<Feedback>>,
     stop: watch::Sender<bool>,
     done: watch::Receiver<Option<HubPhase>>,
+    _failed_owner: Arc<Mutex<Option<HubLease>>>,
 }
 
 impl Instance {
@@ -113,8 +114,10 @@ impl HubManager {
 
     pub(crate) async fn shutdown(&self) -> io::Result<()> {
         if let Some(status) = self.status().await {
-            if status.phase == HubPhase::Starting {
-                self.stop(status.generation).await?;
+            match status.phase {
+                HubPhase::Starting => { self.stop(status.generation).await?; }
+                HubPhase::Failed => return Err(io::Error::other("AGY Hub cleanup unconfirmed")),
+                _ => {}
             }
         }
         Ok(())
@@ -190,10 +193,12 @@ impl HubManager {
         let final_feedback = feedback.clone();
         let (stop, stop_rx) = watch::channel(false);
         let (done_tx, done) = watch::channel(None);
+        let failed_owner = Arc::new(Mutex::new(None));
+        let failure_guard = failed_owner.clone();
         tokio::spawn(async move {
             // Hold the cross-host lease until the shared supervisor is reaped.
             let _lease = lease;
-            let _image = image;
+            let mut image = image;
             let phase = tokio::select! {
                 result = child.wait() => match result {
                     Ok(status) if status.code() == Some(125) || status.code().is_none() => HubPhase::Failed,
@@ -214,11 +219,16 @@ impl HubManager {
             err_task.abort();
             final_feedback.lock().await.clear_login();
             // Release the private image and lease before publishing a terminal state.
-            drop(_image);
-            drop(_lease);
+            if phase == HubPhase::Failed {
+                image.preserve_on_failure();
+                *failure_guard.lock().await = Some(_lease);
+            } else {
+                drop(image);
+                drop(_lease);
+            }
             done_tx.send_replace(Some(phase));
         });
-        let instance = Instance { generation, port: plan.port, owner, feedback, stop, done };
+        let instance = Instance { generation, port: plan.port, owner, feedback, stop, done, _failed_owner: failed_owner };
         let status = instance.status();
         *active = Some(instance);
         Ok(status)

@@ -47,5 +47,12 @@ func AcquireManagedOwner(directory string) (*os.File, error) {
 		file.Close()
 		return nil, errors.New("Hub ownership is already held or cannot be confirmed")
 	}
+	// A retained private image is a recovery blocker, not a reusable binary.
+	// Even if an old Rust host died and released flock, its child tree may
+	// not have been reaped. Do not launch Go until this is resolved.
+	if _, err := os.Lstat(filepath.Join(directory, "agy-hub")); !os.IsNotExist(err) {
+		file.Close()
+		return nil, errors.New("Rust Hub recovery is unconfirmed")
+	}
 	return file, nil
 }

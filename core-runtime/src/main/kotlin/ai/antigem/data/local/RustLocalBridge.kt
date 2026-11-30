@@ -127,7 +127,9 @@ object RustLocalBridge {
             if (!closing.compareAndSet(false, true)) return
             try {
                 handle.process.outputStream.close()
-                if (handle.process.waitFor(2, TimeUnit.SECONDS)) return
+                // Rust Hub shutdown may wait for owned-tree reaping after HTTP closes.
+                val timeoutSeconds = if ("agy-hub-preview" in capabilities) 8L else 2L
+                if (handle.process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) return
             } finally {
                 try {
                     if (handle.process.isAlive) handle.terminateTree()

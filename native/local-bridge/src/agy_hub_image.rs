@@ -24,8 +24,7 @@ fn private_directory(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Stable OS lock across Rust host processes. The old Go manager does not
-/// participate, so the Android handoff must disable Go before acquiring it.
+/// Stable OS lock shared with updated app-managed Termux Go processes.
 /// Keep the file (not just its path) until the owned supervisor is reaped.
 pub(crate) struct HubLease(File);
 
@@ -52,6 +51,7 @@ impl HubLease {
 /// digest of the exact installed binary. Do not apply to a shell launcher.
 pub(crate) struct PrivateHubImage {
     path: PathBuf,
+    remove_on_drop: bool,
 }
 
 impl PrivateHubImage {
@@ -95,15 +95,19 @@ impl PrivateHubImage {
             let _ = fs::remove_file(&path);
             return Err(error);
         }
-        Ok(Self { path })
+        Ok(Self { path, remove_on_drop: true })
     }
 
     pub(crate) fn path(&self) -> &Path { &self.path }
+
+    // Keep a durable blocker after an unconfirmed tree exit. Neither Go nor
+    // Rust may silently reuse the image or start a competing Hub.
+    pub(crate) fn preserve_on_failure(&mut self) { self.remove_on_drop = false; }
 }
 
 impl Drop for PrivateHubImage {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        if self.remove_on_drop { let _ = fs::remove_file(&self.path); }
     }
 }
 

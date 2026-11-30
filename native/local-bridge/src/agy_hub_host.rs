@@ -146,19 +146,19 @@ async fn login_url(State(host): State<Host>, Json(request): Json<Generation>) ->
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, directory: PathBuf, shutdown: watch::Receiver<bool>,
-) -> io::Result<Router<S>> {
+) -> io::Result<(Router<S>, tokio::task::JoinHandle<io::Result<()>>)> {
     let host = Host {
         manager: Arc::new(HubManager::new(core)?),
         directory: Arc::new(directory), operations: Arc::new(Mutex::new(())),
         shutdown,
     };
     let stopping = host.clone();
-    tokio::spawn(async move {
+    let cleanup = tokio::spawn(async move {
         crate::wait_for_shutdown(stopping.shutdown.clone()).await;
         let _operation = stopping.operations.lock().await;
-        let _ = stopping.manager.shutdown().await;
+        stopping.manager.shutdown().await
     });
-    Ok(Router::new()
+    Ok((Router::new()
         .route("/api/local/agy/hub/bind", post(bind))
         .route("/api/local/agy/hub/stop", post(stop))
         .route("/api/local/agy/hub/status", get(status))
@@ -166,5 +166,5 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/local/agy/hub/diagnostics", post(diagnostics))
         .route("/api/local/agy/hub/login-url", post(login_url))
         .layer(DefaultBodyLimit::max(256 * 1024))
-        .with_state(host))
+        .with_state(host), cleanup))
 }
