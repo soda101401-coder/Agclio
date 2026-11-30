@@ -36,7 +36,6 @@ object ChrootManager {
     private const val KEY_INSTALLS = "installs"
     private const val KEY_ACTIVE = "active_path"
     private const val KEY_EXIT = "exit_behavior"
-    private const val KEY_BRIDGE_UNPACKED = "linux_bridge_unpacked_for"
 
     const val BASE_DIR = "/data/local/antigem"
     const val LEGACY_DIR = "/data/local/ubuntu"
@@ -450,10 +449,9 @@ object ChrootManager {
     data class StartResult(val ok: Boolean, val message: String, val bridgeUpdated: Boolean, val bridgePid: Int?)
 
     /**
-     * Mounts the chroot (when not mounted), writes its DNS and time zone, and with [withBridge] puts this app
-     * version's bridge into it. Moves the user to AntiGem's uid first when the app's uid changed (reinstall).
+     * Mounts the chroot, updates DNS/time zone and migrates the user UID on reinstall.
      */
-    suspend fun start(context: Context, install: ChrootInstall? = activeInstall(context), withBridge: Boolean = false,
+    suspend fun start(context: Context, install: ChrootInstall? = activeInstall(context),
                       onLine: ((String) -> Unit)? = null): StartResult {
         install ?: return StartResult(false, "未安装 Ubuntu chroot。", false, null)
         val myUid = android.os.Process.myUid()
@@ -472,13 +470,6 @@ object ChrootManager {
         }
         val args = mutableListOf("start", "--root", install.path, "--dns", dnsArg(context))
         tzArg()?.let { args += listOf("--tz", it) }
-        if (withBridge) {
-            val bridge = linuxBridgeFile(context) ?: return StartResult(false,
-                if (ai.antigem.data.preferences.AppBuildConfig.hasChroot) "此应用中没有内置的 Linux 桥接。"
-                else "这是 AntiGem 的普通版本，不包含 Ubuntu chroot。请安装 chroot 版本：" +
-                    "设置 → 智能体运行在哪里 → Ubuntu chroot → 获取 chroot 版本（会保留你的数据）。", false, null)
-            args += listOf("--bridge", bridge.absolutePath)
-        }
         val r = runCtl(context, args, onLine = onLine, timeoutMs = 60_000L)
         val v = r.values()
         return StartResult(r.ok, if (r.ok) "已启动。" else r.message(), v["bridge"] == "updated", v["bridge_pid"]?.toIntOrNull())
@@ -635,49 +626,10 @@ object ChrootManager {
 
     // ------------------------------------------------------------------ the bridge
 
-    /** This app's Linux build of the bridge (a static binary; the Termux one needs Android's linker), unpacked once per app version. */
+    /** Historical APK asset evidence for upgrade ownership checks only. */
     @Synchronized
     internal fun hasLinuxBridgeAsset(context: Context): Boolean =
         runCatching { context.assets.open(LINUX_BRIDGE_ASSET).use { true } }.getOrDefault(false)
-
-    @Synchronized
-    fun linuxBridgeFile(context: Context): File? {
-        // An unpacked file from a previous APK is not an authorized backend.
-        if (!hasLinuxBridgeAsset(context)) return null
-        val dir = File(context.applicationContext.filesDir, "chroot").apply { mkdirs() }
-        val file = File(dir, "agy_ide_bridge_linux")
-        val stamp = try {
-            context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
-        } catch (_: Exception) {
-            ai.antigem.data.preferences.AppBuildConfig.versionName
-        }
-        val p = prefs(context)
-        if (file.exists() && p.getString(KEY_BRIDGE_UNPACKED, null) == stamp) return file
-        return try {
-            val tmp = File(dir, "agy_ide_bridge_linux.tmp")
-            context.assets.open(LINUX_BRIDGE_ASSET).use { raw ->
-                org.tukaani.xz.XZInputStream(java.io.BufferedInputStream(raw, 64 * 1024)).use { input ->
-                    tmp.outputStream().use { input.copyTo(it) }
-                }
-            }
-            tmp.setReadable(true, false)
-            tmp.setExecutable(true, false)
-            if (!tmp.renameTo(file)) throw IOException("rename failed")
-            p.edit().putString(KEY_BRIDGE_UNPACKED, stamp).apply()
-            file
-        } catch (e: Exception) {
-            Log.e(TAG, "Linux bridge unpack failed", e)
-            null
-        }
-    }
-
-    /** Starts the bridge in the chroot as its user, detached (it outlives the app when the exit setting keeps it). */
-    suspend fun startBridge(context: Context, command: String, install: ChrootInstall? = activeInstall(context)): SuResult {
-        install ?: return SuResult(-1, emptyList(), "未安装 Ubuntu chroot。")
-        if (!hasLinuxBridgeAsset(context)) return SuResult(-1, emptyList(),
-            "当前 APK 不再提供旧 Linux Bridge；Ubuntu chroot 的终端和系统管理不受影响。")
-        return runCtl(context, listOf("bridge-start", "--root", install.path, "--user", install.user, "--cmd", b64(command)), timeoutMs = 60_000L)
-    }
 
     suspend fun stopBridge(context: Context, install: ChrootInstall? = activeInstall(context)): SuResult {
         install ?: return SuResult(-1, emptyList(), "未安装 Ubuntu chroot。")

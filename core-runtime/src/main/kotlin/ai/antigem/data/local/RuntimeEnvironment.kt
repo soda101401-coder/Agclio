@@ -217,7 +217,7 @@ sealed class RuntimeEnvironment {
 
     internal class IndependentLinux(
         context: Context, val distro: LinuxTerminalRuntime, private val policy: LinuxExecPolicy,
-        private val workspace: File? = null, private val bridge: File? = null,
+        private val workspace: File? = null,
         tools: SharedTools.Binding? = null,
         private val preference: LinuxExecutorPreference = LinuxExecutorSelector.preference(policy),
         private val requirements: LinuxExecutorRequirements = LinuxExecutorRequirements(),
@@ -235,7 +235,7 @@ sealed class RuntimeEnvironment {
                     "Independent Linux environment changed; create a new runtime binding"
                 }
                 identity to (selection ?: LinuxEnvironmentManager.selectExecutor(context, distro, preference,
-                    requirements.copy(readOnlyMappings = requirements.readOnlyMappings || bridge != null)))
+                    requirements))
                     .also { checkNotNull(it.selected) { it.reason } }
             }
         }
@@ -286,13 +286,6 @@ sealed class RuntimeEnvironment {
             }
         }
 
-        internal fun withBridge(executable: File): IndependentLinux {
-            require(choice.executor == LinuxExecutor.CREST) { "Bridge requires a Crest read-only mapping" }
-            return IndependentLinux(context, distro, policy, workspace, executable, tools = tools,
-                preference = preference, requirements = requirements.copy(readOnlyMappings = true), selection = choice,
-                selectionIdentity = pinnedChoice.first)
-        }
-
         internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateCliPaths.isEmpty() && tools.privateTools.isEmpty()) "-l" else "-i")
         override val capabilities get(): RuntimeCapabilities {
             val available = isInstalled && LinuxSystemBindings.hardlinkMetadata(
@@ -338,7 +331,7 @@ sealed class RuntimeEnvironment {
                 "This runtime is bound to another workspace"
             }
             return LinuxEnvironmentManager.launchPlan(context, distro,
-                request.copy(workspace = request.workspace ?: workspace), actualPolicy, tools, bridge,
+                request.copy(workspace = request.workspace ?: workspace), actualPolicy, tools,
                 requirements)
         }
     }

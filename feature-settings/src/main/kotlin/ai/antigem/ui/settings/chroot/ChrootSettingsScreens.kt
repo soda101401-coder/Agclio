@@ -255,15 +255,6 @@ fun ChrootManageScreen(
         }
     }
 
-    suspend fun followBridge(): ChrootManager.SuResult {
-        repeat(16) {
-            kotlinx.coroutines.delay(1500)
-            val st = ChrootManager.refreshStatus(context, install)
-            if (st?.bridgePid != null) return ChrootManager.SuResult(0, emptyList(), "")
-        }
-        return ChrootManager.SuResult(1, emptyList(), "桥接未能启动：请查看“设置 → 智能体运行位置 → 服务器控制”，或查看其日志")
-    }
-
     // ---------------- dialogs
     confirmUnmount?.let { mp ->
         DsConfirmDialog(
@@ -391,9 +382,9 @@ fun ChrootManageScreen(
             )
             if (isActiveRuntime && s != null && s.error == null) {
                 Text(
-                    if (s.bridgePid != null) "桥接运行中（pid ${s.bridgePid}）" else "桥接未运行",
+                    if (s.bridgePid != null) "检测到旧 Bridge（pid ${s.bridgePid}）" else "终端与系统管理",
                     style = AntiGemDesign.typography.rowSubtitle,
-                    color = if (s.bridgePid != null) AppColors.success else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (s.bridgePid != null) AppColors.warning else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Text(install.path, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -421,7 +412,7 @@ fun ChrootManageScreen(
                         }
                     )
                 }
-                if (procs == 0 || (isActiveRuntime && s?.bridgePid == null)) {
+                if (!mounted) {
                     DsButton(
                         text = "启动",
                         enabled = busy == null,
@@ -429,24 +420,19 @@ fun ChrootManageScreen(
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             action("启动") {
-                                if (isActiveRuntime) {
-                                    LocalServerManager.startServer(context, forceRestart = true)
-                                    followBridge()
-                                } else {
-                                    val r = ChrootManager.start(context, install)
-                                    ChrootManager.SuResult(if (r.ok) 0 else 1, emptyList(), r.message)
-                                }
+                                val r = ChrootManager.start(context, install)
+                                ChrootManager.SuResult(if (r.ok) 0 else 1, emptyList(), r.message)
                             }
                         }
                     )
                 }
                 if (isActiveRuntime && s?.bridgePid != null) {
                     DsButton(
-                        text = "重启桥接",
+                        text = "停止旧 Bridge",
                         enabled = busy == null,
                         kind = DsButtonKind.SECONDARY,
                         minHeight = AntiGemDesign.sizes.touchTarget,
-                        onClick = { action("重启桥接") { LocalServerManager.restartServerAndWait(context); followBridge() } }
+                        onClick = { action("停止旧 Bridge") { ChrootManager.stopBridge(context, install) } }
                     )
                 }
                 if (isActiveRuntime) {
@@ -657,7 +643,7 @@ fun ChrootManageScreen(
                 minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     ChrootManager.runTask(context, "正在修复 ${install.name}") { log ->
-                        val st = ChrootManager.start(context, install, withBridge = false, onLine = log)
+                        val st = ChrootManager.start(context, install, onLine = log)
                         if (!st.ok) return@runTask ChrootManager.SuResult(1, emptyList(), st.message)
                         ChrootManager.execAsRoot(
                             context, install.path,

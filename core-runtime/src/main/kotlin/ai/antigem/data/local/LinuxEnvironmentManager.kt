@@ -959,7 +959,7 @@ object LinuxEnvironmentManager {
 
     internal fun launchPlan(
         context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
-        policy: LinuxExecPolicy, tools: SharedTools.Binding, bridge: File? = null,
+        policy: LinuxExecPolicy, tools: SharedTools.Binding,
         requirements: LinuxExecutorRequirements = LinuxExecutorRequirements()
     ): LocalPtyLaunch = LinuxPreparationGate.withLock(context, distro) {
         require(installed(context, distro) && RustProcessRuntime.packaged(context)) {
@@ -972,7 +972,7 @@ object LinuxEnvironmentManager {
         require(canExecute(context, policy)) { "Selected Linux executor unavailable" }
         // Revalidate cache identity before every launch, without changing the bound executor.
         val preflight = selectExecutor(context, distro, LinuxExecutorSelector.preference(policy),
-            requirements.copy(readOnlyMappings = requirements.readOnlyMappings || bridge != null))
+            requirements)
         val mode = checkNotNull(preflight.selected?.mode) { preflight.reason }
         tools.requireComponents(requirements)
         if (policy == LinuxExecPolicy.KERNEL_EXEC) SharedCliReuse.prepare(context, distro, kernelExec = true)
@@ -1007,7 +1007,7 @@ object LinuxEnvironmentManager {
         }
         val command = guestArgv(request.argv)
         if (policy == LinuxExecPolicy.KERNEL_EXEC) {
-            require(bridge == null && tools.mounts.isEmpty() && tools.sdk == null) { "PRoot does not provide read-only shared mounts" }
+            require(tools.mounts.isEmpty() && tools.sdk == null) { "PRoot does not provide read-only shared mounts" }
             val executor = checkNotNull(prootExecutable(context)) { "The packaged PRoot executor is unavailable" }
             val loader = File(executor.parentFile, "libagclio_proot_loader.so")
             val identity = LinuxSystemBindings.guestIdentity(root, guestEnv - "HOME")
@@ -1037,10 +1037,6 @@ object LinuxEnvironmentManager {
                 addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
                 if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
                 (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
-                bridge?.let {
-                    require(it.isAbsolute && it.canExecute() && ':' !in it.path && '\n' !in it.path)
-                    addAll(listOf("--bind", "${it.absolutePath}:$GUEST_BRIDGE:ro"))
-                }
                 add(root.absolutePath)
                 addAll(argv)
             }
