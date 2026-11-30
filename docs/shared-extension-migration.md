@@ -17,4 +17,8 @@ Android 保留现有 SharedMcpManager 和各 Agent 原生配置投影，Rust 宿
 
 仅在已安装独立 Linux 且无 Go Bridge 时启用 guest-skills-catalog-v1。Android 按选定环境获取租约，并检查宿主身份和运行环境；Rust 读取现有 guest /root/.agclio/skills、各 Agent 原生技能目录、来源记录及 Claude 旧插件 manifest。绝不从 Android HOME 猜测 guest 目录。分配使用原共享链接约定，禁止覆盖或移除未管理的原生目录，不建立新库。其他环境仍走原 Go。无法安全解析的原生链接或不同 guest HOME 明确报告错误，而非显示空安装状态。
 
-GitHub inspect/install/update/remove 和 AGY plugin installer 尚未迁移到 Android 下载任务及官方 Agent 入口，无 Go 模式明确报告未迁移；Termux、Ubuntu 和远程 Go 保留原完整实现。Rules 的 Agent 原生管理继续保留，不建立重复规则目录。新增用例仅源码，未执行。
+GitHub inspect/install/update/remove 已接通 Android 临时归档下载与 Rust 目录服务（待编译和设备验收）；AGY 任意仓库插件 installer 尚未接通官方管理器。Termux、Ubuntu 和远程 Go 保留原完整实现。Rules 的 Agent 原生管理继续保留，不建立重复规则目录。新增用例仅源码，未执行。
+
+## GitHub Skills 安装实现
+
+Android 发起有界 HTTPS 归档下载，Rust 解析、检查、安装、更新及删除现有 guest 目录。保留原 .antigem-source.json、共享链接及 ID；完整暂存后检查冲突，通过同一文件系统 renameat2 排他发布或原子交换；回滚失败保留备份。禁止归档路径穿越、特殊文件、超限解压及覆盖原生链接。更新按原来源及元数据比对。仅独立 Linux 无 Go 模式；旧 GitHub tree/raw 优化暂不迁移，使用 codeload 归档，未验证实际服务、文件系统及 Android 取消边界。新增源码测试未运行。

@@ -12,6 +12,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+#[path = "skills_archive.rs"]
+mod archive;
+
 const AGENTS: [&str; 4] = ["claude", "codex", "agy", "opencode"];
 const SHARED: &str = ".agclio/skills";
 const MAX_ENTRIES: usize = 4096;
@@ -28,6 +31,20 @@ struct Request {
     id: String,
     #[serde(default)]
     enabled: bool,
+    #[serde(default)]
+    archive: String,
+    #[serde(default)]
+    repo: String,
+    #[serde(default)]
+    reference: String,
+    #[serde(default)]
+    subpath: String,
+    #[serde(default)]
+    paths: Vec<String>,
+    #[serde(default)]
+    replace: bool,
+    #[serde(default)]
+    expected_source: Option<Value>,
 }
 
 pub(super) fn routes<S: Clone + Send + Sync + 'static>(home: PathBuf) -> Router<S> {
@@ -240,6 +257,12 @@ fn assign(home: &Path, agent: &str, id: &str, enabled: bool) -> io::Result<()> {
 fn operation(state: &Store, request: Request) -> io::Result<Value> {
     let home = guest_home(&state.home, &request.container)?;
     match request.operation.as_str() {
+        "source" => Ok(json!({"success": true, "source": archive::source_for_update(&home, &request.agent, &request.id)?})),
+        "remove" => {
+            archive::remove(&home, &request.agent, &request.id)?;
+            Ok(json!({"success": true}))
+        }
+        "inspect" | "install" | "update" => archive::operate(&state.home, &home, &request),
         "list" => Ok(json!({"success": true, "dir": guest_path(&request.agent)?, "skills": list(&home, &request.agent)?})),
         "assign" => {
             assign(&home, &request.agent, &request.id, request.enabled)?;
@@ -250,10 +273,10 @@ fn operation(state: &Store, request: Request) -> io::Result<Value> {
 }
 
 async fn dispatch(State(state): State<Store>, Json(request): Json<Request>) -> Response {
-    let result = match state.lock.lock() {
+    let result = tokio::task::spawn_blocking(move || match state.lock.lock() {
         Ok(_guard) => operation(&state, request),
         Err(_) => Err(io::Error::other("Skills catalog lock failed")),
-    };
+    }).await.unwrap_or_else(|_| Err(io::Error::other("Skills operation interrupted; refresh installed state")));
     let (status, body) = match result {
         Ok(value) => (StatusCode::OK, value),
         Err(e) => (StatusCode::BAD_REQUEST, json!({"success": false, "error": e.to_string()})),

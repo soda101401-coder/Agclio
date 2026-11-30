@@ -28,7 +28,7 @@ object LocalSkillsService {
             "Selected Linux environment or Rust host is unavailable"
         }
         // Never send a partially migrated operation to a missing Go service.
-        check(path == "/list" || path == "/assign") {
+        check(path in setOf("/list", "/assign", "/remove", "/inspect", "/install", "/update")) {
             "This extension operation has not yet been migrated to the Rust guest service"
         }
         LinuxEnvironmentLease.use(context, distro).use {
@@ -48,9 +48,24 @@ object LocalSkillsService {
             check(current()) { "Runtime or host changed; reopen extensions" }
             val payload = JSONObject(body)
                 .put("container", distro.container).put("operation", path.removePrefix("/"))
-            val result = session.call("/api/local/extensions/skills", payload)
-            check(current()) { "Runtime or host changed; refresh extensions before continuing" }
-            result.toString()
+            fun call(data: JSONObject): JSONObject {
+                check(current()) { "Runtime or host changed; reopen extensions" }
+                return session.call("/api/local/extensions/skills", data).also {
+                    check(current()) { "Runtime or host changed; refresh extensions before continuing" }
+                }
+            }
+            if (path in setOf("/inspect", "/install", "/update")) {
+                val source = if (path == "/update") {
+                    val previous = call(JSONObject(payload.toString()).put("operation", "source")).getJSONObject("source")
+                    payload.put("expected_source", previous)
+                    SkillRepositoryDownload.Source(previous.getString("repo"), previous.getString("ref"), previous.getString("path"))
+                } else SkillRepositoryDownload.parse(payload.getString("source"))
+                SkillRepositoryDownload.fetch(context, source).use { archive ->
+                    payload.put("archive", archive.token).put("repo", source.repo)
+                        .put("reference", source.ref).put("subpath", source.subpath)
+                    call(payload).toString()
+                }
+            } else call(payload).toString()
         }
     }
 }
