@@ -38,7 +38,7 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 | 消息与执行 | ACP prompt/cancel/steering、文本/思考、工具输入输出、审批、附件能力协商（图片、音频及 AGY 声明 embeddedContext 时的 UTF-8 文本资源，总计最多 1 MiB）；AGY 1.5+ 原生 prompt 追加、请求交接、取消监管及迟到工具事件归属 | 源码已接入，正常回合结束保留原生未完成状态；后台全空闲判断、无前台请求的取消、原生错误分类已接入，实际结果待验收 |
 | 计划、差异、用量 | ACP plan、tool content diff、有序结构化块、usage_update 与 prompt usage、会话累计接统一组件；迟到工具状态同步到原消息和 diff | 按返回字段区分未知值；追加指令前的原生请求结果保留在 trace 中，未合计未经确认的统计范围；单轮累计及缓存/思考重叠待实测 |
 | 动态命令 | available_commands_update 提供名称、描述、参数提示；只将已协商命令送当前 ACP 会话 | 元数据已接入，逐命令待验收；未声明命令不视作 ACP 可执行 |
-| 会话管理 | 新建、已有会话 load/resume、应用本地归档/名称及记录；官方 session/list 分页读取已接入 AGY ACP 账号页的主动同步，导入到现有历史列表；session_info_update 标题与时间、current_mode_update 已接入 | 仅导入支持 load 且账号、环境与 cwd 可确认的会话；真实历史恢复待验收，fork/rewind/delete 待核查；官方 conversations list/clean/compact 已核对文档，保留原生入口，危险操作需确认，不将本地删除当原生删除 |
+| 会话管理 | 新建、已有会话 load/resume、应用本地归档/名称及记录；官方 session/list 分页读取已接入 AGY ACP 账号页的主动同步，导入到现有历史列表；session_info_update 标题与时间、current_mode_update 已接入 | 仅导入支持 load 且账号、环境与 cwd 可确认的会话；真实历史恢复待验收；公共 ACP fork/close/load 能力协商接入，rename/rewind/delete 无可靠专用 RPC 时使用原生入口；官方 conversations list/clean/compact 已核对文档，保留原生入口，危险操作需确认，不将本地删除当原生删除 |
 | 上下文管理 | 实时窗口使用已映射；/compact、/context 只依据动态声明及原生返回 | 待核实压缩通知、阈值、详细 token 分类；不能用独立新会话的数据替代当前会话 |
 | 用户问答 | session/request_permission 保留；AGY 交互会话声明 elicitation.form，通过 elicitation/create 接入公共请求框架及单选、多选、文本、数字、布尔表单，提交前验证并按原请求返回 accept/decline/cancel | 不声明 URL 模式；暂不处理请求级表单或含 pattern 的 schema，拒绝不支持及凭据字段；真实 AGY ask_question 与后台取消待验收 |
 | Agent 与后台任务 | ACP 原生子会话接收、独立历史、交互、取消及公共卡片已接入；仅内置 AGY 聊天连接声明 subagents | 待编译、真实协议样本与真机验证；已接入只读原生反馈；实际触发与后台任务完整性待验收 |
@@ -188,3 +188,5 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 | 禁用门槛 | ACP/Hub 与 TUI 同会话接管 | native ID、账号、runtime、cwd、profile、跨模式兼容、后台/子会话/待决交互、单一控制权及退出后原生 load 全部通过方可开放；独立 TUI 手动恢复不提供全局互斥 |
 
 当前会话 MCP 实际连接及可调用、完整上下文分类及压缩事件、模型请求明细、非默认数据目录、Project/Shared 权限及高级原生会话操作，按上文边界保留官方入口或未知状态，不追加模拟实现。
+
+- 原生精细会话管理：ACP RFD session/fork（https://github.com/agentclientprotocol/agent-client-protocol/blob/main/docs/rfds/session-fork.mdx）按实际 agentCapabilities.sessionCapabilities.fork 对象开放；本应用一会话一执行器，额外要求 close/load 以释放新分叉再加载真实历史，不复制本地历史，不传 AGY MCP，不发 prompt。只对当前连接、目录和归属确认且无待决交互的会话开放，AGY 额外要求原生全部空闲。源会话不变；失败不重试，不直接接管未释放的分叉。Orca #38833 的 1.5.1 实测无 fork 且跨模式并行会覆盖历史，不采用隐藏 TUI；实际 AGY 新版能力待验收。重命名仍是本地标题，原生 rename/rewind 仅通过当前声明命令或独立官方 TUI，不猜测 RPC；Hub 原有管理链路不变。未构建/测试。

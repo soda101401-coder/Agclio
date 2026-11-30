@@ -40,8 +40,21 @@ class AcpClient private constructor(
         requestObject("logout", buildJsonObject {})
     }
 
+    val canCloseSession: Boolean
+        get() = (capabilities["sessionCapabilities"] as? JsonObject)?.get("close") is JsonObject
+
+    val canForkSession: Boolean
+        get() = (capabilities["sessionCapabilities"] as? JsonObject)?.get("fork") is JsonObject
+
+    /** Unstable ACP v1 fork: opt in only to the actual advertised object. */
+    suspend fun forkSession(sessionId: String, cwd: String, mcpServers: JsonArray = JsonArray(emptyList())): JsonObject {
+        require(canForkSession) { "ACP agent does not advertise session/fork" }
+        require(sessionId.isNotBlank() && cwd.startsWith("/"))
+        return sessionSetup("session/fork", cwd, mcpServers, sessionId)
+    }
+
     suspend fun closeSessionIfSupported(sessionId: String) {
-        if ((capabilities["sessionCapabilities"] as? JsonObject)?.get("close") is JsonObject) {
+        if (canCloseSession) {
             requestObject("session/close", sessionParams(sessionId))
         }
     }

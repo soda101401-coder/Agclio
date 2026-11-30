@@ -1379,6 +1379,81 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         cancellation.start()
     }
 
+    /** One executor per conversation. Require native close and load so the fork
+     * can be released and its actual history loaded by its own executor. */
+    fun canFork(id: String): Boolean {
+        val state = stateOrNull(id) ?: return false
+        val client = executors[id]?.client ?: return false
+        return state.connected && !state.busy && !state.generating && client.isOpen &&
+            client.canForkSession && client.canCloseSession && client.canLoadSession &&
+            state.transcript.conversation.sessionId.isNotBlank() &&
+            !state.transcript.conversation.readOnly &&
+            state.approvals.isEmpty() && state.elicitations.isEmpty() &&
+            executionUnavailable(id) == null &&
+            (state.transcript.provider.id != "agy" || (state.runSnapshot().allTasksIdle == true &&
+                state.transcript.accountIdentity != null))
+    }
+
+    fun fork(id: String, onCreated: (String) -> Unit) {
+        if (!canFork(id)) {
+            change(id) { it.copy(error = "当前 ACP 未声明可安全使用的原生分叉、关闭及历史加载能力，或会话尚未空闲。") }
+            return
+        }
+        run(id) { executor, client ->
+            val source = state(id)
+            val record = source.transcript
+            val nativeId = record.conversation.sessionId
+            val revision = executor.connectionRevision
+            val runtime = RuntimeEnvironments.current(app)
+            val cwd = resolveDirectory(selectedDirectory(record.conversation), runtime)
+            val directoryIdentity = if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX)
+                hostWorkspace(selectedDirectory(record.conversation))?.absolutePath ?: cwd else cwd
+            check(record.nativeSessionDirectory == directoryIdentity) { "原生会话目录未确认。" }
+            fun verify() {
+                val current = state(id)
+                check(executors[id] === executor && executor.connectionRevision == revision && executor.client === client &&
+                    client.isOpen && client.canForkSession && client.canCloseSession && client.canLoadSession &&
+                    current.transcript.conversation.sessionId == nativeId &&
+                    current.transcript.accountIdentity == record.accountIdentity &&
+                    current.transcript.runtimeId == record.runtimeId &&
+                    RuntimeEnvironments.current(app).id == runtime.id &&
+                    current.approvals.isEmpty() && current.elicitations.isEmpty() &&
+                    (record.provider.id != "agy" || current.runSnapshot().allTasksIdle == true)) {
+                    "原生会话归属或空闲状态已变化。"
+                }
+            }
+            verify()
+            val result = client.forkSession(nativeId, cwd,
+                if (record.provider.id == "agy") JsonArray(emptyList()) else record.provider.mcpServers)
+            val forkId = result.str("sessionId")?.takeIf { it.isNotBlank() && it != nativeId }
+                ?: error("ACP 未返回独立原生分叉标识。")
+            check(mutableSessions.value.values.none { it.transcript.provider.id == record.provider.id &&
+                it.transcript.runtimeId == record.runtimeId && it.transcript.conversation.sessionId == forkId }) {
+                "返回的原生分叉标识已存在，未接管。"
+            }
+            // No prompts, local history copying or automatic retry. Source
+            // executor never owns the fork's interactions or updates.
+            verify()
+            try { client.closeSessionIfSupported(forkId) }
+            catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                error("原生分叉已返回，但无法确认释放控制权；请使用原生历史核对，不自动重试。")
+            }
+            verify()
+            val conversation = Conversation(agent = record.conversation.agent, acpProvider = record.provider.id,
+                acpProviderName = record.provider.name, sessionId = forkId,
+                title = result.obj("sessionInfo")?.str("title")?.takeIf { it.isNotBlank() } ?: "原生分叉",
+                workspaceUri = record.conversation.workspaceUri, workingDirectory = record.conversation.workingDirectory)
+            val transcript = Transcript(conversation, record.provider, accountIdentity = record.accountIdentity,
+                runtimeId = record.runtimeId, nativeSessionDirectory = directoryIdentity)
+            transcriptStore.save(transcript)
+            mutableSessions.value += conversation.id to SessionState(transcript)
+            onCreated(conversation.id)
+        }
+    }
+
+    // This remains an application label; no standardized native rename/rewind
+    // RPC is assumed. Native commands are available only via negotiated menu.
     fun rename(id: String, title: String) = editConversation(id) { it.copy(title = title) }
     fun archive(id: String, archived: Boolean) = editConversation(id) { it.copy(archived = archived) }
 

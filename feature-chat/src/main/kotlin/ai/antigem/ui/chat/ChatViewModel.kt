@@ -714,7 +714,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
     fun forkConversation(id: String) {
         if (backendRegistry.ownsAcp(id)) {
-            agentUiHooks.onErrorMessage("此 ACP 会话暂不支持分叉。")
+            if (!acpBackend.canFork(id)) agentUiHooks.onErrorMessage("当前 ACP 尚未开放可安全使用的原生分叉。")
+            else acpBackend.fork(id) { created -> selectConversation(created) }
             return
         }
         flushMemoryWait()

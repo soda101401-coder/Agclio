@@ -146,6 +146,7 @@ fun ChatHistoryDrawer(
     onNewChat: () -> Unit,
     onDeleteConversation: (String) -> Unit,
     onForkConversation: (String) -> Unit = {},
+    canForkAcp: (String) -> Boolean = { false },
     onTerminateInstance: (String) -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
     onOpenSettings: () -> Unit,
@@ -770,6 +771,7 @@ fun ChatHistoryDrawer(
                                     onSelectConversation(conv.id)
                                 },
                                 onForkConversation = onForkConversation,
+                                canFork = conv.acpProvider == null || canForkAcp(conv.id),
                                 onRequestDelete = { conversationToDelete = it },
                                 isPinned = item.depth == 0 && conv.id in pinnedIds,
                                 onTogglePin = if (item.depth == 0) {
@@ -886,6 +888,7 @@ fun ChatHistoryDrawer(
                                         onSelectConversation(conv.id)
                                     },
                                     onForkConversation = onForkConversation,
+                                canFork = conv.acpProvider == null || canForkAcp(conv.id),
                                     onRequestDelete = { conversationToDelete = it },
                                     isPinned = item.depth == 0 && conv.id in pinnedIds,
                                     onTogglePin = if (item.depth == 0) {
@@ -1157,6 +1160,7 @@ private fun ChatHistoryItemRow(
     onToggleSubagents: (() -> Unit)? = null,
     onSelectConversation: (String) -> Unit,
     onForkConversation: (String) -> Unit,
+    canFork: Boolean,
     onRequestDelete: (Conversation) -> Unit,
     onTerminateInstance: (ai.antigem.data.remote.AgyActiveInstance, String) -> Unit,
     /** Pinned to the top of the list: a small pin shows next to the time. */
@@ -1420,7 +1424,7 @@ private fun ChatHistoryItemRow(
                         AppToastHelper.showToast(context.getString(R.string.main_ui_conversation_id_copied), ChatToastType.SUCCESS)
                     }
                 )
-                DsActionItem(
+                if (canFork) DsActionItem(
                     text = { Text(stringResource(R.string.chat_history_drawer_fork_conversation)) },
                     leadingIcon = {
                         Icon(

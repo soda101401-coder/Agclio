@@ -168,8 +168,10 @@ internal fun ChatHistoryDrawerHost(
     val paseoConnected by viewModel.paseoBackend.connected.collectAsState()
     val paseoDirectoryReady by viewModel.paseoBackend.teamDirectoryReady.collectAsState()
     val paseoError by viewModel.paseoBackend.error.collectAsState()
+    val acpForkSessions by viewModel.acpBackend.sessions.collectAsState()
             ChatHistoryDrawer(
                 conversations = conversations,
+                canForkAcp = { id -> id in acpForkSessions && viewModel.acpBackend.canFork(id) },
                 paseoAgents = paseoAgents,
                 paseoConnected = paseoConnected,
                 paseoDirectoryReady = paseoDirectoryReady,
