@@ -142,7 +142,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             })
             val kind = stringResource(when (session.kind) {
                 RuntimeHostKind.COMMAND -> R.string.runtime_host_kind_command
-                RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY -> R.string.runtime_host_kind_pty
+                RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY, RuntimeHostKind.TERMUX_PTY -> R.string.runtime_host_kind_pty
                 RuntimeHostKind.TERMUX -> R.string.runtime_host_kind_termux
                 RuntimeHostKind.SSH -> R.string.runtime_host_kind_ssh
             })

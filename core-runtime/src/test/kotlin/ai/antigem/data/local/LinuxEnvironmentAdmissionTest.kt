@@ -58,6 +58,26 @@ class LinuxEnvironmentAdmissionTest {
         assertEquals("UNCONFIRMED", LinuxEnvironmentLease.admissionDirectory(dir).state)
     }
 
+    @Test fun publicationDoesNotReplaceAnExistingTicketOrAReservedStage() {
+        val dir = temporary.newFolder("lease")
+        val lease = LinuxEnvironmentLease.useDirectory(dir)
+        val target = java.io.File(dir, lease.ticket)
+        val stage = java.io.File(dir, ".pending-" + lease.ticket)
+        try {
+            stage.writeText("other publisher")
+            assertTrue(runCatching { lease.arm("stdio", "5".repeat(32), "termux") }.isFailure)
+            assertEquals("other publisher", stage.readText())
+            assertTrue(stage.delete())
+            target.writeText("previous execution")
+            assertTrue(runCatching { lease.arm("stdio", "5".repeat(32), "termux") }.isFailure)
+            assertEquals("previous execution", target.readText())
+            assertFalse(stage.exists())
+        } finally {
+            lease.close()
+        }
+        assertEquals(listOf(target.name), LinuxEnvironmentLease.admissionDirectory(dir).tickets)
+    }
+
     @Test fun confirmedCleanupAllowsNewOwnerAndMaintenance() {
         val dir = temporary.newFolder("lease")
         val lease = LinuxEnvironmentLease.useDirectory(dir)

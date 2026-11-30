@@ -174,7 +174,8 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                     DsSettingsRow(title = "应用已选版本", subtitle = "结束 AGY 任务后重新绑定 Hub / ACP",
                         enabled = !busy && terminal == null && !showQuotaTerminal,
                         onClick = { run {
-                            backend.applySelectedAgyRelease(runtime.identity)
+                            backend.applySelectedAgyRelease(runtime.identity,
+                                startIfStopped = installJob?.let { it.kind == "install" && it.activationPending } == true)
                             LocalCliJobs.markAgyActivationApplied()
                             account = backend.probeAgyAccount(verifySession = false)
                         } })

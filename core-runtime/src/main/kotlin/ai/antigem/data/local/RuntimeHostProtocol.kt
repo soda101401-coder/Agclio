@@ -40,7 +40,7 @@ internal object RuntimeHostProtocol {
     }
 }
 
-enum class RuntimeHostKind { COMMAND, ANDROID_PTY, LINUX_PTY, TERMUX, SSH }
+enum class RuntimeHostKind { COMMAND, ANDROID_PTY, LINUX_PTY, TERMUX, SSH, TERMUX_PTY }
 
 enum class RuntimeHostPhase {
     STARTING, RUNNING, STOPPING, EXITED, NONZERO, CANCELLED, FAILED, LOST, UNKNOWN;

@@ -115,9 +115,13 @@ object LocalCliJobs {
         if (request.url.scheme != configured.scheme || request.url.host != configured.host ||
             request.url.port != configured.port || request.url.encodedQuery != null) return null
         val path = request.url.pathSegments
-        if (path.size != 4 || path[0] != "api" || path[2] != "cli" || path[1] !in supportedAgents) return null
+        if (path.size !in 3..4 || path[0] != "api" || path[2] != "cli" || path[1] !in supportedAgents) return null
         val agent = path[1]
-        val action = path[3]
+        val action = path.getOrNull(3)
+        if (action == null) {
+            if (agent != "agy" || request.method != "GET") return null
+            return response(request, agyStatus(context))
+        }
         val recognized = (request.method == "GET" && action == "job") ||
             (request.method == "POST" && action in setOf("install", "update", "cancel"))
         if (!recognized) return null
@@ -135,6 +139,37 @@ object LocalCliJobs {
         val initial = start(context, agent, action)
             ?: return response(request, JSONObject().put("success", false).put("error", "CLI install/update already running"))
         return response(request, JSONObject().put("success", true).put("managed_by", "app").put("job", initial.json()))
+    }
+
+    private fun agyStatus(context: Context): JSONObject {
+        val runtime = RuntimeEnvironments.current(context)
+        val version = SharedTools.portableCliVersion(context, "agy")
+        val configured = SharedTools.configuredCliVersion(context, "agy")
+        val job = synchronized(lock) { jobs["agy"] }
+        val path = if (runtime.isInstalled) runCatching {
+            when (runtime) {
+                is RuntimeEnvironment.Termux -> RustAgyHubRuntime.executable(
+                    runtime, RustAgyHubRuntime.cliName(context, runtime)).absolutePath
+                is RuntimeEnvironment.IndependentLinux -> if (configured != null) {
+                    RuntimeEnvironments.resolveManagedCli(runtime, "agy")
+                } else {
+                    runtime.resolveExecutable(RustAgyHubRuntime.cliName(context, runtime), runtime.homePath)
+                }
+                else -> null
+            }
+        }.getOrNull() else null
+        val hub = LocalServerManager.agyHubPreviewStatus.value
+        val verified = hub.phase == LocalServerManager.AgyHubPreviewPhase.READY &&
+            LocalServerManager.currentAgyHubRpcBinding() != null && hub.componentVersion == version
+        return JSONObject().put("success", true).put("managed_by", "app")
+            .put("component_selected", configured ?: JSONObject.NULL)
+            .put("component_installed", version != null)
+            .put("installed", version != null || path != null)
+            .put("deployed", path != null)
+            .put("execution_verified", verified)
+            .put("runtime_id", runtime.identity.id)
+            .put("version", version.orEmpty()).put("path", path.orEmpty())
+            .put("job", job?.json() ?: JSONObject.NULL)
     }
 
     private fun append(agent: String, text: String) = synchronized(lock) {
@@ -179,7 +214,7 @@ object LocalCliJobs {
             try {
                 if (!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin &&
                     RuntimeEnvironments.supportsManagedAgy(context, RuntimeEnvironments.current(context))) {
-                    RuntimeBridgeHooks.applyAgyRelease(context, origin)
+                    RuntimeBridgeHooks.applyAgyRelease(context, origin, action == "install")
                     pending = false
                 }
             } catch (cancelled: CancellationException) {

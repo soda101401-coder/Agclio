@@ -92,17 +92,38 @@ internal object SharedCliReuse {
         return (direct + claude).firstOrNull { compatible(it, RuntimeLibc.GLIBC) }
     }
 
+    private fun publish(context: Context, source: Path, target: Path): Boolean {
+        val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute)
+            ?: throw java.io.IOException("Rust runtime core is unavailable")
+        val process = ProcessBuilder(binary.absolutePath, "publish-noreplace-v1",
+            source.toString(), target.toString()).redirectErrorStream(true)
+            .apply { environment().clear() }.start()
+        try {
+            if (!process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw java.io.IOException("CLI publication timed out")
+            }
+            return when (process.exitValue()) {
+                0 -> true
+                3 -> false
+                else -> throw java.io.IOException(process.inputStream.readNBytes(1024).decodeToString())
+            }
+        } finally {
+            if (process.isAlive) process.destroy()
+            process.inputStream.close()
+            process.errorStream.close()
+            process.outputStream.close()
+        }
+    }
+
     /** Publish a complete executable without replacing a guest-owned installation. */
-    internal fun copyExecutable(file: File, dest: File, libc: RuntimeLibc): Boolean {
+    private fun copyExecutable(context: Context, file: File, dest: File, libc: RuntimeLibc): Boolean {
         if (present(dest) || !compatible(file, libc)) return false
         dest.parentFile!!.mkdirs()
         val tmp = Files.createTempFile(dest.parentFile!!.toPath(), ".agclio-cli-", ".tmp").toFile()
         try {
             file.inputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
             if (!tmp.setExecutable(true, true) || !compatible(tmp, libc)) return false
-            // Same filesystem; link publication cannot replace an existing file or symlink.
-            Files.createLink(dest.toPath(), tmp.toPath())
-            return true
+            return publish(context, tmp.toPath(), dest.toPath())
         } finally {
             Files.deleteIfExists(tmp.toPath())
         }
@@ -138,7 +159,7 @@ internal object SharedCliReuse {
         })
     }
 
-    private fun copyBundle(bundle: File, sourceHome: File, home: File, dest: File) {
+    private fun copyBundle(context: Context, bundle: File, sourceHome: File, home: File, dest: File) {
         val target = child(home, ".local/share/agclio/cli/codex") ?: return
         if (present(target) || present(dest)) return
         target.parentFile!!.mkdirs()
@@ -169,7 +190,7 @@ internal object SharedCliReuse {
                 }
             })
             check(compatible(stage.resolve("bin/codex").toFile(), RuntimeLibc.GLIBC))
-            Files.move(stage, target.toPath())
+            if (!publish(context, stage, target.toPath())) return
             try {
                 Files.createSymbolicLink(dest.toPath(), dest.parentFile!!.toPath().relativize(File(target, "bin/codex").toPath()))
             } catch (failure: Exception) {
@@ -213,14 +234,14 @@ internal object SharedCliReuse {
                         if (name == "codex") {
                             val bundle = codexBundle(sourceHome, file)
                             if (bundle != null) {
-                                copyBundle(bundle, sourceHome, home, dest)
+                                copyBundle(context, bundle, sourceHome, home, dest)
                             } else {
                                 // Never separate an executable from an unknown multi-file package.
                                 if (file != File(sourceHome.canonicalFile, ".local/bin/codex")) continue
-                                copyExecutable(file, dest, RuntimeLibc.GLIBC)
+                                copyExecutable(context, file, dest, RuntimeLibc.GLIBC)
                             }
                         } else {
-                            copyExecutable(file, dest, RuntimeLibc.GLIBC)
+                            copyExecutable(context, file, dest, RuntimeLibc.GLIBC)
                         }
                         if (present(dest)) break
                     } finally { sourceLease.close() }

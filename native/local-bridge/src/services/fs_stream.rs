@@ -190,16 +190,8 @@ impl Drop for Pending {
     }
 }
 impl Pending {
-    fn link(&self, target: &CString) -> io::Result<()> {
-        let fd = self.dir.as_raw_fd();
-        let rc = unsafe { libc::linkat(fd, self.name.as_ptr(), fd, target.as_ptr(), 0) };
-        if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
-    }
-    fn replace(&self, target: &CString) -> io::Result<()> {
-        let fd = self.dir.as_raw_fd();
-        // renameat replaces a directory entry; it never writes through a symlink.
-        let rc = unsafe { libc::renameat(fd, self.name.as_ptr(), fd, target.as_ptr()) };
-        if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    fn publish(&self, target: &CString, overwrite: bool) -> io::Result<()> {
+        super::fs_actions::rename_entry(&self.dir, &self.name, &self.dir, target, overwrite)
     }
 }
 
@@ -298,20 +290,20 @@ pub(super) async fn upload_under(root: &Path, prefix: Option<&Path>, q: UploadQu
         return fail(StatusCode::BAD_REQUEST, &e.to_string());
     }
     let result = match q.conflict.as_str() {
-        "overwrite" => pending.replace(&published),
-        "fail" => pending.link(&published),
+        "overwrite" => pending.publish(&published, true),
+        "fail" => pending.publish(&published, false),
         _ => {
             let original = Path::new(OsStr::from_bytes(published.as_bytes()));
             let stem = original.file_stem().unwrap_or_default().to_string_lossy().into_owned();
             let extension = original.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
-            let mut result = pending.link(&published);
+            let mut result = pending.publish(&published, false);
             for i in 2..=10_000 {
                 if !matches!(&result, Err(e) if e.kind() == io::ErrorKind::AlreadyExists) { break; }
                 published = CString::new(format!("{stem} ({i}){extension}")).unwrap();
                 if let Err(e) = validate_target(&shown.join(OsStr::from_bytes(published.as_bytes()))) {
                     return fail(StatusCode::BAD_REQUEST, &e.to_string());
                 }
-                result = pending.link(&published);
+                result = pending.publish(&published, false);
             }
             result
         }

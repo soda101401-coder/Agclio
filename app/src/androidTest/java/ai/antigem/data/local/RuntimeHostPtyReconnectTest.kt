@@ -63,4 +63,40 @@ class RuntimeHostPtyReconnectTest {
             }
         }
     }
+    @Test fun newLocalTabSendsInputToTheSelectedRuntimeAndRendersRustPtyOutput() {
+        assumeTrue(AndroidHostRuntime.rustAvailable(context))
+        assumeTrue(!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint())
+        val runtime = RuntimeEnvironments.current(context)
+        assumeTrue(runtime.isInstalled)
+        val expectedKind = when (runtime.identity.type) {
+            RuntimeEnvironmentType.TERMUX -> RuntimeHostKind.TERMUX_PTY
+            RuntimeEnvironmentType.INDEPENDENT_LINUX -> RuntimeHostKind.LINUX_PTY
+            RuntimeEnvironmentType.ANDROID_NATIVE -> RuntimeHostKind.ANDROID_PTY
+            RuntimeEnvironmentType.UBUNTU_CHROOT -> return
+        }
+        ActivityScenario.launch(TerminalActivity::class.java).use { scenario ->
+            val title = "Runtime PTY acceptance"
+            scenario.onActivity { LocalTerminalManager.createNewSession(it, sessionTitle = title) }
+            awaitCondition { LocalTerminalManager.sessions.value.any { it.name == title } }
+            val tab = LocalTerminalManager.sessions.value.first { it.name == title }
+            try {
+                assertTrue(tab.serviceOwned)
+                val request = tab.id.removePrefix("hosted-")
+                awaitCondition { RuntimeHostClient.inspect(context, request)?.phase == RuntimeHostPhase.RUNNING }
+                assertEquals(expectedKind, RuntimeHostClient.inspect(context, request)?.kind)
+                awaitCondition { tab.executionId != null && tab.hostStatus.value == null }
+                instrumentation.runOnMainSync { tab.write("printf 'AGCLIO_LOCAL_%s\\n' 'READY'\n") }
+                awaitCondition {
+                    var screen = ""
+                    instrumentation.runOnMainSync {
+                        screen = tab.terminalSession.emulator?.screen?.transcriptText.orEmpty()
+                    }
+                    "AGCLIO_LOCAL_READY" in screen
+                }
+            } finally {
+                instrumentation.runOnMainSync { LocalTerminalManager.closeSession(tab.id) }
+            }
+        }
+    }
+
 }

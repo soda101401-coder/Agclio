@@ -145,12 +145,14 @@ class RuntimeHostService : Service() {
             if (claims.contains(id)) { publish(); idleIfNeeded(); return START_NOT_STICKY }
             val interactive = intent.getBooleanExtra("pty", false)
             val termuxTmux = intent.getBooleanExtra("termuxTmux", false)
+            val termuxPty = intent.getBooleanExtra("termuxPty", false)
             val packageAction = intent.getStringExtra("packageAction")?.let(LinuxSystemManagement.Action::valueOf)
             val packageName = intent.getStringExtra("packageName").orEmpty()
             val packageTargetIdentity = intent.getStringExtra("packageTargetIdentity")
             val command = intent.getStringExtra("command")
             if (!interactive && !termuxTmux) require(!command.isNullOrBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
             val distro = intent.getStringExtra("distro")?.let(LinuxTerminalRuntime::valueOf)
+            require(!termuxPty || (interactive && !termuxTmux && command == null && distro == null && packageAction == null))
             if (termuxTmux) {
                 require(!interactive && command == null && distro == null && packageAction == null)
                 require(jobs.values.none { it.active && it.session.kind == RuntimeHostKind.TERMUX }) {
@@ -172,11 +174,11 @@ class RuntimeHostService : Service() {
             val policy = LinuxExecPolicy.valueOf(checkNotNull(intent.getStringExtra("policy")))
             require(jobs.values.count { it.active } < RuntimeHostProtocol.MAX_ACTIVE) { "Active command limit reached" }
             require(claims.claim(id)) { "Request history full; reconnect to a fresh service after stopping it" }
-            val entry = Entry(RuntimeHostSession(id, generation, if (termuxTmux) "termux" else distro?.container ?: "android",
-                if (termuxTmux) "tmux" else if (distro == null) "Android" else if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest",
+            val entry = Entry(RuntimeHostSession(id, generation, if (termuxTmux || termuxPty) "termux" else distro?.container ?: "android",
+                if (termuxTmux) "tmux" else if (termuxPty) "Termux" else if (distro == null) "Android" else if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest",
                 android.os.Process.myPid(), RuntimeHostPhase.STARTING,
                 kind = if (termuxTmux) RuntimeHostKind.TERMUX else if (!interactive) RuntimeHostKind.COMMAND else
-                    if (distro == null) RuntimeHostKind.ANDROID_PTY else RuntimeHostKind.LINUX_PTY,
+                    if (termuxPty) RuntimeHostKind.TERMUX_PTY else if (distro == null) RuntimeHostKind.ANDROID_PTY else RuntimeHostKind.LINUX_PTY,
                 rows = rows, cols = cols, packageAction = packageAction?.name,
                 packageName = packageName.takeIf { packageAction != null }), distro)
             if (interactive) entry.pty = RuntimeHostPty()
@@ -384,20 +386,30 @@ class RuntimeHostService : Service() {
         var phase = RuntimeHostPhase.FAILED
         var detail: String? = null
         var recordId: String? = null
+        var launchAttempted = false
         var executor = entry.session.executor
         try {
             journal.write(entry.session)
             if (entry.stop || destroyed) { phase = RuntimeHostPhase.CANCELLED; return }
-            val runtime = if (distro == null) RuntimeEnvironments.native(this)
-                else RuntimeEnvironments.independentLinux(this, distro, policy)
-            val owned = runtime as RuntimeEnvironment.Owned
-            val linux = owned as? RuntimeEnvironment.IndependentLinux
+            val runtime = when {
+                entry.session.kind == RuntimeHostKind.TERMUX_PTY -> RuntimeEnvironments.appRuntime(this)
+                distro == null -> RuntimeEnvironments.native(this)
+                else -> RuntimeEnvironments.independentLinux(this, distro, policy)
+            }
+            val linux = runtime as? RuntimeEnvironment.IndependentLinux
             lease = if (linux != null) LinuxEnvironmentLease.use(this, linux.distro)
                 else LinuxEnvironmentLease.useTermux(this)
-            val plan = if (linux == null) AndroidHostRuntime.terminalLaunch(this, cwd)
-                else linux.plan(RuntimeLaunchRequest(linux.terminalArgv(),
-                    cwd?.let { RuntimeEnvironments.projectPathForRuntime(this, linux, it) } ?: linux.homePath))
-            executor = linux?.executorSelection()?.executor?.id ?: "Android"
+            val plan = when (runtime) {
+                is RuntimeEnvironment.Termux -> {
+                    check(runtime.isInstalled) { "Termux environment is unavailable" }
+                    val directory = cwd?.let { RuntimeEnvironments.projectPathForRuntime(this, runtime, it) }
+                    runtime.ptyLaunch(directory, null, false, null, cols, rows)
+                }
+                is RuntimeEnvironment.IndependentLinux -> runtime.plan(RuntimeLaunchRequest(runtime.terminalArgv(),
+                    cwd?.let { RuntimeEnvironments.projectPathForRuntime(this, runtime, it) } ?: runtime.homePath))
+                else -> AndroidHostRuntime.terminalLaunch(this, cwd)
+            }
+            executor = linux?.executorSelection()?.executor?.id ?: entry.session.executor
             if (entry.stop || destroyed) { phase = RuntimeHostPhase.CANCELLED; return }
             val id = RustTerminalRuntime.newId()
             recordId = id
@@ -408,7 +420,13 @@ class RuntimeHostService : Service() {
                     false, true, id, rows to cols, environmentLock = lease?.supervisorUseLock(),
                     beforeLaunch = {
                         if (entry.stop || destroyed) throw CancellationException("Stopped before PTY launch")
-                        lease?.arm("pty", id, if (linux == null) "android" else executor)
+                        val leaseExecutor = when (runtime) {
+                            is RuntimeEnvironment.IndependentLinux -> executor
+                            is RuntimeEnvironment.Termux -> "termux"
+                            else -> "android"
+                        }
+                        lease?.arm("pty", id, leaseExecutor)
+                        launchAttempted = true
                     })
             }
             execution = handle
@@ -452,7 +470,11 @@ class RuntimeHostService : Service() {
             if (phase == RuntimeHostPhase.LOST) detail = "PTY supervisor completion not confirmed"
             if (!outputComplete) detail = listOfNotNull(detail, "PTY output drain limit reached; final output may be incomplete").joinToString("; ")
         } catch (failure: Exception) {
-            phase = if (recordId != null) RuntimeHostPhase.LOST else RuntimeHostPhase.FAILED
+            phase = when {
+                launchAttempted -> RuntimeHostPhase.LOST
+                failure is CancellationException && (entry.stop || destroyed) -> RuntimeHostPhase.CANCELLED
+                else -> RuntimeHostPhase.FAILED
+            }
             detail = LinuxCompatibility.failureDetail("PTY launch/supervision", failure).take(512)
         } finally {
             pty.finish()

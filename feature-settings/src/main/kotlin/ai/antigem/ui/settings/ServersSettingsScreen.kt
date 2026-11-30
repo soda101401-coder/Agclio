@@ -563,8 +563,15 @@ internal fun ServersSubScreen(
         AuthPreferences.currentRemoteTunnel -> "tunnel"
         else -> "server"
     }
-    val liveBridge = runtime == activeRuntime && bridgeText.trim().trimEnd('/') == currentBridgeUrl.trim().trimEnd('/') && isBridgeOnline
-    val liveHub = runtime == activeRuntime && hubText.trim().trimEnd('/') == currentHubUrl.trim().trimEnd('/') && isServerOnline
+    val rustHostStatus by LocalServerManager.rustHostStatus.collectAsState()
+    val nativeHub by LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val liveBridge = runtime == activeRuntime && (if (remote)
+        bridgeText.trim().trimEnd('/') == currentBridgeUrl.trim().trimEnd('/') && isBridgeOnline
+        else rustHostStatus is LocalServerStatus.Running && LocalServerManager.rustHostConnection().generation != null)
+    val liveHub = runtime == activeRuntime && (if (remote)
+        hubText.trim().trimEnd('/') == currentHubUrl.trim().trimEnd('/') && isServerOnline
+        else nativeHub.phase == LocalServerManager.AgyHubPreviewPhase.READY &&
+            LocalServerManager.currentAgyHubRpcBinding() != null)
     var previousInstallerState by remember { mutableStateOf(installerState) }
     LaunchedEffect(installerState) {
         if (previousInstallerState !is ai.antigem.data.local.LocalInstallerState.Success && installerState is ai.antigem.data.local.LocalInstallerState.Success && !remote && !phoneChroot) {
@@ -679,7 +686,8 @@ internal fun ServersSubScreen(
             minHeight = 48.dp,
             onClick = {
                 val hub = AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)
-                val bridge = AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
+                val bridge = if (remote) AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
+                    else AuthPreferences.defaultLocalBridgeUrl(phoneChroot)
                 val problem = when {
                     !remote && phoneLinux?.let { it !in installedDistros } == true ->
                         "所选独立 Linux 环境尚未安装。"
@@ -804,8 +812,14 @@ internal fun ServersSubScreen(
             when (page) {
                 RuntimePage.LINUX -> Unit // Separate page handled above.
                 RuntimePage.CONNECTION -> {
-            if (!remote && LocalServerManager.rustHostAvailable(context)) RustHostControls()
-            if (remote && tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
+            if (!remote) {
+                RustHostControls()
+                RuntimeFormCard {
+                    Text("AGY Hub", style = AntiGemDesign.typography.rowTitle)
+                    AgyHubOwnerControls()
+                }
+            } else {
+            if (tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
             RuntimeFormCard {
                 Text("IDE Bridge", style = AntiGemDesign.typography.rowTitle)
                 StatusLine(bridgeTestStatus?.first ?: liveBridge, "Bridge", AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort) ?: "地址无效")
@@ -848,7 +862,6 @@ internal fun ServersSubScreen(
             RuntimeFormCard {
                 Text("AGY Hub", style = AntiGemDesign.typography.rowTitle)
                 StatusLine(hubTestStatus?.first ?: liveHub, "Hub", AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort) ?: "地址无效")
-                if (!AuthPreferences.isRemoteEndpoint()) AgyHubOwnerControls()
                 AgyRemoteControlStatus(online = liveHub && AuthPreferences.normalizeServerUrl(hubText,
                     ai.antigem.data.preferences.AppBuildConfig.hubPort) == AuthPreferences.normalizeServerUrl(
                     AuthPreferences.currentHubUrl, ai.antigem.data.preferences.AppBuildConfig.hubPort))
@@ -927,6 +940,7 @@ internal fun ServersSubScreen(
                 })
             }
 
+            }
                 }
                 RuntimePage.PATHS -> {
             // Local Bridge is the authenticated APK-owned Rust host, not a user-selected executable.
@@ -1453,7 +1467,7 @@ private fun AgyHubOwnerControls() {
     val phase = when (state.phase) {
         LocalServerManager.AgyHubPreviewPhase.READY -> if (state.loggedIn == true) "已认证" else "已启动 · 待登录"
         LocalServerManager.AgyHubPreviewPhase.STARTING -> "正在启动"
-        LocalServerManager.AgyHubPreviewPhase.FAILED -> "未确认 · 保留所有权保护"
+        LocalServerManager.AgyHubPreviewPhase.FAILED -> if (state.selected) "未确认 · 保留所有权保护" else "启动失败"
         LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> "原生连接未确认"
         LocalServerManager.AgyHubPreviewPhase.EXITED -> "已退出"
         LocalServerManager.AgyHubPreviewPhase.STOPPED -> "已停止"
@@ -1510,6 +1524,14 @@ private fun AgyHubOwnerControls() {
 private fun RustHostControls() {
     val context = LocalContext.current
     val status by LocalServerManager.rustHostStatus.collectAsState()
+    val connection = LocalServerManager.rustHostConnection()
+    val scope = rememberCoroutineScope()
+    var version by remember(connection.generation, status) { mutableStateOf<String?>(null) }
+    var tested by remember(connection.generation, status) { mutableStateOf<Boolean?>(null) }
+    var testing by remember(connection.generation, status) { mutableStateOf(false) }
+    LaunchedEffect(connection.generation, status) {
+        version = LocalServerManager.rustHostVersion(connection.generation)
+    }
     val label = when (status) {
         is LocalServerStatus.Running -> R.string.rust_host_running
         is LocalServerStatus.Starting -> R.string.rust_host_starting
@@ -1526,6 +1548,23 @@ private fun RustHostControls() {
         (status as? LocalServerStatus.Error)?.let {
             DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
         }
+        connection.baseUrl?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+        version?.let { Text("版本 $it", style = AntiGemDesign.typography.rowSubtitle) }
+        tested?.let {
+            DsHintBanner(text = if (it) "桥接可访问" else "桥接不可访问",
+                tone = if (it) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+        }
+        DsButton(text = stringResource(R.string.servers_settings_screen_test_bridge),
+            kind = DsButtonKind.OUTLINE, enabled = running && !testing, loading = testing,
+            onClick = {
+                testing = true
+                scope.launch {
+                    val observed = LocalServerManager.rustHostVersion(connection.generation)
+                    version = observed
+                    tested = observed != null
+                    testing = false
+                }
+            })
         DsActionGroup(actions = listOf(
             DsAction(stringResource(if (running) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
                 onClick = { LocalServerManager.startRustHost(context, restart = running) }, enabled = !busy),

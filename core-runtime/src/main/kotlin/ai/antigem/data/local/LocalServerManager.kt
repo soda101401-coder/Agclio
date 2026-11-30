@@ -80,6 +80,8 @@ object LocalServerManager {
     fun currentAgyHubRpcBinding(): AgyHubRpcBinding? {
         val rpc = agyHubRpcBinding ?: return null
         val current = agyHubPreviewBinding ?: return null
+        val context = agyHubContext ?: return null
+        if (!current.selectionMatches(context)) return null
         val uri = runCatching { java.net.URI(AuthPreferences.currentHubUrl) }.getOrNull() ?: return null
         return rpc.takeIf { ownsAgyHub() && isCurrentRustHost(current.session) &&
             rpc.hostGeneration == current.session.generation && rpc.generation == current.generation &&
@@ -319,7 +321,8 @@ object LocalServerManager {
     data class RustHostConnection(
         val generation: String?,
         val status: LocalServerStatus,
-        val capabilities: List<String>
+        val capabilities: List<String>,
+        val baseUrl: String? = null,
     )
 
     fun rustHostConnection(): RustHostConnection {
@@ -327,8 +330,17 @@ object LocalServerManager {
         val status = _rustHostStatus.value
         return if (session == null || session !== rustHost || !session.isAlive || AuthPreferences.isRemoteEndpoint())
             RustHostConnection(null, if (status is LocalServerStatus.Running) LocalServerStatus.Idle else status, emptyList())
-        else RustHostConnection(session.generation, status, session.capabilities.toList())
+        else RustHostConnection(session.generation, status, session.capabilities.toList(), session.baseUrl)
     }
+
+    /** Authenticate the active instance and discard a reply that crossed a restart. */
+    suspend fun rustHostVersion(expectedGeneration: String? = rustHostConnection().generation): String? =
+        withContext(Dispatchers.IO) {
+            val session = rustHost?.takeIf { it.generation == expectedGeneration && isCurrentRustHost(it) }
+                ?: return@withContext null
+            val version = runCatching { session.healthyVersion() }.getOrNull()
+            version?.takeIf { isCurrentRustHost(session) }
+        }
 
     /** Query only the existing authenticated host. Do not invoke ensureRustHost,
      * acquire the launch lock, or touch native session streams. */
@@ -864,8 +876,7 @@ object LocalServerManager {
                 check(RuntimeEnvironments.current(context).identity == runtime.identity &&
                     localAgyEnabled(context)) { "Runtime changed during Hub startup" }
                 val plan = RustAgyHubRuntime.plan(context, runtime, cliName, uri.port)
-                bindAttempted = true
-                RustAgyHubRuntime.bind(host, plan).also {
+                RustAgyHubRuntime.bind(host, plan) { bindAttempted = true }.also {
                     agyHubPreviewBinding = it
                     observeAgyHubPreview(context.applicationContext, it)
                 }
@@ -874,6 +885,7 @@ object LocalServerManager {
             // Before the first bind request, no new Rust owner can have
             // acquired a process or lease. A failed old-owner check may be retried.
             if (!bindAttempted) agyHubPreviewPort = null
+            Log.w(TAG, "Rust Hub startup failed", failure)
             publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
             throw failure
         }
@@ -1048,15 +1060,18 @@ object LocalServerManager {
         }
     }
 
-    /** Caller owns the AGY idle-session gate. Never start a stopped Hub
-     * simply because an app component was downloaded or selected. */
-    suspend fun applySelectedAgyRelease(context: Context, origin: RuntimeEnvironmentIdentity): Boolean =
+    /** Caller owns the AGY idle-session gate. An explicit install may activate
+     * AGY when the current environment supports it and the user enabled AGY. */
+    suspend fun applySelectedAgyRelease(context: Context, origin: RuntimeEnvironmentIdentity,
+        startIfStopped: Boolean = false): Boolean =
         withContext(Dispatchers.IO) {
             operationLock.withLock {
                 check(!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin) {
                     "运行环境已切换，请重新检查"
                 }
-                val selected = agyHubPreviewBinding ?: return@withLock false
+                val selected = agyHubPreviewBinding
+                if (!localAgyEnabled(context) || (selected == null && !startIfStopped &&
+                    agyHubPreviewStatus.value.phase != AgyHubPreviewPhase.FAILED)) return@withLock false
                 val runtime = RuntimeEnvironments.current(context)
                 if (runtime is RuntimeEnvironment.Termux) {
                     val configured = AuthPreferences.getInstance(context).getAgyBinaryPathSync().trim()
@@ -1064,7 +1079,7 @@ object LocalServerManager {
                         return@withLock false
                 }
                 val version = checkNotNull(SharedTools.portableCliVersion(context, "agy")) { "AGY 组件不可用" }
-                if (selected.plan.componentVersion == version &&
+                if (selected?.plan?.componentVersion == version &&
                     agyHubPreviewStatus.value.phase in setOf(AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING))
                     return@withLock false
                 check(!RuntimeBridgeHooks.agyTasksRunning()) { "请先结束正在运行的 AGY 任务" }

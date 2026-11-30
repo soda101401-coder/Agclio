@@ -315,21 +315,44 @@ internal object LinuxCompatibility {
      * the same durable lease as an Agent, including crash recovery evidence. */
     private fun probe(context: Context, plan: LocalPtyLaunch,
         distro: LinuxTerminalRuntime? = null, executor: LinuxExecutor? = null): ProbeObservation {
-        val lease = distro?.let { LinuxEnvironmentLease.use(context, it) }
-        val recordId = lease?.let { RustTerminalRuntime.newId() }
-        val handle = try {
-            lease?.arm("stdio", checkNotNull(recordId), checkNotNull(executor).id)
-            AndroidHostRuntime.startStdio(context, plan, true, recordId,
-                runtimeId = distro?.let { "app:linux:" + it.container },
-                environmentLock = lease?.supervisorUseLock())
+        val lease = try {
+            distro?.let { LinuxEnvironmentLease.use(context, it) }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            lease?.close()
             throw cancelled
         } catch (failure: Exception) {
-            lease?.close()
-            // A failed supervisor handshake/start handoff has no returned handle.
-            // Do not assume the process tree has already been reaped.
-            throw ProbeCleanupUncertain(failureDetail(if (distro == null) "Host supervisor startup" else "Guest supervisor startup", failure))
+            throw java.io.IOException(failureDetail("Guest execution lease preparation", failure), failure)
+        }
+        val recordId = lease?.let { RustTerminalRuntime.newId() }
+        var handoffEntered = false
+        var ticketPublished = false
+        val handle = try {
+            AndroidHostRuntime.startStdio(context, plan, true, recordId,
+                runtimeId = distro?.let { "app:linux:" + it.container },
+                environmentLock = lease?.supervisorUseLock(),
+                beforeLaunch = lease?.let { owner ->
+                    {
+                        handoffEntered = true
+                        owner.arm("stdio", checkNotNull(recordId), checkNotNull(executor).id)
+                        ticketPublished = true
+                    }
+                })
+        } catch (failure: Exception) {
+            val confirmed = if (ticketPublished) {
+                checkNotNull(lease).finishFromRecord(context, checkNotNull(recordId), true)
+            } else {
+                lease?.close()
+                true // The supervisor received no launch frame.
+            }
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            val stage = when {
+                handoffEntered && !ticketPublished -> "Guest execution ticket publication"
+                ticketPublished -> "Guest launch handoff"
+                distro != null -> "Guest supervisor startup"
+                else -> "Host supervisor startup"
+            }
+            val detail = failureDetail(stage, failure)
+            if (!confirmed) throw ProbeCleanupUncertain(detail)
+            throw java.io.IOException(detail, failure)
         }
         val process = handle.process
         val captured = java.io.ByteArrayOutputStream()

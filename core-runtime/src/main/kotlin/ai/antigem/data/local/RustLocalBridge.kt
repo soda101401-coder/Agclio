@@ -41,17 +41,21 @@ object RustLocalBridge {
 
         // A public /health alone cannot identify the process that owns the
         // current port. The per-launch credential and status contract can.
-        internal fun healthy(): Boolean =
-            isAlive && mode == "standalone" &&
+        internal fun healthy(): Boolean = healthyVersion() != null
+
+        internal fun healthyVersion(): String? =
+            if (!isAlive || mode != "standalone") null else
                 healthClient.newCall(Request.Builder().url("$baseUrl/api/status")
                     .header(authHeaderName, "1").build()).execute().use { response ->
-                    response.isSuccessful && JSONObject(response.body?.string().orEmpty()).let {
-                        it.optString("backend") == "rust" && it.optString("mode") == mode &&
+                    if (!response.isSuccessful) return@use null
+                    JSONObject(response.body?.string().orEmpty()).let {
+                        val valid = it.optString("backend") == "rust" && it.optString("mode") == mode &&
                             it.optString("status") == "ok" &&
                             it.optJSONArray("capabilities")?.let { advertised ->
                                 (0 until advertised.length()).map { index -> advertised.getString(index) }.toSet()
                                     .containsAll(capabilities)
                             } == true && isAlive
+                        it.optString("version").takeIf { version -> valid && version.isNotBlank() }
                     }
                 }
 

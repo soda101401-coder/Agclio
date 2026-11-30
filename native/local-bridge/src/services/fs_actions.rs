@@ -158,7 +158,7 @@ pub async fn delete(State(state): State<FsState>, Json(req): Json<DeleteReq>) ->
 
 static STAGE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-pub(super) fn rename_entry(from: &File, src: &CString, to: &File, dst: &CString, overwrite: bool) -> io::Result<()> {
+pub(crate) fn rename_entry(from: &File, src: &CString, to: &File, dst: &CString, overwrite: bool) -> io::Result<()> {
     let rc = if overwrite {
         unsafe { libc::renameat(from.as_raw_fd(), src.as_ptr(), to.as_raw_fd(), dst.as_ptr()) }
     } else {

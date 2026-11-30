@@ -440,8 +440,11 @@ fn mutate(root:&FsPath,action:&str,req:Mutation,remote:bool)->io::Result<Value>{
                 file.sync_all()?;drop(file);
                 if let Some((_,at))=pending_point(root,id)?{write_pending(root,new_id,&at)?;}
                 native_storage::set_session_model(root,new_id,&native_storage::session_model(root,id)?)?;
-                std::fs::hard_link(&tmp,&dst)?;
-                std::fs::File::open(dir)?.sync_all()?;
+                let parent = std::fs::File::open(dir)?;
+                let src_name = std::ffi::CString::new(tmp.file_name().unwrap().as_encoded_bytes())?;
+                let dst_name = std::ffi::CString::new(dst.file_name().unwrap().as_encoded_bytes())?;
+                crate::services::rename_entry(&parent, &src_name, &parent, &dst_name, false)?;
+                parent.sync_all()?;
                 Ok::<_,io::Error>(())
             })();
             let _=remove_file(&tmp);

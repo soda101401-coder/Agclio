@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::{
     collections::BTreeMap, env, ffi::{CString, OsStr}, fs::{self, File},
-    io::{self, Write}, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}}},
+    io::{self, Write}, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{MetadataExt, OpenOptionsExt, PermissionsExt}}},
     path::{Component, Path, PathBuf}, process::{Command, Stdio},
 };
 
@@ -337,11 +337,12 @@ fn restore_plan(stage: &Path, home: &Path, custom: Option<&Path>, approved: &[Pa
 
 // Create the target parent without following a link introduced after planning.
 fn restore_parent(path: &Path) -> io::Result<File> {
-    let mut parent = File::open("/")?;
+    // Android grants search on system ancestors, including /, without read access.
+    let flags = libc::O_PATH | libc::O_DIRECTORY;
+    let mut parent = fs::OpenOptions::new().read(true)
+        .custom_flags(flags | libc::O_NOFOLLOW).open("/")?;
     for part in path.components().skip(1) {
         let Component::Normal(name) = part else { return Err(invalid("Invalid restore parent")); };
-        // O_PATH needs search, not read, permission on Android's /data ancestors.
-        let flags = libc::O_PATH | libc::O_DIRECTORY;
         parent = match open_at(&parent, name, flags, 0) {
             Ok(dir) => dir,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {

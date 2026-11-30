@@ -703,6 +703,10 @@ class AgyBridgeService(
 
     suspend fun checkServerHealth(httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl): Boolean =
         withContext(Dispatchers.IO) {
+            if (!AuthPreferences.isRemoteEndpoint() &&
+                httpBaseUrl.trimEnd('/') == AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) {
+                return@withContext LocalServerManager.rustHostVersion() != null
+            }
             try {
                 val req = Request.Builder()
                     .url("${httpBaseUrl.trimEnd('/')}/api/health")

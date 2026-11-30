@@ -220,7 +220,7 @@ sealed class RuntimeEnvironment {
     }
 
     internal class IndependentLinux(
-        context: Context, val distro: LinuxTerminalRuntime, private val policy: LinuxExecPolicy,
+        context: Context, val distro: LinuxTerminalRuntime, internal val policy: LinuxExecPolicy,
         private val workspace: File? = null,
         tools: SharedTools.Binding? = null,
         private val preference: LinuxExecutorPreference = LinuxExecutorSelector.preference(policy),

@@ -225,7 +225,8 @@ object RuntimeHostClient {
 
     /** New foreground PTY only after explicit user action; no retries after an uncertain start. */
     internal fun startPty(context: Context, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy,
-        cwd: String?, rows: Int, cols: Int): String {
+        cwd: String?, rows: Int, cols: Int, termux: Boolean = false): String {
+        require(!termux || distro == null)
         val current = connect(context)
         val id = UUID.randomUUID().toString()
         requestForegroundStart(context, Intent(context, RuntimeHostService::class.java).apply {
@@ -234,6 +235,7 @@ object RuntimeHostClient {
             putExtra("generation", current.generation)
             putExtra("requestId", id)
             putExtra("pty", true)
+            putExtra("termuxPty", termux)
             putExtra("distro", distro?.name)
             putExtra("policy", policy.name)
             putExtra("cwd", cwd)

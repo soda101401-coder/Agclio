@@ -6,8 +6,10 @@ import java.io.File
 import java.io.IOException
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardOpenOption.CREATE
 import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.READ
@@ -134,7 +136,7 @@ internal object LinuxEnvironmentLease {
         }
     }
 
-    class Use internal constructor(private val directory: File, private val ticket: String) : Closeable {
+    class Use internal constructor(private val directory: File, internal val ticket: String) : Closeable {
         private var armed = false
         private var ticketLock: HeldLock? = null
         private var closed = false
@@ -158,9 +160,13 @@ internal object LinuxEnvironmentLease {
                 val data = java.nio.ByteBuffer.wrap("$transport\n$recordId\n$executor\n".toByteArray())
                 while (data.hasRemaining()) channel.write(data)
                 channel.force(true)
-                // Link the completed locked inode atomically without replacing
-                // another ticket. POSIX locks belong to the inode, not its name.
-                Files.createLink(path, stage)
+                // CREATE_NEW on the deterministic stage name serializes every
+                // publisher of this ticket ID across processes. Maintenance
+                // cannot remove the stage while a shared environment lease is held.
+                // ATOMIC_MOVE alone can replace a target, so check it while
+                // holding that reservation. Rename preserves the locked inode.
+                if (!Files.notExists(path, NOFOLLOW_LINKS)) throw FileAlreadyExistsException(path.toString())
+                Files.move(stage, path, ATOMIC_MOVE)
                 liveTickets[path] = Ticket(transport, recordId, executor)
                 armed = true
             } catch (failure: Exception) {
@@ -170,7 +176,7 @@ internal object LinuxEnvironmentLease {
                 throw failure
             } finally {
                 // Crash leftovers are removed under exclusive maintenance.
-                runCatching { Files.deleteIfExists(stage) }
+                if (!armed) runCatching { Files.deleteIfExists(stage) }
             }
         }
         /** The Claude control host sealed this exact unused record while holding
@@ -193,16 +199,18 @@ internal object LinuxEnvironmentLease {
         /** Failed launch or disconnected collector: release only against
          * the exact native receipt, never against a missing process handle.
          * An uncertain published ticket remains for exclusive recovery. */
-        internal fun finishFromRecord(context: Context, recordId: String, stdio: Boolean) {
+        internal fun finishFromRecord(context: Context, recordId: String, stdio: Boolean): Boolean {
             val receipt = runCatching {
                 if (stdio) RustTerminalRuntime.inspectStdio(context, recordId)
                 else RustTerminalRuntime.inspect(context, recordId)
             }.getOrNull()
-            synchronized(lock) {
-                if (closed) return@synchronized
+            return synchronized(lock) {
+                if (closed) return@synchronized false
                 val owned = liveTickets[File(directory, ticket).toPath()]
-                complete(owned != null && owned.id == recordId && owned.transport == (if (stdio) "stdio" else "pty") &&
-                    receipt?.let { it.confirmsCleanup(recordId, it.exitCode, stdio) } == true)
+                val confirmed = owned != null && owned.id == recordId && owned.transport == (if (stdio) "stdio" else "pty") &&
+                    receipt?.let { it.confirmsCleanup(recordId, it.exitCode, stdio) } == true
+                complete(confirmed)
+                confirmed
             }
         }
 
@@ -235,7 +243,9 @@ internal object LinuxEnvironmentLease {
     }
 
     fun use(context: Context, distro: LinuxTerminalRuntime): Use = synchronized(lock) {
-        val lease = useDirectory(directory(context, distro))
+        val dir = directory(context, distro)
+        if (dir !in holders && unconfirmed(dir).isNotEmpty()) recoverTickets(context, distro)
+        val lease = useDirectory(dir)
         try {
             check(!LinuxMaintenanceTransaction.pending(context, distro)) { "Interrupted maintenance; recover first" }
             lease

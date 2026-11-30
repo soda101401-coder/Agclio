@@ -790,14 +790,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
-    suspend fun applySelectedAgyRelease(origin: ai.antigem.data.local.RuntimeEnvironmentIdentity) =
+    suspend fun applySelectedAgyRelease(origin: ai.antigem.data.local.RuntimeEnvironmentIdentity,
+        startIfStopped: Boolean = false) =
         withContext(Dispatchers.Main.immediate) {
             check(RuntimeEnvironments.current(app).identity == origin) { "运行环境已切换，请重新检查" }
             val operation = beginAgyAuthentication()
             AgyAccounts.versionChanging = true
             try {
                 withContext(NonCancellable) {
-                    ai.antigem.data.local.LocalServerManager.applySelectedAgyRelease(app, origin)
+                    ai.antigem.data.local.LocalServerManager.applySelectedAgyRelease(app, origin, startIfStopped)
                 }
                 Unit
             } finally {

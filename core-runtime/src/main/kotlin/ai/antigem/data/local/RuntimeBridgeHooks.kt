@@ -18,7 +18,7 @@ object RuntimeBridgeHooks {
     @Volatile var verifyAgyHubRpc: (String, String, String) -> AgyAuthObservation? = { _, _, _ -> null }
 
     @Volatile var agyTasksRunning: () -> Boolean = { true }
-    @Volatile var applyAgyRelease: suspend (Context, RuntimeEnvironmentIdentity) -> Unit = { _, _ ->
+    @Volatile var applyAgyRelease: suspend (Context, RuntimeEnvironmentIdentity, Boolean) -> Unit = { _, _, _ ->
         error("AGY release activation hook unavailable")
     }
 
