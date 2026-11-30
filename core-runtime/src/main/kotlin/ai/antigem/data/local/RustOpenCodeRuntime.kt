@@ -374,7 +374,12 @@ object RustOpenCodeRuntime {
         val context = runtime.context
         val base = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/').toHttpUrl()
         check(base.host in setOf("127.0.0.1", "localhost", "::1") &&
-            base.username.isEmpty() && base.password.isEmpty()) { "OpenCode requires a local compatibility bridge." }
+            base.username.isEmpty() && base.password.isEmpty() &&
+            base.scheme == "http") { "OpenCode requires a local runtime endpoint." }
+        // A pure Rust installation does not need to start a Go bridge just to
+        // receive a retirement response. The Rust HOME flock and durable
+        // marker still gate every native operation in either admission mode.
+        if (LocalServerManager.standaloneTermuxWithoutLegacy(context, base.port)) return
         val request = Request.Builder().url(base.newBuilder().addPathSegments("api/opencode/ownership").build())
             .header(ai.antigem.data.preferences.AuthPreferences.currentFramedHeader, "true").get().build()
         val retired = try {
@@ -482,7 +487,14 @@ object RustOpenCodeRuntime {
                 val runtime = selected(context)
                 val host = LocalServerManager.ensureRustHost(context)
                 if (runtime is RuntimeEnvironment.Termux) {
+                    check("opencode-termux-owner-v2" in host.capabilities)
                     requireTermuxHandoff(runtime)
+                    // A configuration request may be the first caller after
+                    // host retirement; retire the old service before touching HOME.
+                    active?.takeIf {
+                        it.runtime == runtime.identity &&
+                            (it.host != host || !it.handle.process.isAlive)
+                    }?.let { stopLocked() }
                     recoverPendingOwner(context, host)
                 }
                 val record = active?.takeIf { it.runtime == runtime.identity && it.host == host }?.ownerRecord
@@ -703,6 +715,7 @@ object RustOpenCodeRuntime {
                     managesLocal(app) && RuntimeEnvironments.current(app).identity == runtime.identity) {
                     "OpenCode 协议检查期间运行环境已变化。"
                 }
+                if (runtime is RuntimeEnvironment.Termux) requireTermuxHandoff(runtime)
                 val connection = Connection(host, java.util.UUID.randomUUID().toString(), operations)
                 host.publishOpenCodeEndpoint(port, password, connection.generation)
                 val terminal = TerminalTarget(runtime, executable, "http://127.0.0.1:$port",

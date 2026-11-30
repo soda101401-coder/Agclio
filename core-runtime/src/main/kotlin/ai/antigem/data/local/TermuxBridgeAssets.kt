@@ -44,6 +44,14 @@ internal object TermuxBridgeAssets {
         }
     }
 
+    /** Absence, not a failed asset lookup, is needed for standalone native services.
+     * An installed bridge (including an unreadable or redirected inode) is not absent. */
+    internal fun definitelyAbsent(context: Context): Boolean = try {
+        val path = File(LocalEnvironmentManager.getBinDir(context), "agy_ide_bridge").toPath()
+        Files.notExists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            context.assets.list("bin")?.let { BRIDGE_ASSET !in it } == true
+    } catch (_: Exception) { false }
+
     /** The IDE bridge is shipped xz-compressed (see compressAgyIdeBridge in app/build.gradle.kts). */
     private const val BRIDGE_ASSET = "agy_ide_bridge.xz"
 

@@ -125,3 +125,7 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 沿用 Termux Rust stdio 既有选择（默认 Go 不变），受管 Go 由 --no-opencode 禁用并提供鉴权后的 410 ownership 证明；旧 Go、错误 HOME、未重启的 bridge 均拒绝接管。复用 RustProcessRuntime 的 stdio-v1 记录，先完成 supervisor 握手，再调用 owner.acquire（验证 launching + 活动 lease、准备原配置并持久化 marker），最后才提交启动 frame，避免未登记执行留下 marker。无 frame 的 EOF/取消产生无子进程清理证据；正常停止需原生 cleanup receipt 后释放。配置请求携带 active record，复用原生代理、OpenAPI、TUI target 与共享 CLI 解析。未经证实的中断保持所有权阻断，不自动退回 Go；当前要求更新且运行中的受管 Go 证明（纯 Rust 无 Go 环境尚未接入该预览），切换执行后端后需重启旧 Bridge。未构建、未运行测试，Termux 真机的 Bun/工具/退出行为仍待验证。
 
 阶段二十五静态复核：原 host 已退出时，当前 authenticated host 可使用相同记录确认释放；stop 在发送终止前记录 pending owner；prepare 完成后重新核实 supervisor 仍处于 admission。启动帧超时未启动 CLI，按原生 prelaunch cancelled 记录清理，避免永久留下无子进程 marker。未构建或运行测试。
+
+## 阶段二十六：纯 Rust Termux OpenCode 接管
+
+复用 LocalServerManager 的受管 Bridge 跟踪状态、TermuxBridgeAssets 及 Rust HOME 所有权。明确没有已安装或随 APK 提供的 Go Bridge、没有受管启动/会话/旧 endpoint、配置端口的 loopback 监听可用时，允许 Termux Rust 模式直接接管，不为获取 410 额外启动 Go。资产查询错误或不可确认时拒绝；Go 仍存在则保留鉴权后的明确 410 + HOME 校验。配置操作与启动发布前继续检查，Host 代次变化时先终止旧原生服务并凭清理记录恢复所有权；服务级 flock 与持久化 marker 在两种路径均有效。仅适用于 App 受管服务，不证明外部手动启动的任意端口进程不存在。当前 APK 的 Go Bridge 打包/其他 Agent 与公共组件安装职责不在本轮删除范围；没有 Go 资产且没有遗留进程的部署可走独立路径。未构建、未运行测试。

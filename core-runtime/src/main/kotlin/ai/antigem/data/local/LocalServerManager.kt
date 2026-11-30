@@ -267,6 +267,41 @@ object LocalServerManager {
     fun hasServerScript(context: Context): Boolean =
         RuntimeEnvironments.current(context).bridgeRuntime()?.isAvailable() == true
 
+    /**
+     * Standalone Termux admission. Do not infer legacy retirement from an HTTP
+     * timeout, a 404 or merely a missing executable. Also exclude an active
+     * managed launch or a listener on the configured compatibility endpoint.
+     * This is a snapshot; the native HOME owner lock remains the write authority.
+     * Do not acquire operationLock here: callers hold the native service lock.
+     */
+    internal fun standaloneTermuxWithoutLegacy(context: Context, port: Int): Boolean {
+        if (port !in 1..65535 || AuthPreferences.isRemoteEndpoint() ||
+            RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux ||
+            !TermuxBridgeAssets.definitelyAbsent(context)) return false
+        fun noTrackedLegacy(): Boolean =
+            activeJob?.isActive != true && activeBridgeUrl == null &&
+                detachedRuntime == null && _serverSession.value == null &&
+                (_status.value is LocalServerStatus.Idle || _status.value is LocalServerStatus.Stopped)
+        if (!noTrackedLegacy()) return false
+        // Bind, rather than infer absence from a failed HTTP request.
+        val free = try {
+            java.net.ServerSocket().use { socket ->
+                socket.reuseAddress = false
+                socket.bind(java.net.InetSocketAddress("127.0.0.1", port))
+            }
+            // IPv6 loopback may be unavailable on a device. If available,
+            // an occupied IPv6 endpoint must also reject standalone admission.
+            val loopback6 = java.net.InetAddress.getByName("::1")
+            val ipv6 = java.net.NetworkInterface.getByInetAddress(loopback6)
+            if (ipv6 != null) java.net.ServerSocket().use { socket ->
+                socket.reuseAddress = false
+                socket.bind(java.net.InetSocketAddress(loopback6, port))
+            }
+            true
+        } catch (_: Exception) { false }
+        return free && noTrackedLegacy() && TermuxBridgeAssets.definitelyAbsent(context)
+    }
+
     fun saveBridgeToDownloads(context: Context): File? =
         TermuxBridgeAssets.saveBridgeToDownloads(context)
 
