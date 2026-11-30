@@ -42,7 +42,10 @@ val CodexJson = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDe
 class CodexUnavailableException(message: String, val disabled: Boolean = false, val outdated: Boolean = false) : Exception(message)
 
 /** An error Codex answered (a JSON-RPC error), or the bridge could not reach Codex at all ([unavailable]). */
-class CodexRpcException(message: String, val code: Int? = null, val unavailable: Boolean = false) : Exception(message)
+class CodexRpcException(
+    message: String, val code: Int? = null, val unavailable: Boolean = false,
+    val outcomeUnknown: Boolean = false
+) : Exception(message)
 
 @Serializable
 data class CodexStatus(
@@ -226,7 +229,8 @@ class CodexBridgeClient(
             throw CodexRpcException(
                 o.str("error")?.take(400) ?: "Codex 没有响应",
                 code = o.long("code")?.toInt(),
-                unavailable = o.bool("codex_unavailable") == true
+                unavailable = o.bool("codex_unavailable") == true,
+                outcomeUnknown = o.str("outcome") == "unknown"
             )
         }
         return o["result"] ?: JsonNull

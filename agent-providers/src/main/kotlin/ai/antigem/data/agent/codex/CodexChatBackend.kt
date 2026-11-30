@@ -1047,7 +1047,15 @@ class CodexChatBackend(
             })
             if (r.isSuccess && requestedTier != null)
                 _nativeServiceTierChoice.compareAndSet(requestedTier, null)
-            if (r.isFailure) fail(clientId, "Codex 没有接收这条消息", r.exceptionOrNull())
+            if (r.isFailure) {
+                val error = r.exceptionOrNull()
+                if ((error is CodexRpcException && error.outcomeUnknown) || error is java.io.IOException) {
+                    // A lost response is not a rejection. Do not resend or remove the local prompt.
+                    _toasts.tryEmit("Codex 接收结果尚未确认，请检查会话状态，不要重复发送。")
+                    if (attachedId == threadId && wantedId == threadId) reload(threadId)
+                    scheduleRefresh()
+                } else fail(clientId, "Codex 没有接收这条消息", error)
+            }
             // the chat knows the message by its turn id once Codex has it
             else if (checkpoint != null) r.getOrNull().obj().o("turn").str("id")?.let { turnId ->
                 backendScope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.bind(updated.workspaceUri, checkpoint, turnId) }

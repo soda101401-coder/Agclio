@@ -22,8 +22,8 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{ChildStdin, Command},
-    sync::{broadcast, oneshot, watch, Mutex},
-    time::timeout,
+    sync::{broadcast, oneshot, watch, Mutex, Semaphore},
+    time::{timeout, timeout_at, Instant},
 };
 
 const MAX_LINE: usize = 16 * 1024 * 1024;
@@ -49,6 +49,8 @@ pub(crate) struct Codex {
     rollout: Option<RolloutPaths>,
     generation: u64,
     subscription_gate: Arc<Mutex<()>>,
+    rpc_slots: Arc<Semaphore>,
+    control_slots: Arc<Semaphore>,
     stop_requested: watch::Sender<bool>,
     reaped: watch::Receiver<bool>,
 }
@@ -194,6 +196,18 @@ fn failed(message: &str) -> Value {
     json!({"success": false, "error": message, "codex_unavailable": true})
 }
 
+fn not_dispatched(message: &str) -> Value {
+    json!({"success": false, "error": message, "outcome": "notDispatched"})
+}
+
+fn unknown_outcome(message: &str) -> Value {
+    json!({"success": false, "error": message, "outcome": "unknown"})
+}
+
+fn control_rpc(method: &str) -> bool {
+    matches!(method, "turn/interrupt" | "account/login/cancel")
+}
+
 impl Codex {
     pub(crate) async fn start(
         core: &str,
@@ -255,6 +269,8 @@ impl Codex {
             rollout: plan.rollout,
             generation: next_generation(),
             subscription_gate: Arc::new(Mutex::new(())),
+            rpc_slots: Arc::new(Semaphore::new(32)),
+            control_slots: Arc::new(Semaphore::new(4)),
             stop_requested: shutdown.clone(),
             reaped,
         };
@@ -329,13 +345,21 @@ impl Codex {
     }
 
     async fn write(&self, value: &Value) -> io::Result<()> {
+        self.write_until(value, Instant::now() + Duration::from_secs(10)).await
+    }
+
+    async fn write_until(&self, value: &Value, deadline: Instant) -> io::Result<()> {
         let mut bytes = serde_json::to_vec(value)?;
         bytes.push(b'\n');
-        let mut writer = self.writer.lock().await;
+        let mut writer = timeout_at(deadline, self.writer.lock()).await
+            .map_err(|_| io::Error::other("Codex writer admission timed out"))?;
+        if *self.stop_requested.borrow() || Instant::now() >= deadline {
+            return Err(io::Error::other("Codex input is stopping or deadline expired"));
+        }
         let Some(pipe) = writer.as_mut() else {
             return Err(io::Error::other("Codex input is closed"));
         };
-        match timeout(Duration::from_secs(10), pipe.write_all(&bytes)).await {
+        match timeout_at(deadline, pipe.write_all(&bytes)).await {
             Ok(Ok(())) => Ok(()),
             _ => {
                 // A partially written line cannot share the pipe with a later RPC.
@@ -347,10 +371,14 @@ impl Codex {
     }
 
     async fn call(&self, method: &str, params: Value, limit: Duration) -> Value {
+        let deadline = Instant::now() + limit;
         let (id, rx) = {
             let mut session = self.inner.lock().await;
-            if !session.running || session.calls.len() >= 64 {
-                return failed("Codex app-server is unavailable or busy");
+            if !session.running || *self.stop_requested.borrow() {
+                return failed("Codex app-server is unavailable");
+            }
+            if session.calls.len() >= 64 || Instant::now() >= deadline {
+                return not_dispatched("Codex app-server is busy or deadline expired");
             }
             session.next_id += 1;
             let id = session.next_id;
@@ -366,8 +394,9 @@ impl Codex {
         };
         let server = self.clone();
         let operation = tokio::spawn(async move {
-            let result = match server.write(&request).await {
-                Ok(()) => match timeout(limit, rx).await {
+            let write_deadline = deadline.min(Instant::now() + Duration::from_secs(10));
+            let result = match server.write_until(&request, write_deadline).await {
+                Ok(()) => match timeout_at(deadline, rx).await {
                     Ok(Ok(reply)) => match reply.get("error") {
                         Some(error) => json!({
                             "success": false, "error": error["message"], "code": error["code"],
@@ -375,9 +404,9 @@ impl Codex {
                         }),
                         None => json!({"success": true, "result": reply["result"]}),
                     },
-                    _ => failed("Codex app-server exited or timed out"),
+                    _ => unknown_outcome("Codex RPC response was not confirmed; inspect native state before retrying"),
                 },
-                Err(_) => failed("Could not write to Codex app-server"),
+                Err(_) => unknown_outcome("Codex transport write was not confirmed; inspect native state before retrying"),
             };
             server.inner.lock().await.calls.remove(&id);
             result
@@ -387,19 +416,29 @@ impl Codex {
             .unwrap_or_else(|_| failed("Codex app-server transport stopped"))
     }
 
-    async fn call_subscribed(&self, method: &str, params: Value, limit: Duration) -> Value {
+    async fn call_subscribed(&self, method: &str, params: Value, deadline: Instant) -> Value {
         // An active goal can immediately start a native turn; reads, pause and clear must not load a thread.
         let subscribe = needs_subscription(method)
             || (method == "thread/goal/set" && params["status"].as_str() == Some("active"));
         if changes_subscription(method) || subscribe {
-            let gate = self.subscription_gate.lock().await;
+            let Ok(gate) = timeout_at(deadline, self.subscription_gate.lock()).await else {
+                return not_dispatched("Codex subscription admission timed out");
+            };
+            if *self.stop_requested.borrow() || Instant::now() >= deadline {
+                return not_dispatched("Codex subscription is stopping or deadline expired");
+            }
             if subscribe {
                 if let Some(id) = thread_id(&params) {
                     let subscribed = self.inner.lock().await.subscribed.contains(id);
                     if !subscribed {
                         let resume_params = json!({"threadId": id, "excludeTurns": true});
-                        let resumed = self.call("thread/resume", resume_params.clone(), limit).await;
-                        if resumed["success"] != true { return resumed; }
+                        let resumed = self.call("thread/resume", resume_params.clone(), deadline.saturating_duration_since(Instant::now())).await;
+                        if resumed["success"] != true {
+                            // The prerequisite resume may be ambiguous, but the requested operation was not sent.
+                            let mut failure = resumed;
+                            failure["outcome"] = json!("notDispatched");
+                            return failure;
+                        }
                         if thread_id(&resumed["result"]) != Some(id) {
                             return failed("Codex resumed an unexpected thread");
                         }
@@ -410,15 +449,15 @@ impl Codex {
                 // The actual work must not hold the subscription lock:
                 // approvals, cancellation and other threads remain independent.
                 drop(gate);
-                return self.call(method, params, limit).await;
+                return self.call(method, params, deadline.saturating_duration_since(Instant::now())).await;
             }
-            let result = self.call(method, params.clone(), limit).await;
+            let result = self.call(method, params.clone(), deadline.saturating_duration_since(Instant::now())).await;
             if result["success"] == true {
                 track_subscription(&mut *self.inner.lock().await, method, &params, &result["result"]);
             }
             return result;
         }
-        self.call(method, params, limit).await
+        self.call(method, params, deadline.saturating_duration_since(Instant::now())).await
     }
 
     async fn receive(&self, value: Value) {
@@ -604,11 +643,16 @@ async fn rpc(Extension(codex): Extension<Codex>, Json(request): Json<Rpc>) -> Js
         return Json(json!({"success": false, "error": "Invalid Codex RPC method"}));
     }
     let limit = Duration::from_millis(request.timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
-    // Detach the entire operation, not merely the stdio write. In particular
-    // a disconnected HTTP client must not cancel successful resume tracking.
+    let deadline = Instant::now() + limit;
+    let slots = if control_rpc(&request.method) { codex.control_slots.clone() } else { codex.rpc_slots.clone() };
+    let Ok(permit) = slots.try_acquire_owned() else {
+        return Json(not_dispatched("Codex RPC admission limit reached"));
+    };
+    // The detached operation owns its admission permit and original deadline.
     let result = tokio::spawn(async move {
-        codex.call_subscribed(&request.method, request.params, limit).await
-    }).await.unwrap_or_else(|_| failed("Codex RPC operation stopped"));
+        let _permit = permit;
+        codex.call_subscribed(&request.method, request.params, deadline).await
+    }).await.unwrap_or_else(|_| unknown_outcome("Codex RPC operation stopped"));
     Json(result)
 }
 
@@ -689,6 +733,16 @@ async fn websocket(
 #[cfg(test)]
 mod subscription_tests {
     use super::*;
+
+    #[test]
+    fn control_capacity_is_reserved_for_interrupt_and_login_cancel() {
+        assert!(control_rpc("turn/interrupt"));
+        assert!(control_rpc("account/login/cancel"));
+        assert!(!control_rpc("turn/start"));
+        assert!(!control_rpc("thread/list"));
+        assert_eq!(not_dispatched("busy")["outcome"], "notDispatched");
+        assert_eq!(unknown_outcome("timeout")["outcome"], "unknown");
+    }
 
     #[test]
     fn replay_requires_a_cursor_in_the_retained_sequence_range() {
