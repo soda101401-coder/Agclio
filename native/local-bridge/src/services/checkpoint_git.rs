@@ -901,6 +901,39 @@ mod tests{
         assert!(!legacy_unit_key("u0123456789abcdeg"));
     }
     #[test]
+    fn snapshot_uses_current_ignore_rules_and_preserves_new_nested_repository(){
+        let home=tempfile::tempdir().unwrap();
+        let project=tempfile::tempdir().unwrap();
+        let p=project.path().canonicalize().unwrap();
+        assert!(Command::new("git").args(["init","-q"]).current_dir(&p).status().unwrap().success());
+        fs::create_dir(p.join("nested")).unwrap();
+        fs::write(p.join("nested/old.txt"),"old").unwrap();
+        fs::write(p.join("a.txt"),"first").unwrap();
+        let state=SharedStoreState{home_dir:home.path().canonicalize().unwrap()};
+        write(&state.home_dir,SETTINGS,Some(r#"{"mode":"all"}"#)).unwrap();
+        let first=dispatch(&state,"turn",&json!({"project":p,"key":"first"})).unwrap();
+        let id=first["result"]["checkpoint"]["id"].as_str().unwrap();
+        let store=Store::open(&state,p.to_str().unwrap().to_owned(),settings(&state).unwrap(),false).unwrap();
+        // Go stored an old copy of project excludes inside the shadow.
+        fs::write(store.shadow.join("info/exclude"),"a.txt\n").unwrap();
+        drop(store);
+        fs::write(p.join("a.txt"),"second").unwrap();
+        fs::remove_file(p.join("nested/old.txt")).unwrap();
+        assert!(Command::new("git").args(["init","-q"]).current_dir(p.join("nested")).status().unwrap().success());
+        fs::write(p.join("nested/new.txt"),"new").unwrap();
+        let preview=dispatch(&state,"preview",&json!({"project":p,"id":id})).unwrap();
+        let files=preview["preview"]["files"].as_array().unwrap();
+        assert!(files.iter().any(|f|f["path"]=="a.txt"&&f["change"]=="modified"));
+        assert!(!files.iter().any(|f|f["path"].as_str().unwrap().starts_with("nested/")));
+        assert!(preview["preview"]["warnings"].as_array().unwrap().iter().any(|w|w["kind"]=="repo_new"));
+        let restore=dispatch(&state,"restore",&json!({"project":p,"id":id})).unwrap();
+        assert_eq!(restore["result"]["errors"],json!([]));
+        assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"first");
+        assert!(!p.join("nested/old.txt").exists());
+        assert_eq!(fs::read_to_string(p.join("nested/new.txt")).unwrap(),"new");
+        assert!(p.join("nested/.git").is_dir());
+    }
+    #[test]
     fn standalone_turn_keeps_user_index_and_legacy_ref(){
         let home=tempfile::tempdir().unwrap();
         let project=tempfile::tempdir().unwrap();
