@@ -118,7 +118,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             0 -> DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Terminal,
                 enabled = !busy, showChevron = false, onClick = { control { RuntimeHostClient.connect(app) } })
             1 -> DsSettingsRow(title = stringResource(R.string.runtime_host_stop_all), icon = DsRoundedIcons.Stop,
-                enabled = connected && !busy && status?.sessions?.any { it.phase.active && it.packageAction == null && it.generation == status.generation } == true, showChevron = false,
+                enabled = connected && !busy && status?.sessions?.any { it.phase.active && it.packageAction == null && it.generation == status?.generation } == true, showChevron = false,
                 onClick = { stoppingAll = status?.generation })
             else -> {
                 val choice = targets[index - 2]
@@ -280,7 +280,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         DsConfirmDialog(title = stringResource(R.string.runtime_host_stop_all),
             confirmLabel = stringResource(R.string.runtime_host_stop_all), dismissLabel = stringResource(R.string.linux_dns_cancel),
             message = stringResource(R.string.runtime_host_stop_hint), destructive = true,
-            confirmEnabled = connected && !busy && status != null && status.generation == generation && status.activeCount > 0,
+            confirmEnabled = connected && !busy && status != null && status.generation == generation && status.sessions.any { it.phase.active && it.packageAction == null && it.generation == generation },
             onDismiss = { stoppingAll = null }, onConfirm = {
                 stoppingAll = null
                 control { RuntimeHostClient.stopAll(app, generation) }

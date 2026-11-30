@@ -15,7 +15,7 @@ object LinuxSystemManagement {
     data class PackagePlan(val targetIdentity: String, val action: Action, val value: String, val preview: Observation?)
     data class Overview(val image: String?, val source: String?, val executor: String?, val mode: String?,
         val hostKernel: String?, val hostPageSize: Long?, val hostAbi: String?, val guest: Observation,
-        val executorDetail: String, val artifacts: List<String>)
+        val executorDetail: String, val artifacts: List<String>, val executorVersion: String?)
 
     fun family(distro: LinuxTerminalRuntime): PackageFamily = when (distro) {
         LinuxTerminalRuntime.UBUNTU, LinuxTerminalRuntime.DEBIAN -> PackageFamily.APT
@@ -157,7 +157,8 @@ object LinuxSystemManagement {
                 Overview(image, source, selection.executor?.title, selection.selected?.mode?.name,
                     selection.availability.kernel, selection.availability.pageSize, selection.availability.abi,
                     guest, selection.reason,
-                    selection.executor?.let { selection.availability.artifacts[it] }.orEmpty().map { it.name + " · " + it.size + " bytes" })
+                    selection.executor?.let { selection.availability.artifacts[it] }.orEmpty().map { it.name + " · " + it.size + " bytes" },
+                    selection.executor?.let { LinuxCompatibility.observedHostVersion(LinuxEnvironmentManager.executorFiles(context, it)) })
             }
         }
 

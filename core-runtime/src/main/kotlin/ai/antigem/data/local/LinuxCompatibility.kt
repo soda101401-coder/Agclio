@@ -25,7 +25,15 @@ internal object LinuxCompatibility {
     private val crestModes = ConcurrentHashMap<Key, LinuxExecutorMode>()
     internal class ProbeCleanupUncertain(message: String) : java.io.IOException(message)
     internal class HostProbeFailed(message: String) : java.io.IOException(message)
-    private val hostChecks = ConcurrentHashMap<Key, Boolean>()
+    private val hostChecks = ConcurrentHashMap<Key, String>()
+
+    fun observedHostVersion(files: List<File>): String? {
+        if (files.isEmpty()) return null
+        val key = key(*(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
+        return hostChecks[key]?.lineSequence()?.firstOrNull { line ->
+            line.contains("version", ignoreCase = true) || Regex("(?i)\\b(?:proot|crest)\\s+v?[0-9]+\\.[0-9]+").containsMatchIn(line)
+        }?.take(256)
+    }
 
     internal data class ProbeObservation(val output: String, val exitCode: Int?, val timedOut: Boolean = false) {
         val passed get() = !timedOut && exitCode == 0
@@ -40,7 +48,7 @@ internal object LinuxCompatibility {
             val ok = if (executor == LinuxExecutor.CREST)
                 result.marker("  filter RET_ERRNO    WORKS") else result.passed
             if (!ok) throw HostProbeFailed("Host " + executor.id + " preflight: " + result.detail())
-            true
+            result.output.take(4096)
         }
     }
 

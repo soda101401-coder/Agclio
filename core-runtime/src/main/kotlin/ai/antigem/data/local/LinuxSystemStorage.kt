@@ -77,7 +77,7 @@ object LinuxSystemStorage {
                 require(stat.st_dev == device)
                 if (!seen.add(Inode(stat.st_dev, stat.st_ino))) return
                 val old = totals[category] ?: Usage()
-                val regular = stat.st_mode and 61440 == 32768
+                val regular = (stat.st_mode and 61440) == 32768
                 totals[category] = Usage(old.logicalBytes + if (regular) stat.st_size.coerceAtLeast(0) else 0,
                     old.allocatedBytes + stat.st_blocks.coerceAtLeast(0) * 512, old.entries + 1)
             }

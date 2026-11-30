@@ -149,6 +149,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                     style = AntiGemDesign.typography.rowSubtitle)
                 Text("Executor: " + (info.executor ?: "unknown") + " · " + (info.mode ?: "unknown") +
                     "\n" + info.executorDetail, style = AntiGemDesign.typography.rowSubtitle)
+                Text("Executor version: " + (info.executorVersion ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
                 Text(info.artifacts.joinToString("\n"), style = AntiGemDesign.typography.rowSubtitle)
                 Text(stringResource(R.string.linux_system_host_info, info.hostKernel ?: "unknown",
                     info.hostPageSize?.toString() ?: "unknown", info.hostAbi ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
