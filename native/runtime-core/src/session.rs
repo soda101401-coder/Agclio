@@ -225,6 +225,49 @@ pub fn complete(
     result.map(|(_, code)| code)
 }
 
+/// Seal a published execution record which never reached registration.
+/// The session flock serializes with claim(); the durable terminal snapshot
+/// prevents even an already queued launch from claiming this identity later.
+pub fn seal_unstarted(directory: &Path, mode: &str) -> io::Result<()> {
+    let id = directory_id(directory)?.to_owned();
+    let directory_name = match mode {
+        "stdio-v1" => "runtime-stdio",
+        "pty-v1" => "runtime-pty",
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid execution transport")),
+    };
+    if directory.canonicalize()? != directory ||
+        directory.parent().and_then(Path::file_name).and_then(|v| v.to_str()) != Some(directory_name) ||
+        directory.parent().and_then(Path::parent).and_then(Path::file_name).and_then(|v| v.to_str()) != Some("files")
+    {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "invalid execution directory"));
+    }
+    let lease = OpenOptions::new().read(true).write(true).create(true).truncate(false)
+        .mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(directory.join("lease"))?;
+    let meta = lease.metadata()?;
+    if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() } || meta.nlink() != 1 ||
+        !lock(&lease, libc::LOCK_EX)? {
+        return Err(io::Error::new(io::ErrorKind::WouldBlock, "execution may be active"));
+    }
+    // A claim publishes status before any child is launched. Never overwrite
+    // existing or partially written evidence, even when the lease is inactive.
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() ||
+            !matches!(entry.file_name().to_str(), Some("lease" | "environment-use" | "claude-unstarted")) {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "execution already has evidence"));
+        }
+    }
+    let marker = fs::symlink_metadata(directory.join("environment-use"))?;
+    if !marker.is_file() || marker.uid() != unsafe { libc::geteuid() } {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "execution is not environment-bound"));
+    }
+    write_snapshot(directory, &Snapshot {
+        id, transport: mode.to_owned(), revision: 3, phase: Phase::Cancelled,
+        exit_code: Some(143), cleanup_confirmed: true, lease_inactive: false,
+    }, true)
+}
+
 pub fn query(directory: &Path) -> io::Result<Snapshot> {
     let id = directory_id(directory)?;
     let lease = OpenOptions::new()
