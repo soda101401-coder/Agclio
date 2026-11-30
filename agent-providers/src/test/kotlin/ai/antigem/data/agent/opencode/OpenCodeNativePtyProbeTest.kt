@@ -1,0 +1,34 @@
+package ai.antigem.data.agent.opencode
+
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class OpenCodeNativePtyProbeTest {
+    private fun reply(status: String = "exited", code: JsonElement = JsonPrimitive(23)) = buildJsonObject {
+        put("data", buildJsonObject {
+            put("id", "pty_fixture")
+            put("title", "fixture")
+            put("command", "/bin/sh")
+            put("status", status)
+            put("exitCode", code)
+        })
+    }
+
+    @Test fun validatesIdentityAndNativeExitCode() {
+        assertEquals("pty_fixture", OpenCodeNativePtyProbe.identity(reply(), "fixture"))
+        assertNull(OpenCodeNativePtyProbe.identity(reply(), "other"))
+        assertEquals(23, OpenCodeNativePtyProbe.exit(reply(), "pty_fixture", "fixture"))
+        assertNull(OpenCodeNativePtyProbe.exit(reply("running"), "pty_fixture", "fixture"))
+        assertNull(OpenCodeNativePtyProbe.exit(reply(code = JsonPrimitive("23")), "pty_fixture", "fixture"))
+        assertNull(OpenCodeNativePtyProbe.exit(reply(), "pty_other", "fixture"))
+    }
+
+    @Test fun fixedFixtureDoesNotSupplyUserConfigOrSecrets() {
+        val p = OpenCodeNativePtyProbe.request("fixture")
+        assertEquals(JsonPrimitive("/bin/sh"), p["command"])
+        assertEquals(JsonPrimitive("fixture"), p["title"])
+        assertFalse(p.containsKey("env"))
+        assertFalse(p.containsKey("cwd"))
+    }
+}

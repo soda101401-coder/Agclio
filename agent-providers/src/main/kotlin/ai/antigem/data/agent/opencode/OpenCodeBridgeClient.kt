@@ -181,7 +181,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     }
 
     private suspend fun execute(
-        request: Request, binding: RustOpenCodeRuntime.Connection? = null
+        request: Request, binding: RustOpenCodeRuntime.Connection? = null,
+        nativeHttp: OkHttpClient = directClient
     ): String = withContext(Dispatchers.IO) {
         val path = request.url.encodedPath
         val native = usesRustRuntime()
@@ -191,7 +192,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 path.startsWith("/api/opencode/custom-providers/"))) {
             requireSettingsCompatibility()
         }
-        val call = if (direct) directClient.newCall(directRequest(request, binding ?: nativeSession()))
+        val call = if (direct) nativeHttp.newCall(directRequest(request, binding ?: nativeSession()))
             else client.newCall(request)
         readCall(call) { resp ->
             val text = resp.body?.string().orEmpty()
@@ -222,6 +223,22 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             throw cancelled
         } catch (failure: Exception) {
             throw java.io.IOException("配置已保存，但 OpenCode 尚未重新加载；请重启 OpenCode 后检查。", failure)
+        }
+    }
+
+    /** Explicit model-free diagnostic of the official PTY service. Never starts a replacement
+     * server or routes an uncertain create/remove to another generation. */
+    suspend fun inspectNativePty(): OpenCodeNativePtyReport {
+        check(usesRustRuntime()) { "Native PTY probe requires local Rust OpenCode" }
+        val binding = requireNotNull(RustOpenCodeRuntime.activeConnection(nativeContext())) {
+            "OpenCode server is not running"
+        }
+        val probeHttp = directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
+        return OpenCodeNativePtyProbe.inspect(binding.generation) { method, path, body ->
+            val rb = body?.let { OpenCodeJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
+            val request = Request.Builder().url(url("/x$path")).method(method, rb).build()
+            val text = execute(request, binding, probeHttp)
+            if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
         }
     }
 
