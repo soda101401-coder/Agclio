@@ -205,7 +205,7 @@ fn unknown_outcome(message: &str) -> Value {
 }
 
 fn control_rpc(method: &str) -> bool {
-    matches!(method, "turn/interrupt" | "account/login/cancel")
+    matches!(method, "turn/interrupt" | "account/login/cancel" | "command/exec/terminate" | "command/exec/write" | "command/exec/resize")
 }
 
 impl Codex {
@@ -740,6 +740,10 @@ mod subscription_tests {
     fn control_capacity_is_reserved_for_interrupt_and_login_cancel() {
         assert!(control_rpc("turn/interrupt"));
         assert!(control_rpc("account/login/cancel"));
+        assert!(control_rpc("command/exec/terminate"));
+        assert!(control_rpc("command/exec/write"));
+        assert!(control_rpc("command/exec/resize"));
+        assert!(!control_rpc("command/exec"));
         assert!(!control_rpc("turn/start"));
         assert!(!control_rpc("thread/list"));
         assert_eq!(not_dispatched("busy")["outcome"], "notDispatched");

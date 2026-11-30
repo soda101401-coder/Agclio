@@ -20,6 +20,7 @@
 | Rules | 配置层发现、只读文件及 execpolicy check | 不开放未经原子冲突保护的直接写入 |
 | TUI | 官方 CLI，实验性共享 App Server | 默认不启用共享；无独占接管保证 |
 | Cloud、远程控制 | 官方 CLI 云端任务、主机侧原生远程管理 | 官方配对客户端未实现 |
+| 原生命令流及控制 | `CodexNativeCommand`：原生 processId、outputDelta、write、resize、terminate，固定 App Server 代次 | 显式调用，限时限量，不覆写权限；订阅 Attached 后再 run，流断开/序号跳跃表示未确认；不自动重放或重新执行；待 UI 与实际 CLI 验收 |
 | 原生 Shell 诊断 | 官方 `command/exec` 缓冲模式，复用本地 Rust RPC 与实例代次 | 固定无写入探测，检查 cwd、管道、stdout/stderr 和退出码；不覆盖权限、不消耗模型推理；尚未接 UI 或真机验收 |
 | Rust 事件与请求 | 有界队列、重放、审批快照、实例代次、超时分类 | 不自动重发结果未知的任务 |
 

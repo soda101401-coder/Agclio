@@ -237,6 +237,21 @@ class CodexBridgeClient(
         )
     }
 
+    /** Explicit user-initiated command; no model turn, retries, or permission overrides. */
+    suspend fun nativeCommand(
+        argv: List<String>, workingDirectory: String? = null, tty: Boolean = false,
+        rows: Int = 24, cols: Int = 80, timeoutMs: Int = 30_000
+    ): CodexNativeCommand {
+        val app = requireNotNull(context) { "A local Codex context is required" }
+        check(usesRustRuntime()) { "Native command requires local Rust Codex" }
+        val binding = requireNotNull(captureLocalBinding()) { "Local Codex is unavailable" }
+        require(binding.runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX)
+        val cwd = withContext(Dispatchers.IO) {
+            RustCodexRuntime.workingDirectory(app, binding.runtime, workingDirectory)
+        }
+        return CodexNativeCommand(this, binding, argv.toList(), cwd, tty, rows, cols, timeoutMs)
+    }
+
     /** Read-only RPC on an already leased local binding. Never reroute or restart the host. */
     internal suspend fun readOnBinding(binding: RustCodexRuntime.Binding, method: String,
         params: JsonElement, timeoutMs: Long): JsonElement = withContext(Dispatchers.IO) {
@@ -301,7 +316,9 @@ class CodexBridgeClient(
      * Codex's live events (every chat) from bridge sequence number [since] on (-1: only new ones). The flow ends when
      * the socket closes; the caller reconnects with the last sequence number it saw.
      */
-    fun events(since: Long): Flow<CodexSocketEvent> = callbackFlow {
+    fun events(since: Long): Flow<CodexSocketEvent> = eventsOnBinding(since, null)
+
+    internal fun eventsOnBinding(since: Long, binding: RustCodexRuntime.Binding?): Flow<CodexSocketEvent> = callbackFlow {
         val wsUrl = url("/ws?since=$since").replaceFirst("http", "ws")
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -347,7 +364,7 @@ class CodexBridgeClient(
         }
         val request = Request.Builder().url(wsUrl).build()
         val local = try {
-            directOrRequireInstalled()
+            if (binding != null) binding.also(::requirePinnedBinding) else directOrRequireInstalled()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
