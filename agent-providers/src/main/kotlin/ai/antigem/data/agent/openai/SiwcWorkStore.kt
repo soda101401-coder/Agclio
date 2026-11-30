@@ -8,6 +8,7 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.PlanStepItem
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -36,7 +37,9 @@ internal data class SiwcWorkSnapshot(
     val model: String,
     val effort: String? = null,
     val budget: SiwcWorkBudget = SiwcWorkBudget.QUICK,
-    val notice: SiwcDirectChat.Notice? = null
+    val notice: SiwcDirectChat.Notice? = null,
+    val plan: List<PlanStepItem> = emptyList(),
+    val artifacts: List<SiwcWorkArtifact> = emptyList()
 ) {
     /** In-flight external operations are never resubmitted on restore. */
     fun recovered(): SiwcWorkSnapshot {
@@ -45,6 +48,7 @@ internal data class SiwcWorkSnapshot(
             runPhase = AgentRunPhase.INTERRUPTED), run = run.copy(phase = AgentRunPhase.INTERRUPTED,
             updatedAtMs = System.currentTimeMillis(), pendingApprovalCount = 0),
             notice = SiwcDirectChat.Notice.INCOMPLETE,
+            plan = plan.map { if (it.status == "in_progress") it.copy(status = "pending") else it },
             messages = messages.map { message -> message.copy(isStreaming = false,
                 toolCalls = message.toolCalls.map { call ->
                     if (call.status == "RUNNING") call.copy(status = "TERMINATED",

@@ -15,6 +15,7 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.OperationSummaryCount
 import ai.antigem.domain.model.ToolSemanticCategory
+import ai.antigem.domain.model.PlanStepItem
 import android.content.Context
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -109,6 +110,13 @@ class SiwcDirectChat private constructor(
     val budget = _budget.asStateFlow()
     private val _webSearch = MutableStateFlow(false)
     val webSearch = _webSearch.asStateFlow()
+    private val _workTools = MutableStateFlow(false)
+    val workTools = _workTools.asStateFlow()
+    private val _plan = MutableStateFlow<List<PlanStepItem>>(emptyList())
+    val plan = _plan.asStateFlow()
+    private val _artifacts = MutableStateFlow<List<SiwcWorkArtifact>>(emptyList())
+    val artifacts = _artifacts.asStateFlow()
+    fun setWorkTools(enabled: Boolean) { if (!_streaming.value && !_historyBusy.value) _workTools.value = enabled }
 
     companion object {
         private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -122,6 +130,7 @@ class SiwcDirectChat private constructor(
                 it.stop()
                 it._mcpSelected.value = emptySet()
                 it._webSearch.value = false
+                it._workTools.value = false
                 it._models.value = emptyList()
                 it.catalog = emptyList()
                 it.updateEfforts()
@@ -154,6 +163,9 @@ class SiwcDirectChat private constructor(
         _effort.value = snapshot.effort
         _budget.value = snapshot.budget
         _notice.value = snapshot.notice
+        _plan.value = snapshot.plan
+        _artifacts.value = snapshot.artifacts
+        _workTools.value = false
         _error.value = null
         _mcpSelected.value = emptySet()
         _webSearch.value = false
@@ -203,19 +215,20 @@ class SiwcDirectChat private constructor(
         if (enabled) _mcpSelected.value = emptySet()
     }
 
-    private fun phase(value: AgentRunPhase, steps: Int = _runState.value.completedSteps, target: String? = null) {
+    private fun phase(value: AgentRunPhase, steps: Int = _runState.value.completedSteps, target: String? = null,
+        remoteSteps: Int = _runState.value.operationCounts.firstOrNull { it.category == ToolSemanticCategory.MCP }?.count ?: 0) {
         val old = _runState.value
         val now = System.currentTimeMillis()
         _runState.value = AgentRunSnapshot(conversationId = conversation.id, agent = AgentKind.CODEX,
             phase = value, targetObject = target, startedAtMs = if (old.conversationId != conversation.id || !old.isActive && value.isActive) now else old.startedAtMs,
             updatedAtMs = now, completedSteps = steps, pendingApprovalCount = if (value == AgentRunPhase.WAITING_APPROVAL) 1 else 0,
-            operationCounts = if (steps == 0) emptyList() else listOf(OperationSummaryCount(ToolSemanticCategory.MCP, steps)))
+            operationCounts = if (remoteSteps == 0) emptyList() else listOf(OperationSummaryCount(ToolSemanticCategory.MCP, remoteSteps)))
         conversation = conversation.copy(updatedAt = now, runPhase = value, isRunning = value.isActive, notFullyIdle = value.isActive)
     }
     private suspend fun checkpoint() {
         try {
             disk.save(SiwcWorkSnapshot(conversation, store.messages.value, completed.toList(), _runState.value,
-                _modelId.value, _effort.value, _budget.value, _notice.value))
+                _modelId.value, _effort.value, _budget.value, _notice.value, _plan.value, _artifacts.value))
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { throw SiwcException("history_save_failed") }
     }
@@ -292,6 +305,9 @@ class SiwcDirectChat private constructor(
         _conversationId.value = conversation.id
         _runState.value = AgentRunSnapshot.IDLE
         _webSearch.value = false
+        _workTools.value = false
+        _plan.value = emptyList()
+        _artifacts.value = emptyList()
         completed.clear()
         _mcpSelected.value = emptySet()
         store.attachments.value = emptyList()
@@ -311,8 +327,9 @@ class SiwcDirectChat private constructor(
         val input = (completed.toList() + userInput).toMutableList()
         val selectedMcp = _mcpSelected.value
         val taskBudget = _budget.value
+        val useWorkTools = _workTools.value
         val useWebSearch = _webSearch.value && selectedMcp.isEmpty()
-        if (useWebSearch && completed.any { item -> item.responseItems.any { it.text("type") == "function_call_output" } }) {
+        if (useWebSearch && completed.any { item -> item.responseItems.any { it.text("type") == "function_call" && it.text("namespace") != SiwcWorkTools.NAMESPACE } }) {
             _error.value = "web_search_requires_separate_chat"; return false
         }
         if (selected.supportsImages == false && input.any { it.attachments.any { a -> a.isImage } }) {
@@ -327,7 +344,8 @@ class SiwcDirectChat private constructor(
         if (store.messages.value.isEmpty()) conversation = conversation.copy(title = text.take(100).ifBlank { pending.firstOrNull()?.name ?: "New Chat" })
         store.messages.value = store.messages.value + listOf(user, assistant)
         _streaming.value = true
-        phase(AgentRunPhase.QUEUED, 0)
+        _plan.value = emptyList()
+        phase(AgentRunPhase.QUEUED, 0, remoteSteps = 0)
         _error.value = null
         _notice.value = null
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -355,7 +373,8 @@ class SiwcDirectChat private constructor(
                 checkpoint() // Persist intent before any network request or external side effect.
                 if (selectedMcp.isNotEmpty()) phase(AgentRunPhase.CALLING_MCP, 0)
                 val namespaces = (if (selectedMcp.isEmpty()) emptyList() else mcp.discover(selectedMcp)) +
-                    if (useWebSearch) listOf(buildJsonObject { put("type", "web_search") }) else emptyList()
+                    (if (useWebSearch) listOf(buildJsonObject { put("type", "web_search") }) else emptyList()) +
+                    (if (useWorkTools) listOf(SiwcWorkTools.namespace()) else emptyList())
                 var rounds = 0
                 while (true) {
                     phase(AgentRunPhase.WAITING_MODEL, seenCalls.size)
@@ -375,7 +394,7 @@ class SiwcDirectChat private constructor(
                     else aggregateUsage = null
                     val calls = accumulator.items.filter { it.text("type") == "function_call" }
                     if (calls.isEmpty()) {
-                        if ((priorText + accumulator.text).isBlank()) throw SiwcException("incomplete_response")
+                        if ((priorText + accumulator.text).isBlank() && transcript.isEmpty()) throw SiwcException("incomplete_response")
                         completed.add(userInput)
                         if (transcript.isEmpty()) completed.add(SiwcMessage("assistant", accumulator.text))
                         else {
@@ -387,7 +406,7 @@ class SiwcDirectChat private constructor(
                         success = true
                         break
                     }
-                    if (selectedMcp.isEmpty() || ++rounds > taskBudget.rounds ||
+                    if ((!useWorkTools && selectedMcp.isEmpty()) || ++rounds > taskBudget.rounds ||
                         seenCalls.size + calls.size > taskBudget.calls)
                         throw SiwcException("mcp_call_limit")
                     val continuation = accumulator.items.toMutableList()
@@ -395,6 +414,26 @@ class SiwcDirectChat private constructor(
                         val id = call.text("call_id")?.takeIf { it.isNotBlank() && it.length <= 256 }
                             ?: throw SiwcException("invalid_function_call")
                         if (!seenCalls.add(id)) throw SiwcException("duplicate_function_call")
+                        if (call.text("namespace") == SiwcWorkTools.NAMESPACE) {
+                            val result = if (!useWorkTools) "Work tools are not enabled." else try {
+                                val args = SiwcWorkTools.arguments(call)
+                                when (call.text("name")) {
+                                    "update_plan" -> { _plan.value = SiwcWorkTools.plan(args); "Plan updated." }
+                                    "create_artifact" -> {
+                                        val artifact = SiwcWorkTools.artifact(args, _artifacts.value)
+                                        _artifacts.value = _artifacts.value + artifact
+                                        "Created private artifact: " + artifact.name + " (id: " + artifact.id + "). User can export from the artifacts page."
+                                    }
+                                    else -> "Unknown work tool."
+                                }
+                            } catch (_: IllegalArgumentException) { "Invalid work arguments or artifact limit exceeded." }
+                              catch (_: IllegalStateException) { "Invalid work arguments." }
+                            phase(AgentRunPhase.WAITING_MODEL, seenCalls.size)
+                            continuation += siwcFunctionOutput(id, result)
+                            // Keep the artifact/plan durable before claiming success to the model.
+                            checkpoint()
+                            continue
+                        }
                         val request = mcp.approval(call)
                         val label = request?.let { it.server + " · " + it.tool } ?: "Unknown MCP tool"
                         val card = ToolCall(id = id, name = label, toolType = ToolType.MCP, command = label,
@@ -416,7 +455,8 @@ class SiwcDirectChat private constructor(
                         toolCards[toolCards.lastIndex] = card.copy(status = if (result.success) "SUCCESS" else "FAILED", output = result.text)
                         publish()
                         continuation += siwcFunctionOutput(id, result.text)
-                        phase(AgentRunPhase.WAITING_MODEL, seenCalls.size)
+                        phase(AgentRunPhase.WAITING_MODEL, seenCalls.size,
+                            remoteSteps = toolCards.size)
                         checkpoint()
                     }
                     transcript += continuation
@@ -498,7 +538,7 @@ internal class SiwcTextResponse {
             "response.completed" -> {
                 val response = event["response"] as? JsonObject ?: throw SiwcException("invalid_completion")
                 items = (response["output"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-                    .filter { it.text("type") in setOf("message", "reasoning", "function_call") }
+                    .filter { it.text("type") in setOf("message", "reasoning", "function_call", "web_search_call") }
                 val parts = items
                     .filter { it.string("type") == "message" && it.string("role") == "assistant" }
                     .flatMap { (it["content"] as? JsonArray).orEmpty().mapNotNull { part -> part as? JsonObject } }

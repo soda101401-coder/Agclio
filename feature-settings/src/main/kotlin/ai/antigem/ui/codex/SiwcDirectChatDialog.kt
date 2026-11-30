@@ -4,6 +4,14 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.openai.SiwcAccount
 import ai.antigem.data.agent.openai.SiwcAccounts
 import ai.antigem.data.agent.openai.SiwcWorkBudget
+import ai.antigem.data.agent.openai.SiwcWorkArtifact
+import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.ui.components.PlanProgressCard
+import ai.antigem.ui.components.MarkdownContent
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Text
+import android.content.Intent
+import android.app.Activity
 import ai.antigem.data.agent.openai.SiwcWorkHistoryItem
 import ai.antigem.ui.components.TurnStatusPill
 import ai.antigem.data.agent.openai.SiwcDirectChat
@@ -77,6 +85,32 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     val currentId by chat.conversationId.collectAsState()
     val budget by chat.budget.collectAsState()
     val webSearch by chat.webSearch.collectAsState()
+    val workTools by chat.workTools.collectAsState()
+    val plan by chat.plan.collectAsState()
+    val artifacts by chat.artifacts.collectAsState()
+    var showArtifacts by remember { mutableStateOf(false) }
+    var previewArtifact by remember { mutableStateOf<SiwcWorkArtifact?>(null) }
+    var exporting by remember { mutableStateOf<SiwcWorkArtifact?>(null) }
+    var exportError by remember { mutableStateOf(false) }
+    var exportSaved by remember { mutableStateOf(false) }
+    val exportFile = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val artifact = exporting
+        val uri = result.data?.data
+        exporting = null
+        if (result.resultCode == Activity.RESULT_OK && artifact != null && uri != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("output unavailable")
+                        output.use { it.write(artifact.content.encodeToByteArray()) }
+                    }
+                    exportSaved = true
+                    exportError = false
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { exportSaved = false; exportError = true }
+            }
+        }
+    }
     var showHistory by remember { mutableStateOf(false) }
     var showWorkOptions by remember { mutableStateOf(false) }
     var deleteRecord by remember { mutableStateOf<SiwcWorkHistoryItem?>(null) }
@@ -115,7 +149,7 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     val selection = models.firstOrNull { it.id == modelId }
     SettingsSubPage(title = stringResource(R.string.siwc_direct_chat), scrollContent = false,
         onBack = onDismiss) {
-        DsSettingsGroup(3) { index ->
+        DsSettingsGroup(4) { index ->
             when (index) {
             0 -> DsSettingsRow(title = account.email ?: stringResource(R.string.siwc_registration),
                 subtitle = stringResource(R.string.siwc_plan_enabled), icon = DsRoundedIcons.Account,
@@ -124,11 +158,16 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
             1 -> DsSettingsRow(title = stringResource(R.string.siwc_work_history), icon = DsRoundedIcons.File,
                 showChevron = true, enabled = ready && !streaming && !preparing && !historyBusy && !loading,
                 onClick = { chat.refreshHistory(); showHistory = true })
+            2 -> DsSettingsRow(title = stringResource(R.string.siwc_artifacts), icon = DsRoundedIcons.File,
+                trailingText = artifacts.size.toString(), showChevron = true, enabled = ready && !historyBusy,
+                onClick = { showArtifacts = true })
             else -> DsSettingsRow(title = stringResource(R.string.siwc_work_options), icon = DsRoundedIcons.Settings,
                 showChevron = true, enabled = ready && !streaming, onClick = { showWorkOptions = true })
             }
         }
         TurnStatusPill(snapshot = runState)
+        if (plan.isNotEmpty()) PlanProgressCard(StructuredBlock.PlanProgress(id = "siwc-plan:" + currentId,
+            title = stringResource(R.string.siwc_work_plan), steps = plan))
         historyError?.let { code ->
             DsHintBanner(text = stringResource(R.string.siwc_error, code), tone = DsStatusTone.DANGER,
                 actionLabel = stringResource(R.string.siwc_work_history), onAction = { chat.refreshHistory(); showHistory = true })
@@ -240,9 +279,41 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
                 trailingText = if (budget == value) stringResource(R.string.siwc_selected) else null,
                 enabled = !streaming, onClick = { chat.selectBudget(value) })
         }
-        DsSettingsGroup(1) {
-            DsSettingsRow(title = stringResource(R.string.siwc_web_search), subtitle = stringResource(R.string.siwc_web_search_hint),
+        DsSettingsGroup(2) { index ->
+            if (index == 0) DsSettingsRow(title = stringResource(R.string.siwc_work_tools), subtitle = stringResource(R.string.siwc_work_tools_hint),
+                trailing = { DsSwitch(checked = workTools, enabled = !streaming, onCheckedChange = chat::setWorkTools) })
+            else DsSettingsRow(title = stringResource(R.string.siwc_web_search), subtitle = stringResource(R.string.siwc_web_search_hint),
                 trailing = { DsSwitch(checked = webSearch, enabled = !streaming, onCheckedChange = chat::setWebSearch) })
+        }
+    }
+    if (showArtifacts) SettingsSubPage(title = stringResource(R.string.siwc_artifacts), onBack = { showArtifacts = false }) {
+        if (artifacts.isEmpty()) DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.siwc_artifacts_empty))
+        else DsSettingsGroup(artifacts.size) { index ->
+            val artifact = artifacts[index]
+            DsSettingsRow(title = artifact.name, subtitle = ai.antigem.data.files.FileKinds.formatSize(artifact.byteSize.toLong()),
+                icon = DsRoundedIcons.File, showChevron = true, onClick = { previewArtifact = artifact; exportError = false; exportSaved = false })
+        }
+    }
+    previewArtifact?.let { artifact ->
+        SettingsSubPage(title = artifact.name, onBack = { previewArtifact = null }) {
+            DsButton(text = stringResource(R.string.siwc_artifact_export), kind = DsButtonKind.PRIMARY,
+                enabled = exporting == null, onClick = {
+                    exporting = artifact
+                    exportSaved = false; exportError = false
+                    try {
+                        exportFile.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = artifact.mimeType
+                            putExtra(Intent.EXTRA_TITLE, artifact.name)
+                        })
+                    } catch (_: Exception) { exporting = null; exportError = true }
+                })
+            if (exportSaved) DsHintBanner(text = stringResource(R.string.siwc_artifact_saved))
+            if (exportError) DsHintBanner(text = stringResource(R.string.siwc_artifact_error), tone = DsStatusTone.DANGER)
+            SelectionContainer {
+                if (artifact.mimeType == "text/markdown") MarkdownContent(content = artifact.content)
+                else Text(artifact.content)
+            }
         }
     }
     if (showHistory) SettingsSubPage(title = stringResource(R.string.siwc_work_history), onBack = { showHistory = false }) {

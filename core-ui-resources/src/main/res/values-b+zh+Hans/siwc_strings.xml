@@ -48,4 +48,12 @@
     <string name="siwc_history_empty">暂无已保存会话</string>
     <string name="siwc_history_delete">删除对话</string>
     <string name="siwc_history_unreadable">无法读取的对话（%1$s）</string>
+    <string name="siwc_work_tools">计划与成果</string>
+    <string name="siwc_work_tools_hint">允许模型维护任务计划并创建私有 Markdown、文本、CSV 或 JSON 文件。仅在你选择位置后导出。</string>
+    <string name="siwc_work_plan">任务计划</string>
+    <string name="siwc_artifacts">工作成果</string>
+    <string name="siwc_artifacts_empty">暂无成果，可在工作设置启用计划与成果。</string>
+    <string name="siwc_artifact_export">保存为文件</string>
+    <string name="siwc_artifact_saved">文件已保存</string>
+    <string name="siwc_artifact_error">文件保存失败</string>
 </resources>

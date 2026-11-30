@@ -48,4 +48,12 @@
     <string name="siwc_history_empty">No saved conversations</string>
     <string name="siwc_history_delete">Delete conversation</string>
     <string name="siwc_history_unreadable">Unreadable conversation (%1$s)</string>
+    <string name="siwc_work_tools">Plan and artifacts</string>
+    <string name="siwc_work_tools_hint">Allow the model to maintain a task plan and create private Markdown, text, CSV or JSON files. Nothing is exported until you choose a location.</string>
+    <string name="siwc_work_plan">Task plan</string>
+    <string name="siwc_artifacts">Artifacts</string>
+    <string name="siwc_artifacts_empty">No artifacts yet. Enable plan and artifacts in Work settings.</string>
+    <string name="siwc_artifact_export">Save as file</string>
+    <string name="siwc_artifact_saved">File saved</string>
+    <string name="siwc_artifact_error">Could not save file</string>
 </resources>
