@@ -286,6 +286,7 @@ object LinuxEnvironmentManager {
                 Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }?.forEach { Files.deleteIfExists(it.toPath()) }
             update(distro, LinuxInstallStatus(LinuxInstallPhase.VERIFYING))
             require(rootfsProblem(root.toFile(), distro) == null) { rootfsProblem(root.toFile(), distro) ?: "Invalid guest" }
+            LinuxGuestDnsFiles.writePolicy(root.toFile(), null)
             Files.writeString(stage.resolve("image"), distro.image + "\n", java.nio.file.StandardOpenOption.CREATE_NEW)
             java.nio.channels.FileChannel.open(stage.resolve("image"), java.nio.file.StandardOpenOption.WRITE, NOFOLLOW_LINKS)
                 .use { it.force(true) }

@@ -118,6 +118,31 @@ internal object LinuxGuestDnsFiles {
         publish(path, if (value == null) Entry("missing") else Entry("file", encoded(value.toByteArray()), "rw-------"))
     }
 
+    private fun policyPath(root: File): Path =
+        requireNotNull(paths(root)) { "Unsafe DNS policy directory" }.receipt.resolveSibling("android-resolver-policy")
+
+    private fun checkedPolicy(value: String?): String? {
+        if (value == null || value == "auto") return null
+        if (value == "guest") return value
+        val parts = value.split(',')
+        require(parts.size in 1..3 && parts.all { normalizeServers(listOf(it)).isNotEmpty() }) {
+            "Invalid environment DNS policy"
+        }
+        return normalizeServers(parts).joinToString(",")
+    }
+
+    /** Existing environments without a policy may read the old preference;
+     * fresh or reset candidates always carry an explicit AUTO record. */
+    fun readPolicy(root: File, legacy: () -> String?): String? {
+        val path = policyPath(root)
+        val stored = metadata(path, 512)
+        return checkedPolicy(stored ?: legacy())
+    }
+
+    fun writePolicy(root: File, value: String?) {
+        writeMetadata(policyPath(root), checkedPolicy(value) ?: "auto")
+    }
+
     // A pending record is written before replacement. Only exact before/after
     // entries can be recovered. Unknown guest modifications are never overwritten.
     private data class Change(val before: Entry, val after: Entry, val receipt: String?, val restore: Boolean) {

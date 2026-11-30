@@ -23,7 +23,8 @@ enum class LinuxMaintenanceOperation { INSTALL, RESET, DELETE, REPAIR, RECOVER }
 internal class LinuxMaintenanceTransaction private constructor(
     private val parent: Path, private val journal: Path, private val distro: LinuxTerminalRuntime,
     private val id: String, private val operation: LinuxMaintenanceOperation,
-    private val oldIdentity: String?, private var candidateIdentity: String?, private var phase: String
+    private val oldIdentity: String?, private var candidateIdentity: String?, private var phase: String,
+    private val recordedImage: String
 ) {
     val destination: Path = parent.resolve(distro.container)
     val stage: Path = parent.resolve(".stage-" + id)
@@ -73,7 +74,7 @@ internal class LinuxMaintenanceTransaction private constructor(
             val old = identity(parent.resolve(distro.container))
             require((operation == LinuxMaintenanceOperation.INSTALL) == (old == null)) { "Environment presence changed; inspect first" }
             val txn = LinuxMaintenanceTransaction(parent, journal, distro, UUID.randomUUID().toString(),
-                operation, old, null, "PREPARING")
+                operation, old, null, "PREPARING", distro.image)
             txn.persist()
             if (operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET)) {
                 Files.createDirectory(txn.stage)
@@ -103,13 +104,15 @@ internal class LinuxMaintenanceTransaction private constructor(
             require((op == LinuxMaintenanceOperation.INSTALL) == (old == null))
             require(op !in setOf(LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR) || candidate == null)
             require(phase == "PREPARING" || op in setOf(LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR) || candidate != null)
-            return LinuxMaintenanceTransaction(parent(context), journal, distro, id, op, old, candidate, phase)
+            val image = j.getString("image")
+            require(LinuxSystemBindings.validInstalledImage(image, distro.image)) { "Unknown maintenance image" }
+            return LinuxMaintenanceTransaction(parent(context), journal, distro, id, op, old, candidate, phase, image)
         }
     }
 
     private fun persist() {
         val j = JSONObject().put("version", 1).put("environment", distro.container).put("id", id)
-            .put("operation", operation.name).put("phase", phase).put("image", distro.image)
+            .put("operation", operation.name).put("phase", phase).put("image", recordedImage)
             .put("old", oldIdentity ?: JSONObject.NULL).put("candidate", candidateIdentity ?: JSONObject.NULL)
         val temp = Files.createTempFile(journal.parent, ".maintenance-", ".tmp")
         try {
@@ -170,7 +173,7 @@ internal class LinuxMaintenanceTransaction private constructor(
             if (live != null) {
                 val marker = destination.resolve("image")
                 require(Files.isRegularFile(marker, NOFOLLOW_LINKS) && Files.size(marker) in 1..256 &&
-                    LinuxSystemBindings.validInstalledImage(Files.readString(marker).trim(), distro.image) &&
+                    Files.readString(marker).trim() == recordedImage &&
                     LinuxRootfsIdentity.incompatibility(destination.resolve("rootfs").toFile(), distro.libc) == null) {
                     "Committed candidate no longer validates; preserve previous environment"
                 }

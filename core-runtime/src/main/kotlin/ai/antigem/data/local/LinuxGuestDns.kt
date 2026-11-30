@@ -74,11 +74,12 @@ internal object LinuxGuestDns {
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences("independent-linux-dns", Context.MODE_PRIVATE)
-    private fun setting(context: Context, distro: LinuxTerminalRuntime) = prefs(context).getString(distro.container, null)
+    private fun setting(context: Context, distro: LinuxTerminalRuntime) =
+        LinuxGuestDnsFiles.readPolicy(LinuxEnvironmentManager.rootfs(context, distro)) {
+            prefs(context).getString(distro.container, null)
+        }
     private fun save(context: Context, distro: LinuxTerminalRuntime, value: String?) {
-        val editor = prefs(context).edit()
-        if (value == null) editor.remove(distro.container) else editor.putString(distro.container, value)
-        check(editor.commit()) { "Could not save DNS mode" }
+        LinuxGuestDnsFiles.writePolicy(LinuxEnvironmentManager.rootfs(context, distro), value)
         bumpRevision()
     }
 
