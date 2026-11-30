@@ -201,26 +201,26 @@ internal object SharedCliReuse {
                 if (managed) continue
                 for (source in sources) {
                     val sourceLease = if (source == null) null else
-                        runCatching { LinuxEnvironmentLease.use(context, source) }.getOrNull() ?: continue
+                        (runCatching { LinuxEnvironmentLease.use(context, source) }.getOrNull() ?: continue)
                     try {
-                    val sourceHome = if (source == null) LocalEnvironmentManager.getHomeDir(context)
-                        else if (LinuxEnvironmentManager.installed(context, source))
-                            child(LinuxEnvironmentManager.rootfs(context, source), "root") ?: continue
-                        else continue
-                    val file = legacy(sourceHome, name, source == null) ?: continue
-                    if (name == "codex") {
-                        val bundle = codexBundle(sourceHome, file)
-                        if (bundle != null) {
-                            copyBundle(bundle, sourceHome, home, dest)
+                        val sourceHome = if (source == null) LocalEnvironmentManager.getHomeDir(context)
+                            else if (LinuxEnvironmentManager.installed(context, source))
+                                child(LinuxEnvironmentManager.rootfs(context, source), "root") ?: continue
+                            else continue
+                        val file = legacy(sourceHome, name, source == null) ?: continue
+                        if (name == "codex") {
+                            val bundle = codexBundle(sourceHome, file)
+                            if (bundle != null) {
+                                copyBundle(bundle, sourceHome, home, dest)
+                            } else {
+                                // Never separate an executable from an unknown multi-file package.
+                                if (file != File(sourceHome.canonicalFile, ".local/bin/codex")) continue
+                                copyExecutable(file, dest, RuntimeLibc.GLIBC)
+                            }
                         } else {
-                            // Never separate an executable from an unknown multi-file package.
-                            if (file != File(sourceHome.canonicalFile, ".local/bin/codex")) continue
                             copyExecutable(file, dest, RuntimeLibc.GLIBC)
                         }
-                    } else {
-                        copyExecutable(file, dest, RuntimeLibc.GLIBC)
-                    }
-                    if (present(dest)) break
+                        if (present(dest)) break
                     } finally { sourceLease?.close() }
                 }
             } catch (failure: Exception) {
