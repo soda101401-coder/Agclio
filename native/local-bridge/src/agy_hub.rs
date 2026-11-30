@@ -2,6 +2,7 @@
 //! Runtime Core owns the entire child tree; no Go process or second executor
 //! is involved. A launch frame is not proof of AGY readiness or identity.
 use crate::agy_hub_image::HubLease;
+use crate::agy_hub_feedback::{self, Diagnostic, Feedback};
 use crate::agy_hub_owner::{Identity, owned_listeners};
 use serde::Deserialize;
 use serde_json::json;
@@ -11,7 +12,7 @@ use std::{
     net::{Ipv4Addr, TcpListener},
     path::{Path, PathBuf},
     process::Stdio,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{Arc, atomic::{AtomicU64, Ordering}},
     time::Duration,
 };
 use tokio::{
@@ -78,6 +79,7 @@ struct Instance {
     generation: u64,
     port: u16,
     owner: Identity,
+    feedback: Arc<Mutex<Feedback>>,
     stop: watch::Sender<bool>,
     done: watch::Receiver<Option<HubPhase>>,
 }
@@ -150,7 +152,7 @@ impl HubManager {
         };
         let mut input = child.stdin.take().expect("piped runtime input");
         let mut output = child.stdout.take().expect("piped runtime output");
-        let mut errors = child.stderr.take().expect("piped runtime errors");
+        let errors = child.stderr.take().expect("piped runtime errors");
         let startup = timeout(START_TIMEOUT, async {
             let expected = format!("AGCLIO/1 {nonce} {parent}\n");
             let mut received = vec![0; expected.len()];
@@ -168,15 +170,12 @@ impl HubManager {
             let _ = child.wait().await;
             return Err(io::Error::other("AGY Hub runtime startup failed"));
         }
-        // The legacy Hub starts without interactive stdin. Drain both streams
-        // in bounded memory and do not persist tokens, prompts or OAuth URLs.
+        // Drain both native output streams without exposing raw credentials.
         drop(input);
-        let out_task = tokio::spawn(async move {
-            let _ = tokio::io::copy(&mut output, &mut tokio::io::sink()).await;
-        });
-        let err_task = tokio::spawn(async move {
-            let _ = tokio::io::copy(&mut errors, &mut tokio::io::sink()).await;
-        });
+        let feedback = Arc::new(Mutex::new(Feedback::default()));
+        let out_task = tokio::spawn(agy_hub_feedback::drain(output, feedback.clone()));
+        let err_task = tokio::spawn(agy_hub_feedback::drain(errors, feedback.clone()));
+        let final_feedback = feedback.clone();
         let (stop, stop_rx) = watch::channel(false);
         let (done_tx, done) = watch::channel(None);
         tokio::spawn(async move {
@@ -200,12 +199,35 @@ impl HubManager {
             };
             out_task.abort();
             err_task.abort();
+            final_feedback.lock().await.clear_login();
             done_tx.send_replace(Some(phase));
         });
-        let instance = Instance { generation, port: plan.port, owner, stop, done };
+        let instance = Instance { generation, port: plan.port, owner, feedback, stop, done };
         let status = instance.status();
         *active = Some(instance);
         Ok(status)
+    }
+
+    /// Consume native login URL only while the requested instance is live.
+    /// The Android adapter still must associate it with an explicit login
+    /// request; never navigate automatically from unrelated output.
+    pub(crate) async fn take_login_url(&self, generation: u64) -> io::Result<Option<String>> {
+        let active = self.active.lock().await;
+        let instance = active.as_ref().filter(|v| v.generation == generation)
+            .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
+        if instance.done.borrow().is_some() || *instance.stop.borrow() {
+            return Ok(None);
+        }
+        let mut feedback = instance.feedback.lock().await;
+        Ok(feedback.take_login())
+    }
+
+    pub(crate) async fn diagnostics(&self, generation: u64) -> io::Result<(Option<Diagnostic>, u64, u64)> {
+        let active = self.active.lock().await;
+        let instance = active.as_ref().filter(|v| v.generation == generation)
+            .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
+        let feedback = instance.feedback.lock().await;
+        Ok((feedback.diagnostic, feedback.output_lines, feedback.oversized_lines))
     }
 
     /// A fresh credential candidate for this exact generation only. A TCP

@@ -1,0 +1,125 @@
+//! Translate native Hub startup output into bounded, generation-scoped
+//! feedback. Do not retain raw lines or print OAuth URLs/credentials.
+use std::{sync::Arc, time::{Duration, Instant}};
+use tokio::{io::{AsyncRead, AsyncReadExt}, sync::Mutex};
+const MAX_LINE: usize = 16 * 1024;
+const MAX_URL: usize = 4096;
+const URL_TTL: Duration = Duration::from_secs(120);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Diagnostic {
+    Panic,
+    Fatal,
+    Signal,
+}
+
+#[derive(Default)]
+pub(crate) struct Feedback {
+    login: Option<(String, Instant)>,
+    pub diagnostic: Option<Diagnostic>,
+    pub output_lines: u64,
+    pub oversized_lines: u64,
+}
+
+impl Feedback {
+    fn line(&mut self, line: &[u8]) {
+        self.output_lines = self.output_lines.saturating_add(1);
+        let Ok(text) = std::str::from_utf8(line) else { return };
+        let text = text.trim();
+        if text.starts_with("panic:") {
+            self.diagnostic = Some(Diagnostic::Panic);
+        } else if text.starts_with("fatal error:") {
+            self.diagnostic = Some(Diagnostic::Fatal);
+        } else if ["SIGSEGV", "SIGBUS", "SIGABRT"].iter().any(|prefix| text.starts_with(prefix)) {
+            self.diagnostic = Some(Diagnostic::Signal);
+        }
+        if let Some(url) = login_url(text) {
+            self.login = Some((url, Instant::now()));
+        }
+    }
+
+    /// One-shot delivery; caller binds it to the current login flow.
+    pub(crate) fn take_login(&mut self) -> Option<String> {
+        self.login.take().and_then(|(url, observed)| {
+            (observed.elapsed() <= URL_TTL).then_some(url)
+        })
+    }
+
+    pub(crate) fn clear_login(&mut self) {
+        self.login = None;
+    }
+}
+
+fn login_url(line: &str) -> Option<String> {
+    // Same source pattern as Go, additionally verify the parsed origin.
+    let re = regex::Regex::new(r#"https://accounts\.google\.com/[^\s"'<>]+"#).ok()?;
+    re.find_iter(line).find_map(|m| {
+        let value = m.as_str();
+        if value.len() > MAX_URL { return None; }
+        let parsed = url::Url::parse(value).ok()?;
+        if parsed.scheme() == "https" && parsed.host_str() == Some("accounts.google.com")
+            && parsed.username().is_empty() && parsed.password().is_none()
+            && parsed.port_or_known_default() == Some(443) {
+            Some(value.to_owned())
+        } else {
+            None
+        }
+    })
+}
+
+/// Drain both pipes concurrently in fixed-size chunks. Overlong lines are
+/// discarded through their next newline; they never become truncated URLs.
+pub(crate) async fn drain<R: AsyncRead + Unpin>(mut reader: R, feedback: Arc<Mutex<Feedback>>) {
+    let mut chunk = [0_u8; 4096];
+    let mut line = Vec::new();
+    let mut oversized = false;
+    loop {
+        let n = match reader.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        for &byte in &chunk[..n] {
+            if byte == b'\n' {
+                let mut state = feedback.lock().await;
+                if oversized {
+                    state.oversized_lines = state.oversized_lines.saturating_add(1);
+                } else {
+                    state.line(&line);
+                }
+                line.clear();
+                oversized = false;
+            } else if !oversized {
+                if line.len() == MAX_LINE {
+                    line.clear();
+                    oversized = true;
+                } else {
+                    line.push(byte);
+                }
+            }
+        }
+    }
+    let mut state = feedback.lock().await;
+    if oversized {
+        state.oversized_lines = state.oversized_lines.saturating_add(1);
+    } else if !line.is_empty() {
+        state.line(&line);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_only_google_login_origin_and_consumes_once() {
+        let mut feedback = Feedback::default();
+        feedback.line(b"Sign in: https://accounts.google.com/o/oauth2/auth?state=example");
+        assert_eq!(feedback.take_login().as_deref(),
+            Some("https://accounts.google.com/o/oauth2/auth?state=example"));
+        assert!(feedback.take_login().is_none());
+        feedback.line(b"https://accounts.google.com.evil.invalid/login");
+        assert!(feedback.take_login().is_none());
+        feedback.line(b"fatal error: example");
+        assert_eq!(feedback.diagnostic, Some(Diagnostic::Fatal));
+    }
+}

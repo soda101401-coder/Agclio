@@ -6,6 +6,7 @@ mod codex_host;
 mod agy_hub;
 mod agy_hub_owner;
 mod agy_hub_image;
+mod agy_hub_feedback;
 mod codex_turn_meta;
 mod components;
 mod legacy_go;
