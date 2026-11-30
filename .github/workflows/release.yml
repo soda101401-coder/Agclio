@@ -114,24 +114,51 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
 
-      - name: Build pinned Crest-Chroot launcher
+      - name: Resolve Crest compiler identity
+        id: crest-toolchain
         run: |
           set -euo pipefail
           if ! command -v aarch64-linux-gnu-gcc >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y gcc-aarch64-linux-gnu
           fi
-          aarch64-linux-gnu-gcc --version | head -1
-          make --version | head -1
-          python3 --version
-          crest="$RUNNER_TEMP/crest-chroot"
-          git init "$crest"
-          git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
-          git -C "$crest" checkout --detach FETCH_HEAD
-          bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+          digest=$({ aarch64-linux-gnu-gcc --version; aarch64-linux-gnu-gcc -dumpmachine; aarch64-linux-gnu-ld --version; make --version; } | sha256sum)
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Restore Crest launcher cache
+        id: crest-cache
+        uses: actions/cache@v4
+        with:
+          path: app/build/crest
+          key: crest-arm64-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.crest-toolchain.outputs.digest }}-${{ hashFiles('scripts/build-crest-executor.sh', 'native/runtime-core/verify_elf.py') }}
+      - name: Build or verify pinned Crest-Chroot launcher
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.crest-cache.outputs.cache-hit }}" != true ]]; then
+            crest="$RUNNER_TEMP/crest-chroot"
+            git init "$crest"
+            git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
+            git -C "$crest" checkout --detach FETCH_HEAD
+            bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+          fi
+          bash scripts/build-crest-executor.sh --verify "$PWD/app/build/crest"
+      - name: Restore locked PRoot source bundle
+        id: proot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/agclio-proot-source
+            ${{ runner.temp }}/proot-provenance.sha256
+          key: proot-enhanced-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('native/proot/source-lock.json', 'native/proot/talloc-cross-answers.txt', 'native/proot/patches/**', 'scripts/build-proot-source.py', 'scripts/verify-proot-bundle.py', 'scripts/proot_source_identity.py', 'native/runtime-core/verify_elf.py') }}
+      - name: Build or verify locked PRoot source bundle
+        run: |
+          set -euo pipefail
           proot="$RUNNER_TEMP/agclio-proot-source"
-          python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "$(nproc)"
-          (cd "$proot" && sha256sum assets/proot/provenance.json) > "$RUNNER_TEMP/proot-provenance.sha256"
+          if [[ "${{ steps.proot-cache.outputs.cache-hit }}" != true ]]; then
+            python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "${AGCLIO_NATIVE_JOBS:-$(nproc)}"
+            (cd "$proot" && sha256sum assets/proot/provenance.json) > "$RUNNER_TEMP/proot-provenance.sha256"
+          fi
+          read -r digest _ < "$RUNNER_TEMP/proot-provenance.sha256"
+          python3 scripts/verify-proot-bundle.py "$proot" --profile enhanced --provenance-sha256 "$digest"
           tar -czf "$RUNNER_TEMP/crest.tar.gz" -C app/build crest
           tar -czf "$RUNNER_TEMP/proot.tar.gz" -C "$RUNNER_TEMP" agclio-proot-source
 
