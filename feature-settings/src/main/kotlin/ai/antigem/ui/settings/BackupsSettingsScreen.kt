@@ -1258,6 +1258,7 @@ private fun ScriptExecutionDialog(
             }
             val result = try {
                 val command = when (info.scriptName) {
+                    "backup_bootstrap" -> "bootstrap-backup"
                     "backup_projects" -> "project-backup"
                     "restore_projects" -> "project-restore"
                     "backup_chats" -> "chat-backup"

@@ -172,13 +172,13 @@ fn backup(home: &Path, temp: &Path, target: &Path, mode: &str, raw: &[String], s
     let bytes = serde_json::to_vec_pretty(&manifest).map_err(io::Error::other)?;
     fs::write(content_path.join(MANIFEST), bytes)?;
 
-    publish_zip(&parent, name, &content_path, &["."], &[], None)
+    publish_zip(&parent, name, &content_path, &["."], &[], None, false)
 }
 
 // Native archive publication shared by project and AGY backup. Info-ZIP
 // retains the legacy on-disk format, including optional ZipCrypto passwords.
 fn publish_zip(parent: &Path, name: &OsStr, cwd: &Path, roots: &[&str],
-    excludes: &[&str], password: Option<&str>) -> io::Result<PathBuf> {
+    excludes: &[&str], password: Option<&str>, bootstrap: bool) -> io::Result<PathBuf> {
     let destination = File::open(parent)?;
     let stage = Stage::new(&destination)?;
     let archive = stage_path(&stage)?.join("backup.zip");
@@ -188,11 +188,23 @@ fn publish_zip(parent: &Path, name: &OsStr, cwd: &Path, roots: &[&str],
     if let Some(password) = password { zip.args(["-P", password]); }
     zip.arg(&archive).args(roots);
     if !excludes.is_empty() { zip.arg("-x").args(excludes); }
-    checked(zip.status()?, "zip")?;
+    let status = zip.status()?;
+    // Info-ZIP 18 means some files were unreadable; retain the standalone
+    // bootstrap export's warning semantics, but verify the result below.
+    if bootstrap && status.code() == Some(18) {
+        eprintln!("Warning: some files were unreadable and are absent from the backup.");
+    } else { checked(status, "zip")?; }
     let mut test = Command::new("unzip");
     test.arg("-tqq");
     if let Some(password) = password { test.args(["-P", password]); }
     checked(test.arg(&archive).status()?, "unzip verification")?;
+    if bootstrap {
+        let mut zip = zip::ZipArchive::new(File::open(&archive)?).map_err(io::Error::other)?;
+        let has_shell = ["usr/bin/bash", "usr/bin/sh"].iter().any(|name| {
+            zip.by_name(name).is_ok_and(|entry| !entry.is_dir() && entry.size() > 0)
+        });
+        if !has_shell { return Err(invalid("Bootstrap ZIP has no usr/bin/bash or usr/bin/sh")); }
+    }
     File::open(&archive)?.sync_all()?;
     rename_entry(&stage.dir, &CString::new("backup.zip").unwrap(), &destination, &c_name(name)?, false)?;
     Ok(parent.join(name))
@@ -538,7 +550,7 @@ fn backup_chats(home: &Path, output: &Path, password: Option<&str>) -> io::Resul
     let parent = parent.canonicalize()?;
     if parent.starts_with(&source.canonicalize()?) { return Err(invalid("Backup output is inside AGY data")); }
     let name = output.file_name().ok_or_else(|| invalid("Output name required"))?;
-    let result = publish_zip(&parent, name, home, &[".gemini"], CHAT_EXCLUDES, password)?;
+    let result = publish_zip(&parent, name, home, &[".gemini"], CHAT_EXCLUDES, password, false)?;
     println!("Saved to: {}", result.display());
     println!("STATUS_SUCCESS");
     Ok(())
@@ -589,6 +601,64 @@ fn restore_chats(home: &Path, input: &Path, password: Option<&str>, stamp: &str)
     // New directories are created with private modes; the old state stays
     // under its timestamped sibling name, including on publication failure.
     println!("AGY data restored to {}", prepared.destination.display());
+    println!("STATUS_SUCCESS");
+    Ok(())
+}
+
+// Keep the same usr/home layout consumed by the Termux ZIP installer.
+const BOOTSTRAP_EXCLUDES: &[&str] = &["*.sock", "*/.cache/*", "usr/tmp/*"];
+const BOOTSTRAP_SECRETS: &[&str] = &[
+    "home/.ssh/*", "usr/etc/ssh/ssh_host_*",
+    "home/.gemini/jetski-standalone-oauth-token*", "home/.gemini/*oauth*", "home/.gemini/*token*",
+    "home/.claude/.credentials.json", "home/.codex/auth.json",
+    "home/.local/share/opencode/auth.json", "home/.config/gh/hosts.yml",
+    "home/.git-credentials", "home/.netrc", "home/.bash_history", "home/.zsh_history",
+];
+
+fn backup_bootstrap(prefix: &Path, home: &Path, output: &Path, include_secrets: bool) -> io::Result<PathBuf> {
+    let prefix = prefix.canonicalize()?;
+    let home = home.canonicalize()?;
+    let root = prefix.parent().ok_or_else(|| invalid("Missing Termux files root"))?;
+    if prefix != root.join("usr") || home != root.join("home") ||
+        !prefix.is_dir() || !home.is_dir() {
+        return Err(invalid("Expected sibling Termux usr and home directories"));
+    }
+    let parent = output.parent().ok_or_else(|| invalid("Output parent required"))?;
+    // Check the destination before mkdir as well as after resolving aliases.
+    let planned = canonical_destination(parent)?;
+    if planned.starts_with(&prefix) || planned.starts_with(&home) {
+        return Err(invalid("Backup output must not be inside usr or home"));
+    }
+    fs::create_dir_all(parent)?;
+    let parent = parent.canonicalize()?;
+    if parent.starts_with(&prefix) || parent.starts_with(&home) {
+        return Err(invalid("Backup output must not be inside usr or home"));
+    }
+    let mut excludes = BOOTSTRAP_EXCLUDES.to_vec();
+    if !include_secrets { excludes.extend_from_slice(BOOTSTRAP_SECRETS); }
+    let name = output.file_name().ok_or_else(|| invalid("Output filename required"))?;
+    publish_zip(&parent, name, root, &["usr", "home"], &excludes, None, true)
+}
+
+pub(crate) fn run_bootstrap(args: &[String]) -> io::Result<()> {
+    let prefix = PathBuf::from(env::var_os("PREFIX").ok_or_else(|| invalid("PREFIX is required"))?);
+    let home = PathBuf::from(env::var_os("HOME").ok_or_else(|| invalid("HOME is required"))?);
+    let mut include_secrets = false;
+    let mut output = None;
+    for arg in args {
+        match arg.as_str() {
+            "--include-secrets" => include_secrets = true,
+            value if !value.starts_with('-') && output.is_none() => output = Some(value),
+            _ => return Err(invalid("Expected [--include-secrets] [output.zip]")),
+        }
+    }
+    let stamp = chrono::Utc::now().format("%Y-%m-%d-%H-%M-%S").to_string();
+    let default = format!("/sdcard/Download/Antigem/backups/bootrapz_{stamp}.zip");
+    let path = PathBuf::from(output.unwrap_or(&default));
+    let path = if path.is_absolute() { path } else { env::current_dir()?.join(path) };
+    let result = backup_bootstrap(&prefix, &home, &path, include_secrets)?;
+    println!("Saved to: {}", result.display());
+    if include_secrets { println!("Warning: backup contains private credentials. Do not share it."); }
     println!("STATUS_SUCCESS");
     Ok(())
 }
@@ -693,6 +763,30 @@ mod tests {
 
         manifest(valid);
         assert!(restore_plan(&stage, &home, Some(&home), &[], "fixture").is_ok());
+    }
+
+    #[test]
+    fn bootstrap_archive_keeps_layout_and_default_secret_exclusions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let prefix = tmp.path().join("usr");
+        let home = tmp.path().join("home");
+        fs::create_dir_all(prefix.join("bin")).unwrap();
+        fs::create_dir_all(home.join(".ssh")).unwrap();
+        fs::write(prefix.join("bin/bash"), b"shell").unwrap();
+        fs::write(home.join(".ssh/id_ed25519"), b"fixture").unwrap();
+        fs::write(home.join("project"), b"project").unwrap();
+        let output = tmp.path().join("bootstrap.zip");
+        backup_bootstrap(&prefix, &home, &output, false).unwrap();
+        let mut archive = zip::ZipArchive::new(File::open(&output).unwrap()).unwrap();
+        assert!(archive.by_name("usr/bin/bash").is_ok());
+        assert!(archive.by_name("home/project").is_ok());
+        assert!(archive.by_name("home/.ssh/id_ed25519").is_err());
+        assert!(backup_bootstrap(&prefix, &home, &home.join("nested/out.zip"), false).is_err());
+        assert!(!home.join("nested").exists());
+        fs::remove_file(prefix.join("bin/bash")).unwrap();
+        let broken = tmp.path().join("broken.zip");
+        assert!(backup_bootstrap(&prefix, &home, &broken, false).is_err());
+        assert!(!broken.exists());
     }
 
     #[test]

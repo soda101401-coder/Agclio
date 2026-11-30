@@ -134,6 +134,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         std::process::exit(code);
     }
 
+    if args.first().map(String::as_str) == Some("bootstrap-backup") {
+        if let Err(error) = services::project_backup::run_bootstrap(&args[1..]) {
+            eprintln!("Termux environment backup failed: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
     if matches!(args.first().map(String::as_str), Some("chat-backup" | "chat-restore")) {
         if let Err(error) = services::project_backup::run_chats(&args[1..], args[0] == "chat-restore") {
             eprintln!("AGY archive operation failed: {error}");

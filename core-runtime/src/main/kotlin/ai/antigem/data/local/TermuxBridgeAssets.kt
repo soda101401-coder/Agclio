@@ -204,6 +204,7 @@ internal object TermuxBridgeAssets {
         require(scriptName in HELPER_SCRIPT_ASSETS) { "Unknown bundled helper script: $scriptName" }
         val target = File(LocalEnvironmentManager.getBinDir(context), scriptName)
         val command = when (scriptName) {
+            "backup_bootstrap" -> "bootstrap-backup"
             "backup_projects" -> "project-backup"
             "restore_projects" -> "project-restore"
             "backup_chats" -> "chat-backup"
