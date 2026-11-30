@@ -21,7 +21,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  */
 class AgyMcpService {
     companion object {
-        private const val TAG = "AgyMcpService"
         val instance by lazy { AgyMcpService() }
     }
 
