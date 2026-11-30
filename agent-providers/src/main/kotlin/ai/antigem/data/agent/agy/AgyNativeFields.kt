@@ -9,7 +9,20 @@ data class AgyNativeField(
     val value: JsonElement?, val detail: String = "", val sensitive: Boolean = false,
     val choices: List<String> = emptyList(), val required: Boolean = false
 ) {
+    // Unknown or malformed native values must remain intact until the user
+    // explicitly resolves them in the original-file editor.
+    val structuredEditable: Boolean get() = value == null || when (type) {
+        AgyFieldType.BOOLEAN -> value == JsonPrimitive(true) || value == JsonPrimitive(false)
+        AgyFieldType.INTEGER -> value is JsonPrimitive && !value.isString && value.intOrNull != null
+        AgyFieldType.STRING -> value is JsonPrimitive && value.isString
+        AgyFieldType.CHOICE -> value is JsonPrimitive && value.isString && value.content in choices
+        AgyFieldType.LIST, AgyFieldType.RULES -> value is JsonArray && value.all {
+            it is JsonPrimitive && it.isString && (type != AgyFieldType.RULES || it.content.none { ch -> ch == '\n' || ch == '\r' })
+        }
+        AgyFieldType.MAP -> value is JsonObject && value.values.all { it is JsonPrimitive && it.isString }
+    }
     val summary: String get() = when {
+        !structuredEditable -> "非标准原生值 · 请在原文件中核对"
         value == null -> "CLI 默认 / 未设置"
         sensitive -> "已配置（隐藏内容）"
         value is JsonArray -> value.size.toString() + " 项"
@@ -27,6 +40,7 @@ data class AgyNativeField(
     }
 
     fun parse(text: String): JsonElement {
+        require(structuredEditable) { "请先在原文件中核对非标准值。" }
         val result = when (type) {
             AgyFieldType.STRING, AgyFieldType.CHOICE -> JsonPrimitive(text)
             AgyFieldType.RULES -> JsonArray(text.lineSequence().filter { it.isNotBlank() }.map { JsonPrimitive(it) }.toList())

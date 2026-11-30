@@ -13,7 +13,7 @@ import kotlinx.serialization.json.JsonElement
 internal fun AgyNativeFieldRows(fields: List<AgyNativeField>, enabled: Boolean, onEdit: (AgyNativeField) -> Unit) {
     fields.forEach { field ->
         DsSettingsRow(title = field.label, subtitle = field.summary, showChevron = true,
-            enabled = enabled, onClick = { onEdit(field) })
+            enabled = enabled && field.structuredEditable, onClick = { onEdit(field) })
     }
 }
 
@@ -55,7 +55,7 @@ internal fun AgyNativeFieldDialog(field: AgyNativeField, onDismiss: () -> Unit, 
     DsConfirmDialog(title = field.label,
         message = field.detail.ifBlank { "仅修改此原生字段；其他配置保持不变。" },
         confirmLabel = "保存", dismissLabel = "取消",
-        confirmEnabled = (unset && !field.required) || (!unset && parsed.isSuccess),
+        confirmEnabled = field.structuredEditable && ((unset && !field.required) || (!unset && parsed.isSuccess)),
         onDismiss = onDismiss, onConfirm = { onSave(if (unset) null else parsed.getOrThrow()) },
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

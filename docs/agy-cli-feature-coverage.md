@@ -54,7 +54,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 | 上下文管理 | 实时窗口使用已映射；/compact、/context 只依据动态声明及原生返回 | 待核实压缩通知、阈值、详细 token 分类；不能用独立新会话的数据替代当前会话 |
 | 用户问答 | session/request_permission 保留；AGY 交互会话声明 elicitation.form，通过 elicitation/create 接入公共请求框架及单选、多选、文本、数字、布尔表单，提交前验证并按原请求返回 accept/decline/cancel | 不声明 URL 模式；暂不处理请求级表单或含 pattern 的 schema，拒绝不支持及凭据字段；真实 AGY ask_question 与后台取消待验收 |
 | Agent 与后台任务 | ACP 原生子会话接收、独立历史、交互、取消及公共卡片已接入；仅内置 AGY 聊天连接声明 subagents | 待编译、真实协议样本与真机验证；非子会话后台任务、Statusline/Hooks 及 TUI 专属能力继续核查 |
-| 配置与权限 | 复用现有运行环境、官方 Agent 设置与权限；删除客户端工具过滤及探测，不注入软件侧 MCP，仅使用原生配置 | 原生全局 settings.json 摘要及确认编辑已接入；逐项控件、作用域、实际权限效果与 CLI 加载待验证 |
+| 配置与权限 | 复用现有运行环境、官方 Agent 设置与权限；删除客户端工具过滤及探测，不注入软件侧 MCP，仅使用原生配置 | 原生全局 settings.json 逐项控件已接入；Project/Shared 权限保留 TUI，实际权限效果与 CLI 加载待验证 |
 | 扩展 | 原生插件及 Skills/Rules/Hook 管理优先；SharedMcpManager 保留已有目录与 Hub 配置兼容，不向 AGY ACP 注入工具；插件 Agent 不作为应用功能执行路线 | 官方插件命令（Google 与合作伙伴市场）、全局及当前工作区 MCP、Skills/Rules/Hooks 标准路径和发现清单已接入；有效加载列表、逐项控件及实际运行状态待验收；保留用户私有设置 |
 | 文件与工作区 | ACP 工具路径、附件及文件差异，复用 IDE/Git 和工作区 | 待验收 /add-dir、/open、/codesearch、/diff、/artifact；原生审阅能力不等同于文件浏览 |
 | 推理与任务命令 | /plan、/goal、/grill-me、/boost、/btw、/learn、/schedule、/swarm、/teamwork、/run-workflow、/browser、/agy-customizations、/antigravity-guide | 按实际 ACP 命令及能力逐一接入；需要终端专属面板的保留真实终端入口；不能自行模拟调度、团队或浏览器 |
@@ -97,7 +97,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 
 - ACP 为主控制接口；Agent、工具、账户、设置和任务调度归 CLI 所有。应用接收原生事件和反馈、提供操作入口。官方 https://antigravity.google/docs/cli/acp/ 。
 - 官方 `agy agents` 是可用 Agent 定义列表，不是当前会话的后台子 Agent 列表。本轮在原生扩展管理加入只读 Agent 页，按主目录或选定工作区执行真实命令，显示原始结果和失败反馈，不启动自定义 Agent，不消耗额外模型请求。当前采用文本输出，未假定 JSON 格式；结构化解析待实际版本验证。
-- 官方 TUI Statusline 接收 JSON（conversation_id、agent_state、model、quota、context_window、subagents、task_count、pending_input_count 等）。这是由 TUI 运行状态触发的脚本接口，不是 ACP 事件订阅或任务控制 API；不假定 ACP 会触发。可研究在独立 TUI 会话使用仅会话级 settings 与本地只读采集脚本，必须确认身份、版本、生命周期、隐私和原有 statusLine 配置；不自动覆盖用户设置。https://antigravity.google/docs/cli/statusline/ 。
+- 官方 TUI Statusline 接收 JSON（conversation_id、agent_state、model、quota、context_window、subagents、task_count、pending_input_count 等）。这是由 TUI 运行状态触发的脚本接口，不是 ACP 事件订阅或任务控制 API；不假定 ACP 会触发。已在独立 TUI 源码接入会话级 settings 与本地只读采集，具体限制见下一项。https://antigravity.google/docs/cli/statusline/ 。
 - Statusline 第一阶段源码：现有 runtime-core 增加一次性 native-feedback-v1 statusline 接收入口，按启动独立私有目录、限制输入大小、校验 native conversation_id、保留全部原生 quota bucket/显式零值与 null，过滤原始 prompt/路径，非阻塞写锁及原子快照。失败不输出诊断或阻断 TUI。Android 已接入独立本机 Termux TUI 启动的显式本次会话启用选项、安装版 --help 检测、内联 --settings、私有目录快照读取及终端头部反馈；正常打开/退出清理 lease，不覆盖任何现有 statusLine（包括 disabled），未接通原命令转发；不支持或读取失败则原样打开终端。未构建或测试。依据官方 Statusline 契约和 RimZ b73036e 的 stdin/快照机制；RimZ 1.5.14 实测 --settings 会话级参数，官方 CLI flag 表未列出，设备须检测实际 --help。
 - 官方 Hooks 支持 SessionStart、PreToolUse、PostToolUse、PreInvocation、PostInvocation、Stop。可补充执行反馈，不能冒充完整任务状态，也不通过 Hook 修改提示或授权。不能全局注入未经用户确认的采集脚本。https://antigravity.google/docs/hooks 。
 - Hooks 接收层源码：复用 runtime-core native-feedback-v1，五个事件按原生 conversationId、stepIdx/invocationNum/executionNum、工具 ID/name、fullyIdle、terminationReason、error 独立保留；不记录原始 prompt、模型输出、工具参数与轨迹路径。每次进程独立有界原子事件环、序号及时间；锁冲突或读取/写入失败不干预执行。Stop 只返回空 decision，其余返回空对象，不注册 PreToolUse。官方明确 settings.json 的 hooks 不加载；禁止借 --add-dir 扩展工作区来注入。已接入官方插件管理页显式安装 hooks-only 插件（先 validate、再 install、最后检查 list --json 的组件及启用状态）；同名不覆盖，安装目录由 CLI 管理，停用/卸载复用原生操作。共享 AgyNativeFeedbackLease 管理私有快照，Hooks 只在本应用明确传入本次进程环境时采集；未绑定环境时返回官方无操作结果。TUI Statusline lease 复用同一目录和 Hook 环境，ACP 接入已完成源码接线（见下方连接边界），真机触发待验证。未构建、未运行测试。
@@ -106,7 +106,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - 社区参考 T3 Code（df2cbe39616c51c8b41c776edbec3bd59c3e3dea）：AntigravityAcpSupport.ts、AntigravityProtocol.ts、AntigravityAdapterV2.ts、AntigravityChildWork.ts 及 provider-acp/adapter.ts。AGY 1.5+ 通过后续 session/prompt 转移执行；按请求交接保留工具状态，不复制其自定义后台等待工具、系统提示或自动重发历史。子 Agent / Swarm 依实际原生记录只读补充，不硬编码 T3 自有 profile 目录，不写原生数据库。https://github.com/pingdotgg/t3code/tree/df2cbe39616c51c8b41c776edbec3bd59c3e3dea 。
 - 社区参考 RimZ：https://github.com/rimio-ai/rimz/blob/main/docs/externals/agent-adapter/antigravity-reference.md 。其 1.5.12–1.5.17 的近期运行记录验证 TUI Statusline、Hooks、后台任务与子 Agent 的区别，task_count 不是子 Agent 数量。其私有 transcript / SQLite 及内部服务观察仅作为诊断线索，不作为稳定写入接口。
 - 官方 release notes：https://github.com/google-antigravity/antigravity-cli/releases 。新版修正 ACP 后台任务/子 Agent 尚在运行时过早结束 prompt 的问题；不通过重复发送 prompt 模拟后台唤醒。
-- 未找到官方独立 TUI widget/渲染组件 SDK；TUI 通过已有 PTY 原样承载。当前待办为 ACP 实际子 Agent 事件映射、原生 TUI 会话身份及安全交接、Statusline/Hooks 的受控只读反馈；上述社区参考不等于真机验证。
+- 未找到官方独立 TUI widget/渲染组件 SDK；TUI 通过已有 PTY 原样承载。当前待办为已接入的 ACP 子 Agent 事件和 Statusline/Hooks 真机验收，以及原生 TUI 同会话身份和安全交接；上述社区参考不等于真机验证。
 
 ## 验收次序
 
@@ -123,7 +123,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - https://github.com/agentclientprotocol/agent-client-protocol/tree/main/docs/protocol/v1
 - https://github.com/agentclientprotocol/acp-tck
 
-已接入结构化事件投影、原生扩展管理、ACP 原生请求交接、历史工具回写、取消监管、根会话身份过滤、实时子会话注册与独立投影、子会话交互与原生控制、公共卡片、历史保留及相关回归测试源码。内置 AGY 实际聊天连接已声明 subagents 接收能力。受控 Statusline/Hooks 及公共运行状态已接入源码；下一步完善 MCP 原生分配、工具定义、额度与错误反馈、TUI 同会话交接。未构建、未运行测试、未完成真机验收；不宣称 AGY 全功能已完成。
+已接入结构化事件投影、原生扩展管理、ACP 原生请求交接、历史工具回写、取消监管、根会话身份过滤、实时子会话注册与独立投影、子会话交互与原生控制、公共卡片、历史保留及相关回归测试源码。内置 AGY 实际聊天连接已声明 subagents 接收能力。受控 Statusline/Hooks 及公共运行状态已接入源码；MCP 原生分配与工具配置、缓存定义、全局权限已接入，见下节；剩余当前会话真实 MCP 状态、额度与错误反馈及 TUI 同会话交接。未构建、未运行测试、未完成真机验收；不宣称 AGY 全功能已完成。
 
 - ACP Hooks 接线：显式安装且启用原生观察插件后，仅官方 AGY 聊天进程注入私有 lease 环境；建立会话后读取有界事件环，按连接 revision、runtime、已核验账号、原生根会话及 ACP 已注册子会话过滤，序号去重。Hooks 不注册子会话、不授予权限、不修改工具结果。断开撤销实时标记、保留本次内存观测；重新连接使用新 lease。未核验账号不汇聚，ACP 是否实际触发 Hooks 待真机验证。
 
@@ -142,3 +142,6 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - 原生 MCP 字段与权限控件：全局/当前工作区 MCP 页按服务器编辑 disabled、enabledTools、disabledTools、timeoutSeconds、stdio command/args/env/cwd、HTTP url/headers/ADC/OAuth、tools.<name>.eager/background。结构化字段写入使用单成员 patch；数组/映射在字段级 JSON 编辑，OAuth 按子键编辑，摘要隐藏认证内容，默认不写 eager；未知字段保留。原生 settings 全局权限按 deny/ask/allow 列表编辑 action(target)，新规则只校验基本语法，不实现匹配与权限裁决；保留已有未知规则。支持执行模式、工具权限、沙箱、非工作区访问、Artifact 审阅、AI Credits 设置，显式确认写入；Project/Shared 权限实际合并及编辑留给 /permissions。未构建、未运行测试或真机验收。
 
 - Hub 兼容状态：MCP 三个 RPC 改为当前 Hub 地址及同次 bridge 状态返回的 CSRF 绑定，防止旧 lazy gRPC Client 固定地址；目标变更/认证未知时失败，不重定向或套用到 ACP。Hub 返回状态与配置来源分离，配置项无实际 RPC 状态时 UNKNOWN；刷新失败不显示旧实时状态，工具列表非连接证据，启停先核对 RPC 后重新读取。不能仅凭 Hub URL 证明本机 ACP 进程或账号相同；Hub 旧持久配置写入路径仍保留，未重写其独立实现。
+
+- 静态复核：非标准原生字段（含未知枚举、非字符串权限列表）禁用结构化编辑，保留原文件编辑入口，避免默认值替换导致权限变化。新增 JSONC 局部更新、注释保留、重复键拒绝、非标准权限规则回归用例源码，未运行。
+- 上阶段 f118db7 反馈边界：接收器当前仅适配 Termux；独立 Linux 等运行环境适配。已有 Statusline（含 disabled）跳过采集，原命令转发待参考 RimZ owned_statusline.rs / cli/statusline.rs 实现；会话级 --settings 与 ACP Hooks 触发仍需安装版本真机验证，不重复开发接收器。

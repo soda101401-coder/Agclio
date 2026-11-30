@@ -107,7 +107,9 @@ internal object AgyConfigPatch {
             }
             val next = if (i < path.lastIndex) {
                 if (value == null) return source
-                path.drop(i + 1).asReversed().fold(value) { v, name -> JsonObject(mapOf(name to v)) }
+                var nested: JsonElement = value
+                for (name in path.drop(i + 1).asReversed()) nested = JsonObject(mapOf(name to nested))
+                nested
             } else value
             val changed = if (member != null) {
                 val start = if (next == null) member.start else member.value.start

@@ -2,6 +2,7 @@ package ai.antigem.data.agent.agy
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.serialization.json.*
 
 class AgyNativeConfigManagerTest {
     @Test
@@ -52,6 +53,45 @@ class AgyNativeConfigManagerTest {
             """{"lint":{"enabled":false,"PostToolUse":[{"matcher":"run_command","hooks":[{"command":"./lint.sh"}]}]}}"""))
         assertEquals("配置停用 · PostToolUse", entries.single().detail)
         assertFalse(entries.toString().contains("./lint.sh"))
+    }
+
+    @Test
+    fun patchKeepsOtherMembersAndComments() {
+        val source = """{"mcpServers":{"a":{"command":"x",/* keep */"unknown":{"v":"a,b"},"disabled":false,},"b":{"command":"y"},},// root
+"extension":1,}"""
+        val changed = AgyConfigPatch.change(AgyNativeConfigKind.MCP, source,
+            listOf("mcpServers", "a", "disabled"), JsonPrimitive(true))
+        assertEquals(source.replace("\"disabled\":false", "\"disabled\":true"), changed)
+        val nested = AgyConfigPatch.change(AgyNativeConfigKind.MCP, changed,
+            listOf("mcpServers", "a", "tools", "example", "eager"), JsonPrimitive(false))
+        val a = validateNativeAgyConfig(AgyNativeConfigKind.MCP, nested)["mcpServers"]!!.jsonObject["a"]!!.jsonObject
+        assertEquals(JsonPrimitive(false), a["tools"]!!.jsonObject["example"]!!.jsonObject["eager"])
+        assertTrue(nested.contains("/* keep */"))
+        assertTrue(nested.contains("// root"))
+    }
+
+    @Test
+    fun patchRefusesAmbiguityAndDeletingEmbeddedComments() {
+        val duplicate = """{"mcpServers":{"a":{"command":"x","command":"y"}}}"""
+        assertTrue(runCatching { AgyConfigPatch.change(AgyNativeConfigKind.MCP, duplicate,
+            listOf("mcpServers", "a", "disabled"), JsonPrimitive(true)) }.isFailure)
+        val commented = """{"mcpServers":{"a":{"command":"x",/* user note */"disabled":false}}}"""
+        assertTrue(runCatching { AgyConfigPatch.change(AgyNativeConfigKind.MCP, commented,
+            listOf("mcpServers", "a"), null) }.isFailure)
+    }
+
+    @Test
+    fun structuredRulesPreserveUnknownAndRejectMalformedValues() {
+        val rules = nativeAgyPermissionFields("""{"permissions":{"deny":["future_action(x)","command(git status)"]}}""")
+            .first { it.path == listOf("permissions", "deny") }
+        assertTrue(rules.structuredEditable)
+        assertEquals(rules.value, rules.parse(rules.editText()))
+        assertTrue(runCatching { rules.parse("new_unknown(x)") }.isFailure)
+        val malformed = rules.copy(value = JsonArray(listOf(JsonObject(emptyMap()))))
+        assertFalse(malformed.structuredEditable)
+        assertTrue(runCatching { malformed.parse("") }.isFailure)
+        assertFalse(AgyNativeField(listOf("mode"), "Mode", AgyFieldType.CHOICE,
+            JsonPrimitive("future"), choices = listOf("auto")).structuredEditable)
     }
 
     @Test
