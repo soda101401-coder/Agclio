@@ -1,0 +1,74 @@
+# PRoot candidate acceptance (manual, not executed by builds)
+
+The existing one-argument scripts/build-proot-executor.sh invocation still
+extracts the three pinned Termux packages. No CI or Gradle path selects source.
+
+After explicit authorization, use a **new external output** for each build:
+```sh
+bash scripts/build-proot-executor.sh --source /absolute/experiments/upstream --ndk "$ANDROID_NDK_HOME" --profile upstream
+bash scripts/build-proot-executor.sh --source /absolute/experiments/p0002 --ndk "$ANDROID_NDK_HOME" --profile selected --patch 0002
+bash scripts/build-proot-executor.sh --source /absolute/experiments/combined --ndk "$ANDROID_NDK_HOME" --profile combined
+bash scripts/build-proot-executor.sh --source /absolute/experiments/l2s --ndk "$ANDROID_NDK_HOME" --profile hardlink
+```
+
+Use --archives to point at a local directory containing the exact locked
+archive names; do not download anything in local mode. Repeat each profile
+in two independent work directories, with matching NDK and host tools;
+compare all four ELF hashes and retain provenance. Do not infer reproducibility
+from SOURCE_DATE_EPOCH alone. "upstream" means no PRoot candidate patches;
+the shmem packaging adapter remains common to all source profiles.
+
+For each device trial: create a disposable rootfs (Ubuntu 24.04 first);
+record rootfs digest and device/API/kernel/page size, exact four binary hashes,
+origin (termux-deb or source), patches, flags, launcher identity and bindings.
+Set host PROOT_LOADER, PROOT_TMP_DIR (existing private directory), and
+LD_LIBRARY_PATH to that same candidate's files. Do not use a normal workspace,
+active rootfs, or mix loaders/dependencies between versions. Preserve stdout,
+stderr and real outer tracer exit status. On timeout use the existing supervisor
+to terminate the entire owned process tree; check for remaining children and
+scratch resources. No automatic installation, launch, test, or promotion.
+
+| Fixture | Observation |
+| --- | --- |
+| guest-process-probe.c (guest cc -pthread) | default, exit31, thread-exec, signal, helper-exit separately: outer exit expected 0/31/31/143/23; compare both seccomp modes |
+| guest-filesystem-probe.c | raw errno, flags, missing paths, guest _apt UID/GID, chmod/ownership via independent Android host stat |
+| guest-ipc-probe.c | individual available/unavailable, seal, maps, two linkat routes, named fallback, keyed cross-tracer separately |
+| guest-hardlink-probe.sh | isolated disposable rootfs only; contents, inode/count, rename, tar extraction and concurrent behavior |
+| guest-hardlink-boundary.c | separate caller-provisioned root and external bind dirs; host lstat independently, EXDEV, no existing files |
+
+Fixtures are in core-runtime/src/test/resources/linux. Guest compilers must
+already be installed. Consult each fixture's argument contract before running.
+0001 is experimental even with a successful compile; its transaction/lease
+gaps prohibit activation in a shared rootfs or project. For 0004/0006 compare
+without and with their opt-in environment variables; 0007 needs the optional
+ashmem extension and actual fallback validation. Do not use a version string
+or env var as proof that the binary includes the patch.
+
+Result JSON per run (record real values, not example success):
+```json
+{
+  "schema": "agclio-proot-acceptance-v1",
+  "artifact_sha256": {},
+  "provenance_sha256": null,
+  "origin": "source",
+  "profile": "combined",
+  "patches": [],
+  "device": {"api": null, "kernel": null, "page_size": null, "abi": "arm64-v8a"},
+  "rootfs": {"distro": "ubuntu", "version": "24.04", "sha256": null},
+  "runtime_flags": [],
+  "checks": [{"fixture": "", "case": "", "status": "not-run", "exit_code": null,
+              "errno": null, "stdout": "", "stderr": "", "host_effects": null, "resource_cleanup": null}],
+  "decision": "not-accepted"
+}
+```
+
+Allowed status: pass, fail, unavailable, not-run. No aggregation to accepted
+unless the exact artifact set and required matrix have been reviewed. A
+provenance file is build evidence, not authorization or a signature. Future
+Android discovery must check the exact hashes against a trusted packaged
+manifest and separate acceptance record; existing discovery does not do this.
+For APK copy verification call verify_elf.py with the matching role/SONAME and
+APK positional argument for each file. Current Gradle uses extracted libraries;
+stored/aligned packaging would require a separate zipalign check.
+
+Independent bundle consistency: python3 scripts/verify-proot-bundle.py /absolute/experiments/combined (optionally --apk PATH). It compares the four ELF files, locked source/patch archives, material, profile, license hashes and source-lock digest. It always reports consistent-not-accepted, not authorization. The stable Termux deb path remains identified by packages.tsv and SHA256SUMS; compare its package digests against the stable script and retain trusted acquisition evidence. Do not rename a deb manifest into source provenance.

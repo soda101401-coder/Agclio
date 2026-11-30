@@ -1,0 +1,97 @@
+"""Verify source candidate consistency, not build trust or device acceptance."""
+import argparse
+import hashlib
+import json
+import pathlib
+import sys
+from importlib.util import spec_from_file_location, module_from_spec
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+LOCK = REPO / "native/proot/source-lock.json"
+NAMES = ("libagclio_proot.so", "libagclio_proot_loader.so",
+         "libagclio_proot_talloc.so", "libagclio_proot_shmem.so")
+spec = spec_from_file_location("agclio_verify_elf", REPO / "native/runtime-core/verify_elf.py")
+elf = module_from_spec(spec)
+sys.dont_write_bytecode = True
+spec.loader.exec_module(elf)
+
+
+def check(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def hash_file(path):
+    check(path.is_file() and not path.is_symlink(), f"Missing or unsafe file: {path}")
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def verify(root, apk=None):
+    lock = json.loads(LOCK.read_text())
+    assets = root / "assets/proot"
+    source = root / "sources"
+    jni = root / "jniLibs/arm64-v8a"
+    for directory in (root, root / "assets", assets, source, root / "jniLibs", jni):
+        check(directory.is_dir() and not directory.is_symlink(), "Unsafe bundle directory")
+    provenance = assets / "provenance.json"
+    hash_file(provenance)
+    record = json.loads(provenance.read_text())
+    check(record["schema"] == "agclio-proot-source-v1" and record["origin"] == "source"
+          and record["acceptance"] == "not-run" and record["reproducibility"] == "not-compared",
+          "Not an unaccepted source candidate")
+    check(record["source_lock_sha256"] == hash_file(LOCK), "Source lock mismatch")
+    for key in ("abi", "app_min_sdk", "native_api", "ndk", "source_date_epoch", "sources"):
+        check(record[key] == lock[key], f"Lock mismatch: {key}")
+    known = {p["id"]: p for p in lock["patches"]}
+    selected = record["patches"]
+    ids = [p["id"] for p in selected]
+    check(len(ids) == len(set(ids)) and all(p in known for p in ids), "Invalid patch IDs")
+    check(selected == sorted([known[p] for p in ids], key=lambda p: p["order"]), "Patch metadata/order mismatch")
+    check(all(set(p["requires"]) <= set(ids) and not set(p["exclusive_with"]) & set(ids)
+              for p in selected), "Incompatible patches")
+    profile = record["profile"]
+    check((profile == "selected" and ids) or (profile in lock["profiles"] and ids == lock["profiles"][profile]),
+          "Profile mismatch")
+    check({p.name for p in jni.iterdir()} == set(NAMES), "Unexpected native file set")
+    expected = {f"jniLibs/arm64-v8a/{name}": hash_file(jni / name) for name in NAMES}
+    check(record["artifact_sha256"] == expected, "ELF digest mismatch")
+    sums = "".join(f"{h}  {p}\n" for p, h in sorted(expected.items()))
+    hash_file(assets / "SHA256SUMS")
+    check((assets / "SHA256SUMS").read_text() == sums, "SHA256SUMS mismatch")
+    for i, name in enumerate(NAMES):
+        binary = jni / name
+        data = binary.read_bytes()
+        elf.verify(data, ("proot", "loader", "shared", "shared")[i], name if i >= 2 else None)
+        if apk:
+            elf.verify_apk(binary, data, apk)
+    material = {p.name: hash_file(p) for p in source.iterdir()}
+    check(material == record["source_material_sha256"], "Source material mismatch")
+    for item in lock["sources"]:
+        check(material.get(item["archive"]) == item["sha256"], "Source archive mismatch")
+    for p in selected:
+        check(material.get(p["file"]) == p["sha256"], "Applied patch mismatch")
+    for key, filename in (("source_lock_sha256", "source-lock.json"),
+                          ("builder_sha256", "build-proot-source.py"),
+                          ("verifier_sha256", "verify_elf.py"),
+                          ("cross_answers_sha256", "talloc-cross-answers.txt"),
+                          ("configured_cross_answers_sha256", "talloc-configured-cross-answers.txt"),
+                          ("shmem_adapted_sha256", "shmem-agclio.c"),
+                          ("build_make_fragment_sha256", "android-build.mk")):
+        check(material.get(filename) == record[key], f"Source metadata mismatch: {filename}")
+    licenses = {p.name: hash_file(p) for p in assets.iterdir()
+                if p.name not in {"SHA256SUMS", "provenance.json"}}
+    check(licenses == record["license_sha256"], "License material mismatch")
+    check(all(any(name.startswith(s["id"] + "-") for name in licenses) for s in lock["sources"]),
+          "Missing upstream license")
+    print(json.dumps({"status": "consistent-not-accepted", "origin": "source", "profile": profile,
+                      "patches": ids, "provenance_sha256": hash_file(provenance),
+                      "artifact_sha256": expected}, sort_keys=True))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bundle", type=pathlib.Path)
+    parser.add_argument("--apk", type=pathlib.Path)
+    args = parser.parse_args()
+    verify(args.bundle, args.apk)

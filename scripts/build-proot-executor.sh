@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Explicit source builds use a separate output root and never fall back to deb.
+if [[ ${1:-} == --source ]]; then
+    shift
+    exec python3 "$(dirname "$0")/build-proot-source.py" "$@"
+fi
+
 if [[ $# != 1 || "$1" != /* ]]; then
     echo "Usage: $0 <absolute output directory>" >&2
     exit 2

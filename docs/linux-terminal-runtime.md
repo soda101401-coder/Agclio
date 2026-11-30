@@ -142,3 +142,22 @@ O_TMPFILE 调查：Linux open/linkat 手册 https://www.man7.org/linux/man-pages
 新增 guest-process-probe.c（pthread 并发 fork、vfork、CLONE_VM、clone3/ENOSYS fallback、独立 exit31/thread-exec/signal/helper-exit 模式；分别从外部记录 tracer 31/143/23）；guest-filesystem-probe.c（真实 mode、ENOENT、raw faccessat2/renameat2 flags、cwd、fake-root 降权，可传实际 _apt UID/GID）。扩展 guest-ipc-probe.c：SysV 子进程重新 attach 与 IPC_RMID 最后 detach 后检查、跨进程 futex 实际 wake、mprotect、Unix 精确地址长度和 abstract datagram、O_TMPFILE 提交后的 inode 与双向可见写入、命名文件原子提交。全部是独立验收源码，不自动安装或运行；需分别运行稳定版和逐个候选、普通及 PROOT_NO_SECCOMP 模式、Ubuntu 24.04 glibc/Debian 13/Alpine musl，记录原始 errno 和 host 文件副作用。不同 tracer keyed SHM、真实 ashmem、socket 短 buffer/长 host/跨 tracer、Python/Node/Rust/Go/编译工具链、APT/dpkg/apk 安装及 Android 异常退出仍须真机；并发硬链接事务、GC 与环境生命周期租约仍属于第二阶段 A 未完成条件，0001 保持不变。本轮不构建、不测试、不换二进制、不进入 C。
 
 补充独立 IPC 验收：memfd sealing（不接受不能实际限制文件增长的 ashmem 替身）、较长 guest socket 路径、O_TMPFILE 通过 proc-fd 和 AT_EMPTY_PATH 分别测试，先以已有目标验证 EEXIST 及原数据保持，再验证正常提交后的 inode 与共享写入。O_TMPFILE 被候选有条件拒绝时，报告相应 unavailable，而 named-temp-commit 应通过。AT_EMPTY_PATH 权限失败本身不视为模拟成功。仍未完成 keyed SHM 跨 tracer 协调、短 buffer socket 回读、完整 guest UID/GID ownership 及真实包安装。
+
+
+### 第二阶段 C：原生源码构建契约（仅源码，未运行）
+
+正式构建仍调用 scripts/build-proot-executor.sh 的单绝对路径参数，固定 Termux deb、JNI 四文件及 assets/proot/packages.tsv/SHA256SUMS 保持原样；Gradle、CI、Android 启动器和 Crest 默认不改。源码入口为 --source（scripts/build-proot-source.py），必须指定 profile、NDK 和仓库外全新输出路径，禁止覆盖 app/build/proot；失败无 deb 回退。native/proot/source-lock.json 固定 PRoot commit、talloc 2.5.0、libandroid-shmem v0.7、SHA-256、NDK r28c、ARM64、七候选的顺序、互斥、运行启用条件及验收状态。DSH e5112e158954aea64ee542823bff1876f34abbd3 的 versions.env 给出固定 commit tar.gz 摘要及 talloc 摘要；Termux packages/libtalloc、libandroid-shmem build.sh 提供一致的 talloc 摘要及 shmem archive 摘要；PRoot tag 已核对指向 52d65a4dc140ca554d241a1438ddd4f6b00c9813。未实际下载或核验上游 tarball 字节，构建时强制验证，摘要失配即终止。
+
+实际 app minSdk=37，固定 r28c 采用显式较低 native API 35（检查 clang wrapper 存在），不改 Gradle 或 targetSdk。API 37 的 NDK sysroot 不能假定存在；API 35 native floor 可服务 API 37 宿主，仍须设备验收，两个 API 分别写入 provenance。只支持 Linux x86_64 构建宿主、Android ARM64。Android 官方 https://developer.android.com/guide/practices/page-sizes 说明 16KB ELF 对齐及打包要求；候选显式 max-page-size=16384，不以 NDK 版本代替产物验证。
+
+依赖处理：采用 DSH 同版 talloc waf cross-answers + 两对象编译方式，但动态链接并设置最终 SONAME；Horus 固定 2537d3f535a95940d25c9d1ad383e03f24075dfd 的脚本提供 NDK/独立 loader/前缀映射参考，不引入旧完整补丁、静态库或其包名。libandroid-shmem v0.7 的 shm.h 必须放在 include/sys/shm.h，使 libandroid_* 宏与 exports.txt 一致；-include fcntl.h 补 stock NDK 头，链接 liblog/libandroid。上游 shmem.c 的 _PATH_TMP 字符串拼接不适配实际 app ID 变体 ai.antigcn/ai.antidev/ai.antexec。构建时对已验证的临时源码副本做窄范围适配：键文件使用现有 host PROOT_TMP_DIR，长度/缺失检查，非 EEXIST 的 symlink 失败返回真实 errno；helper 的 execl 继承该变量。该适配对所有源码 profile 生效并保留实际修改源码及摘要，不是第八个 PRoot 候选补丁，不声称与 Termux 原始 shmem 行为完全等同。现有 Kotlin scratch 按环境区分，跨 tracer 同环境与异环境行为、清理、权限和原有 libandroid-shmem keyed IPC 竞态仍待验证。
+
+源码产物沿用 libagclio_proot.so、libagclio_proot_loader.so、libagclio_proot_talloc.so、libagclio_proot_shmem.so，使用同名 SONAME/DT_NEEDED，不依赖 patchelf 或固定社区私有路径。上游 GNUmakefile 的 PROOT_UNBUNDLE_LOADER 设不存在的占位目录，由 PROOT_LOADER 选择真实 64-bit loader；关闭 32-bit loader。编译时只为 ashmem_memfd.c 加 string.h，避免将 C 头传给汇编。保留许可证及源归档、补丁、实际 shmem 适配源码、构建器、锁与 verifier 供后续源码履约；PRoot GPL-2.0-or-later、talloc LGPL-3.0-or-later（Termux 包标注 GPL-3.0；须核查 release 内实际许可证和组合分发义务）、shmem BSD-3-Clause。此阶段不发布；许可证完整性、对应源码/修改和 LGPL 动态替换条件须在发布前检查，不能以动态链接自动断言合规。
+
+profiles: upstream 不含七候选（仍含 shmem 构建适配）、selected 指定 ID、combined 0002–0007、hardlink 0001 独立。每个补丁按 SHA-256 验证，git apply --check 及 apply 失败即终止；0001 与其他候选互斥为本轮保守选择，不允许生产启用。源码输出使用独立临时目录及成功后发布目录，保留 SOURCE_DATE_EPOCH、固定版本、路径映射、build-id none、编译器/链接器版本、构建配置及四文件哈希；没有可归因于本轮的二进制。host make/git/Python 版本记录但未固定，未完成双构建比较，不能声明字节级可复现。
+
+native/runtime-core/verify_elf.py 保留旧 PIE CLI，增加 proot/loader/shared 角色的 ELF64 AArch64、PT_LOAD、entry、interpreter、动态依赖、SONAME、RPATH/RUNPATH、应用私有路径和可选 APK 实际字节及压缩方式校验；loader 为无解释器/动态依赖的 freestanding ELF，不要求与 PIE 相同类型。新增合成 ELF 测试源码，未运行。16KB host ELF 不保证 Guest loader/ELF/运行时页大小正确。
+
+native/proot/acceptance.md 记录手工矩阵、五个验收源码、结果 JSON、真实 errno/外部退出码/host 副作用及资源回收。候选 provenance origin/profile/patch hashes 与 acceptance=not-run 分离；未改变现有 LinuxEnvironmentManager 文件发现和正式 launch，未建立信任或自动选择候选。后续须用可信清单绑定完整四文件哈希与实际验收记录，不能仅检查版本名或环境变量。0001 仍需解决同 tracer 并发、元数据事务、异常恢复、跨执行器生命周期租约；第二阶段 B 原生语义与包管理器实际验收仍未完成。本轮只交付源码构建准备，不执行构建、编译、测试、打包、发布或 CI，不进入第三阶段。
+
+源码构建完成前通过 scripts/verify-proot-bundle.py 的独立静态一致性校验，核对四个 ELF、source-lock、profile、实际源归档/补丁、构建材料及许可证摘要；可另带 APK 检查实际内容。其输出 consistent-not-accepted，不构成构建信任或验收授权。保留配置后的 cross-answers、构建 make fragment 及独立校验器源码。默认 deb 路径继续以 packages.tsv/SHA256SUMS 区分来源，不伪造 source provenance。
