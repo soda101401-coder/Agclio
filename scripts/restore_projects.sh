@@ -48,15 +48,18 @@ if [ ! -f "$INPUT_ZIP" ]; then
     exit 1
 fi
 
-STAGE_DIR="${TMP_ROOT}/antigem_restore_stage_${TIMESTAMP}_$$"
-rm -rf "$STAGE_DIR"
-mkdir -p "$STAGE_DIR"
+case "$CONFLICT_STRATEGY" in
+    bak|overwrite) ;;
+    *) echo "Error: Invalid conflict strategy."; exit 1 ;;
+esac
+
+STAGE_DIR="$(mktemp -d "${TMP_ROOT}/antigem_restore_stage_${TIMESTAMP}.XXXXXXXX")"
+trap 'rm -rf -- "$STAGE_DIR"' EXIT
 
 # 1. Pre-validation: Test archive integrity
 echo "[1/4] Verifying archive integrity..."
 if ! unzip -t -q "$INPUT_ZIP" >/dev/null 2>&1; then
     echo "Error: Invalid or corrupted zip archive!"
-    rm -rf "$STAGE_DIR"
     exit 1
 fi
 echo "      Archive integrity verified."
@@ -77,7 +80,6 @@ if [ ! -f "$MANIFEST_FILE" ]; then
     unzip -o -q "$INPUT_ZIP" -d "$TARGET_DIR"
     echo "RESTORED_PROJECT:${TARGET_DIR}:$(basename "$TARGET_DIR")"
     echo "Direct Extraction Complete to $TARGET_DIR"
-    rm -rf "$STAGE_DIR"
     exit 0
 fi
 
@@ -89,17 +91,13 @@ unzip -o -q "$INPUT_ZIP" -d "$STAGE_DIR"
 echo "[4/4] Restoring project workspaces..."
 
 # Run python parser
-python3 - <<PYEOF
+python3 - "$STAGE_DIR" "$MANIFEST_FILE" "$CONFLICT_STRATEGY" "$CUSTOM_RESTORE_DIR" "$TIMESTAMP" <<'PYEOF'
 import json
 import os
 import shutil
 import sys
 
-stage_dir = "$STAGE_DIR"
-manifest_path = "$MANIFEST_FILE"
-conflict_strategy = "$CONFLICT_STRATEGY"
-custom_root = "$CUSTOM_RESTORE_DIR"
-timestamp = "$TIMESTAMP"
+stage_dir, manifest_path, conflict_strategy, custom_root, timestamp = sys.argv[1:]
 
 try:
     with open(manifest_path, 'r', encoding='utf-8') as f:
@@ -116,6 +114,20 @@ if not projects:
 # Sort projects so parents are restored before children
 sorted_projects = sorted(projects, key=lambda x: (len(x.get("original_path", "").split(os.sep)), x.get("name", "")))
 restored_roots = []
+# Validate every manifest entry before touching existing project directories.
+# No project may select an archive member outside the extracted stage.
+stage_real = os.path.realpath(stage_dir)
+for idx, proj in enumerate(sorted_projects, 1):
+    name = proj.get("name", f"project_{idx}")
+    subpath = proj.get("backup_subpath", "")
+    source_path = os.path.join(stage_dir, subpath)
+    if (not isinstance(name, str) or name in ("", ".", "..")
+            or "/" in name or "\\" in name
+            or not subpath or os.path.isabs(subpath)
+            or os.path.commonpath([stage_real, os.path.realpath(source_path)]) != stage_real
+            or os.path.realpath(source_path) == stage_real
+            or os.path.islink(source_path) or not os.path.isdir(source_path)):
+        sys.exit(f"Invalid or missing source for project {name}: {subpath}")
 
 for idx, proj in enumerate(sorted_projects, 1):
     name = proj.get("name", f"project_{idx}")
@@ -145,9 +157,8 @@ for idx, proj in enumerate(sorted_projects, 1):
         continue
 
     source_path = os.path.join(stage_dir, subpath)
-    if not os.path.exists(source_path):
-        print(f"Warning: Source directory for {name} missing in archive: {source_path}")
-        continue
+    if not os.path.isdir(source_path):
+        sys.exit(f"Source directory disappeared for {name}: {source_path}")
 
     print(f"  • Restoring [{idx}/{len(sorted_projects)}] '{name}' -> '{dest_path}'")
 
@@ -155,6 +166,8 @@ for idx, proj in enumerate(sorted_projects, 1):
         if conflict_strategy == "bak":
             bak_path = f"{dest_path}.bak.{timestamp}"
             print(f"    📦 Existing directory backed up to: {bak_path}")
+            if os.path.lexists(bak_path):
+                sys.exit(f"Backup path already exists: {bak_path}")
             shutil.move(dest_path, bak_path)
             os.makedirs(dest_path, exist_ok=True)
             for item in os.listdir(source_path):
@@ -183,9 +196,6 @@ for idx, proj in enumerate(sorted_projects, 1):
     print(f"RESTORED_PROJECT:{dest_path}:{name}")
 
 PYEOF
-
-# Cleanup staging directory
-rm -rf "$STAGE_DIR"
 
 echo ""
 echo "All projects restored successfully!"
