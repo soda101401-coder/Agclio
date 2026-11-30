@@ -59,7 +59,7 @@ jobs:
             native/local-bridge/target
             native/target
             target
-          key: core-rust-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'native/Cargo.lock', 'native/runtime-core/Cargo.lock', 'native/local-bridge/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ github.sha }}
+          key: core-rust-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'native/Cargo.lock', 'native/runtime-core/Cargo.lock', 'native/local-bridge/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
           restore-keys: |
             core-rust-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'native/Cargo.lock', 'native/runtime-core/Cargo.lock', 'native/local-bridge/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-
       - name: Build and test Rust execution core
@@ -88,7 +88,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so
-          key: codex-cloud-android-arm64-api28-ndk28.2.13676358-rust-${{ hashFiles('rust-toolchain.toml', 'scripts/build-rust-android.sh', 'native/runtime-core/verify_elf.py', 'native/codex-cloud/Cargo.toml', 'native/codex-cloud/Cargo.lock', 'native/codex-cloud/src/**', 'native/codex-cloud/build-android.sh') }}
+          key: codex-cloud-android-arm64-api28-ndk28.2.13676358-rust-${{ hashFiles('rust-toolchain.toml', 'scripts/build-rust-android.sh', 'native/runtime-core/verify_elf.py', 'native/codex-cloud/Cargo.toml', 'native/codex-cloud/Cargo.lock', 'native/codex-cloud/src/**', 'native/codex-cloud/build-android.sh', 'native/codex-cloud/build.rs', '.cargo/config.toml', '.cargo/config', 'native/.cargo/config.toml', 'native/.cargo/config', 'native/codex-cloud/.cargo/**') }}
       - name: Build native Codex Cloud helper (explicit opt-in)
         if: inputs.native_codex_cloud
         run: |
