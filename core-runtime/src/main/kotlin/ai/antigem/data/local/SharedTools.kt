@@ -376,7 +376,8 @@ object SharedTools {
         return null
     }
 
-    internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
+    internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding =
+        LinuxPreparationGate.withLock(context, distro) {
         if (policy == LinuxExecPolicy.KERNEL_EXEC && distro.libc == RuntimeLibc.GLIBC &&
             LinuxEnvironmentManager.installed(context, distro)) {
             val store = root(context)
@@ -401,8 +402,8 @@ object SharedTools {
                         Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
                 }.onFailure { android.util.Log.w("SharedTools", "Private tool projection failed: ${tool.id}", it) }.getOrNull()
             }.toMap()
-            return Binding(emptyList(), privateCliPaths = cliPaths, privateTools = projected)
+            return@withLock Binding(emptyList(), privateCliPaths = cliPaths, privateTools = projected)
         }
-        return binding(root(context), distro, policy)
+        binding(root(context), distro, policy)
     }
 }

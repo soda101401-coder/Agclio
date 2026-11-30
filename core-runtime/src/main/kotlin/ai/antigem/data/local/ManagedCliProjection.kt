@@ -18,11 +18,10 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
  * AGY Hub patches its executable in place; OpenCode ACP needs kernel exec.
  */
 internal object ManagedCliProjection {
-    private val lock = Any()
     private val segment = Regex("[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}")
 
     fun prepare(context: Context, distro: LinuxTerminalRuntime, mount: SharedTools.Mount,
-                purpose: String, agent: String): String = synchronized(lock) {
+                purpose: String, agent: String): String = LinuxPreparationGate.withLock(context, distro) {
         require((purpose == "managed-hub" && agent == "agy") ||
             (purpose == "kernel-cli" && agent in setOf("opencode", "claude", "agy")))
         val release = File(mount.source)
@@ -38,7 +37,7 @@ internal object ManagedCliProjection {
     /** Multi-file release: stage a guest-owned copy without following links or
      * exposing writable mounts of the shared component store. */
     fun prepareRelease(context: Context, distro: LinuxTerminalRuntime, mount: SharedTools.Mount,
-                       id: String, entry: String): String = synchronized(lock) {
+                       id: String, entry: String): String = LinuxPreparationGate.withLock(context, distro) {
         val release = File(mount.source)
         require(segment.matches(id) && segment.matches(release.name))
         val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile

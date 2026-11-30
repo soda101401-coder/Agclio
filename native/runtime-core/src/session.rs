@@ -94,7 +94,8 @@ fn environment_use(directory: &Path) -> io::Result<Option<File>> {
     let path = Path::new(&value);
     // Record directory lives under <app>/files/runtime-{stdio,pty}/<id>.
     // Only the existing app-private environment lease root is allowed.
-    let app = directory.ancestors().nth(3)
+    let canonical_record = directory.canonicalize()?;
+    let app = canonical_record.ancestors().nth(3)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing app root"))?;
     let root = app.join("no_backup/linux-environment-leases-v1");
     let parent = path.parent()

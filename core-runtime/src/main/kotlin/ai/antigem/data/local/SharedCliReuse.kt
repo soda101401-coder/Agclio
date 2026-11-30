@@ -21,7 +21,6 @@ import java.nio.file.attribute.BasicFileAttributes
  */
 internal object SharedCliReuse {
     private const val TAG = "SharedCliReuse"
-    private val lock = Any()
     private val names = listOf("claude", "opencode", "codex", "codex-acp")
 
     private fun present(file: File) = Files.exists(file.toPath(), NOFOLLOW_LINKS)
@@ -183,10 +182,11 @@ internal object SharedCliReuse {
         }
     }
 
-    fun prepare(context: Context, distro: LinuxTerminalRuntime, kernelExec: Boolean = false) = synchronized(lock) {
-        if (distro.libc != RuntimeLibc.GLIBC || !LinuxEnvironmentManager.installed(context, distro)) return@synchronized
+    fun prepare(context: Context, distro: LinuxTerminalRuntime, kernelExec: Boolean = false) =
+        LinuxPreparationGate.withLock(context, distro) {
+        if (distro.libc != RuntimeLibc.GLIBC || !LinuxEnvironmentManager.installed(context, distro)) return@withLock
         val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
-        val home = child(root, "root") ?: return@synchronized
+        val home = child(root, "root") ?: return@withLock
         // Resolve other environments only after acquiring their own use lease.
         // Reuse is optional; an occupied or recovering source is skipped.
         val sources: List<LinuxTerminalRuntime?> = listOf(null) + LinuxTerminalRuntime.entries.filter {

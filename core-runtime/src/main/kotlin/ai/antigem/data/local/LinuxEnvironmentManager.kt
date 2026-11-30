@@ -803,6 +803,7 @@ object LinuxEnvironmentManager {
         val root = rootfs(context, distro)
         val lease = if (availability.rootfsInstalled) LinuxEnvironmentLease.use(context, distro) else null
         return try {
+            LinuxPreparationGate.withLock(context, distro) {
             LinuxExecutorSelector.select(availability, preference, requirements) { executor ->
             var hostReady: Boolean? = null
             try {
@@ -884,6 +885,7 @@ object LinuxEnvironmentManager {
                     detail = failure.message?.take(1024), hostReady = hostReady)
             }
         }
+            }
         } finally { lease?.close() }
     }
 
@@ -947,7 +949,7 @@ object LinuxEnvironmentManager {
         context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
         policy: LinuxExecPolicy, tools: SharedTools.Binding, bridge: File? = null, bridgeHandoff: File? = null,
         requirements: LinuxExecutorRequirements = LinuxExecutorRequirements()
-    ): LocalPtyLaunch {
+    ): LocalPtyLaunch = LinuxPreparationGate.withLock(context, distro) {
         require(installed(context, distro) && RustProcessRuntime.packaged(context)) {
             "Linux environment or host supervisor unavailable"
         }
@@ -1010,7 +1012,7 @@ object LinuxEnvironmentManager {
                 }
             }.orEmpty()
             val cwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
-            return prootPlan(context, root, command, workspace, projects, cwd,
+            return@withLock prootPlan(context, root, command, workspace, projects, cwd,
                 finalIdentity + nodeEnvironment + request.environment, compatibility, distro.libc)
         }
         val crest = distro.crestExecutable(context)
@@ -1044,6 +1046,6 @@ object LinuxEnvironmentManager {
                 crestPlan(probe, guestEnv + flags, "/root", "")
             }
         }.orEmpty()
-        return crestPlan(command, guestEnv + nodeEnvironment + request.environment, guestCwd, workspace)
+        crestPlan(command, guestEnv + nodeEnvironment + request.environment, guestCwd, workspace)
     }
 }
