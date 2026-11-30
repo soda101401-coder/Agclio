@@ -1,6 +1,8 @@
 package claude
 
 import (
+	"context"
+	"os/exec"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -18,8 +20,12 @@ const voiceEndpoint = "wss://api.anthropic.com/api/ws/speech_to_text/voice_strea
 // oauthAccessToken reads the claude.ai OAuth token the CLI stored. If it is about to expire, `claude auth status`
 // is run first so the CLI can refresh it.
 func (m *Manager) oauthAccessToken() (string, error) {
+	return oauthAccessToken(m.HomeDir, func() { _, _ = m.runCLI(30*time.Second, "auth", "status", "--json") })
+}
+
+func oauthAccessToken(homeDir string, refresh func()) (string, error) {
 	read := func() (string, int64, error) {
-		data, err := os.ReadFile(filepath.Join(m.HomeDir, ".claude", ".credentials.json"))
+		data, err := os.ReadFile(filepath.Join(homeDir, ".claude", ".credentials.json"))
 		if err != nil {
 			return "", 0, errors.New("not signed in to Claude (no credentials)")
 		}
@@ -39,7 +45,7 @@ func (m *Manager) oauthAccessToken() (string, error) {
 		return "", err
 	}
 	if exp > 0 && time.UnixMilli(exp).Before(time.Now().Add(2*time.Minute)) {
-		_, _ = m.runCLI(30*time.Second, "auth", "status", "--json")
+		refresh()
 		tok, _, err = read()
 	}
 	return tok, err
@@ -49,6 +55,10 @@ func (m *Manager) oauthAccessToken() (string, error) {
 // Anthropic's speech-to-text socket; its JSON transcript frames come back unchanged. The app ends the session
 // by sending {"type":"CloseStream"}.
 func (m *Manager) serveVoiceWS(w http.ResponseWriter, r *http.Request) {
+	serveVoiceWS(w, r, m.oauthAccessToken)
+}
+
+func serveVoiceWS(w http.ResponseWriter, r *http.Request, accessToken func() (string, error)) {
 	lang := r.URL.Query().Get("language")
 	if lang == "" {
 		lang = "en"
@@ -64,7 +74,7 @@ func (m *Manager) serveVoiceWS(w http.ResponseWriter, r *http.Request) {
 		b, _ := json.Marshal(map[string]string{"type": "error", "message": msg})
 		_ = app.WriteMessage(websocket.TextMessage, b)
 	}
-	token, err := m.oauthAccessToken()
+	token, err := accessToken()
 	if err != nil {
 		fail(err.Error())
 		return
@@ -144,4 +154,29 @@ func (m *Manager) serveVoiceWS(w http.ResponseWriter, r *http.Request) {
 	// give the service a moment to deliver the final transcript after CloseStream, then close politely
 	time.Sleep(300 * time.Millisecond)
 	_ = app.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+}
+
+// NewVoiceOnlyHandler retains existing dictation without a session Manager.
+// The enclosing Bridge middleware continues to authenticate all requests.
+func NewVoiceOnlyHandler(homeDir, customBin string) http.Handler {
+	refresh := func() {
+		bin, err := resolveBinary(homeDir, customBin)
+		if err != nil { return }
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, "auth", "status", "--json")
+		cmd.Dir = homeDir
+		cmd.Env = os.Environ()
+		_ = cmd.Run()
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/claude/session-owner" && r.Method == http.MethodGet:
+			writeJSON(w, http.StatusOK, map[string]interface{}{"success":true,"handoff_v1":true,"mode":"rust","home":homeDir})
+		case r.URL.Path == "/api/claude/voice" && r.Method == http.MethodGet:
+			serveVoiceWS(w, r, func() (string,error) { return oauthAccessToken(homeDir,refresh) })
+		default:
+			writeJSON(w, http.StatusConflict, map[string]interface{}{"success":false,"error":"Claude local manager retired; use Rust host"})
+		}
+	})
 }

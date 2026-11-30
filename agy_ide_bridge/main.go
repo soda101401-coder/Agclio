@@ -380,6 +380,8 @@ func main() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte(`{"success":false,"disabled":true,"error":"Claude Code is turned off in the app"}`))
 		})
+	} else if os.Getenv("AGCLIO_CLAUDE_MODE") == "rust" {
+		mux.Handle("/api/claude/", claude.NewVoiceOnlyHandler(cfg.HomeDir, customClaudeBin))
 	} else {
 		claudeMgr = claude.NewManager(cfg.HomeDir, cfg.WorkspaceDir, customClaudeBin)
 		mux.Handle("/api/claude/", claudeMgr)

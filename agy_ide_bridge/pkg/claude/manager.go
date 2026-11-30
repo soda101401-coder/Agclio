@@ -94,9 +94,14 @@ func NewManager(homeDir, defaultCwd, customBin string) *Manager {
 
 // ResolveBinary finds the `claude` executable.
 func (m *Manager) ResolveBinary() (string, error) {
+	return resolveBinary(m.HomeDir, m.BinPath)
+}
+
+func resolveBinary(homeDir, customBin string) (string, error) {
+	if customBin == "~" || strings.HasPrefix(customBin, "~/") { customBin = filepath.Join(homeDir, strings.TrimPrefix(customBin, "~")) }
 	candidates := []string{}
-	if m.BinPath != "" {
-		candidates = append(candidates, m.BinPath)
+	if customBin != "" {
+		candidates = append(candidates, customBin)
 	}
 	if env := os.Getenv("CLAUDE_BIN"); env != "" {
 		candidates = append(candidates, env)
@@ -105,8 +110,8 @@ func (m *Manager) ResolveBinary() (string, error) {
 		candidates = append(candidates, p)
 	}
 	candidates = append(candidates,
-		filepath.Join(m.HomeDir, ".local", "bin", "claude"),
-		filepath.Join(m.HomeDir, ".claude", "local", "claude"),
+		filepath.Join(homeDir, ".local", "bin", "claude"),
+		filepath.Join(homeDir, ".claude", "local", "claude"),
 		"/usr/local/bin/claude",
 		"/usr/bin/claude",
 	)
