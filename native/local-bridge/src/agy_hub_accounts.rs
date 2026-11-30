@@ -52,6 +52,8 @@ pub(crate) struct Request {
     pub prepare_only: bool,
     #[serde(default)]
     expected_account: Option<String>,
+    #[serde(default)]
+    native_signed_in: bool,
 }
 
 impl Request {
@@ -218,11 +220,13 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
         }
         "switch" | "clear" => {
             if request.action == "switch" && target.is_none() { return Ok(failure("account_not_found")); }
+            // Never interpret an invalid file or unknown identity as signed out.
+            if (live.is_some() || request.native_signed_in) && !verified {
+                return Ok(failure("native_account_unconfirmed"));
+            }
             if request.action == "switch" && live.as_ref().zip(target).is_some_and(|(a,b)| same_login(a,b.token())) {
                 return Ok(current);
             }
-            // Never interpret an invalid file or unknown identity as signed out.
-            if live.is_some() && !verified { return Ok(failure("native_account_unconfirmed")); }
             if let Some(value) = live.as_ref() {
                 if !is_saved(value, &saved) && !request.save_current && !request.force {
                     return Ok(json!({"success":false,"error":"current_not_saved","email":email(value)}));

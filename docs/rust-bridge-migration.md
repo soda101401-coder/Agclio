@@ -194,3 +194,5 @@ restore 预检旧树与当前树的 literal blob、权限和文件类型，先�
 - Rust Hub 原生账户变化观察复用 `GetAuthStatus`/`GetUserStatus`，仅在已认证时读取账户身份，内存中使用规范化 email 摘要，不读取/复制 OAuth 凭据；未知身份不冒充切换事件。状态流按明确 Rust 所有权切换来源，独立 Linux 不再依赖 Go WebSocket 存活；复用原账户变化事件重新核实身份/模型/额度。Login 使用绑定的 Wire RPC（允许 120s 浏览器交互）；其他认证 RPC 在 Rust 选中时也使用同一代次验证。保存/切换账户旧文件管理仍未替换；官方未验证的新登录模式不自动推断。未构建、未测试。
 
 - Rust Hub 本地账户兼容服务复用旧 Go 的 `.gemini/antigem-accounts` 格式与现有登录文件，不重写 OAuth，不迁移/导出凭据。账户作用域由已绑定的 Termux/发行版 HOME 推导并校验目录身份，接口仅返回公开账户元数据；拒绝符号链接、硬链接、非私有或异常格式文件，写入采用 0600 原子替换。save 要求已验证原生账户身份；switch/clear 先只读 preflight，真正修改必须确认 Hub 已回收并重新取得 owner 锁，不自动丢弃未保存的当前登录。账户服务仍需 Android 调用、原生身份复核及其他 CLI 活动防护；仅适用于已存在的旧文件型账户存储，不声称系统 keyring 支持。未构建、未运行测试。
+
+- Android `AgyAccounts` 复用原 UI、NotSavedException 与回调，Rust 所有权期间不再调用 Go 账户端点；读取当前文件型账户与原生认证对照。切换/添加新账号由 LocalServerManager 串行预检、停止、原子修改、重新启动同一 CLI，并在 30s 内用原生账户身份或退出状态确认后返回成功；保留 Linux 环境租约贯穿事务。对已知执行中 AGY（包括 ACP）拒绝切换，不覆盖系统 keyring 未确认账户，不自动重试写入或回退 Go。手动外部 CLI 并发写入尚无完整互斥保证；真机验收未完成。未构建、未测试。

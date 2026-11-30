@@ -121,6 +121,19 @@ object RustLocalBridge {
             return value.optString("url").takeIf { !value.isNull("url") && it.isNotBlank() }
         }
 
+        internal fun agyHubAccounts(generation: Long, action: String, body: JSONObject,
+                                    rpc: LocalServerManager.AgyHubRpcBinding, prepareOnly: Boolean = false): JSONObject {
+            require(generation > 0 && action in setOf("state", "save", "switch", "clear", "delete"))
+            val request = JSONObject().put("generation", generation).put("action", action)
+                .put("email", body.optString("email")).put("saveCurrent", body.optBoolean("saveCurrent"))
+                .put("force", body.optBoolean("force")).put("prepareOnly", prepareOnly)
+                .put("nativeSignedIn", rpc.loggedIn)
+            rpc.accountIdentity?.let { request.put("expectedAccount", it) }
+            val response = call("/api/local/agy/hub/accounts", request)
+            check(response.getLong("generation") == generation) { "Hub binding changed" }
+            return response.getJSONObject("result")
+        }
+
         internal fun stopCodex() {
             call("/api/local/codex/stop", JSONObject())
         }

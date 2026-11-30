@@ -49,6 +49,7 @@ object LocalServerManager {
     private var rustHostPaused = false
     // Guarded by operationLock. Uncertain handoff keeps Go Hub suppressed.
     @Volatile private var agyHubPreviewPort: Int? = null
+    private var agyHubContext: Context? = null
     private var agyHubPreviewHadLegacy = false
     @Volatile private var agyHubPreviewBinding: RustAgyHubRuntime.Binding? = null
     private var agyHubPreviewObserver: Job? = null
@@ -117,6 +118,114 @@ object LocalServerManager {
             }
         }
     }
+
+    /**
+     * Local file-store compatibility only. No credentials cross the bridge.
+     * Switch/clear are one serialized stop -> change -> rebind transaction.
+     * An uncertain failure is never retried as a Go account operation.
+     */
+    suspend fun agyHubAccounts(action: String, body: JSONObject = JSONObject()): JSONObject =
+        withContext(Dispatchers.IO) {
+            operationLock.withLock {
+                require(action in setOf("state", "save", "switch", "clear", "delete"))
+                val context = checkNotNull(agyHubContext)
+                val previous = checkNotNull(agyHubPreviewBinding)
+                check(ownsAgyHub() && previous.selectionMatches(context) && isCurrentRustHost(previous.session))
+                val rpc = checkNotNull(previous.verifyRpc()) { "AGY 原生登录状态尚未确认" }
+                publishAgyHubPreview(AgyHubPreviewPhase.READY, previous, rpc)
+                fun request(prepare: Boolean = false) =
+                    previous.session.agyHubAccounts(previous.generation, action, body, rpc, prepare)
+                if (action !in setOf("switch", "clear")) {
+                    return@withLock request().also {
+                        check(isCurrentAgyHubRpcBinding(rpc)) { "Hub binding changed" }
+                        if (action == "state" && it.optBoolean("success")) {
+                            val current = it.optJSONObject("current") ?: JSONObject()
+                            val email = current.optString("email").trim().lowercase(java.util.Locale.ROOT)
+                            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(email.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+                            // A local file does not establish that AGY actually uses it.
+                            if (rpc.loggedIn != current.optBoolean("signedIn") ||
+                                (rpc.loggedIn && (email.isEmpty() || rpc.accountIdentity != digest))) {
+                                it.put("supported", false)
+                                current.put("signedIn", rpc.loggedIn).put("saved", false)
+                                current.remove("email")
+                                current.put("error", "原生认证与本地账户文件不一致")
+                            }
+                        }
+                    }
+                }
+                val preflight = request(prepare = true)
+                if (!preflight.optBoolean("success")) return@withLock preflight
+                val current = preflight.optJSONObject("current")
+                if (action == "switch" && current?.optBoolean("signedIn") == true &&
+                    current.optString("email").equals(body.optString("email"), ignoreCase = true)) {
+                    val accounts = preflight.optJSONArray("accounts")
+                    if (accounts != null && (0 until accounts.length()).any { index ->
+                            accounts.optJSONObject(index)?.let {
+                                it.optBoolean("active") && it.optString("email").equals(body.optString("email"), true)
+                            } == true
+                        }) return@withLock preflight
+                }
+                if (action == "clear" && !rpc.loggedIn && current?.optBoolean("signedIn") != true)
+                    return@withLock preflight
+
+                withContext(NonCancellable) {
+                    // Hold the existing guest lease across stop/rebind, so the
+                    // environment cannot be removed during account replacement.
+                    val runtime = RuntimeEnvironments.current(context)
+                    val lease = (runtime as? RuntimeEnvironment.IndependentLinux)?.let {
+                        LinuxEnvironmentLease.use(context, it.distro)
+                    }
+                    try {
+                        stopAgyHubPreviewLocked()
+                        val result = runCatching {
+                            check(previous.selectionMatches(context) && isCurrentRustHost(previous.session))
+                            request()
+                        }
+                        // Even if preflight changed or a reply was lost, resume
+                        // the same Hub once; do not repeat the account mutation.
+                        val resumed = try {
+                            recoverAgyHubPreviewLocked(context, previous, unchangedBinary = true)
+                        } catch (failure: Exception) {
+                            publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
+                            throw failure
+                        }
+                        try {
+                            val changed = result.getOrThrow()
+                            if (!changed.optBoolean("success")) return@withContext changed
+                            val expected = if (action == "switch") {
+                                java.security.MessageDigest.getInstance("SHA-256")
+                                    .digest(body.optString("email").trim().lowercase(java.util.Locale.ROOT).toByteArray())
+                                    .joinToString("") { "%02x".format(it.toInt() and 255) }
+                            } else null
+                            // A successful file update is not successful sign-in.
+                            val verified = withTimeoutOrNull(30_000L) {
+                                while (true) {
+                                    val observed = runCatching { resumed.verifyRpc() }.getOrNull()
+                                    if (observed != null && (if (expected == null) !observed.loggedIn
+                                            else observed.loggedIn && observed.accountIdentity == expected)) {
+                                        publishAgyHubPreview(AgyHubPreviewPhase.READY, resumed, observed)
+                                        return@withTimeoutOrNull observed
+                                    }
+                                    delay(500L)
+                                }
+                                @Suppress("UNREACHABLE_CODE")
+                                null
+                            }
+                            if (verified == null) {
+                                return@withContext JSONObject().put("success", false)
+                                    .put("error", "账户文件已更新，但原生登录尚未确认；请检查登录状态")
+                            }
+                            resumed.session.agyHubAccounts(resumed.generation, "state", JSONObject(), verified)
+                        } finally {
+                            observeAgyHubPreview(context, resumed)
+                        }
+                    } finally {
+                        lease?.close()
+                    }
+                }
+            }
+        }
 
     private fun publishAgyHubPreview(phase: AgyHubPreviewPhase, binding: RustAgyHubRuntime.Binding? = null,
                                      rpc: AgyHubRpcBinding? = null) {
@@ -929,6 +1038,7 @@ object LocalServerManager {
                 }
 
                 agyHubPreviewHadLegacy = hadLegacy
+                agyHubContext = context.applicationContext
                 agyHubPreviewPort = uri.port
                 publishAgyHubPreview(AgyHubPreviewPhase.STARTING)
                 withContext(NonCancellable) {
