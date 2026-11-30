@@ -259,7 +259,15 @@ async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Res
                 "csrfCandidate": token, "lsVersion": version, "rpcReady": false
             }))
         },
-        Err(_) => failure(StatusCode::SERVICE_UNAVAILABLE, "Hub listener ownership or CSRF is unconfirmed"),
+        Err(_) => {
+            // Distinguish an expired generation from a transient readiness
+            // failure. Clients must discard the former and refresh binding.
+            if !host.manager.status().await.is_some_and(|status| status.generation == request.generation) {
+                failure(StatusCode::CONFLICT, "Hub generation changed")
+            } else {
+                failure(StatusCode::SERVICE_UNAVAILABLE, "Hub listener ownership or CSRF is unconfirmed")
+            }
+        },
     }
 }
 
