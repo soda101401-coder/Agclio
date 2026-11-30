@@ -1257,9 +1257,15 @@ private fun ScriptExecutionDialog(
                 }
             }
             val result = try {
-                if (info.scriptName in setOf("backup_projects", "restore_projects")) {
+                val command = when (info.scriptName) {
+                    "backup_projects" -> "project-backup"
+                    "restore_projects" -> "project-restore"
+                    "backup_chats" -> "chat-backup"
+                    "restore_chats" -> "chat-restore"
+                    else -> null
+                }
+                if (command != null) {
                     val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.appRuntime(context))
-                    val command = if (info.scriptName == "backup_projects") "project-backup" else "project-restore"
                     runtime.executeArgvLive(
                         listOf(ai.antigem.data.local.RustLocalBridge.componentExecutable(context).absolutePath,
                             command) + info.args,

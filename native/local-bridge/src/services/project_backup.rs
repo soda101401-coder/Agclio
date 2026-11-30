@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::{
     collections::BTreeMap, env, ffi::{CString, OsStr}, fs::{self, File},
-    io::{self, Write}, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::MetadataExt}},
+    io::{self, Write}, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}}},
     path::{Component, Path, PathBuf}, process::{Command, Stdio},
 };
 
@@ -172,17 +172,29 @@ fn backup(home: &Path, temp: &Path, target: &Path, mode: &str, raw: &[String], s
     let bytes = serde_json::to_vec_pretty(&manifest).map_err(io::Error::other)?;
     fs::write(content_path.join(MANIFEST), bytes)?;
 
-    // Write in a private sibling stage; never publish a partial or invalid ZIP.
-    let destination = File::open(&parent)?;
-    let archive_stage = Stage::new(&destination)?;
-    let archive = stage_path(&archive_stage)?.join("backup.zip");
-    println!("Compressing project archive...");
-    checked(Command::new("zip").current_dir(&content_path).args(["-q", "-r", "-y"])
-        .arg(&archive).arg(".").status()?, "zip")?;
-    checked(Command::new("unzip").arg("-tqq").arg(&archive).status()?, "unzip verification")?;
+    publish_zip(&parent, name, &content_path, &["."], &[], None)
+}
+
+// Native archive publication shared by project and AGY backup. Info-ZIP
+// retains the legacy on-disk format, including optional ZipCrypto passwords.
+fn publish_zip(parent: &Path, name: &OsStr, cwd: &Path, roots: &[&str],
+    excludes: &[&str], password: Option<&str>) -> io::Result<PathBuf> {
+    let destination = File::open(parent)?;
+    let stage = Stage::new(&destination)?;
+    let archive = stage_path(&stage)?.join("backup.zip");
+    println!("Compressing archive...");
+    let mut zip = Command::new("zip");
+    zip.current_dir(cwd).args(["-q", "-r", "-y"]);
+    if let Some(password) = password { zip.args(["-P", password]); }
+    zip.arg(&archive).args(roots);
+    if !excludes.is_empty() { zip.arg("-x").args(excludes); }
+    checked(zip.status()?, "zip")?;
+    let mut test = Command::new("unzip");
+    test.arg("-tqq");
+    if let Some(password) = password { test.args(["-P", password]); }
+    checked(test.arg(&archive).status()?, "unzip verification")?;
     File::open(&archive)?.sync_all()?;
-    let target_name = CString::new(name.as_bytes()).map_err(io::Error::other)?;
-    rename_entry(&archive_stage.dir, &CString::new("backup.zip").unwrap(), &destination, &target_name, false)?;
+    rename_entry(&stage.dir, &CString::new("backup.zip").unwrap(), &destination, &c_name(name)?, false)?;
     Ok(parent.join(name))
 }
 
@@ -515,6 +527,88 @@ fn restore(home: &Path, temp: &Path, input: &Path, strategy: &str, custom: Optio
     Ok(())
 }
 
+const CHAT_EXCLUDES: &[&str] = &["*.sock", "*/cache/*", "*/.cache/*", "*/log/*",
+    "*.log", "*/crashes/*", "*/implicit/*", ".gemini/bin/*", ".gemini/*/bin/*"];
+
+fn backup_chats(home: &Path, output: &Path, password: Option<&str>) -> io::Result<()> {
+    let source = home.join(".gemini");
+    if !fs::symlink_metadata(&source)?.is_dir() { return Err(invalid("Missing AGY data directory")); }
+    let parent = output.parent().ok_or_else(|| invalid("Output parent required"))?;
+    fs::create_dir_all(parent)?;
+    let parent = parent.canonicalize()?;
+    if parent.starts_with(&source.canonicalize()?) { return Err(invalid("Backup output is inside AGY data")); }
+    let name = output.file_name().ok_or_else(|| invalid("Output name required"))?;
+    let result = publish_zip(&parent, name, home, &[".gemini"], CHAT_EXCLUDES, password)?;
+    println!("Saved to: {}", result.display());
+    println!("STATUS_SUCCESS");
+    Ok(())
+}
+
+fn chat_data_root(path: &Path) -> bool {
+    ["antigravity-cli", "antigravity", "conversations", "conversation_summaries.db"]
+        .iter().any(|name| fs::symlink_metadata(path.join(name)).is_ok_and(|m| m.is_dir() || m.is_file()))
+}
+
+fn secure_chat_data(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.is_dir() {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+        for child in fs::read_dir(path)? { secure_chat_data(&child?.path())?; }
+    } else if meta.is_file() {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600 | (meta.mode() & 0o100)))?;
+    }
+    Ok(())
+}
+
+fn restore_chats(home: &Path, input: &Path, password: Option<&str>, stamp: &str) -> io::Result<()> {
+    let destination = home.join(".gemini");
+    let input = input.canonicalize()?;
+    if input.starts_with(&destination) { return Err(invalid("Archive is inside AGY data")); }
+    let file = File::open(&input)?;
+    if !file.metadata()?.is_file() { return Err(invalid("Not a regular ZIP archive")); }
+    let stage = Stage::new(&File::open(home)?)?;
+    let path = stage_path(&stage)?;
+    super::fs_archive::unpack_chat_zip(&stage.dir, file, password.map(str::as_bytes))?;
+    let wrapped = path.join(".gemini");
+    let source = if fs::symlink_metadata(&wrapped).is_ok_and(|m| m.is_dir()) {
+        wrapped
+    } else if chat_data_root(&path) {
+        path.clone()
+    } else {
+        let candidates = fs::read_dir(&path)?.filter_map(Result::ok)
+            .filter(|e| e.file_type().is_ok_and(|m| m.is_dir()) && chat_data_root(&e.path()))
+            .map(|e| e.path()).collect::<Vec<_>>();
+        if candidates.len() != 1 { return Err(invalid("Archive has no unique AGY data root")); }
+        candidates.into_iter().next().unwrap()
+    };
+    validate_links(&source, &source)?;
+    secure_chat_data(&source)?;
+    let item = RestoreProject { name: ".gemini".into(), source, destination, covered_by_parent: false };
+    let prepared = prepare_restore(&item, false, stamp)?;
+    publish_restore(&prepared, false)?;
+    // New directories are created with private modes; the old state stays
+    // under its timestamped sibling name, including on publication failure.
+    println!("AGY data restored to {}", prepared.destination.display());
+    println!("STATUS_SUCCESS");
+    Ok(())
+}
+
+pub(crate) fn run_chats(args: &[String], restore: bool) -> io::Result<()> {
+    let home = PathBuf::from(env::var_os("HOME").ok_or_else(|| invalid("HOME is required"))?).canonicalize()?;
+    if args.len() > 2 { return Err(invalid("Expected ZIP path and optional password")); }
+    let password = args.get(1).filter(|s| !s.is_empty()).map(String::as_str);
+    let stamp = chrono::Utc::now().format("%Y-%m-%d-%H-%M-%S").to_string();
+    let default = format!("/sdcard/Download/Antigem/backups/agy_chats_backup_{stamp}.zip");
+    let value = args.first().filter(|s| !s.is_empty());
+    if restore {
+        let input = value.ok_or_else(|| invalid("ZIP path required"))?;
+        return restore_chats(&home, Path::new(input), password, &stamp);
+    }
+    let output = PathBuf::from(value.map(String::as_str).unwrap_or(&default));
+    let output = if output.is_absolute() { output } else { env::current_dir()?.join(output) };
+    backup_chats(&home, &output, password)
+}
+
 pub(crate) fn run_restore(args: &[String]) -> io::Result<()> {
     let home = PathBuf::from(env::var_os("HOME").ok_or_else(|| invalid("HOME is required"))?);
     let temp = PathBuf::from(env::var_os("TMPDIR").unwrap_or_else(|| env::temp_dir().into_os_string()));
@@ -599,6 +693,23 @@ mod tests {
 
         manifest(valid);
         assert!(restore_plan(&stage, &home, Some(&home), &[], "fixture").is_ok());
+    }
+
+    #[test]
+    fn chat_archive_round_trip_preserves_previous_state_on_bad_password() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let data = home.join(".gemini");
+        fs::create_dir_all(data.join("antigravity-cli")).unwrap();
+        fs::write(data.join("antigravity-cli/state"), b"archived").unwrap();
+        let archive = tmp.path().join("chats.zip");
+        backup_chats(&home, &archive, Some("fixture-password")).unwrap();
+        fs::write(data.join("antigravity-cli/state"), b"current").unwrap();
+        assert!(restore_chats(&home, &archive, Some("wrong"), "bad").is_err());
+        assert_eq!(fs::read(data.join("antigravity-cli/state")).unwrap(), b"current");
+        restore_chats(&home, &archive, Some("fixture-password"), "good").unwrap();
+        assert_eq!(fs::read(data.join("antigravity-cli/state")).unwrap(), b"archived");
+        assert_eq!(fs::read(home.join(".gemini.bak.good/antigravity-cli/state")).unwrap(), b"current");
     }
 
     #[test]

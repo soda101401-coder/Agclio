@@ -256,11 +256,14 @@ fn unpack_link(root: &File, name: &Path, reader: &mut impl Read, size: u64, budg
     Ok(())
 }
 
-fn unpack_zip(root: &File, input: File, project: bool, budget: &mut Budget<'_>) -> io::Result<()> {
+fn unpack_zip(root: &File, input: File, project: bool, password: Option<&[u8]>, budget: &mut Budget<'_>) -> io::Result<()> {
     let mut archive = ZipArchive::new(input).map_err(zip_error)?;
     if archive.len() > MAX_ENTRIES { return Err(invalid("archive entry limit exceeded")); }
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).map_err(zip_error)?;
+        let mut entry = match password {
+            Some(password) => archive.by_index_decrypt(i, password),
+            None => archive.by_index(i),
+        }.map_err(zip_error)?;
         let mode = entry.unix_mode();
         let name = PathBuf::from(entry.name());
         let size = entry.size();
@@ -279,7 +282,11 @@ fn unpack_zip(root: &File, input: File, project: bool, budget: &mut Budget<'_>) 
 // Restore will use a private Stage, never an existing project directory.
 // The caller must validate link targets again relative to each restored root.
 pub(super) fn unpack_project_zip(root: &File, input: File) -> io::Result<()> {
-    unpack_zip(root, input, true, &mut Budget::new(None))
+    unpack_zip(root, input, true, None, &mut Budget::new(None))
+}
+
+pub(super) fn unpack_chat_zip(root: &File, input: File, password: Option<&[u8]>) -> io::Result<()> {
+    unpack_zip(root, input, true, password, &mut Budget::new(None))
 }
 
 fn unpack_tar(root: &File, reader: impl Read, budget: &mut Budget<'_>) -> io::Result<()> {
@@ -320,7 +327,7 @@ pub(super) fn extract_sync(scope_root: &Path, req: ExtractReq, sender: Option<&P
     let mut budget = Budget::new(sender);
     budget.checkpoint(true)?;
     match kind {
-        Kind::Zip => unpack_zip(&root, input, false, &mut budget)?,
+        Kind::Zip => unpack_zip(&root, input, false, None, &mut budget)?,
         Kind::Tar => unpack_tar(&root, input, &mut budget)?,
         Kind::Tgz => unpack_tar(&root, GzDecoder::new(input), &mut budget)?,
         Kind::Gz => unpack_item(&root, Path::new(&stem), false, &mut GzDecoder::new(input), None, None, &mut budget)?,
