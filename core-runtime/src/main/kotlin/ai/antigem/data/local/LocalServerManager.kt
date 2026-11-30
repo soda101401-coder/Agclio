@@ -47,6 +47,9 @@ object LocalServerManager {
     private val rustHostLock = Mutex()
     @Volatile private var rustHost: RustLocalBridge.Session? = null
     private var rustHostPaused = false
+    // Guarded by operationLock. Uncertain handoff keeps Go Hub suppressed.
+    private var agyHubPreviewPort: Int? = null
+    private var agyHubPreviewBinding: RustAgyHubRuntime.Binding? = null
 
     // Host ownership is independent of the selected guest and Agent. Existing
     // legacy status remains separate until its remaining callers are migrated.
@@ -233,6 +236,7 @@ object LocalServerManager {
 
         // agents switched off in the app never run (no AGY hub / no Claude Code endpoints)
         val agentFlags = ai.antigem.data.agent.AgentPreferences.bridgeFlags(context) +
+            (if (agyHubPreviewPort != null && ai.antigem.domain.model.AgentKind.AGY in enabledAgents) " --no-hub" else "") +
             if (rustCodex && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) " --no-codex" else ""
 
         return "${executables.bridge} -f --token $token -p $bridgePort --hub-port $hubPort --tz-offset $tzOffset$binParam$claudeBinParam$openCodeBinParam$codexBinParam$agentFlags"
@@ -679,6 +683,7 @@ object LocalServerManager {
 
     private suspend fun stopServerInternal() {
         _status.value = LocalServerStatus.Stopping
+        if (agyHubPreviewBinding != null) stopAgyHubPreviewLocked()
         detachedRuntime?.let {
             stopDetachedServer(it, activeBridgeUrl)
             return
@@ -707,6 +712,8 @@ object LocalServerManager {
         activeJob?.cancelAndJoin()
         operationLock.withLock {
             check(!AuthPreferences.currentRemoteMode)
+            stopAgyHubPreviewLocked()
+            agyHubPreviewPort = null
             // Stop the compatibility bridge before changing its endpoint.
             val previousUrl = activeBridgeUrl
             if (previousUrl != null || detachedRuntime != null || _serverSession.value != null) {
@@ -729,6 +736,84 @@ object LocalServerManager {
             // between stopping the process and saving the new selection.
             RustCodexRuntime.applyRuntimeSelection {
                 RustOpenCodeRuntime.applyRuntimeSelection(apply)
+            }
+        }
+    }
+
+    /** Internal preview; no production UI or preference is switched. */
+    internal suspend fun beginAgyHubPreview(context: Context): RustAgyHubRuntime.Binding =
+        withContext(Dispatchers.IO) {
+            activeJob?.cancelAndJoin()
+            operationLock.withLock {
+                check(!AuthPreferences.isRemoteEndpoint() && agyHubPreviewPort == null)
+                check(ai.antigem.domain.model.AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(context))
+                val runtime = RuntimeEnvironments.current(context)
+                val bridge = runtime.bridgeRuntime() ?: error("Local compatibility bridge unavailable")
+                check(bridge is LocalBridgeRuntime.Foreground && runtime is RuntimeEnvironment.Termux)
+                val uri = java.net.URI(AuthPreferences.currentHubUrl)
+                check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost") && uri.port > 0)
+                RustAgyHubRuntime.executable(runtime, bridge.executables.agy)
+                val host = ensureRustHost(context)
+                check("agy-hub-preview" in host.capabilities)
+                val existingUrl = activeBridgeUrl
+                check(existingUrl != null && _serverSession.value != null &&
+                    _status.value is LocalServerStatus.Running) { "Start the tracked local Go bridge first" }
+
+                agyHubPreviewPort = uri.port
+                withContext(NonCancellable) {
+                    stopServerInternal()
+                    check(withTimeoutOrNull(5_000L) {
+                        while (bridgeStillUp("$existingUrl/api/health") ||
+                            !RustAgyHubRuntime.portAvailable(uri.port)) delay(250)
+                        true
+                    } == true) { "Old Go Hub or bridge has not stopped" }
+                    forceKillAll()
+                    check(RuntimeEnvironments.current(context).identity == runtime.identity &&
+                        !AuthPreferences.isRemoteEndpoint()) { "Runtime changed during Hub handoff" }
+                    startServerInternal(context, forceRestart = true)
+                    check(withTimeoutOrNull(10_000L) {
+                        while (!bridgeHealthy("$existingUrl/api/health")) delay(250)
+                        true
+                    } == true) { "Compatibility bridge without Hub did not start" }
+                    check(RustAgyHubRuntime.portAvailable(uri.port)) { "Hub port occupied after Go restart" }
+                    val plan = RustAgyHubRuntime.plan(context, runtime, bridge.executables.agy, uri.port)
+                    RustAgyHubRuntime.bind(host, plan).also { agyHubPreviewBinding = it }
+                }
+            }
+        }
+
+    private suspend fun stopAgyHubPreviewLocked() {
+        val port = agyHubPreviewPort ?: return
+        val binding = agyHubPreviewBinding
+        if (binding != null && binding.session.isAlive) {
+            binding.stop()
+        } else {
+            val host = rustHost
+            if (host?.isAlive == true && "agy-hub-preview" in host.capabilities) {
+                val status = host.agyHubStatus()
+                if (status.optBoolean("bound")) {
+                    val stopped = host.agyHubRequest("stop", status.getLong("generation"))
+                    check(stopped.optString("phase") in setOf("stopped", "exited"))
+                }
+            }
+        }
+        check(withTimeoutOrNull(5_000L) {
+            while (!RustAgyHubRuntime.portAvailable(port)) delay(250)
+            true
+        } == true) { "Rust Hub stop not confirmed; Go remains suppressed" }
+        agyHubPreviewBinding = null
+    }
+
+    internal suspend fun endAgyHubPreview(context: Context) = withContext(Dispatchers.IO) {
+        activeJob?.cancelAndJoin()
+        operationLock.withLock {
+            check(!AuthPreferences.isRemoteEndpoint())
+            if (agyHubPreviewPort == null) return@withLock
+            withContext(NonCancellable) {
+                stopAgyHubPreviewLocked()
+                stopServerInternal()
+                agyHubPreviewPort = null
+                startServerInternal(context, forceRestart = true)
             }
         }
     }

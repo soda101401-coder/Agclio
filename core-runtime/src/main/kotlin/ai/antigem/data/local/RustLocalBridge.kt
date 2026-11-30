@@ -78,6 +78,24 @@ object RustLocalBridge {
                 .getLong("generation").also { require(it > 0) }
         }
 
+        internal fun bindAgyHub(plan: RustAgyHubRuntime.Plan): Long {
+            check("agy-hub-preview" in capabilities) { "Rust Hub preview is unavailable" }
+            return call("/api/local/agy/hub/bind", JSONObject()
+                .put("plan", JSONObject().put("argv", JSONArray(plan.argv))
+                    .put("cwd", plan.cwd.absolutePath).put("env", JSONObject(plan.env))
+                    .put("port", plan.port))
+                .put("source_sha256", plan.digest).put("framed_token", plan.framedToken))
+                .getLong("generation").also { require(it > 0) }
+        }
+
+        internal fun agyHubStatus(): JSONObject = call("/api/local/agy/hub/status")
+
+        internal fun agyHubRequest(operation: String, generation: Long): JSONObject {
+            require(operation in setOf("stop", "probe", "diagnostics", "login-url") && generation > 0)
+            return call("/api/local/agy/hub/$operation", JSONObject().put("generation", generation))
+                .also { check(it.optLong("generation", -1L) == generation) { "Hub binding changed" } }
+        }
+
         internal fun stopCodex() {
             call("/api/local/codex/stop", JSONObject())
         }
@@ -212,6 +230,15 @@ object RustLocalBridge {
                 workspace?.let { put("WORKSPACE_DIR", it.absolutePath) }
                 if (hostMode) {
                     put("AGCLIO_RUNTIME_CORE", checkNotNull(RustProcessRuntime.executable(app)).absolutePath)
+                    val hub = File(app.filesDir.canonicalFile, "agy-hub-preview")
+                    if (!hub.exists()) {
+                        try {
+                            Files.createDirectory(hub.toPath(),
+                                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+                        } catch (_: java.nio.file.FileAlreadyExistsException) { }
+                    }
+                    check(hub.isDirectory && hub.canonicalFile == hub)
+                    put("AGCLIO_AGY_HUB_PREVIEW_DIR", hub.absolutePath)
                     put("AGCLIO_SHARED_MCP_CATALOG", File(app.noBackupFilesDir.canonicalFile, "shared-mcp.json").absolutePath)
                 }
             }

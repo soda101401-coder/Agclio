@@ -108,3 +108,5 @@ Codex 原生 MCP 状态读取不再把存在配置或空错误推断为已连接
 ### 公共持久化：旧数据只读接续
 
 Rust standalone 路由现在直接读取既有 `.antigem_bridge/memory/state.json` 的 chats、excluded、applied 映射及 `.antigem/memory/history` Markdown；接通 history/list、history/get、applied 和 search。Checkpoint history/lookup 读取原 SHA-1 项目目录、project.json、records.json，按旧 Summary 形状返回真实数据，不生成新快照或替换 Git 对象库。损坏 JSON、路径越界、历史文件缺失均报错；历史搜索保留项目范围，但分词策略不是 Go 的完整同义实现。旧自动上下文注入和同步继续暂停。此阶段只读：未完成手动写入、删除、导入导出、项目绑定、快照、恢复、跨运行环境身份绑定及 Android 主动路由切换。不能据此移除 Go 数据服务。已添加源码 fixture，禁止构建和运行测试，待后续验收。
+
+- Android 现有 Rust 宿主提供稳定私有预览目录和 `Session` Hub 接口；`RustAgyHubRuntime` 复用 Termux 环境与 CLI 解析，保留原 HOME、项目、上传/Memory 路径和 Go 的原生 Hub 参数，核对直接 ELF ABI/libc，旧 Go 停止后计算启动源内容 SHA-256（不是上游签名）。`LocalServerManager` 新增内部显式交接：串行停止旧 Go、核对端口释放、以 `--no-hub` 重启其余服务、绑定 Rust；明确停止后才反向恢复 Go。运行环境切换先停止预览。没有生产 UI 调用方、未切换既有 RPC/状态；进程内抑制不等于跨应用进程的所有权证明。独立 Linux、launcher/glibc、异常退出与原生 RPC 验证待处理。未构建、未测试。
