@@ -499,8 +499,12 @@ object LocalServerManager {
                 detachedRuntime == null && _serverSession.value == null &&
                 (_status.value is LocalServerStatus.Idle || _status.value is LocalServerStatus.Stopped)
         if (!noTrackedLegacy()) return false
+        return compatibilityPortFree(port) && noTrackedLegacy() && TermuxBridgeAssets.definitelyAbsent(context)
+    }
+
+    private fun compatibilityPortFree(port: Int): Boolean {
         // Bind, rather than infer absence from a failed HTTP request.
-        val free = try {
+        return try {
             java.net.ServerSocket().use { socket ->
                 socket.reuseAddress = false
                 socket.bind(java.net.InetSocketAddress("127.0.0.1", port))
@@ -515,7 +519,6 @@ object LocalServerManager {
             }
             true
         } catch (_: Exception) { false }
-        return free && noTrackedLegacy() && TermuxBridgeAssets.definitelyAbsent(context)
     }
 
     private fun resolveServerCommand(context: Context, executables: BridgeExecutables, bridgeUrl: String): String {
@@ -688,6 +691,14 @@ object LocalServerManager {
                     startRustHostLocked(context.applicationContext)
                 }
             }
+            if (nativeAvailable && RuntimeEnvironments.current(context) is RuntimeEnvironment.Termux &&
+                TermuxBridgeAssets.packagedBridgeAbsent(context)) {
+                check(activeBridgeUrl == null && detachedRuntime == null &&
+                    _serverSession.value?.isExited?.value != false) { "旧 Bridge 仍有受管会话，不能直接退役。" }
+                val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
+                check(port in 1..65535 && compatibilityPortFree(port)) { "旧 Bridge 端口仍被占用，不能确认退役。" }
+                TermuxBridgeAssets.retireVerifiedUnpackedBridge(context)
+            }
             if (localAgyEnabled(context)) {
                 if (forceRestart || agyHubPreviewBinding == null || agyHubPreviewStatus.value.phase in
                     setOf(AgyHubPreviewPhase.EXITED, AgyHubPreviewPhase.FAILED, AgyHubPreviewPhase.STOPPED)) {
@@ -731,6 +742,13 @@ object LocalServerManager {
         }
 
         val runtime = environment.bridgeRuntime() ?: return
+        val packaged = when (environment) {
+            is RuntimeEnvironment.Termux -> TermuxBridgeAssets.hasPackagedBridge(appContext)
+            is RuntimeEnvironment.IndependentLinux, is RuntimeEnvironment.Ubuntu ->
+                ai.antigem.data.local.chroot.ChrootManager.hasLinuxBridgeAsset(appContext)
+            else -> false
+        }
+        check(packaged) { "当前 APK 不包含旧本地 Bridge，禁止启动残留可执行文件。" }
         if (environment.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && !runtime.isAvailable()) {
             _status.value = LocalServerStatus.Error("独立 Linux 执行器或 Linux Go Bridge 不可用。")
             return

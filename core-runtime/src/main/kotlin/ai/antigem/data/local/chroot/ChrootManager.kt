@@ -642,6 +642,8 @@ object ChrootManager {
 
     @Synchronized
     fun linuxBridgeFile(context: Context): File? {
+        // An unpacked file from a previous APK is not an authorized backend.
+        if (!hasLinuxBridgeAsset(context)) return null
         val dir = File(context.applicationContext.filesDir, "chroot").apply { mkdirs() }
         val file = File(dir, "agy_ide_bridge_linux")
         val stamp = try {

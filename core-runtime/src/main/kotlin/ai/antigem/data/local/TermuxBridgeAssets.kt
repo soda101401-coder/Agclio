@@ -43,6 +43,60 @@ internal object TermuxBridgeAssets {
         }
     }
 
+    /** Only the current APK can authorize a compatibility executable launch. */
+    internal fun hasPackagedBridge(context: Context): Boolean =
+        runCatching { context.assets.list("bin")?.contains(BRIDGE_ASSET) == true }.getOrDefault(false)
+
+    internal fun packagedBridgeAbsent(context: Context): Boolean =
+        runCatching { context.assets.list("bin")?.let { BRIDGE_ASSET !in it } == true }.getOrDefault(false)
+
+    /**
+     * Remove only a previously verified app-installed binary, not arbitrary
+     * user executables. Caller serializes with local service start/stop and
+     * verifies the old compatibility port is free. Unknown ownership fails
+     * closed; the existing Go installation is never silently relaunched.
+     */
+    internal fun retireVerifiedUnpackedBridge(context: Context) = synchronized(bridgeUnpackLock) {
+        check(packagedBridgeAbsent(context)) { "Cannot retire an APK-packaged compatibility bridge" }
+        val root = context.filesDir.canonicalFile
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val digest = prefs.getString(KEY_BRIDGE_CACHED_SHA256, null)
+        for (relative in listOf("usr/bin/agy_ide_bridge", "component-runtime/agy_ide_bridge")) {
+            val file = File(root, relative)
+            val path = file.toPath()
+            if (Files.notExists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue
+            check(file.canonicalFile == file && digest != null &&
+                digest.matches(Regex("[a-f0-9]{64}")) && isFileMatchingSha256(file, digest)) {
+                "无法确认旧 Bridge 文件来源，已保留：$relative"
+            }
+            val inode = android.system.Os.lstat(file.absolutePath)
+            check(android.system.OsConstants.S_ISREG(inode.st_mode) &&
+                inode.st_uid == AppRuntimeProcesses.ownerUid && inode.st_nlink == 1L) {
+                "旧 Bridge 文件所有权或链接状态不明：$relative"
+            }
+            check(File("/proc").listFiles() != null) { "Cannot inspect local process ownership" }
+            for (entry in AppRuntimeProcesses.list()) {
+                val exe = "/proc/${entry.pid}/exe"
+                val observed = runCatching { android.system.Os.stat(exe) }.getOrNull()
+                check(observed == null || observed.st_dev != inode.st_dev || observed.st_ino != inode.st_ino) {
+                    "旧 Bridge 仍在运行，请先停止后再升级。"
+                }
+                // Deleted executable inodes and replaced copies may not match
+                // the installed file. Do not infer absence from stat failure.
+                val target = runCatching { android.system.Os.readlink(exe) }.getOrNull()
+                val argv0 = entry.title()?.substringBefore('\u0000')
+                check(target?.substringBefore(" (deleted)") != file.absolutePath &&
+                    argv0?.let { it == relative || it.substringAfterLast('/') == "agy_ide_bridge" } != true) {
+                    "发现尚未退役的旧 Bridge 进程。"
+                }
+            }
+            val current = android.system.Os.lstat(file.absolutePath)
+            check(current.st_dev == inode.st_dev && current.st_ino == inode.st_ino &&
+                isFileMatchingSha256(file, digest)) { "旧 Bridge 文件在核查过程中发生变化。" }
+            Files.delete(path)
+        }
+    }
+
     /** Absence, not a failed asset lookup, is needed for standalone native services.
      * An installed bridge (including an unreadable or redirected inode) is not absent. */
     internal fun definitelyAbsent(context: Context): Boolean = try {
@@ -227,7 +281,10 @@ internal object TermuxBridgeAssets {
         target
     }
 
-    internal fun ensureBridgeBinary(context: Context): Boolean = synchronized(bridgeUnpackLock) { unpackBridgeIfNeeded(context) }
+    internal fun ensureBridgeBinary(context: Context): Boolean = synchronized(bridgeUnpackLock) {
+        check(hasPackagedBridge(context)) { "Current APK does not ship a Go bridge" }
+        unpackBridgeIfNeeded(context)
+    }
 
     private fun unpackBridgeIfNeeded(context: Context): Boolean {
         val binDir = LocalEnvironmentManager.getBinDir(context)
