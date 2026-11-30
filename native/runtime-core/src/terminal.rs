@@ -87,7 +87,9 @@ pub fn run(args: &[String]) -> io::Result<i32> {
         crate::session::complete(Some(&mut record), result)
     };
     if owned {
-        crate::process::supervise_owned(parent, run)
+        let code = crate::process::supervise_owned(parent, run)?;
+        crate::session::confirm_owned_cleanup(record.directory(), code)?;
+        Ok(code)
     } else {
         let mut run = run;
         run(parent)

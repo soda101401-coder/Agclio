@@ -152,9 +152,12 @@ object LinuxEnvironmentManager {
                 LinuxInstallPhase.DOWNLOADING else LinuxInstallPhase.MAINTAINING))
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
+                    if (operation == LinuxMaintenanceOperation.RECOVER)
+                        LinuxEnvironmentLease.recoverTickets(app, distro)
                     LinuxEnvironmentLease.maintenance(app, distro).use {
                         if (operation == LinuxMaintenanceOperation.RECOVER) {
-                            LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage)
+                            if (LinuxMaintenanceTransaction.pending(app, distro))
+                                LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage)
                         } else if (operation == LinuxMaintenanceOperation.REPAIR) {
                             require(!LinuxMaintenanceTransaction.pending(app, distro)) { "Recover interrupted maintenance first" }
                             repairManaged(app, distro)

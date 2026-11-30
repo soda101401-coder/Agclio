@@ -188,8 +188,68 @@ internal object LinuxEnvironmentLease {
         } finally { owner.close() }
     }
 
-    /** Diagnostic only: a worker's terminal record does not by itself prove
-     * that the outer Rust subreaper completed its final descendant cleanup. */
+    private data class Ticket(val transport: String, val id: String, val executor: String)
+    private fun readTicket(path: java.nio.file.Path): Ticket {
+        require(path.fileName.toString().matches(Regex("execution-[0-9a-f-]{36}")) &&
+            Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) in 1..512)
+        val lines = Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(513).decodeToString().lines() }
+            .dropLastWhile { it.isEmpty() }
+        require(lines.size == 3 && lines[0] in setOf("stdio", "pty") &&
+            lines[1].matches(Regex("[0-9a-f]{32}")) && lines[2] in setOf("proot", "crest"))
+        return Ticket(lines[0], lines[1], lines[2])
+    }
+
+    private fun inspectTicket(context: Context, ticket: Ticket): PersistedRuntimeExecution? =
+        if (ticket.transport == "stdio") RustTerminalRuntime.inspectStdio(context, ticket.id)
+        else RustTerminalRuntime.inspect(context, ticket.id)
+
+    private fun canRecover(ticket: Ticket, record: PersistedRuntimeExecution?): Boolean =
+        record != null && record.id == ticket.id && record.cleanupConfirmed && record.leaseInactive &&
+            record.revision >= 3 &&
+            (if (ticket.transport == "stdio") record.transport == "stdio-v1"
+             else record.transport in setOf("terminal-v1", "pty-v1")) &&
+            (record.phase == RuntimeExecutionPhase.CANCELLED && record.exitCode == 143 ||
+                record.phase == RuntimeExecutionPhase.EXITED && record.exitCode != null && record.exitCode in 0..127 && record.exitCode != 125)
+
+    /** Do not prune evidence while any distribution ticket references it.
+     * Unknown or malformed ticket files conservatively retain evidence. */
+    fun hasExecutionTicket(context: Context, id: String): Boolean = synchronized(lock) {
+        LinuxTerminalRuntime.entries.any { distro ->
+            val dir = File(context.noBackupFilesDir, "linux-environment-leases-v1/${distro.container}")
+            if (Files.notExists(dir.toPath(), NOFOLLOW_LINKS)) false
+            else runCatching {
+                require(dir.canonicalFile == dir.absoluteFile && Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS))
+                outstanding(dir).any { name ->
+                    runCatching { readTicket(File(dir, name).toPath()).id == id }.getOrDefault(true)
+                }
+            }.getOrDefault(true)
+        }
+    }
+
+    /** Explicit recovery takes the same exclusive owner/use locks and the DNS
+     * writer gate. Only native outer-cleanup proof plus an inactive lease admits
+     * deletion of that exact ticket. All old or uncertain records remain. */
+    fun recoverTickets(context: Context, distro: LinuxTerminalRuntime) {
+        val dir = directory(context, distro)
+        acquireMaintenanceDirectory(dir, allowTickets = true).use {
+            dnsWrite(context, distro).use {
+                val tickets = outstanding(dir).sorted()
+                require(tickets.size <= 64) { "Too many unknown tickets; manual inspection required" }
+                for (name in tickets) {
+                    val path = File(dir, name).toPath()
+                    runCatching {
+                        val ticket = readTicket(path)
+                        if (canRecover(ticket, inspectTicket(context, ticket)) && readTicket(path) == ticket)
+                            Files.delete(path)
+                    }
+                }
+                require(outstanding(dir).isEmpty()) { "Unconfirmed execution remains; maintenance refused" }
+            }
+        }
+    }
+
+    /** A worker's terminal record does not by itself prove that the outer Rust
+     * subreaper completed its final descendant cleanup. */
     fun diagnoseTickets(context: Context, distro: LinuxTerminalRuntime): List<String> = synchronized(lock) {
         val dir = directory(context, distro)
         outstanding(dir).sorted().take(64).map { name ->
@@ -197,23 +257,24 @@ internal object LinuxEnvironmentLease {
             runCatching {
                 require(name.matches(Regex("execution-[0-9a-f-]{36}")) &&
                     Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) in 1..512)
-                val lines = Files.readAllLines(path)
-                require(lines.size == 3 && lines[0] in setOf("stdio", "pty") &&
-                    lines[1].matches(Regex("[0-9a-f]{32}")))
-                val record = if (lines[0] == "stdio") RustTerminalRuntime.inspectStdio(context, lines[1])
-                    else RustTerminalRuntime.inspect(context, lines[1])
-                "${lines[0]} ${lines[1]} ${lines[2]}: ${record?.phase ?: "UNKNOWN"} / ${record?.exitCode ?: "?"}; cleanup not confirmed"
+                val ticket = readTicket(path)
+                val record = inspectTicket(context, ticket)
+                "${ticket.transport} ${ticket.id} ${ticket.executor}: ${record?.phase ?: "UNKNOWN"} / ${record?.exitCode ?: "?"}; " +
+                    if (canRecover(ticket, record)) "native cleanup attested; recover when idle" else "cleanup not confirmed"
             }.getOrElse { "$name: invalid or unreadable ticket; preserved" }
         }
     }
 
-    internal fun maintenanceDirectory(dir: File): Closeable = synchronized(lock) {
+    internal fun maintenanceDirectory(dir: File): Closeable =
+        acquireMaintenanceDirectory(dir, allowTickets = false)
+
+    private fun acquireMaintenanceDirectory(dir: File, allowTickets: Boolean): Closeable = synchronized(lock) {
         check(dir !in holders) { "Independent Linux environment is in use" }
         val owner = acquire(File(dir, "owner.lock"), false)
         var use: HeldLock? = null
         try {
             use = acquire(File(dir, "use.lock"), false)
-            check(outstanding(dir).isEmpty()) { "Unconfirmed prior execution; maintenance refused" }
+            check(allowTickets || outstanding(dir).isEmpty()) { "Unconfirmed prior execution; maintenance refused" }
             val holder = Holder(use, owner, true)
             holders[dir] = holder
             var closed = false

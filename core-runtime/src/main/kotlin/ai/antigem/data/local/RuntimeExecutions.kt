@@ -24,7 +24,10 @@ data class PersistedRuntimeExecution(
     val id: String,
     val phase: RuntimeExecutionPhase,
     val revision: Int,
-    val exitCode: Int?
+    val exitCode: Int?,
+    val transport: String? = null,
+    val cleanupConfirmed: Boolean = false,
+    val leaseInactive: Boolean = false
 )
 
 class RuntimeExecutionHandle internal constructor(

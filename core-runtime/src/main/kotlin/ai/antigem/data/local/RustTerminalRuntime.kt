@@ -141,7 +141,8 @@ internal object RustTerminalRuntime {
             .take(32)
             .forEach { directory ->
                 val state = runCatching { inspect(context, directory.name) }
-                if (canPrune(state.getOrNull(), directory.name) && validRecord(directory)) {
+                if (canPrune(state.getOrNull(), directory.name) && validRecord(directory) &&
+                    !LinuxEnvironmentLease.hasExecutionTicket(context, directory.name)) {
                     File(directory, "status.json").delete()
                     File(directory, "status.tmp").delete()
                     File(directory, "lease").delete()
@@ -175,7 +176,10 @@ internal object RustTerminalRuntime {
                 value.getString("id"),
                 RuntimeExecutionPhase.valueOf(value.getString("phase").uppercase(java.util.Locale.ROOT)),
                 value.getInt("revision"),
-                if (value.isNull("exit_code")) null else value.getInt("exit_code")
+                if (value.isNull("exit_code")) null else value.getInt("exit_code"),
+                value.optString("transport").takeIf { it.isNotBlank() },
+                value.optBoolean("cleanup_confirmed", false),
+                value.optBoolean("lease_inactive", false)
             )
         } finally {
             if (process.isAlive) process.destroy()

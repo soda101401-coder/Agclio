@@ -23,6 +23,10 @@ pub struct Snapshot {
     revision: u8,
     phase: Phase,
     exit_code: Option<i32>,
+    #[serde(default)]
+    cleanup_confirmed: bool,
+    #[serde(default)]
+    lease_inactive: bool,
 }
 
 pub struct Registration {
@@ -93,6 +97,8 @@ impl Registration {
                 revision: 1,
                 phase: Phase::Launching,
                 exit_code: None,
+                cleanup_confirmed: false,
+                lease_inactive: false,
             },
         };
         registration.save()?;
@@ -106,8 +112,36 @@ impl Registration {
         self.save()
     }
 
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
+
     fn save(&self) -> io::Result<()> {
-        let temp = self.directory.join("status.tmp");
+        write_snapshot(&self.directory, &self.snapshot, false)
+    }
+}
+
+// Called only after the outer owned supervisor successfully reaps descendants.
+// A worker's terminal status is insufficient to authorize lease recovery.
+pub fn confirm_owned_cleanup(directory: &Path, code: i32) -> io::Result<()> {
+    let id = directory_id(directory)?;
+    let status = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(directory.join("status.json"))?;
+    let mut snapshot: Snapshot = serde_json::from_reader(status)?;
+    if snapshot.id != id || snapshot.exit_code != Some(code)
+        || !matches!(snapshot.phase, Phase::Exited | Phase::Cancelled)
+        || code == 125 {
+        return Ok(());
+    }
+    snapshot.cleanup_confirmed = true;
+    snapshot.revision = snapshot.revision.saturating_add(1);
+    write_snapshot(directory, &snapshot, true)
+}
+
+fn write_snapshot(directory: &Path, snapshot: &Snapshot, durable: bool) -> io::Result<()> {
+        let temp = directory.join("status.tmp");
         let mut file = OpenOptions::new()
             .write(true)
             .create(true)
@@ -115,10 +149,12 @@ impl Registration {
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW)
             .open(&temp)?;
-        serde_json::to_writer(&mut file, &self.snapshot)?;
+        serde_json::to_writer(&mut file, snapshot)?;
         file.flush()?;
-        fs::rename(temp, self.directory.join("status.json"))
-    }
+        if durable { file.sync_all()?; }
+        fs::rename(temp, directory.join("status.json"))?;
+        if durable { File::open(directory)?.sync_all()?; }
+        Ok(())
 }
 
 pub fn complete(
@@ -156,5 +192,7 @@ pub fn query(directory: &Path) -> io::Result<Snapshot> {
         snapshot.phase = Phase::Lost;
         snapshot.revision += 1;
     }
+    snapshot.lease_inactive = inactive;
+    snapshot.cleanup_confirmed = snapshot.cleanup_confirmed && inactive;
     Ok(snapshot)
 }

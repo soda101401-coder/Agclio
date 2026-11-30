@@ -181,12 +181,17 @@ fn execute(
         Err(error) => return session::complete(registration, Err(error)),
     };
     let owned = request.owned_tree;
+    let cleanup_directory = registration.as_deref().map(|r| r.directory().to_owned());
     let run = |parent| {
         let result = run_request(mode, parent, request, registration.as_deref_mut());
         session::complete(registration, result)
     };
     if owned {
-        process::supervise_owned(parent, run)
+        let code = process::supervise_owned(parent, run)?;
+        if let Some(directory) = cleanup_directory {
+            session::confirm_owned_cleanup(&directory, code)?;
+        }
+        Ok(code)
     } else {
         run(parent)
     }

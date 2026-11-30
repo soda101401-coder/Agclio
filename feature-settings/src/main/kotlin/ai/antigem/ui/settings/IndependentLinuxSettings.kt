@@ -126,7 +126,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             actions.add(stringResource(R.string.runtime_host_refresh) to { refresh++ })
             if (busy) {
                 actions.add(stringResource(R.string.linux_maintenance_cancel) to { LinuxEnvironmentManager.cancel(selected) })
-            } else if (idle && interrupted) {
+            } else if (idle && interrupted || !busy && inspected?.admission == "UNCONFIRMED") {
                 actions.add(stringResource(R.string.linux_maintenance_recover) to { confirmation = selected to LinuxMaintenanceOperation.RECOVER })
             } else if (idle && inspected?.state == "NOT_INSTALLED" && canInstall) {
                 actions.add(stringResource(R.string.linux_independent_install) to { LinuxEnvironmentManager.start(context, selected) })
