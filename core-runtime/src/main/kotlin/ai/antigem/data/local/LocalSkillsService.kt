@@ -5,11 +5,7 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.net.Proxy
-import java.util.concurrent.TimeUnit
 
 /**
  * Remote installations keep their skill-management contract.
@@ -85,36 +81,7 @@ object LocalSkillsService {
         } finally { lease?.close() }
     }
 
-    private val ownershipClient by lazy {
-        OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false)
-            .followSslRedirects(false).retryOnConnectionFailure(false)
-            .callTimeout(3, TimeUnit.SECONDS).build()
-    }
-
-    private data class LegacyOwnership(val generation: String, val home: String, val dirs: Map<String, String>)
     private val configKeys = setOf("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME")
-
-    /** A 404, timeout or old binary is not evidence that Go relinquished its writer. */
-    private fun legacyOwnership(): LegacyOwnership? {
-        val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/').toHttpUrlOrNull() ?: return null
-        if (base.host !in setOf("127.0.0.1", "localhost", "::1") ||
-            base.username.isNotEmpty() || base.password.isNotEmpty()) return null
-        val request = Request.Builder()
-            .url(base.newBuilder().addPathSegments("api/agent-skills/ownership").build())
-            .header(AuthPreferences.currentFramedHeader, "true").get().build()
-        return try {
-            ownershipClient.newCall(request).execute().use {
-                if (it.code != 410 || it.header("X-Agclio-Skills-Owner") != "rust-v1") return null
-                val raw = JSONObject(it.body?.string().orEmpty())
-                val generation = raw.getString("generation")
-                check(generation.matches(Regex("[a-f0-9]{32}"))) { "Missing Go ownership generation" }
-                val dirs = raw.getJSONObject("config_dirs")
-                check(dirs.keys().asSequence().all { key -> key in configKeys })
-                LegacyOwnership(generation, raw.getString("home"),
-                    dirs.keys().asSequence().associateWith { key -> dirs.getString(key) })
-            }
-        } catch (_: java.io.IOException) { null }
-    }
 
     suspend fun list(agent: String): String? =
         request("/list", JSONObject().put("agent", agent).toString())
@@ -137,17 +104,7 @@ object LocalSkillsService {
                 "旧 Skills 写入者尚未完成退役，请先启动或修复本地运行服务。"
             }
         }
-        val ownership = if (LocalServerManager.hasServerScript(context)) checkNotNull(legacyOwnership()) {
-            "旧 Skills 写入所有权尚未释放，请先完成本地 Bridge 退役。"
-        } else {
-            requireStandalone()
-            null
-        }
-        if (ownership != null) {
-            val sameHome = if (termux) java.io.File(ownership.home).canonicalFile ==
-                java.io.File(runtime.homePath).canonicalFile else ownership.home == runtime.homePath
-            check(sameHome) { "Go skills ownership belongs to a different runtime HOME" }
-        }
+        requireStandalone()
         check(runtime.isInstalled && LocalServerManager.rustHostAvailable(context)) {
             "Selected Linux environment or Rust host is unavailable"
         }
@@ -159,7 +116,7 @@ object LocalSkillsService {
         try {
             val identity = homeIdentity(context, runtime)
             val binding = PublicServiceBinding.acquire(context, "guest-skills-scope-v1", runtime.identity)
-            val dirs = ownership?.dirs ?: runtime.processEnvironmentDefaults()
+            val dirs = runtime.processEnvironmentDefaults()
                 .filterKeys { it in configKeys }.filterValues { it.isNotEmpty() }
             val payload = JSONObject(body)
                 .put("container", distro?.container.orEmpty()).put("termux", termux)
@@ -167,9 +124,7 @@ object LocalSkillsService {
                 .put("operation", path.removePrefix("/"))
             fun call(data: JSONObject): JSONObject {
                 binding.requireCurrent()
-                if (ownership != null) check(legacyOwnership() == ownership) {
-                    "Go ownership or Agent config changed; refresh before continuing"
-                } else requireStandalone()
+                requireStandalone()
                 return binding.call("/api/local/extensions/skills", data,
                     if (data.optString("operation") in setOf("inspect", "install", "update")) 240 else null)
             }
