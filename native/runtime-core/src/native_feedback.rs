@@ -84,12 +84,98 @@ fn collect_status(directory: &Path, input: impl Read) -> io::Result<()> {
     save(directory, "statusline.json", payload)
 }
 
+const HOOK_EVENTS: &[&str] = &["SessionStart", "PreInvocation", "PostInvocation", "PostToolUse", "Stop"];
+
+fn hook_projection(event: &str, value: Value) -> io::Result<Value> {
+    if !HOOK_EVENTS.contains(&event) { return Err(invalid()); }
+    let obj = value.as_object().ok_or_else(invalid)?;
+    let id = obj.get("conversationId").and_then(Value::as_str).ok_or_else(invalid)?;
+    if id.trim().is_empty() || id.len() > 256 { return Err(invalid()); }
+    if obj.get("hookEventName").and_then(Value::as_str).is_some_and(|name| name != event) {
+        return Err(invalid());
+    }
+    let mut fields = Map::new();
+    for key in ["conversationId", "parentConversationId", "rootConversationId", "modelName",
+        "executionNum", "invocationNum", "initialNumSteps", "stepIdx", "fullyIdle",
+        "terminationReason", "continuationActive"] {
+        if let Some(v) = obj.get(key) {
+            if v.is_null() || v.is_boolean() || v.is_u64() ||
+                v.as_str().is_some_and(|s| s.len() <= 512) {
+                fields.insert(key.to_owned(), v.clone());
+            }
+        }
+    }
+    // Do not persist the prompt, tool arguments, transcripts, or model output.
+    // Error is a native runtime field; bound its size.
+    if let Some(error) = obj.get("error").and_then(Value::as_str) {
+        fields.insert("error".into(), Value::String(error.chars().take(512).collect()));
+    }
+    if let Some(tool) = obj.get("toolCall").and_then(Value::as_object) {
+        let safe: Map<String, Value> = ["id", "name"].iter().filter_map(|key| {
+            let value = tool.get(*key)?;
+            value.as_str().filter(|s| s.len() <= 256)?;
+            Some(((*key).to_owned(), value.clone()))
+        }).collect();
+        fields.insert("toolCall".into(), Value::Object(safe));
+    }
+    Ok(json!({"event":event, "fields":fields}))
+}
+
+fn collect_hook(directory: &Path, event: &str, input: impl Read) -> io::Result<()> {
+    valid_directory(directory)?;
+    let mut data = Vec::new();
+    input.take(MAX_PAYLOAD + 1).read_to_end(&mut data)?;
+    if data.len() as u64 > MAX_PAYLOAD { return Err(invalid()); }
+    let projected = hook_projection(event, serde_json::from_slice(&data)?)?;
+    use std::os::fd::AsRawFd;
+    let lock = OpenOptions::new().write(true).create(true)
+        .mode(0o600).custom_flags(libc::O_NOFOLLOW).open(directory.join("hooks.lock"))?;
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        // Observations are best effort; never delay the native execution loop.
+        return Ok(());
+    }
+    let old = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW)
+        .open(directory.join("hooks.json"));
+    let mut events: Vec<Value> = match old {
+        Ok(file) => {
+            let mut data = Vec::new();
+            file.take(MAX_PAYLOAD + 1).read_to_end(&mut data)?;
+            if data.len() as u64 > MAX_PAYLOAD { return Err(invalid()); }
+            let snapshot: Value = serde_json::from_slice(&data)?;
+            snapshot.get("payload").and_then(Value::as_array).cloned().ok_or_else(invalid)?
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    let next = events.last().and_then(|e| e.get("sequence")).and_then(Value::as_u64)
+        .unwrap_or(0).checked_add(1).ok_or_else(invalid)?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| invalid())?;
+    events.push(json!({"sequence":next, "observed_at_ms":now.as_millis() as u64, "payload":projected}));
+    if events.len() > 48 { events.drain(..events.len() - 48); }
+    // Bound snapshot by bytes too, independent of how many events it contains.
+    while serde_json::to_vec(&events)?.len() > (MAX_PAYLOAD as usize - 1024) && events.len() > 1 {
+        events.remove(0);
+    }
+    save(directory, "hooks.json", Value::Array(events))
+}
+
+fn neutral_hook_reply(event: &str) -> &'static str {
+    if event == "Stop" { r#"{"decision":""}"# } else { "{}" }
+}
+
 pub fn run(args: &[String]) -> io::Result<i32> {
     if let [kind, directory] = args {
         if kind == "statusline" {
             // With stack_with_default, empty stdout retains the built-in bar.
             // Malformed input or storage failure must not fail the CLI.
             let _ = collect_status(Path::new(directory), io::stdin().lock());
+            return Ok(0);
+        }
+    }
+    if let [kind, directory, event] = args {
+        if kind == "hook" && HOOK_EVENTS.contains(&event.as_str()) {
+            let _ = collect_hook(Path::new(directory), event, io::stdin().lock());
+            println!("{}", neutral_hook_reply(event));
             return Ok(0);
         }
     }
@@ -114,6 +200,22 @@ mod tests {
         assert!(value.get("transcript_path").is_none());
     }
 
+    #[test]
+    fn hooks_are_observational_and_preserve_native_result() {
+        let value = hook_projection("PostToolUse", json!({
+            "conversationId":"child", "stepIdx":0, "toolCall":{"id":"t", "name":"run_command", "args":{"secret":"x"}},
+            "error":"exit status 1", "lastUserInput":"private", "modelOutput":"private"
+        })).unwrap();
+        assert_eq!(value["fields"]["stepIdx"], 0);
+        assert_eq!(value["fields"]["error"], "exit status 1");
+        assert!(value["fields"]["toolCall"].get("args").is_none());
+        assert!(value["fields"].get("lastUserInput").is_none());
+        assert_eq!(neutral_hook_reply("Stop"), r#"{"decision":""}"#);
+        assert_eq!(neutral_hook_reply("PreInvocation"), "{}");
+        assert!(hook_projection("PreToolUse", json!({"conversationId":"c"})).is_err());
+        assert_eq!(hook_projection("Stop", json!({"conversationId":"c","fullyIdle":false}))
+            .unwrap()["fields"]["fullyIdle"], false);
+    }
     #[test]
     fn rejects_empty_and_conflicting_identity() {
         assert!(status_projection(json!({"conversation_id":""})).is_err());
