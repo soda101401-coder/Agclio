@@ -674,6 +674,8 @@ object ChrootManager {
     /** Starts the bridge in the chroot as its user, detached (it outlives the app when the exit setting keeps it). */
     suspend fun startBridge(context: Context, command: String, install: ChrootInstall? = activeInstall(context)): SuResult {
         install ?: return SuResult(-1, emptyList(), "未安装 Ubuntu chroot。")
+        if (!hasLinuxBridgeAsset(context)) return SuResult(-1, emptyList(),
+            "当前 APK 不再提供旧 Linux Bridge；Ubuntu chroot 的终端和系统管理不受影响。")
         return runCtl(context, listOf("bridge-start", "--root", install.path, "--user", install.user, "--cmd", b64(command)), timeoutMs = 60_000L)
     }
 

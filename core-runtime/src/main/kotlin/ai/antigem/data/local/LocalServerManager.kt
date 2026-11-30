@@ -813,6 +813,22 @@ object LocalServerManager {
                     "旧 Linux Bridge 仍在运行或进程身份无法确认。"
                 }
             }
+            // The rooted controller still supports terminals, but not the
+            // supervised Rust stdio/Agent contract. Retire its managed old
+            // Bridge independently; do not advertise an unsupported native Agent.
+            if (runtime is RuntimeEnvironment.Ubuntu &&
+                context.assets.list("bin")?.let { "agy_ide_bridge_linux.xz" !in it } == true) {
+                check(activeBridgeUrl == null && detachedRuntime == null &&
+                    _serverSession.value?.isExited?.value != false) { "旧 Ubuntu Bridge 仍有受管会话。" }
+                if (runtime.install != null) {
+                    val stopped = ai.antigem.data.local.chroot.ChrootManager.stopBridge(context, runtime.install)
+                    check(stopped.ok) { stopped.message() }
+                }
+                val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
+                check(port in 1..65535 && compatibilityPortFree(port)) { "旧 Ubuntu Bridge 端口仍被占用。" }
+                check(LegacyBridgeRetirement.processesAbsent(context)) { "旧 Bridge 进程尚未确认退出。" }
+                throw IllegalStateException("Ubuntu chroot 暂只支持终端和系统管理，请选择 Termux 或独立 Linux 运行本地 Agent。")
+            }
             if (localAgyEnabled(context)) {
                 if (forceRestart || agyHubPreviewBinding == null || agyHubPreviewStatus.value.phase in
                     setOf(AgyHubPreviewPhase.EXITED, AgyHubPreviewPhase.FAILED, AgyHubPreviewPhase.STOPPED)) {
