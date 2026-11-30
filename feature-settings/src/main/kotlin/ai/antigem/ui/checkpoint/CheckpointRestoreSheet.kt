@@ -208,7 +208,7 @@ fun CheckpointRestoreSheet(
                         }
                     )
                 }
-                is SheetState.Done -> DoneBody(s, projectPath, boundStorage, scope, onDismiss, onUndone = { state = SheetState.Undone }, onUndoing = { state = SheetState.Working },
+                is SheetState.Done -> DoneBody(s, projectPath, boundStorage, scope, !agentBusy && otherRunningChats == 0, onDismiss, onUndone = { state = SheetState.Undone }, onUndoing = { state = SheetState.Working },
                     onUndoFailed = { state = SheetState.Failed(it) })
                 SheetState.Undone -> {
                     Notice(DsRoundedIcons.Success, AppColors.success, "已撤销还原：文件恢复到了还原前的样子。")
@@ -418,7 +418,7 @@ internal fun DiffBlock(diff: String) {
 
 @Composable
 private fun DoneBody(
-    s: SheetState.Done, projectPath: String, storage: String, scope: CoroutineScope, onDismiss: () -> Unit,
+    s: SheetState.Done, projectPath: String, storage: String, scope: CoroutineScope, canUndo: Boolean, onDismiss: () -> Unit,
     onUndone: () -> Unit, onUndoing: () -> Unit, onUndoFailed: (String) -> Unit
 ) {
     val r = s.result
@@ -440,7 +440,7 @@ private fun DoneBody(
         )
         if (s.mode.chat) {
             Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.checkpoint_restore_sheet_the_chat_went_back_too_the_message), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("已发起对话回退，实际结果以 Agent 返回为准。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (r.errors.isNotEmpty()) {
@@ -450,9 +450,11 @@ private fun DoneBody(
     Spacer(Modifier.height(16.dp))
     val undo = r.undoId
     if (undo != null) {
+        if (!canUndo) Notice(DsRoundedIcons.Warning, AppColors.warning, "项目仍有任务运行，请停止后撤销。")
         DsActionPair(
             secondaryLabel = if (s.mode.chat) stringResource(R.string.checkpoint_restore_sheet_undo_files) else stringResource(R.string.checkpoint_restore_sheet_undo_restore),
             primaryLabel = stringResource(R.string.browser_screen_done),
+            secondaryEnabled = canUndo,
             onSecondary = {
                 onUndoing()
                 scope.launch {
