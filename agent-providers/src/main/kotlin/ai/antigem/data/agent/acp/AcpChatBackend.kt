@@ -1795,7 +1795,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private fun newSubagentProjection(id: String, rootId: String, setup: AcpChildSetup) =
-        AcpSubagentProjection(rootId, setup, onChildCancelled = { childId -> cancelApprovals(id, childId) }) { sessionId, history, event, startNew ->
+        AcpSubagentProjection(rootId, setup, onChildCancelled = { childId -> cancelApprovals(id, childId) },
+            resumeChildren = if (setup == AcpChildSetup.RESUME) executors[id]?.cachedChildren.orEmpty() else emptyList(),
+            resumeDirected = if (setup == AcpChildSetup.RESUME) executors[id]?.cachedDirected.orEmpty() else emptyList()
+        ) { sessionId, history, event, startNew ->
             replay(sessionId, history, event, routeNativeTools = true, startNew = startNew,
                 knownChild = { childId -> executors[id]?.subagents?.registry?.child(childId) != null })
         }
@@ -1846,7 +1849,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val text = update.obj("content")?.str("text").orEmpty()
             history[history.lastIndex] = last.copy(content = last.content + text)
         } else {
-            history[history.lastIndex] = reduceMessage(history.last(), update, knownChild)
+            // A verified resume may update an already stored assistant message.
+            history[history.lastIndex] = reduceMessage(history.last().copy(isStreaming = true), update, knownChild)
         }
     }
 

@@ -16,6 +16,12 @@ internal class AcpSessionMessages(private val sessionId: String) {
 
     fun snapshot(): List<AcpSessionMessage> = entries.values.toList()
 
+    /** Only use for a verified same-session RESUME, which does not replay. */
+    fun restoreCached(messages: List<AcpSessionMessage>) {
+        check(entries.isEmpty())
+        messages.forEach { entries[it.messageId] = it }
+    }
+
     /**
      * Full content replaces previous chunks. Omitted fields are unchanged,
      * null clears them, and chunks never patch participants or message metadata.

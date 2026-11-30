@@ -60,6 +60,30 @@ class AcpSubagentProjectionTest {
         }
     }
 
+    @Test fun resumeRestoresCachedEntriesOnlyAfterFreshAnnouncementAndRoutesLateChunks() {
+        val original = projection(AcpChildSetup.LIVE)
+        original.accept(update("root", """{"sessionUpdate":"subagent_update","sessionId":"child","capabilities":{"cancel":{}}}"""))
+        original.accept(update("child", """{"sessionUpdate":"agent_message_chunk","messageId":"m","content":{"type":"text","text":"old"}}"""))
+        original.accept(update("child", """{"sessionUpdate":"session_message","messageId":"d","content":[{"type":"text","text":"sent"}]}"""))
+        val saved = original.snapshot().map { it.disconnected() }
+        val fresh = AcpSubagentProjection("root", AcpChildSetup.RESUME, resumeChildren = saved) { id, history, event, startNew ->
+            val text = (event["content"] as? JsonObject)?.get("text") as? JsonPrimitive
+            if (startNew || history.isEmpty()) history += ChatMessage(conversationId = id,
+                role = MessageRole.ASSISTANT, content = text?.content.orEmpty())
+            else history[history.lastIndex] = history.last().copy(content = history.last().content + text?.content.orEmpty())
+        }
+        assertFalse(fresh.registry.owns("child"))
+        fresh.accept(update("root", """{"sessionUpdate":"subagent_update","sessionId":"child"}"""))
+        fresh.completeSetup()
+        assertFalse(fresh.registry.canCancel("child"))
+        fresh.accept(update("child", """{"sessionUpdate":"agent_message_chunk","messageId":"m","content":{"type":"text","text":" continued"}}"""))
+        fresh.accept(update("child", """{"sessionUpdate":"session_message_chunk","messageId":"d","content":{"type":"text","text":" continued"}}"""))
+        val observed = fresh.snapshot().single()
+        assertEquals("old continued", (observed.entries.first() as AcpNativeChildEntry.Message).message.content)
+        assertEquals(2, ((observed.entries.last() as AcpNativeChildEntry.Directed).message.fields["content"] as kotlinx.serialization.json.JsonArray).size)
+        assertTrue(retainAcpChildHistory(saved, listOf(observed)).single().priorTranscripts.isEmpty())
+    }
+
     @Test fun missingOrPartialReplayRetainsHistoryWithoutGrantingIdentity() {
         val p = projection(AcpChildSetup.LIVE)
         p.accept(update("root", """{"sessionUpdate":"subagent_update","sessionId":"child","state":{"state":"running"},"capabilities":{"cancel":{}}}"""))

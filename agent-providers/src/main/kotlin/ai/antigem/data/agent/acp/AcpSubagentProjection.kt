@@ -3,6 +3,7 @@ package ai.antigem.data.agent.acp
 import ai.antigem.domain.model.ChatMessage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -19,12 +20,13 @@ data class AcpNativeChildSession(
     // Earlier connection snapshots stay separate: LOAD may be incomplete and
     // chunk streams without stable IDs cannot safely be concatenated.
     val priorTranscripts: List<List<AcpNativeChildEntry>> = emptyList(),
+    @Transient val resumedFromCache: Boolean = false,
 )
 
 @Serializable
 sealed interface AcpNativeChildEntry {
     @Serializable @SerialName("chat")
-    data class Message(val message: ChatMessage) : AcpNativeChildEntry
+    data class Message(val message: ChatMessage, val nativeMessageId: String? = null) : AcpNativeChildEntry
     @Serializable @SerialName("directed")
     data class Directed(val message: AcpSessionMessage) : AcpNativeChildEntry
 }
@@ -37,10 +39,14 @@ internal class AcpSubagentProjection(
     private val rootId: String,
     private var setup: AcpChildSetup,
     private val onChildCancelled: (String) -> Unit = {},
+    private val resumeChildren: List<AcpNativeChildSession> = emptyList(),
+    resumeDirected: List<AcpSessionMessage> = emptyList(),
     private val reduce: (String, MutableList<ChatMessage>, JsonObject, Boolean) -> Unit,
 ) {
     val registry = AcpSubagentRegistry(rootId, setup)
-    private val rootMessages = AcpSessionMessages(rootId)
+    private val rootMessages = AcpSessionMessages(rootId).apply {
+        if (setup == AcpChildSetup.RESUME) restoreCached(resumeDirected)
+    }
     private class Transcript(id: String) {
         val messages = mutableListOf<ChatMessage>()
         val directed = AcpSessionMessages(id)
@@ -50,13 +56,33 @@ internal class AcpSubagentProjection(
         val historical = linkedMapOf<String, JsonObject>()
         val current = linkedMapOf<String, JsonObject>()
         var breakBeforeNext = false
+        var resumed = false
+
+        fun restoreCached(cached: AcpNativeChildSession) {
+            resumed = true
+            historical.putAll(cached.historicalUpdates + cached.currentUpdates)
+            for (entry in cached.entries) when (entry) {
+                is AcpNativeChildEntry.Message -> {
+                    val message = entry.message.copy(isStreaming = false)
+                    messages += message
+                    order += false to message.id
+                    entry.nativeMessageId?.let { nativeMessageIds[it] = message.id }
+                }
+                is AcpNativeChildEntry.Directed -> order += true to entry.message.messageId
+            }
+            directed.restoreCached(cached.entries.filterIsInstance<AcpNativeChildEntry.Directed>().map { it.message })
+            // Chunks with a stable ID and tool updates can target cached
+            // entries; an unidentifiable new chunk must not extend old text.
+            breakBeforeNext = true
+        }
 
         fun entries(): List<AcpNativeChildEntry> {
             val chatById = messages.associateBy { it.id }
             val directedById = directed.snapshot().associateBy { it.messageId }
+            val nativeByLocalId = nativeMessageIds.entries.associate { it.value to it.key }
             return order.mapNotNull { (isDirected, id) ->
                 if (isDirected) directedById[id]?.let { AcpNativeChildEntry.Directed(it) }
-                else chatById[id]?.let { AcpNativeChildEntry.Message(it) }
+                else chatById[id]?.let { AcpNativeChildEntry.Message(it, nativeByLocalId[id]) }
             }
         }
     }
@@ -82,6 +108,7 @@ internal class AcpSubagentProjection(
             if (live) child.metadata else JsonObject(child.metadata - setOf("state", "capabilities")),
             transcript.entries(), transcript.historical.toMap(),
             if (live) transcript.current.toMap() else emptyMap(), live,
+            resumedFromCache = transcript.resumed,
         )
     }
 
@@ -97,7 +124,17 @@ internal class AcpSubagentProjection(
         if (type == "subagent_update") {
             if (registry.announce(envelope)) {
                 val child = event.string("sessionId") ?: return true
-                val transcript = children.getOrPut(child) { Transcript(child) }
+                val transcript = children.getOrPut(child) {
+                    Transcript(child).apply {
+                        // RESUME never replays. Cache is only restored after
+                        // this connection has independently announced ownership.
+                        if (setup != AcpChildSetup.LOAD) {
+                            val parentId = registry.child(child)?.parentId
+                            resumeChildren.firstOrNull { it.sessionId == child && it.parentId == parentId }
+                                ?.let(::restoreCached)
+                        }
+                    }
+                }
                 val state = event["state"] as? JsonObject
                 if (state?.string("state") == "idle") {
                     transcript.breakBeforeNext = true
@@ -162,7 +199,7 @@ internal class AcpSubagentProjection(
 internal fun AcpNativeChildSession.disconnected(): AcpNativeChildSession =
     copy(metadata = JsonObject(metadata - setOf("state", "capabilities")),
         entries = entries.map { entry -> if (entry is AcpNativeChildEntry.Message)
-            AcpNativeChildEntry.Message(entry.message.copy(isStreaming = false)) else entry },
+            entry.copy(message = entry.message.copy(isStreaming = false)) else entry },
         historicalUpdates = historicalUpdates + currentUpdates, currentUpdates = emptyMap(), connected = false)
 
 /** Cached records are display-only and never seed the connection registry.
@@ -176,7 +213,9 @@ internal fun retainAcpChildHistory(
     val result = cached.associate { it.sessionId to it.disconnected() }.toMutableMap()
     for (child in observed) {
         val old = result[child.sessionId]?.takeIf { it.parentId == child.parentId }
-        val earlier = old?.let { it.priorTranscripts + listOf(it.entries) }.orEmpty()
+        val earlier = old?.let {
+            if (child.resumedFromCache) it.priorTranscripts else it.priorTranscripts + listOf(it.entries)
+        }.orEmpty()
             .filter { it.isNotEmpty() && it != child.entries }.distinct()
         result[child.sessionId] = child.copy(
             historicalUpdates = old?.historicalUpdates.orEmpty() + child.historicalUpdates,
