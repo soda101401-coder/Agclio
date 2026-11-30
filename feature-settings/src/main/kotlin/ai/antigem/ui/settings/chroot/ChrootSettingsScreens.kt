@@ -201,6 +201,7 @@ fun ChrootManageScreen(
     }
     val isActiveRuntime = AuthPreferences.getInstance(context).isChrootModeSync() && install.path == activePath
     val s = status?.takeIf { it.path == install.path }
+    var confirmStopLegacyBridge by remember(install.path, s?.bridgePid) { mutableStateOf(false) }
     var usage by remember(install.path) { mutableStateOf<ai.antigem.data.local.chroot.ChrootUsage?>(null) }
     var usageBusy by remember(install.path) { mutableStateOf(false) }
 
@@ -256,6 +257,13 @@ fun ChrootManageScreen(
     }
 
     // ---------------- dialogs
+    if (confirmStopLegacyBridge) DsConfirmDialog(title = "停止旧 Bridge", message = "仅停止检测到的旧 Bridge 进程。依赖该进程的旧服务可能中断；不会删除用户文件。",
+        confirmLabel = "停止", dismissLabel = "取消", destructive = true,
+        confirmEnabled = busy == null && isActiveRuntime && s?.bridgePid != null,
+        onDismiss = { confirmStopLegacyBridge = false }, onConfirm = {
+            confirmStopLegacyBridge = false
+            if (busy == null && isActiveRuntime && s?.bridgePid != null) action("停止旧 Bridge") { ChrootManager.stopBridge(context, install) }
+        })
     confirmUnmount?.let { mp ->
         DsConfirmDialog(
             title = "取消挂载？",
@@ -430,9 +438,9 @@ fun ChrootManageScreen(
                     DsButton(
                         text = "停止旧 Bridge",
                         enabled = busy == null,
-                        kind = DsButtonKind.SECONDARY,
+                        kind = DsButtonKind.DANGER,
                         minHeight = AntiGemDesign.sizes.touchTarget,
-                        onClick = { action("停止旧 Bridge") { ChrootManager.stopBridge(context, install) } }
+                        onClick = { confirmStopLegacyBridge = true }
                     )
                 }
                 if (isActiveRuntime) {

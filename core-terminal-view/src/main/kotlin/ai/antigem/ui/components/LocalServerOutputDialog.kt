@@ -1,14 +1,12 @@
 package ai.antigem.ui.components
 
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import kotlinx.coroutines.ensureActive
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -42,11 +39,17 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
     val status = if (remote) remoteStatus else hostStatus
     val remoteLog by RemoteServerManager.log.collectAsState()
     val sshState by RemoteServerManager.sshState.collectAsState()
-    var inventory by remember(remote) { mutableStateOf(NativeServiceInventory(null, emptyList())) }
-    LaunchedEffect(remote, hostStatus) {
+    val connection = LocalServerManager.rustHostConnection()
+    var inventory by remember(remote, connection.generation) { mutableStateOf<NativeServiceInventory?>(null) }
+    var confirmStop by remember(remote, connection.generation) { mutableStateOf(false) }
+    LaunchedEffect(remote, hostStatus, connection.generation) {
         while (true) {
             if (remote) RemoteServerManager.refreshLog(context)
-            else inventory = LocalServerManager.nativeServiceInventory()
+            else {
+                val result = LocalServerManager.nativeServiceInventory()
+                ensureActive()
+                inventory = result
+            }
             delay(3000)
         }
     }
@@ -58,28 +61,18 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
         is LocalServerStatus.Error -> "错误：${s.message}"
         is LocalServerStatus.Idle -> "空闲"
     }
-    val connection = LocalServerManager.rustHostConnection()
+    val observed = inventory?.takeIf { it.hostGeneration != null && it.hostGeneration == connection.generation }
     val content = if (remote) remoteLog.ifBlank { "SSH：${sshState.message}\n\n还没有日志。" }
     else buildString {
         appendLine("Rust Bridge · $statusText")
         connection.generation?.let { appendLine("宿主代次：$it") }
         if (hub.selected) appendLine("AGY Hub：${hub.phase}")
-        if (inventory.hostGeneration != null && inventory.hostGeneration == connection.generation) {
-            for (entry in inventory.entries) {
-                val phase = when (entry.phase) {
-                    NativeServicePhase.UNSUPPORTED -> "不支持"
-                    NativeServicePhase.UNBOUND -> "未绑定"
-                    NativeServicePhase.STARTING -> "启动中"
-                    NativeServicePhase.LIVE -> "服务在线"
-                    NativeServicePhase.STOPPING -> "停止中"
-                    NativeServicePhase.REAPED -> "已回收"
-                    NativeServicePhase.FAILED -> "失败"
-                    NativeServicePhase.UNKNOWN -> "未确认"
-                }
-                appendLine("${entry.agent} · $phase" +
-                    (entry.generation?.let { " · 代次 $it" } ?: "") +
-                    (entry.exitCode?.let { " · 退出码 $it" } ?: ""))
-            }
+        if (observed == null) appendLine("原生服务清单未确认")
+        else for (entry in observed.entries) {
+            appendLine("${entry.agent} · ${entry.phase.displayLabel()}" +
+                (entry.generation?.let { " · 代次 $it" } ?: "") +
+                (entry.exitCode?.let { " · 退出码 $it" } ?: "") +
+                (entry.pendingTurns?.let { " · 待处理轮次 $it" } ?: ""))
         }
         appendLine()
         appendLine("以上为实际服务状态，不是 Agent 终端日志。")
@@ -93,18 +86,16 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
         ) {
             Column(Modifier.fillMaxSize().padding(AntiGemDesign.spacing.md)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val dot = when (status) {
-                        is LocalServerStatus.Running -> AppColors.success
-                        is LocalServerStatus.Starting, is LocalServerStatus.Stopping -> AppColors.warning
-                        is LocalServerStatus.Error -> AppColors.danger
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    val tone = when (status) {
+                        is LocalServerStatus.Running -> DsStatusTone.SUCCESS
+                        is LocalServerStatus.Starting, is LocalServerStatus.Stopping -> DsStatusTone.WARNING
+                        is LocalServerStatus.Error -> DsStatusTone.DANGER
+                        else -> DsStatusTone.NEUTRAL
                     }
-                    Box(Modifier.size(12.dp).clip(CircleShape).background(dot))
-                    Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (remote) stringResource(R.string.local_server_output_dialog_server_logs_ssh)
                             else "本地运行服务", style = AntiGemDesign.typography.rowTitle)
-                        Text(statusText, style = AntiGemDesign.typography.rowSubtitle, color = dot)
+                        DsStatusPill(label = if (status is LocalServerStatus.Error) "错误" else statusText, tone = tone, lifecycleDot = true)
                     }
                     DsIconButton(icon = DsRoundedIcons.Copy,
                         label = stringResource(R.string.local_server_output_dialog_copy_log),
@@ -116,12 +107,12 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                     if (status is LocalServerStatus.Running || status is LocalServerStatus.Starting) {
                         DsIconButton(icon = DsRoundedIcons.Stop,
                             label = stringResource(R.string.local_server_output_dialog_stop_server),
-                            onClick = { if (remote) LocalServerManager.stopServer() else LocalServerManager.stopRustHost() },
+                            onClick = { if (remote) LocalServerManager.stopServer() else confirmStop = true },
                             modifier = Modifier.size(AntiGemDesign.sizes.touchTarget), tint = AppColors.danger)
                     } else {
                         DsIconButton(icon = DsRoundedIcons.Play,
                             label = stringResource(R.string.local_server_output_dialog_start_server),
-                            onClick = { LocalServerManager.restartServer(context) },
+                            onClick = { if (remote) LocalServerManager.restartServer(context) else LocalServerManager.startRustHost(context) },
                             enabled = status !is LocalServerStatus.Stopping,
                             modifier = Modifier.size(AntiGemDesign.sizes.touchTarget))
                     }
@@ -130,14 +121,78 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.size(AntiGemDesign.sizes.touchTarget))
                 }
                 Spacer(Modifier.height(10.dp))
-                Surface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    color = AppColors.terminalBg, border = BorderStroke(1.dp, AppColors.editorBorder)) {
-                    Column(Modifier.fillMaxSize().padding(10.dp).verticalScroll(rememberScrollState())) {
-                        Text(content, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
-                            lineHeight = 18.sp, color = AppColors.editorText)
+                if (remote) {
+                    Surface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                        color = AppColors.terminalBg, border = BorderStroke(1.dp, AppColors.editorBorder)) {
+                        Column(Modifier.fillMaxSize().padding(10.dp).verticalScroll(rememberScrollState())) {
+                            SelectionContainer {
+                                Text(content, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                                    lineHeight = 18.sp, color = AppColors.editorText)
+                            }
+                        }
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                        DsSectionHeader("Rust Bridge", subtitle = connection.generation?.let { "宿主代次：$it" } ?: "宿主身份未确认")
+                        if (status is LocalServerStatus.Error) DsHintBanner(text = statusText, tone = DsStatusTone.DANGER)
+                        if (hub.selected) {
+                            DsSettingsGroup(1) {
+                                DsSettingsRow(title = "AGY Hub", subtitle = when (hub.phase.name) {
+                                    "READY" -> if (hub.loggedIn == true) "已认证" else "已启动 · 待登录"
+                                    "STARTING" -> "启动中"
+                                    "FAILED", "UNREACHABLE" -> "连接未确认"
+                                    "EXITED" -> "已退出"
+                                    "STOPPED" -> "已停止"
+                                    else -> "未确认"
+                                })
+                            }
+                        }
+                        DsSectionHeader("原生服务状态")
+                        when {
+                            observed == null && status is LocalServerStatus.Running && inventory == null ->
+                                DsLoadingRow("正在核验原生服务…")
+                            observed == null -> DsHintBanner(text = "当前宿主的原生服务清单未确认。", tone = DsStatusTone.WARNING)
+                            observed.entries.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Terminal,
+                                title = "未返回原生服务记录", kind = DsEmptyStateKind.INLINE)
+                            else -> DsSettingsGroup(observed.entries.size) { index ->
+                                val entry = observed.entries[index]
+                                DsSettingsRow(title = entry.agent.name, subtitle = listOfNotNull(
+                                    entry.generation?.let { "代次 $it" }, entry.exitCode?.let { "退出码 $it" },
+                                    entry.pendingTurns?.let { "待处理轮次 $it" }).joinToString(" · ").ifBlank { null },
+                                    trailing = { DsStatusPill(entry.phase.displayLabel(), entry.phase.displayTone()) })
+                            }
+                        }
+                        DsHintBanner(text = "此处显示实际服务状态，不是 Agent 终端日志。")
                     }
                 }
             }
         }
     }
+    if (confirmStop && !remote) DsConfirmDialog(title = "停止本地运行服务",
+        message = "停止 Rust 宿主及其受管服务可能中断正在运行的任务，请先结束任务。",
+        confirmLabel = "停止", dismissLabel = "取消", destructive = true,
+        confirmEnabled = status is LocalServerStatus.Running || status is LocalServerStatus.Starting,
+        onDismiss = { confirmStop = false }, onConfirm = {
+            confirmStop = false
+            if (status is LocalServerStatus.Running || status is LocalServerStatus.Starting) LocalServerManager.stopRustHost()
+        })
+}
+
+private fun NativeServicePhase.displayLabel(): String = when (this) {
+    NativeServicePhase.UNSUPPORTED -> "不支持"
+    NativeServicePhase.UNBOUND -> "未绑定"
+    NativeServicePhase.STARTING -> "启动中"
+    NativeServicePhase.LIVE -> "服务在线"
+    NativeServicePhase.STOPPING -> "停止中"
+    NativeServicePhase.REAPED -> "已回收"
+    NativeServicePhase.FAILED -> "失败"
+    NativeServicePhase.UNKNOWN -> "未确认"
+}
+
+private fun NativeServicePhase.displayTone(): DsStatusTone = when (this) {
+    NativeServicePhase.LIVE -> DsStatusTone.SUCCESS
+    NativeServicePhase.STARTING, NativeServicePhase.STOPPING, NativeServicePhase.UNKNOWN -> DsStatusTone.WARNING
+    NativeServicePhase.FAILED -> DsStatusTone.DANGER
+    else -> DsStatusTone.NEUTRAL
 }
