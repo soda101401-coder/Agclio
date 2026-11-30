@@ -66,49 +66,6 @@ jobs:
           path: ${{ runner.temp }}/agclio-rust-jni/
           if-no-files-found: error
 
-  codex-cloud:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - name: Restore Codex Cloud Android helper cache
-        id: codex-cloud-cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so
-          key: codex-cloud-android-arm64-api28-ndk28.2.13676358-rust-${{ hashFiles('rust-toolchain.toml', 'scripts/build-rust-android.sh', 'native/runtime-core/verify_elf.py', 'native/codex-cloud/Cargo.toml', 'native/codex-cloud/Cargo.lock', 'native/codex-cloud/src/**', 'native/codex-cloud/build-android.sh', 'native/codex-cloud/build.rs', '.cargo/config.toml', '.cargo/config', 'native/.cargo/config.toml', 'native/.cargo/config', 'native/codex-cloud/.cargo/**') }}
-      - name: Restore independent Cloud dependency compilation cache
-        if: steps.codex-cloud-cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/codex-cloud/target
-          key: cloud-deps-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/codex-cloud/Cargo.lock', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/codex-cloud/Cargo.toml', 'native/codex-cloud/src/**', 'native/codex-cloud/build.rs') }}
-          restore-keys: |
-            cloud-deps-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/codex-cloud/Cargo.lock', 'scripts/build-rust-android.sh') }}-
-      - name: Install pinned Android NDK on Cloud cache miss
-        if: steps.codex-cloud-cache.outputs.cache-hit != 'true'
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
-      - name: Build required native Codex Cloud helper
-        run: |
-          set -euo pipefail
-          test -f native/codex-cloud/Cargo.lock || { echo "::error::Review and commit native/codex-cloud/Cargo.lock first"; exit 1; }
-          if [[ "${{ steps.codex-cloud-cache.outputs.cache-hit }}" != true ]]; then
-            rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal --target aarch64-linux-android
-            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-            bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
-          fi
-          python3 native/runtime-core/verify_elf.py "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: codex-cloud-jni
-          path: ${{ runner.temp }}/agclio-rust-jni/
-          if-no-files-found: error
-
   executors:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -176,7 +133,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [rust-runtime, codex-cloud, executors]
+    needs: [rust-runtime, executors]
     permissions:
       contents: write
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || (!inputs.publish && contains(fromJSON('["refactor/rust-local-backend","staging/go-free-apk-packaging","integrate/build-source-closure"]'), github.ref_name))
@@ -244,11 +201,6 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: codex-cloud-jni
-          path: ${{ runner.temp }}/agclio-rust-jni/
-
-      - uses: actions/download-artifact@v4
-        with:
           name: crest-proot-inputs
           path: ${{ runner.temp }}/executor-inputs/
 
@@ -271,7 +223,7 @@ jobs:
           ./gradlew :app:help
           ./gradlew :core-runtime:testReleaseUnitTest :protocol-acp:testReleaseUnitTest \
             :agent-providers:testReleaseUnitTest :agent-paseo:testReleaseUnitTest :app:testReleaseUnitTest \
-            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256" -PrequireNativeCodexCloud=true
+            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
 
       - name: Retain unit test reports
         if: always()
@@ -305,7 +257,7 @@ jobs:
             echo "::error::Signing key does not match the installed Agclio release certificate"
             exit 1
           }
-          ./gradlew :app:assembleRelease -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256" -PrequireNativeCodexCloud=true
+          ./gradlew :app:assembleRelease -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
 
           mkdir -p output
           apk="output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
@@ -322,8 +274,6 @@ jobs:
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
           python3 native/runtime-core/verify_elf.py \
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_local_bridge.so" "$apk"
-          python3 native/runtime-core/verify_elf.py \
-            "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so" "$apk"
           python3 native/runtime-core/verify_apk_native.py "$apk" --ndk "$ANDROID_HOME/ndk/28.2.13676358" --api 35 > output/native-inventory.json
           tar -czf "output/Agclio-$RELEASE_TAG-proot-source.tar.gz" -C "$AGCLIO_PROOT_DIR" sources assets/proot
           tools="$ANDROID_HOME/build-tools/36.0.0"

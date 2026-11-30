@@ -83,9 +83,6 @@ if [[ "$ABI" == arm64 ]]; then
         "$RUST_JNI_DIR/arm64-v8a/libagclio_local_bridge.so"
         "$ROOT_DIR/app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so"
     )
-    if [[ "$MODE" == release ]]; then
-        required_native+=("$RUST_JNI_DIR/arm64-v8a/libagclio_codex_cloud.so")
-    fi
     for library in "${required_native[@]}"; do
         if [[ ! -s "$library" || ! -r "$library" ]]; then
             printf 'Missing ARM64 runtime input: %s\n' "$library" >&2
@@ -149,9 +146,6 @@ if [[ "$ABI" == arm64 ]]; then
         "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_shmem.so"
         "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_talloc.so"
     )
-    if [[ "$MODE" == release ]]; then
-        RUNTIME_LIBRARIES+=("$RUST_JNI_DIR/arm64-v8a/libagclio_codex_cloud.so")
-    fi
     missing=0
     for library in "${RUNTIME_LIBRARIES[@]}"; do
         if [[ ! -s "$library" || ! -r "$library" ]]; then
@@ -166,9 +160,6 @@ if [[ "$ABI" == arm64 ]]; then
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}"
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}"
     bash "$ROOT_DIR/scripts/build-crest-executor.sh" --verify "$ROOT_DIR/app/build/crest"
-    if [[ "$MODE" == release ]]; then
-        python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "$RUST_JNI_DIR/arm64-v8a/libagclio_codex_cloud.so"
-    fi
 fi
 end_stage
 
@@ -202,7 +193,6 @@ ARCHIVE="antiGem"
 GRADLE_ARGS=(-Pabi="${ABI}" "${GRADLE_OPTIONS[@]}")
 if [[ "$ABI" == arm64 ]]; then
     GRADLE_ARGS+=("-PrustRuntimeJniDir=$RUST_JNI_DIR" -PprootProfile=enhanced "-PprootCandidateDir=$PROOT_DIR" "-PprootProvenanceSha256=$PROOT_DIGEST")
-    if [[ "$MODE" == release ]]; then GRADLE_ARGS+=(-PrequireNativeCodexCloud=true); fi
 fi
 # The phone's adev setup disables file watching. On local F2FS, retaining
 # Gradle's file snapshots avoids rescanning app inputs in the same daemon.

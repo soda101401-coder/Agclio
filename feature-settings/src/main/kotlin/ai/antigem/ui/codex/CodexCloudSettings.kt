@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 private data class CloudReview(val task: CodexCloudTask, val attempt: Int, val result: CodexCloudResult)
 
 @Composable
-internal fun LegacyCodexCloudSettings(backend: CodexChatBackend) {
+internal fun CodexCloudSettings(backend: CodexChatBackend) {
     val context = LocalContext.current
     val cloud = remember(context, backend) { CodexCloud(context, backend.client) }
     val enabled by cloud.enabled.collectAsState()

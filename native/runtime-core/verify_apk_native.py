@@ -255,7 +255,7 @@ def audit_symbols(rows, tables, checker, pending, failures):
     # may be provided by the real load context; never call them device failures.
 
 
-def audit(apk, expected=None, checker=None, *, legacy_go=False, require_cloud=True):
+def audit(apk, expected=None, checker=None, *, legacy_go=False, require_cloud=False):
     expected = expected or {}
     rows, failures, pending = [], [], []
     tables = {}
@@ -270,6 +270,8 @@ def audit(apk, expected=None, checker=None, *, legacy_go=False, require_cloud=Tr
     required = REQUIRED | set(expected)
     if require_cloud:
         required.add(ROOT + "libagclio_codex_cloud.so")
+    elif ROOT + "libagclio_codex_cloud.so" in names:
+        failures.append("Retired standalone Codex Cloud helper in APK")
     if not legacy_go:
         for name in sorted(set(names) & RETIRED_BRIDGE_ASSETS):
             failures.append(f"Retired local Go Bridge asset in APK: {name}")
@@ -387,7 +389,7 @@ def main():
     parser.add_argument("--api", type=int, help="Exact ARM64 stub API to compare, not targetSdk")
     parser.add_argument("--host-tag", default="linux-x86_64")
     parser.add_argument("--legacy-go", action="store_true", help="Inspect historical APKs containing a local Go bridge")
-    parser.add_argument("--without-cloud", action="store_true", help="Inspect historical or explicitly incomplete APKs")
+    parser.add_argument("--with-cloud", action="store_true", help="Inspect historical APKs with the retired Cloud helper")
     args = parser.parse_args()
     if bool(args.ndk) != bool(args.api) or (args.api is not None and args.api < 21):
         parser.error("--ndk and --api >= 21 must be supplied together")
@@ -399,7 +401,7 @@ def main():
             parser.error("Invalid or duplicate --expect")
         expected[path] = pathlib.Path(file)
     with zipfile.ZipFile(args.apk) as apk:
-        result = audit(apk, expected, checker, legacy_go=args.legacy_go, require_cloud=not args.without_cloud)
+        result = audit(apk, expected, checker, legacy_go=args.legacy_go, require_cloud=args.with_cloud)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return bool(result["static_failures"])
 

@@ -8,11 +8,11 @@
 
 ## 构建与验收
 
-手动运行 `Publish Agclio ARM64 APK`。默认上传 `agclio-signed-arm64`，内含正式签名 APK、SHA-256、版本和提交信息、R8 mapping、原生库清单及 PRoot 对应源码。Rust Runtime 与 Local Bridge、Codex Cloud、Crest 和 PRoot 分阶段构建。Gradle 使用仓库 Wrapper，Release 测试报告单独保留。签名配置从现有 Actions Secrets 读取，证书基准见 [签名约定](SIGNING.md)。
+手动运行 `Publish Agclio ARM64 APK`。默认上传 `agclio-signed-arm64`，内含正式签名 APK、SHA-256、版本和提交信息、R8 mapping、原生库清单及 PRoot 对应源码。Rust Runtime 与 Local Bridge、Crest 和 PRoot 分阶段构建。Gradle 使用仓库 Wrapper，Release 测试报告单独保留。签名配置从现有 Actions Secrets 读取，证书基准见 [签名约定](SIGNING.md)。
 
 Termux 离线环境按 `runtime.json` 独立交付。构建 APK 仍须初始化并编译 `termux-am` 子模块。
 
-正式 ARM64 构建须通过 enhanced PRoot 来源与实际 APK 校验、Rust Runtime/Bridge/Cloud 和 Crest 输入检查、无本地 Go Bridge 资产检查；保留 PRoot 对应源码归档。核对 APK 包名为 `ai.antigcn`，ABI 仅为 `arm64-v8a`，版本与发布提交一致，签名证书 SHA-256 与正式版基准一致。以 Android 17/ARM64 验证首次安装、原地升级，以及已有 Termux 和 Paseo 数据的保留。清理构建临时资产及临时密钥副本。
+正式 ARM64 构建须通过 enhanced PRoot 来源与实际 APK 校验、Rust Runtime/Bridge 和 Crest 输入检查、无本地 Go Bridge 资产检查；保留 PRoot 对应源码归档。核对 APK 包名为 `ai.antigcn`，ABI 仅为 `arm64-v8a`，版本与发布提交一致，签名证书 SHA-256 与正式版基准一致。以 Android 17/ARM64 验证首次安装、原地升级，以及已有 Termux 和 Paseo 数据的保留。清理构建临时资产及临时密钥副本。
 
 ## 发布到 GitHub
 

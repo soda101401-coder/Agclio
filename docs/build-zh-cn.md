@@ -34,7 +34,7 @@ git fetch upstream --tags
 ./gradlew :app:testDebugUnitTest --watch-fs
 ```
 
-ARM64 正式本地打包前，先准备与当前提交一致的 Rust Runtime、Rust Local Bridge 和 Codex Cloud 三个 ELF，并放到同一个 `jniLibs/arm64-v8a/`；Crest 放到 `app/build/crest`。三个自研 Rust 组件均继承根目录 Rust 1.99.1；Workspace 合并后 Runtime Core 和 Local Bridge 共同使用 `native/Cargo.lock` 和 `native/target`；迁移前兼容各自的 Cargo.lock。三个 build-android.sh 委托 scripts/build-rust-android.sh，Codex Cloud 保留独立依赖和 target 目录。PRoot 正式使用当前锁定 c0b2d09 + enhanced（含 0011），本地脚本未指定 bundle 时按源码锁、补丁、构建器、校验器和 minSdk 摘要复用仓库外缓存（默认 `$XDG_CACHE_HOME/agclio/native` 或 `$HOME/.cache/agclio/native`），缺失时加锁构建并记录独立 provenance 摘要；缓存命中仍完整校验。可用 `AGCLIO_NATIVE_CACHE_DIR` 自定义缓存，`AGCLIO_NATIVE_JOBS` 控制 PRoot 编译并发，或用 `--proot-dir` / `AGCLIO_PROOT_DIR` 指定已验证产物。缓存校验失败时停止，检查或移走该条缓存后重建；如本机不是锁定的 Linux x86_64 NDK 构建宿主，先在匹配宿主准备并传入 `--proot-dir=/absolute/source-bundle`。不使用旧 deb 回退，不要求隔离预览，不关闭 release variant。可以用云端工作流的原生编译步骤准备这些输入，然后在本地运行：
+ARM64 正式本地打包前，先准备与当前提交一致的 Rust Runtime、Rust Local Bridge 两个 ELF，并放到同一个 `jniLibs/arm64-v8a/`；Crest 放到 `app/build/crest`。两个自研 Rust 组件均继承根目录 Rust 1.99.1；Workspace 合并后 Runtime Core 和 Local Bridge 共同使用 `native/Cargo.lock` 和 `native/target`；迁移前兼容各自的 Cargo.lock。两个 build-android.sh 委托 scripts/build-rust-android.sh。云端任务复用已安装的 Codex CLI。PRoot 正式使用当前锁定 c0b2d09 + enhanced（含 0011），本地脚本未指定 bundle 时按源码锁、补丁、构建器、校验器和 minSdk 摘要复用仓库外缓存（默认 `$XDG_CACHE_HOME/agclio/native` 或 `$HOME/.cache/agclio/native`），缺失时加锁构建并记录独立 provenance 摘要；缓存命中仍完整校验。可用 `AGCLIO_NATIVE_CACHE_DIR` 自定义缓存，`AGCLIO_NATIVE_JOBS` 控制 PRoot 编译并发，或用 `--proot-dir` / `AGCLIO_PROOT_DIR` 指定已验证产物。缓存校验失败时停止，检查或移走该条缓存后重建；如本机不是锁定的 Linux x86_64 NDK 构建宿主，先在匹配宿主准备并传入 `--proot-dir=/absolute/source-bundle`。不使用旧 deb 回退，不要求隔离预览，不关闭 release variant。可以用云端工作流的原生编译步骤准备这些输入，然后在本地运行：
 
 ```bash
 bash scripts/build_all_apks.sh --rust-jni-dir=/absolute/path/to/jniLibs
@@ -46,10 +46,9 @@ bash scripts/build_all_apks.sh --rust-jni-dir=/absolute/path/to/jniLibs
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
 rustup target add aarch64-linux-android
 bash scripts/build-rust-android.sh core /absolute/path/to/jniLibs
-bash scripts/build-rust-android.sh codex-cloud /absolute/path/to/jniLibs
 ```
 
-自研 core 一次 Cargo 调用构建两个 Workspace 包；Cargo 自身管理增量产物，不要在普通构建前执行 clean。Cloud 保持独立，不因 Kotlin/UI 修改而重新编译；预制输入在手机端继续使用原有参数显式传入。不要把手机的 ARM64 宿主与 NDK 的 Android ARM64 目标混为一谈。
+自研 core 一次 Cargo 调用构建两个 Workspace 包；Cargo 自身管理增量产物，不要在普通构建前执行 clean。Cloud 无需单独编译；预制输入在手机端继续使用原有参数显式传入。不要把手机的 ARM64 宿主与 NDK 的 Android ARM64 目标混为一谈。
 
 - `AGCLIO_NATIVE_JOBS=2` 可限制 Cargo、Crest 和 PRoot 的编译并发；高性能 Linux 宿主可按内存提高。已有用户级 Gradle 内存与 Kotlin in-process 配置保持不变，避免在 adev 同时启动两个大 JVM。
 - 可选 `AGCLIO_USE_SCCACHE=1`，要求宿主已安装 sccache；启用时关闭该 Rust 调用的增量编译模式。默认复用 Cargo 的本地 target，不自动安装 sccache。

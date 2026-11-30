@@ -74,12 +74,6 @@ val rustRuntimeJniDir = providers.gradleProperty("rustRuntimeJniDir").orNull?.le
 }
 
 val rustCodexPackaged = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_local_bridge.so")?.isFile == true
-// The Cloud helper has its own upstream toolchain and release gate.
-val requireNativeCodexCloud = providers.gradleProperty("requireNativeCodexCloud").orElse("false").get().toBooleanStrict()
-require(!requireNativeCodexCloud || (rustCodexPackaged &&
-    rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_codex_cloud.so")?.isFile == true)) {
-    "-PrequireNativeCodexCloud=true requires the built ARM64 runtime core, local bridge and native Codex Cloud helper"
-}
 
 // One shared release keystore for CI and every local/agent checkout: an APK can only upgrade over the one
 // already installed when both the applicationId and the signing certificate match. Resolution order:
@@ -92,7 +86,6 @@ require(!requireNativeCodexCloud || (rustCodexPackaged &&
 // packaging task itself is UP-TO-DATE or restored from the build cache.
 val runtimeCoreInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_runtime_core.so")
 val localBridgeInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_local_bridge.so")
-val cloudHelperInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_codex_cloud.so")
 val crestLauncherInput = layout.buildDirectory.file("crest/jniLibs/arm64-v8a/libcrest_chroot.so").get().asFile
 val arm64Packaging = !isX86
 val enhancedSourceStaged = prootProfile == "enhanced" && prootCandidateDir != null
@@ -103,7 +96,6 @@ abstract class VerifyNativeInputsTask : DefaultTask() {
     @get:Input abstract val enhancedStaged: Property<Boolean>
     @get:Input abstract val runtimePath: Property<String>
     @get:Input abstract val bridgePath: Property<String>
-    @get:Input abstract val cloudPath: Property<String>
     @get:Input abstract val crestPath: Property<String>
 
     private fun exists(path: String): Boolean = path.isNotEmpty() && File(path).isFile
@@ -114,7 +106,6 @@ abstract class VerifyNativeInputsTask : DefaultTask() {
             "Go-free APK builds require the ARM64 Rust Runtime and Local Bridge"
         }
         if (formalRelease.get()) {
-            require(exists(cloudPath.get())) { "Formal ARM64 release requires Codex Cloud" }
             require(enhancedStaged.get()) {
                 "Formal ARM64 release requires the locked enhanced PRoot source bundle"
             }
@@ -130,7 +121,6 @@ val verifyDebugNativeInputs = tasks.register<VerifyNativeInputsTask>("verifyDebu
     enhancedStaged.set(enhancedSourceStaged)
     runtimePath.set(runtimeCoreInput?.absolutePath.orEmpty())
     bridgePath.set(localBridgeInput?.absolutePath.orEmpty())
-    cloudPath.set(cloudHelperInput?.absolutePath.orEmpty())
     crestPath.set(crestLauncherInput.absolutePath)
 }
 val verifyReleaseNativeInputs = tasks.register<VerifyNativeInputsTask>("verifyReleaseNativeInputs") {
@@ -139,7 +129,6 @@ val verifyReleaseNativeInputs = tasks.register<VerifyNativeInputsTask>("verifyRe
     enhancedStaged.set(enhancedSourceStaged)
     runtimePath.set(runtimeCoreInput?.absolutePath.orEmpty())
     bridgePath.set(localBridgeInput?.absolutePath.orEmpty())
-    cloudPath.set(cloudHelperInput?.absolutePath.orEmpty())
     crestPath.set(crestLauncherInput.absolutePath)
 }
 tasks.configureEach {
@@ -260,9 +249,10 @@ android {
 
     packaging {
       jniLibs {
+        excludes += "**/libagclio_codex_cloud.so"
         if (!isX86 || rustRuntimeJniDir != null) useLegacyPackaging = true
         keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libagclio_proot*.so")
-        if (rustRuntimeJniDir != null) keepDebugSymbols += setOf("**/libagclio_runtime_core.so", "**/libagclio_local_bridge.so", "**/libagclio_codex_cloud.so")
+        if (rustRuntimeJniDir != null) keepDebugSymbols += setOf("**/libagclio_runtime_core.so", "**/libagclio_local_bridge.so")
       }
       resources {
         excludes += "/META-INF/{AL2.0,LGPL2.1}"

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="codex_cloud_title">云端 Codex</string>
-    <string name="codex_cloud_scope">使用已登录的 Codex 账户管理云端环境和会话。当前本地运行环境需要安装原生 Cloud 组件。</string>
+    <string name="codex_cloud_scope">使用当前已安装的 Codex CLI 和登录账户管理云端任务。</string>
     <string name="codex_cloud_web">打开 Codex Cloud</string>
     <string name="codex_cloud_new">新建云端任务</string>
     <string name="codex_cloud_refresh">刷新任务</string>
@@ -43,7 +43,7 @@
     <string name="codex_native_cloud_files">文件改动</string>
     <string name="codex_native_cloud_other_item">其他云端事件</string>
     <string name="codex_native_cloud_more_history">加载更早的历史</string>
-    <string name="codex_native_cloud_workspace_entry">打开原生云端环境与会话</string>
+    <string name="codex_native_cloud_workspace_entry">打开 Codex 云端任务</string>
     <string name="codex_native_cloud_start_unknown">云端会话准备失败或结果未知，请刷新后再操作。</string>
     <string name="codex_native_cloud_live">实时连接</string>
     <string name="codex_native_cloud_detached">实时连接已断开</string>

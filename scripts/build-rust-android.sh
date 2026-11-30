@@ -3,7 +3,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ $# != 2 || $2 != /* ]]; then
-    echo "Usage: $0 {core|runtime-core|local-bridge|codex-cloud} /absolute/path/to/jniLibs" >&2
+    echo "Usage: $0 {core|runtime-core|local-bridge} /absolute/path/to/jniLibs" >&2
     exit 2
 fi
 case "$1" in
@@ -14,7 +14,7 @@ case "$1" in
             exec bash "$0" local-bridge "$2"
         fi
         components=(runtime-core local-bridge); directory="$root/native" ;;
-    runtime-core|local-bridge|codex-cloud)
+    runtime-core|local-bridge)
         components=("$1"); directory="$root/native/$1" ;;
     *) echo "Unknown native component: $1" >&2; exit 2 ;;
 esac
@@ -39,21 +39,12 @@ for tool in "$CC_aarch64_linux_android" "$CXX_aarch64_linux_android" "$AR_aarch6
     test -x "$tool" || { echo "Missing Android NDK tool: $tool" >&2; exit 2; }
 done
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
-# Keep the heavy upstream Cloud dependency graph isolated from the self-owned core.
 # Cargo owns the workspace target directory; do not force a per-member target.
 # Discover the actual lock and output paths (including CARGO_TARGET_DIR overrides).
-if [[ "$component" == codex-cloud ]]; then
-    # A caller's common CARGO_TARGET_DIR must not merge the upstream build cache.
-    export CARGO_TARGET_DIR="${AGCLIO_CLOUD_TARGET_DIR:-$root/native/codex-cloud/target}"
-fi
 metadata=$(cargo +"$toolchain" metadata --locked --no-deps --format-version 1)
 workspace=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["workspace_root"])' <<< "$metadata")
 target_dir=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])' <<< "$metadata")
 test -f "$workspace/Cargo.lock" || { echo "Missing reviewed lock: $workspace/Cargo.lock" >&2; exit 2; }
-if [[ "$component" == codex-cloud && "$workspace" != "$root/native/codex-cloud" ]]; then
-    echo "Codex Cloud must retain its independent workspace" >&2
-    exit 2
-fi
 # Keep existing caller settings; bound parallelism explicitly on constrained hosts.
 if [[ -n "${AGCLIO_NATIVE_JOBS:-}" ]]; then
     [[ "$AGCLIO_NATIVE_JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid AGCLIO_NATIVE_JOBS" >&2; exit 2; }

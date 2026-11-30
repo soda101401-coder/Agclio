@@ -39,7 +39,15 @@ class NativeInventoryTests(unittest.TestCase):
         self.assertTrue(any("Retired local Go Bridge asset" in e for e in result["static_failures"]))
         self.assertFalse(any("Missing or duplicate required member: assets/bin/agy_ide_bridge" in e
                              for e in result["static_failures"]))
-        self.assertTrue(any("libagclio_codex_cloud.so" in e for e in result["static_failures"]))
+        self.assertFalse(any("libagclio_codex_cloud.so" in e for e in result["static_failures"]))
+
+    def test_formal_inventory_rejects_retired_cloud_helper(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as out:
+            out.writestr(ROOT + "libagclio_codex_cloud.so", fake())
+        with zipfile.ZipFile(buf) as apk:
+            result = audit(apk)
+        self.assertIn("Retired standalone Codex Cloud helper in APK", result["static_failures"])
 
     def test_formal_inventory_rejects_raw_retired_bridge_assets(self):
         paths = ("assets/bin/agy_ide_bridge", "assets/bin/agy_ide_bridge_linux")

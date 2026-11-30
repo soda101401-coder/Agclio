@@ -1,7 +1,5 @@
 [workspace]
 members = ["runtime-core", "local-bridge"]
-# The upstream Codex graph remains a standalone package and lockfile.
-exclude = ["codex-cloud"]
 resolver = "3"
 
 [workspace.package]

@@ -7,10 +7,6 @@ on:
         description: Build an isolated on-device runtime test package
         type: boolean
         default: false
-      native_codex_cloud:
-        description: Include native Codex Cloud helper (requires reviewed Cargo.lock)
-        type: boolean
-        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
@@ -85,35 +81,6 @@ jobs:
           rustc --version
           bash scripts/build-rust-android.sh core "$RUNNER_TEMP/agclio-rust-jni"
 
-      - name: Restore Codex Cloud Android helper cache
-        if: inputs.native_codex_cloud
-        id: codex-cloud-cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so
-          key: codex-cloud-android-arm64-api28-ndk28.2.13676358-rust-${{ hashFiles('rust-toolchain.toml', 'scripts/build-rust-android.sh', 'native/runtime-core/verify_elf.py', 'native/codex-cloud/Cargo.toml', 'native/codex-cloud/Cargo.lock', 'native/codex-cloud/src/**', 'native/codex-cloud/build-android.sh', 'native/codex-cloud/build.rs', '.cargo/config.toml', '.cargo/config', 'native/.cargo/config.toml', 'native/.cargo/config', 'native/codex-cloud/.cargo/**') }}
-      - name: Restore independent Cloud dependency compilation cache
-        if: inputs.native_codex_cloud && steps.codex-cloud-cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/codex-cloud/target
-          key: cloud-deps-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/codex-cloud/Cargo.lock', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/codex-cloud/Cargo.toml', 'native/codex-cloud/src/**', 'native/codex-cloud/build.rs') }}
-          restore-keys: |
-            cloud-deps-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/codex-cloud/Cargo.lock', 'scripts/build-rust-android.sh') }}-
-      - name: Build native Codex Cloud helper (explicit opt-in)
-        if: inputs.native_codex_cloud
-        run: |
-          set -euo pipefail
-          test -f native/codex-cloud/Cargo.lock || { echo "::error::Review and commit native/codex-cloud/Cargo.lock first"; exit 1; }
-          if [[ "${{ steps.codex-cloud-cache.outputs.cache-hit }}" != true ]]; then
-            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-            bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
-          fi
-          python3 native/runtime-core/verify_elf.py "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so"
-
       - name: Resolve Crest compiler identity
         id: crest-toolchain
         run: |
@@ -176,7 +143,6 @@ jobs:
       - name: Build ARM64 debug APK
         env:
           ISOLATED_PREVIEW: ${{ inputs.isolated_preview }}
-          NATIVE_CODEX_CLOUD: ${{ inputs.native_codex_cloud }}
         run: |
           set -euo pipefail
           extra=()
@@ -185,7 +151,7 @@ jobs:
             extra+=(-PisolatedRuntimePreview=true)
             application_id=ai.antexec
           fi
-          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256" -PrequireNativeCodexCloud="$NATIVE_CODEX_CLOUD" "${extra[@]}"
+          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256" "${extra[@]}"
           apk=app/build/outputs/apk/debug/antiGem-debug.apk
           python3 - "$apk" <<'PY'
           import sys, zipfile
@@ -203,10 +169,6 @@ jobs:
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
           python3 native/runtime-core/verify_elf.py \
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_local_bridge.so" "$apk"
-          if [[ "$NATIVE_CODEX_CLOUD" == true ]]; then
-            python3 native/runtime-core/verify_elf.py \
-              "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so" "$apk"
-          fi
           badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
           grep -Fq "package: name='$application_id'" <<< "$badging"
           grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"
