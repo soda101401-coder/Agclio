@@ -307,3 +307,7 @@ Rust Host 支持固定 app-private home、HOME inode/dev 核对和 Termux 原生
 - 旧 .antigem 原生 ZIP 兼容：本地导入导出不请求 Go，复用 Rust Hub 已确认的停止、选定环境 HOME、Linux lease、同代次重新绑定；Android 原生 ZIP/SQLite 负责应用文件交换及原摘要索引更新，避免引入新的 SQLite 运行时或重写 CLI。仅接受单会话白名单目录及数据库/摘要注解，限制输入、展开大小、条目及深度，拒绝覆盖已有会话、重定向路径、硬链接及重复条目。先暂存完整内容，再写入摘要事务并发布；失败尽量回滚本次发布，进程强杀/设备掉电跨文件与数据库原子性尚待验收。JSONL 分享预览与旧远程 ZIP HTTP 路径保留。未构建、未运行测试。
 
 - 原生会话包临界区追加 Rust 宿主 generation 绑定 reserve/release-store，持有原 Hub 内核 flock 直到 Android ZIP/SQLite 操作结束；期间禁止重新绑定或 Go 管理所有权竞争。释放失败不假定成功，不重复数据写入。外部用户自行启动且不遵守所有权锁的 CLI 不在应用监管范围内。未构建、未运行测试。
+
+- AGY Hub 正式启动补漏：Termux 默认 ~/.local/bin/agy 先展开已选 HOME，再按实际 ELF ABI/libc 解析。复用共同分支已有 glibcStdioPlan（含 LD_PRELOAD/LD_AUDIT 清理和已验证 loader/shim），不新增 loader 或执行器；Rust bind 仅允许直接 ELF 或固定 Termux ld-linux --library-path 前缀，并只校验/复制/补丁实际 AGY ELF 参数，Linux guest 仍走原租约和固定镜像路径。未构建、未运行测试，实际 Android loader 与监听归属仍待真机验收。
+
+- **正式版运行阻塞（待解决）**：AGY Hub 当前 `agy_hub_owner::owned_listeners` 通过 `/proc/<pid>/net/tcp{,6}` 确认监听 socket 属于受管进程树；Android 10+ 普通应用存在平台级 proc 网络表访问限制（官方：https://developer.android.com/about/versions/10/privacy/changes#proc-net-filesystem；AOSP 策略：https://android.googlesource.com/platform/system/sepolicy/+/refs/heads/android14-qpr3-s9-release/public/app.te；Termux Android 13 实例：https://github.com/termux/termux-app/issues/4138）。即使 CLI 启动成功，probe 也可能始终失败，Termux 和非 root guest 均不能假定可读取。正式版必须验证替代的进程绑定认证契约；社区观察到 `--csrf_token` 与原生 daemon discovery 元数据，但当前目标 AGY 版本的 Hub 支持、文件生成及身份绑定尚未验证。不以端口可连、普通 HTTP 200 或未经绑定的 CSRF 候选作为所有权证明，不以 Go 回退掩盖。未构建、未运行真机测试。

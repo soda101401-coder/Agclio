@@ -22,6 +22,7 @@ internal object RustAgyHubRuntime {
         val digest: String,
         val framedToken: String,
         val guest: Guest? = null,
+        val imageArgIndex: Int = 0,
     ) {
         fun abandon() { guest?.close() }
     }
@@ -134,10 +135,14 @@ internal object RustAgyHubRuntime {
         check(runtime is RuntimeEnvironment.Termux && runtime.isInstalled) {
             "Hub preview requires the installed Termux runtime"
         }
-        val source = File(runtime.resolveExecutable(name.ifBlank { "agy" }, runtime.homePath)).canonicalFile
-        val elf = RuntimeElf.read(source) ?: error("Hub preview requires a direct ELF executable")
-        check(elf.abi in Build.SUPPORTED_ABIS && (elf.interpreter == null || elf.libc == RuntimeLibc.BIONIC)) {
-            "Hub preview does not support this CLI loader"
+        val configured = name.ifBlank { "agy" }
+        val expanded = if (configured.startsWith("~/")) File(runtime.homePath, configured.removePrefix("~/")).path
+            else configured
+        val source = File(runtime.resolveExecutable(expanded, runtime.homePath)).canonicalFile
+        val elf = RuntimeElf.read(source) ?: error("Rust Hub requires a direct ELF executable")
+        check(elf.abi in Build.SUPPORTED_ABIS &&
+            (elf.interpreter == null || elf.libc in setOf(RuntimeLibc.BIONIC, RuntimeLibc.GLIBC))) {
+            "Rust Hub does not support this CLI loader"
         }
         return source
     }
@@ -168,8 +173,13 @@ internal object RustAgyHubRuntime {
                 add("--add-dir="+directory.canonicalPath)
             }
         }
-        return Plan(runtime.identity, args, home, env, port, fingerprint(source),
-            AuthPreferences.getInstance(context).getSecurityTokenSync())
+        // Reuse the same validated glibc loader and syscall shim as ACP.
+        // Only the AGY image argument is patched by the Rust host, never ld-linux.
+        val loader = TermuxProcessEnvironment.glibcStdioPlan(context, source, args.drop(1))
+        val launchEnv = env.toMutableMap().also { loader?.sanitize(it) }
+        return Plan(runtime.identity, loader?.argv ?: args, home, launchEnv, port, fingerprint(source),
+            AuthPreferences.getInstance(context).getSecurityTokenSync(),
+            imageArgIndex = if (loader == null) 0 else 3)
     }
 
     private fun fingerprint(source: File): String {

@@ -32,6 +32,8 @@ struct Bind {
     source_sha256: String,
     framed_token: String,
     #[serde(default)]
+    image_arg_index: usize,
+    #[serde(default)]
     guest: Option<GuestBinding>,
 }
 
@@ -139,10 +141,29 @@ impl Host {
             return Err(io::Error::other("Previous Hub must stop and be reaped"));
         }
         let mut plan = request.plan;
-        let direct = plan.argv.first().map(PathBuf::from)
-            .ok_or_else(|| io::Error::other("Missing Hub executable"))?;
         let guest_paths = request.guest.as_ref().map(|guest| guest.paths(&self.directory)).transpose()?;
         let base = self.directory.parent().ok_or_else(|| io::Error::other("Missing app directory"))?;
+        let image_arg_index = request.image_arg_index;
+        // The existing Android launch adapter validates the loader ELF and
+        // shim. Check the local-only prefix contract again before replacing
+        // the image argument. Do not allow an arbitrary shell/loader prefix.
+        if image_arg_index != 0 {
+            if guest_paths.is_some() || image_arg_index != 3 || plan.argv.len() < 5 ||
+                plan.argv[1] != "--library-path" || plan.env.contains_key("LD_PRELOAD") {
+                return Err(io::Error::other("Invalid Termux Hub loader plan"));
+            }
+            let library = base.join("usr/glibc/lib").canonicalize()?;
+            let loader = PathBuf::from(&plan.argv[0]);
+            if !matches!(loader.file_name().and_then(|v| v.to_str()),
+                Some("ld-linux-aarch64.so.1" | "ld-linux-x86-64.so.2")) ||
+                PathBuf::from(&plan.argv[2]).canonicalize()? != library ||
+                loader.canonicalize()?.parent() != Some(library.as_path()) ||
+                !loader.is_file() {
+                return Err(io::Error::other("Unexpected Termux Hub loader"));
+            }
+        }
+        let direct = plan.argv.get(image_arg_index).map(PathBuf::from)
+            .ok_or_else(|| io::Error::other("Missing Hub executable"))?;
         let account_home = match &request.guest {
             Some(guest) => base.join("linux-runtimes").join(&guest.distro).join("rootfs/root"),
             None => base.join("home"),
@@ -182,7 +203,7 @@ impl Host {
         let status = if let Some(record) = record.as_deref() {
             self.manager.start(plan, lease, image, Some((GUEST_IMAGE, record))).await?
         } else {
-            plan.argv[0] = image.path().to_str()
+            plan.argv[image_arg_index] = image.path().to_str()
                 .ok_or_else(|| io::Error::other("Invalid Hub executable path"))?.to_owned();
             self.manager.start(plan, lease, image, None).await?
         };
