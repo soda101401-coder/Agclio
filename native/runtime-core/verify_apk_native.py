@@ -1,7 +1,8 @@
 """Manual, offline ARM64 APK native inventory; never executes an ELF.
 
 Reuses verify_elf without changing its pinned PRoot provenance contract.
-Not invoked by Gradle or CI. Geometry is not device acceptance.
+Formal release scripts invoke this offline inventory after APK creation.
+Geometry and symbol observations are not device acceptance.
 """
 import argparse
 import hashlib

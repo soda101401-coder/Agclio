@@ -2,11 +2,6 @@ name: Publish Agclio ARM64 APK
 
 on:
   workflow_dispatch:
-    inputs:
-      native_codex_cloud:
-        description: Include native Codex Cloud helper (requires reviewed Cargo.lock)
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -91,8 +86,7 @@ jobs:
           python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge native/runtime-core/target/debug/agclio-runtime-core
           bash native/local-bridge/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
 
-      - name: Build native Codex Cloud helper (explicit opt-in)
-        if: inputs.native_codex_cloud
+      - name: Build required native Codex Cloud helper
         run: |
           set -euo pipefail
           test -f native/codex-cloud/Cargo.lock || { echo "::error::Review and commit native/codex-cloud/Cargo.lock first"; exit 1; }
@@ -124,7 +118,6 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ vars.RELEASE_KEY_ALIAS || 'antigem' }}
-          NATIVE_CODEX_CLOUD: ${{ inputs.native_codex_cloud }}
           APK_VERSION: ${{ steps.version.outputs.name }}
           APK_CODE: ${{ steps.version.outputs.code }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
@@ -144,7 +137,7 @@ jobs:
             echo "::error::Signing key does not match the installed Agclio release certificate"
             exit 1
           }
-          ./gradlew :app:assembleRelease -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256" -PrequireNativeCodexCloud="$NATIVE_CODEX_CLOUD"
+          ./gradlew :app:assembleRelease -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256" -PrequireNativeCodexCloud=true
 
           mkdir -p output
           apk="output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
@@ -155,10 +148,10 @@ jobs:
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
           python3 native/runtime-core/verify_elf.py \
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_local_bridge.so" "$apk"
-          if [[ "$NATIVE_CODEX_CLOUD" == true ]]; then
-            python3 native/runtime-core/verify_elf.py \
-              "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so" "$apk"
-          fi
+          python3 native/runtime-core/verify_elf.py \
+            "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so" "$apk"
+          python3 native/runtime-core/verify_apk_native.py "$apk" --ndk "$ANDROID_HOME/ndk/28.2.13676358" --api 35 > output/native-inventory.json
+          tar -czf "output/Agclio-$RELEASE_TAG-proot-source.tar.gz" -C "$AGCLIO_PROOT_DIR" sources assets/proot
           tools="$ANDROID_HOME/build-tools/36.0.0"
           cert_info=$("$tools/apksigner" verify --print-certs "$apk")
           actual_cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$cert_info")
@@ -190,17 +183,18 @@ jobs:
             exit 1
           fi
           apk="output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
-          gh release create "$RELEASE_TAG" "$apk" "output/Agclio-$RELEASE_TAG-mapping.zip" \
+          gh release create "$RELEASE_TAG" "$apk" "output/Agclio-$RELEASE_TAG-mapping.zip" "output/Agclio-$RELEASE_TAG-proot-source.tar.gz" \
             --target "$GITHUB_SHA" --draft --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/apk-release-notes.md"
           gh release view "$RELEASE_TAG" --json isDraft,targetCommitish,assets > "$RUNNER_TEMP/agclio-draft.json"
-          python3 - "$RUNNER_TEMP/agclio-draft.json" "$apk" <<'PY'
+          python3 - "$RUNNER_TEMP/agclio-draft.json" "$apk" "output/Agclio-$RELEASE_TAG-proot-source.tar.gz" <<'PY'
           import json, os, sys
           from pathlib import Path
           metadata = json.loads(Path(sys.argv[1]).read_text())
           apk = Path(sys.argv[2])
           if not metadata["isDraft"] or metadata["targetCommitish"] != os.environ["GITHUB_SHA"]:
               raise SystemExit("Draft does not target the verified source commit")
-          if not any(asset["name"] == apk.name and asset["size"] == apk.stat().st_size for asset in metadata["assets"]):
-              raise SystemExit("Draft is missing the verified APK attachment")
+          for file in (apk, Path(sys.argv[3])):
+              if not any(asset["name"] == file.name and asset["size"] == file.stat().st_size for asset in metadata["assets"]):
+                  raise SystemExit("Draft is missing required attachment: " + file.name)
           PY
           gh release edit "$RELEASE_TAG" --draft=false --latest

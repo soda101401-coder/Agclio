@@ -95,6 +95,20 @@ require(!requireNativeCodexCloud || (rustCodexPackaged &&
 // already installed when both the applicationId and the signing certificate match. Resolution order:
 // $ANTIGEM_KEYSTORE (absolute path, see docs/SIGNING.md), then app/release.jks.
 // Defined outside android {} and kept as a plain path so the configuration cache can serialise it.
+// Release cannot silently omit native services. Debug/IDE configuration remains usable.
+if (!isX86) {
+    tasks.configureEach {
+        if (name == "preReleaseBuild") doFirst {
+            require(rustCodexPackaged &&
+                rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_codex_cloud.so")?.isFile == true) {
+                "Formal ARM64 release requires Rust Runtime, Rust Local Bridge and Codex Cloud"
+            }
+            require(layout.buildDirectory.get().asFile.resolve("crest/jniLibs/arm64-v8a/libcrest_chroot.so").isFile) {
+                "Formal ARM64 release requires the pinned Crest launcher"
+            }
+        }
+    }
+}
 val releaseKeystorePath = System.getenv("ANTIGEM_KEYSTORE")?.trim()?.takeIf { it.isNotEmpty() }
     ?: file("release.jks").absolutePath
 

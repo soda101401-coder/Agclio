@@ -59,6 +59,9 @@ if [[ "$ABI" == arm64 ]]; then
         "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_shmem.so"
         "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_talloc.so"
     )
+    if [[ "$MODE" == release ]]; then
+        RUNTIME_LIBRARIES+=("$RUST_JNI_DIR/arm64-v8a/libagclio_codex_cloud.so")
+    fi
     missing=0
     for library in "${RUNTIME_LIBRARIES[@]}"; do
         if [[ ! -s "$library" || ! -r "$library" ]]; then
@@ -89,6 +92,9 @@ verify_runtime_apk() {
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}" "$1"
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}" "$1"
     python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST" --apk "$1"
+    if [[ "$MODE" == release ]]; then
+        python3 "$ROOT_DIR/native/runtime-core/verify_apk_native.py" "$1" > "$OUTPUT_DIR/native-inventory.json"
+    fi
 }
 
 if [[ "$MODE" == release ]]; then
@@ -122,6 +128,7 @@ BRIDGE_ARCH="arm64"
 GRADLE_ARGS=(-Pabi="${ABI}")
 if [[ "$ABI" == arm64 ]]; then
     GRADLE_ARGS+=("-PrustRuntimeJniDir=$RUST_JNI_DIR" -PprootProfile=enhanced "-PprootCandidateDir=$PROOT_DIR" "-PprootProvenanceSha256=$PROOT_DIGEST")
+    if [[ "$MODE" == release ]]; then GRADLE_ARGS+=(-PrequireNativeCodexCloud=true); fi
 fi
 # The phone's adev setup disables file watching. On local F2FS, retaining
 # Gradle's file snapshots avoids rescanning app inputs in the same daemon.
@@ -169,6 +176,9 @@ if [[ "${MODE}" == "release" ]]; then
         exit 1
     fi
     # the release asset; the in-app updater downloads releases/download/v<version>/AntiGem-v<version><suffix>.apk
+    if [[ "$ABI" == arm64 ]]; then
+        tar -czf "${OUTPUT_DIR}/Agclio-v${VERSION_NAME}-proot-source.tar.gz" -C "$PROOT_DIR" sources assets/proot
+    fi
     cp "$RELEASE_APK" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}.apk"
 else
     echo "🔨 Compiling Debug (:app:assembleDebug)..."
