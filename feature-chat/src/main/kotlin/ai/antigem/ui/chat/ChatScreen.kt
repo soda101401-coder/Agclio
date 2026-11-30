@@ -418,6 +418,9 @@ fun ChatScreen(
     val observedAgyAcpAccount by viewModel.acpBackend.agyAcpAccount.collectAsState()
     val agyAcpAccount = observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpRuntime.id }
     val isAgyAcpChat = currentConv?.acpProvider == "agy"
+    LaunchedEffect(agyAcpRuntime.id, agyAcpAccount?.email, agyAcpAccount?.verifiedSession) {
+        nativeChildrenConversation = null
+    }
     LaunchedEffect(currentConv?.id, isAgyAcpChat, agyAcpAccount?.verifiedSession, agyAcpAccount?.runtimeId) {
         // A successful login starts a fresh ACP connection to the same conversation.
         if (isAgyAcpChat && agyAcpAccount?.verifiedSession == true) {
