@@ -95,6 +95,19 @@ async fn select(State(host): State<Host>, mut request: Request, next: Next) -> R
         return next.run(request).await;
     }
     if request.uri().path() == "/api/codex/status" {
+        // Do not report an idle host while a bind/stop operation is in flight.
+        let Ok(_operation) = host.operations.try_lock() else {
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({
+                "success": false, "error": "Codex binding is changing"
+            }))).into_response();
+        };
+        // Recheck after the operation gate: a bind may have completed since
+        // the initial captured selection.
+        if host.active.lock().await.is_some() {
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({
+                "success": false, "error": "Codex binding changed"
+            }))).into_response();
+        }
         return Json(json!({"success": true, "running": false, "bound": false})).into_response();
     }
     (StatusCode::SERVICE_UNAVAILABLE, Json(json!({

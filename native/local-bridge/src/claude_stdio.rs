@@ -505,6 +505,29 @@ impl Host {
     }
 }
 
+/// Metadata only: no prompt, stream replay, configuration, or credentials.
+async fn inventory(State(host): State<Host>) -> Response {
+    let Ok(sessions) = host.sessions.try_lock() else {
+        return fail(StatusCode::SERVICE_UNAVAILABLE, "Claude session inventory is changing");
+    };
+    let mut entries = Vec::with_capacity(sessions.len());
+    for (id, instance) in sessions.iter() {
+        let Ok(stream) = instance.stream.try_lock() else {
+            return fail(StatusCode::SERVICE_UNAVAILABLE, "Claude session state is changing");
+        };
+        let reaped = *instance.reaped.borrow();
+        entries.push(json!({
+            "id": id, "generation": instance.generation,
+            "live": stream.live, "reaped": reaped,
+            "stopping": *instance.stop.borrow(),
+            "nativeInitialized": stream.initialized,
+            "pendingTurns": stream.pending_turns(),
+            "exitCode": stream.exit_code,
+        }));
+    }
+    response(StatusCode::OK, json!({"success":true,"sessions":entries}))
+}
+
 async fn bind(State(host): State<Host>, Path(id): Path<String>, Json(plan): Json<Launch>) -> Response {
     // Do not cancel a process launch when the HTTP client disconnects.
     match tokio::spawn(async move { host.bind(id,plan).await }).await {
@@ -679,6 +702,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         for instance in sessions.values() { instance.stop.send_replace(true); }
     });
     Ok(Router::new()
+        .route("/api/local/claude/inventory",get(inventory))
         .route("/api/local/claude/{id}/bind",post(bind))
         .route("/api/local/claude/{id}/send",post(send))
         .route("/api/local/claude/{id}/events",get(events))
