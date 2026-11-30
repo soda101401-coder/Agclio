@@ -229,3 +229,7 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 - 参考：Rust std 文件系统 TOCTOU 说明 https://doc.rust-lang.org/std/fs/；Git restore/clean/status 官方文档 https://git-scm.com/docs/git-restore https://git-scm.com/docs/git-clean https://git-scm.com/docs/git-status；Termux HOME/PREFIX 布局 https://github.com/termux/termux-packages/wiki/Termux-file-system-layout 。未构建、未运行测试。
 
 - 本轮远端静态复核发现并清理了接口替换时重复生成的声明，提交前重新核对 Rust 结构及路由入口；仍未执行构建或测试。
+
+### Git 错误结果收口（官方命令语义）
+- Git `branches`、`log`、commit details/content 不再把命令执行失败转成空列表或“commit not found”；只在 `rev-list @{upstream}` 明确报告无 upstream 时回退到本地未推送估算，其他错误透传。Git command 非零退出使用 422，执行器不可用使用 503；状态页解析错误并显示详细提示。固定 `LC_ALL/LANG=C`，使需识别的 Git 诊断保持稳定。
+- 官方依据：`git config get` 在键不存在时退出码 1，配置文件损坏/不可读属于其他错误；porcelain v1 保证脚本兼容，`-z` 对重命名路径使用 NUL 分隔。https://git-scm.com/docs/git-config https://git-scm.com/docs/git-status 。

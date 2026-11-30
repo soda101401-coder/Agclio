@@ -50,6 +50,8 @@ async fn run_git(dir: &str, args: &[&str]) -> Result<(bool, String, String), Str
         .arg(dir)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .env("LANG", "C")
         .kill_on_drop(true)
         .output()
         .await
@@ -222,17 +224,15 @@ fn action_response(res: Result<(bool, String, String), String>) -> Response {
             "output": if stdout.is_empty() { stderr } else { stdout },
         }))
         .into_response(),
-        Ok((false, stdout, stderr)) => Json(json!({
+        Ok((false, stdout, stderr)) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({
             "success": false,
             "output": stdout,
             "error": if stderr.is_empty() { "git command failed".to_owned() } else { stderr },
-        }))
-        .into_response(),
+        }))).into_response(),
         Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"success": false, "error": e})),
-        )
-            .into_response(),
+        ).into_response(),
     }
 }
 
@@ -337,30 +337,23 @@ pub async fn git_config_set(Json(req): Json<GitSetConfigReq>) -> Response {
 }
 
 pub async fn git_branches(Query(q): Query<ProjectQuery>) -> Response {
-    let (_, out, _) = run_git(
-        &q.project,
-        &["branch", "-a", "--format=%(HEAD)|%(refname:short)|%(refname)"],
-    )
-    .await
-    .unwrap_or((false, String::new(), String::new()));
-    let mut branches = Vec::new();
-    for line in out.lines() {
-        let mut parts = line.splitn(3, '|');
-        let head = parts.next().unwrap_or("");
-        let name = parts.next().unwrap_or("");
-        let full = parts.next().unwrap_or("");
-        if name.is_empty() || name.ends_with("/HEAD") {
-            continue;
-        }
-        branches.push(GitBranchInfo {
-            name: name.to_owned(),
-            is_current: head == "*",
-            is_remote: full.starts_with("refs/remotes/"),
-        });
+    let out=match run_git(&q.project,&["branch","-a","--format=%(HEAD)|%(refname:short)|%(refname)"]).await {
+        Ok((true,out,_))=>out,
+        other=>return action_response(other),
+    };
+    let mut branches=Vec::new();
+    for line in out.lines(){
+        let mut parts=line.splitn(3,'|');
+        let head=parts.next().unwrap_or("");
+        let name=parts.next().unwrap_or("");
+        let full=parts.next().unwrap_or("");
+        if name.is_empty()||name.ends_with("/HEAD"){continue}
+        branches.push(GitBranchInfo{name:name.to_owned(),is_current:head=="*",is_remote:full.starts_with("refs/remotes/")});
     }
-    Json(json!({"success": true, "branches": branches})).into_response()
+    Json(json!({"success":true,"branches":branches})).into_response()
 }
 
+pub async fn git_checkout
 pub async fn git_checkout(Json(req): Json<GitActionReq>) -> Response {
     if req.branch.trim().is_empty() || req.branch.starts_with('-') {
         return (
@@ -549,48 +542,36 @@ fn default_log_limit() -> usize {
 }
 
 pub async fn git_log(Query(q): Query<GitLogQuery>) -> Response {
-    let limit = q.limit.clamp(1, 200).to_string();
-    let skip = q.skip.to_string();
-    let (_, out, _) = run_git(
-        &q.project,
-        &[
-            "log",
-            "-n",
-            &limit,
-            "--skip",
-            &skip,
-            "--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s",
-        ],
-    )
-    .await
-    .unwrap_or((false, String::new(), String::new()));
-    let unpushed = if out.is_empty() { String::new() } else {
-        match run_git(&q.project, &["rev-list", "@{upstream}..HEAD"]).await {
-            Ok((true, hashes, _)) => hashes,
-            _ => match run_git(&q.project, &["rev-list", "HEAD", "--not", "--remotes"]).await {
-                Ok((true, hashes, _)) => hashes,
-                other => return action_response(other),
+    let limit=q.limit.clamp(1,200).to_string();
+    let skip=q.skip.to_string();
+    let out=match run_git(&q.project,&["log","-n",&limit,"--skip",&skip,"--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s"]).await {
+        Ok((true,out,_))=>out,
+        other=>return action_response(other),
+    };
+    let unpushed=if out.is_empty(){String::new()}else{
+        match run_git(&q.project,&["rev-list","@{upstream}..HEAD"]).await{
+            Ok((true,hashes,_))=>hashes,
+            Ok((false,_,error)) if error.contains("no upstream") => match run_git(&q.project,&["rev-list","HEAD","--not","--remotes"]).await{
+                Ok((true,hashes,_))=>hashes,
+                other=>return action_response(other),
             },
+            other=>return action_response(other),
         }
     };
-    let unpushed: std::collections::HashSet<&str> = unpushed.lines().collect();
-    let mut logs = Vec::new();
-    for line in out.lines() {
-        let parts: Vec<&str> = line.split('\x1f').collect();
-        if parts.len() == 5 {
-            logs.push(GitCommitLog {
-                hash: parts[0].to_owned(),
-                short_hash: parts[1].to_owned(),
-                author: parts[2].to_owned(),
-                date: parts[3].to_owned(),
-                message: parts[4].to_owned(),
-                is_unpushed: unpushed.contains(parts[0]),
-            });
+    let unpushed:std::collections::HashSet<&str>=unpushed.lines().collect();
+    let mut logs=Vec::new();
+    for line in out.lines(){
+        let parts:Vec<&str>=line.split('\x1f').collect();
+        if parts.len()==5{
+            logs.push(GitCommitLog{hash:parts[0].to_owned(),short_hash:parts[1].to_owned(),author:parts[2].to_owned(),
+                date:parts[3].to_owned(),message:parts[4].to_owned(),is_unpushed:unpushed.contains(parts[0])});
         }
     }
-    Json(json!({"success": true, "commits": logs})).into_response()
+    Json(json!({"success":true,"commits":logs})).into_response()
 }
 
+#[derive(Deserialize)]
+pub struct GitCommitQuery
 #[derive(Deserialize)]
 pub struct GitCommitQuery {
     pub project: String,
@@ -608,12 +589,15 @@ fn invalid_commit() -> Response {
 
 pub async fn git_commit_details(Query(q): Query<GitCommitQuery>) -> Response {
     if !valid_commit_hash(&q.hash) { return invalid_commit(); }
-    let (_, meta, _) = run_git(
+    let meta = match run_git(
         &q.project,
         &["show", "-s", "--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%b", &q.hash],
-    )
-    .await
-    .unwrap_or((false, String::new(), String::new()));
+    ).await {
+        Ok((true, meta, _)) => meta,
+        Ok((false, _, error)) if error.contains("bad object") || error.contains("unknown revision") =>
+            return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":"commit not found"}))).into_response(),
+        other => return action_response(other),
+    };
     let parts: Vec<&str> = meta.splitn(6, '\x1f').collect();
     if parts.len() < 5 {
         return (
@@ -667,17 +651,12 @@ pub async fn git_commit_diff(Query(q): Query<GitCommitQuery>) -> Response {
 }
 
 pub async fn git_commit_content(Query(q): Query<GitCommitQuery>) -> Response {
-    if !valid_commit_hash(&q.hash) { return invalid_commit(); }
-    let spec = format!("{}:{}", q.hash, q.path);
-    let (ok, content, err) = run_git(&q.project, &["show", &spec])
-        .await
-        .unwrap_or((false, String::new(), "git failed".to_owned()));
-    if !ok {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({"success": false, "error": err})),
-        )
-            .into_response();
+    if !valid_commit_hash(&q.hash){return invalid_commit();}
+    let spec=format!("{}:{}",q.hash,q.path);
+    match run_git(&q.project,&["show",&spec]).await{
+        Ok((true,content,_))=>Json(json!({"success":true,"content":content})).into_response(),
+        Ok((false,_,error)) if error.contains("does not exist in") =>
+            (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error}))).into_response(),
+        other=>action_response(other),
     }
-    Json(json!({"success": true, "content": content})).into_response()
 }

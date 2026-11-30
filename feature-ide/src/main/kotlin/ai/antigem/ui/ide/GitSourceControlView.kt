@@ -118,7 +118,11 @@ fun GitSourceControlView(
         scope.launch {
             val s = GitApiClient.getStatus(projPath)
             status = s
-            if (s != null && s.isGitRepo) {
+            if (!s?.error.isNullOrBlank()) {
+                executionError = Pair("Git status read failed", s?.error ?: "Git status read failed")
+                branches = emptyList()
+                commitLogs = emptyList()
+            } else if (s != null && s.isGitRepo) {
                 branches = GitApiClient.getBranches(projPath)
                 commitLogs = GitApiClient.getLog(projPath, 20)
             } else {
