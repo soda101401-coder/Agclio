@@ -74,12 +74,18 @@ object ProjectMemoryIndex {
     }
 }
 
-/** Shared instructions and AGY-specific instructions are separate native targets.
- *  AGY loads both; a dedicated target is additive, not an authorization boundary.
+/** Dedicated native targets are additive, not authorization boundaries.
+ *  Never manufacture an AGENTS.override.md, which would hide existing project rules.
  */
 enum class ProjectMemoryTarget(val label: String, internal val kind: AgyNativeConfigKind) {
-    SHARED("公共 · AGENTS.md", AgyNativeConfigKind.AGENTS_MD),
-    AGY("AGY · GEMINI.md", AgyNativeConfigKind.GEMINI_MD)
+    SHARED("公共", AgyNativeConfigKind.AGENTS_MD),
+    AGY("AGY", AgyNativeConfigKind.GEMINI_MD),
+    CLAUDE("Claude", AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY);
+
+    fun overlappingTargets(): List<ProjectMemoryTarget> = when (this) {
+        SHARED -> listOf(AGY, CLAUDE)
+        AGY, CLAUDE -> listOf(SHARED)
+    }
 }
 
 class ProjectMemoryDistributor(context: Context) {
@@ -123,15 +129,21 @@ class ProjectMemoryDistributor(context: Context) {
             verify(storageScope)
             val target = inspect(project, storageScope, destination)
             val refs = selected.map { ProjectMemoryIndex.reference(it, project) }
-            if (destination == ProjectMemoryTarget.AGY && refs.isNotEmpty()) {
-                val shared = inspect(project, storageScope, ProjectMemoryTarget.SHARED)
-                check(refs.none { it in ProjectMemoryIndex.references(shared.text) }) {
-                    "所选记忆已在公共 AGENTS.md 中发布，AGY 会同时读取两份指令，请勿重复分配。"
-                }
-            }
+            verifyNoOverlap(project, storageScope, destination, refs)
             val text = ProjectMemoryIndex.render(target.text, refs)
             Preview(project, storageScope, selected.toList(), target, text)
         }
+
+    private suspend fun verifyNoOverlap(project: String, storageScope: String,
+        destination: ProjectMemoryTarget, refs: List<String>) {
+        if (refs.isEmpty()) return
+        for (other in destination.overlappingTargets()) {
+            val snapshot = inspect(project, storageScope, other)
+            check(refs.none { it in ProjectMemoryIndex.references(snapshot.text) }) {
+                "所选记忆已在 ${other.label} 索引发布，请先撤销重复引用。"
+            }
+        }
+    }
 
     suspend fun publish(preview: Preview): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
         verify(preview.storageScope, preview.target.runtimeId)
@@ -158,17 +170,9 @@ class ProjectMemoryDistributor(context: Context) {
             check(result.exitCode == 0) { "所选记忆在当前 CLI 运行环境不可读，或存在符号链接；未写入项目指令。" }
         }
         verify(preview.storageScope, preview.target.runtimeId)
-        if (preview.target.kind == AgyNativeConfigKind.GEMINI_MD && preview.selected.isNotEmpty()) {
-            val shared = inspect(preview.project, preview.storageScope, ProjectMemoryTarget.SHARED)
-            check(preview.selected.none { ProjectMemoryIndex.reference(it, preview.project) in ProjectMemoryIndex.references(shared.text) }) {
-                "公共索引已改变，请重新预览，避免重复分配。"
-            }
-        } else if (preview.target.kind == AgyNativeConfigKind.AGENTS_MD && preview.selected.isNotEmpty()) {
-            val agy = inspect(preview.project, preview.storageScope, ProjectMemoryTarget.AGY)
-            check(preview.selected.none { ProjectMemoryIndex.reference(it, preview.project) in ProjectMemoryIndex.references(agy.text) }) {
-                "所选记忆已在 AGY 专属索引中发布，请先撤销该引用。"
-            }
-        }
+        val destination = ProjectMemoryTarget.entries.single { it.kind == preview.target.kind }
+        verifyNoOverlap(preview.project, preview.storageScope, destination,
+            preview.selected.map { ProjectMemoryIndex.reference(it, preview.project) })
         verify(preview.storageScope, preview.target.runtimeId)
         config.save(preview.target, preview.text)
     }

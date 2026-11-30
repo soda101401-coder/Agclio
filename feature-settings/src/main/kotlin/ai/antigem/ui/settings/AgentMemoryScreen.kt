@@ -178,7 +178,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (
 
         if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() && !loading && loadError == null && knownProjects.isNotEmpty()) {
             Spacer(Modifier.height(AntiGemDesign.spacing.md))
-            GroupHeader("项目知识分发", "选择公共或 AGY 专属原生索引")
+            GroupHeader("项目知识分发", "公共、AGY 与 Claude 原生索引")
             DsSettingsGroup(knownProjects.size) { index ->
                 val project = knownProjects[index]
                 DsSettingsRow(title = project, icon = DsRoundedIcons.Memory, showChevron = true,
@@ -571,7 +571,10 @@ private fun ProjectMemoryIndexPanel(
             DsSettingsRow(title = "返回公共记忆", enabled = !busy, onClick = onClose)
         }
         Text(project, style = AntiGemDesign.typography.rowSubtitle)
-        DsHintBanner(text = "仅更新目标原生文件的 Agclio 管理区块，不复制正文。公共索引可被支持 AGENTS.md 的 Agent 加载，AGY 专属索引通过 GEMINI.md 加载；AGY 同时读取两者。分配不是文件访问权限。文件名可能随 Git 公开。")
+        DsHintBanner(text = "仅更新目标原生文件的 Agclio 管理区块，不复制正文。公共：AGENTS.md；AGY：GEMINI.md；Claude：.claude/rules/agclio-project-memory.md。专属索引与公共索引避免重复分配；分配不是文件访问权限。文件名可能随 Git 公开。")
+        if (destination == ai.antigem.data.memory.ProjectMemoryTarget.CLAUDE) {
+            DsHintBanner(text = "Claude 专属规则不会替换 CLAUDE.md。公共 AGENTS.md 是否加载取决于 CLI 版本和原生设置；旧版可在现有 CLAUDE.md 中使用 @AGENTS.md 引用。")
+        }
         ai.antigem.ui.designsystem.DsSlidingSelector(
             options = ai.antigem.data.memory.ProjectMemoryTarget.entries.map {
                 ai.antigem.ui.designsystem.DsSegmentOption(it, it.label, enabled = !busy)

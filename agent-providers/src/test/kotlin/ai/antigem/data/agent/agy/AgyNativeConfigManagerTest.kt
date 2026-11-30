@@ -101,4 +101,16 @@ class AgyNativeConfigManagerTest {
         assertNull(nativeAgyConfigEntries(AgyNativeConfigKind.SETTINGS, "[1]"))
         assertNotNull(nativeAgyConfigEntries(AgyNativeConfigKind.MCP, "{}"))
     }
+
+    @Test fun claudeProjectMemoryUsesOnlyFixedWorkspaceRulePath() {
+        val target = AgyNativeConfigTarget(AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY, workspace = "/work/project")
+        org.junit.Assert.assertEquals("/work/project/.claude/rules/agclio-project-memory.md", target.path("/root", "/work/project"))
+        org.junit.Assert.assertTrue(runCatching {
+            AgyNativeConfigTarget(AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY)
+        }.isFailure)
+        org.junit.Assert.assertTrue(runCatching {
+            AgyNativeConfigTarget(AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY, "../bad", "/work/project")
+        }.isFailure)
+    }
+
 }

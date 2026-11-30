@@ -22,6 +22,13 @@ class ProjectMemoryIndexTest {
         assertTrue(ProjectMemoryIndex.render(published, emptyList()).startsWith(original))
     }
 
+    @Test fun dedicatedTargetsAreAdditiveAndDoNotOverlapEachOther() {
+        assertEquals(setOf(ProjectMemoryTarget.AGY, ProjectMemoryTarget.CLAUDE),
+            ProjectMemoryTarget.SHARED.overlappingTargets().toSet())
+        assertEquals(listOf(ProjectMemoryTarget.SHARED), ProjectMemoryTarget.AGY.overlappingTargets())
+        assertEquals(listOf(ProjectMemoryTarget.SHARED), ProjectMemoryTarget.CLAUDE.overlappingTargets())
+    }
+
     @Test fun rejectsCrossProjectAndMalformedReferences() {
         assertTrue(runCatching { ProjectMemoryIndex.reference(note(), "/other") }.isFailure)
         assertTrue(runCatching { ProjectMemoryIndex.reference(note("../bad.md"), project) }.isFailure)
