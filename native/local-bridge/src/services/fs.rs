@@ -219,10 +219,13 @@ pub(super) fn file_read_under(root: &Path, path: &Path, android_compat: bool) ->
                     else if mime == "application/pdf" {"pdf"}
                     else if std::str::from_utf8(&bytes).is_ok() && !bytes.contains(&0) {"text"}
                     else {"binary"};
-                return Response::builder()
+                let mut response = Response::builder()
                     .header(header::CONTENT_TYPE, if category == "text" {"text/plain; charset=utf-8"} else {mime})
-                    .header("X-File-Category", category).header("X-File-Mime", mime)
-                    .body(Body::from(bytes)).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+                    .header("X-File-Category", category).header("X-File-Mime", mime);
+                if category == "text" {
+                    response = response.header("X-Agclio-Text-Sha256", digest(&bytes));
+                }
+                return response.body(Body::from(bytes)).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
             }
             Json(json!({"success":true,"path":path.to_string_lossy(),"content":String::from_utf8_lossy(&bytes),"size":bytes.len()})).into_response()
         }
@@ -308,20 +311,42 @@ fn atomic_save_under(root: &Path, path: &Path, content: &[u8], expected_hash: Op
     let temp_name = std::ffi::CString::new(temporary.as_str()).expect("generated temporary name");
     let mut file = super::fs_stream::open_at(&parent, OsStr::new(&temporary),
         libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600)?;
-    let result = (|| {
+    let result = (|| -> io::Result<AtomicSaveResult> {
         file.set_permissions(fs::Permissions::from_mode(mode))?;
         file.write_all(content)?;
         file.sync_all()?;
+        // A CLI can write the target while the editor's temporary file is
+        // being staged. Recheck the expected bytes immediately before publish.
+        if !force {
+            if let Some(expected) = expected_hash {
+                match super::fs_stream::open_at(&parent, target, libc::O_RDONLY | libc::O_NONBLOCK, 0) {
+                    Ok(current) => {
+                        if !current.metadata()?.is_file() {
+                            return Err(io::Error::new(io::ErrorKind::InvalidInput, "target is not a regular file"));
+                        }
+                        let mut bytes = Vec::new();
+                        current.take((16 << 20) + 1).read_to_end(&mut bytes)?;
+                        if bytes.len() > 16 << 20 {
+                            return Err(io::Error::new(io::ErrorKind::InvalidData, "conflict file exceeds editor limit"));
+                        }
+                        if !digest(&bytes).eq_ignore_ascii_case(expected) {
+                            return Ok(AtomicSaveResult::Conflict(Some(bytes)));
+                        }
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(AtomicSaveResult::Conflict(None)),
+                    Err(error) => return Err(error),
+                }
+            }
+        }
         let rc = unsafe { libc::renameat(parent.as_raw_fd(), temp_name.as_ptr(), parent.as_raw_fd(), name.as_ptr()) };
         if rc != 0 { return Err(io::Error::last_os_error()); }
         if unsafe { libc::fsync(parent.as_raw_fd()) } != 0 { return Err(io::Error::last_os_error()); }
-        Ok(())
+        Ok(AtomicSaveResult::Saved)
     })();
-    if let Err(error) = result {
+    if !matches!(&result, Ok(AtomicSaveResult::Saved)) {
         unsafe { libc::unlinkat(parent.as_raw_fd(), temp_name.as_ptr(), 0); }
-        return Err(error);
     }
-    Ok(AtomicSaveResult::Saved)
+    result
 }
 
 fn conflict_response(bytes: Option<Vec<u8>>, removed_message: &str) -> Response {
@@ -403,8 +428,8 @@ pub(super) fn file_patch_under(root: &Path, path: &Path, displayed: &Path, req: 
     }
     if bytes.len() > 16 << 20 { return (StatusCode::PAYLOAD_TOO_LARGE,Json(json!({"success":false,"error":"file too large"}))).into_response(); }
     let content = match String::from_utf8(bytes.clone()) {
-        Ok(content) => content,
-        Err(_) => return (StatusCode::UNSUPPORTED_MEDIA_TYPE,Json(json!({"success":false,"error":"file is not UTF-8 text"}))).into_response(),
+        Ok(content) if !content.contains('\0') => content,
+        _ => return (StatusCode::UNSUPPORTED_MEDIA_TYPE,Json(json!({"success":false,"error":"file is not UTF-8 text"}))).into_response(),
     };
     let updated = match (req.start_line,req.end_line,req.replacement,req.old_text,req.new_text) {
         (Some(start),Some(end),Some(replacement),None,None) => {
@@ -994,6 +1019,19 @@ mod editor_tests {
     use super::*;
     use axum::body::to_bytes;
     use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn editor_text_hash_preserves_utf8_bom() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("bom.txt");
+        let original = b"\xef\xbb\xbfhello\n";
+        fs::write(&file, original).unwrap();
+        let response = file_read_under(&root, &file, true);
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["X-Agclio-Text-Sha256"].to_str().unwrap(), digest(original));
+        assert_eq!(&to_bytes(response.into_body(), 1024).await.unwrap()[..], original);
+    }
 
     #[tokio::test]
     async fn scoped_editor_returns_display_paths_and_patches_under_root() {

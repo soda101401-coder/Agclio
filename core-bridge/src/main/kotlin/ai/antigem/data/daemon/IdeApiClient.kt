@@ -78,7 +78,8 @@ data class FileReadResult(
     val content: String,
     val category: String = "text", // "text", "image", "binary"
     val mimeType: String = "text/plain",
-    val homeMarker: String? = null
+    val homeMarker: String? = null,
+    val hash: String = ""
 )
 
 data class SearchMatch(
@@ -361,12 +362,18 @@ object IdeApiClient {
             }.get().build()
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
-                    val bodyStr = response.body?.string() ?: ""
+                    val hash = response.header("X-Agclio-Text-Sha256").orEmpty()
+                    // OkHttp.string() strips a UTF-8 BOM. Rust text responses
+                    // carry a hash of the original bytes, so decode UTF-8
+                    // without consuming the BOM for lossless round trips.
+                    val bodyStr = if (hash.isNotEmpty()) {
+                        response.body?.bytes()?.toString(Charsets.UTF_8).orEmpty()
+                    } else response.body?.string().orEmpty()
                     val category = response.header("X-File-Category") ?: run {
                         if (bodyStr.contains('\u0000')) "binary" else "text"
                     }
                     val mime = response.header("X-File-Mime") ?: response.header("Content-Type") ?: "text/plain"
-                    FileReadResult(content = bodyStr, category = category, mimeType = mime, homeMarker = marker)
+                    FileReadResult(content = bodyStr, category = category, mimeType = mime, homeMarker = marker, hash = hash)
                 } else null
             }
         } catch (e: Exception) {
