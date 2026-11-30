@@ -52,8 +52,12 @@ class AcpClient private constructor(
         return requestObject("auth/status", buildJsonObject {}, timeoutMillis = 5_000)
     }
 
-    suspend fun newSession(cwd: String, mcpServers: JsonArray = JsonArray(emptyList()), metadata: JsonObject? = null) =
-        sessionSetup("session/new", cwd, mcpServers, metadata = metadata)
+    suspend fun newSession(
+        cwd: String,
+        mcpServers: JsonArray = JsonArray(emptyList()),
+        metadata: JsonObject? = null,
+        onSetupResponse: (suspend (JsonObject) -> Unit)? = null,
+    ) = sessionSetup("session/new", cwd, mcpServers, metadata = metadata, onSetupResponse = onSetupResponse)
 
     val canListSessions: Boolean
         get() = (capabilities["sessionCapabilities"] as? JsonObject)?.get("list") is JsonObject
@@ -78,6 +82,7 @@ class AcpClient private constructor(
         cwd: String,
         mcpServers: JsonArray = JsonArray(emptyList()),
         metadata: JsonObject? = null,
+        onSetupResponse: (suspend (JsonObject) -> Unit)? = null,
     ): JsonObject {
         val sessionCapabilities = capabilities["sessionCapabilities"] as? JsonObject
         val method = when {
@@ -85,7 +90,7 @@ class AcpClient private constructor(
             sessionCapabilities?.get("resume") is JsonObject -> "session/resume"
             else -> throw IOException("This ACP agent does not support restoring sessions")
         }
-        return sessionSetup(method, cwd, mcpServers, sessionId, metadata)
+        return sessionSetup(method, cwd, mcpServers, sessionId, metadata, onSetupResponse)
     }
 
     private suspend fun sessionSetup(
@@ -94,12 +99,13 @@ class AcpClient private constructor(
         mcpServers: JsonArray,
         sessionId: String? = null,
         metadata: JsonObject? = null,
+        onSetupResponse: (suspend (JsonObject) -> Unit)? = null,
     ) = requestObject(method, buildJsonObject {
         put("cwd", cwd)
         put("mcpServers", mcpServers)
         if (sessionId != null) put("sessionId", sessionId)
         if (metadata != null) put("_meta", metadata)
-    })
+    }, onResponse = onSetupResponse)
 
     suspend fun prompt(sessionId: String, content: JsonArray, onDispatched: (() -> Unit)? = null): JsonObject =
         requestObject("session/prompt", buildJsonObject {
@@ -153,7 +159,11 @@ class AcpClient private constructor(
         params: JsonObject,
         timeoutMillis: Long? = 30_000,
         onDispatched: (() -> Unit)? = null,
-    ) = connection.request(method, params, timeoutMillis, onDispatched) as? JsonObject
+        onResponse: (suspend (JsonObject) -> Unit)? = null,
+    ) = connection.request(method, params, timeoutMillis, onDispatched,
+        beforeReply = if (onResponse != null) { result ->
+            onResponse(result as? JsonObject ?: throw IOException("Expected a JSON object from $method"))
+        } else null) as? JsonObject
         ?: throw IOException("Expected a JSON object from $method")
 
     override fun close() = connection.close()

@@ -209,6 +209,31 @@ class AcpConnectionTest {
     }
 
     @Test
+    fun sessionLoadBoundaryPrecedesSubsequentLiveNotification() = runBlocking {
+        val process = shell("""
+            read -r init
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
+            read -r load
+            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"phase":"history"}}'
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{}}'
+            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"phase":"live"}}'
+            read -r done
+        """)
+        val order = mutableListOf<String>()
+        val observed = kotlinx.coroutines.CompletableDeferred<List<String>>()
+        AcpConnection(process, { update ->
+            val phase = ((update["params"] as JsonObject)["phase"] as JsonPrimitive).content
+            order += phase
+            if (phase == "live") observed.complete(order.toList())
+        }, { error("Unexpected permission request") }, {}).use { connection ->
+            val client = AcpClient.initialize(connection)
+            client.restoreSession("root", "/tmp", onSetupResponse = { order += "response" })
+            assertEquals(listOf("history", "response", "live"),
+                kotlinx.coroutines.withTimeout(5_000) { observed.await() })
+        }
+    }
+
+    @Test
     fun nativeAgyPromptSteeringVersionIsConservative() {
         assertTrue(supportsNativeAgyPromptSteering("agy_acp_server_1.5.0"))
         assertTrue(supportsNativeAgyPromptSteering("v1.5.20"))

@@ -42,7 +42,11 @@ class AcpConnection(
 ) : Closeable {
     val supportsFormElicitation: Boolean get() = onElicitation != null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val pending = ConcurrentHashMap<Long, CompletableDeferred<JsonElement>>()
+    private data class PendingRequest(
+        val reply: CompletableDeferred<JsonElement>,
+        val beforeReply: (suspend (JsonElement) -> Unit)?,
+    )
+    private val pending = ConcurrentHashMap<Long, PendingRequest>()
     private val incoming = ConcurrentHashMap<JsonElement, Job>()
     private val nextId = AtomicLong()
     private val closed = AtomicBoolean()
@@ -91,11 +95,12 @@ class AcpConnection(
         params: JsonObject,
         timeoutMillis: Long? = 30_000,
         onDispatched: (() -> Unit)? = null,
+        beforeReply: (suspend (JsonElement) -> Unit)? = null,
     ): JsonElement {
         if (closed.get()) throw EOFException("ACP connection is closed")
         val id = nextId.incrementAndGet()
         val reply = CompletableDeferred<JsonElement>()
-        pending[id] = reply
+        pending[id] = PendingRequest(reply, beforeReply)
         val writeDeadline = scope.launch {
             delay(timeoutMillis ?: 30_000)
             shutdown(force = true)
@@ -174,12 +179,29 @@ class AcpConnection(
             }
             else -> {
                 val requestId = (id as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
-                val reply = pending[requestId ?: return] ?: return
+                val pendingRequest = pending[requestId ?: return] ?: return
+                val reply = pendingRequest.reply
                 val error = message["error"]
                 val result = message["result"]
                 when {
                     error != null -> reply.completeExceptionally(AcpRpcException(error))
-                    result != null -> reply.complete(result)
+                    result != null -> {
+                        // Process the successful response boundary on the reader,
+                        // before completing the waiter or reading the next event.
+                        // A load replay ends here, not when the caller resumes.
+                        if (!reply.isCompleted && pendingRequest.beforeReply != null) {
+                            try {
+                                pendingRequest.beforeReply.invoke(result)
+                            } catch (failure: CancellationException) {
+                                throw failure
+                            } catch (failure: Exception) {
+                                reply.completeExceptionally(failure)
+                                shutdown(force = true, reason = "ACP response boundary handler failed")
+                                return
+                            }
+                        }
+                        reply.complete(result)
+                    }
                     else -> reply.completeExceptionally(IOException("Missing JSON-RPC result"))
                 }
             }
@@ -236,7 +258,7 @@ class AcpConnection(
 
     private fun shutdown(force: Boolean, reason: String = "ACP process stopped") {
         if (!closed.compareAndSet(false, true)) return
-        pending.values.forEach { it.completeExceptionally(EOFException(reason)) }
+        pending.values.forEach { it.reply.completeExceptionally(EOFException(reason)) }
         scope.cancel()
         onClosed()
         if (force) {
