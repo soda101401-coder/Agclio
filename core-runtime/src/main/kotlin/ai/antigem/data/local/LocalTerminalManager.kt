@@ -242,8 +242,8 @@ class LocalPtySession(
                 require(executionId != null) { "Independent Linux PTY requires Rust supervision" }
                 environmentLease = preparedLinux?.claim(activeRuntime, workingDirectory)
                     ?: LinuxEnvironmentLease.use(context, linux.distro)
-            } else if (activeRuntime is RuntimeEnvironment.Native ||
-                (activeRuntime is RuntimeEnvironment.Termux && executionId != null)) {
+            } else if (executionId != null &&
+                (activeRuntime is RuntimeEnvironment.Native || activeRuntime is RuntimeEnvironment.Termux)) {
                 // Admission is shared even for the tmux client. Its detached
                 // server is NOT covered by the client's cleanup receipt.
                 environmentLease = LinuxEnvironmentLease.useTermux(context)
