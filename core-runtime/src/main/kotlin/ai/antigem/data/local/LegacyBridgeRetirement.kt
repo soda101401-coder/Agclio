@@ -23,6 +23,33 @@ internal object LegacyBridgeRetirement {
             .callTimeout(3, TimeUnit.SECONDS).build()
     }
 
+    /**
+     * Check installed and deleted executable identities even when an unpacked
+     * binary is absent. Observation is not permission to signal a process.
+     */
+    fun processesAbsent(context: Context): Boolean {
+        val root = context.filesDir.canonicalFile
+        val installed = listOf("usr/bin/agy_ide_bridge", "component-runtime/agy_ide_bridge",
+            "chroot/agy_ide_bridge_linux").map { File(root, it) }
+        val knownPaths = installed.map { it.absolutePath }.toSet() +
+            setOf(LinuxEnvironmentManager.GUEST_BRIDGE, "/usr/local/bin/agy_ide_bridge")
+        val names = setOf("agy_ide_bridge", "agy_ide_bridge_linux")
+        if (File("/proc").listFiles() == null) return false
+        return AppRuntimeProcesses.list().none { entry ->
+            val exe = File("/proc/${entry.pid}/exe")
+            val target = runCatching { android.system.Os.readlink(exe.absolutePath) }.getOrNull()
+                ?.removeSuffix(" (deleted)")
+            val title = entry.title()
+            if (title == null) return@none AppRuntimeProcesses.find(entry.pid) != null
+            val argv = title.split('\u0000')
+            val sameInode = installed.any { file ->
+                runCatching { Files.isSameFile(exe.toPath(), file.toPath()) }.getOrDefault(false)
+            }
+            sameInode || target in knownPaths || target?.substringAfterLast('/') in names ||
+                argv.any { it in knownPaths } || argv.firstOrNull()?.substringAfterLast('/') in names
+        }
+    }
+
     fun stopUntrackedTermux(
         context: Context, runtime: RuntimeEnvironment, bridgeUrl: String, hubPort: Int? = null
     ) {

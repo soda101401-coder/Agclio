@@ -61,6 +61,7 @@ internal object TermuxBridgeAssets {
         val root = context.filesDir.canonicalFile
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val digest = prefs.getString(KEY_BRIDGE_CACHED_SHA256, null)
+        check(LegacyBridgeRetirement.processesAbsent(context)) { "旧 Bridge 进程尚未确认退出。" }
         for (relative in listOf("usr/bin/agy_ide_bridge", "component-runtime/agy_ide_bridge")) {
             val file = File(root, relative)
             val path = file.toPath()
@@ -74,22 +75,7 @@ internal object TermuxBridgeAssets {
                 inode.st_uid == AppRuntimeProcesses.ownerUid && inode.st_nlink == 1L) {
                 "旧 Bridge 文件所有权或链接状态不明：$relative"
             }
-            check(File("/proc").listFiles() != null) { "Cannot inspect local process ownership" }
-            for (entry in AppRuntimeProcesses.list()) {
-                val exe = "/proc/${entry.pid}/exe"
-                val observed = runCatching { android.system.Os.stat(exe) }.getOrNull()
-                check(observed == null || observed.st_dev != inode.st_dev || observed.st_ino != inode.st_ino) {
-                    "旧 Bridge 仍在运行，请先停止后再升级。"
-                }
-                // Deleted executable inodes and replaced copies may not match
-                // the installed file. Do not infer absence from stat failure.
-                val target = runCatching { android.system.Os.readlink(exe) }.getOrNull()
-                val argv0 = entry.title()?.substringBefore('\u0000')
-                check(target?.substringBefore(" (deleted)") != file.absolutePath &&
-                    argv0?.let { it == relative || it.substringAfterLast('/') == "agy_ide_bridge" } != true) {
-                    "发现尚未退役的旧 Bridge 进程。"
-                }
-            }
+            check(LegacyBridgeRetirement.processesAbsent(context)) { "旧 Bridge 进程尚未确认退出。" }
             val current = android.system.Os.lstat(file.absolutePath)
             check(current.st_dev == inode.st_dev && current.st_ino == inode.st_ino &&
                 isFileMatchingSha256(file, digest)) { "旧 Bridge 文件在核查过程中发生变化。" }
@@ -101,8 +87,10 @@ internal object TermuxBridgeAssets {
      * An installed bridge (including an unreadable or redirected inode) is not absent. */
     internal fun definitelyAbsent(context: Context): Boolean = try {
         val path = File(LocalEnvironmentManager.getBinDir(context), "agy_ide_bridge").toPath()
+        val component = File(context.filesDir, "component-runtime/agy_ide_bridge").toPath()
         Files.notExists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
-            context.assets.list("bin")?.let { BRIDGE_ASSET !in it } == true
+            Files.notExists(component, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            packagedBridgeAbsent(context)
     } catch (_: Exception) { false }
 
     /** The IDE bridge is shipped xz-compressed (see compressAgyIdeBridge in app/build.gradle.kts). */
