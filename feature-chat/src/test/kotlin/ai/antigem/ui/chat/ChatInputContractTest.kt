@@ -81,6 +81,12 @@ class ChatInputContractTest {
         assertFalse(origin.matchesDestination(origin.copy(agentName = "CODEX")))
         assertFalse(origin.matchesDestination(origin.copy(paseo = true)))
         assertFalse(origin.matchesDestination(origin.copy(hostKey = "true:https://remote.example")))
+        assertFalse(origin.matchesDestination(origin.copy(hostKey = origin.hostKey + ":linux:ubuntu")))
+        assertFalse(origin.matchesDestination(origin.copy(workspaceUri = "file:///workspace")))
+        assertFalse(origin.matchesDestination(origin.copy(acpProvider = "agy")))
+        assertFalse(origin.matchesDestination(origin.copy(cloud = true)))
+        assertFalse(origin.matchesDestination(origin.copy(terminalBoundary = 1)))
+        assertFalse(origin.matchesDestination(origin.copy(attachmentIds = setOf("new-file"))))
     }
 
     @Test
