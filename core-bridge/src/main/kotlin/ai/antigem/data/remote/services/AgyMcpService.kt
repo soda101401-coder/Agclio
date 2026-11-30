@@ -25,7 +25,7 @@ class AgyMcpService {
         val instance by lazy { AgyMcpService() }
     }
 
-    suspend fun getMcpServerStates(hubUrl: String = AuthPreferences.currentHubUrl): Result<List<McpServerState>> = withAgyHub(hubUrl) { client ->
+    suspend fun getMcpServerStates(hubUrl: String = AuthPreferences.currentHubUrl): Result<List<McpServerState>> = withAgyHubAccount(hubUrl) { client ->
         val res = client.GetMcpServerStates().execute(GetMcpServerStatesRequest())
         mapStates(res.states)
     }
@@ -104,7 +104,7 @@ class AgyMcpService {
         internal val stillCurrent: () -> Boolean, internal val hubUrl: String)
 
     suspend fun prepareOAuth(serverName: String, hubUrl: String = AuthPreferences.currentHubUrl): Result<OAuthAttempt> =
-        withAgyHub(hubUrl) { client ->
+        withAgyHubAccount(hubUrl) { client ->
             val before = origin(hubUrl)
             val native = client.GetMcpServerStates().execute(GetMcpServerStatesRequest()).states
                 .singleOrNull { it.spec?.server_name == serverName }
@@ -116,7 +116,7 @@ class AgyMcpService {
         }
 
     suspend fun completeOAuth(attempt: OAuthAttempt, code: String): Result<Unit> =
-        withAgyHub(attempt.hubUrl) { client ->
+        withAgyHubAccount(attempt.hubUrl) { client ->
             val trimmed = code.trim()
             require(trimmed.length in 1..4096 && trimmed.none { it.isWhitespace() || it.isISOControl() } &&
                 !trimmed.contains("://")) { "请粘贴官方页面提供的授权码" }
@@ -132,12 +132,12 @@ class AgyMcpService {
             Unit
         }
 
-    suspend fun refreshMcpServers(hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> = withAgyHub(hubUrl) { client ->
+    suspend fun refreshMcpServers(hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> = withAgyHubAccount(hubUrl) { client ->
         client.RefreshMcpServers().execute(RefreshMcpServersRequest())
         Unit
     }
 
-    suspend fun toggleMcpServer(serverName: String, enabled: Boolean, hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> = withAgyHub(hubUrl) { client ->
+    suspend fun toggleMcpServer(serverName: String, enabled: Boolean, hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> = withAgyHubAccount(hubUrl) { client ->
         val req = ToggleMcpServerRequest(
             server_name = serverName,
             enabled = enabled

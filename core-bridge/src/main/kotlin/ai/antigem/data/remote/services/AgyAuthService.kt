@@ -29,7 +29,7 @@ class AgyAuthService {
 
     suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl): Result<AuthResult?> = withContext(Dispatchers.IO) {
         val req = LoginRequest(is_gcp_tos = false)
-        if (!LocalServerManager.ownsAgyHub()) return@withContext AgyLanguageService.Login().executeSafely(req).map { it.auth_result }
+        if (!LocalServerManager.ownsAgyHub()) return@withContext withAgyHubTimeout(hubUrl, 120) { it.Login().execute(req).auth_result }
         try {
             AgyBridgeService.instance.beginNativeLoginFeedback()
             // Login can wait on the browser; preserve native streaming client's
@@ -49,59 +49,34 @@ class AgyAuthService {
 
     suspend fun authLogout(hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> = withContext(Dispatchers.IO) {
         val req = AuthLogoutRequest()
-        if (LocalServerManager.ownsAgyHub()) {
-            AgyBridgeService.instance.clearNativeLoginFeedback()
-            withAgyHub(hubUrl) { it.AuthLogout().execute(req); Unit }
-        } else AgyLanguageService.AuthLogout().executeSafely(req).map { }
+        if (LocalServerManager.ownsAgyHub()) AgyBridgeService.instance.clearNativeLoginFeedback()
+        withAgyHub(hubUrl) { it.AuthLogout().execute(req); Unit }
     }
 
     suspend fun getAuthStatus(hubUrl: String = AuthPreferences.currentHubUrl): Result<Boolean> = withContext(Dispatchers.IO) {
         val req = GetAuthStatusRequest()
-        if (LocalServerManager.ownsAgyHub()) withAgyHub(hubUrl) {
-            checkNotNull(it.GetAuthStatus().execute(req).auth_result).has_valid_auth
-        } else AgyLanguageService.GetAuthStatus().executeSafely(req).map { res ->
-            res.auth_result?.has_valid_auth == true
+        withAgyHub(hubUrl) {
+            checkNotNull(it.GetAuthStatus().execute(req).auth_result) { "Hub authentication not confirmed" }.has_valid_auth
         }
     }
 
     suspend fun getLocalUserInfo(hubUrl: String = AuthPreferences.currentHubUrl): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
         val req = GetLocalUserInfoRequest()
-        if (LocalServerManager.ownsAgyHub()) withAgyHub(hubUrl) {
+        withAgyHubAccount(hubUrl) {
             it.GetLocalUserInfo().execute(req).let { res -> res.username to res.home_dir_uri }
-        } else AgyLanguageService.GetLocalUserInfo().executeSafely(req).map { res ->
-            res.username to res.home_dir_uri
         }
     }
 
     suspend fun fetchDetailedAuthInfo(
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<AgyAuthInfo> = withContext(Dispatchers.IO) {
-        try {
-            val rustOwned = LocalServerManager.ownsAgyHub()
-            val binding = if (rustOwned) checkNotNull(LocalServerManager.currentAgyHubRpcBinding()) else null
-            fun verifyBinding() {
-                check(LocalServerManager.ownsAgyHub() == rustOwned &&
-                    (binding == null || LocalServerManager.isCurrentAgyHubRpcBinding(binding))) {
-                    "Hub authentication binding changed"
-                }
+    ): Result<AgyAuthInfo> = withAgyHubAccount(hubUrl) { client ->
+            val authResult = checkNotNull(client.GetAuthStatus().execute(GetAuthStatusRequest()).auth_result) {
+                "Hub authentication not confirmed"
             }
-            val authStatusRes = if (rustOwned) withAgyHub(hubUrl) { it.GetAuthStatus().execute(GetAuthStatusRequest()) }
-                else AgyLanguageService.GetAuthStatus().executeSafely(GetAuthStatusRequest())
-            if (authStatusRes.isFailure) {
-                return@withContext Result.failure(authStatusRes.exceptionOrNull() ?: Exception("Failed to query GetAuthStatus"))
-            }
-
-            val authResult = authStatusRes.getOrThrow().auth_result
-            verifyBinding()
-            if (rustOwned) checkNotNull(authResult) { "Hub authentication not confirmed" }
-            val hasValidAuth = authResult?.has_valid_auth == true
-
-            if (!hasValidAuth) {
-                return@withContext Result.success(
-                    AgyAuthInfo(
-                        status = AgyAuthStatus.UNAUTHENTICATED,
-                        isLoggedIn = false
-                    )
+            if (!authResult.has_valid_auth) {
+                return@withAgyHubAccount AgyAuthInfo(
+                    status = AgyAuthStatus.UNAUTHENTICATED,
+                    isLoggedIn = false
                 )
             }
 
@@ -124,9 +99,7 @@ class AgyAuthService {
 
             try {
                 val request = GetUserStatusRequest(metadata = Metadata())
-                val userStatusRes = if (rustOwned) withAgyHub(hubUrl) { it.GetUserStatus().execute(request) }
-                    else AgyLanguageService.GetUserStatus().executeSafely(request)
-                val userStatus = userStatusRes.getOrNull()?.user_status
+                val userStatus = client.GetUserStatus().execute(request).user_status
                 if (userStatus != null) {
                     val nameFromStatus = userStatus.name.takeIf { it.isNotBlank() && it != "null" }
                     val emailFromStatus = userStatus.email.takeIf { it.isNotBlank() && it != "null" }
@@ -156,22 +129,22 @@ class AgyAuthService {
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                Log.w(TAG, "GetUserStatus error: ${e.message}")
+                Log.w(TAG, "GetUserStatus error: ${e.javaClass.simpleName}")
             }
 
             var localUsername = ""
             var localHomeDir = ""
             try {
-                val localInfo = getLocalUserInfo(hubUrl).getOrNull()
-                if (localInfo != null) {
-                    localUsername = localInfo.first
-                    localHomeDir = localInfo.second
-                }
+                val localInfo = client.GetLocalUserInfo().execute(GetLocalUserInfoRequest())
+                localUsername = localInfo.username
+                localHomeDir = localInfo.home_dir_uri
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {}
 
-            verifyBinding()
-            Result.success(
                 AgyAuthInfo(
                     status = AgyAuthStatus.AUTHENTICATED,
                     isLoggedIn = true,
@@ -194,12 +167,5 @@ class AgyAuthService {
                     grantedScopes = scopesList,
                     isOffline = false
                 )
-            )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (e: Exception) {
-            Log.e(TAG, "fetchDetailedAuthInfo error: ${e.javaClass.simpleName}")
-            Result.failure(e)
-        }
     }
 }

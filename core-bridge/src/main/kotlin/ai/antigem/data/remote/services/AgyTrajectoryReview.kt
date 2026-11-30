@@ -16,7 +16,7 @@ object AgyTrajectoryReview {
         require(cascadeId.isNotBlank())
         val owner = LocalServerManager.agyHubPreviewStatus.value
         val account = AgyAccounts.executionGeneration
-        return withAgyHub(hubUrl) { client ->
+        return withAgyHubAccount(hubUrl) { client ->
             val response = client.GetTrajectoryFileDiffs().execute(
                 GetTrajectoryFileDiffsRequest(conversation_id = cascadeId))
             val current = LocalServerManager.agyHubPreviewStatus.value

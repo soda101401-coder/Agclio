@@ -95,14 +95,26 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
     builder.connectionPool(pool)
     builder.interceptors().clear()
     builder.addInterceptor { chain ->
-        verify()
+        // OkHttp interceptors report transport failures as IOException, not unchecked
+        // exceptions on its worker threads.
+        fun verifyTransport() {
+            try { verify() } catch (failure: Exception) { throw IOException("Hub binding changed", failure) }
+        }
+        verifyTransport()
         val request = chain.request()
-        check(request.url.scheme == hub.scheme && request.url.host == hub.host &&
-            request.url.port == hub.port) { "Hub RPC 目标不一致。" }
+        if (request.url.scheme != hub.scheme || request.url.host != hub.host ||
+            request.url.port != hub.port) throw IOException("Hub RPC 目标不一致。")
         val bound = request.newBuilder().header("User-Agent", "antiGem-Android-Native")
             .header("X-Grpc-Web", "1").header(framed, token)
         edge?.let { (name, value) -> bound.header(name, value) }
-        chain.proceed(bound.build())
+        val response = chain.proceed(bound.build())
+        try {
+            verifyTransport()
+            response
+        } catch (failure: IOException) {
+            response.close()
+            throw failure
+        }
     }
     val transport = builder.build()
     val client = GrpcLanguageServerServiceClient(GrpcClient.Builder().client(transport)
