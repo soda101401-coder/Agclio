@@ -858,6 +858,10 @@ internal fun ServersSubScreen(
             RuntimeFormCard {
                 Text("AGY Hub", style = AntiGemDesign.typography.rowTitle)
                 StatusLine(hubTestStatus?.first ?: liveHub, "Hub", AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort) ?: "地址无效")
+                if (!AuthPreferences.isRemoteEndpoint()) AgyHubOwnerControls()
+                AgyRemoteControlStatus(online = liveHub && AuthPreferences.normalizeServerUrl(hubText,
+                    ai.antigem.data.preferences.AppBuildConfig.hubPort) == AuthPreferences.normalizeServerUrl(
+                    AuthPreferences.currentHubUrl, ai.antigem.data.preferences.AppBuildConfig.hubPort))
                 hubTestStatus?.let {
                     if (it.first == null) DsLoadingRow(label = it.second)
                     else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
@@ -1449,9 +1453,69 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
 }
 
 @Composable
+private fun AgyHubOwnerControls() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state by LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val host by LocalServerManager.rustHostStatus.collectAsState()
+    val available = LocalServerManager.agyHubSelectionAvailable(context)
+    var busy by remember { mutableStateOf(false) }
+    var action by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val phase = when (state.phase) {
+        LocalServerManager.AgyHubPreviewPhase.READY -> if (state.loggedIn == true) "已认证" else "已启动 · 待登录"
+        LocalServerManager.AgyHubPreviewPhase.STARTING -> "正在启动"
+        LocalServerManager.AgyHubPreviewPhase.FAILED -> "未确认 · 保留所有权保护"
+        LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> "原生连接未确认"
+        LocalServerManager.AgyHubPreviewPhase.EXITED -> "已退出"
+        LocalServerManager.AgyHubPreviewPhase.STOPPED -> "已停止"
+    }
+    Text("Hub 管理： "+if (state.selected) "Rust · $phase" else "Go 兼容",
+        style = AntiGemDesign.typography.rowSubtitle)
+    if (available || state.selected) {
+        DsHintBanner(text = "Rust 接管为显式预览，本次应用运行有效。切换需要停止原 Hub；未经确认的清理不会自动回退。")
+        DsButton(text = if (state.selected) "返回 Go 兼容管理" else "由 Rust 接管 Hub",
+            kind = DsButtonKind.OUTLINE, enabled = !busy, onClick = { action = if (state.selected) "legacy" else "rust" })
+        if (state.selected && host is LocalServerStatus.Running) {
+            DsButton(text = "重启 Rust Hub", kind = DsButtonKind.TEXT, enabled = !busy,
+                onClick = { action = "restart" })
+        }
+    }
+    if (busy) DsLoadingRow(label = "等待原生服务确认…")
+    error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+    action?.let { requested ->
+        DsConfirmDialog(title = when (requested) {
+            "legacy" -> "返回 Go 兼容管理"
+            "restart" -> "重启 Rust Hub"
+            else -> "Rust 接管 AGY Hub"
+        }, message = "这会停止当前 Hub 进程。请先结束正在执行的 AGY 任务；现有账户和会话文件保留。",
+            confirmLabel = "继续", dismissLabel = "取消", onDismiss = { action = null },
+            onConfirm = {
+                action = null
+                if (ai.antigem.data.remote.AgyAccounts.replyRunning()) {
+                    error = "AGY 仍有运行任务，请先停止任务。"
+                } else {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        try {
+                            if (requested == "restart") LocalServerManager.restartSelectedAgyHub(context)
+                            else LocalServerManager.selectAgyHubOwner(context, requested == "rust")
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                        catch (failure: Exception) {
+                            error = failure.message?.take(200) ?: "Hub 操作未确认"
+                        } finally { busy = false }
+                    }
+                }
+            })
+    }
+}
+
+@Composable
 private fun RustHostControls() {
     val context = LocalContext.current
     val status by LocalServerManager.rustHostStatus.collectAsState()
+    val hubOwner by LocalServerManager.agyHubPreviewStatus.collectAsState()
     val label = when (status) {
         is LocalServerStatus.Running -> R.string.rust_host_running
         is LocalServerStatus.Starting -> R.string.rust_host_starting
@@ -1470,9 +1534,9 @@ private fun RustHostControls() {
         }
         DsActionGroup(actions = listOf(
             DsAction(stringResource(if (running) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
-                onClick = { LocalServerManager.startRustHost(context, restart = running) }, enabled = !busy),
+                onClick = { LocalServerManager.startRustHost(context, restart = running) }, enabled = !busy && !hubOwner.selected),
             DsAction(stringResource(R.string.chat_input_bar_stop),
-                onClick = LocalServerManager::stopRustHost, enabled = running)
+                onClick = LocalServerManager::stopRustHost, enabled = running && !hubOwner.selected)
         ))
     }
 }

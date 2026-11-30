@@ -126,7 +126,11 @@ fun AgyAccountsCard(
             }
         }
         if (AgyAccounts.replyRunning()) {
-            ask = AccountsAsk(context.getString(R.string.upgrade_201_reply_running), context.getString(R.string.upgrade_201_switch_may_stop), context.getString(R.string.upgrade_201_switch_anyway), onConfirm = go)
+            if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
+                failed(IllegalStateException("AGY 仍有任务正在运行，请先停止任务再切换账户。"))
+            } else {
+                ask = AccountsAsk(context.getString(R.string.upgrade_201_reply_running), context.getString(R.string.upgrade_201_switch_may_stop), context.getString(R.string.upgrade_201_switch_anyway), onConfirm = go)
+            }
         } else go()
     }
 
@@ -138,7 +142,11 @@ fun AgyAccountsCard(
             }
         }
         if (AgyAccounts.replyRunning()) {
-            ask = AccountsAsk(context.getString(R.string.upgrade_201_reply_running), context.getString(R.string.upgrade_201_sign_out_may_stop), context.getString(R.string.upgrade_201_go_on), onConfirm = go)
+            if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
+                failed(IllegalStateException("AGY 仍有任务正在运行，请先停止任务再添加账户。"))
+            } else {
+                ask = AccountsAsk(context.getString(R.string.upgrade_201_reply_running), context.getString(R.string.upgrade_201_sign_out_may_stop), context.getString(R.string.upgrade_201_go_on), onConfirm = go)
+            }
         } else go()
     }
 

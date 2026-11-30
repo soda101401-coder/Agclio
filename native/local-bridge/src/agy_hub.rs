@@ -263,7 +263,18 @@ impl HubManager {
     /// Consume native login URL only while the requested instance is live.
     /// The Android adapter still must associate it with an explicit login
     /// request; never navigate automatically from unrelated output.
-    pub(crate) async fn take_login_url(&self, generation: u64) -> io::Result<Option<String>> {
+    pub(crate) async fn begin_login(&self, generation: u64) -> io::Result<u64> {
+        let active = self.active.lock().await;
+        let instance = active.as_ref().filter(|v| v.generation == generation)
+            .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
+        if instance.done.borrow().is_some() || *instance.stop.borrow() {
+            return Err(io::Error::other("AGY Hub is not running"));
+        }
+        let attempt = instance.feedback.lock().await.begin_login();
+        Ok(attempt)
+    }
+
+    pub(crate) async fn take_login_url(&self, generation: u64, attempt: u64) -> io::Result<Option<String>> {
         let active = self.active.lock().await;
         let instance = active.as_ref().filter(|v| v.generation == generation)
             .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
@@ -271,7 +282,7 @@ impl HubManager {
             return Ok(None);
         }
         let mut feedback = instance.feedback.lock().await;
-        Ok(feedback.take_login())
+        Ok(feedback.take_login(attempt))
     }
 
     pub(crate) async fn diagnostics(&self, generation: u64) -> io::Result<(Option<Diagnostic>, u64, u64)> {

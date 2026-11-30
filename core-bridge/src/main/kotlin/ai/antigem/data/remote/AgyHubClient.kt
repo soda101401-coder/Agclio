@@ -217,8 +217,9 @@ class AgyHubClient {
     ): Result<Unit> =
         chatService.sendUserPrompt(cascadeId, text, modelEnum, thinkingBudget, autoExecutionPolicy, media, hubUrl, deliveryStrategy, clientMessageId, rawMedia, cloud)
 
-    suspend fun deleteAgentMessage(cascadeId: String, messageId: String): Result<Unit> =
-        chatService.deleteAgentMessage(cascadeId, messageId)
+    suspend fun deleteAgentMessage(cascadeId: String, messageId: String,
+        hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> =
+        chatService.deleteAgentMessage(cascadeId, messageId, hubUrl)
 
 
     fun streamAgentStateUpdates(

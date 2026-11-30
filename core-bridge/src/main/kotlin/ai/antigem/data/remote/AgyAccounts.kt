@@ -1,6 +1,7 @@
 package ai.antigem.data.remote
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.LocalServerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -70,7 +71,18 @@ object AgyAccounts {
         )
     }
 
-    private fun call(action: String?, body: JSONObject? = null, endpoint: String = base()): State {
+    private suspend fun call(action: String?, body: JSONObject? = null, endpoint: String = base()): State {
+        if (LocalServerManager.ownsAgyHub()) {
+            val value = LocalServerManager.agyHubAccounts(action ?: "state", body ?: JSONObject())
+            if (value.optString("error") == "current_not_saved") throw NotSavedException(value.optString("email"))
+            if (!value.optBoolean("success")) error(when (val reason = value.optString("error")) {
+                "native_account_unconfirmed" -> "当前原生账户身份尚未确认，未修改账户文件。"
+                "account_not_found" -> "已保存账户不存在。"
+                "account_changed" -> "账户状态已变化，请刷新后重试。"
+                else -> reason.ifBlank { "账户操作未获确认。" }
+            })
+            return parse(value)
+        }
         val url = if (action == null) "$endpoint/api/agy/accounts" else "$endpoint/api/agy/accounts/$action"
         val req = Request.Builder().url(url).apply {
             if (body != null) post(body.toString().toRequestBody(jsonType)) else get()
@@ -90,14 +102,33 @@ object AgyAccounts {
         if (_busy.value || AuthPreferences.currentRemoteMode) return null
         val endpoint = base()
         val generation = accountGeneration.get()
+        val rust = LocalServerManager.ownsAgyHub()
         val result = kotlinx.coroutines.withContext(Dispatchers.IO) { call(null, endpoint = endpoint).current }
-        return result.takeIf { generation == accountGeneration.get() && !_busy.value && !AuthPreferences.currentRemoteMode && base() == endpoint }
+        return result.takeIf { generation == accountGeneration.get() && !_busy.value &&
+            !AuthPreferences.currentRemoteMode && base() == endpoint && rust == LocalServerManager.ownsAgyHub() &&
+            (!rust || it.error.isNullOrBlank()) }
+    }
+
+    private val refreshRevision = java.util.concurrent.atomic.AtomicLong()
+
+    internal fun onNativeAccountChanged() {
+        accountGeneration.incrementAndGet()
+        refreshRevision.incrementAndGet()
+        if (!_busy.value) refresh()
     }
 
     fun refresh() {
+        if (_busy.value) return
+        val revision = refreshRevision.incrementAndGet()
+        val rust = LocalServerManager.ownsAgyHub()
+        val endpoint = base()
+        val environment = AuthPreferences.currentRemoteMode
         scope.launch {
-            runCatching { call(null) }
-                .onSuccess { _state.value = it; _error.value = null }
+            val result = runCatching { call(null, endpoint = endpoint) }
+            if (revision != refreshRevision.get() || _busy.value ||
+                rust != LocalServerManager.ownsAgyHub() || base() != endpoint ||
+                environment != AuthPreferences.currentRemoteMode) return@launch
+            result.onSuccess { _state.value = it; _error.value = null }
                 .onFailure { _error.value = it.message ?: it.javaClass.simpleName }
         }
     }
@@ -107,11 +138,17 @@ object AgyAccounts {
      * ([NotSavedException] when the signed-in login would be lost). [accountChanged]: agy's login was swapped.
      */
     private fun perform(action: String, body: JSONObject, accountChanged: Boolean, onDone: (Throwable?) -> Unit) {
-        if (_busy.value) return
-        _busy.value = true
+        if (!_busy.compareAndSet(false, true)) return
+        refreshRevision.incrementAndGet()
         if (accountChanged) accountGeneration.incrementAndGet()
         scope.launch {
-            val res = runCatching { call(action, body) }
+            val res = runCatching {
+                // Do not replace a shared credential file while a managed
+                // AGY request (including ACP) is still in progress.
+                if (accountChanged && LocalServerManager.ownsAgyHub() && replyRunning())
+                    error("AGY 仍有任务正在运行，请先停止任务再切换账户。")
+                call(action, body)
+            }
             res.onSuccess { _state.value = it; _error.value = null }
             if (res.isSuccess && accountChanged) AgyBridgeService.instance.notifyAgyAccountChanged()
             _busy.value = false
