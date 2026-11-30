@@ -152,7 +152,7 @@ object RustPublicServices {
         if (!termux && distro == null) throw IOException("当前环境不支持 Rust 历史存储。")
         val operation = request.url.encodedPath.removePrefix(if (checkpoint) "/api/checkpoints/" else "/api/memory/")
         val reads = if (checkpoint) setOf("settings", "project", "projects", "history") else setOf("list", "search", "applied", "history/list", "history/get", "history/export")
-        val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete", "restore") else setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import")
+        val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete", "restore") else setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import", "undo/preview", "undo")
         if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
             throw IOException(if (checkpoint) "此检查点操作尚未开放。" else "此旧版自动记忆操作已停用。")
         if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")
