@@ -4,6 +4,13 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.data.local.AgyStatuslineLease
+import ai.antigem.data.local.AgyNativeFeedbackLease
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -243,16 +250,37 @@ fun NativeCliTerminalDialog(
             mutableStateOf<ai.antigem.data.local.AgyStatuslineLease.Snapshot?>(null)
         }
         var fresh by remember(feedbackLease) { mutableStateOf(false) }
+        var nativeHooks by remember(feedbackLease) { mutableStateOf<List<AgyNativeFeedbackLease.HookEvent>>(emptyList()) }
+        var nativeDetails by remember(feedbackLease) { mutableStateOf(false) }
         LaunchedEffect(feedbackLease, isExited) {
             if (feedbackLease != null && !isExited) {
                 while (true) {
-                    feedbackLease.read()?.let { nativeSnapshot = it }
+                    feedbackLease.read()?.let { incoming ->
+                        val old = nativeSnapshot
+                        val sameIdentity = old?.nativeSessionId == incoming.nativeSessionId &&
+                            old?.text("email") == incoming.text("email")
+                        if (!sameIdentity) nativeHooks = emptyList()
+                        nativeSnapshot = incoming
+                    }
                     fresh = nativeSnapshot?.isFresh() == true
+                    val snapshot = nativeSnapshot
+                    if (snapshot != null && snapshot.text("email") != null) {
+                        // Root observations only; TUI subagent summaries have no stable IDs.
+                        // Keep hooks separate from the ACP conversation registry.
+                        nativeHooks = feedbackLease.readHooks().filter {
+                            it.nativeSessionId == snapshot.nativeSessionId &&
+                                it.observedAtMs >= snapshot.observedAtMs &&
+                                (it.fields.opt("rootConversationId") as? String)?.let { root ->
+                                    root == snapshot.nativeSessionId
+                                } != false
+                        }.takeLast(12)
+                    } else nativeHooks = emptyList()
                     kotlinx.coroutines.delay(1_000)
                 }
             } else {
                 fresh = false
                 nativeSnapshot = null
+                nativeHooks = emptyList()
             }
         }
         val statusText = when {
@@ -288,25 +316,37 @@ fun NativeCliTerminalDialog(
                     if (agent == AgentKind.AGY && observeAgyStatusline && activePty != null && !isExited) {
                         val snapshot = nativeSnapshot
                         val model = snapshot?.objectValue("model")
-                        val status = snapshot?.text("agent_state")
-                        val tasks = snapshot?.count("task_count")
-                        val pending = snapshot?.count("pending_input_count")
-                        val subagents = snapshot?.payload?.optJSONArray("subagents")
-                        val running = subagents?.let { array ->
-                            (0 until array.length()).count { array.optJSONObject(it)?.optString("status") == "running" }
-                        }
+                        val run = snapshot?.toNativeRunSnapshot(fresh)
                         val summary = if (snapshot == null) {
                             if (feedbackLease == null) "原生反馈未启用（环境、CLI 或原状态栏配置限制）" else "等待官方 Statusline"
                         } else listOfNotNull(
-                            if (fresh) status ?: "状态未知" else "上次快照 · 实时状态未知",
+                            run?.effectiveLabel,
                             model?.optString("display_name")?.takeIf { it.isNotBlank() },
                             model?.optString("effort")?.takeIf { it.isNotBlank() },
-                            running?.let { "子 Agent $it" }, tasks?.let { "后台任务 $it" },
-                            pending?.let { "排队 $it" },
+                            run?.activeSubagentCount?.takeIf { run.activeSubagentCountKnown == true }?.let { "子 Agent $it" },
+                            run?.backgroundTaskCount?.let { "后台任务 $it" },
+                            run?.pendingInputCount?.let { "排队 $it" },
                             "会话 ${snapshot.nativeSessionId.take(8)}"
                         ).joinToString(" · ")
                         Text(summary, color = AppColors.editorText, fontSize = 11.sp,
-                            maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable(enabled = snapshot != null) { nativeDetails = !nativeDetails })
+                        if (nativeDetails && snapshot != null) {
+                            Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                                Text(if (fresh) "官方原生反馈" else "历史快照（非实时）",
+                                    color = AppColors.editorText, fontSize = 12.sp)
+                                for (line in snapshot.detailLines()) {
+                                    Text(line, color = AppColors.editorText, fontSize = 11.sp)
+                                }
+                                nativeHooks.forEach { hook ->
+                                    val details = listOfNotNull(hook.event, hook.stepIdx?.let { "step $it" },
+                                        hook.fields.optJSONObject("toolCall")?.optString("name")?.takeIf { it.isNotBlank() },
+                                        hook.fullyIdle?.let { if (it) "全部空闲" else "后台未空闲" },
+                                        hook.terminationReason, hook.error).joinToString(" · ")
+                                    Text("Hook 观测：$details", color = AppColors.editorText, fontSize = 11.sp)
+                                }
+                            }
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -422,5 +462,74 @@ fun NativeCliTerminalDialog(
                 }
             }
         }
+    }
+}
+
+/** TUI snapshots are independent of ACP and never synthesize task outcomes. */
+private fun AgyStatuslineLease.Snapshot.toNativeRunSnapshot(fresh: Boolean): AgentRunSnapshot {
+    val state = text("agent_state")
+    val children = payload.optJSONArray("subagents")
+    val running = children?.let { array ->
+        (0 until array.length()).count { array.optJSONObject(it)?.optString("status") == "running" }
+    }
+    val tasks = count("task_count")?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
+    val pending = count("pending_input_count")?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
+    val approval = payload.opt("tool_confirmation_pending") as? Boolean
+    val phase = when {
+        !fresh -> AgentRunPhase.IDLE
+        approval == true -> AgentRunPhase.WAITING_APPROVAL
+        state == "working" || state == "tool_use" || state == "reviewing" -> AgentRunPhase.GENERATING
+        (running ?: 0) > 0 -> AgentRunPhase.DELEGATING
+        (tasks ?: 0) > 0 -> AgentRunPhase.GENERATING
+        state == "initializing" || state == "authenticating" -> AgentRunPhase.RECONNECTING
+        else -> AgentRunPhase.IDLE
+    }
+    val label = when {
+        !fresh -> "上次快照 · 实时状态未知"
+        approval == true -> "等待权限审批"
+        state == "error" -> "原生状态：error（未确认任务结果）"
+        state == "idle" && (running ?: 0) + (tasks ?: 0) > 0 -> "主会话空闲 · 后台仍活动"
+        state == "idle" -> "主会话空闲"
+        else -> state ?: "原生状态未知"
+    }
+    return AgentRunSnapshot(conversationId = nativeSessionId, agent = AgentKind.AGY,
+        phase = phase, label = label, updatedAtMs = observedAtMs,
+        activeSubagentCount = if (fresh) running ?: 0 else 0,
+        activeSubagentCountKnown = fresh && running != null,
+        foregroundActive = if (fresh) when (state) {
+            "idle" -> false
+            "working", "tool_use", "reviewing" -> true
+            else -> null
+        } else null,
+        backgroundTaskCount = tasks.takeIf { fresh },
+        pendingInputCount = pending.takeIf { fresh },
+        pendingApprovalCount = if (fresh) approval?.let { if (it) 1 else 0 } else null,
+        allTasksIdle = if (fresh && (phase.isActive || (pending ?: 0) > 0)) false else null,
+        nativeFeedbackAtMs = observedAtMs)
+}
+
+private fun AgyStatuslineLease.Snapshot.detailLines(): List<String> = buildList {
+    fun value(obj: org.json.JSONObject?, key: String): String =
+        obj?.opt(key)?.takeUnless { it == org.json.JSONObject.NULL }?.toString() ?: "未知"
+    add("CLI 版本：${text("version") ?: "未知"}")
+    add("原生会话：$nativeSessionId")
+    val context = objectValue("context_window")
+    val size = (context?.opt("context_window_size") as? Number)?.toLong()?.takeIf { it > 0 }
+    add("上下文窗口：${size ?: "未知"} · 已用 ${value(context, "used_percentage")}%")
+    add("累计输入：${value(context, "total_input_tokens")} · 输出：${value(context, "total_output_tokens")}")
+    val current = context?.optJSONObject("current_usage")
+    add("本次输入：${value(current, "input_tokens")} · 输出：${value(current, "output_tokens")}")
+    add("缓存读取：${value(current, "cache_read_input_tokens")} · 创建：${value(current, "cache_creation_input_tokens")}")
+    add("后台任务：${count("task_count") ?: "未知"} · 排队输入：${count("pending_input_count") ?: "未知"}")
+    add("审批：${when (payload.opt("tool_confirmation_pending")) { true -> "等待"; false -> "无"; else -> "未知" }}")
+    val quota = objectValue("quota")
+    if (quota == null) add("额度：未知")
+    else if (quota.length() == 0) add("额度：未返回额度组")
+    else for (key in quota.keys().asSequence().sorted()) {
+        val bucket = quota.optJSONObject(key)
+        val fraction = (bucket?.opt("remaining_fraction") as? Number)?.toDouble()?.takeIf { it.isFinite() && it in 0.0..1.0 }
+        val remaining = fraction?.let { String.format(java.util.Locale.ROOT, "%.2f%%", it * 100) }
+            ?: value(bucket, "remaining_amount")
+        add("$key · 剩余 $remaining · 重置 ${value(bucket, "reset_time")} · ${value(bucket, "reset_in_seconds")} 秒 · 禁用 ${value(bucket, "disabled")}")
     }
 }
