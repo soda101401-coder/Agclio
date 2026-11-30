@@ -1,6 +1,6 @@
 # 构建 AntiGem 简体中文版
 
-使用 JDK 21、Go 1.26.5（见 `agy_ide_bridge/go.mod`）、`xz` 和 Android SDK。
+正式 ARM64 构建使用 JDK 21、Android SDK、NDK 28.2.13676358、Rust 工具链（按各原生构建脚本）、Python ≥3.12、Git、make 和必要 Linux 工具。目标不依赖 Go 工具链；本轮基准仍有待 Go 退役组移除的 Gradle/CI 生产任务，在完成之前正式构建不可交付。
 安装 SDK Platform 37.1、Termux:AM 所需的 SDK Platform 36 和 Build Tools 36.0.0，并通过 `ANDROID_HOME` 指定 SDK 路径。
 Gradle 版本由仓库中的 Wrapper 固定。
 
@@ -35,13 +35,13 @@ git fetch upstream --tags
 ./gradlew :app:testDebugUnitTest --watch-fs
 ```
 
-ARM64 本地打包前，先准备与当前提交一致的两个 Rust 原生产物，并将其放在同一个 `jniLibs/arm64-v8a/` 下。将 Crest、PRoot 的产物分别放到 `app/build/crest`、`app/build/proot` 的对应输出目录。可以用云端工作流的原生编译步骤准备这些输入，然后在本地运行：
+ARM64 正式本地打包前，先准备与当前提交一致的 Rust Runtime、Rust Local Bridge 和 Codex Cloud 三个 ELF，并放到同一个 `jniLibs/arm64-v8a/`；Crest 放到 `app/build/crest`。本轮基准 Codex Cloud 仍缺真实 Cargo.lock，须先由该任务提交可复核锁文件。PRoot 正式使用当前锁定 c0b2d09 + enhanced（含 0011），脚本默认直接生成新外部源码 bundle；如本机不是锁定的 Linux x86_64 NDK 构建宿主，先在匹配宿主准备并传入 `--proot-dir=/absolute/source-bundle`。不使用旧 deb 回退，不要求隔离预览，不关闭 release variant。可以用云端工作流的原生编译步骤准备这些输入，然后在本地运行：
 
 ```bash
 bash scripts/build_all_apks.sh --rust-jni-dir=/absolute/path/to/jniLibs
 ```
 
-正式包加 `--release`。脚本也接受 `AGCLIO_RUST_JNI_DIR`，在 `adev` 会话内设置即可。脚本启动 Gradle 前检查原生输入，复制产物前校验 APK 内的原生文件。
+正式包加 `--release`。脚本也接受 `AGCLIO_RUST_JNI_DIR`，在 `adev` 会话内设置即可。脚本启动 Gradle 前检查原生输入及来源摘要，正式包复制前校验 APK 内实际 ELF、PRoot provenance/license、禁止 Go Bridge 资产并要求 Cloud helper；保留对应 PRoot 源码归档。直接 Gradle 打包须传 `-PrustRuntimeJniDir`、`-PprootProfile=enhanced`、`-PprootCandidateDir`、`-PprootProvenanceSha256`。所有静态校验不代表设备验收。
 
 本机正式打包也在 `adev` 会话内执行。启动器使用环境变量白名单，因此要在进入会话后加载仓库外的私有签名配置。私有配置应导出本页列出的签名变量，并由密钥持有人提供。签名配置路径须能从容器内读取。
 

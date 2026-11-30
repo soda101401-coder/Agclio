@@ -10,7 +10,7 @@
 
 ## 构建与验收
 
-按 [构建环境](build-zh-cn.md) 安装 JDK、SDK、Go 和 xz，初始化 `termux-am`。按 [签名约定](SIGNING.md) 注入密钥文件路径和口令。构建前使用签名约定中的仓库基准核对 keystore 证书。Termux 主机可用已有 `adev` 容器，容器内需能访问源码、工具链和签名文件；请按机器可用内存调整 Gradle 堆大小。
+按 [构建环境](build-zh-cn.md) 安装 JDK、SDK、NDK、Rust 和 PRoot 源码构建工具，初始化 `termux-am`。按 [签名约定](SIGNING.md) 注入密钥文件路径和口令。构建前使用签名约定中的仓库基准核对 keystore 证书。Termux 主机可用已有 `adev` 容器，容器内需能访问源码、工具链和签名文件；请按机器可用内存调整 Gradle 堆大小。
 
 ```bash
 ./gradlew :app:assembleRelease -Pabi=arm64
@@ -20,7 +20,7 @@ test -s "$APK"
 "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK"
 ```
 
-核对 APK 包名为 `ai.antigcn`，ABI 仅为 `arm64-v8a`，版本与发布提交一致，签名证书 SHA-256 与正式版基准一致。以 Android 17/ARM64 验证首次安装、原地升级，以及已有 Termux 和 Paseo 数据的保留。清理构建临时资产及临时密钥副本。
+正式 ARM64 构建须通过 enhanced PRoot 来源与实际 APK 校验、Rust Runtime/Bridge/Cloud 和 Crest 输入检查、无本地 Go Bridge 资产检查；保留 PRoot 对应源码归档。本轮仍待 Go 退役与 Cloud 锁文件收口。核对 APK 包名为 `ai.antigcn`，ABI 仅为 `arm64-v8a`，版本与发布提交一致，签名证书 SHA-256 与正式版基准一致。以 Android 17/ARM64 验证首次安装、原地升级，以及已有 Termux 和 Paseo 数据的保留。清理构建临时资产及临时密钥副本。
 
 ## 发布到 GitHub
 
