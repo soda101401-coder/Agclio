@@ -29,13 +29,14 @@ internal data class SendOriginSnapshot(
     val conversationId: String?,
     val agentName: String?,
     val paseo: Boolean,
-    val hostKey: String
+    val hostKey: String,
+    val workspaceUri: String? = null,
+    val acpProvider: String? = null,
+    val cloud: Boolean = false,
+    val terminalBoundary: Long = 0,
+    val attachmentIds: Set<String> = emptySet()
 ) {
-    fun matchesDestination(other: SendOriginSnapshot): Boolean =
-        conversationId == other.conversationId &&
-            agentName == other.agentName &&
-            paseo == other.paseo &&
-            hostKey == other.hostKey
+    fun matchesDestination(other: SendOriginSnapshot): Boolean = this == other
 }
 
 /**
