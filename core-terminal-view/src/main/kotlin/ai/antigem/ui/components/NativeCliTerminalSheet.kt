@@ -252,6 +252,7 @@ fun NativeCliTerminalDialog(
         var fresh by remember(feedbackLease) { mutableStateOf(false) }
         var nativeHooks by remember(feedbackLease) { mutableStateOf<List<AgyNativeFeedbackLease.HookEvent>>(emptyList()) }
         var nativeDetails by remember(feedbackLease) { mutableStateOf(false) }
+        var nativeIdentitySince by remember(feedbackLease) { mutableStateOf(Long.MAX_VALUE) }
         LaunchedEffect(feedbackLease, isExited) {
             if (feedbackLease != null && !isExited) {
                 while (true) {
@@ -259,7 +260,10 @@ fun NativeCliTerminalDialog(
                         val old = nativeSnapshot
                         val sameIdentity = old?.nativeSessionId == incoming.nativeSessionId &&
                             old?.text("email") == incoming.text("email")
-                        if (!sameIdentity) nativeHooks = emptyList()
+                        if (!sameIdentity) {
+                            nativeHooks = emptyList()
+                            nativeIdentitySince = incoming.observedAtMs
+                        }
                         nativeSnapshot = incoming
                     }
                     fresh = nativeSnapshot?.isFresh() == true
@@ -269,7 +273,7 @@ fun NativeCliTerminalDialog(
                         // Keep hooks separate from the ACP conversation registry.
                         nativeHooks = feedbackLease.readHooks().filter {
                             it.nativeSessionId == snapshot.nativeSessionId &&
-                                it.observedAtMs >= snapshot.observedAtMs &&
+                                it.observedAtMs >= nativeIdentitySince &&
                                 (it.fields.opt("rootConversationId") as? String)?.let { root ->
                                     root == snapshot.nativeSessionId
                                 } != false
@@ -281,6 +285,7 @@ fun NativeCliTerminalDialog(
                 fresh = false
                 nativeSnapshot = null
                 nativeHooks = emptyList()
+                nativeIdentitySince = Long.MAX_VALUE
             }
         }
         val statusText = when {
@@ -323,7 +328,7 @@ fun NativeCliTerminalDialog(
                             run?.effectiveLabel,
                             model?.optString("display_name")?.takeIf { it.isNotBlank() },
                             model?.optString("effort")?.takeIf { it.isNotBlank() },
-                            run?.activeSubagentCount?.takeIf { run.activeSubagentCountKnown == true }?.let { "子 Agent $it" },
+                            run?.activeSubagentCount?.takeIf { run?.activeSubagentCountKnown == true }?.let { "子 Agent $it" },
                             run?.backgroundTaskCount?.let { "后台任务 $it" },
                             run?.pendingInputCount?.let { "排队 $it" },
                             "会话 ${snapshot.nativeSessionId.take(8)}"
