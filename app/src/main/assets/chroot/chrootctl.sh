@@ -38,7 +38,6 @@ UMOUNT=$(tool umount)
 MOUNTPOINT=$(tool mountpoint)
 SETSID=$(tool setsid)
 SLEEP=$(tool sleep)
-TAIL=$(tool tail)
 FIND=$(tool find)
 DU=$(tool du)
 BASE64=$(tool base64)
@@ -975,7 +974,6 @@ case "$CMD" in
             start) require_rootfs; cmd_start;;
             exec) require_rootfs; cmd_exec;;
             bridge-stop) read_conf; bridge_stop || die "Bridge retirement not confirmed"; echo "bridge stopped";;
-            bridge-log) exec $TAIL -n 400 -f "$RUN/bridge.log";;
             status) cmd_status;;
             du) require_rootfs; cmd_du;;
             stop) cmd_stop;;

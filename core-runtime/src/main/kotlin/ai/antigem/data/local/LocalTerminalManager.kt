@@ -93,7 +93,6 @@ class LocalPtySession(
     /** False for one-off runs (the Run panel): they show their own status, so no "Press Enter to close tab" line. */
     val showExitNotice: Boolean = true,
     runtime: RuntimeEnvironment? = null,
-    bridgeLog: Boolean = false,
     runtimeTerminal: Boolean = false,
     superviseOwnedTerminal: Boolean = false,
     internal val persistentTerminalId: String? = null,
@@ -131,7 +130,7 @@ class LocalPtySession(
     val serviceOwned: Boolean get() = hostedSession != null
     val externalEmulator: Boolean get() = serviceOwned || externalTransport != null
     val executionId: String? = if (externalTransport != null) null else if (hostedSession != null) hostedSession.executionId else if (RustProcessRuntime.packaged(context) && (this.runtime is RuntimeEnvironment.Owned ||
-        (this.runtime is RuntimeEnvironment.Termux && !bridgeLog &&
+        (this.runtime is RuntimeEnvironment.Termux &&
             (superviseOwnedTerminal || TermuxStdioBackends.rustSelected(context))))
     ) RustTerminalRuntime.newId() else null
 
@@ -261,7 +260,7 @@ class LocalPtySession(
                     initialCommand?.let { listOf("/bin/sh", "-c", it) } ?: activeRuntime.terminalArgv(),
                     workingDirectory, initialEnvironment))
                 else -> activeRuntime.ptyLaunch(
-                    workingDirectory.takeIf { initialWorkingDir != null }, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
+                    workingDirectory.takeIf { initialWorkingDir != null }, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows
                 ).let { base ->
                     if (activeRuntime is RuntimeEnvironment.Termux && initialEnvironment.isNotEmpty()) {
                         base.copy(environment = (base.environment.filterNot {

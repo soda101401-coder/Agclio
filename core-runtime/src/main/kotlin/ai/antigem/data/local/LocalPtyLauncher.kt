@@ -16,8 +16,7 @@ internal fun RuntimeEnvironment.ptyLaunch(
     execShellAfterCommand: Boolean,
     forceShell: String?,
     safeCols: Int,
-    safeRows: Int,
-    bridgeLog: Boolean = false
+    safeRows: Int
 ): LocalPtyLaunch = when (this) {
     is RuntimeEnvironment.Termux -> termuxPtyLaunch(
         workingDirectory, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows
@@ -26,11 +25,7 @@ internal fun RuntimeEnvironment.ptyLaunch(
         val filesPath = context.filesDir.absolutePath
         // Discard host paths when the caller still holds a working directory from the app filesystem.
         val cwd = workingDirectory?.takeIf { it.startsWith("/") && it != filesPath && !it.startsWith("$filesPath/") }
-        val shellArgs = if (bridgeLog) {
-            ChrootManager.bridgeLogArgs(context, install)
-        } else {
-            ChrootManager.terminalArgs(context, cwd, initialCommand, execShellAfterCommand, install = install)
-        }
+        val shellArgs = ChrootManager.terminalArgs(context, cwd, initialCommand, execShellAfterCommand, install = install)
         LocalPtyLaunch(
             "/system/bin/sh",
             filesPath,

@@ -660,12 +660,6 @@ object ChrootManager {
         return arrayOf("sh", "-c", "exec su -c '${ctlLine(context, args)}'")
     }
 
-    /** A terminal that follows the bridge's log (the Server Runner session while the bridge runs detached). */
-    internal fun bridgeLogArgs(context: Context, install: ChrootInstall?): Array<String> {
-        requireNotNull(install) { "未安装 Ubuntu chroot。" }
-        return arrayOf("sh", "-c", "exec su -c '${ctlLine(context, listOf("bridge-log", "--root", install.path))}'")
-    }
-
     // ------------------------------------------------------------------ backups
 
     enum class BackupFormat(val ext: String, val mime: String, val label: String) {
