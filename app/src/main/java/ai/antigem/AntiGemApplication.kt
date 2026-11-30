@@ -78,6 +78,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         ai.antigem.data.preferences.AuthPreferences.getInstance(this)
         ai.antigem.data.local.LocalCliJobs.initialize(this)
         ai.antigem.data.local.RustPublicServices.initialize(this)
+        ai.antigem.data.local.LocalSkillsService.initialize(this)
         ai.antigem.data.local.RustCodexRuntime.configure(BuildConfig.RUST_CODEX_PACKAGED)
         ai.antigem.data.local.LocalServerManager.initializeRustHost(this)
         ai.antigem.data.remote.DataUiBridge.showToast = { message, isError, isSuccess ->

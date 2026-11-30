@@ -1,6 +1,7 @@
 package ai.antigem.data.skills
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.LocalSkillsService
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.domain.model.AgentKind
 import java.util.concurrent.TimeUnit
@@ -122,10 +123,13 @@ object AgentSkillsClient {
     }
 
     private suspend inline fun <reified T> post(path: String, body: kotlinx.serialization.json.JsonObject, slow: Boolean = true): T =
-        json.decodeFromString(send(Request.Builder().url(url(path)).post(body.toString().toRequestBody(jsonType)).build(), slow))
+        json.decodeFromString(LocalSkillsService.request(path, body.toString()) ?:
+            send(Request.Builder().url(url(path)).post(body.toString().toRequestBody(jsonType)).build(), slow))
 
     suspend fun list(agent: AgentKind?): Result<AgentSkillsListResponse> = runCatching {
-        val res: AgentSkillsListResponse = json.decodeFromString(send(Request.Builder().url(url("/?agent=" + agentId(agent))).get().build(), slow = false))
+        val res: AgentSkillsListResponse = json.decodeFromString(
+            LocalSkillsService.list(agentId(agent)) ?:
+                send(Request.Builder().url(url("/?agent=" + agentId(agent))).get().build(), slow = false))
         if (!res.success) error(res.error ?: "Could not list the skills")
         res
     }

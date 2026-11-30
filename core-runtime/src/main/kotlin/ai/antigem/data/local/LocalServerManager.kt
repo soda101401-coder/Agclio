@@ -56,6 +56,10 @@ object LocalServerManager {
     private val _rustHostStatus = MutableStateFlow<LocalServerStatus>(LocalServerStatus.Idle)
     val rustHostStatus: StateFlow<LocalServerStatus> = _rustHostStatus.asStateFlow()
 
+    // A successful request from a retired host is not proof of the current connection.
+    internal fun isCurrentRustHost(session: RustLocalBridge.Session): Boolean =
+        rustHost === session && session.isAlive && !AuthPreferences.isRemoteEndpoint()
+
     fun rustHostAvailable(context: Context): Boolean =
         !AuthPreferences.isRemoteEndpoint() && RustLocalBridge.packaged(context)
 

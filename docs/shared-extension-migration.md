@@ -12,3 +12,9 @@ Android 保留现有 SharedMcpManager 和各 Agent 原生配置投影，Rust 宿
 - 公共项目/文件/Git/Memory/Checkpoint 与其他 Agent 路由由各自并行任务收口。不得通过公共目录迁移宣称全部 Go 依赖已清除。
 - Android LocalServerManager 继续持有独立 Rust 宿主及 legacy 状态；后续需统一连接代次和环境绑定，保留真实健康结果，未完成前不清理 Go 打包或启动。
 - 禁止构建；本次仅增加源码及未执行的回归用例。
+
+## 独立 Linux Skills 过渡
+
+仅在已安装独立 Linux 且无 Go Bridge 时启用 guest-skills-catalog-v1。Android 按选定环境获取租约，并检查宿主身份和运行环境；Rust 读取现有 guest /root/.agclio/skills、各 Agent 原生技能目录、来源记录及 Claude 旧插件 manifest。绝不从 Android HOME 猜测 guest 目录。分配使用原共享链接约定，禁止覆盖或移除未管理的原生目录，不建立新库。其他环境仍走原 Go。无法安全解析的原生链接或不同 guest HOME 明确报告错误，而非显示空安装状态。
+
+GitHub inspect/install/update/remove 和 AGY plugin installer 尚未迁移到 Android 下载任务及官方 Agent 入口，无 Go 模式明确报告未迁移；Termux、Ubuntu 和远程 Go 保留原完整实现。Rules 的 Agent 原生管理继续保留，不建立重复规则目录。新增用例仅源码，未执行。
