@@ -48,6 +48,8 @@ internal fun AgyNativeConfigScreen(
         var confirmSave by remember { mutableStateOf(false) }
         var confirmReload by remember { mutableStateOf(false) }
         var showEditor by remember { mutableStateOf(kind.markdown) }
+        var openNativeTerminal by remember { mutableStateOf(false) }
+        var expandedServer by remember(snapshot) { mutableStateOf<String?>(null) }
 
         fun perform(save: Boolean) {
             if (busy) return
@@ -94,7 +96,15 @@ internal fun AgyNativeConfigScreen(
                     })
                     DsSettingsGroup(entries.size) { index ->
                         val entry = entries[index]
-                        DsSettingsRow(title = entry.name, subtitle = entry.detail)
+                        if (kind == AgyNativeConfigKind.MCP) {
+                            DsSettingsRow(title = entry.name, subtitle = entry.detail,
+                                expanded = expandedServer == entry.name, onClick = {
+                                    expandedServer = if (expandedServer == entry.name) null else entry.name
+                                })
+                            DsExpandableContent(expanded = expandedServer == entry.name) {
+                                AgyNativeMcpCachePanel(state, entry.name, !busy)
+                            }
+                        } else DsSettingsRow(title = entry.name, subtitle = entry.detail)
                     }
                 } else if (kind == AgyNativeConfigKind.MCP) {
                     DsHintBanner(text = "该作用域的配置中没有 MCP 服务器。其他来源不在此列表中。")
@@ -134,6 +144,11 @@ internal fun AgyNativeConfigScreen(
             if (saved) DsHintBanner(text = if (kind.markdown)
                 "文件已保存并核对。Skills 列表可通过官方 /skills reload 刷新；加载结果由 CLI 确认。"
                 else "文件已保存并核对。CLI 是否重新加载，请在原生终端或下次连接时确认。", tone = DsStatusTone.SUCCESS)
+            if (kind == AgyNativeConfigKind.MCP || kind == AgyNativeConfigKind.SETTINGS) DsSettingsGroup(1) {
+                DsSettingsRow(title = if (kind == AgyNativeConfigKind.MCP) "打开官方 /mcp 面板" else "打开官方 /permissions 面板",
+                    subtitle = "独立原生终端 · 手动输入命令 · 非当前 ACP 会话",
+                    icon = DsRoundedIcons.Terminal, onClick = { openNativeTerminal = true })
+            }
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "官方配置定义", icon = DsRoundedIcons.External,
                     onClick = { uri.openUri(when {
@@ -146,6 +161,10 @@ internal fun AgyNativeConfigScreen(
                     }) })
             }
         }
+        if (openNativeTerminal) ai.antigem.ui.components.NativeCliTerminalDialog(
+            agent = AgentKind.AGY, conversationId = null, workingDir = target.workspace,
+            isFrontendTurnActive = false, onStopFrontendTurn = {},
+            onDismissAndRefresh = { openNativeTerminal = false })
         if (confirmSave) DsConfirmDialog(title = "保存原生配置？",
             message = "直接修改当前运行环境的官方配置文件。请确认工具来源、权限和额度设置符合预期。",
             confirmLabel = "保存", dismissLabel = "取消", confirmEnabled = !busy, onDismiss = { confirmSave = false },

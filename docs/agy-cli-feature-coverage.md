@@ -67,7 +67,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 | 接入类别 | 数量 | 官方命令 | 已有接入及剩余边界 |
 | --- | ---: | --- | --- |
 | 前端存在对应入口或原生数据 | 12 | /clear、/model、/effort、/logout、/resume、/usage、/context、/copy、/config、/permissions、/plugin、/diff | ACP 新建、选择、认证、历史同步及统计；插件管理支持两家官方目录，配置与权限使用 settings.json。上下文、差异、复制仅已有对应组件，不宣称完全等同 TUI 面板；退出账号能力取决于实际协议声明。 |
-| 原生扩展配置部分覆盖 | 3 | /skills、/hooks、/mcp | 现有原生文件管理；缺有效加载清单、实时连接和工具详情；动态命令或 TUI 查看。 |
+| 原生扩展配置部分覆盖 | 3 | /skills、/hooks、/mcp | 现有原生文件管理；缓存工具详情已接入，缺有效加载清单与实时连接；动态命令或 TUI 查看。 |
 | 动态命令候选（按服务器声明） | 13 | /agy-customizations、/antigravity-guide、/boost、/browser、/btw、/compact、/goal、/grill-me、/learn、/plan、/schedule、/swarm、/teamwork | 已有动态菜单和发送链路；未逐命令实测，不另写调度器、团队编排或浏览器。/plan 有 ACP 计划事件；压缩、后台执行、浏览器结果及调度状态仍需专项验收。 |
 | 原生会话及工作区缺口 | 5 | /add-dir、/fork、/rename、/rewind、/open | 当前仅本地标题编辑、工作区绑定及普通文件入口，不等于原生重命名、分叉、回退或多目录。优先查实际 ACP 声明/Hub 会话契约；回退不得自动执行。 |
 | TUI 专属或尚缺结构化面板 | 15 | /agents、/artifact、/changelog、/codesearch、/credits、/exit、/feedback、/help、/keybindings、/remote-control、/statusline、/tasks、/swarm board、/title、/voice | 独立原生终端可以尝试这些功能，但同会话交接未验收；逐项判断 Hub 是否能提供真实数据、否则开放原生 TUI。 |
@@ -136,3 +136,5 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 ## 原生 MCP 分配与权限管理（2026-11-30）
 
 - SharedMcpManager 对官方 AGY ACP 使用 AgyNativeConfigManager 的原生配置快照/指纹/写后核对，支持显式选择全局和当前工作区。以 runtime + canonical config path 区分分配；旧 ACP 注入记录仅在全局显式分配/取消时迁移或清除。共享目录不向 session/new/load/resume 注入 MCP。冲突不覆盖；取消分配仅删除与目录投影完全一致的受管条目，外部定制须先人工核对。其他 Agent 与 Hub 路径未改。局部 JSONC 成员编辑保留其他字节及注释，拒绝重复键和删除目标内注释；保存沿用现有非原子 shell 路径检查和版本指纹。尚未构建或真机验证；独立启停复用 disabled 字段，不取消分配；缺失/旧分配可显式同步。已分配定义支持当前运行环境内全部 AGY 原生作用域修改同步，先检查全部目标与指纹，保留其他字段；多文件不是原子事务，失败尽力按写后指纹回滚，进程崩溃可能留下冲突，需手动核对。不自动改其他运行环境/Agent；换传输类型须先取消分配。
+
+- 原生 MCP 缓存：按官方默认 CLI 数据路径只读 instructions.md 及 name/description/parameters 工具 JSON；按配置指纹及运行环境前后核对，拒绝缓存目录组件和文件符号链接，限制总大小/文件数量，非原子路径检查。仅已配置服务器可手动读取；未发现不等于无工具，缓存发现不等于连接或当前可调用。RimZ 观察 initialize 失败时旧缓存可能保留。自定义 data dir 未接入。提供独立原生 /mcp、/permissions 终端查看入口，不自动发命令，不冒充当前 ACP 会话。未构建或真机验证。
