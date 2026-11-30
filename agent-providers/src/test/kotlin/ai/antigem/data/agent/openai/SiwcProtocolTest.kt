@@ -36,6 +36,34 @@ class SiwcProtocolTest {
         assertFalse(body.containsKey("previous_response_id"))
     }
 
+    @Test fun inlineAttachmentsAndReasoningWithoutToolsOrFilesApi() {
+        val image = ai.antigem.domain.model.ChatAttachment(name = "photo.png", path = "", isImage = true,
+            mimeType = "image/png", size = 3, base64 = "YWJj")
+        val pdf = ai.antigem.domain.model.ChatAttachment(name = "notes.pdf", path = "",
+            mimeType = "application/pdf", size = 3, base64 = "ZGVm")
+        val body = SiwcProtocol.requestBody("m", listOf(SiwcMessage("user", "Read", listOf(image, pdf)),
+            SiwcMessage("assistant", "Answer"), SiwcMessage("user", "Follow-up")), null, SiwcReasoning("low", true))
+        val parts = body["input"]!!.jsonArray[0].jsonObject["content"]!!.jsonArray
+        assertEquals("input_text", parts[0].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("data:image/png;base64,YWJj", parts[1].jsonObject["image_url"]!!.jsonPrimitive.content)
+        assertEquals("notes.pdf", parts[2].jsonObject["filename"]!!.jsonPrimitive.content)
+        assertEquals("data:application/pdf;base64,ZGVm", parts[2].jsonObject["file_data"]!!.jsonPrimitive.content)
+        assertEquals("low", body["reasoning"]!!.jsonObject["effort"]!!.jsonPrimitive.content)
+        assertFalse(body.containsKey("tools"))
+        assertFalse(body.containsKey("previous_response_id"))
+        assertFalse(body.toString().contains("file_id"))
+    }
+
+    @Test fun catalogOnlyUsesExplicitCapabilities() {
+        val catalog = SiwcProtocol.parseModels(Json.parseToJsonElement("""{"models":[{"slug":"a","visibility":"list","supported_reasoning_efforts":[{"effort":"low"},"high","unknown"],"input_modalities":["text","image"],"supports_reasoning_summaries":true},{"slug":"b","visibility":"list"}]}""").jsonObject)
+        assertEquals(listOf("low", "high"), catalog[0].reasoningEfforts)
+        assertEquals(true, catalog[0].supportsImages)
+        assertTrue(catalog[0].supportsReasoningSummary)
+        assertTrue(catalog[1].reasoningEfforts.isEmpty())
+        assertNull(catalog[1].supportsImages)
+        assertFalse(SiwcProtocol.requestBody("b", listOf(SiwcMessage("user", "hi")), null).containsKey("reasoning"))
+    }
+
     @Test fun verifiesSignatureAudienceIssuerAndNonce() {
         val key = RSAKeyGenerator(2048).keyID("test").generate()
         val now = System.currentTimeMillis()

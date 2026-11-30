@@ -19,7 +19,7 @@
     <string name="siwc_welcome_body">Eligible AI requests use your ChatGPT plan or available credits. Manage usage in ChatGPT settings.</string>
     <string name="siwc_got_it">Got it</string>
     <string name="siwc_direct_chat">ChatGPT · Chat only</string>
-    <string name="siwc_direct_chat_scope">Text conversation without local or hosted tools. Uses your authorized ChatGPT plan.</string>
+    <string name="siwc_direct_chat_scope">Text, images and supported documents without tools. Uses your authorized ChatGPT plan.</string>
     <string name="siwc_direct_chat_temporary">This conversation stays in memory while the page is open. Closing it clears this session.</string>
     <string name="siwc_direct_select_model">Select a model</string>
     <string name="siwc_direct_stopped">Response stopped. Incomplete turns are not included in the next request.</string>
@@ -29,4 +29,7 @@
     <string name="siwc_direct_close_confirm">Close this temporary conversation? Its messages will be cleared.</string>
     <string name="siwc_direct_close">Close conversation</string>
     <string name="siwc_direct_usage">ChatGPT plan usage</string>
+    <string name="siwc_reasoning_effort">Reasoning effort</string>
+    <string name="siwc_reasoning_default">Model default</string>
+    <string name="siwc_attachment_limits">Images and supported documents only. Local limit: 8 MiB per file, 16 MiB in replayed history.</string>
 </resources>

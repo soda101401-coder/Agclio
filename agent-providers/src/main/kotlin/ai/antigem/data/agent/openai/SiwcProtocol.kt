@@ -17,8 +17,32 @@ import java.util.concurrent.TimeUnit
 
 class SiwcException(val code: String) : Exception("SIWC: " + code)
 
-data class SiwcModel(val slug: String, val displayName: String)
-data class SiwcMessage(val role: String, val content: String)
+data class SiwcModel(val slug: String, val displayName: String,
+    val reasoningEfforts: List<String> = emptyList(), val supportsImages: Boolean? = null,
+    val supportsReasoningSummary: Boolean = false)
+data class SiwcMessage(val role: String, val content: String,
+    val attachments: List<ai.antigem.domain.model.ChatAttachment> = emptyList()) {
+    override fun toString() = "SiwcMessage(redacted)"
+}
+data class SiwcReasoning(val effort: String? = null, val summary: Boolean = false)
+
+object SiwcInputLimits {
+    // Local memory and HTTP history replay budget, not a claimed service-side limit.
+    const val MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
+    const val MAX_HISTORY_ATTACHMENT_BYTES = 16L * 1024 * 1024
+    const val MAX_ATTACHMENTS_PER_TURN = 8
+    val imageTypes = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
+    val documentTypes = mapOf(
+        "pdf" to "application/pdf", "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "txt" to "text/plain", "md" to "text/markdown", "csv" to "text/csv",
+        "json" to "application/json", "xml" to "application/xml", "html" to "text/html",
+        "py" to "text/x-python", "js" to "text/javascript", "kt" to "text/plain",
+        "java" to "text/plain", "rs" to "text/plain", "go" to "text/plain", "ts" to "text/plain")
+    fun documentMime(name: String) = documentTypes[name.substringAfterLast('.', "").lowercase()]
+}
+
 data class SiwcIdentity(val subject: String, val email: String?)
 
 internal object SiwcProtocol {
@@ -133,29 +157,82 @@ internal object SiwcProtocol {
             val model = value as? JsonObject ?: return@mapNotNull null
             if (model.text("visibility") != "list") return@mapNotNull null
             val slug = model.text("slug")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            SiwcModel(slug, model.text("display_name") ?: slug)
+            val efforts = (model["supported_reasoning_efforts"] as? JsonArray).orEmpty().mapNotNull {
+                when (it) {
+                    is JsonObject -> it.text("effort") ?: it.text("reasoning_effort")
+                    is JsonPrimitive -> it.contentOrNull
+                    else -> null
+                }
+            }.filter { it in setOf("none", "minimal", "low", "medium", "high", "xhigh", "max") }.distinct()
+            val modalities = model["input_modalities"] as? JsonArray
+            val vision = (model["supports_images"] as? JsonPrimitive)?.booleanOrNull
+                ?: modalities?.any { (it as? JsonPrimitive)?.contentOrNull == "image" }
+            val summary = (model["supports_reasoning_summaries"] as? JsonPrimitive)?.booleanOrNull == true
+            SiwcModel(slug, model.text("display_name") ?: slug, efforts, vision, summary)
         }.distinctBy { it.slug }
     }
 
-    internal fun requestBody(model: String, history: List<SiwcMessage>, instructions: String?): JsonObject =
+    internal fun requestBody(model: String, history: List<SiwcMessage>, instructions: String?,
+        reasoning: SiwcReasoning? = null): JsonObject =
         buildJsonObject {
             require(model.isNotBlank() && history.isNotEmpty())
             put("model", model)
             put("store", false)
             put("stream", true)
             if (!instructions.isNullOrBlank()) put("instructions", instructions)
+            val allAttachments = history.flatMap { it.attachments }
+            require(allAttachments.sumOf { it.size } <= SiwcInputLimits.MAX_HISTORY_ATTACHMENT_BYTES)
+            // Preserve the explicit HTTP replay contract. No file IDs, upload endpoint, or tools.
+            reasoning?.takeIf { it.effort != null || it.summary }?.let { options ->
+                put("reasoning", buildJsonObject {
+                    options.effort?.let { effort ->
+                        require(effort in setOf("none", "minimal", "low", "medium", "high", "xhigh", "max"))
+                        put("effort", effort)
+                    }
+                    if (options.summary) put("summary", "auto")
+                })
+            }
             put("input", buildJsonArray {
-                history.forEach {
-                    require(it.role in setOf("user", "assistant", "developer"))
-                    add(buildJsonObject { put("role", it.role); put("content", it.content) })
+                history.forEach { message ->
+                    require(message.role in setOf("user", "assistant", "developer"))
+                    require(message.attachments.isEmpty() || message.role == "user")
+                    add(buildJsonObject {
+                        put("role", message.role)
+                        if (message.attachments.isEmpty()) put("content", message.content)
+                        else put("content", buildJsonArray {
+                            if (message.content.isNotBlank()) add(buildJsonObject {
+                                put("type", "input_text"); put("text", message.content)
+                            })
+                            require(message.attachments.size <= SiwcInputLimits.MAX_ATTACHMENTS_PER_TURN)
+                            message.attachments.forEach { attachment ->
+                                val mime = attachment.mimeType ?: throw SiwcException("unsupported_attachment")
+                                val bytes = attachment.base64 ?: throw SiwcException("missing_attachment_data")
+                                require(attachment.size in 1L..SiwcInputLimits.MAX_ATTACHMENT_BYTES.toLong())
+                                require(bytes.length.toLong() <= ((SiwcInputLimits.MAX_ATTACHMENT_BYTES + 2L) / 3L) * 4L)
+                                val data = "data:$mime;base64,$bytes"
+                                if (attachment.isImage) {
+                                    require(mime in SiwcInputLimits.imageTypes)
+                                    add(buildJsonObject {
+                                        put("type", "input_image"); put("image_url", data); put("detail", "auto")
+                                    })
+                                } else {
+                                    require(mime == SiwcInputLimits.documentMime(attachment.name))
+                                    add(buildJsonObject {
+                                        put("type", "input_file"); put("filename", attachment.name); put("file_data", data)
+                                    })
+                                }
+                            }
+                        })
+                    })
                 }
             })
         }
 
-    fun responseRequest(token: String, model: String, history: List<SiwcMessage>, instructions: String?): Request =
+    fun responseRequest(token: String, model: String, history: List<SiwcMessage>, instructions: String?,
+        reasoning: SiwcReasoning? = null): Request =
         Request.Builder().url(RESOURCE + "/responses").header("Authorization", "Bearer " + token)
             .header("Accept", "text/event-stream")
-            .post(requestBody(model, history, instructions).toString().toRequestBody("application/json".toMediaType()))
+            .post(requestBody(model, history, instructions, reasoning).toString().toRequestBody("application/json".toMediaType()))
             .build()
 
     // The managed Codex launcher must use these arguments and restart the process on token renewal.

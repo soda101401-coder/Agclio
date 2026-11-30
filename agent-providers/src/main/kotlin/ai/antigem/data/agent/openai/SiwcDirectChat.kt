@@ -3,6 +3,7 @@ package ai.antigem.data.agent.openai
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.MessageRole
@@ -24,6 +25,12 @@ class SiwcDirectChat(
     init { require(account.connected && account.planUsage) }
     private val store = ChatSessionStore()
     val messages = store.messages.asStateFlow()
+    val attachments = store.attachments.asStateFlow()
+    private var catalog = emptyList<SiwcModel>()
+    private val _effort = MutableStateFlow<String?>(null)
+    val effort = _effort.asStateFlow()
+    private val _efforts = MutableStateFlow<List<String>>(emptyList())
+    val efforts = _efforts.asStateFlow()
     private val _models = MutableStateFlow<List<AiModel>>(emptyList())
     val models = _models.asStateFlow()
     private val _modelId = MutableStateFlow("")
@@ -51,27 +58,63 @@ class SiwcDirectChat(
                 val state = accounts.state()
                 if (state.accounts.none { it.id == account.id && it.connected && it.planUsage })
                     throw SiwcException("plan_usage_not_enabled")
-                val list = accounts.models(account.id).map {
+                catalog = accounts.models(account.id)
+                val list = catalog.map {
                     AiModel(id = it.slug, displayName = it.displayName, family = ModelFamily.OTHER,
-                        supportsThinking = false, key = it.slug, baseName = it.displayName, supportsImages = false)
+                        supportsThinking = it.reasoningEfforts.isNotEmpty(), key = it.slug,
+                        baseName = it.displayName, supportsImages = it.supportsImages)
                 }
                 _models.value = list
                 if (list.none { it.id == _modelId.value }) _modelId.value = list.firstOrNull()?.id.orEmpty()
+                updateEfforts()
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: SiwcException) { _error.value = failure.code; _models.value = emptyList(); _modelId.value = "" }
-            catch (_: Exception) { _error.value = "model_catalog_failed"; _models.value = emptyList(); _modelId.value = "" }
+            catch (failure: SiwcException) { _error.value = failure.code; _models.value = emptyList(); _modelId.value = ""; catalog = emptyList(); updateEfforts() }
+            catch (_: Exception) { _error.value = "model_catalog_failed"; _models.value = emptyList(); _modelId.value = ""; catalog = emptyList(); updateEfforts() }
             finally { _loading.value = false }
         }
     }
 
     fun selectModel(id: String) {
-        if (!_streaming.value && !_loading.value && _models.value.any { it.id == id }) _modelId.value = id
+        if (!_streaming.value && !_loading.value && _models.value.any { it.id == id }) {
+            if (_modelId.value != id) _effort.value = null
+            _modelId.value = id
+            updateEfforts()
+        }
     }
+
+    private fun updateEfforts() {
+        _efforts.value = catalog.firstOrNull { it.slug == _modelId.value }?.reasoningEfforts.orEmpty()
+        if (_effort.value !in _efforts.value) _effort.value = null
+    }
+
+    fun selectEffort(value: String?) {
+        if (!_streaming.value && !_loading.value && (value == null || value in _efforts.value)) _effort.value = value
+    }
+
+    fun addAttachment(attachment: ChatAttachment) {
+        if (_streaming.value) return
+        val pending = store.attachments.value
+        if (pending.size >= SiwcInputLimits.MAX_ATTACHMENTS_PER_TURN ||
+            completed.sumOf { item -> item.attachments.sumOf { it.size } } +
+            pending.sumOf { it.size } + attachment.size > SiwcInputLimits.MAX_HISTORY_ATTACHMENT_BYTES) {
+            _error.value = "attachment_history_limit"
+            return
+        }
+        if (attachment.isImage && _models.value.firstOrNull { it.id == _modelId.value }?.supportsImages == false) {
+            _error.value = "model_does_not_support_images"; return
+        }
+        store.attachments.value = pending + attachment
+        _error.value = null
+    }
+
+    fun removeAttachment(id: String) { store.attachments.update { list -> list.filterNot { it.id == id } } }
+    fun attachmentError(code: String) { _error.value = code }
 
     fun newConversation() {
         if (_streaming.value) return
         conversation = Conversation(agent = AgentKind.CODEX)
         completed.clear()
+        store.attachments.value = emptyList()
         store.messages.value = emptyList()
         _error.value = null
         _notice.value = null
@@ -80,9 +123,19 @@ class SiwcDirectChat(
     fun send(content: String): Boolean {
         val text = content.trim()
         val model = _modelId.value
-        if (text.isBlank() || _streaming.value || _loading.value || _models.value.none { it.id == model }) return false
-        val input = completed.toList() + SiwcMessage("user", text)
-        val user = ChatMessage(conversationId = conversation.id, role = MessageRole.USER, content = text, modelId = model)
+        val pending = store.attachments.value
+        if ((text.isBlank() && pending.isEmpty()) || _streaming.value || _loading.value ||
+            _models.value.none { it.id == model }) return false
+        val selected = catalog.firstOrNull { it.slug == model } ?: return false
+        val userInput = SiwcMessage("user", text, pending)
+        val input = completed.toList() + userInput
+        if (selected.supportsImages == false && input.any { it.attachments.any { a -> a.isImage } }) {
+            _error.value = "model_does_not_support_images"; return false
+        }
+        val reasoning = SiwcReasoning(_effort.value, selected.supportsReasoningSummary)
+        val user = ChatMessage(conversationId = conversation.id, role = MessageRole.USER, content = text,
+            modelId = model, attachments = pending)
+        store.attachments.value = emptyList()
         val assistant = ChatMessage(conversationId = conversation.id, role = MessageRole.ASSISTANT, content = "",
             modelId = model, isStreaming = true)
         store.messages.value = store.messages.value + listOf(user, assistant)
@@ -102,12 +155,12 @@ class SiwcDirectChat(
                 }
             }
             try {
-                accounts.stream(account.id, model, input).collect { event ->
+                accounts.stream(account.id, model, input, reasoning = reasoning).collect { event ->
                     accumulator.accept(event)
                     publish()
                 }
                 if (!accumulator.completed || accumulator.text.isBlank()) throw SiwcException("incomplete_response")
-                completed.add(SiwcMessage("user", text))
+                completed.add(userInput)
                 completed.add(SiwcMessage("assistant", accumulator.text))
                 success = true
                 publish(accumulator.usage, streaming = false)
@@ -120,6 +173,8 @@ class SiwcDirectChat(
                 if (failure.code in setOf("signed_out", "reauthorization_required", "plan_usage_not_enabled")) {
                     _models.value = emptyList()
                     _modelId.value = ""
+                    catalog = emptyList()
+                    updateEfforts()
                 }
             } catch (_: Exception) {
                 _error.value = "inference_failed"
@@ -129,6 +184,11 @@ class SiwcDirectChat(
                     if (accumulator.text.isBlank() && accumulator.summary.isBlank())
                         store.messages.update { list -> list.filterNot { it.id == assistant.id } }
                     else publish(streaming = false)
+                    // Keep attachment previews for failed turns, but release their replay payloads.
+                    store.messages.update { list -> list.map { message ->
+                        if (message.id == user.id) message.copy(attachments = message.attachments.map { it.copy(base64 = null) })
+                        else message
+                    } }
                 }
                 _streaming.value = false
             }

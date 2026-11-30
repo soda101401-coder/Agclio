@@ -4,6 +4,21 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.openai.SiwcAccount
 import ai.antigem.data.agent.openai.SiwcAccounts
 import ai.antigem.data.agent.openai.SiwcDirectChat
+import ai.antigem.data.agent.openai.SiwcException
+import ai.antigem.data.agent.openai.SiwcInputLimits
+import ai.antigem.data.files.ImageShrinker
+import ai.antigem.domain.model.ChatAttachment
+import ai.antigem.ui.components.AttachmentSelectorBottomSheet
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import java.util.Base64
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.MessageRole
@@ -44,6 +59,28 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     val streaming by chat.streaming.collectAsState()
     val error by chat.error.collectAsState()
     val notice by chat.notice.collectAsState()
+    val attachments by chat.attachments.collectAsState()
+    val efforts by chat.efforts.collectAsState()
+    val effort by chat.effort.collectAsState()
+    var attachmentMenu by remember { mutableStateOf(false) }
+    var preparing by remember { mutableStateOf(false) }
+
+    fun prepare(uris: List<Uri>) {
+        if (preparing || streaming || uris.isEmpty()) return
+        preparing = true
+        scope.launch {
+            try {
+                for (uri in uris.take(SiwcInputLimits.MAX_ATTACHMENTS_PER_TURN)) {
+                    try { chat.addAttachment(withContext(Dispatchers.IO) { prepareSiwcAttachment(context, uri) }) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: SiwcException) { chat.attachmentError(failure.code) }
+                    catch (_: Exception) { chat.attachmentError("attachment_read_failed") }
+                }
+            } finally { preparing = false }
+        }
+    }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { prepare(it) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { prepare(it) }
     val draft = rememberTextFieldState()
     val listState = rememberLazyListState()
     var modelSheet by remember { mutableStateOf(false) }
@@ -55,14 +92,17 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     }
     val selection = models.firstOrNull { it.id == modelId }
     SettingsSubPage(title = stringResource(R.string.siwc_direct_chat), scrollContent = false,
-        onBack = { if (messages.isNotEmpty() || streaming) confirmClose = true else onDismiss() }) {
+        onBack = { if (messages.isNotEmpty() || streaming || attachments.isNotEmpty() || preparing) confirmClose = true else onDismiss() }) {
         DsSettingsGroup(1) {
             DsSettingsRow(title = account.email ?: stringResource(R.string.siwc_registration),
                 subtitle = stringResource(R.string.siwc_plan_enabled), icon = DsRoundedIcons.Account,
                 trailing = { DsButton(text = stringResource(R.string.siwc_direct_new), kind = DsButtonKind.TEXT,
-                    enabled = !streaming, onClick = { if (messages.isNotEmpty()) confirmNew = true else { chat.newConversation(); draft.clearText() } }) })
+                    enabled = !streaming && !preparing, onClick = { if (messages.isNotEmpty() || attachments.isNotEmpty()) confirmNew = true else { chat.newConversation(); draft.clearText() } }) })
         }
-        if (messages.isEmpty()) DsHintBanner(text = stringResource(R.string.siwc_direct_chat_temporary))
+        if (messages.isEmpty()) {
+            DsHintBanner(text = stringResource(R.string.siwc_direct_chat_temporary))
+            DsHintBanner(text = stringResource(R.string.siwc_attachment_limits))
+        }
         if (loading) DsLoadingRow(label = stringResource(R.string.shared_tools_working))
         error?.let { code ->
             DsHintBanner(text = stringResource(R.string.siwc_error, code), tone = DsStatusTone.DANGER,
@@ -85,14 +125,23 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
             quota = null, textFieldState = draft,
             onOpenModelSelector = { if (!streaming) modelSheet = true },
             isStreaming = streaming,
-            onSendMessage = { if (chat.send(it)) draft.clearText() },
+            onSendMessage = { if (!preparing && chat.send(it)) draft.clearText() },
+            attachments = attachments, isUploadingAttachment = preparing,
+            onRemoveAttachment = chat::removeAttachment,
+            onAttachClick = { if (!streaming && !preparing) attachmentMenu = true },
+            isAttachmentMenuOpen = attachmentMenu,
             onStopStreaming = chat::stop,
             isOnline = selection != null && !loading,
             offlineMessage = stringResource(R.string.siwc_direct_select_model),
             modelAgent = AgentKind.CODEX,
-            showAttachmentButton = false, allowQueueWhileStreaming = false,
+            showAttachmentButton = !streaming, allowQueueWhileStreaming = false,
         )
     }
+    if (attachmentMenu) AttachmentSelectorBottomSheet(
+        onPickImage = { photos.launch("image/*") }, onTakePhoto = {},
+        onPickFile = { files.launch("*/*") }, onPickFromFiles = {},
+        onDismiss = { attachmentMenu = false }, showCamera = false, showWorkspace = false
+    )
     if (modelSheet) ModelChoiceSheet(
         onDismiss = { modelSheet = false }, refreshing = loading, onRefresh = chat::refreshModels,
         modelCount = models.size
@@ -102,6 +151,15 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
             ModelChoiceRow(title = model.displayName, description = model.id, index = index, count = shown.size,
                 selected = model.id == modelId, onSelect = { choose { chat.selectModel(model.id) } },
                 leading = { ProviderBrandLogo(providerId = "openai", size = 24.dp) })
+        }
+        if (query.isBlank() && efforts.isNotEmpty()) {
+            item("effort-heading") { ModelChoiceMessage(stringResource(R.string.siwc_reasoning_effort)) }
+            val choices = listOf<String?>(null) + efforts
+            itemsIndexed(choices, key = { _, value -> "effort:" + (value ?: "default") }) { index, value ->
+                ModelChoiceRow(title = value ?: stringResource(R.string.siwc_reasoning_default),
+                    description = "", index = index, count = choices.size, selected = effort == value,
+                    enabled = !streaming && !loading, onSelect = { chat.selectEffort(value) })
+            }
         }
         if (shown.isEmpty()) item("empty") {
             ModelChoiceMessage(if (query.isNotBlank()) noMatches else stringResource(R.string.siwc_no_models))
@@ -117,4 +175,39 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
         confirmLabel = stringResource(R.string.siwc_direct_close), dismissLabel = stringResource(R.string.accounts_ui_cancel),
         onConfirm = { confirmClose = false; chat.stop(); onDismiss() },
         onDismiss = { confirmClose = false })
+}
+
+/** Read only the URI chosen by the user; no bridge upload or local workspace reference. */
+private fun prepareSiwcAttachment(context: Context, uri: Uri): ChatAttachment {
+    val resolver = context.contentResolver
+    var name = "attachment"
+    var size = -1L
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+        if (it.moveToFirst()) {
+            val nameIndex = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val sizeIndex = it.getColumnIndex(OpenableColumns.SIZE)
+            if (nameIndex >= 0 && !it.isNull(nameIndex)) name = it.getString(nameIndex)
+            if (sizeIndex >= 0 && !it.isNull(sizeIndex)) size = it.getLong(sizeIndex)
+        }
+    }
+    name = name.substringAfterLast('/').substringAfterLast('\\').replace("\u0000", "").take(180)
+    val mime = resolver.getType(uri).orEmpty().lowercase()
+    if (mime.startsWith("image/")) {
+        // Reuse the app's image preprocessing. GIF is converted to a still JPEG via the shared decoder.
+        val shrunk = ImageShrinker.fromUri(context, uri, mime, if (mime == "image/gif") -1L else size)
+            ?: throw SiwcException("unsupported_attachment")
+        if (shrunk.bytes.isEmpty() || shrunk.bytes.size > SiwcInputLimits.MAX_ATTACHMENT_BYTES)
+            throw SiwcException("attachment_too_large")
+        return ChatAttachment(name = ImageShrinker.nameFor(name, shrunk), path = "", isImage = true,
+            localUri = uri.toString(), size = shrunk.bytes.size.toLong(), mimeType = shrunk.mimeType,
+            base64 = Base64.getEncoder().encodeToString(shrunk.bytes))
+    }
+    val type = SiwcInputLimits.documentMime(name) ?: throw SiwcException("unsupported_attachment")
+    if (size > SiwcInputLimits.MAX_ATTACHMENT_BYTES) throw SiwcException("attachment_too_large")
+    val bytes = resolver.openInputStream(uri)?.use { it.readNBytes(SiwcInputLimits.MAX_ATTACHMENT_BYTES + 1) }
+        ?: throw SiwcException("attachment_read_failed")
+    if (bytes.isEmpty() || bytes.size > SiwcInputLimits.MAX_ATTACHMENT_BYTES)
+        throw SiwcException("attachment_too_large")
+    return ChatAttachment(name = name, path = "", localUri = uri.toString(), size = bytes.size.toLong(),
+        mimeType = type, base64 = Base64.getEncoder().encodeToString(bytes))
 }

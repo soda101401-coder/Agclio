@@ -194,13 +194,14 @@ class SiwcAccounts private constructor(context: Context) {
     /** Stateless cloud inference; caller supplies history and consumes raw Responses SSE events.
      *  Only response.completed counts as success. No automatic model calls or tool injection. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun stream(id: String, model: String, history: List<SiwcMessage>, instructions: String? = null): Flow<JsonObject> =
+    fun stream(id: String, model: String, history: List<SiwcMessage>, instructions: String? = null,
+        reasoning: SiwcReasoning? = null): Flow<JsonObject> =
         callbackFlow {
             val streamId = UUID.randomUUID().toString()
             val source = withContext(Dispatchers.IO) {
                 lock.withLock {
                     val token = checkNotNull(valid(id).accessToken)
-                    val request = SiwcProtocol.responseRequest(token, model, history, instructions)
+                    val request = SiwcProtocol.responseRequest(token, model, history, instructions, reasoning)
                     EventSources.createFactory(SiwcProtocol.http).newEventSource(request, object : EventSourceListener() {
                         override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                             val event = runCatching { Json.parseToJsonElement(data) as? JsonObject }.getOrNull()
