@@ -2,7 +2,6 @@ package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
-import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,22 +79,8 @@ object LocalCliJobs {
         done.await()
     }
 
-    private fun canRebind(context: Context, runtime: RuntimeEnvironment, agent: String): Boolean {
-        if (!runtime.isInstalled) return false
-        if (runtime is RuntimeEnvironment.IndependentLinux) {
-            return runtime.distro.libc == RuntimeLibc.GLIBC && runtime.supportsStdio
-        }
-        if (runtime !is RuntimeEnvironment.Termux || agent !in setOf("claude", "opencode")) return false
-        val prefs = AuthPreferences.getInstance(context)
-        return when (agent) {
-            "claude" -> prefs.getClaudeBinaryPathSync().trim().let { it.isEmpty() || it == prefs.getDefaultClaudeBinaryPath() }
-            "opencode" -> prefs.getOpenCodeBinaryPathSync().trim().let { it.isEmpty() || it == prefs.getDefaultOpenCodeBinaryPath() }
-            else -> false
-        }
-    }
-
     /** One app-owned task entry for native UI and the established HTTP compatibility contract. */
-    fun start(context: Context, agent: String, action: String, refreshLegacyBinding: Boolean = true): JobState? {
+    fun start(context: Context, agent: String, action: String): JobState? {
         val app = context.applicationContext
         if (!available(app) || agent !in supportedAgents || action !in setOf("install", "update")) return null
         val origin = RuntimeEnvironments.current(app).identity
@@ -109,7 +94,7 @@ object LocalCliJobs {
                     finish(agent, if (failure is CancellationException) 130 else 1)
                 }
             }
-        ) { runJob(app, origin, agent, action, refreshLegacyBinding) }
+        ) { runJob(app, origin, agent, action) }
         return initial.takeIf { started }
     }
 
@@ -170,16 +155,13 @@ object LocalCliJobs {
         }
     }
 
-    private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String,
-        refreshLegacyBinding: Boolean) {
-        val previous = try {
-            val previous = SharedTools.portableCliVersion(context, agent)
+    private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
+        try {
             val version = SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
                 append(agent, line)
             }
             append(agent, "CLI $version saved in the app component store.")
             if (agent != "agy") finish(agent, 0)
-            previous
         } catch (cancelled: CancellationException) {
             append(agent, "Cancelled")
             finish(agent, 130)
@@ -210,24 +192,5 @@ object LocalCliJobs {
             return
         }
 
-        if (!refreshLegacyBinding) return
-
-        // Installation is already terminal. Refreshing a legacy guest binding
-        // is a separate service operation; its outcome must not change the job.
-        try {
-            val changed = previous != SharedTools.portableCliVersion(context, agent)
-            // Native Agent bindings own their restart lifecycle. An unavailable
-            // or disabled runtime is not permission to restart a legacy bridge.
-            if (agent in setOf("codex", "opencode", "claude")) return
-            val runtime = RuntimeEnvironments.current(context)
-            if ((changed || action == "install") && !AuthPreferences.isRemoteEndpoint() &&
-                runtime.identity == origin && canRebind(context, runtime, agent)) {
-                LocalServerManager.rebindManagedCli(context, origin)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Log.w("LocalCliJobs", "CLI installed; runtime binding refresh failed", failure)
-        }
     }
 }
