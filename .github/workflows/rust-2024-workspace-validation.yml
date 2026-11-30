@@ -1,0 +1,63 @@
+name: Rust 2024 workspace validation
+on:
+  push:
+    branches: ['verify/rust-2024-workspace']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rust-2024-workspace-validation
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust and Android target
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal --target aarch64-linux-android
+          rustc --version
+          cargo --version
+      - name: Check workspace dependency boundary and lockfile
+        run: |
+          cargo metadata --locked --manifest-path native/Cargo.toml --format-version 1 > "$RUNNER_TEMP/agclio-metadata.json"
+          python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert len(m["workspace_members"])==2; assert not any(p["name"]=="agclio-codex-cloud" for p in m["packages"])' "$RUNNER_TEMP/agclio-metadata.json"
+      - name: Linux host checks and tests
+        run: |
+          cargo check --locked --manifest-path native/Cargo.toml --workspace --all-targets
+          cargo test --locked --manifest-path native/Cargo.toml --workspace
+          cargo build --locked --manifest-path native/Cargo.toml --workspace
+          python3 native/runtime-core/smoke.py native/target/debug/agclio-runtime-core
+          python3 native/local-bridge/smoke.py native/target/debug/agclio-local-bridge native/target/debug/agclio-runtime-core
+      - name: Android ARM64 check using the production NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
+          ndk_bin="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk_bin/aarch64-linux-android28-clang"
+          export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+          export CXX_aarch64_linux_android="$ndk_bin/aarch64-linux-android28-clang++"
+          export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
+          export RANLIB_aarch64_linux_android="$ndk_bin/llvm-ranlib"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo check --locked --manifest-path native/Cargo.toml --workspace --all-targets --target aarch64-linux-android
+      - name: Verify the official Edition migration suggestions
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's/^edition = "2024"$/edition = "2021"/' native/Cargo.toml
+          cargo fix --edition --locked --manifest-path native/Cargo.toml --workspace --all-targets --allow-dirty
+          ndk_bin="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk_bin/aarch64-linux-android28-clang"
+          export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+          export CXX_aarch64_linux_android="$ndk_bin/aarch64-linux-android28-clang++"
+          export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
+          export RANLIB_aarch64_linux_android="$ndk_bin/llvm-ranlib"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo fix --edition --locked --manifest-path native/Cargo.toml --workspace --all-targets --allow-dirty --target aarch64-linux-android
+          git diff --exit-code -- native/runtime-core/src native/local-bridge/src native/local-bridge/tests
