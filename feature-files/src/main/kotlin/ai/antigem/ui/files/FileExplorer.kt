@@ -264,6 +264,7 @@ fun FileExplorer(
     var loaded by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
+    var listingGeneration by remember { mutableStateOf(0L) }
     var loadError by remember { mutableStateOf<String?>(null) }
     val history = remember { mutableStateListOf<String>() }
 
@@ -315,8 +316,28 @@ fun FileExplorer(
             snack("此选择器仅支持共享项目目录，请切换至共享项目。")
             return false
         }
+        val generation = ++listingGeneration
+        val requestedSide = side
+        val requestedConnection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+        val requestedMarker = if (requestedSide == ExplorerSide.BRIDGE && target != "~" && target.isNotBlank())
+            ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(target)) else null
         loading = true
-        val res = try { src().list(target) } finally { loading = false }
+        refreshing = false
+        val res = try {
+            if (requestedSide == ExplorerSide.BRIDGE) FileExplorerApi.listScoped(target, requestedConnection, requestedMarker)
+            else PhoneSource.list(target)
+        } finally {
+            if (generation == listingGeneration) loading = false
+        }
+        if (generation != listingGeneration || requestedSide != side)
+            throw CancellationException("目录请求已被替换")
+        if (requestedSide == ExplorerSide.BRIDGE && requestedConnection != ai.antigem.data.local.RustPublicServices.editorConnectionScope()) {
+            entries = emptyList()
+            selected.clear()
+            loaded = false
+            loadError = "文件连接已切换，请重新打开目录。"
+            throw CancellationException("文件连接已切换")
+        }
         res.onSuccess { l ->
             if (pushFrom != null && pushFrom != l.path) history.add(pushFrom)
             path = l.path
@@ -344,21 +365,45 @@ fun FileExplorer(
 
     fun reload(silent: Boolean = true) {
         scope.launch {
+            if (loading) return@launch
+            val generation = ++listingGeneration
+            val requestedSide = side
+            val requestedPath = path
+            val requestedConnection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+            val requestedMarker = if (requestedSide == ExplorerSide.BRIDGE && requestedPath != "~" && requestedPath.isNotBlank())
+                ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(requestedPath)) else null
             if (!silent) refreshing = true
             val keep = selected.keys.toSet()
-            src().list(path).onSuccess { l ->
-                entries = l.entries
-                home = l.home
-                loadError = null
-                loaded = true
-                selected.keys.retainAll(keep.intersect(l.entries.map { it.path }.toSet()))
-            }.onFailure { if (!silent) snack(it.message ?: context.getString(R.string.workspace_file_refresh_failed)) }
-            refreshing = false
+            try {
+                val result = if (requestedSide == ExplorerSide.BRIDGE)
+                    FileExplorerApi.listScoped(requestedPath, requestedConnection, requestedMarker)
+                else PhoneSource.list(requestedPath)
+                if (generation != listingGeneration || requestedSide != side || requestedPath != path) return@launch
+                if (requestedSide == ExplorerSide.BRIDGE && requestedConnection != ai.antigem.data.local.RustPublicServices.editorConnectionScope()) {
+                    entries = emptyList()
+                    selected.clear()
+                    loaded = false
+                    loadError = "文件连接已切换，请重新打开目录。"
+                    return@launch
+                }
+                result.onSuccess { l ->
+                    entries = l.entries
+                    home = l.home
+                    loadError = null
+                    loaded = true
+                    selected.keys.retainAll(keep.intersect(l.entries.map { it.path }.toSet()))
+                }.onFailure { if (!silent) snack(it.message ?: context.getString(R.string.workspace_file_refresh_failed)) }
+            } finally {
+                if (generation == listingGeneration) refreshing = false
+            }
         }
     }
 
     /** Shows [to] in [folder] (a fresh listing: selection, history and search start over). */
     fun show(to: ExplorerSide, folder: String) {
+        listingGeneration++
+        loading = false
+        refreshing = false
         side = to
         selected.clear()
         history.clear()
@@ -379,7 +424,7 @@ fun FileExplorer(
     fun saveTabs() = ExplorerPrefs.setTabs(tabsKey, tabs.map { it.side.name to it.path }, activeTab)
 
     fun openTab(i: Int) {
-        if (i == activeTab || i !in tabs.indices) return
+        if (busy != null || i == activeTab || i !in tabs.indices) return
         activeTab = i
         saveTabs()
         show(tabs[i].side, tabs[i].path)
@@ -387,13 +432,14 @@ fun FileExplorer(
 
     /** A new tab on [on]: the folder on screen when it is the same side, else that side's last folder. */
     fun addTab(on: ExplorerSide) {
+        if (busy != null) return
         val folder = if (on == side) path else tabs.lastOrNull { it.side == on }?.path ?: ExplorerPrefs.lastPath(keyOf(on)) ?: "~"
         tabs.add(ExplorerTabState(nextTabId(), on, folder))
         openTab(tabs.lastIndex)
     }
 
     fun closeTab(i: Int) {
-        if (tabs.size <= 1 || i !in tabs.indices) return
+        if (busy != null || tabs.size <= 1 || i !in tabs.indices) return
         val wasActive = i == activeTab
         tabs.removeAt(i)
         if (wasActive) { activeTab = -1; openTab(i.coerceAtMost(tabs.lastIndex)) }
