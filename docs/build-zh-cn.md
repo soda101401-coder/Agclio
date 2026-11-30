@@ -92,3 +92,5 @@ bash scripts/build_all_apks.sh --release
 首次克隆后可用 `git remote add upstream https://github.com/Santoshkurmi/antigem.git` 关联上游。同步时运行 `git fetch upstream --tags`，核对官方 Release 实际构建的提交，再将该提交合并到 `main` 分支。
 
 新增界面文案时，在 `app/src/main/res/values/` 保留英文默认值，在 `app/src/main/res/values-b+zh+Hans/` 添加同名的简体中文资源。保持格式占位符、命令、路径和模型名称一致。用上面的构建命令和两种系统语言验证改动。
+
+项目备份创建通过现有 Rust Local Bridge 的 `project-backup` 子命令执行，保留原 ZIP 与 `antigem_project_manifest.json` v1；复用 Git、tar、Info-ZIP，校验成功后原子发布。Termux `backup_projects` 兼容命令由 Android 生成轻量转发入口，不再打包 Python/Shell 业务。项目恢复仍使用既有脚本，迁移与旧归档兼容需单独验证。

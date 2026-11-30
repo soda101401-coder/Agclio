@@ -131,6 +131,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         std::process::exit(code);
     }
 
+    if args.first().map(String::as_str) == Some("project-backup") {
+        if let Err(error) = services::project_backup::run(&args[1..]) {
+            eprintln!("Project backup failed: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
     let mut port_arg: Option<String> = None;
     let mut token_file: Option<PathBuf> = None;
     let mut opencode_endpoint_file: Option<PathBuf> = None;
