@@ -96,26 +96,51 @@ val cloudHelperInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_codex_clo
 val crestLauncherInput = layout.buildDirectory.file("crest/jniLibs/arm64-v8a/libcrest_chroot.so").get().asFile
 val arm64Packaging = !isX86
 val enhancedSourceStaged = prootProfile == "enhanced" && prootCandidateDir != null
-val verifyDebugNativeInputs = tasks.register("verifyDebugNativeInputs") {
-    doLast {
-        require(arm64Packaging && runtimeCoreInput?.isFile == true && localBridgeInput?.isFile == true) {
+// Task actions read managed inputs, not the enclosing Gradle script.
+abstract class VerifyNativeInputsTask : DefaultTask() {
+    @get:Input abstract val formalRelease: Property<Boolean>
+    @get:Input abstract val arm64: Property<Boolean>
+    @get:Input abstract val enhancedStaged: Property<Boolean>
+    @get:Input abstract val runtimePath: Property<String>
+    @get:Input abstract val bridgePath: Property<String>
+    @get:Input abstract val cloudPath: Property<String>
+    @get:Input abstract val crestPath: Property<String>
+
+    private fun exists(path: String): Boolean = path.isNotEmpty() && File(path).isFile
+
+    @TaskAction
+    fun verify() {
+        require(arm64.get() && exists(runtimePath.get()) && exists(bridgePath.get())) {
             "Go-free APK builds require the ARM64 Rust Runtime and Local Bridge"
+        }
+        if (formalRelease.get()) {
+            require(exists(cloudPath.get())) { "Formal ARM64 release requires Codex Cloud" }
+            require(enhancedStaged.get()) {
+                "Formal ARM64 release requires the locked enhanced PRoot source bundle"
+            }
+            require(exists(crestPath.get())) {
+                "Formal ARM64 release requires the pinned Crest launcher"
+            }
         }
     }
 }
-val verifyReleaseNativeInputs = tasks.register("verifyReleaseNativeInputs") {
-    doLast {
-        require(arm64Packaging && runtimeCoreInput?.isFile == true && localBridgeInput?.isFile == true &&
-            cloudHelperInput?.isFile == true) {
-            "Formal ARM64 release requires Rust Runtime, Rust Local Bridge and Codex Cloud"
-        }
-        require(enhancedSourceStaged) {
-            "Formal ARM64 release requires the locked enhanced PRoot source bundle"
-        }
-        require(crestLauncherInput.isFile) {
-            "Formal ARM64 release requires the pinned Crest launcher"
-        }
-    }
+val verifyDebugNativeInputs = tasks.register<VerifyNativeInputsTask>("verifyDebugNativeInputs") {
+    formalRelease.set(false)
+    arm64.set(arm64Packaging)
+    enhancedStaged.set(enhancedSourceStaged)
+    runtimePath.set(runtimeCoreInput?.absolutePath.orEmpty())
+    bridgePath.set(localBridgeInput?.absolutePath.orEmpty())
+    cloudPath.set(cloudHelperInput?.absolutePath.orEmpty())
+    crestPath.set(crestLauncherInput.absolutePath)
+}
+val verifyReleaseNativeInputs = tasks.register<VerifyNativeInputsTask>("verifyReleaseNativeInputs") {
+    formalRelease.set(true)
+    arm64.set(arm64Packaging)
+    enhancedStaged.set(enhancedSourceStaged)
+    runtimePath.set(runtimeCoreInput?.absolutePath.orEmpty())
+    bridgePath.set(localBridgeInput?.absolutePath.orEmpty())
+    cloudPath.set(cloudHelperInput?.absolutePath.orEmpty())
+    crestPath.set(crestLauncherInput.absolutePath)
 }
 tasks.configureEach {
     when (name) {
