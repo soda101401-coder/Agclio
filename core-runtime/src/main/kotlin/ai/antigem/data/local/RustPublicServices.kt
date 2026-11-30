@@ -23,6 +23,7 @@ object RustPublicServices {
     object IdeRequest
     object GitRequest
     object ExplorerRequest
+    data class MemoryRequest(val scope: String)
     object AttachmentRequest
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
@@ -61,6 +62,41 @@ object RustPublicServices {
             throw IOException("该路径不属于共享项目目录，暂不支持通过 Rust 公共服务访问。")
         }
         return canonical.absolutePath
+    }
+
+    /** Public history is scoped to the selected environment, not an Agent account.
+     * Capture selection before opening an editor; never route a stale editor to a new store. */
+    fun memoryScope(): String {
+        val context = app
+        val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        return if (AuthPreferences.isRemoteEndpoint()) "remote:$endpoint"
+        else "local:$endpoint:${context?.let { RuntimeEnvironments.current(it).id }.orEmpty()}"
+    }
+
+    private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest): Request? {
+        if (tag.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
+        if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
+        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
+            ?: throw IOException("当前环境不支持 Rust 历史存储。")
+        val operation = request.url.encodedPath.removePrefix("/api/memory/")
+        val reads = setOf("list", "search", "applied", "history/list", "history/get")
+        val writes = setOf("save", "delete", "history/save", "history/delete", "history/clear")
+        if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
+            throw IOException("此旧版自动记忆操作已停用。")
+        val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
+        val home = LinuxSystemBindings.guestIdentity(root, emptyMap()).getValue("HOME")
+        if (home != "/root" || !File(root, "root").isDirectory || File(root, "root").canonicalFile != File(root, "root"))
+            throw IOException("无法确认独立 Linux 的历史存储目录。")
+        LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
+        val session = host(context)
+        check("memory-runtime-scope-v1" in session.capabilities) { "Rust 宿主缺少历史存储绑定能力。" }
+        if (tag.scope != memoryScope() || !managesLocal(context)) throw IOException("历史存储环境已切换，请重试。")
+        val address = session.baseUrl.toHttpUrl()
+        return request.newBuilder().url(request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port).build())
+            .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
+            .removeHeader("Authorization").removeHeader("Cookie")
+            .header(session.authHeaderName, "1")
+            .header("X-Agclio-Persistence-Environment", runtime.distro.container).build()
     }
 
     /** Returns null only when the route is not owned by this service. */

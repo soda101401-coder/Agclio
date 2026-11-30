@@ -144,3 +144,7 @@ Rust standalone 路由现在直接读取既有 `.antigem_bridge/memory/state.jso
 ### 公共附件 JSON 兼容入口
 - `/api/upload`：保留 Go/Android filename/base64Data/projectPath/ChatAttachment 契约，独立 Linux 无 Go 模式通过 AttachmentRequest 路由 Rust；16 MiB 原始内容上限、24 MiB JSON 上限、共享项目内 `.agclio/attachments`，描述符建目录与暂存原子发布，无 Agent 私有路径覆盖。
 - `/attachments/project/**`：受认证保护，仅可访问 `.agclio/attachments` 下文件，复用二进制流；AgyBridgeService 将返回的相对 URL 转成逻辑桥地址，HubMediaResolver 识别公共附件并通过现有客户端获取。保留旧 `/attachments/**` Rust 目录读取和 Go 兼容，不迁移原 `.gemini` 历史附件。公共接口返回共享宿主路径，Agent 各自负责所选环境路径映射及附件协议；原生播放器/Coil 直连、Artifact 剩余调用、Range 和大附件专用二进制入口仍待补齐。未构建、未运行测试。
+
+### APP 所有权与 Memory 环境绑定
+
+APP 选择真实运行环境、确认 guest HOME、准备既有 LinuxEnvironmentLease 目录及绑定请求身份；Rust 按认证请求中的发行版 ID 解析现有 rootfs/root，持有与 Android 维护相互排斥的 POSIX shared use.lock 至操作完成，继续使用原 Memory 目录和事务引擎。仅无 Go 的独立 Linux 路径启用 Memory 手动管理，保留远程和已有 Go 路由；Checkpoint Host 路由继续关闭，待运行时 Git 接入。旧历史是按环境公共归档，不能推断原账户所有权。用户切换环境时旧编辑器应携带首次加载身份。暂限 guest HOME /root，其他环境不隐式迁移。未构建、未运行测试。

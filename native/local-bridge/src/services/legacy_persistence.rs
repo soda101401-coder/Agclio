@@ -96,6 +96,18 @@ fn chat_value(state: &SharedStoreState, id: &str, entry: &ChatEntry) -> Result<V
 fn project_path(state: &SharedStoreState, input: &str) -> Result<String> {
     let input = input.trim().strip_prefix("file://").unwrap_or(input.trim()).trim();
     if input.is_empty() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "missing project")); }
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() {
+        let guest = if input == "~" { "/root".to_owned() }
+            else if let Some(tail) = input.strip_prefix("~/") { format!("/root/{tail}") }
+            else { input.to_owned() };
+        let path=Path::new(&guest);
+        if !path.is_absolute() || path.components().any(|c|c==Component::ParentDir) ||
+            guest.contains('\0') || guest.contains('\r') || guest.contains('\n') {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput,"invalid guest project identity"));
+        }
+        let normalized:PathBuf=path.components().collect();
+        return normalized.to_str().map(str::to_owned).ok_or_else(||invalid("invalid guest project encoding"));
+    }
     let path = if input == "~" { state.home_dir.clone() }
         else if let Some(relative) = input.strip_prefix("~/") { state.home_dir.join(relative) }
         else { PathBuf::from(input) };

@@ -57,6 +57,12 @@ internal object LinuxEnvironmentLease {
         return env
     }
 
+    /** Prepare the existing lease directory without taking a JVM process-owner lock.
+     * The authenticated Rust host takes the same POSIX shared use.lock itself. */
+    internal fun preparePersistenceLease(context: Context, distro: LinuxTerminalRuntime) = synchronized(lock) {
+        directory(context, distro)
+    }
+
     private fun outstanding(directory: File): Set<String> =
         checkNotNull(directory.list()) { "Cannot inspect environment leases" }
             .filter { it != "use.lock" && it != "owner.lock" && it != "dns.lock" }.toSet()

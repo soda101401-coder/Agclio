@@ -246,6 +246,7 @@ object RustLocalBridge {
                     val hub = RustAgyHubRuntime.ownerDirectory(app)
                     put("AGCLIO_AGY_HUB_PREVIEW_DIR", hub.absolutePath)
                     put("AGCLIO_SHARED_MCP_CATALOG", File(app.noBackupFilesDir.canonicalFile, "shared-mcp.json").absolutePath)
+                    put("AGCLIO_PERSISTENCE_LEASE_ROOT", File(app.noBackupFilesDir.canonicalFile, "linux-environment-leases-v1").absolutePath)
                 }
             }
             val argv = buildList {

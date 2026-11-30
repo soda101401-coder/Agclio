@@ -5,6 +5,8 @@ use axum::{
     Json,
 };
 use serde::Serialize;
+#[path = "persistence_scope.rs"]
+mod persistence_scope;
 use std::collections::HashMap;
 #[path = "legacy_persistence.rs"]
 mod legacy_persistence;
@@ -265,6 +267,7 @@ fn persistence_reply(result: io::Result<Value>) -> Response {
                 io::ErrorKind::InvalidInput => StatusCode::BAD_REQUEST,
                 io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
                 io::ErrorKind::Unsupported => StatusCode::NOT_IMPLEMENTED,
+                io::ErrorKind::WouldBlock => StatusCode::CONFLICT,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
             };
             (status, Json(json!({"success": false, "error": e.to_string()}))).into_response()
@@ -284,23 +287,24 @@ pub async fn memory_dispatch(
     method: Method,
     AxumPath(route): AxumPath<String>,
     Query(query): Query<HashMap<String, String>>,
+    headers: axum::http::HeaderMap,
     body: Option<Json<Value>>,
 ) -> Response {
     let route = route.trim_matches('/').to_owned();
     if matches!((method.as_str(),route.as_str()),("POST","context"|"sync"|"undo")) {
         return pending("memory",&route);
     }
-    persistence_reply(tokio::task::spawn_blocking(move || legacy_persistence::locked(&state, || {
+    persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_memory_scope(&state, &headers, |state| legacy_persistence::locked(state, || {
         match (method.as_str(),route.as_str()) {
             ("GET","list") => Ok(json!({"success":true,"memories":collect_memories(&state.memory_root())?,"root":state.memory_root()})),
-            ("GET","search"|"applied"|"history/list"|"history/get") => legacy_persistence::memory_read(&state,&route,&query),
+            ("GET","search"|"applied"|"history/list"|"history/get") => legacy_persistence::memory_read(state,&route,&query),
             ("POST","save"|"delete"|"history/save"|"history/delete"|"history/clear") => {
                 let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
-                legacy_persistence::memory_write(&state,&route,&value)
+                legacy_persistence::memory_write(state,&route,&value)
             }
             _ => Err(io::Error::new(io::ErrorKind::NotFound,"unknown memory operation")),
         }
-    })).await.unwrap_or_else(|e| Err(io::Error::other(e))))
+    }))).await.unwrap_or_else(|e| Err(io::Error::other(e))))
 }
 
 // ============================================================================
@@ -315,6 +319,9 @@ pub async fn checkpoints_dispatch(
     body: Option<Json<Value>>,
 ) -> Response {
     let route = route.trim_matches('/').to_owned();
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() {
+        return pending("checkpoints", &route);
+    }
     if matches!((method.as_str(),route.as_str()),("POST","turn"|"preview"|"restore"|"diff"|"delete")) {
         return pending("checkpoints",&route);
     }

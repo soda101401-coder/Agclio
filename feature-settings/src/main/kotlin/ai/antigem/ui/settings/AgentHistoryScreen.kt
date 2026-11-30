@@ -55,6 +55,7 @@ private const val HISTORY_EDIT_LIMIT = 300_000
  */
 @Composable
 fun AgentHistoryScreen() {
+    val storageScope = remember { MemoryBridgeClient.storageScope() }
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val scope = rememberCoroutineScope()
@@ -73,7 +74,7 @@ fun AgentHistoryScreen() {
 
     LaunchedEffect(changes, reload) {
         loading = true
-        val r = MemoryBridgeClient.historyList()
+        val r = MemoryBridgeClient.historyList(storageScope)
         ensureActive()
         r.onSuccess { chats = it; loadError = null }
             .onFailure { loadError = it.message ?: "连不上桥接服务。" }
@@ -170,7 +171,7 @@ fun AgentHistoryScreen() {
     }
 
     open?.let { c ->
-        HistoryViewer(chat = c, onClose = { open = null })
+        HistoryViewer(chat = c, storageScope = storageScope, onClose = { open = null })
     }
 
     if (confirmClear) {
@@ -185,7 +186,7 @@ fun AgentHistoryScreen() {
                 clearing = true
                 clearError = null
                 scope.launch {
-                    MemoryBridgeClient.historyClear()
+                    MemoryBridgeClient.historyClear(storageScope)
                         .onSuccess { AgentMemory.changed() }
                         .onFailure { clearError = it.message ?: "无法移除已保存的聊天。" }
                     clearing = false
@@ -233,7 +234,7 @@ private fun HistoryRow(c: MemoryBridgeClient.HistoryChat, onClick: () -> Unit) {
 
 /** Reads a saved chat and lets the user edit it (or only read it when it is very long) or remove it. */
 @Composable
-private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onClose: () -> Unit) {
+private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: String, onClose: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var info by remember { mutableStateOf(chat) }
     var loading by remember { mutableStateOf(true) }
@@ -249,7 +250,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onClose: () -> U
 
     LaunchedEffect(chat.chatId) {
         loading = true
-        val r = MemoryBridgeClient.historyGet(chat.chatId)
+        val r = MemoryBridgeClient.historyGet(chat.chatId, storageScope)
         ensureActive()
         r.onSuccess { (c, t) ->
             // The bridge sends a bare chat (only the id) when it has no details: keep the list's.
@@ -270,7 +271,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onClose: () -> U
             saving = true
             error = null
             scope.launch {
-                MemoryBridgeClient.historySave(chat.chatId, text).onSuccess {
+                MemoryBridgeClient.historySave(chat.chatId, text, storageScope).onSuccess {
                     AgentMemory.changed()
                     onClose()
                 }.onFailure {
@@ -343,7 +344,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onClose: () -> U
                 removing = true
                 error = null
                 scope.launch {
-                    MemoryBridgeClient.deleteHistory(chat.chatId).onSuccess {
+                    MemoryBridgeClient.deleteHistory(chat.chatId, storageScope).onSuccess {
                         AgentMemory.changed()
                         onClose()
                     }.onFailure {

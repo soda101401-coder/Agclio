@@ -140,9 +140,6 @@ fn commit(root:&Path,changes:Vec<Change>)->Result<()> {
 pub(in crate::services::mcp_memory) fn locked<T>(state:&SharedStoreState, action:impl FnOnce()->Result<T>)->Result<T> {
     // Android host HOME is not the selected Agent's HOME. No implicit writes
     // or journal recovery in this mode, even if the paths happen to exist.
-    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() {
-        return Err(io::Error::new(io::ErrorKind::Unsupported,"persistence requires an explicit runtime HOME binding"));
-    }
     let p=target(&state.home_dir,Path::new(".antigem_bridge/.rust-persistence.lock"),true)?;
     let f=fs::OpenOptions::new().create(true).write(true).mode(0o600)
         .custom_flags(libc::O_NOFOLLOW).open(p)?;

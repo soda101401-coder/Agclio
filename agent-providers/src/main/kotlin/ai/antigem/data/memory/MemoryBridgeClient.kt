@@ -1,6 +1,7 @@
 package ai.antigem.data.memory
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.Dispatchers
@@ -111,10 +112,15 @@ object MemoryBridgeClient {
         }
     }
 
-    private suspend fun get(path: String) = call(Request.Builder().url(baseUrl + path).get().build())
+    fun storageScope(): String = RustPublicServices.memoryScope()
 
-    private suspend fun post(path: String, body: JSONObject, http: OkHttpClient = client) =
-        call(Request.Builder().url(baseUrl + path).post(body.toString().toRequestBody(jsonType)).build(), http)
+    private fun request(path: String, scope: String): Request.Builder = Request.Builder()
+        .url(baseUrl + path).tag(RustPublicServices.MemoryRequest::class.java, RustPublicServices.MemoryRequest(scope))
+
+    private suspend fun get(path: String, scope: String = storageScope()) = call(request(path, scope).get().build())
+
+    private suspend fun post(path: String, body: JSONObject, http: OkHttpClient = client, scope: String = storageScope()) =
+        call(request(path, scope).post(body.toString().toRequestBody(jsonType)).build(), http)
 
     private inline fun <reified T> JsonObject.field(name: String): T? =
         this[name]?.let { el: JsonElement -> runCatching { json.decodeFromJsonElement<T>(el) }.getOrNull() }
@@ -143,8 +149,8 @@ object MemoryBridgeClient {
     }
 
     /** Removes a chat's history file; that chat is not saved again (new chats are). */
-    suspend fun deleteHistory(chatId: String): Result<Unit> =
-        post("/history/delete", JSONObject().put("chat_id", chatId)).map { }
+    suspend fun deleteHistory(chatId: String, scope: String = storageScope()): Result<Unit> =
+        post("/history/delete", JSONObject().put("chat_id", chatId), scope = scope).map { }
 
     // ------------------------------------------------------------------ the history page
 
@@ -168,23 +174,23 @@ object MemoryBridgeClient {
     }
 
     /** Every saved chat, newest first. */
-    suspend fun historyList(): Result<List<HistoryChat>> =
-        get("/history/list").mapCatching { it.field<List<HistoryChat>>("chats").orEmpty() }
+    suspend fun historyList(scope: String = storageScope()): Result<List<HistoryChat>> =
+        get("/history/list", scope).mapCatching { it.field<List<HistoryChat>>("chats").orEmpty() }
 
     /** A saved chat and its file's text. */
-    suspend fun historyGet(chatId: String): Result<Pair<HistoryChat, String>> =
-        get("/history/get?chat_id=${enc(chatId)}").mapCatching {
+    suspend fun historyGet(chatId: String, scope: String = storageScope()): Result<Pair<HistoryChat, String>> =
+        get("/history/get?chat_id=${enc(chatId)}", scope).mapCatching {
             (it.field<HistoryChat>("chat") ?: HistoryChat(chatId = chatId)) to it["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
         }
 
     /** The user's edit of a saved chat (kept from now on). */
-    suspend fun historySave(chatId: String, text: String): Result<HistoryChat> =
-        post("/history/save", JSONObject().put("chat_id", chatId).put("text", text), syncClient)
+    suspend fun historySave(chatId: String, text: String, scope: String = storageScope()): Result<HistoryChat> =
+        post("/history/save", JSONObject().put("chat_id", chatId).put("text", text), syncClient, scope)
             .mapCatching { it.field<HistoryChat>("chat") ?: HistoryChat(chatId = chatId) }
 
     /** Removes every saved chat (they are not saved again; new chats are). Returns how many. */
-    suspend fun historyClear(): Result<Int> =
-        post("/history/clear", JSONObject()).mapCatching { it["removed"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0 }
+    suspend fun historyClear(scope: String = storageScope()): Result<Int> =
+        post("/history/clear", JSONObject(), scope = scope).mapCatching { it["removed"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0 }
 
     // ------------------------------------------------------------------ the chip
 
@@ -202,21 +208,21 @@ object MemoryBridgeClient {
     // ------------------------------------------------------------------ settings
 
     /** Every memory and the folder they are in (on the bridge's machine). */
-    suspend fun list(): Result<Pair<String, List<Memory>>> = get("/list").mapCatching {
+    suspend fun list(scope: String = storageScope()): Result<Pair<String, List<Memory>>> = get("/list", scope).mapCatching {
         (it["root"]?.jsonPrimitive?.contentOrNull.orEmpty()) to it.field<List<Memory>>("memories").orEmpty()
     }
 
-    suspend fun save(id: String?, file: String, scope: String, project: String?, mode: String, description: String, text: String): Result<Memory> {
+    suspend fun save(id: String?, file: String, scope: String, project: String?, mode: String, description: String, text: String, storageScope: String = storageScope()): Result<Memory> {
         val body = JSONObject()
             .put("id", id.orEmpty()).put("file", file).put("scope", scope).put("project", project.orEmpty())
             .put("mode", mode).put("description", description).put("text", text)
-        return post("/save", body).mapCatching { it.field<Memory>("memory") ?: error("The bridge sent no memory back") }
+        return post("/save", body, scope = storageScope).mapCatching { it.field<Memory>("memory") ?: error("The bridge sent no memory back") }
     }
 
-    suspend fun delete(id: String): Result<Unit> = post("/delete", JSONObject().put("id", id)).map { }
+    suspend fun delete(id: String, storageScope: String = storageScope()): Result<Unit> = post("/delete", JSONObject().put("id", id), scope = storageScope).map { }
 
-    suspend fun search(query: String, project: String? = null): Result<SearchResult> =
-        get("/search?q=${enc(query)}" + (project?.let { "&project=${enc(it)}" } ?: "")).mapCatching {
+    suspend fun search(query: String, project: String? = null, scope: String = storageScope()): Result<SearchResult> =
+        get("/search?q=${enc(query)}" + (project?.let { "&project=${enc(it)}" } ?: ""), scope).mapCatching {
             SearchResult(it.field<List<Memory>>("memories").orEmpty(), it.field<List<HistoryHit>>("history").orEmpty())
         }
 }

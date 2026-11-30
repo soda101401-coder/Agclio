@@ -79,6 +79,7 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
  */
 @Composable
 fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
+    val storageScope = remember { MemoryBridgeClient.storageScope() }
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -97,7 +98,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
 
     LaunchedEffect(changes, reload) {
         loading = true
-        val r = MemoryBridgeClient.list()
+        val r = MemoryBridgeClient.list(storageScope)
         ensureActive()
         r.onSuccess { (_, list) -> memories = list; loadError = null }
             .onFailure { loadError = it.message ?: "连不上桥接服务。" }
@@ -112,7 +113,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
         }
         searching = true
         delay(300)
-        val r = MemoryBridgeClient.search(q)
+        val r = MemoryBridgeClient.search(q, scope = storageScope)
         ensureActive()
         r.onSuccess { results = it; searchError = null }
             .onFailure { searchError = it.message ?: "搜索失败。" }
@@ -238,7 +239,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
     }
 
     editing?.let { m ->
-        MemoryEditor(
+        MemoryEditor(storageScope = storageScope, 
             memory = m,
             knownProjects = knownProjects,
             onDone = { editing = null },
@@ -307,6 +308,7 @@ private fun MemoryChip(label: String, highlight: Boolean) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MemoryEditor(
+    storageScope: String,
     memory: MemoryBridgeClient.Memory,
     knownProjects: List<String>,
     onDone: () -> Unit,
@@ -337,7 +339,8 @@ private fun MemoryEditor(
                     project = if (oneProject) project.trim() else null,
                     mode = if (always) "always" else "passive",
                     description = description.trim(),
-                    text = text.trim()
+                    text = text.trim(),
+                    storageScope = storageScope
                 ).onSuccess {
                     AgentMemory.changed()
                     onDone()
@@ -446,7 +449,7 @@ private fun MemoryEditor(
                 saving = true
                 error = null
                 scope.launch {
-                    MemoryBridgeClient.delete(memory.id).onSuccess {
+                    MemoryBridgeClient.delete(memory.id, storageScope).onSuccess {
                         AgentMemory.changed()
                         onDone()
                     }.onFailure {
