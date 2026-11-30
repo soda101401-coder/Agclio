@@ -691,8 +691,8 @@ object RustOpenCodeRuntime {
                 val launchArgs = glibc?.argv ?: argv
                 try {
                     RuntimeExecutions.start(recordId = record, runtimeId = runtime.id, owner = owner) {
-                        RustProcessRuntime.start(app, launchArgs, java.io.File(runtime.homePath), launchEnv,
-                            redirectErrorStream = true, ownedTree = true, recordId = record, beforeLaunch = {
+                        RustProcessRuntime.startTermuxOwned(app, launchArgs, java.io.File(runtime.homePath), launchEnv,
+                            redirectErrorStream = true, recordId = record, beforeLaunch = {
                                 pendingOwner = PendingOwner(runtime, host, record)
                                 configLocked(app, runtime, host, "owner.acquire", ownerRecord = record)
                             })
