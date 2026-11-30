@@ -3,6 +3,117 @@
 use super::*;
 use std::{io::Read, process::{Command, Stdio}, os::unix::process::CommandExt, time::{Duration,Instant}};
 
+
+// The HTTP handler captures the immutable binding before spawn_blocking.
+// Never consult a mutable global Git plan or the Android host PATH here.
+use crate::services::git_runtime::Binding;
+use std::{cell::RefCell,sync::Arc};
+struct HostCheckpoint{binding:Arc<Binding>,home:PathBuf,shared:PathBuf,handle:tokio::runtime::Handle}
+thread_local!{static HOST:RefCell<Option<HostCheckpoint>>=const{RefCell::new(None)};}
+pub(in crate::services::mcp_memory) fn checkpoint_scope<T>(
+    state:&SharedStoreState,binding:Option<Arc<Binding>>,environment:Option<&str>,identity:Option<&str>,
+    action:impl FnOnce()->Result<T>)->Result<T>{
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){return action();}
+    let Some(binding)=binding else{return action();};
+    if !binding.persistence_matches(environment.unwrap_or(""),identity.unwrap_or("")){
+        return Err(io::Error::new(io::ErrorKind::WouldBlock,"checkpoint Git binding does not match selected HOME"));
+    }
+    let shared=binding.shared_root().canonicalize()?;
+    let home=state.home_dir.canonicalize()?;
+    HOST.with(|slot|{
+        if slot.borrow().is_some(){return Err(invalid("nested checkpoint binding"));}
+        struct Clear<'a>(&'a RefCell<Option<HostCheckpoint>>);
+        impl Drop for Clear<'_>{fn drop(&mut self){self.0.replace(None);}}
+        slot.replace(Some(HostCheckpoint{binding,home,shared,handle:tokio::runtime::Handle::current()}));
+        let _clear=Clear(slot);
+        action()
+    })
+}
+fn direct_path(root:&Path,relative:&Path)->Result<PathBuf>{
+    let mut path=root.to_path_buf();
+    for component in relative.components(){
+        let Component::Normal(part)=component else{return Err(input("invalid checkpoint mapping"));};
+        path.push(part);
+        match fs::symlink_metadata(&path){
+            Ok(m) if m.is_symlink()=>return Err(input("redirected checkpoint path")),
+            Ok(_)=>{},
+            Err(e) if e.kind()==io::ErrorKind::NotFound=>{},
+            Err(e)=>return Err(e)
+        }
+    }
+    Ok(path)
+}
+pub(super) fn project_disk(project:&str)->Result<PathBuf>{
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){return Ok(PathBuf::from(project));}
+    HOST.with(|slot|{
+        let h=slot.borrow();let h=h.as_ref().ok_or_else(||input("checkpoint Git binding required"))?;
+        let relative=Path::new(project).strip_prefix("/opt/agclio/projects")
+            .map_err(|_|io::Error::new(io::ErrorKind::Unsupported,"checkpoint project is outside the shared workspace"))?;
+        if relative.as_os_str().is_empty(){return Err(input("select a project, not the shared workspace root"));}
+        direct_path(&h.shared,relative)
+    })
+}
+fn guest_path(h:&HostCheckpoint,path:&Path)->Result<String>{
+    let (root,guest)=if path.starts_with(&h.home){(&h.home,"/root")}
+        else if path.starts_with(&h.shared){(&h.shared,"/opt/agclio/projects")}
+        else{return Err(input("checkpoint path outside bound HOME/workspace"));};
+    let relative=path.strip_prefix(root).map_err(io::Error::other)?;
+    direct_path(root,relative)?;
+    Path::new(guest).join(relative).to_str().map(str::to_owned).ok_or_else(||input("invalid guest path"))
+}
+fn git_flags()->Vec<&'static str>{
+    vec!["--literal-pathspecs","-c","core.autocrlf=false","-c","core.safecrlf=false",
+        "-c","core.fsmonitor=false","-c","core.untrackedCache=false","-c","core.hooksPath=/dev/null",
+        "-c","core.attributesFile=/dev/null","-c","gc.auto=0","-c","maintenance.auto=false",
+        "-c","core.quotePath=false","-c","core.filemode=true","-c","core.symlinks=true"]
+}
+fn git_env()->BTreeMap<String,String>{
+    [("GIT_CONFIG_NOSYSTEM","1"),("GIT_CONFIG_GLOBAL","/dev/null"),("GIT_TERMINAL_PROMPT","0"),
+        ("GIT_OPTIONAL_LOCKS","0"),("LC_ALL","C"),("GIT_ATTR_NOSYSTEM","1"),("GIT_NO_REPLACE_OBJECTS","1")]
+        .into_iter().map(|(k,v)|(k.to_owned(),v.to_owned())).collect()
+}
+pub(super) fn host_is_git(project:&Path)->Result<bool>{
+    HOST.with(|slot|{
+        let h=slot.borrow();let h=h.as_ref().ok_or_else(||input("checkpoint Git binding required"))?;
+        // No repository marker is a real negative. A failed command on a
+        // repository is an error rather than a fabricated false state.
+        let mut parent=Some(project);
+        let mut marker=false;
+        while let Some(p)=parent.filter(|p|p.starts_with(&h.shared)){
+            if fs::symlink_metadata(p.join(".git")).is_ok(){marker=true;break;}
+            parent=p.parent();
+        }
+        if !marker{return Ok(false);}
+        let guest=guest_path(h,project)?;
+        let data=h.handle.block_on(h.binding.checkpoint_raw(&guest,&["rev-parse","--is-inside-work-tree"],b"",&git_env()))?;
+        Ok(data==b"true\n")
+    })
+}
+fn host_git(g:&Git<'_>,args:&[&str],stdin:&[u8])->Result<Vec<u8>>{
+    HOST.with(|slot|{
+        let h=slot.borrow();let h=h.as_ref().ok_or_else(||input("checkpoint Git binding required"))?;
+        let mut env=git_env();
+        let mut flags=git_flags();
+        if let Some(p)=&g.shadow{env.insert("GIT_DIR".into(),guest_path(h,p)?);}
+        if let Some(p)=&g.work{
+            env.insert("GIT_WORK_TREE".into(),guest_path(h,p)?);
+            flags.extend(["-c","core.bare=false"]);
+        }
+        if let Some(p)=&g.index{env.insert("GIT_INDEX_FILE".into(),guest_path(h,p)?);}
+        let mut mapped=Vec::new();
+        // Only this internal absolute argument needs translation. All file
+        // pathspecs and tree/ref names are intentionally literal.
+        for (i,arg) in args.iter().enumerate(){
+            if i>0&&args[i-1]=="--exclude-from"{mapped.push(guest_path(h,Path::new(arg))?);}
+            else{mapped.push((*arg).to_owned());}
+        }
+        let mut argv:Vec<&str>=flags;
+        argv.extend(mapped.iter().map(String::as_str));
+        let dir=guest_path(h,&g.dir)?;
+        h.handle.block_on(h.binding.checkpoint_raw(&dir,&argv,stdin,&env))
+    })
+}
+
 const EXCLUDES:&str="node_modules/\n.gradle/\n.cxx/\n__pycache__/\n.venv/\nvenv/\n.next/\n.nuxt/\n.turbo/\n.DS_Store\n.idea/\n";
 const OUTPUT_LIMIT:u64=32*1024*1024;
 const ZERO:&str="0000000000000000000000000000000000000000";
@@ -51,6 +162,7 @@ impl Drop for Scratch{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
 struct Git<'a>{scratch:&'a Scratch,dir:PathBuf,shadow:Option<PathBuf>,work:Option<PathBuf>,index:Option<PathBuf>}
 impl<'a> Git<'a>{
     fn run(&self,args:&[&str],stdin:&[u8])->Result<Vec<u8>>{
+        if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some(){return host_git(self,args,stdin);}
         let work=&self.scratch.0;
         let input=work.join("stdin");
         let output=work.join("stdout");
@@ -112,7 +224,7 @@ struct Unit{
     #[serde(default,deserialize_with="null_default")] skipped:Vec<String>,
 }
 struct Store<'a>{
-    state:&'a SharedStoreState,project:String,relative:String,dir:PathBuf,shadow:PathBuf,
+    state:&'a SharedStoreState,project:String,disk:PathBuf,relative:String,dir:PathBuf,shadow:PathBuf,
     scratch:Scratch,settings:Value,records:Vec<Value>,
 }
 impl<'a> Store<'a>{
@@ -120,8 +232,9 @@ impl<'a> Store<'a>{
         let hash=hex::encode(Sha1::digest(project.as_bytes()));
         let relative=format!(".antigem_bridge/checkpoints/projects/{}",&hash[..16]);
         let dir=state.home_dir.join(&relative);
+        let disk=project_disk(&project)?;
         // Never snapshot a directory containing its own checkpoint store.
-        if dir.starts_with(Path::new(&project)) || Path::new(&project).starts_with(state.home_dir.join(".antigem_bridge")){
+        if dir.starts_with(&disk) || disk.starts_with(state.home_dir.join(".antigem_bridge")){
             return Err(input("project overlaps checkpoint storage"));
         }
         let meta_rel=format!("{relative}/project.json");
@@ -166,7 +279,7 @@ impl<'a> Store<'a>{
         let records=read_json(&state.home_dir,&format!("{relative}/records.json"))?.unwrap_or_else(||json!([]));
         let records=if records.is_null(){Vec::new()}else{records.as_array().ok_or_else(||invalid("invalid checkpoint records"))?.clone()};
         for record in &records{let _:CheckpointRecord=serde_json::from_value(record.clone()).map_err(io::Error::other)?;}
-        let store=Self{state,project,relative,dir,shadow,scratch,settings,records};
+        let store=Self{state,project,disk,relative,dir,shadow,scratch,settings,records};
         if store.git(None,None).run(&["rev-parse","--show-object-format"],b"")? != b"sha1\n"{
             return Err(invalid("unsupported checkpoint object format"));
         }
@@ -178,7 +291,7 @@ impl<'a> Store<'a>{
             shadow:Some(self.shadow.clone()),work,index}
     }
     fn snapshot(&self)->Result<Vec<Unit>>{
-        let mut queue=std::collections::VecDeque::from([(".".to_owned(),PathBuf::from(&self.project),0usize)]);
+        let mut queue=std::collections::VecDeque::from([(".".to_owned(),self.disk.clone(),0usize)]);
         let mut units=Vec::new();
         let limit=self.settings["max_file_mb"].as_u64().unwrap_or(20).max(1).saturating_mul(1024*1024);
         while let Some((rel,abs,depth))=queue.pop_front(){
@@ -475,7 +588,7 @@ impl<'a> Store<'a>{
             }
             let names=split_z(&names)?;
             if names.len()%2!=0{return Err(invalid("invalid checkpoint name-status"));}
-            let abs=if before.path=="."{PathBuf::from(&self.project)}else{safe_file(Path::new(&self.project),&before.path)?};
+            let abs=if before.path=="."{self.disk.clone()}else{safe_file(&self.disk,&before.path)?};
             for pair in names.chunks_exact(2){
                 let name=pair[1];let full=safe_file(&abs,name)?;
                 let path=shown(&before.path,name);
@@ -542,7 +655,7 @@ impl<'a> Store<'a>{
                 .max_by_key(|u|if u.path=="."{0}else{u.path.len()}).ok_or_else(||invalid("unknown checkpoint unit"))?;
             let after=current.iter().find(|u|u.path==before.path).ok_or_else(||invalid("current checkpoint unit missing"))?;
             let rel=if before.path=="."{path}else{path.strip_prefix(before.path.as_str()).and_then(|r|r.strip_prefix('/')).ok_or_else(||invalid("invalid unit path"))?};
-            let root=if before.path=="."{PathBuf::from(&self.project)}else{safe_file(Path::new(&self.project),&before.path)?};
+            let root=if before.path=="."{self.disk.clone()}else{safe_file(&self.disk,&before.path)?};
             if !fs::symlink_metadata(&root)?.is_dir(){return Err(invalid("checkpoint unit changed"));}
             let expected=self.blob(&after.tree,rel)?;
             let desired=self.blob(&before.tree,rel)?;

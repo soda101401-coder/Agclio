@@ -317,26 +317,29 @@ pub async fn checkpoints_dispatch(
     method: Method,
     AxumPath(route): AxumPath<String>,
     Query(query): Query<HashMap<String, String>>,
+    headers: axum::http::HeaderMap,
     body: Option<Json<Value>>,
 ) -> Response {
     let route = route.trim_matches('/').to_owned();
-    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() {
-        return pending("checkpoints", &route);
-    }
-    persistence_reply(tokio::task::spawn_blocking(move || legacy_persistence::locked(&state, || {
+    let binding=super::git_runtime::captured();
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() && route=="restore" {return pending("checkpoints",&route);}
+    persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_memory_scope(&state,&headers,|state| {
+        let env=headers.get("x-agclio-persistence-environment").and_then(|h|h.to_str().ok());
+        let identity=headers.get("x-agclio-persistence-home-identity").and_then(|h|h.to_str().ok());
+        legacy_persistence::checkpoint_scope(state,binding,env,identity,||legacy_persistence::locked(state, || {
         match (method.as_str(),route.as_str()) {
-            ("GET","settings")=>legacy_persistence::settings_read(&state),
-            ("GET","project")=>legacy_persistence::checkpoint_project(&state,&query),
-            ("GET","projects")=>legacy_persistence::checkpoint_projects(&state),
-            ("GET","history")=>legacy_persistence::checkpoint_history(&state,&query),
+            ("GET","settings")=>legacy_persistence::settings_read(state),
+            ("GET","project")=>legacy_persistence::checkpoint_project(state,&query),
+            ("GET","projects")=>legacy_persistence::checkpoint_projects(state),
+            ("GET","history")=>legacy_persistence::checkpoint_history(state,&query),
             ("POST","lookup"|"settings"|"project"|"bind"|"turn"|"preview"|"diff"|"delete"|"restore")=>{
                 let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
-                if route=="lookup"{legacy_persistence::checkpoint_lookup(&state,&value)}
-                else{legacy_persistence::checkpoint_write(&state,&route,&value)}
+                if route=="lookup"{legacy_persistence::checkpoint_lookup(state,&value)}
+                else{legacy_persistence::checkpoint_write(state,&route,&value)}
             }
             _=>Err(io::Error::new(io::ErrorKind::NotFound,"unknown checkpoint operation")),
         }
-    })).await.unwrap_or_else(|e| Err(io::Error::other(e))))
+    }))})).await.unwrap_or_else(|e| Err(io::Error::other(e))))
 }
 
 // ============================================================================

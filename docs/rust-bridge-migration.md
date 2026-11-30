@@ -198,3 +198,7 @@ restore 预检旧树与当前树的 literal blob、权限和文件类型，先�
 
 ### 实际聊天大附件链路
 - 核查 ChatViewModel.startCopy → FileExplorerApi.upload：旧目标 ~/.antigem/uploads 不在 Rust 公共共享根内。独立 Linux 无 Go 改为 `/opt/agclio/projects/.antigem/uploads/<16hex>/<name>`，复用既有共享挂载和上传生命周期标记；Rust 仅为该明确的目录结构按描述符建立缺失父目录，原子无覆盖发布，最大 8 GiB，返回宿主路径而聊天引用使用已知 Guest 路径。Android 保留原有进度及删除流程，上传改为 OkHttp one-shot + coroutine cancel Call；远端及旧 Termux 路径保留，Paseo/ACP 私有上传不变。旧 Base64 API 保留兼容，不作为大附件链路。历史旧路径不迁移。取消和服务端发布的竞争、跨连接清理以及真实设备验证仍待处理。未构建、未运行测试。
+
+### Checkpoint Android Host 接入（非恢复操作）
+
+独立 Linux 无 Go 模式下，ProjectCheckpoints 请求复用 Memory HOME identity/环境维护锁，并使用独立的 GitRuntime 绑定代次，运行时 `env` 内设置独立 GIT_DIR/WORK_TREE/INDEX，保留 guest project 原身份与 SHA-1。共享项目真实磁盘路径和 guest HOME 双向映射，拒绝任意 guest-private 项目写入。设置、history、lookup、bind 不需要 Git 进程；project/projects/turn/preview/diff/delete 经明确选择的 Git 运行计划。不允许 Host restore，须另行完成工作区写入并发协调和实际设备验收。旧 Go 环境与远程仍保留，尚未退出 Go 生产依赖。未构建或运行测试。

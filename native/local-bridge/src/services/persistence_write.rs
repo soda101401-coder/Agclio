@@ -4,6 +4,7 @@
 use super::*;
 #[path = "checkpoint_git.rs"]
 mod checkpoint_git;
+pub(in crate::services::mcp_memory) use checkpoint_git::checkpoint_scope;
 use serde::Serialize;
 use std::{io::Write, os::fd::AsRawFd, os::unix::fs::{DirBuilderExt, OpenOptionsExt}, sync::atomic::{AtomicU64, Ordering}};
 
@@ -490,8 +491,9 @@ pub(in crate::services::mcp_memory) fn settings_read(state:&SharedStoreState)->R
 fn project_status(settings:&Value,project:&str)->Result<Value>{
     let decision=settings["projects"].get(project).and_then(Value::as_str).unwrap_or("");
     let mode=field(settings,"mode");
-    let exists=Path::new(project).is_dir();
-    let is_git=if exists{
+    let disk=match checkpoint_git::project_disk(project){Ok(p)=>Some(p),Err(e) if e.kind()==io::ErrorKind::Unsupported=>None,Err(e)=>return Err(e)};
+    let exists=disk.as_ref().is_some_and(|p|p.is_dir());
+    let is_git=if exists&&std::env::var_os("AGCLIO_RUNTIME_CORE").is_some(){checkpoint_git::host_is_git(disk.as_ref().unwrap())?}else if exists{
         let status=std::process::Command::new("git").args(["-C",project,"rev-parse","--is-inside-work-tree"])
             .env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE").output()?;
         status.status.success() && status.stdout.starts_with(b"true")

@@ -24,6 +24,7 @@ object RustPublicServices {
     object GitRequest
     object ExplorerRequest
     data class MemoryRequest(val scope: String)
+    data class CheckpointRequest(val scope: String)
     object AttachmentRequest
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
@@ -95,16 +96,16 @@ object RustPublicServices {
         return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
     }
 
-    private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest): Request? {
+    private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest, checkpoint: Boolean = false): Request? {
         if (tag.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
         if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
         val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
             ?: throw IOException("当前环境不支持 Rust 历史存储。")
-        val operation = request.url.encodedPath.removePrefix("/api/memory/")
-        val reads = setOf("list", "search", "applied", "history/list", "history/get", "history/export")
-        val writes = setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import")
+        val operation = request.url.encodedPath.removePrefix(if (checkpoint) "/api/checkpoints/" else "/api/memory/")
+        val reads = if (checkpoint) setOf("settings", "project", "projects", "history") else setOf("list", "search", "applied", "history/list", "history/get", "history/export")
+        val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete") else setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import")
         if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
-            throw IOException("此旧版自动记忆操作已停用。")
+            throw IOException(if (checkpoint) "此检查点操作尚未开放。" else "此旧版自动记忆操作已停用。")
         if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")
         val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
         val home = LinuxSystemBindings.guestIdentity(root, emptyMap()).getValue("HOME")
@@ -113,11 +114,49 @@ object RustPublicServices {
         val homeIdentity = persistenceHomeIdentity(context, runtime)
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
         val session = host(context)
-        if ("memory-runtime-scope-v1" !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
+        if ((if (checkpoint) "checkpoint-runtime-scope-v1" else "memory-runtime-scope-v1") !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
         if (tag.scope != memoryScope() || !tag.scope.endsWith(":$homeIdentity") || !managesLocal(context))
             throw IOException("历史存储环境已切换，请重试。")
         val address = session.baseUrl.toHttpUrl()
-        return request.newBuilder().url(request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port).build())
+        val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+        val builder = request.newBuilder()
+        if (checkpoint) {
+            // Keep the legacy guest project identity for storage hashing.
+            fun guest(value: String): String = RuntimeEnvironments.projectPathForRuntime(context, runtime, value)
+            if (request.method == "GET") {
+                for (key in listOf("path", "project")) request.url.queryParameter(key)?.let { target.setQueryParameter(key, guest(it)) }
+            } else {
+                val body = request.body ?: throw IOException("缺少检查点请求。")
+                if (body.contentLength() > 2 * 1024 * 1024) throw IOException("检查点请求过大。")
+                val buffer = Buffer()
+                body.writeTo(buffer)
+                val json = JSONObject(buffer.readUtf8())
+                val key = if (operation == "project") "path" else "project"
+                if (json.has(key)) json.put(key, guest(json.getString(key)))
+                builder.method(request.method, json.toString().toRequestBody("application/json".toMediaType()))
+            }
+            if (operation !in setOf("settings", "history", "lookup", "bind")) {
+                val generation = try {
+                    runBlocking(Dispatchers.IO) {
+                        val git = runtime.resolveExecutable("git", runtime.homePath)
+                        val env = runtime.resolveExecutable("env", runtime.homePath)
+                        val plan = runtime.plan(RuntimeLaunchRequest(listOf(env), runtime.homePath,
+                            mapOf("GIT_TERMINAL_PROMPT" to "0", "LC_ALL" to "C")))
+                        session.call("/api/local/checkpoint/git/bind", JSONObject()
+                            .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
+                            .put("cwd", plan.cwd)
+                            .put("env", JSONObject(plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }))
+                            .put("guest_root", LinuxEnvironmentManager.GUEST_PROJECTS)
+                            .put("persistence", JSONObject().put("environment", runtime.distro.container)
+                                .put("home_identity", homeIdentity).put("git", git))).getString("generation")
+                    }
+                } catch (e: CancellationException) { throw e }
+                  catch (e: Exception) { throw IOException("检查点 Git 环境不可用", e) }
+                builder.header("X-Agclio-Git-Generation", generation)
+            }
+        }
+        if (tag.scope != memoryScope()) throw IOException("存储环境已切换，请重新打开页面。")
+        return builder.url(target.build())
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization").removeHeader("Cookie")
             .header(session.authHeaderName, "1")
@@ -145,7 +184,8 @@ object RustPublicServices {
         val publicFile = fileRead && (request.url.encodedPath.startsWith("/attachments/project/") ||
             request.url.encodedPath.startsWith("/artifacts/"))
         val rawFile = fileRead && request.url.encodedPath == "/api/fs/raw"
-        val memory = request.tag(MemoryRequest::class.java)
+        val cp = request.tag(CheckpointRequest::class.java)
+        val memory = request.tag(MemoryRequest::class.java) ?: cp?.let { MemoryRequest(it.scope) }
         if (!ide && !git && !explorer && !attachment && !publicFile && !rawFile && memory == null) return null
         val context = app ?: if (memory != null) throw IOException("历史存储尚未初始化。") else return null
         if (memory != null) {
@@ -155,8 +195,8 @@ object RustPublicServices {
             val url = request.url
             if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port)
                 throw IOException("历史请求连接已切换。")
-            if (!url.encodedPath.startsWith("/api/memory/")) throw IOException("无效历史请求。")
-            return memoryRoute(context, request, memory)
+            if (!url.encodedPath.startsWith(if (cp != null) "/api/checkpoints/" else "/api/memory/")) throw IOException("无效存储请求。")
+            return memoryRoute(context, request, memory, checkpoint = cp != null)
         }
         if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
         val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull() ?: return null

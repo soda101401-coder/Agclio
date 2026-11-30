@@ -2,6 +2,7 @@ package ai.antigem.data.checkpoint
 
 import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.Dispatchers
@@ -196,7 +197,7 @@ object ProjectCheckpoints {
                     error("HTTP ${resp.code}")
                 }
                 val obj = json.parseToJsonElement(text).jsonObject
-                if (obj["success"]?.jsonPrimitive?.booleanOrNull == false) {
+                if (!resp.isSuccessful || obj["success"]?.jsonPrimitive?.booleanOrNull != true) {
                     error(obj["error"]?.jsonPrimitive?.contentOrNull ?: "The bridge refused")
                 }
                 obj
@@ -204,10 +205,13 @@ object ProjectCheckpoints {
         }
     }
 
-    private suspend fun get(path: String, http: OkHttpClient = client) = call(Request.Builder().url(baseUrl + path).get().build(), http)
+    private fun request(path: String) = Request.Builder().url(baseUrl + path)
+        .tag(RustPublicServices.CheckpointRequest::class.java, RustPublicServices.CheckpointRequest(RustPublicServices.memoryScope()))
+
+    private suspend fun get(path: String, http: OkHttpClient = client) = call(request(path).get().build(), http)
 
     private suspend fun post(path: String, body: Map<String, Any?>, http: OkHttpClient = client) =
-        call(Request.Builder().url(baseUrl + path).post(encode(body).toRequestBody(jsonType)).build(), http)
+        call(request(path).post(encode(body).toRequestBody(jsonType)).build(), http)
 
     private fun encode(body: Map<String, Any?>): String = org.json.JSONObject().apply {
         body.forEach { (k, v) ->
@@ -229,7 +233,7 @@ object ProjectCheckpoints {
     @Volatile private var settingsFailedAt = 0L
 
     suspend fun refreshSettings(): Result<CheckpointSettings> =
-        get("/settings").mapCatching { it.field<CheckpointSettings>("settings") ?: CheckpointSettings() }
+        get("/settings").mapCatching { it.field<CheckpointSettings>("settings") ?: error("Missing checkpoint settings") }
             .onSuccess { _settings.value = it; settingsFailedAt = 0L }
             .onFailure { settingsFailedAt = System.currentTimeMillis() }
 
@@ -245,16 +249,16 @@ object ProjectCheckpoints {
     ): Result<CheckpointSettings> =
         post("/settings", mapOf("mode" to mode, "retention_days" to retentionDays, "max_per_chat" to maxPerChat,
             "max_project_mb" to maxProjectMb, "max_file_mb" to maxFileMb))
-            .mapCatching { it.field<CheckpointSettings>("settings") ?: CheckpointSettings() }
+            .mapCatching { it.field<CheckpointSettings>("settings") ?: error("Missing checkpoint settings") }
             .onSuccess { _settings.value = it; _changes.update { n -> n + 1 } }
 
     suspend fun projectState(path: String): Result<CheckpointProjectState> =
-        get("/project?path=${enc(path)}").mapCatching { it.field<CheckpointProjectState>("project") ?: CheckpointProjectState(path = path) }
+        get("/project?path=${enc(path)}").mapCatching { it.field<CheckpointProjectState>("project") ?: error("Missing checkpoint project state") }
 
     /** "on", "off", or "" (ask again). */
     suspend fun setDecision(path: String, decision: String): Result<CheckpointProjectState> =
         post("/project", mapOf("path" to path, "decision" to decision))
-            .mapCatching { it.field<CheckpointProjectState>("project") ?: CheckpointProjectState(path = path) }
+            .mapCatching { it.field<CheckpointProjectState>("project") ?: error("Missing checkpoint project state") }
             .onSuccess { _changes.update { n -> n + 1 }; refreshSettings() }
 
     suspend fun projects(): Result<List<CheckpointProjectInfo>> =
@@ -336,11 +340,11 @@ object ProjectCheckpoints {
     // ------------------------------------------------------------------ restore
 
     suspend fun preview(path: String, id: String): Result<CheckpointPreview> =
-        post("/preview", mapOf("project" to path, "id" to id), slowClient).mapCatching { it.field<CheckpointPreview>("preview") ?: CheckpointPreview() }
+        post("/preview", mapOf("project" to path, "id" to id), slowClient).mapCatching { it.field<CheckpointPreview>("preview") ?: error("Missing checkpoint preview") }
 
     suspend fun restore(path: String, id: String): Result<CheckpointPreview> =
         post("/restore", mapOf("project" to path, "id" to id), slowClient)
-            .mapCatching { it.field<CheckpointPreview>("result") ?: CheckpointPreview() }
+            .mapCatching { it.field<CheckpointPreview>("result") ?: error("Missing checkpoint preview") }
             .onSuccess { _changes.update { n -> n + 1 } }
 
     suspend fun diff(path: String, id: String, file: String): Result<String> =
@@ -351,7 +355,7 @@ object ProjectCheckpoints {
         path: String, ids: List<String>? = null, olderThanDays: Int? = null, all: Boolean = false, forget: Boolean = false
     ): Result<CheckpointDeleteResult> =
         post("/delete", mapOf("project" to path, "ids" to ids, "older_than_days" to olderThanDays, "all" to all, "forget" to forget), slowClient)
-            .mapCatching { it.field<CheckpointDeleteResult>("result") ?: CheckpointDeleteResult() }
+            .mapCatching { it.field<CheckpointDeleteResult>("result") ?: error("Missing checkpoint deletion result") }
             .onSuccess {
                 val gone = ids?.toSet()
                 _byKey.update { cur -> if (all || olderThanDays != null) emptyMap() else cur.filterValues { it.id !in gone.orEmpty() } }

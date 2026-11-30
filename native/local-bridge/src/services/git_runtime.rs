@@ -97,6 +97,12 @@ impl GitRuntime {
         Json(json!({"success": true, "generation": generation.to_string()})).into_response()
     }
 
+    pub async fn checkpoint_route(State(state): State<Self>, request: Request, next: Next) -> Response {
+        let operation=request.uri().path().trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        if matches!(operation,"settings"|"history"|"lookup"|"bind"){return next.run(request).await;}
+        Self::route(State(state),request,next).await
+    }
+
     pub async fn route(State(state): State<Self>, request: Request, next: Next) -> Response {
         if state.core.is_none() {
             // Standalone bridge running directly in a Linux environment.
