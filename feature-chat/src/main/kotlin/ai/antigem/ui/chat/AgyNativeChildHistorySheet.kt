@@ -50,7 +50,7 @@ import kotlinx.serialization.json.JsonPrimitive
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId: String,
-    initialLiveChildId: String? = null, onDismiss: () -> Unit) {
+    initialLiveChildId: String? = null, onOpenTasksTerminal: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val sessions by backend.sessions.collectAsState()
     val session = sessions[conversationId]
     val liveChildren = session?.nativeChildren.orEmpty()
@@ -60,6 +60,20 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
     var snapshot by remember(conversationId, childId) { mutableStateOf<AgyNativeChildSnapshot?>(null) }
     var loading by remember(conversationId, childId) { mutableStateOf(true) }
     var failure by remember(conversationId, childId) { mutableStateOf<String?>(null) }
+    var taskSnapshot by remember(conversationId) { mutableStateOf<ai.antigem.data.agent.acp.AgyNativeTaskSnapshot?>(null) }
+    var taskFailure by remember(conversationId) { mutableStateOf<String?>(null) }
+    var taskRefresh by remember(conversationId) { mutableIntStateOf(0) }
+    var taskLoading by remember(conversationId) { mutableStateOf(false) }
+    LaunchedEffect(conversationId, session?.connected, taskRefresh) {
+        taskSnapshot = null
+        taskFailure = null
+        if (session?.connected != true) return@LaunchedEffect
+        taskLoading = true
+        try { taskSnapshot = backend.inspectAgyNativeTasks(conversationId) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { taskFailure = failure.message ?: "任务记录不可读取" }
+        finally { taskLoading = false }
+    }
     LaunchedEffect(conversationId, childId, refresh, liveChildId) {
         if (liveChildId != null) return@LaunchedEffect
         snapshot = null
@@ -78,7 +92,36 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("原生子 Agent", style = MaterialTheme.typography.titleLarge)
+            Text("原生子 Agent 与后台任务", style = MaterialTheme.typography.titleLarge)
+            if (liveChildId == null && childId == null) {
+                Text("原生后台任务", style = AntiGemDesign.typography.rowTitle)
+                DsHintBanner(text = "原生记录与 Hook 观测，不是完整实时任务目录。官方 /tasks 可核实状态并控制任务。独立终端不接管当前 ACP。")
+                DsActionGroup(actions = buildList {
+                    add(DsAction("刷新任务记录", { taskRefresh++ }, DsButtonKind.TEXT,
+                        enabled = session?.connected == true && !taskLoading, leadingIcon = DsRoundedIcons.Refresh))
+                    onOpenTasksTerminal?.let { add(DsAction("打开独立终端 /tasks", it, DsButtonKind.TEXT)) }
+                })
+                if (taskLoading) DsLoadingRow(label = "读取任务身份…")
+                taskFailure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+                taskSnapshot?.takeIf { it.truncated }?.let {
+                    DsHintBanner(text = "任务记录仅覆盖最近 64 KiB 的完整记录。", tone = DsStatusTone.WARNING)
+                }
+                val tasks = ai.antigem.data.agent.acp.mergeAgyNativeTaskHooks(taskSnapshot?.tasks.orEmpty(), session?.nativeHookEvents.orEmpty())
+                if (tasks.isEmpty() && !taskLoading) Text("没有可确认的任务身份 · 当前任务数量未知", style = AntiGemDesign.typography.rowSubtitle)
+                for (task in tasks) {
+                    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(task.taskId, style = AntiGemDesign.typography.rowTitle)
+                            Text(task.status + if (session?.connected != true) " · 已断开，仅历史" else "",
+                                style = AntiGemDesign.typography.rowSubtitle)
+                            Text(listOfNotNull("step " + task.stepIdx, task.toolId, task.action,
+                                task.observedAtMs?.let { java.time.Instant.ofEpochMilli(it).toString() }).joinToString(" · "),
+                                style = AntiGemDesign.typography.rowSubtitle)
+                            task.diagnostic?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                        }
+                    }
+                }
+            }
             if (liveChildId != null) {
                 DsButton(text = "返回列表", kind = DsButtonKind.TEXT,
                     modifier = Modifier.fillMaxWidth(), onClick = { liveChildId = null })

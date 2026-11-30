@@ -347,6 +347,8 @@ fun NativeCliTerminalDialog(
                                     val details = listOfNotNull(hook.event, hook.stepIdx?.let { "step $it" },
                                         hook.fields.optJSONObject("toolCall")?.optString("name")?.takeIf { it.isNotBlank() },
                                         hook.fullyIdle?.let { if (it) "全部空闲" else "后台未空闲" },
+                                        hook.taskAction?.let { "任务操作：$it" }, hook.taskId,
+                                        hook.mcpServer?.let { server -> hook.mcpTool?.let { tool -> "$server/$tool" } },
                                         hook.terminationReason, hook.error).joinToString(" · ")
                                     Text("Hook 观测：$details", color = AppColors.editorText, fontSize = 11.sp)
                                 }

@@ -1549,7 +1549,11 @@ fun ChatScreen(
         }
         nativeChildrenConversation?.takeIf { it == currentConv?.id }?.let { conversationId ->
             if (isAgyAcpChat) AgyNativeChildHistorySheet(viewModel.acpBackend, conversationId,
-                initialLiveChildId = nativeLiveChildId) {
+                initialLiveChildId = nativeLiveChildId, onOpenTasksTerminal = {
+                    nativeChildrenConversation = null
+                    nativeLiveChildId = null
+                    showNativeCliTerminal = true
+                }) {
                 nativeChildrenConversation = null
                 nativeLiveChildId = null
             }

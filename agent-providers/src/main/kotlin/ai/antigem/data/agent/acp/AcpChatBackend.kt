@@ -946,6 +946,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     /** Explicit read-only inspection. Never opens/prompts a child session. */
     suspend fun inspectAgyNativeChildren(id: String, childId: String? = null): AgyNativeChildSnapshot =
+        inspectAgyBoundRecord(id) { runtime, root -> AgyNativeChildHistory.inspect(runtime, root, childId) }
+
+    suspend fun inspectAgyNativeTasks(id: String): AgyNativeTaskSnapshot =
+        inspectAgyBoundRecord(id) { runtime, root -> AgyNativeChildHistory.inspectTasks(runtime, root) }
+
+    private suspend fun <T> inspectAgyBoundRecord(id: String, reader: suspend (RuntimeEnvironment, String) -> T): T =
         withContext(Dispatchers.Main.immediate) {
             val before = state(id).transcript
             check(before.provider.id == "agy" && before.conversation.sessionId.isNotBlank()) {
@@ -973,7 +979,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             refreshAgentAccount(id, executor, client)
             verify()
-            val snapshot = AgyNativeChildHistory.inspect(runtime, root, childId)
+            val snapshot = reader(runtime, root)
             refreshAgentAccount(id, executor, client)
             verify()
             snapshot

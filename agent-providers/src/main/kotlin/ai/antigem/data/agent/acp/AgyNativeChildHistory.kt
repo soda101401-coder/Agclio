@@ -113,6 +113,28 @@ internal object AgyNativeChildHistory {
         return AgyNativeChildSnapshot(children, 0, history, truncated, lines.size - history.size)
     }
 
+    /** Reuse the checked root directory; return only projected task identities. */
+    suspend fun inspectTasks(runtime: RuntimeEnvironment, root: String): AgyNativeTaskSnapshot {
+        require(nativeIdPattern.matches(root))
+        val sh = runtime.resolveExecutable("sh", runtime.homePath)
+        val result = runtime.executeArgv(listOf(sh, "-c", READ, "agy-native-tasks", runtime.homePath,
+            root, "", "tasks", ""), timeoutSeconds = 20)
+        check(result.exitCode == 0) { "无法安全读取原生任务记录，请使用官方 /tasks。" }
+        val rows = result.output.lineSequence().filter { it.isNotBlank() }.toList()
+        check(rows.firstOrNull() in setOf("BASE:.gemini/antigravity-cli/brain", "BASE:.gemini/antigravity-acp/brain"))
+        if (rows.size == 2 && rows.last() == "MISSING") return AgyNativeTaskSnapshot(emptyList(), false, System.currentTimeMillis())
+        check(rows.size == 3 && rows.last() == "END")
+        val fields = rows[1].split(':', limit = 3)
+        check(fields.size == 3 && fields[0] == "LOG" && fields[1] in setOf("0", "1") && fields[2].length <= 87_384)
+        val bytes = Base64.decode(fields[2], Base64.DEFAULT)
+        check(bytes.size <= 65_536)
+        val truncated = fields[1] == "1"
+        val raw = bytes.toString(Charsets.UTF_8)
+        val lines = (if (truncated) raw.substringAfter('\n', "") else raw).lineSequence().filter { it.isNotBlank() }.toList()
+        val parsed = lines.mapNotNull { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+        return AgyNativeTaskSnapshot(projectAgyNativeTasks(root, parsed), truncated || lines.size != parsed.size, System.currentTimeMillis())
+    }
+
     // No model request, no write, no arbitrary path supplied by the transcript.
     // Limit the scan, refuse ambiguous profile roots and symlinked components.
     private val READ = """
@@ -137,6 +159,178 @@ done
 printf 'BASE:%s\n' "${'$'}base"
 parent="${'$'}base/${'$'}root/.system_generated"
 safe_dir "${'$'}parent" || exit 41
+if [ "${'mode" = tasks ]; then
+  safe_dir "@parent/logs" || exit 41
+  file="@parent/logs/transcript_full.jsonl"
+  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
+    file="@parent/logs/transcript.jsonl"
+  fi
+  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
+    printf 'MISSING\n'
+    exit 0
+  fi
+  safe_file "@file" || exit 41
+  size=@(wc -c < "@file")
+  truncated=0
+  [ "@size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "@truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}mode" = tasks ]; then
+  safe_dir "${'parent/logs" || exit 41
+  file="@parent/logs/transcript_full.jsonl"
+  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
+    file="@parent/logs/transcript.jsonl"
+  fi
+  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
+    printf 'MISSING\n'
+    exit 0
+  fi
+  safe_file "@file" || exit 41
+  size=@(wc -c < "@file")
+  truncated=0
+  [ "@size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "@truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}parent/logs" || exit 41
+  file="${'parent/logs/transcript_full.jsonl"
+  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
+    file="@parent/logs/transcript.jsonl"
+  fi
+  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
+    printf 'MISSING\n'
+    exit 0
+  fi
+  safe_file "@file" || exit 41
+  size=@(wc -c < "@file")
+  truncated=0
+  [ "@size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "@truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}parent/logs/transcript_full.jsonl"
+  if [ ! -e "${'file" ] && [ ! -L "@file" ]; then
+    file="@parent/logs/transcript.jsonl"
+  fi
+  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
+    printf 'MISSING\n'
+    exit 0
+  fi
+  safe_file "@file" || exit 41
+  size=@(wc -c < "@file")
+  truncated=0
+  [ "@size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "@truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}file" ] && [ ! -L "${'file" ]; then
+    file="@parent/logs/transcript.jsonl"
+  fi
+  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
+    printf 'MISSING\n'
+    exit 0
+  fi
+  safe_file "@file" || exit 41
+  size=@(wc -c < "@file")
+  truncated=0
+  [ "@size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "@truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}file" ]; then
+    file="${'parent/logs/transcript.jsonl"
+  fi
+  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
+    printf 'MISSING\n'
+    exit 0
+  fi
+  safe_file "@file" || exit 41
+  size=@(wc -c < "@file")
+  truncated=0
+  [ "@size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "@truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}parent/logs/transcript.jsonl"
+  fi
+  if [ ! -e "${'file" ] && [ ! -L "@file" ]; then
+    printf 'MISSING\n'
+    exit 0
+  fi
+  safe_file "@file" || exit 41
+  size=@(wc -c < "@file")
+  truncated=0
+  [ "@size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "@truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}file" ] && [ ! -L "${'file" ]; then
+    printf 'MISSING\n'
+    exit 0
+  fi
+  safe_file "@file" || exit 41
+  size=@(wc -c < "@file")
+  truncated=0
+  [ "@size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "@truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}file" ]; then
+    printf 'MISSING\n'
+    exit 0
+  fi
+  safe_file "${'file" || exit 41
+  size=@(wc -c < "@file")
+  truncated=0
+  [ "@size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "@truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}file" || exit 41
+  size=${'(wc -c < "@file")
+  truncated=0
+  [ "@size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "@truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}(wc -c < "${'file")
+  truncated=0
+  [ "@size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "@truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}file")
+  truncated=0
+  [ "${'size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "@truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "${'truncated"
+  tail -c 65536 "@file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}truncated"
+  tail -c 65536 "${'file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi}file" | base64 | tr -d '\n'
+  printf '\nEND\n'
+  exit 0
+fi
 if [ ! -e "${'$'}parent/subagents" ] && [ ! -L "${'$'}parent/subagents" ]; then
   printf 'END\n'
   exit 0
