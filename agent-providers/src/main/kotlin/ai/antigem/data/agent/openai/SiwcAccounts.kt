@@ -142,6 +142,7 @@ class SiwcAccounts private constructor(context: Context) {
 
     /** Return false if remote revocation could not be confirmed. Local credentials are cleared regardless. */
     suspend fun signOut(id: String): Boolean = withContext(Dispatchers.IO) {
+        SiwcDirectChat.stopAccount(id)
         lock.withLock {
             val state = storage.load()
             val account = state.accounts.first { it.id == id }

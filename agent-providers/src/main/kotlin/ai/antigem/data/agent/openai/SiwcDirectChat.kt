@@ -11,16 +11,20 @@ import ai.antigem.domain.model.ModelFamily
 import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.domain.model.OperationSummaryCount
+import ai.antigem.domain.model.ToolSemanticCategory
 import android.content.Context
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 
 /** Account-pinned Responses conversation; tools are off unless selected for this chat. Reuses the shared message/session model.
- * All actions and state publications belong to the UI scope (Main). No CLI/bridge dependency.
+ * State belongs to an app-process Main scope, not the page. No CLI/bridge dependency.
  * Only completed turns enter subsequent requests; canceled and failed turns are UI-only.
  */
-class SiwcDirectChat(
+class SiwcDirectChat private constructor(
     private val accounts: SiwcAccounts,
     val account: SiwcAccount,
     private val scope: CoroutineScope,
@@ -55,6 +59,7 @@ class SiwcDirectChat(
         val next = if (enabled) _mcpSelected.value + id else _mcpSelected.value - id
         if (next.size > SiwcMcpSession.MAX_SERVERS) { _error.value = "mcp_server_limit"; return }
         _mcpSelected.value = next
+        if (next.isNotEmpty()) _webSearch.value = false
     }
     fun answerMcp(id: String, allowed: Boolean) {
         if (_approval.value?.id == id) decision?.complete(allowed)
@@ -81,14 +86,127 @@ class SiwcDirectChat(
     val error = _error.asStateFlow()
     private val _notice = MutableStateFlow<Notice?>(null)
     val notice = _notice.asStateFlow()
+    @kotlinx.serialization.Serializable
     enum class Notice { STOPPED, INCOMPLETE }
 
     private var conversation = Conversation(agent = AgentKind.CODEX)
     private val completed = mutableListOf<SiwcMessage>()
     private var turn: Job? = null
+    private val disk = SiwcWorkStore(context, account.id)
+    private val _runState = MutableStateFlow(AgentRunSnapshot.IDLE)
+    val runState = _runState.asStateFlow()
+    private val _ready = MutableStateFlow(false)
+    val ready = _ready.asStateFlow()
+    private val _historyBusy = MutableStateFlow(false)
+    val historyBusy = _historyBusy.asStateFlow()
+    private val _history = MutableStateFlow<List<SiwcWorkHistoryItem>>(emptyList())
+    val history = _history.asStateFlow()
+    private val _conversationId = MutableStateFlow(conversation.id)
+    val conversationId = _conversationId.asStateFlow()
+    private val _budget = MutableStateFlow(SiwcWorkBudget.QUICK)
+    val budget = _budget.asStateFlow()
+    private val _webSearch = MutableStateFlow(false)
+    val webSearch = _webSearch.asStateFlow()
+
+    companion object {
+        private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val accountsById = mutableMapOf<String, SiwcDirectChat>()
+        @Synchronized fun get(context: Context, account: SiwcAccount): SiwcDirectChat =
+            accountsById.getOrPut(account.id) { SiwcDirectChat(SiwcAccounts.get(context), account,
+                processScope, context.applicationContext).also { it.initialize() } }
+        internal suspend fun stopAccount(id: String) = withContext(Dispatchers.Main.immediate) {
+            val chat = synchronized(this@Companion) { accountsById[id] }
+            chat?.stop()
+            chat?._mcpSelected?.value = emptySet()
+            chat?._webSearch?.value = false
+        }
+    }
+
+    private fun initialize() {
+        scope.launch {
+            try { disk.latest()?.let(::restore); _ready.value = true; refreshModels() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { _error.value = "history_restore_failed" }
+        }
+    }
+
+    private fun restore(snapshot: SiwcWorkSnapshot) {
+        conversation = snapshot.conversation
+        _conversationId.value = conversation.id
+        completed.clear(); completed.addAll(snapshot.completed)
+        store.messages.value = snapshot.withPreviewBytes()
+        store.attachments.value = emptyList()
+        _runState.value = snapshot.run
+        _modelId.value = snapshot.model
+        _effort.value = snapshot.effort
+        _budget.value = snapshot.budget
+        _notice.value = snapshot.notice
+        _error.value = null
+        _mcpSelected.value = emptySet()
+        _webSearch.value = false
+        if (catalog.isNotEmpty() && catalog.none { it.slug == _modelId.value })
+            _modelId.value = catalog.firstOrNull()?.slug.orEmpty()
+        updateEfforts()
+    }
+
+    fun retryHistory() { if (!_ready.value && !_historyBusy.value) initialize() }
+    fun refreshHistory() {
+        if (!_ready.value || _historyBusy.value || _streaming.value) return
+        _historyBusy.value = true
+        scope.launch {
+            try { _history.value = disk.list() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { _error.value = "history_read_failed" }
+            finally { _historyBusy.value = false }
+        }
+    }
+    fun openHistory(id: String) {
+        if (!_ready.value || _historyBusy.value || _streaming.value || _loading.value || id == conversation.id) return
+        _historyBusy.value = true
+        scope.launch {
+            try { restore(disk.load(id)) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { _error.value = "history_restore_failed" }
+            finally { _historyBusy.value = false }
+        }
+    }
+    fun deleteHistory(id: String) {
+        if (!_ready.value || _historyBusy.value || _streaming.value || _loading.value) return
+        _historyBusy.value = true
+        scope.launch {
+            try {
+                disk.delete(id)
+                _history.value = _history.value.filterNot { it.id == id }
+                if (id == conversation.id) resetConversation()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { _error.value = "history_delete_failed" }
+            finally { _historyBusy.value = false }
+        }
+    }
+    fun selectBudget(value: SiwcWorkBudget) { if (!_streaming.value) _budget.value = value }
+    fun setWebSearch(enabled: Boolean) {
+        if (_streaming.value) return
+        _webSearch.value = enabled
+        if (enabled) _mcpSelected.value = emptySet()
+    }
+
+    private fun phase(value: AgentRunPhase, steps: Int = _runState.value.completedSteps, target: String? = null) {
+        val old = _runState.value
+        val now = System.currentTimeMillis()
+        _runState.value = AgentRunSnapshot(conversationId = conversation.id, agent = AgentKind.CODEX,
+            phase = value, targetObject = target, startedAtMs = if (old.conversationId != conversation.id || !old.isActive && value.isActive) now else old.startedAtMs,
+            updatedAtMs = now, completedSteps = steps, pendingApprovalCount = if (value == AgentRunPhase.WAITING_APPROVAL) 1 else 0,
+            operationCounts = if (steps == 0) emptyList() else listOf(OperationSummaryCount(ToolSemanticCategory.MCP, steps)))
+        conversation = conversation.copy(updatedAt = now, runPhase = value, isRunning = value.isActive, notFullyIdle = value.isActive)
+    }
+    private suspend fun checkpoint() {
+        disk.save(SiwcWorkSnapshot(conversation, store.messages.value, completed.toList(), _runState.value,
+            _modelId.value, _effort.value, _budget.value, _notice.value))
+    }
+
 
     fun refreshModels() {
-        if (_loading.value || _streaming.value) return
+        if (!_ready.value || _loading.value || _streaming.value || _historyBusy.value) return
         _loading.value = true
         _error.value = null
         scope.launch {
@@ -150,8 +268,14 @@ class SiwcDirectChat(
     fun attachmentError(code: String) { _error.value = code }
 
     fun newConversation() {
-        if (_streaming.value) return
+        if (!_ready.value || _streaming.value || _historyBusy.value || _loading.value) return
+        resetConversation()
+    }
+    private fun resetConversation() {
         conversation = Conversation(agent = AgentKind.CODEX)
+        _conversationId.value = conversation.id
+        _runState.value = AgentRunSnapshot.IDLE
+        _webSearch.value = false
         completed.clear()
         _mcpSelected.value = emptySet()
         store.attachments.value = emptyList()
@@ -164,12 +288,17 @@ class SiwcDirectChat(
         val text = content.trim()
         val model = _modelId.value
         val pending = store.attachments.value
-        if ((text.isBlank() && pending.isEmpty()) || _streaming.value || _loading.value ||
+        if (!_ready.value || _historyBusy.value || (text.isBlank() && pending.isEmpty()) || _streaming.value || _loading.value ||
             _models.value.none { it.id == model }) return false
         val selected = catalog.firstOrNull { it.slug == model } ?: return false
         val userInput = SiwcMessage("user", text, pending)
         val input = (completed.toList() + userInput).toMutableList()
         val selectedMcp = _mcpSelected.value
+        val taskBudget = _budget.value
+        val useWebSearch = _webSearch.value && selectedMcp.isEmpty()
+        if (useWebSearch && completed.any { item -> item.responseItems.any { it.text("type") == "function_call_output" } }) {
+            _error.value = "web_search_requires_separate_chat"; return false
+        }
         if (selected.supportsImages == false && input.any { it.attachments.any { a -> a.isImage } }) {
             _error.value = "model_does_not_support_images"; return false
         }
@@ -179,8 +308,10 @@ class SiwcDirectChat(
         store.attachments.value = emptyList()
         val assistant = ChatMessage(conversationId = conversation.id, role = MessageRole.ASSISTANT, content = "",
             modelId = model, isStreaming = true)
+        if (store.messages.value.isEmpty()) conversation = conversation.copy(title = text.take(100).ifBlank { pending.firstOrNull()?.name ?: "New Chat" })
         store.messages.value = store.messages.value + listOf(user, assistant)
         _streaming.value = true
+        phase(AgentRunPhase.QUEUED, 0)
         _error.value = null
         _notice.value = null
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -194,24 +325,35 @@ class SiwcDirectChat(
             var usageComplete = true
             var priorText = ""
             var priorSummary = ""
+            val sources = linkedSetOf<String>()
             fun publish(usage: TokenUsage? = null, streaming: Boolean = true) {
                 store.messages.update { messages ->
                     messages.map { message ->
                         if (message.id != assistant.id) message
-                        else message.copy(content = priorText + accumulator.text, thoughtText = (priorSummary + accumulator.summary).takeIf(String::isNotBlank),
+                        else message.copy(content = priorText + accumulator.text + if (streaming) "" else formatSiwcSources(sources + accumulator.sources), thoughtText = (priorSummary + accumulator.summary).takeIf(String::isNotBlank),
                             isStreaming = streaming, tokenUsage = usage, modelId = model, toolCalls = toolCards.toList())
                     }
                 }
             }
             try {
-                val namespaces = if (selectedMcp.isEmpty()) emptyList() else mcp.discover(selectedMcp)
+                checkpoint() // Persist intent before any network request or external side effect.
+                if (selectedMcp.isNotEmpty()) phase(AgentRunPhase.CALLING_MCP, 0)
+                val namespaces = (if (selectedMcp.isEmpty()) emptyList() else mcp.discover(selectedMcp)) +
+                    if (useWebSearch) listOf(buildJsonObject { put("type", "web_search") }) else emptyList()
                 var rounds = 0
                 while (true) {
+                    phase(AgentRunPhase.WAITING_MODEL, seenCalls.size)
                     accounts.stream(account.id, model, input, reasoning = reasoning, toolNamespaces = namespaces).collect { event ->
                         accumulator.accept(event)
+                        when (event.text("type")) {
+                            "response.output_text.delta", "response.refusal.delta" -> if (_runState.value.phase != AgentRunPhase.GENERATING) phase(AgentRunPhase.GENERATING, seenCalls.size)
+                            "response.reasoning_summary_text.delta" -> if (_runState.value.phase != AgentRunPhase.THINKING) phase(AgentRunPhase.THINKING, seenCalls.size)
+                            "response.web_search_call.in_progress", "response.web_search_call.searching" -> phase(AgentRunPhase.SEARCHING, seenCalls.size)
+                        }
                         publish()
                     }
                     if (!accumulator.completed) throw SiwcException("incomplete_response")
+                    sources += accumulator.sources
                     if (accumulator.usage == null) usageComplete = false
                     if (usageComplete) aggregateUsage = mergeSiwcUsage(aggregateUsage, accumulator.usage)
                     else aggregateUsage = null
@@ -224,12 +366,13 @@ class SiwcDirectChat(
                             transcript += accumulator.items
                             completed.add(SiwcMessage("assistant", "", responseItems = transcript.toList()))
                         }
-                        success = true
                         publish(aggregateUsage, streaming = false)
+                        phase(AgentRunPhase.COMPLETED, seenCalls.size)
+                        success = true
                         break
                     }
-                    if (namespaces.isEmpty() || ++rounds > SiwcMcpSession.MAX_ROUNDS ||
-                        seenCalls.size + calls.size > SiwcMcpSession.MAX_CALLS)
+                    if (selectedMcp.isEmpty() || ++rounds > taskBudget.rounds ||
+                        seenCalls.size + calls.size > taskBudget.calls)
                         throw SiwcException("mcp_call_limit")
                     val continuation = accumulator.items.toMutableList()
                     for (call in calls) {
@@ -241,18 +384,24 @@ class SiwcDirectChat(
                         val card = ToolCall(id = id, name = label, toolType = ToolType.MCP, command = label,
                             status = "RUNNING", inputRaw = request?.arguments)
                         toolCards += card
+                        phase(AgentRunPhase.WAITING_APPROVAL, seenCalls.size - 1, label)
                         publish()
+                        checkpoint()
                         val result = if (request == null) SiwcMcpResult("Tool or arguments not allowed.", false)
                         else if (!askMcp(request)) SiwcMcpResult("User denied the call.", false)
                         else {
                             val state = accounts.state()
                             if (state.accounts.none { it.id == account.id && it.connected && it.planUsage })
                                 throw SiwcException("plan_usage_not_enabled")
+                            phase(AgentRunPhase.CALLING_MCP, seenCalls.size - 1, label)
+                            checkpoint() // A restart cannot mistake an admitted call for a never-issued call.
                             mcp.execute(call, request)
                         }
                         toolCards[toolCards.lastIndex] = card.copy(status = if (result.success) "SUCCESS" else "FAILED", output = result.text)
                         publish()
                         continuation += siwcFunctionOutput(id, result.text)
+                        phase(AgentRunPhase.WAITING_MODEL, seenCalls.size)
+                        checkpoint()
                     }
                     transcript += continuation
                     input += SiwcMessage("assistant", "", responseItems = continuation)
@@ -291,6 +440,12 @@ class SiwcDirectChat(
                         else message
                     } }
                 }
+                if (!success) phase(if (_notice.value == Notice.STOPPED) AgentRunPhase.CANCELED else AgentRunPhase.FAILED, seenCalls.size)
+                // The page can detach. On process death only saved evidence is restored, never tool execution.
+                withContext(NonCancellable) {
+                    try { checkpoint() }
+                    catch (_: Exception) { _error.value = "history_save_failed" }
+                }
                 _streaming.value = false
             }
         }
@@ -314,6 +469,8 @@ internal class SiwcTextResponse {
         private set
     var items: List<JsonObject> = emptyList()
         private set
+    var sources: List<String> = emptyList()
+        private set
 
     fun accept(event: JsonObject) {
         check(!completed) { "event_after_completion" }
@@ -335,6 +492,7 @@ internal class SiwcTextResponse {
                         }
                     }
                 if (parts.isNotEmpty()) { output.clear(); output.append(parts.joinToString("\n")) }
+                sources = extractSiwcSources(items)
                 val data = response["usage"] as? JsonObject
                 val input = data?.number("input_tokens")
                 val emitted = data?.number("output_tokens")
@@ -367,3 +525,21 @@ private fun mergeSiwcUsage(previous: TokenUsage?, next: TokenUsage?): TokenUsage
         totalTokens = previous.totalTokens + next.totalTokens, reasoningTokens = previous.reasoningTokens + next.reasoningTokens,
         requestCount = previous.requestCount + next.requestCount)
 }
+
+/** Official Responses URL citations; only real annotated HTTP(S) URLs, not model-invented sources. */
+internal fun extractSiwcSources(items: List<JsonObject>): List<String> =
+    items.filter { it.text("type") == "message" && it.text("role") == "assistant" }
+        .flatMap { (it["content"] as? JsonArray).orEmpty() }
+        .flatMap { (it as? JsonObject)?.get("annotations") as? JsonArray ?: JsonArray(emptyList()) }
+        .mapNotNull { it as? JsonObject }
+        .filter { it.text("type") == "url_citation" }
+        .mapNotNull { it.text("url")?.takeIf { url ->
+            url.length <= 2048 && runCatching { java.net.URI(url).let { uri ->
+                uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank() && uri.userInfo == null
+            } }.getOrDefault(false)
+        } }.distinct().take(40)
+
+private fun formatSiwcSources(urls: Collection<String>): String =
+    if (urls.isEmpty()) "" else "\n\n" + urls.distinct().take(40).mapIndexed { index, url ->
+        "[${index + 1}](<${url}>)"
+    }.joinToString(" ")

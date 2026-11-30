@@ -20,6 +20,7 @@ class SiwcException(val code: String) : Exception("SIWC: " + code)
 data class SiwcModel(val slug: String, val displayName: String,
     val reasoningEfforts: List<String> = emptyList(), val supportsImages: Boolean? = null,
     val supportsReasoningSummary: Boolean = false)
+@kotlinx.serialization.Serializable
 data class SiwcMessage(val role: String, val content: String,
     val attachments: List<ai.antigem.domain.model.ChatAttachment> = emptyList(),
     internal val responseItems: List<JsonObject> = emptyList()) {
@@ -186,7 +187,8 @@ internal object SiwcProtocol {
             // No stored response IDs or hosted tools. Only explicitly enabled function namespaces.
             if (toolNamespaces.isNotEmpty()) {
                 put("tools", JsonArray(toolNamespaces))
-                put("include", JsonArray(listOf(JsonPrimitive("reasoning.encrypted_content"))))
+                if (toolNamespaces.any { it.text("type") == "namespace" })
+                    put("include", JsonArray(listOf(JsonPrimitive("reasoning.encrypted_content"))))
             }
             reasoning?.takeIf { it.effort != null || it.summary }?.let { options ->
                 put("reasoning", buildJsonObject {
