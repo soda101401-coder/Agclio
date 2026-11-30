@@ -29,20 +29,39 @@ object RustPublicServices {
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
 
-    fun managesLocal(context: Context): Boolean =
+    /** Public shared-tree services can be owned by Rust in either local
+     * runtime. Termux cutover follows the existing explicit Rust selection;
+     * the legacy bridge may still be needed by unrelated Agent services. */
+    fun managesLocal(context: Context): Boolean {
+        if (!LocalServerManager.rustHostAvailable(context)) return false
+        return when (val runtime = RuntimeEnvironments.current(context)) {
+            is RuntimeEnvironment.IndependentLinux -> !LocalServerManager.hasServerScript(context)
+            is RuntimeEnvironment.Termux -> runtime.isInstalled &&
+                TermuxStdioBackends.rustSelected(context) && TermuxStdioBackends.rustPackaged(context)
+            else -> false
+        }
+    }
+
+    // The persistence owner/lease contract is still Linux-specific. Never
+    // infer persistence ownership from public file service availability.
+    private fun managesPersistence(context: Context): Boolean =
         LocalServerManager.rustHostAvailable(context) &&
             RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context)) != null &&
             !LocalServerManager.hasServerScript(context)
 
     fun active(): Boolean = app?.let(::managesLocal) == true
 
-    /** Stable Guest-visible location for a new app-owned attachment. The
-     * shared project mount exists in every independent Linux environment. */
+    /** Stable runtime-visible location for a new app-owned attachment. */
     fun chatUploadFolder(id: String): String? {
         val context = app ?: return null
         if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
         require(id.matches(Regex("[0-9a-f]{16}")))
-        return LinuxEnvironmentManager.GUEST_PROJECTS + "/.antigem/uploads/" + id
+        val root = when (val runtime = RuntimeEnvironments.current(context)) {
+            is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentManager.GUEST_PROJECTS
+            is RuntimeEnvironment.Termux -> File(runtime.projectsPath).canonicalPath
+            else -> return null
+        }
+        return root + "/.antigem/uploads/" + id
     }
 
     private val reads = setOf("/api/health", "/api/projects", "/api/tree", "/api/file/read", "/api/fs/browse", "/api/search")
@@ -81,7 +100,7 @@ object RustPublicServices {
         val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
         if (AuthPreferences.isRemoteEndpoint()) return "remote:$endpoint"
         val runtime = context?.let { RuntimeEnvironments.current(it) }
-        val rust = context?.let(::managesLocal) == true
+        val rust = context?.let(::managesPersistence) == true
         val identity = if (rust && context != null && runtime is RuntimeEnvironment.IndependentLinux)
             runCatching { persistenceHomeIdentity(context, runtime) }.getOrDefault("unavailable")
         else ""
@@ -98,7 +117,7 @@ object RustPublicServices {
 
     private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest, checkpoint: Boolean = false): Request? {
         if (tag.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
-        if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
+        if (AuthPreferences.isRemoteEndpoint() || !managesPersistence(context)) return null
         val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
             ?: throw IOException("当前环境不支持 Rust 历史存储。")
         val operation = request.url.encodedPath.removePrefix(if (checkpoint) "/api/checkpoints/" else "/api/memory/")
@@ -115,7 +134,7 @@ object RustPublicServices {
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
         val session = host(context)
         if ((if (checkpoint) "checkpoint-runtime-scope-v1" else "memory-runtime-scope-v1") !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
-        if (tag.scope != memoryScope() || !tag.scope.endsWith(":$homeIdentity") || !managesLocal(context))
+        if (tag.scope != memoryScope() || !tag.scope.endsWith(":$homeIdentity") || !managesPersistence(context))
             throw IOException("历史存储环境已切换，请重试。")
         if (checkpoint && operation == "restore") {
             if ("checkpoint-restore-idle-v1" !in session.capabilities)
@@ -333,7 +352,8 @@ object RustPublicServices {
         val path = request.url.encodedPath
         val inputPath = request.url.queryParameter("dir") ?: request.url.queryParameter("path")
         if (request.method in setOf("GET", "HEAD") &&
-            (path == "/api/fs/roots" || inputPath?.startsWith("/@agclio-guest/") == true)) {
+            (inputPath?.startsWith("/@agclio-guest/") == true ||
+                path == "/api/fs/roots" && RuntimeEnvironments.current(context) is RuntimeEnvironment.IndependentLinux)) {
             return guestExplorerRoute(context, request, path.removePrefix("/api/fs/"), inputPath)
         }
         val reads = setOf("/api/fs/roots", "/api/fs/browse", "/api/fs/stat", "/api/fs/search", "/api/fs/raw", "/api/fs/archive/list")
@@ -398,7 +418,7 @@ object RustPublicServices {
 
     private val gitReads = setOf("status", "config", "branches", "diff", "log",
         "commit/details", "commit/diff", "commit/content")
-    private val gitWrites = setOf("init", "config", "checkout", "stage", "unstage", "discard",
+    private val gitWrites = setOf("init", "config", "checkout", "branch/create", "stage", "unstage", "discard",
         "commit", "push", "pull", "stash", "stash/pop")
 
     private fun gitRoute(context: Context, request: Request): Request? {
@@ -422,27 +442,41 @@ object RustPublicServices {
             json.put("project", projectPath(context, json.optString("project"), false))
             builder.method(request.method, json.toString().toRequestBody("application/json".toMediaType()))
         }
-        // Resolve the exact selected Linux launch plan. Shared tools inject
-        // Git's exec path, templates and CA bundle into the guest environment.
+        // Both environments use the same Rust Git request generation and
+        // process supervisor. Only the launch prefix and project mapping vary.
         val binding = try {
             runBlocking(Dispatchers.IO) {
-                val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
-                    ?: throw IOException("当前环境不能运行 Git。")
+                val runtime = RuntimeEnvironments.current(context)
                 check(runtime.isInstalled && runtime.supportsStdio)
                 val identity = runtime.identity
                 val executable = runtime.resolveExecutable("git", runtime.homePath)
-                val plan = runtime.plan(RuntimeLaunchRequest(listOf(executable), runtime.homePath,
-                    mapOf("GIT_TERMINAL_PROMPT" to "0", "LC_ALL" to "C")))
+                val overrides = mapOf("GIT_TERMINAL_PROMPT" to "0", "LC_ALL" to "C")
+                val payload = when (runtime) {
+                    is RuntimeEnvironment.IndependentLinux -> {
+                        val plan = runtime.plan(RuntimeLaunchRequest(listOf(executable), runtime.homePath, overrides))
+                        JSONObject()
+                            .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
+                            .put("cwd", plan.cwd)
+                            .put("env", JSONObject(plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }))
+                            .put("guest_root", LinuxEnvironmentManager.GUEST_PROJECTS)
+                    }
+                    is RuntimeEnvironment.Termux -> {
+                        val binary = File(executable)
+                        check(!TermuxProcessEnvironment.isGlibcExecutable(binary)) { "请选择 Termux 原生 Git。" }
+                        JSONObject()
+                            .put("argv", JSONArray(listOf(executable)))
+                            .put("cwd", runtime.homePath)
+                            .put("env", JSONObject(TermuxProcessEnvironment.variables(context) + overrides))
+                            .put("guest_root", File(runtime.projectsPath).canonicalPath)
+                    }
+                    else -> throw IOException("当前环境不能运行 Git。")
+                }
                 val session = LocalServerManager.ensureRustHost(context)
                 check("git-runtime-binding" in session.capabilities) { "Rust 宿主缺少 Git 运行绑定能力。" }
                 check(managesLocal(context) && RuntimeEnvironments.current(context).identity == identity) {
                     "运行环境已切换，请重试。"
                 }
-                val generation = session.call("/api/local/git/bind", JSONObject()
-                    .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
-                    .put("cwd", plan.cwd)
-                    .put("env", JSONObject(plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }))
-                    .put("guest_root", LinuxEnvironmentManager.GUEST_PROJECTS)).getString("generation")
+                val generation = session.call("/api/local/git/bind", payload).getString("generation")
                 session to generation
             }
         } catch (e: CancellationException) { throw e }

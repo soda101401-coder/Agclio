@@ -1368,7 +1368,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         val id = newAttachmentId()
         val folder = ai.antigem.data.files.AttachedFiles.newUploadFolder(UUID.randomUUID().toString().replace("-", "").take(16))
-        val sharedUpload = folder.startsWith("/opt/agclio/projects/.antigem/uploads/")
+        val sharedUpload = !folder.startsWith(ai.antigem.data.files.AttachedFiles.UPLOADS_DIR + "/")
         val safeName = fileName.map { c -> if (c == '/' || c == '\\' || c == '\u0060' || c.isISOControl()) '_' else c }
             .joinToString("").trim().take(80).let { if (it.isBlank() || it == "." || it == "..") "attachment" else it }
         _attachments.value = _attachments.value + ChatAttachment(
@@ -1401,7 +1401,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 }
             }
             // Rust returns its host path; the prompt must contain the
-            // actual Guest path. The reserved upload uses conflict=fail.
+            // selected runtime's path. Reserved uploads use conflict=fail.
             val path = result.path?.let { if (sharedUpload) "$folder/$safeName" else it }
             if (result.ok && !path.isNullOrBlank()) {
                 val size = sentTotal

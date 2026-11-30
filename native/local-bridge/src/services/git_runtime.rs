@@ -83,9 +83,13 @@ impl GitRuntime {
         let Some(core) = state.core.as_ref() else {
             return failure(StatusCode::NOT_IMPLEMENTED, "Git runtime binding is unavailable");
         };
+        // Termux sees the same host project tree. Checkpoint bindings retain
+        // the existing Guest-only storage contract.
+        let native_root = plan.persistence.is_none() &&
+            state.root.canonicalize().map(|root| root == Path::new(&plan.guest_root)).unwrap_or(false);
         if !core.is_absolute() || !Path::new(&plan.cwd).is_absolute() ||
             !plan.argv.first().is_some_and(|p| Path::new(p).is_absolute()) ||
-            plan.guest_root != "/opt/agclio/projects" ||
+            !(plan.guest_root == "/opt/agclio/projects" || native_root) ||
             plan.argv.iter().any(|v| v.contains('\0')) ||
             plan.env.iter().any(|(k,v)| k.is_empty() || k.contains('=') || k.contains('\0') || v.contains('\0')) ||
             plan.persistence.as_ref().is_some_and(|p| !p.environment.starts_with("agclio-") ||

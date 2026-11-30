@@ -216,3 +216,7 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 ### Android Host 恢复接入
 
 恢复请求经 checkpoint 独立 Git binding 与选定 HOME；APP 预备所有已知发行版 lease 目录，Rust 在阻塞工作线程对所有既有发行版获取 owner/use 排他 POSIX 锁并检查未确认 execution ticket 和维护 journal，直至恢复结束。运行中的独立 Linux Agent/终端拒绝恢复，不自动停止任务；现有恢复前撤销快照、逐文件核对及原子写入机制继续复用。UI 阻止已知同项目其他任务活跃时文件恢复，部分恢复不触发聊天回退或显示撤销成功。该锁仅约束参与现有 Linux 租约机制的执行路径，不保证其他 Termux/远程/外部进程或未参加租约的宿主调用无写入，仍需用户停止外部编辑；非全工作区事务。仅无 Go 独立 Linux 共享项目路径启用，未编译与真机验收；未开启 Go 持久化禁用开关。
+
+### Termux 公共服务接管（共享项目范围）
+- 已安装 Termux 且现有 Rust stdio 开关启用、Rust 宿主及执行器可用时，复用公共文件/IDE/项目/附件路由；不以旧 Go 二进制是否存在为条件，其他 Agent 可继续兼容 Go。独立 Linux 原接管规则保持不变，远程和旧 Termux 模式保留。Termux roots 使用宿主共享根，拒绝旧 Guest 私有虚拟路径；聊天大附件使用实际 Termux 共享项目路径，不再把 Guest mount 写入提示。
+- Git 复用现有 generation/bind/stdio-v1，Termux 使用原生 Bionic Git、原 HOME/PREFIX/PATH/环境变量和宿主 canonical projects 根；Rust 只额外接受与实际共享根精确相同的 native root，不扩大 checkpoint binding。Clone 复用已有原子发布，处理宿主别名。Memory/Checkpoint 仍由原 Guest 专用所有权条件独立决定，不随公共文件接管切换。旧 HOME 私有目录、历史附件和外部项目尚未完成独立于 Go 的访问；无自动删除/迁移或隐式绕过。未构建、未运行测试。

@@ -17,7 +17,7 @@ import java.nio.file.FileVisitResult
 import java.nio.file.attribute.BasicFileAttributes
 import kotlin.coroutines.coroutineContext
 
-/** App-owned clone job; the selected guest Git runs through the existing Rust
+/** App-owned clone job; selected local Git runs through the existing Rust
  * stdio supervisor. The public file service publishes the completed checkout. */
 object LocalGitClone {
     fun available(context: Context): Boolean =
@@ -48,7 +48,12 @@ object LocalGitClone {
             stage = temporary
             val checkout = temporary.resolve(name).toFile()
             val guest = RuntimeEnvironments.projectPathForRuntime(context, runtime, checkout.absolutePath)
-            check(guest.startsWith(runtime.projectsPath.trimEnd('/') + "/")) { "Guest project mapping is unavailable" }
+            val mapped = when (runtime) {
+                is RuntimeEnvironment.Termux -> File(guest).canonicalFile == checkout.canonicalFile &&
+                    checkout.canonicalFile.toPath().startsWith(root.toPath())
+                else -> guest.startsWith(runtime.projectsPath.trimEnd('/') + "/")
+            }
+            check(mapped) { "Runtime project mapping is unavailable" }
             val git = runtime.resolveExecutable("git", runtime.homePath)
             val result = runtime.executeArgvLive(
                 listOf(git, "-c", "protocol.file.allow=never", "-c", "protocol.ext.allow=never",
