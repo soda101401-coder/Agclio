@@ -11,7 +11,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
-import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -133,6 +132,7 @@ object RustClaudeRuntime {
         return withContext(Dispatchers.IO) {
             gate.withLock {
                 check(selected(context) != null) { "Claude Rust 运行环境已变化。" }
+                check(managerRetiredLocked(context)) { "Claude 旧管理器尚未完成退役。" }
                 val host = LocalServerManager.ensureRustHost(context)
                 check("claude-stream-preview" in host.capabilities && LocalServerManager.isCurrentRustHost(host))
                 val prefs = ownerPrefs(context)
@@ -175,42 +175,14 @@ object RustClaudeRuntime {
         }
     }
 
-    private fun ownershipProbe(context: Context): JSONObject? {
-        val legacy = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-        val uri = java.net.URI(legacy)
-        check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost", "::1", "[::1]"))
-        val http = RuntimeBridgeHooks.fastHttpClient().newBuilder().proxy(java.net.Proxy.NO_PROXY)
-            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
-        val probe = Request.Builder().url("$legacy/api/claude/session-owner")
-            .header(AuthPreferences.currentFramedHeader, "true").build()
-        val state = try {
-            http.newCall(probe).execute().use { resp ->
-                if (resp.code == 404) JSONObject()
-                else {
-                    check(resp.isSuccessful) { "Claude local ownership probe failed." }
-                    JSONObject(resp.body?.string().orEmpty())
-                }
+    private fun standaloneRetired(context: Context, runtime: RuntimeEnvironment): Boolean {
+        val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
+        return selected(context)?.identity == runtime.identity &&
+            when (runtime) {
+                is RuntimeEnvironment.Termux -> LocalServerManager.standaloneTermuxWithoutLegacy(context, port)
+                is RuntimeEnvironment.IndependentLinux -> LocalServerManager.standaloneLinuxWithoutLegacy(context, port)
+                else -> false
             }
-        } catch (_: java.net.ConnectException) {
-            // A refused port alone is not old process cleanup proof.
-            return null
-        }
-        if (state.optString("mode") == "rust") {
-            val runtime = checkNotNull(selected(context))
-            if (runtime is RuntimeEnvironment.IndependentLinux) {
-                check(LocalServerManager.serverSession.value?.runtime?.identity == runtime.identity) {
-                    "Claude Linux compatibility bridge identity not confirmed."
-                }
-            }
-            val home = state.getString("home")
-            val expected = if (runtime is RuntimeEnvironment.IndependentLinux) runtime.homePath else hostHome(context, runtime).absolutePath
-            val actual = if (runtime is RuntimeEnvironment.IndependentLinux) home.trimEnd('/') else File(home).canonicalPath
-            check(actual == expected.trimEnd('/')) { "Claude compatibility bridge belongs to another environment." }
-            check(ownerPrefs(context).edit().putBoolean("manager_retired_v1", true).commit())
-        } else {
-            check(!retired(context)) { "旧 Claude Go Manager 已重新启用，请重启为兼容模式。" }
-        }
-        return state
     }
 
     /** Check the retired Bridge and its former stream-json writers before
@@ -218,14 +190,7 @@ object RustClaudeRuntime {
      * unfinished guest execution tickets and concurrent maintenance. */
     private fun admitStandaloneWithoutGo(context: Context): Boolean {
         val runtime = selected(context) ?: return false
-        val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
-        fun stillRetired(): Boolean =
-            selected(context)?.identity == runtime.identity &&
-                when (runtime) {
-                    is RuntimeEnvironment.Termux -> LocalServerManager.standaloneTermuxWithoutLegacy(context, port)
-                    is RuntimeEnvironment.IndependentLinux -> LocalServerManager.standaloneLinuxWithoutLegacy(context, port)
-                    else -> false
-                }
+        fun stillRetired(): Boolean = standaloneRetired(context, runtime)
         if (!stillRetired()) return false
         val lease = if (runtime is RuntimeEnvironment.IndependentLinux) {
             try { LinuxEnvironmentLease.use(context, runtime.distro) }
@@ -252,16 +217,10 @@ object RustClaudeRuntime {
     }
 
     private fun managerRetiredLocked(context: Context): Boolean {
-        // A previously confirmed retirement does not require a live Go HTTP
-        // endpoint once its assets are gone. New admission requires the
-        // standalone checks, not merely the existence or absence of transcripts.
-        if (!LocalServerManager.hasServerScript(context)) {
-            if (!retired(context)) admitStandaloneWithoutGo(context)
-        } else {
-            val probe = ownershipProbe(context)
-            if (probe == null && !retired(context)) admitStandaloneWithoutGo(context)
-        }
-        return retired(context)
+        val runtime = selected(context) ?: return false
+        // A durable claim does not authorize a reappearing compatibility writer.
+        return if (retired(context)) standaloneRetired(context, runtime)
+            else admitStandaloneWithoutGo(context)
     }
 
     suspend fun nativeManagerRetired(): Boolean = withContext(Dispatchers.IO) {
