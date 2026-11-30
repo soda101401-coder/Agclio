@@ -365,17 +365,15 @@ object ProjectCheckpoints {
      * A chat opened in this project: the bridge makes the first (slow) copy of a tracked project in the background
      * now, so the first message does not wait for it. Once per project per app run.
      */
-    suspend fun warm(workspaceUri: String?) {
+    suspend fun warm(workspaceUri: String?, storage: String = scope()) {
         val path = pathOf(workspaceUri) ?: return
-        val storage = scope()
         if (knownSettings(storage)?.isOn != true || storage != scope() || !warmed.add(path)) return
         projectState(path, storage).onFailure { if (storage == scope()) warmed.remove(path) }
     }
 
     /** Loads the checkpoints of these message ids (the chat on screen). */
-    suspend fun lookup(workspaceUri: String?, keys: Collection<String>) {
+    suspend fun lookup(workspaceUri: String?, keys: Collection<String>, storage: String = scope()) {
         val path = pathOf(workspaceUri) ?: return
-        val storage = scope()
         val s = knownSettings(storage) ?: return
         if (!s.isOn || keys.isEmpty() || storage != scope()) return
         post("/lookup", mapOf("project" to path, "keys" to keys.toList()), storage = storage)
