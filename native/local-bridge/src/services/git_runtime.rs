@@ -323,9 +323,15 @@ async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u6
             // outer process after a grace timeout: that can orphan the worker
             // before it reaps Git descendants. The native OFD admission lock
             // remains held until the supervisor and its worker have exited.
-            if timeout(Duration::from_secs(3), child.wait()).await.is_err() {
-                child.wait().await.map_err(|error|
-                    io::Error::other(format!("Git supervisor cleanup remains unconfirmed: {error}")))?;
+            match timeout(Duration::from_secs(3), child.wait()).await {
+                Ok(Ok(_)) => {}
+                // A transient wait error is not an exit receipt. Retry the
+                // supervisor wait; never fall through to a dropped child
+                // while its process-tree cleanup is still unconfirmed.
+                Ok(Err(_)) | Err(_) => {
+                    child.wait().await.map_err(|error|
+                        io::Error::other(format!("Git supervisor cleanup remains unconfirmed: {error}")))?;
+                }
             }
             match failure {
                 Ok(Err(e)) => Err(e),
