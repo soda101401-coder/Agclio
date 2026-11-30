@@ -161,6 +161,8 @@ object FileExplorerApi {
                 val raw = resp.body?.string()
                 resp.code to (runCatching { JSONObject(raw ?: "") }.getOrNull() ?: JSONObject().put("error", errorOf(resp.code, raw)))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "POST $path failed: ${e.message}")
             0 to JSONObject().put("error", if (marker != null) e.message ?: "HOME 文件操作失败" else "IDE 桥接不可达。请确认它正在运行。")

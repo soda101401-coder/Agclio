@@ -118,7 +118,7 @@ fn browse(root: &Path, prefix: &Path, rel: &Path) -> io::Result<Value> {
     Ok(json!({"success":true,"currentPath":shown,"path":shown,"parentPath":parent,
         "parent":parent,"homePath":prefix,"items":items,"directories":items.iter().filter(|i| i.is_dir).collect::<Vec<_>>() }))
 }
-fn stat(root: &Path, prefix: &Path, rel: &Path) -> io::Result<Value> {
+fn stat(root: &Path, prefix: &Path, rel: &Path, system: bool) -> io::Result<Value> {
     let (meta, item) = if rel.as_os_str().is_empty() {
         let dir = open_directory(root, root)?;
         let meta = dir.metadata()?;
@@ -139,7 +139,10 @@ fn stat(root: &Path, prefix: &Path, rel: &Path) -> io::Result<Value> {
     obj.insert("modeOctal".into(),json!(format!("{mode:04o}")));
     obj.insert("mime".into(),json!(if meta.is_dir() {"inode/directory"} else {guess_mime(rel)}));
     obj.insert("readable".into(),json!(mode & 0o400 != 0));
-    obj.insert("writable".into(),json!(false));
+    let shown = prefix.join(rel);
+    let writable = !system && !meta.file_type().is_symlink() && mode & 0o200 != 0 &&
+        shown.to_str().is_some_and(|p| writable_path(root,prefix,p,false).is_ok());
+    obj.insert("writable".into(),json!(writable));
     obj.insert("executable".into(),json!(!meta.is_dir() && mode & 0o100 != 0));
     obj.insert("partial".into(),json!(meta.is_dir()));
     Ok(value)
@@ -214,14 +217,14 @@ async fn read_home(state:FsState,op:String,q:GuestQuery,headers:HeaderMap,termux
         if op=="roots" {
             return Ok(json!({"success":true,"home":state.projects_dir,"roots":[
                 {"name":"Projects","path":state.projects_dir,"kind":"projects"},
-                {"name":if termux {"Termux HOME (read-only)"} else {"Linux HOME (read-only)"},
+                {"name":if termux {"Termux HOME"} else {"Linux HOME"},
                  "path":prefix,"kind":if termux {"termux-home"} else {"guest-home"}}]}));
         }
         let path=q.path.as_deref().ok_or_else(||bad("missing guest path"))?;
         let rel=relative(Path::new(path),prefix)?;
         match op.as_str(){
             "browse"=>browse(root,prefix,&rel),
-            "stat"=>stat(root,prefix,&rel),
+            "stat"=>stat(root,prefix,&rel,system_scope(&headers)?.is_some()),
             "search"=>search(root,prefix,&rel,&q),
             _=>Err(bad("unsupported guest operation")),
         }

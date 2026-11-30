@@ -303,7 +303,7 @@ fun FileExplorer(
     suspend fun load(target: String, pushFrom: String?): Boolean {
         if (inDialog && (target.startsWith("/@agclio-guest/") ||
                 ai.antigem.data.local.RustPublicServices.isReadOnlyTermuxPath(target))) {
-            snack("运行环境 HOME 当前为只读浏览，请选择共享项目目录。")
+            snack("此选择器仅支持共享项目目录，请切换至共享项目。")
             return false
         }
         loading = true
