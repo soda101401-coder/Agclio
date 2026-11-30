@@ -135,6 +135,14 @@ class CodexBridgeClient(
     private suspend fun directOrRequireInstalled(restart: Boolean = false): RustCodexRuntime.Binding? =
         direct(restart).also { if (it == null && usesRustRuntime()) error("请先安装 Codex CLI") }
 
+    internal suspend fun captureLocalBinding(): RustCodexRuntime.Binding? = directOrRequireInstalled()
+
+    private fun requirePinnedBinding(binding: RustCodexRuntime.Binding) {
+        check(context?.let { RustCodexRuntime.activeGeneration(it) } == binding.generation) {
+            "Codex 服务实例已切换，请重新操作。"
+        }
+    }
+
     private fun directRequest(request: Request, binding: RustCodexRuntime.Binding): Request {
         val session = binding.session
         val target = session.baseUrl.toHttpUrl()
@@ -146,9 +154,12 @@ class CodexBridgeClient(
     }
 
     private suspend fun execute(request: Request, http: OkHttpClient = client,
-        localHttp: OkHttpClient = directClient): String = withContext(Dispatchers.IO) {
+        localHttp: OkHttpClient = directClient, binding: RustCodexRuntime.Binding? = null): String = withContext(Dispatchers.IO) {
         val path = request.url.encodedPath
-        val local = if (path in setOf("/api/codex/status", "/api/codex/rpc", "/api/codex/requests", "/api/codex/turns-meta") ||
+        val local = if (binding != null) {
+            requirePinnedBinding(binding)
+            binding
+        } else if (path in setOf("/api/codex/status", "/api/codex/rpc", "/api/codex/requests", "/api/codex/turns-meta") ||
             (path.startsWith("/api/codex/requests/") && path.endsWith("/reply"))) directOrRequireInstalled() else null
         val call = if (local == null) http.newCall(request) else localHttp.newCall(directRequest(request, local))
         call.execute().use { resp ->
@@ -186,7 +197,8 @@ class CodexBridgeClient(
     private val accountHttp by lazy { client.newBuilder().retryOnConnectionFailure(false).build() }
 
     /** Calls one app-server method; its result (JsonNull when it has none). */
-    suspend fun rpc(method: String, params: JsonElement? = null, timeoutMs: Long? = null): Result<JsonElement> = runCatching {
+    suspend fun rpc(method: String, params: JsonElement? = null, timeoutMs: Long? = null,
+        binding: RustCodexRuntime.Binding? = null): Result<JsonElement> = runCatching {
         val body = buildJsonObject {
             put("method", method)
             put("params", params ?: JsonObject(emptyMap()))
@@ -198,12 +210,12 @@ class CodexBridgeClient(
             val marked = request.newBuilder().tag(
                 RustBridgeRelay.CodexAccountRequest::class.java, RustBridgeRelay.CodexAccountRequest
             ).build()
-            execute(marked, accountHttp)
+            execute(marked, accountHttp, binding = binding)
         } else {
-            execute(request)
+            execute(request, binding = binding)
         }
         decodeRpcReply(reply)
-    }
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     /** Read-only RPC on an already leased local binding. Never reroute or restart the host. */
     internal suspend fun readOnBinding(binding: RustCodexRuntime.Binding, method: String,
@@ -391,8 +403,9 @@ class CodexBridgeClient(
     }
 
     /** Stores the attachment in the active Codex runtime and returns its CLI-visible path. */
-    suspend fun upload(fileName: String, base64: String, projectPath: String): Result<String> = runCatching {
-        val local = directOrRequireInstalled()
+    suspend fun upload(fileName: String, base64: String, projectPath: String,
+        binding: RustCodexRuntime.Binding? = null): Result<String> = runCatching {
+        val local = binding ?: directOrRequireInstalled()
         if (local != null) {
             val target = local.session.baseUrl.toHttpUrl().newBuilder()
                 .encodedPath("/api/codex/attachment").addQueryParameter("filename", fileName).build()
@@ -400,7 +413,7 @@ class CodexBridgeClient(
                 .header("x-agclio-codex-generation", local.generation.toString())
                 .post(android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
                     .toRequestBody("application/octet-stream".toMediaType())).build()
-            val json = CodexJson.parseToJsonElement(execute(request, directClient)).obj()
+            val json = CodexJson.parseToJsonElement(execute(request, directClient, binding = local)).obj()
             return@runCatching json.str("path") ?: error(json.str("error") ?: "无法保存 Codex 附件")
         }
         val body = buildJsonObject {

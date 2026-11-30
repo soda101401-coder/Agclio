@@ -52,6 +52,15 @@ object RustCodexRuntime {
 
     fun canRun(context: Context): Boolean = selectedRuntime(context) != null
 
+    /** Non-starting snapshot for operation/permission scope checks. The Rust
+     * generation header remains authoritative if a replacement races this read. */
+    fun activeGeneration(context: Context): Long? {
+        if (!managesLocal(context)) return null
+        val binding = active ?: return null
+        return binding.generation.takeIf { binding.session.isAlive &&
+            binding.runtime.identity == selectedRuntime(context)?.identity }
+    }
+
     fun runtimeForPaths(context: Context): RuntimeEnvironment? {
         if (!enabled || AuthPreferences.currentRemoteMode) return null
         return selectedRuntime(context)

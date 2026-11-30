@@ -173,14 +173,15 @@ class CodexChatBackend(
         val snapshot = CodexEffectivePermission.parse(threadId, raw, fromSettings)
         _effectivePermission.value = snapshot
     }
-    private data class PermissionScope(val conversationId: String, val cwd: String?, val host: String)
+    private data class PermissionScope(val conversationId: String, val cwd: String?, val host: String, val generation: Long?)
     private data class ScopedNativePermission(val mode: String, val scope: PermissionScope)
     @Volatile private var scopedNativePermission: ScopedNativePermission? = null
 
     private fun permissionScope(conv: Conversation): PermissionScope = PermissionScope(
         conv.id, executionDirectory(conv),
         RustCodexRuntime.runtimeForPaths(application)?.identity?.id
-            ?: AuthPreferences.currentBridgeHttpUrl
+            ?: AuthPreferences.currentBridgeHttpUrl,
+        RustCodexRuntime.activeGeneration(application)
     )
 
     /** A named profile can mean different permissions on another project or host. */
@@ -945,6 +946,10 @@ class CodexChatBackend(
             _toasts.tryEmit(it)
             return
         }
+        val expectedGeneration = RustCodexRuntime.activeGeneration(application)
+        val expectedLocal = RustCodexRuntime.managesLocal(application)
+        val expectedHost = AuthPreferences.currentBridgeHttpUrl
+        val selectedMode = prefs.permissionMode.value
         store.attachments.value = emptyList()
         val text = content.trim()
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
@@ -956,15 +961,37 @@ class CodexChatBackend(
         _conversationError.value = null
         val clientId = "agm_" + UUID.randomUUID()
         backendScope.launch(worker) {
+            fun restoreBeforeSend(message: String) {
+                _toasts.tryEmit(message)
+                if (store.currentConversation.value?.id == conv.id) {
+                    if (store.attachments.value.isEmpty()) store.attachments.value = atts
+                    _conversationError.value = message
+                }
+            }
+            if (wantedId != conv.id || store.currentConversation.value?.id != conv.id) return@launch
+            val binding = try {
+                client.captureLocalBinding()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                restoreBeforeSend(error.message ?: "无法连接 Codex 服务。")
+                return@launch
+            }
+            fun sameService(): Boolean = if (binding != null) {
+                RustCodexRuntime.activeGeneration(application) == binding.generation
+            } else !RustCodexRuntime.managesLocal(application) && AuthPreferences.currentBridgeHttpUrl == expectedHost
+            if (expectedLocal != (binding != null) ||
+                (expectedGeneration != null && binding?.generation != expectedGeneration) || !sameService()) {
+                restoreBeforeSend("Codex 服务已切换，消息未发送。")
+                return@launch
+            }
+            if (wantedId != conv.id || store.currentConversation.value?.id != conv.id) return@launch
             if (attachedId != conv.id) switchTo(conv.id)
             val isNew = conv.id !in createdSnapshot()
             val busy = !isNew && transcript.isTurnActive
-            // Freeze the user's permission choice across thread/start and turn/start.
-            val requestedMode = prefs.permissionMode.value
+            val requestedMode = selectedMode
             permissionScopeError(conv, requestedMode)?.let {
-                _toasts.tryEmit(it)
-                if (store.currentConversation.value?.id == conv.id && store.attachments.value.isEmpty())
-                    store.attachments.value = atts
+                restoreBeforeSend(it)
                 return@launch
             }
             val requestedTier = _nativeServiceTierChoice.value?.takeIf {
@@ -972,7 +999,19 @@ class CodexChatBackend(
             }
             val notes = mutableListOf<String>()
             val inputs = mutableListOf<JsonObject>()
-            for (a in atts) attachmentInput(a, workspacePath(updated).orEmpty(), inputs, notes)
+            try {
+                for (a in atts) attachmentInput(a, workspacePath(updated).orEmpty(), inputs, notes, binding)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                restoreBeforeSend(error.message ?: "附件上传失败，消息未发送。")
+                return@launch
+            }
+            if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id ||
+                permissionScopeError(conv, requestedMode) != null) {
+                restoreBeforeSend("会话、权限或服务已切换，消息未发送。")
+                return@launch
+            }
             val promptText = (listOf(text) + notes).filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { "See the attached file." }
             // "/skill-name …": the skill goes along as Codex's own skill input
             val skill = Regex("^/([A-Za-z0-9_.:-]+)(\\s|$)").find(ai.antigem.data.remote.PromptExpansion.collapse(text).trim())?.groupValues?.get(1)?.let { n -> skillPaths[n]?.let { n to it } }
@@ -985,8 +1024,9 @@ class CodexChatBackend(
                 sentTo.add(conv.id)
                 client.rpc("thread/queue/add", buildJsonObject {
                     put("threadId", conv.id); put("input", input); put("clientUserMessageId", clientId)
-                }).onSuccess {
-                    if (!transcript.isTurnActive) client.rpc("thread/queue/start", buildJsonObject { put("threadId", conv.id) })
+                }, binding = binding).onSuccess {
+                    if (attachedId == conv.id && !transcript.isTurnActive && sameService())
+                        client.rpc("thread/queue/start", buildJsonObject { put("threadId", conv.id) }, binding = binding)
                     refreshQueue(conv.id)
                 }.onFailure { _toasts.tryEmit("无法将消息加入队列：${it.message}") }
                 return@launch
@@ -1009,7 +1049,7 @@ class CodexChatBackend(
                     _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
                     CodexPreferences.putPermissionParams(this, mode, forTurn = false)
                     put("serviceName", "AntiGem")
-                })
+                }, binding = binding)
                 val tid = r.getOrNull().obj().o("thread").str("id")
                 if (tid == null) {
                     fail(clientId, "无法启动 Codex 聊天", r.exceptionOrNull())
@@ -1027,6 +1067,12 @@ class CodexChatBackend(
             // project checkpoint (when on): the files right before Codex gets the message
             val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text)
             val mode = requestedMode
+            if (!sameService()) {
+                if (attachedId == threadId && wantedId == threadId)
+                    fail(clientId, "Codex 服务已切换，消息未发送", null)
+                else running.remove(threadId)
+                return@launch
+            }
             val r = client.rpc("turn/start", buildJsonObject {
                 put("threadId", threadId)
                 if (canChangeWorkingDirectory()) executionDirectory(updated)?.let { put("cwd", it) }
@@ -1044,7 +1090,7 @@ class CodexChatBackend(
                 }?.let { put("serviceTierForTurn", it.tierId) }
                 CodexPreferences.putPermissionParams(this, mode, forTurn = true)
                 collaborationMode()?.let { put("collaborationMode", it) }
-            })
+            }, binding = binding)
             if (r.isSuccess && requestedTier != null)
                 _nativeServiceTierChoice.compareAndSet(requestedTier, null)
             if (r.isFailure) {
@@ -1108,7 +1154,8 @@ class CodexChatBackend(
         publishConversations()
     }
 
-    private suspend fun attachmentInput(a: ChatAttachment, project: String, inputs: MutableList<JsonObject>, notes: MutableList<String>) {
+    private suspend fun attachmentInput(a: ChatAttachment, project: String, inputs: MutableList<JsonObject>, notes: MutableList<String>,
+        binding: RustCodexRuntime.Binding?) {
         val b64 = a.base64
         // a file by path is already listed in the message's text; only an image's shrunk copy is sent itself
         if (a.reference && b64.isNullOrBlank()) return
@@ -1120,13 +1167,16 @@ class CodexChatBackend(
             return
         }
         // the file is saved on the server, where Codex can open it
-        client.upload(a.name, b64, project)
+        client.upload(a.name, b64, project, binding)
             .onSuccess { path ->
                 val mime = a.mimeType.orEmpty()
                 if (a.isImage || mime.startsWith("image/")) inputs.add(buildJsonObject { put("type", "localImage"); put("path", path) })
                 else notes.add("Attached file `${a.name}` (saved at $path)")
             }
-            .onFailure { notes.add("(The attachment ${a.name} could not be saved on the server: ${it.message})") }
+            .onFailure {
+                if (it is kotlinx.coroutines.CancellationException || binding != null) throw it
+                notes.add("(The attachment ${a.name} could not be saved on the server: ${it.message})")
+            }
     }
 
     private fun fail(clientId: String, title: String, e: Throwable?) {
@@ -1398,8 +1448,10 @@ class CodexChatBackend(
         check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { "请在当前轮次及队列结束后切换权限配置。" }
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
             ?: error("请先打开 Codex 会话。")
+        val binding = client.captureLocalBinding()
         val scope = permissionScope(conv)
-        val profile = nativePolicy().getOrThrow().profiles?.singleOrNull { it.id == id && it.allowed }
+        if (binding != null) check(scope.generation == binding.generation) { "Codex 服务已切换。" }
+        val profile = nativePolicy(binding).getOrThrow().profiles?.singleOrNull { it.id == id && it.allowed }
             ?: error("当前服务或工作区未允许此权限配置。")
         val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
             ?: error("当前会话已切换。")
@@ -1709,12 +1761,13 @@ class CodexChatBackend(
     )
 
     /** Read effective policy; expose only safe, relevant fields, never provider credentials/config dumps. */
-    suspend fun nativePolicy(): Result<NativePolicy> = runCatching {
+    suspend fun nativePolicy(binding: RustCodexRuntime.Binding? = null): Result<NativePolicy> = runCatching {
+        val pinned = binding ?: client.captureLocalBinding()
         val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
         val diagnostics = mutableListOf<String>()
         val restrictions = linkedMapOf<String, String>()
         val featureRequirements = linkedMapOf<String, Boolean>()
-        val response = client.rpc("configRequirements/read", buildJsonObject {})
+        val response = client.rpc("configRequirements/read", buildJsonObject {}, binding = pinned)
         response.onSuccess { raw ->
             val requirements = raw.obj().o("requirements")
             listOf("allowedApprovalPolicies", "allowedSandboxModes", "allowedPermissionProfiles",
@@ -1735,7 +1788,7 @@ class CodexChatBackend(
                     put("limit", 100)
                     cwd?.let { put("cwd", it) }
                     cursor?.let { put("cursor", it) }
-                }).getOrThrow()
+                }, binding = pinned).getOrThrow()
                 val page = raw.obj().a("data") ?: error("Invalid permission profile response")
                 check(page.size <= 100)
                 for (item in page.mapNotNull { it.obj() }) {
