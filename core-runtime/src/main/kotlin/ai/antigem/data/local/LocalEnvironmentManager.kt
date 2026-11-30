@@ -1044,18 +1044,12 @@ $builtInCase            |    *)
             }
         } else null
 
-        // Stop running services before modifying the runtime (does not delete usr/ or home/)
-        resetEnvironment(appContext)
-
         try {
             Log.d(TAG, "Starting local bootstrap installation (arch: $arch, source: $source) at ${prefixDir.absolutePath}...")
             updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_installing), appContext.getString(R.string.notification_rootfs_starting), -1, force = true)
 
-            // Ensure base directories exist
-            tmpDir.mkdirs()
-            homeDir.mkdirs()
-            projectsDir.mkdirs()
-
+            // Downloads are app-cache work; do not stop other environments or
+            // create live Termux directories before the maintenance admission.
             val tempZipFile = File(appContext.cacheDir, "bootstrap-$arch-download.zip")
             if (tempZipFile.exists()) {
                 tempZipFile.delete()
@@ -1489,6 +1483,9 @@ $builtInCase            |    *)
                 tempZipFile
             }
 
+            // Stop only the Termux consumers immediately before maintenance.
+            // Remote SSH sessions and independent Linux remain untouched.
+            prepareTermuxInstall(appContext)
             // Extraction can write both the prefix and the real HOME (including
             // backup restores). Admit it before touching either, not just at swap.
             LinuxEnvironmentLease.recoverTermuxTickets(appContext)
@@ -1496,6 +1493,8 @@ $builtInCase            |    *)
                 LinuxEnvironmentLease.prepareTermuxPersistenceLease(appContext)
             )
             check(!backupDir.exists()) { "Previous Termux rollback is pending" }
+            check(homeDir.isDirectory || homeDir.mkdirs()) { "Cannot create Termux HOME" }
+            check(projectsDir.isDirectory || projectsDir.mkdirs()) { "Cannot create Termux projects directory" }
 
             // STEP 2: Extract verified bootstrap archive
             // When repairing/upgrading an existing environment, extract into usr.staging first so the live usr/
@@ -1912,11 +1911,11 @@ $builtInCase            |    *)
             // through the same native-owner gate as the connection settings.
             // A remote connection is independent of this local installation.
             val previousRuntime = RuntimeEnvironments.current(appContext)
-            val switchingLocalRuntime = !AuthPreferences.currentRemoteMode &&
+            val switchingLocalRuntime = !AuthPreferences.isRemoteEndpoint() &&
                 previousRuntime.identity.type != RuntimeEnvironmentType.TERMUX
             suspend fun selectTermux() {
-                if (previousRuntime is RuntimeEnvironment.Ubuntu && previousRuntime.install != null &&
-                    !AuthPreferences.currentRemoteMode) {
+                check(!AuthPreferences.isRemoteEndpoint()) { "Remote connection selected during installation" }
+                if (previousRuntime is RuntimeEnvironment.Ubuntu && previousRuntime.install != null) {
                     val stopped = ai.antigem.data.local.chroot.ChrootManager.stopBridge(appContext, previousRuntime.install)
                     check(stopped.ok) { stopped.message() }
                 }
@@ -1929,7 +1928,7 @@ $builtInCase            |    *)
                 LocalTerminalManager.sessions.value
                     .filter { !it.isSsh && it.runtime?.identity == previousRuntime.identity }
                     .forEach { LocalTerminalManager.closeSession(it.id) }
-            } else if (!AuthPreferences.currentRemoteMode) {
+            } else if (!AuthPreferences.isRemoteEndpoint()) {
                 selectTermux()
             }
 
@@ -1940,7 +1939,7 @@ $builtInCase            |    *)
             )
             updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_installed), appContext.getString(R.string.notification_rootfs_installed_description), 100, ongoing = false, force = true)
             log("✅ Local environment ready and verified! Total space: ${getFormattedDiskSpace(appContext)}")
-            if (!AuthPreferences.currentRemoteMode) {
+            if (!AuthPreferences.isRemoteEndpoint()) {
                 if (switchingLocalRuntime && ai.antigem.data.agent.AgentPreferences.hasChosenSync(appContext)) {
                     LocalServerManager.startServer(appContext, forceRestart = true)
                 } else {
@@ -1973,16 +1972,32 @@ $builtInCase            |    *)
         }
     }
 
+    private fun termuxIsSelectedLocally(context: Context): Boolean =
+        !AuthPreferences.isRemoteEndpoint() &&
+            RuntimeEnvironments.current(context).identity.type == RuntimeEnvironmentType.TERMUX
+
+    private fun prepareTermuxInstall(context: Context) {
+        val identity = RuntimeEnvironments.appRuntime(context).identity
+        LocalTerminalManager.sessions.value
+            .filter { !it.isSsh && it.runtime?.identity == identity }
+            .forEach { LocalTerminalManager.closeSession(it.id) }
+        if (termuxIsSelectedLocally(context)) {
+            LocalServerManager.forceKillAll()
+            LocalServerManager.resetAutoStartFlag()
+        }
+        // The subsequent exclusive lease is authoritative: if any Termux
+        // execution has not exited, fail without modifying its environment.
+    }
+
     private suspend fun cleanupFailedInstall(context: Context, authPreferences: AuthPreferences) {
         try {
-            log("🧹 Cleaning up incomplete/failed installation via uninstaller (resetEnvironment)...")
-            if (!authPreferences.isChrootModeSync()) {
-                resetEnvironment(context)
-                if (!isTermuxInstalled(context)) {
-                    authPreferences.setLocalToolsEnabled(false)
-                    authPreferences.setTerminalToolEnabled(false)
-                }
+            log("Termux installation incomplete; preserving other runtime and remote connections.")
+            if (termuxIsSelectedLocally(context) && !isTermuxInstalled(context)) {
+                authPreferences.setLocalToolsEnabled(false)
+                authPreferences.setTerminalToolEnabled(false)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Cleanup error: ${e.message}")
         }
