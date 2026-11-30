@@ -71,16 +71,19 @@ jobs:
           }
           runtime_target=$(cargo_target native/runtime-core/Cargo.toml)
           bridge_target=$(cargo_target native/local-bridge/Cargo.toml)
-          cargo build --locked --manifest-path native/runtime-core/Cargo.toml
+          if [[ -f native/Cargo.toml ]]; then
+            cargo build --locked --manifest-path native/Cargo.toml -p agclio-runtime-core -p agclio-local-bridge
+          else
+            cargo build --locked --manifest-path native/runtime-core/Cargo.toml
+            cargo build --locked --manifest-path native/local-bridge/Cargo.toml
+          fi
           python3 native/runtime-core/smoke.py "$runtime_target/debug/agclio-runtime-core"
+          python3 native/local-bridge/smoke.py "$bridge_target/debug/agclio-local-bridge" "$runtime_target/debug/agclio-runtime-core"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" "ndk;28.2.13676358"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           rustc --version
-          bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
-          cargo build --locked --manifest-path native/local-bridge/Cargo.toml
-          python3 native/local-bridge/smoke.py "$bridge_target/debug/agclio-local-bridge" "$runtime_target/debug/agclio-runtime-core"
-          bash native/local-bridge/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          bash scripts/build-rust-android.sh core "$RUNNER_TEMP/agclio-rust-jni"
 
       - name: Restore Codex Cloud Android helper cache
         if: inputs.native_codex_cloud
