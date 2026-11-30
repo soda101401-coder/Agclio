@@ -57,6 +57,9 @@ fn snapshot(status: HubStatus) -> Value {
 }
 
 async fn status(State(host): State<Host>) -> Response {
+    // Serialize status with a pending bind so a lost HTTP response cannot
+    // be interpreted as an idle host while image preparation is in flight.
+    let _operation = host.operations.lock().await;
     let body = host.manager.status().await.map(snapshot)
         .unwrap_or_else(|| json!({"success": true, "bound": false, "phase": "stopped", "rpcReady": false}));
     reply(StatusCode::OK, body)

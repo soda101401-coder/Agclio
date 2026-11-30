@@ -28,6 +28,16 @@ internal object RustAgyHubRuntime {
         val generation: Long,
         val plan: Plan,
     ) {
+        fun selectionMatches(context: Context): Boolean {
+            val uri = runCatching { java.net.URI(AuthPreferences.currentHubUrl) }.getOrNull()
+            return !AuthPreferences.isRemoteEndpoint() &&
+                uri?.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost") &&
+                uri.port == plan.port &&
+                AuthPreferences.currentFramedHeader == AuthPreferences.buildFramedHeader(plan.framedToken) &&
+                RuntimeEnvironments.current(context).identity == plan.runtime &&
+                ai.antigem.domain.model.AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(context)
+        }
+
         /** Never populate the legacy/global CSRF cache from a preview. */
         fun verifyRpc(): Boolean? {
             if (AuthPreferences.isRemoteEndpoint() ||

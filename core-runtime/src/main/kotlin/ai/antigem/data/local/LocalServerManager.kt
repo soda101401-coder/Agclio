@@ -825,21 +825,24 @@ object LocalServerManager {
                     val plan = RustAgyHubRuntime.plan(context, runtime, bridge.executables.agy, uri.port)
                     RustAgyHubRuntime.bind(host, plan).also {
                         agyHubPreviewBinding = it
-                        observeAgyHubPreview(it)
+                        observeAgyHubPreview(context.applicationContext, it)
                     }
                 }
             }
         }
 
-    /** Poll only the explicit binding. No relaunch, no Go fallback, no
-     * publication into production Hub state or global credential caches. */
-    private fun observeAgyHubPreview(binding: RustAgyHubRuntime.Binding) {
+    /** Retry only a known, reaped, unexpectedly exited instance. No host
+     * restart or Go fallback, and no retries on mere RPC unreachability. */
+    private fun observeAgyHubPreview(context: Context, initial: RustAgyHubRuntime.Binding) {
         agyHubPreviewObserver?.cancel()
-        _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.STARTING, binding.generation)
+        _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.STARTING, initial.generation)
         agyHubPreviewObserver = managerScope.launch {
+            var binding = initial
             var misses = 0
             var verified = false
+            var retryUsed = false
             while (isActive) {
+                var mayRecover = false
                 val phase = operationLock.withLock {
                     if (agyHubPreviewBinding !== binding) return@launch
                     val status = try {
@@ -850,12 +853,16 @@ object LocalServerManager {
                         null
                     }
                     val terminal = when {
-                        !binding.session.isAlive -> AgyHubPreviewPhase.FAILED
+                        !binding.session.isAlive || !binding.selectionMatches(context) -> AgyHubPreviewPhase.FAILED
                         status?.optString("phase") == "failed" -> AgyHubPreviewPhase.FAILED
                         status?.optString("phase") in setOf("stopped", "exited") -> AgyHubPreviewPhase.EXITED
                         else -> null
                     }
                     if (terminal != null) {
+                        mayRecover = terminal == AgyHubPreviewPhase.EXITED && verified && !retryUsed &&
+                            status?.optString("phase") == "exited" &&
+                            status.has("exitCode") && !status.isNull("exitCode") &&
+                            status.optInt("exitCode", 0) != 0
                         _agyHubPreviewStatus.value = AgyHubPreviewStatus(terminal, binding.generation)
                         return@withLock terminal
                     }
@@ -872,18 +879,78 @@ object LocalServerManager {
                         AgyHubPreviewStatus(AgyHubPreviewPhase.READY, binding.generation, loggedIn)
                     } else {
                         misses++
-                        // Never retain a previous account/login value after
-                        // a failed check, even during the availability grace period.
                         AgyHubPreviewStatus(
-                            if (misses >= 3) AgyHubPreviewPhase.UNREACHABLE
-                            else AgyHubPreviewPhase.STARTING,
+                            if (misses >= 3) AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING,
                             binding.generation)
                     }
                     _agyHubPreviewStatus.value = next
                     next.phase
                 }
+                if (mayRecover) {
+                    retryUsed = true
+                    delay(2_000)
+                    val recovered = operationLock.withLock {
+                        if (agyHubPreviewBinding !== binding) return@launch
+                        try {
+                            val status = binding.status()
+                            check(status.optString("phase") == "exited" &&
+                                !status.isNull("exitCode") && status.optInt("exitCode") != 0)
+                            recoverAgyHubPreviewLocked(context, binding, unchangedBinary = true)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.FAILED, binding.generation)
+                            null
+                        }
+                    } ?: break
+                    binding = recovered
+                    misses = 0
+                    verified = false
+                    continue
+                }
                 if (phase in setOf(AgyHubPreviewPhase.FAILED, AgyHubPreviewPhase.EXITED)) break
                 delay(if (verified && phase == AgyHubPreviewPhase.READY) 10_000L else 1_000L)
+            }
+        }
+    }
+
+    /** Requires the previous generation to have completed Runtime cleanup.
+     * A fresh component fingerprint and current environment are resolved
+     * before each bind; automatic retry never changes CLI version. */
+    private fun recoverAgyHubPreviewLocked(
+        context: Context, previous: RustAgyHubRuntime.Binding, unchangedBinary: Boolean
+    ): RustAgyHubRuntime.Binding {
+        check(agyHubPreviewPort == previous.plan.port &&
+            previous.selectionMatches(context) && isCurrentRustHost(previous.session))
+        val status = previous.status()
+        check(status.optString("phase") in setOf("stopped", "exited"))
+        check(RustAgyHubRuntime.portAvailable(previous.plan.port))
+        val runtime = RuntimeEnvironments.current(context)
+        val bridge = runtime.bridgeRuntime() ?: error("Local compatibility bridge unavailable")
+        check(bridge is LocalBridgeRuntime.Foreground && runtime is RuntimeEnvironment.Termux)
+        val plan = RustAgyHubRuntime.plan(context, runtime, bridge.executables.agy, previous.plan.port)
+        check(!unchangedBinary || plan.digest == previous.plan.digest) { "AGY CLI changed during recovery" }
+        return RustAgyHubRuntime.bind(previous.session, plan).also {
+            agyHubPreviewBinding = it
+            _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.STARTING, it.generation)
+        }
+    }
+
+    /** Explicit retry after a confirmed stop, including a component update.
+     * Does not restart other Agents or override uncertain cleanup. */
+    internal suspend fun restartAgyHubPreview(context: Context) = withContext(Dispatchers.IO) {
+        operationLock.withLock {
+            val previous = checkNotNull(agyHubPreviewBinding) { "No confirmed Rust Hub binding" }
+            withContext(NonCancellable) {
+                stopAgyHubPreviewLocked()
+                try {
+                    recoverAgyHubPreviewLocked(context, previous, unchangedBinary = false).also {
+                        observeAgyHubPreview(context.applicationContext, it)
+                    }
+                } catch (failure: Exception) {
+                    _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.FAILED)
+                    throw failure
+                }
             }
         }
     }
@@ -943,10 +1010,27 @@ object LocalServerManager {
     }
 
     private suspend fun restartLocalLocked(context: Context) {
+        val preview = agyHubPreviewBinding
         _status.value = LocalServerStatus.Starting
         stopServerInternal()
         delay(200)
         startServerSafely(context, forceRestart = true)
+        if (preview != null && agyHubPreviewPort != null) {
+            try {
+                val bridgeUrl = checkNotNull(activeBridgeUrl)
+                check(withTimeoutOrNull(10_000L) {
+                    while (!bridgeHealthy("$bridgeUrl/api/health")) delay(250)
+                    true
+                } == true) { "Compatibility bridge did not restart" }
+                recoverAgyHubPreviewLocked(context, preview, unchangedBinary = false).also {
+                    observeAgyHubPreview(context.applicationContext, it)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.FAILED)
+            }
+        }
     }
 
     /** Restarts the server and waits until it is starting again (agent selection changed). */
@@ -993,10 +1077,7 @@ object LocalServerManager {
         }
         hasInitialAutoStarted = true
         scheduleLocalOperation {
-            _status.value = LocalServerStatus.Starting
-            stopServerInternal()
-            delay(200)
-            startServerSafely(context, forceRestart = true)
+            restartLocalLocked(context)
         }
     }
 }
