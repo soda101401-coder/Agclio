@@ -119,11 +119,13 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     var confirmUndo by remember(key) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(key, storageScope, complete, changes) {
+    LaunchedEffect(key, storageScope, complete, enabled, changes) {
         if (!complete) return@LaunchedEffect
         status = null
         error = null
         asked = false
+        // Keep the previous remote opt-in gate for historical block lookups.
+        if (storageScope.startsWith("remote:") && !enabled) return@LaunchedEffect
         // Automatic legacy sync is paused. Read existing records once;
         // never report a pending write or retry a write that will not occur.
         MemoryBridgeClient.applied(key, storageScope)
@@ -135,6 +137,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     val s = status
     val title = when {
         !complete -> "旧版记忆请求"
+        storageScope.startsWith("remote:") && !enabled -> "旧版记忆记录未读取"
         error != null -> error!!
         s?.found == true && s.undone -> "已撤销"
         s?.found == true && s.action == "error" -> "未保存：${s.error}"
