@@ -68,11 +68,14 @@ class RuntimeHostService : Service() {
                     RuntimeHostProtocol.STOP -> {
                         require(data.getString("generation") == generation) { "Service generation changed" }
                         val id = checkNotNull(data.getString("requestId"))
-                        checkNotNull(jobs[id]) { "Unknown execution; not restarted" }.let(::stopEntry)
+                        val entry = checkNotNull(jobs[id]) { "Unknown execution; not restarted" }
+                        require(entry.session.generation == generation) { "Execution belongs to an earlier service generation" }
+                        stopEntry(entry)
                         respond(reply, data) {}
                     }
                     RuntimeHostProtocol.STOP_ALL -> {
-                        jobs.values.filter { it.active }.forEach(::stopEntry)
+                        require(data.getString("generation") == generation) { "Service generation changed" }
+                        jobs.values.filter { it.active && it.session.generation == generation }.forEach(::stopEntry)
                         respond(reply, data) {}
                     }
                     RuntimeHostProtocol.DNS -> dnsRequest(reply, data)

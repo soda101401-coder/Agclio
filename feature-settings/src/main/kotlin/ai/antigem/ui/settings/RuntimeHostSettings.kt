@@ -37,7 +37,9 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     var target by remember { mutableStateOf<BackgroundTarget?>(null) }
     var command by remember { mutableStateOf("") }
     var requested by remember { mutableStateOf<String?>(null) }
-    var stoppingAll by remember { mutableStateOf(false) }
+    var stoppingAll by remember { mutableStateOf<String?>(null) }
+    var stoppingSession by remember { mutableStateOf<RuntimeHostSession?>(null) }
+    var localExecutions by remember { mutableStateOf<List<RuntimeExecutionStatus>>(emptyList()) }
     val app = context.applicationContext
 
     fun control(block: () -> Unit) {
@@ -55,6 +57,14 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         try { withContext(Dispatchers.IO) { RuntimeHostClient.connect(app) } }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { error = failure.message.orEmpty() }
+    }
+    LaunchedEffect(app) {
+        // Observe the existing in-process registry only while this page is present.
+        // Never open protocol streams or probe a CLI merely to render a list.
+        while (true) {
+            localExecutions = withContext(Dispatchers.IO) { RuntimeExecutions.snapshot() }
+            delay(1000)
+        }
     }
     val unknownLabel = stringResource(R.string.runtime_host_request_unknown)
     LaunchedEffect(requested, snapshot?.sessions?.any { it.requestId == requested }) {
@@ -74,7 +84,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     Text(stringResource(R.string.runtime_host_title), style = AntiGemDesign.typography.rowSubtitle)
     DsHintBanner(text = stringResource(R.string.runtime_host_boundary), tone = DsStatusTone.WARNING)
     val status = snapshot
-    if (status != null) {
+    if (status != null && connected) {
         Text(stringResource(R.string.runtime_host_status, status.servicePid, status.activeCount,
             status.foreground.toString(), status.wakeHeld.toString()), style = AntiGemDesign.typography.rowSubtitle)
     }
@@ -97,7 +107,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 enabled = !busy, showChevron = false, onClick = { control { RuntimeHostClient.connect(app) } })
             1 -> DsSettingsRow(title = stringResource(R.string.runtime_host_stop_all), icon = DsRoundedIcons.Stop,
                 enabled = connected && !busy && (status?.activeCount ?: 0) > 0, showChevron = false,
-                onClick = { stoppingAll = true })
+                onClick = { stoppingAll = status?.generation })
             else -> {
                 val choice = targets[index - 2]
                 DsSettingsRow(title = choice.title, subtitle = stringResource(R.string.runtime_host_start),
@@ -118,17 +128,48 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 RuntimeHostPhase.FAILED -> R.string.runtime_host_failed
                 RuntimeHostPhase.LOST, RuntimeHostPhase.UNKNOWN -> R.string.runtime_host_unknown
             })
+            val kind = stringResource(when (session.kind) {
+                RuntimeHostKind.COMMAND -> R.string.runtime_host_kind_command
+                RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY -> R.string.runtime_host_kind_pty
+                RuntimeHostKind.TERMUX -> R.string.runtime_host_kind_termux
+                RuntimeHostKind.SSH -> R.string.runtime_host_kind_ssh
+            })
             DsSettingsGroup(1, containerColor = cardBg) {
                 DsSettingsRow(title = session.environment + " · " + session.executor,
-                    subtitle = label + (session.exitCode?.let { " · exit=$it" } ?: ""),
+                    subtitle = "$kind · $label" + (session.exitCode?.let { " · exit=$it" } ?: ""),
                     icon = if (session.phase.active) DsRoundedIcons.Stop else DsRoundedIcons.Terminal,
-                    enabled = connected && !busy && session.phase.active && session.generation == status.generation,
-                    showChevron = false, onClick = { control { RuntimeHostClient.stop(app, session.requestId) } })
+                    enabled = connected && !busy && session.phase.active &&
+                        session.phase != RuntimeHostPhase.STOPPING && session.generation == status.generation,
+                    showChevron = false, onClick = { stoppingSession = session })
             }
             session.executionId?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
             session.detail?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
             if (session.outputTail.isNotEmpty()) Text(session.outputTail, style = AntiGemDesign.typography.rowSubtitle)
         }
+    }
+    Text(stringResource(R.string.runtime_local_executions_title), style = AntiGemDesign.typography.rowSubtitle)
+    Text(stringResource(R.string.runtime_local_executions_boundary), style = AntiGemDesign.typography.rowSubtitle)
+    val activeLocal = localExecutions.filter { it.phase in setOf(RuntimeExecutionPhase.LAUNCHING,
+        RuntimeExecutionPhase.RUNNING, RuntimeExecutionPhase.STOPPING) }
+    val recentLocal = localExecutions.filterNot { it in activeLocal }.take(8)
+    val visibleLocal = activeLocal + recentLocal
+    if (visibleLocal.isEmpty()) Text(stringResource(R.string.runtime_local_executions_empty),
+        style = AntiGemDesign.typography.rowSubtitle)
+    if (visibleLocal.isNotEmpty()) DsSettingsGroup(visibleLocal.size, containerColor = cardBg) { index ->
+        val item = visibleLocal[index]
+        val phase = stringResource(when (item.phase) {
+            RuntimeExecutionPhase.LAUNCHING -> R.string.runtime_host_starting
+            RuntimeExecutionPhase.RUNNING -> R.string.runtime_host_running
+            RuntimeExecutionPhase.STOPPING -> R.string.runtime_host_stopping
+            RuntimeExecutionPhase.EXITED -> R.string.runtime_local_execution_exited
+            RuntimeExecutionPhase.CANCELLED -> R.string.runtime_host_cancelled
+            RuntimeExecutionPhase.FAILED -> R.string.runtime_host_failed
+            RuntimeExecutionPhase.LOST -> R.string.runtime_host_unknown
+        })
+        DsSettingsRow(title = item.runtimeId ?: stringResource(R.string.runtime_local_execution_unspecified),
+            subtitle = "$phase · " + item.id.toString().take(8) +
+                (item.exitCode?.let { " · exit=$it" } ?: ""),
+            icon = DsRoundedIcons.Terminal, showChevron = false, enabled = false, onClick = {})
     }
     target?.let { choice ->
         DsConfirmDialog(title = choice.title, confirmLabel = stringResource(R.string.runtime_host_start),
@@ -148,8 +189,26 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                     label = stringResource(R.string.runtime_host_command), singleLine = false, minLines = 2, maxLines = 6)
             })
     }
-    if (stoppingAll) DsConfirmDialog(title = stringResource(R.string.runtime_host_stop_all),
-        confirmLabel = stringResource(R.string.runtime_host_stop_all), dismissLabel = stringResource(R.string.linux_dns_cancel),
-        message = stringResource(R.string.runtime_host_stop_hint), destructive = true,
-        onDismiss = { stoppingAll = false }, onConfirm = { stoppingAll = false; control { RuntimeHostClient.stopAll(app) } })
+    stoppingSession?.let { session ->
+        DsConfirmDialog(title = stringResource(R.string.runtime_host_stop_one),
+            message = stringResource(R.string.runtime_host_stop_one_hint) + "\n" + session.requestId,
+            confirmLabel = stringResource(R.string.runtime_host_stop_one),
+            dismissLabel = stringResource(R.string.linux_dns_cancel), destructive = true,
+            confirmEnabled = connected && !busy && status?.generation == session.generation &&
+                status.sessions.any { it.requestId == session.requestId && it.phase.active },
+            onDismiss = { stoppingSession = null }, onConfirm = {
+                stoppingSession = null
+                control { RuntimeHostClient.stop(app, session.requestId, session.generation) }
+            })
+    }
+    stoppingAll?.let { generation ->
+        DsConfirmDialog(title = stringResource(R.string.runtime_host_stop_all),
+            confirmLabel = stringResource(R.string.runtime_host_stop_all), dismissLabel = stringResource(R.string.linux_dns_cancel),
+            message = stringResource(R.string.runtime_host_stop_hint), destructive = true,
+            confirmEnabled = connected && !busy && status?.generation == generation && status.activeCount > 0,
+            onDismiss = { stoppingAll = null }, onConfirm = {
+                stoppingAll = null
+                control { RuntimeHostClient.stopAll(app, generation) }
+            })
+    }
 }

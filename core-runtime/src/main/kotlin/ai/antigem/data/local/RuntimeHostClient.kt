@@ -227,17 +227,18 @@ object RuntimeHostClient {
     internal fun stopPty(context: Context, session: RuntimeHostSession) =
         ptyCall(context, session, RuntimeHostProtocol.STOP) {}
 
-    fun stop(context: Context, requestId: String) {
-        val generation = checkNotNull(snapshot.value).generation
+    fun stop(context: Context, requestId: String, generation: String = checkNotNull(snapshot.value).generation) {
         call(context, RuntimeHostProtocol.STOP, RuntimeHostProtocol.envelope().apply {
             putString("generation", generation)
             putString("requestId", requestId)
         })
     }
 
-    /** Explicit global stop only; a normal UI exit just disconnects. */
-    fun stopAll(context: Context) {
-        call(context, RuntimeHostProtocol.STOP_ALL)
+    /** Stop only the generation explicitly selected by the caller. A normal UI exit just disconnects. */
+    fun stopAll(context: Context, generation: String = checkNotNull(snapshot.value).generation) {
+        call(context, RuntimeHostProtocol.STOP_ALL, RuntimeHostProtocol.envelope().apply {
+            putString("generation", generation)
+        })
     }
 
     fun disconnect() {

@@ -1,14 +1,14 @@
 <resources>
-    <string name="runtime_host_title">Independent background commands</string>
-    <string name="runtime_host_boundary">Noninteractive commands only. Leaving the UI does not stop them. Existing terminal tabs and Agent sessions keep their current owner.</string>
+    <string name="runtime_host_title">Independent runtime tasks</string>
+    <string name="runtime_host_boundary">The independent service owns background commands and persistent terminal tabs. Leaving the UI does not stop them. Agent tasks retain their original owner.</string>
     <string name="runtime_host_status">Service PID %1$d · Active %2$d · Foreground %3$s · WakeLock %4$s</string>
     <string name="runtime_host_disconnected">Service disconnected; current execution status unknown</string>
     <string name="runtime_host_refresh">Refresh service connection and status</string>
-    <string name="runtime_host_stop_all">Stop all independent commands</string>
+    <string name="runtime_host_stop_all">Stop all service tasks</string>
     <string name="runtime_host_start">Run in background</string>
     <string name="runtime_host_command">Shell command</string>
     <string name="runtime_host_command_hint">The selected environment runs this command once, without interactive stdin. Output is a bounded tail, not terminal history.</string>
-    <string name="runtime_host_stop_hint">Stop every command owned by the independent runtime service. Existing Termux and Agent sessions are not affected.</string>
+    <string name="runtime_host_stop_hint">Stop all background commands and persistent terminals in this service instance. Other owners are not affected.</string>
     <string name="runtime_host_pending">Request submitted, awaiting acknowledgement: %1$s</string>
     <string name="runtime_host_request_unknown">Request outcome unconfirmed; not automatically retried</string>
     <string name="runtime_host_starting">Starting</string>
@@ -19,4 +19,15 @@
     <string name="runtime_host_cancelled">Cancelled</string>
     <string name="runtime_host_failed">Startup failed</string>
     <string name="runtime_host_unknown">Lost or unknown</string>
+    <string name="runtime_host_kind_command">Background command</string>
+    <string name="runtime_host_kind_pty">Persistent terminal</string>
+    <string name="runtime_host_kind_termux">Termux</string>
+    <string name="runtime_host_kind_ssh">SSH</string>
+    <string name="runtime_host_stop_one">Stop task</string>
+    <string name="runtime_host_stop_one_hint">Request termination of this specific service task. Completion must be confirmed by the service.</string>
+    <string name="runtime_local_executions_title">Application process executions</string>
+    <string name="runtime_local_executions_boundary">Read-only transport status: active executions and the eight most recent completed entries. Manage Agent tasks through their own controls.</string>
+    <string name="runtime_local_executions_empty">No registered executions in this process</string>
+    <string name="runtime_local_execution_exited">Transport exited</string>
+    <string name="runtime_local_execution_unspecified">Unspecified runtime</string>
 </resources>
