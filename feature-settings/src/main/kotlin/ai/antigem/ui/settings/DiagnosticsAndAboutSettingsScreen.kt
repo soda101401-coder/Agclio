@@ -7,7 +7,6 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.data.remote.BridgeInfo
 import ai.antigem.data.updater.AppUpdateInfo
@@ -18,11 +17,9 @@ import ai.antigem.ui.components.AppIconImage
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.updater.AppUpdateDialog
-import android.app.DownloadManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -43,8 +40,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 private const val PROJECT_URL = "https://github.com/Soda14615/Agclio"
@@ -204,68 +199,4 @@ internal fun AboutSubScreen(
             DsSettingsRow("Lobe Icons", icon = DsRoundedIcons.File, showChevron = true, onClick = { openUrl("$PROJECT_URL/blob/main/third_party/lobe-icons/LICENSE") })
         }
     }
-}
-
-/** Export belongs to runtime management, not the application identity page. */
-@Composable
-internal fun BridgeExportContent(cardBg: Color) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val file = remember { File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "agy_ide_bridge") }
-    var exists by remember { mutableStateOf(file.exists() && file.length() > 0) }
-    var size by remember { mutableLongStateOf(file.length()) }
-    var modified by remember { mutableLongStateOf(file.lastModified()) }
-    var exporting by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, file) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                exists = file.exists() && file.length() > 0
-                size = file.length()
-                modified = file.lastModified()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    DsSettingsGroup(if (exists) 3 else 2, containerColor = cardBg) { index ->
-        when (index) {
-            0 -> DsSettingsRow(stringResource(R.string.settings_dialog_agy_ide_bridge_binary),
-                trailingText = stringResource(if (exists) R.string.settings_dialog_in_downloads else R.string.settings_dialog_not_exported))
-            1 -> DsSettingsRow(stringResource(R.string.agclio_about_export_path), subtitle = file.absolutePath)
-            else -> DsSettingsRow(stringResource(R.string.agclio_about_export_info),
-                subtitle = stringResource(R.string.settings_dialog_size_kb_modified, (size / 1024).toString(),
-                    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(modified))))
-        }
-    }
-    DsSettingsGroup(if (exists) 2 else 1, containerColor = cardBg) { index ->
-        when (index) {
-            0 -> DsSettingsRow(stringResource(R.string.settings_dialog_export_to_downloads), icon = DsRoundedIcons.Download,
-                enabled = !exporting,
-                trailing = { if (exporting) DsLoadingRow(stringResource(R.string.agclio_about_exporting)) },
-                onClick = {
-                    exporting = true
-                    error = null
-                    scope.launch {
-                        try {
-                            val result = withContext(Dispatchers.IO) { LocalServerManager.saveBridgeToDownloads(context) }
-                            exists = file.exists() && file.length() > 0
-                            size = file.length()
-                            modified = file.lastModified()
-                            if (result == null || !result.exists()) error = context.getString(R.string.settings_bridge_export_failed)
-                            else AppToastHelper.showToast(context.getString(R.string.settings_bridge_saved), ChatToastType.SUCCESS)
-                        } catch (e: Exception) { error = e.localizedMessage ?: context.getString(R.string.settings_bridge_export_failed) }
-                        finally { exporting = false }
-                    }
-                })
-            else -> DsSettingsRow(stringResource(R.string.settings_dialog_view_file), icon = DsRoundedIcons.FolderOpen, showChevron = true,
-                onClick = {
-                    try { context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
-                    catch (e: Exception) { AppToastHelper.showToast(context.getString(R.string.settings_bridge_download_path, file.absolutePath), longDuration = true) }
-                })
-        }
-    }
-    error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, icon = DsRoundedIcons.Error) }
-    Hint(stringResource(R.string.settings_dialog_export_the_compiled_agy_ide_bridge_daemon))
 }

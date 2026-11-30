@@ -499,9 +499,6 @@ object LocalServerManager {
         return free && noTrackedLegacy() && TermuxBridgeAssets.definitelyAbsent(context)
     }
 
-    fun saveBridgeToDownloads(context: Context): File? =
-        TermuxBridgeAssets.saveBridgeToDownloads(context)
-
     private fun resolveServerCommand(context: Context, executables: BridgeExecutables, bridgeUrl: String): String {
         val authPrefs = AuthPreferences.getInstance(context)
         val enabledAgents = ai.antigem.data.agent.AgentPreferences.enabledSync(context)

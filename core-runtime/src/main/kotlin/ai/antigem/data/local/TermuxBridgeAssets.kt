@@ -1,7 +1,6 @@
 package ai.antigem.data.local
 
 import android.content.Context
-import android.os.Environment
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
@@ -270,7 +269,6 @@ internal object TermuxBridgeAssets {
             }
 
             if (bridgeUpdated) {
-                saveBridgeToDownloads(context)
                 val packageInfo = runCatching {
                     context.packageManager.getPackageInfo(
                         context.packageName,
@@ -288,35 +286,4 @@ internal object TermuxBridgeAssets {
         }
         return bridgeUpdated
     }
-
-    /**
-     * Copies agy_ide_bridge executable to the device's public Download folder.
-     */
-    fun saveBridgeToDownloads(context: Context): File? {
-        return try {
-            val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            if (!downloadDir.exists()) downloadDir.mkdirs()
-            val destFile = File(downloadDir, "agy_ide_bridge")
-            val binDir = LocalEnvironmentManager.getBinDir(context)
-            val bridgeFile = File(binDir, "agy_ide_bridge")
-
-            if (bridgeFile.exists() && bridgeFile.length() > 0) {
-                bridgeFile.copyTo(destFile, overwrite = true)
-            } else {
-                openBinAsset(context, BRIDGE_ASSET).use { input ->
-                    destFile.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                }
-            }
-            destFile.setExecutable(true, false)
-            destFile.setReadable(true, false)
-            Log.d(TAG, "[ServerManager] agy_ide_bridge saved to Downloads: ${destFile.absolutePath}")
-            destFile
-        } catch (e: Exception) {
-            Log.e(TAG, "[ServerManager] Failed to save agy_ide_bridge to Downloads", e)
-            null
-        }
-    }
-
 }
