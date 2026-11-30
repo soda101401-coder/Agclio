@@ -543,18 +543,84 @@ ensure_hosts() {
     printf '127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n' | write_file "$ROOT/etc/hosts"
 }
 
+# PID alone is not ownership: it can be reused, including after reboot.
+process_identity() {
+    pi_boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) || return 1
+    read -r pi_stat 2>/dev/null < "/proc/$1/stat" || return 1
+    pi_rest=${pi_stat##*) }
+    set -- $pi_rest
+    [ "$#" -ge 20 ] || return 1
+    shift 19
+    case "$1" in ''|*[!0-9]*) return 1;; esac
+    [ -n "$pi_boot" ] || return 1
+    printf '%s:%s\n' "$pi_boot" "$1"
+}
+
 bridge_pid() {
     bp=$(cat "$RUN/bridge.pid" 2>/dev/null)
     case "$bp" in ''|*[!0-9]*) return 1;; esac
-    [ -d "/proc/$bp" ] || return 1
-    case " $(chroot_pids | tr '\n' ' ') " in *" $bp "*) echo "$bp"; return 0;; esac
-    return 1
+    [ "$bp" -gt 1 ] && [ -d "/proc/$bp" ] || return 1
+    case " $(chroot_pids | tr '\n' ' ') " in *" $bp "*) ;; *) return 1;; esac
+    bi=$(process_identity "$bp") || return 1
+    if [ -f "$RUN/bridge.identity" ]; then
+        [ "$(cat "$RUN/bridge.identity" 2>/dev/null)" = "$bi" ] || return 1
+    else
+        # Pre-receipt install: require the managed executable inside this rootfs.
+        found=0
+        for p in $(tree_pids "$bp"); do
+            if [ "/proc/$p/root" -ef "$ROOT" ] &&
+                [ "/proc/$p/exe" -ef "$ROOT/usr/local/bin/agy_ide_bridge" ]; then
+                found=1; break
+            fi
+        done
+        [ "$found" = 1 ] || return 1
+    fi
+    [ "$(process_identity "$bp")" = "$bi" ] || return 1
+    echo "$bp"
 }
 
 bridge_stop() {
-    bp=$(bridge_pid) || { rm -f "$RUN/bridge.pid"; return 0; }
-    kill_pids "$(tree_pids "$bp")"
-    rm -f "$RUN/bridge.pid"
+    [ -e "$RUN/bridge.pid" ] || return 0
+    bp=$(cat "$RUN/bridge.pid" 2>/dev/null)
+    case "$bp" in ''|*[!0-9]*) return 1;; esac
+    [ "$bp" -gt 1 ] || return 1
+    if [ ! -d "/proc/$bp" ]; then
+        rm -f "$RUN/bridge.pid" "$RUN/bridge.identity"
+        return 0
+    fi
+    bp=$(bridge_pid) || { echo "Bridge ownership could not be verified; no process was signalled." >&2; return 1; }
+    bi=$(process_identity "$bp") || return 1
+    owned=""
+    for p in $(tree_pids "$bp"); do
+        pi=$(process_identity "$p") || return 1
+        owned="$owned $p/$pi"
+    done
+    [ "$(bridge_pid)" = "$bp" ] && [ "$(process_identity "$bp")" = "$bi" ] || return 1
+    for entry in $owned; do
+        p=${entry%%/*}; pi=${entry#*/}
+        [ "$(process_identity "$p")" = "$pi" ] && kill -TERM "$p" 2>/dev/null
+    done
+    i=0
+    while [ "$i" -lt 30 ]; do
+        alive=""
+        for entry in $owned; do
+            p=${entry%%/*}; pi=${entry#*/}
+            [ "$(process_identity "$p")" = "$pi" ] && alive="$alive $entry"
+        done
+        [ -z "$alive" ] && break
+        $SLEEP 0.1
+        i=$((i + 1))
+    done
+    for entry in $alive; do
+        p=${entry%%/*}; pi=${entry#*/}
+        [ "$(process_identity "$p")" = "$pi" ] && kill -KILL "$p" 2>/dev/null
+    done
+    $SLEEP 0.2
+    for entry in $owned; do
+        p=${entry%%/*}; pi=${entry#*/}
+        [ "$(process_identity "$p")" = "$pi" ] && return 1
+    done
+    rm -f "$RUN/bridge.pid" "$RUN/bridge.identity"
 }
 
 # commands that start, enter or read a rootfs: one must be there (never create a folder where one used to be)
@@ -708,7 +774,7 @@ cmd_exec() {
 cmd_bridge_start() {
     read_conf
     start_mounts
-    bridge_stop
+    bridge_stop || die "old Bridge retirement not confirmed"
     [ -n "$USER_NAME" ] && plain "$USER_NAME" || die "no --user given"
     uid=$(user_field "$USER_NAME" 3) || die "there is no user $USER_NAME in the chroot"
     gid=$(user_field "$USER_NAME" 4)
@@ -892,7 +958,9 @@ cmd__mount() {
 }
 
 cmd__bridge_run() {
-    echo $$ > "$RUN/bridge.pid"
+    bridge_identity=$(process_identity "$") || die "cannot record Bridge identity"
+    printf '%s\n' "$bridge_identity" > "$RUN/bridge.identity" || die "cannot save Bridge identity"
+    echo $ > "$RUN/bridge.pid" || die "cannot save Bridge PID"
     leave_app_cgroup
     read_conf
     pre=$(ns_prefix) || exit 1
@@ -915,7 +983,7 @@ case "$CMD" in
             start) require_rootfs; cmd_start;;
             exec) require_rootfs; cmd_exec;;
             bridge-start) require_rootfs; cmd_bridge_start;;
-            bridge-stop) read_conf; bridge_stop; echo "bridge stopped";;
+            bridge-stop) read_conf; bridge_stop || die "Bridge retirement not confirmed"; echo "bridge stopped";;
             bridge-log) exec $TAIL -n 400 -f "$RUN/bridge.log";;
             status) cmd_status;;
             du) require_rootfs; cmd_du;;
