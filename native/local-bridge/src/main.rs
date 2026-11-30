@@ -164,6 +164,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut opencode_endpoint_file: Option<PathBuf> = None;
     let mut opencode_port: Option<u16> = None;
     let mut opencode_password_file: Option<PathBuf> = None;
+    let mut opencode_stdio_arg: Option<(String,String)> = None;
     let mut codex_stdio_arg: Option<(String, String)> = None;
     let mut claude_stdio_arg: Option<(String, String)> = None;
     let mut codex_plan_arg: Option<(String, String)> = None;
@@ -199,6 +200,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 opencode_password_file = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
+            "--opencode-stdio" if i + 2 < args.len() => {
+                opencode_stdio_arg = Some((args[i+1].clone(),args[i+2].clone()));
+                i += 3;
+            }
             "--claude-stdio" if i + 2 < args.len() => {
                 claude_stdio_arg = Some((args[i + 1].clone(), args[i + 2].clone()));
                 i += 3;
@@ -229,7 +234,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             _ => {
                 return Err(format!(
-                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--server-managed] [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE] [--claude-stdio RUNTIME_CORE CLAUDE]) (unexpected arg: {})",
+                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--server-managed] [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH | --opencode-stdio RUNTIME_CORE OPENCODE] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE] [--claude-stdio RUNTIME_CORE CLAUDE]) (unexpected arg: {})",
                     args[i]
                 )
                 .into());
@@ -264,6 +269,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let host_core = env::var_os("AGCLIO_RUNTIME_CORE");
+    if opencode_stdio_arg.is_some() && (!server_managed || auth.is_none() || host_core.is_some() || opencode.is_some()) {
+        return Err("owned OpenCode requires exclusive authenticated server-managed mode".into());
+    }
     if claude_stdio_arg.is_some() && (!server_managed || auth.is_none() || host_core.is_some()) {
         return Err("fixed Claude requires authenticated server-managed mode, not Android host mode".into());
     }
@@ -331,6 +339,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .or_else(|| env::var("AGCLIO_COMPONENTS_DIR").ok().filter(|v| !v.is_empty()).map(PathBuf::from))
         .unwrap_or_else(|| home_dir.join("components"));
 
+    let mut remote_opencode_cleanup = None;
+    let owns_opencode = opencode_stdio_arg.is_some();
+    if let Some((core,binary)) = opencode_stdio_arg {
+        let (mut proxy,cleanup) = opencode_proxy::start_owned(PathBuf::from(core).as_path(),PathBuf::from(binary).as_path(),&home_dir,shutdown.clone()).await?;
+        proxy.bind_listener(address.port())?;
+        opencode = Some(proxy);
+        remote_opencode_cleanup = Some(cleanup);
+    }
     let mut capabilities = vec![
         "health",
         "status",
@@ -365,6 +381,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     if opencode.is_some() {
         capabilities.push("opencode-proxy");
+        if owns_opencode {capabilities.push("opencode-owned-v1");}
     }
     if auth.is_none() {
         capabilities.retain(|cap| *cap == "health");
@@ -494,6 +511,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         // The fixed-plan Linux service must wait for the Runtime supervisor,
         // not just the HTTP listener, before reporting process exit.
         codex.stop().await?;
+    }
+    if let Some(cleanup) = remote_opencode_cleanup {
+        match tokio::time::timeout(Duration::from_secs(12),cleanup).await {
+            Ok(Ok(Ok(()))) => {},
+            _ => return Err("Remote OpenCode cleanup not confirmed".into()),
+        }
     }
     if let Some(cleanup) = remote_claude_cleanup {
         match tokio::time::timeout(Duration::from_secs(12), cleanup).await {

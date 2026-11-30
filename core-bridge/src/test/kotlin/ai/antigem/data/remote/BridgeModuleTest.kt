@@ -42,6 +42,16 @@ class BridgeModuleTest {
     }
 
     @Test
+    fun rustRemoteOwnsOpenCodeThroughExistingRuntime() {
+        val command = RemoteServerManager.rustLaunchCommand(
+            "/home/user/agclio-local-bridge", "/home/user", "/home/user/agclio-runtime-core",
+            null, "/home/user/bridge.token", 1234, opencode = "/home/user/bin/opencode"
+        )
+        assertTrue(command.contains("--opencode-stdio "))
+        assertTrue(!command.contains("--opencode-password-file"))
+    }
+
+    @Test
     fun rustTokenUsesStdinAndAtomicNoClobberPublication() {
         val command = RemoteServerManager.rustTokenInstallCommand("/home/user's dir/bridge.token")
         assertTrue(command.contains(RemoteServerManager.q("/home/user's dir/bridge.token")))

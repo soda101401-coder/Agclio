@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.agent.AgentCliJobResponse
+import ai.antigem.data.agent.remoteComponentJob
 import ai.antigem.data.agent.startLocalAgentCliJob
 import ai.antigem.data.agent.readLocalAgentCliJob
 import ai.antigem.data.preferences.AuthPreferences
@@ -550,8 +551,10 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             RustOpenCodeRuntime.session(nativeContext(), restart = true)
             return@runCatching
         }
-        if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true)
-            error("OpenCode 由远程服务器服务管理器监管，请在服务器重启原生 daemon。")
+        if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true) {
+            RemoteServerManager.restartManagedRustServer(checkNotNull(app))
+            return@runCatching
+        }
         val r = OpenCodeJson.decodeFromString<SimpleResponse>(execute(Request.Builder().url(url("/restart")).post("{}".toRequestBody(jsonType)).build()))
         if (!r.success) error(r.error ?: "OpenCode 没有重启")
     }
@@ -560,8 +563,10 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     suspend fun startCliJob(action: String): Result<OpenCodeCliJob> = runCatching {
         require(action in setOf("install", "update"))
         if (!AuthPreferences.isRemoteEndpoint()) return@runCatching startLocalAgentCliJob(app, "opencode", action)
-        if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true)
-            error("请通过远程服务器的原生包管理器安装或更新 OpenCode。")
+        if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true) {
+            check(app?.let(RemoteServerManager::usesManagedRustOpenCodeComponent) == true) { "自定义 OpenCode 路径由服务器管理员更新。" }
+            return@runCatching checkNotNull(remoteComponentJob("opencode", action)) { "服务器未返回组件任务。" }
+        }
         val r = OpenCodeJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/$action")).post("{}".toRequestBody(jsonType)).build()))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: OpenCodeCliJob(kind = action, running = true)
@@ -569,7 +574,14 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     suspend fun cliJob(): Result<OpenCodeCliJob?> = runCatching {
         if (!AuthPreferences.isRemoteEndpoint()) return@runCatching readLocalAgentCliJob(app, "opencode")
-        if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true) return@runCatching null
+        if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true) {
+            if (app?.let(RemoteServerManager::usesManagedRustOpenCodeComponent) != true) return@runCatching null
+            return@runCatching remoteComponentJob("opencode")?.let { job ->
+                if (!job.running && job.exit_code == 0)
+                    job.copy(log = job.log + "\n请在所有远程任务结束后重启 Rust 服务以启用新版本。")
+                else job
+            }
+        }
         val r = OpenCodeJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
         if (!r.success) error(r.error ?: "无法读取 CLI 任务")
         r.job

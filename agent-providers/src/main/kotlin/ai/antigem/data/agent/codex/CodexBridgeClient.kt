@@ -432,7 +432,7 @@ class CodexBridgeClient(
     suspend fun restart(): Result<Unit> = runCatching {
         if (directOrRequireInstalled(restart = true) != null) return@runCatching
         if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
-            RemoteServerManager.restartManagedRustCodex(context)
+            RemoteServerManager.restartManagedRustServer(context)
             return@runCatching
         }
         val r = CodexJson.decodeFromString<SimpleResponse>(execute(post("/restart", JsonObject(emptyMap()))))
