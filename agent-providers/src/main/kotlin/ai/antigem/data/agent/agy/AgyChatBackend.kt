@@ -219,7 +219,9 @@ class AgyChatBackend(
     fun checkBridgeHealth() {
         backendScope.launch(Dispatchers.IO) {
             val bridgeUrl = authPrefs.agyBridgeHttpUrl.firstOrNull() ?: AuthPreferences.currentBridgeHttpUrl
-            val reachable = ai.antigem.data.remote.AgyBridgeService.instance.checkServerHealth(bridgeUrl)
+            val reachable = if (ai.antigem.data.local.LocalServerManager.ownsAgyHub())
+                ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding() != null
+            else ai.antigem.data.remote.AgyBridgeService.instance.checkServerHealth(bridgeUrl)
             _isBridgeOnline.value = reachable
         }
     }
@@ -837,7 +839,10 @@ class AgyChatBackend(
     fun terminateInstance(conversationId: String) {
         backendScope.launch {
             val httpUrl = AuthPreferences.currentBridgeHttpUrl
-            val ok = agyBridgeService.terminateInstance(conversationId, httpUrl)
+            val ok = if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
+                val result = agyHubClient.cancelCascadeInvocation(conversationId, AuthPreferences.currentHubUrl)
+                result.onFailure { uiHooks.onErrorMessage(it.message ?: "AGY task cancellation failed") }.isSuccess
+            } else agyBridgeService.terminateInstance(conversationId, httpUrl)
             if (ok) {
                 _activeInstances.value = _activeInstances.value.filter { it.conversationId != conversationId }
             }
@@ -1107,6 +1112,7 @@ class AgyChatBackend(
             } else ""
             _currentConversation.value = conv.copy(workspaceUri = uri)
         }
+        if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) return
         backendScope.launch {
             val httpUrl = AuthPreferences.currentBridgeHttpUrl
             val model = _selectedModelId.value.ifBlank { _availableModels.value.firstOrNull()?.id ?: "" }

@@ -629,7 +629,8 @@ object LocalServerManager {
     private suspend fun startServerSafely(context: Context, forceRestart: Boolean) {
         try {
             if (localAgyEnabled(context)) {
-                if (forceRestart || agyHubPreviewBinding == null) {
+                if (forceRestart || agyHubPreviewBinding == null || agyHubPreviewStatus.value.phase in
+                    setOf(AgyHubPreviewPhase.EXITED, AgyHubPreviewPhase.FAILED, AgyHubPreviewPhase.STOPPED)) {
                     restartStandaloneHubLocked(context)
                 }
                 // Unrelated compatibility services are optional, never a Hub prerequisite.
@@ -1066,6 +1067,7 @@ object LocalServerManager {
         agyHubContext = context.applicationContext
         agyHubPreviewPort = uri.port
         publishAgyHubPreview(AgyHubPreviewPhase.STARTING)
+        var bindAttempted = false
         try {
             return withContext(NonCancellable) {
                 check(agyHubSelectionAvailable(context)) { "Rust Hub is unavailable in the selected environment" }
@@ -1096,12 +1098,16 @@ object LocalServerManager {
                 check(RuntimeEnvironments.current(context).identity == runtime.identity &&
                     localAgyEnabled(context)) { "Runtime changed during Hub startup" }
                 val plan = RustAgyHubRuntime.plan(context, runtime, cliName, uri.port)
+                bindAttempted = true
                 RustAgyHubRuntime.bind(host, plan).also {
                     agyHubPreviewBinding = it
                     observeAgyHubPreview(context.applicationContext, it)
                 }
             }
         } catch (failure: Exception) {
+            // Before the first bind request, no new Rust owner can have
+            // acquired a process or lease. A failed old-owner check may be retried.
+            if (!bindAttempted) agyHubPreviewPort = null
             publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
             throw failure
         }
@@ -1266,9 +1272,14 @@ object LocalServerManager {
 
     private suspend fun stopLocalAgyHubLocked() {
         if (agyHubPreviewPort == null) return
-        stopAgyHubPreviewLocked()
-        agyHubPreviewPort = null
-        publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
+        try {
+            stopAgyHubPreviewLocked()
+            agyHubPreviewPort = null
+            publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
+        } catch (failure: Exception) {
+            publishAgyHubPreview(AgyHubPreviewPhase.FAILED, agyHubPreviewBinding)
+            throw failure
+        }
     }
 
     /** A portable CLI job may finish after the user selects another environment. */

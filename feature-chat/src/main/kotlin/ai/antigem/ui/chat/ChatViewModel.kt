@@ -192,7 +192,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         // A local installation without a legacy executable cannot require a
         // Go restart to apply the selected agents.
         if (ai.antigem.data.local.LocalServerManager.rustHostAvailable(app) &&
-            !ai.antigem.data.local.LocalServerManager.hasServerScript(app)) {
+            !ai.antigem.data.local.LocalServerManager.hasServerScript(app) &&
+            AgentKind.AGY !in before && AgentKind.AGY !in agents) {
             ai.antigem.data.local.LocalServerManager.initializeRustHost(app)
             return
         }

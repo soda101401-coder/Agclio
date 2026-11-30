@@ -1042,6 +1042,14 @@ class AgyBridgeService(
 
     suspend fun fetchActiveInstances(httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl): Result<List<AgyActiveInstance>> =
         withContext(Dispatchers.IO) {
+            // Native Hub has one supervised process, not the removed Go
+            // per-conversation process pool. Native terminals are listed separately.
+            if (LocalServerManager.ownsAgyHub() &&
+                httpBaseUrl.trimEnd('/') == AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) {
+                return@withContext if (LocalServerManager.currentAgyHubRpcBinding() != null)
+                    Result.success(emptyList())
+                else Result.failure(IllegalStateException("Rust Hub RPC is not ready"))
+            }
             try {
                 if (!awaitBridgeReady()) {
                     return@withContext Result.failure(Exception("IDE 桥接离线"))
