@@ -299,3 +299,7 @@ Rust Host 支持固定 app-private home、HOME inode/dev 核对和 Termux 原生
 - 构建前 AGY 收口：对齐共同分支新增 sendMessageWithReceipt 接口（仅原生确认成功且非队列消息回执）；Rust Hub 状态监听不再主动查询 Go 版本，启动态清除旧 online；模型/额度刷新与延迟刷新检查原账户及请求序号，退出登录清空旧额度并废弃在途刷新，释放 backend 时终止认证反馈。未构建、未运行测试。
 
 - 构建前同步公共 AgentChatBackend 发送确认契约，与共同分支 fd9e63d 的内容一致；保留默认实现以兼容未接入回执的其他 Agent。将额度请求序号初始化提前到认证状态字段区。未构建。
+
+- AGY Hub 本地生产切换：本地 endpoint 从初始状态即采用 Rust Hub 认证及状态来源，不再以显式预览或 Go 可执行文件存在为启动条件；本地兼容 Bridge 命令始终禁止 Hub，仍保留其他 Agent 的兼容服务。升级仅在 Hub 端口被占用且旧 Bridge 健康接口可达时尝试既有关停流程，未知占用拒绝接管；移除返回 Go 的设置入口，独立启动/停止/重启继续使用原所有权标记、Runtime lease、代次 RPC 和账户文件。远程 endpoint 保留原兼容状态与 RPC。Termux 直接 Bionic ELF、独立 Linux glibc guest ELF 的限制不变；实际登录、冷启动、所有权和工具执行尚待构建及真机验收。未构建、未运行测试。
+
+- 生产路径补充：首次 Agent 选择涉及 AGY 时不再因无 Go 可执行文件提前返回；AGY 健康检测使用当前已确认的原生 RPC 绑定；项目变更不再请求旧 Go 的占位 prewarm。本地单 Hub 不虚构 Go 进程池实例，取消任务走原生 CancelCascadeInvocation。绑定请求发出前的启动失败允许重试，发出后仍遵循原所有权清理保护。旧 .antigem 二进制会话包导入/导出仍有真实 Go 文件操作依赖，区别于已原生化的普通会话管理与 Markdown/HTML 导出；尚未迁移，不能宣称整个本地 AGY 功能完全无 Go。未构建、未运行测试。
