@@ -426,6 +426,7 @@ pub(super) fn remote_routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:wat
         .route("/api/claude/auth/login/{id}",get(login_state).delete(login_cancel))
         .route("/api/claude/auth/login/{id}/code",post(login_code))
         .route("/api/claude/{kind}",get(remote_query))
+        .merge(config::remote_routes())
         .layer(DefaultBodyLimit::max(256*1024))
         .layer(axum::Extension(config))
         .with_state(host);

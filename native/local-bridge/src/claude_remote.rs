@@ -149,7 +149,8 @@ pub(crate) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,binary:PathBuf,home
         .route("/api/claude/sessions/{id}/restart-native",post(restart))
         .layer(DefaultBodyLimit::max(256*1024))
         .layer(axum::Extension(config.clone()))
-        .merge(native_history::remote_routes(config))
+        .merge(native_history::remote_routes(config.clone()))
+        .merge(native_storage::remote_routes(config))
         .with_state(host)
         .merge(controls);
     Ok((router,cleanup))

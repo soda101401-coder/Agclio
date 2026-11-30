@@ -350,6 +350,43 @@ async fn auto_delete(State(host):State<Host>,Json(req):Json<AutoDelete>)->Respon
 fn outcome(v:Result<io::Result<Value>,tokio::task::JoinError>)->Response{
     match v{Ok(Ok(v))=>response(StatusCode::OK,v),_=>fail(StatusCode::CONFLICT,"Claude native data operation failed; check mapping, revision or configuration")}
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteStorage { cwd:Option<PathBuf>, args:Value }
+async fn remote_storage(State(host):State<Host>,
+    axum::Extension(config):axum::Extension<super::remote::Config>,
+    Path(operation):Path<String>,Json(req):Json<RemoteStorage>)->Response{
+    let args=req.args;
+    if !args.is_object(){return fail(StatusCode::BAD_REQUEST,"Invalid Claude storage arguments");}
+    let text=|key:&str|args[key].as_str().map(str::to_owned);
+    match operation.as_str(){
+        "providers"=>provider_list(State(host),Json(Location{config_dir:config.config_dir})).await,
+        "save-provider"|"delete-provider"=>{
+            let Some(expected_revision)=text("expected_revision") else{return fail(StatusCode::BAD_REQUEST,"Provider revision required");};
+            let Some(id)=text("id") else{return fail(StatusCode::BAD_REQUEST,"Provider id required");};
+            let provider=if operation=="save-provider"{Some(args["provider"].clone())}else{None};
+            provider_change(State(host),Json(Change{config_dir:config.config_dir,expected_revision,id,provider})).await
+        }
+        "memory"|"save-memory"=>{
+            let Some(scope)=text("scope") else{return fail(StatusCode::BAD_REQUEST,"Memory scope required");};
+            let directory=if scope=="user"{config.config_dir}else{
+                match config.directory(req.cwd.as_deref()){Ok(p)=>p,Err(_)=>return fail(StatusCode::BAD_REQUEST,"Invalid Claude workspace")}
+            };
+            let content=if operation=="save-memory"{
+                match text("content"){Some(v)=>Some(v),None=>return fail(StatusCode::BAD_REQUEST,"Memory content required")}
+            }else{None};
+            memory_route(State(host),Json(Memory{directory,scope,expected_revision:text("expected_revision"),content})).await
+        }
+        _=>fail(StatusCode::NOT_FOUND,"Unsupported Claude storage operation"),
+    }
+}
+pub(super) fn remote_routes(config:super::remote::Config)->Router<Host>{
+    Router::new()
+        .route("/api/claude/manage/storage/{operation}",post(remote_storage))
+        .merge(models::remote_routes())
+        .layer(axum::Extension(config))
+        .layer(DefaultBodyLimit::max(3*1024*1024))
+}
 pub(super) fn routes()->Router<Host>{
     Router::new()
         .route("/api/local/claude/storage/providers/list",post(provider_list))

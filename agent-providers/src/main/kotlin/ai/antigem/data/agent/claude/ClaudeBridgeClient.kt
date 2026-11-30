@@ -252,10 +252,89 @@ class ClaudeBridgeClient(
         nativeLogin<BridgeSimpleResponse>("login-cancel", loginId)
             ?: call(Request.Builder().url(url("/auth/login/$loginId")).delete().build())
 
+    // Remote management shares the native Rust handlers. Keep revisions bound
+    // to the selected endpoint and token, so stale forms cannot overwrite files.
+    private data class RemoteRevision(val base: String, val header: String, val value: JSONObject)
+    private val remoteRevisions = java.util.concurrent.ConcurrentHashMap<String, RemoteRevision>()
+    private val managementClient by lazy {
+        bridge.client.newBuilder().retryOnConnectionFailure(false).readTimeout(330, TimeUnit.SECONDS).build()
+    }
+    private suspend fun remoteManage(operation: String, cwd: String?, args: JSONObject): String? {
+        val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        val header = AuthPreferences.currentFramedHeader
+        fun verify() = check(managedRemote() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
+            header == AuthPreferences.currentFramedHeader) { "Claude 远程环境已切换" }
+        suspend fun request(path: String, body: JSONObject): JSONObject {
+            verify()
+            val value = call<kotlinx.serialization.json.JsonObject>(Request.Builder()
+                .url("$base/api/claude/manage/$path")
+                .post(body.toString().toRequestBody(jsonType)).build(), managementClient).getOrThrow()
+            verify()
+            return JSONObject(value.toString()).also {
+                check(it.optBoolean("success")) { it.optString("error", "Claude 远程管理请求未确认") }
+            }
+        }
+        suspend fun manage(group: String, op: String, body: JSONObject = JSONObject()) =
+            request("$group/$op", JSONObject().put("cwd", cwd ?: JSONObject.NULL).put("args", body))
+        fun remember(key: String, value: JSONObject): JSONObject =
+            value.also { remoteRevisions[key] = RemoteRevision(base, header, it) }
+        fun prior(key: String): JSONObject = remoteRevisions[key]?.takeIf { it.base == base && it.header == header }?.value
+            ?: error("配置版本已变化，请重新加载后保存。")
+        fun patch(old: JSONObject, next: JSONObject): JSONObject {
+            val out = JSONObject()
+            for (key in old.keys()) if (!next.has(key)) out.put(key, JSONObject.NULL)
+            for (key in next.keys()) {
+                val a = old.opt(key)
+                val b = next.get(key)
+                if (a is JSONObject && b is JSONObject) {
+                    val p = patch(a, b)
+                    if (p.length() > 0) out.put(key, p)
+                } else if (!old.has(key) || a.toString() != b.toString()) out.put(key, b)
+            }
+            return out
+        }
+        val result = when (operation) {
+            "settings" -> remember("settings", manage("config", operation))
+            "save-settings" -> {
+                val old = prior("settings")
+                val desired = args.getJSONObject("settings")
+                manage("config", operation, JSONObject().put("expected_revision", old.getString("revision"))
+                    .put("patch", patch(old.getJSONObject("settings"), desired))).also {
+                    remember("settings", JSONObject().put("revision", it.getString("revision")).put("settings", desired))
+                }
+            }
+            "mcp-add", "mcp-remove", "plugin", "plugins" -> manage("config", operation, args)
+            "providers" -> remember("providers", manage("storage", operation))
+            "save-provider", "delete-provider" -> {
+                val body = JSONObject(args.toString()).put("expected_revision", prior("providers").getString("revision"))
+                if (body.optString("id").isBlank() && operation == "save-provider")
+                    body.put("id", "p-" + java.util.UUID.randomUUID().toString().replace("-", ""))
+                manage("storage", operation, body).also { remember("providers", manage("storage", "providers")) }
+            }
+            "memory", "save-memory" -> {
+                val key = "memory:" + args.getString("scope") + ":" + cwd.orEmpty()
+                if (operation == "memory") remember(key, manage("storage", operation, args))
+                else manage("storage", operation, JSONObject(args.toString()).put("expected_revision", prior(key).getString("revision")))
+                    .also { remember(key, it) }
+            }
+            "provider-fetch", "provider-test", "provider-restart", "provider-import" -> {
+                val data = request("models/" + operation.removePrefix("provider-"), args)
+                if (operation == "provider-import") {
+                    remoteRevisions.remove("providers")
+                    remoteRevisions.remove("settings")
+                }
+                if (operation == "provider-fetch") data.getJSONObject("data") else data
+            }
+            else -> return null
+        }
+        return result.toString()
+    }
+
     // ---- configuration
     private suspend inline fun <reified T> nativeManage(operation: String, cwd: String? = null, args: org.json.JSONObject = org.json.JSONObject()): Result<T>? {
         return try {
-            val raw = RustClaudeRuntime.manage(operation, cwd, args) ?: return null
+            val raw = if (managedRemote()) remoteManage(operation, cwd, args) ?: return null
+                else RustClaudeRuntime.manage(operation, cwd, args) ?: return null
             Result.success(ClaudeJson.decodeFromString<T>(raw))
         } catch (cancelled: CancellationException) {
             throw cancelled

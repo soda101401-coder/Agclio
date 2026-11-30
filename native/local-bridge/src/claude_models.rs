@@ -336,6 +336,26 @@ async fn restart_route(State(host):State<Host>,Json(req):Json<Request>)->Respons
     }).await;
     outcome(result)
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteModelRequest{
+    id:Option<String>,provider:Option<Value>,#[serde(default)] free_only:bool,model:Option<String>
+}
+async fn remote_models(State(host):State<Host>,
+    axum::Extension(config):axum::Extension<super::super::remote::Config>,
+    Path(operation):Path<String>,Json(req):Json<RemoteModelRequest>)->Response{
+    let request=Request{config_dir:config.config_dir,id:req.id,provider:req.provider,free_only:req.free_only,model:req.model};
+    match operation.as_str(){
+        "fetch"=>fetch_route(State(host),Json(request)).await,
+        "test"=>test_route(State(host),Json(request)).await,
+        "restart"=>restart_route(State(host),Json(request)).await,
+        "import"=>import_route(State(host),Json(Location{config_dir:request.config_dir})).await,
+        _=>fail(StatusCode::NOT_FOUND,"Unknown provider operation"),
+    }
+}
+pub(super) fn remote_routes()->Router<Host>{
+    Router::new().route("/api/claude/manage/models/{operation}",post(remote_models))
+}
 pub(super) fn routes()->Router<Host>{
     Router::new()
         .route("/api/local/claude/storage/providers/fetch",post(fetch_route))

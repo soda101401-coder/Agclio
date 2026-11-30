@@ -358,6 +358,65 @@ fn outcome(result:Result<io::Result<Value>,tokio::task::JoinError>)->Response {
     }
 }
 
+// Remote requests carry only business fields. Trusted plan/config paths
+// are resolved from the fixed deployment, never accepted from the phone.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteManage { cwd:Option<PathBuf>, args:Value }
+
+async fn remote_manage(State(host):State<ControlHost>,
+    axum::Extension(config):axum::Extension<super::super::remote::Config>,
+    Path(operation):Path<String>,Json(req):Json<RemoteManage>)->Response {
+    let result=(||->io::Result<(Plan,Value)>{
+        let plan=remote_plan(&config,req.cwd)?;
+        if !req.args.is_object(){return Err(invalid("Claude management arguments must be an object"));}
+        Ok((plan,req.args))
+    })();
+    let (plan,args)=match result{Ok(v)=>v,Err(_)=>return fail(StatusCode::BAD_REQUEST,"Invalid Claude management request")};
+    match operation.as_str(){
+        "settings"=>settings_read(State(host),Json(SettingsLocation{config_dir:config.config_dir})).await,
+        "save-settings"=>{
+            let Some(revision)=args["expected_revision"].as_str() else{return fail(StatusCode::BAD_REQUEST,"Settings revision required")};
+            settings_patch(State(host),Json(SettingsPatch{config_dir:config.config_dir,expected_revision:revision.into(),patch:args["patch"].clone()})).await
+        }
+        "plugins"=>plugins_route(State(host),Json(plan)).await,
+        "plugin"=>{
+            let Some(action)=args["action"].as_str() else{return fail(StatusCode::BAD_REQUEST,"Plugin action required")};
+            let body=args["body"].clone();
+            if !body.is_object(){return fail(StatusCode::BAD_REQUEST,"Plugin body required");}
+            // Construct a typed request with the server-owned plan.
+            let text=|key:&str|body[key].as_str().map(str::to_owned);
+            plugin_route(State(host),Path(action.to_owned()),Json(Plugin{plan,
+                plugin:text("plugin").unwrap_or_default(),scope:text("scope"),source:text("source"),name:text("name")})).await
+        }
+        "mcp-add"|"mcp-remove"=>{
+            let Some(name)=args["name"].as_str() else{return fail(StatusCode::BAD_REQUEST,"MCP server name required")};
+            let add=operation=="mcp-add";
+            let scope=args["scope"].as_str().filter(|s|!s.is_empty()).unwrap_or(if add{"user"}else{""});
+            let value=if add{
+                let transport=args["transport"].as_str().unwrap_or("stdio");
+                let mut v=json!({"type":transport});
+                if transport=="stdio"{
+                    v["command"]=args["command"].clone();
+                    v["args"]=args.get("args").cloned().unwrap_or(json!([]));
+                    v["env"]=args.get("env").cloned().unwrap_or(json!({}));
+                }else{
+                    v["url"]=args["url"].clone();
+                    v["headers"]=args.get("headers").cloned().unwrap_or(json!({}));
+                }
+                Some(v)
+            }else{None};
+            mcp_route(State(host),Path(if add{"add".into()}else{"remove".into()}),
+                Json(Mcp{plan,name:name.into(),scope:scope.into(),config:value})).await
+        }
+        _=>fail(StatusCode::NOT_FOUND,"Unsupported Claude configuration operation"),
+    }
+}
+
+pub(super) fn remote_routes()->Router<ControlHost>{
+    Router::new().route("/api/claude/manage/config/{operation}",post(remote_manage))
+}
+
 pub(super) fn routes()->Router<ControlHost> {
     Router::new()
         .route("/api/local/claude/control/mcp/{action}",post(mcp_route))
