@@ -220,3 +220,5 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 ### Termux 公共服务接管（共享项目范围）
 - 已安装 Termux 且现有 Rust stdio 开关启用、Rust 宿主及执行器可用时，复用公共文件/IDE/项目/附件路由；不以旧 Go 二进制是否存在为条件，其他 Agent 可继续兼容 Go。独立 Linux 原接管规则保持不变，远程和旧 Termux 模式保留。Termux roots 使用宿主共享根，拒绝旧 Guest 私有虚拟路径；聊天大附件使用实际 Termux 共享项目路径，不再把 Guest mount 写入提示。
 - Git 复用现有 generation/bind/stdio-v1，Termux 使用原生 Bionic Git、原 HOME/PREFIX/PATH/环境变量和宿主 canonical projects 根；Rust 只额外接受与实际共享根精确相同的 native root，不扩大 checkpoint binding。Clone 复用已有原子发布，处理宿主别名。Memory/Checkpoint 仍由原 Guest 专用所有权条件独立决定，不随公共文件接管切换。旧 HOME 私有目录、历史附件和外部项目尚未完成独立于 Go 的访问；无自动删除/迁移或隐式绕过。未构建、未运行测试。
+
+- Termux 原 HOME 只读兼容：复用 Guest HOME 的描述符读取、浏览、详情、限量搜索及 Range 下载，固定 app files/home 根并验证 dev:ino，保留实际宿主路径及旧 `~/.antigem/uploads` 文件。文件管理根列表展示 Termux HOME；项目/附件选择器不开放该只读根。共享项目的写入、Git、归档及上传仍走原公共服务。未开放任意宿主目录或旧 HOME 写入，未迁移历史数据。未构建、未运行测试。

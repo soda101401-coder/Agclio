@@ -1,4 +1,4 @@
-//! Read-only Guest HOME explorer using the existing persistence identity and lease.
+//! Read-only local HOME explorer; guest uses the existing persistence lease, Termux uses its native HOME identity.
 use super::{fs::{FsState, FsItemNode, node_from_path, guess_mime},
     fs_actions::{open_directory, result_response},
     fs_stream::{open_regular, stream_file, parent_and_name},
@@ -6,7 +6,7 @@ use super::{fs::{FsState, FsItemNode, node_from_path, guess_mime},
 use axum::{extract::{Query, State, Path as Route}, http::HeaderMap, response::Response};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{fs::{self, File}, io, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::PermissionsExt}},
+use std::{fs::{self, File}, io, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{PermissionsExt, MetadataExt}}},
     path::{Component, Path, PathBuf}, time::{Duration, Instant}};
 
 fn bad(s: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, s) }
@@ -28,6 +28,21 @@ fn scoped<T>(state: &FsState, headers: &HeaderMap, action: impl FnOnce(&Path, &P
     if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none() { return Err(bad("guest explorer requires Android runtime")); }
     let prefix = namespace(headers)?;
     with_memory_scope(&SharedStoreState { home_dir: state.home_dir.clone() }, headers, |scope| action(&scope.home_dir, &prefix))
+}
+// Native Termux HOME is the fixed app-owned directory, not a caller-supplied
+// root. Do not use this branch for guest paths or standalone remote servers.
+fn read_scope<T>(state: &FsState, headers: &HeaderMap, termux: bool,
+    action: impl FnOnce(&Path,&Path)->io::Result<T>) -> io::Result<T> {
+    if !termux { return scoped(state,headers,action); }
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none() { return Err(bad("Termux explorer requires Android runtime")); }
+    let root=state.home_dir.canonicalize()?.join("home");
+    let meta=fs::symlink_metadata(&root)?;
+    if !meta.is_dir() || root.canonicalize()? != root { return Err(bad("unsafe Termux HOME")); }
+    let identity=format!("{}:{}",meta.dev(),meta.ino());
+    if headers.get("x-agclio-termux-home-identity").and_then(|v|v.to_str().ok())!=Some(identity.as_str()){
+        return Err(bad("Termux HOME changed; reopen the file manager"));
+    }
+    action(&root,&root)
 }
 fn fd_path(dir: &File) -> PathBuf { PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd())) }
 fn node(dir: &File, name: &std::ffi::OsStr, displayed: &Path) -> Option<FsItemNode> {
@@ -121,9 +136,17 @@ fn search(root:&Path,prefix:&Path,rel:&Path,q:&GuestQuery)->io::Result<Value>{
     Ok(json!({"success":true,"items":items,"truncated":truncated}))
 }
 pub async fn read(State(state):State<FsState>,Route(op):Route<String>,Query(q):Query<GuestQuery>,headers:HeaderMap)->Response{
+    read_home(state,op,q,headers,false).await
+}
+
+pub async fn read_termux(State(state):State<FsState>,Route(op):Route<String>,Query(q):Query<GuestQuery>,headers:HeaderMap)->Response{
+    read_home(state,op,q,headers,true).await
+}
+
+async fn read_home(state:FsState,op:String,q:GuestQuery,headers:HeaderMap,termux:bool)->Response{
     if op=="raw"{
         let scope_headers=headers.clone();
-        let result=tokio::task::spawn_blocking(move||scoped(&state,&scope_headers,|root,prefix|{
+        let result=tokio::task::spawn_blocking(move||read_scope(&state,&scope_headers,termux,|root,prefix|{
             let path=q.path.as_deref().ok_or_else(||bad("missing guest path"))?;
             let rel=relative(Path::new(path),prefix)?;
             Ok((open_regular(root,&root.join(&rel))?,rel))
@@ -134,11 +157,12 @@ pub async fn read(State(state):State<FsState>,Route(op):Route<String>,Query(q):Q
             Err(e)=>result_response(Err(io::Error::other(e.to_string()))),
         }
     }
-    let result=tokio::task::spawn_blocking(move||scoped(&state,&headers,|root,prefix|{
+    let result=tokio::task::spawn_blocking(move||read_scope(&state,&headers,termux,|root,prefix|{
         if op=="roots" {
             return Ok(json!({"success":true,"home":state.projects_dir,"roots":[
                 {"name":"Projects","path":state.projects_dir,"kind":"projects"},
-                {"name":"Linux HOME (read-only)","path":prefix,"kind":"guest-home"}]}));
+                {"name":if termux {"Termux HOME (read-only)"} else {"Linux HOME (read-only)"},
+                 "path":prefix,"kind":if termux {"termux-home"} else {"guest-home"}}]}));
         }
         let path=q.path.as_deref().ok_or_else(||bad("missing guest path"))?;
         let rel=relative(Path::new(path),prefix)?;

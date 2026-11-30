@@ -348,6 +348,63 @@ object RustPublicServices {
             .header("X-Agclio-Persistence-Home-Identity", identity).build()
     }
 
+    private fun termuxHomeRoot(context: Context): File {
+        val root = File(context.filesDir.canonicalFile, "home")
+        if (root.canonicalFile != root || !root.isDirectory) throw IOException("Termux HOME 不可用。")
+        return root
+    }
+
+    // Lexical mapping only; the Rust reader independently checks every
+    // component using directory descriptors, without following symlinks.
+    private fun termuxHomePath(context: Context, input: String): String {
+        val root = termuxHomeRoot(context).toPath()
+        val configured = LocalEnvironmentManager.getHomeDir(context).absoluteFile.toPath()
+        val expanded = when {
+            input == "~" -> root.toString()
+            input.startsWith("~/") -> root.resolve(input.removePrefix("~/")).toString()
+            else -> input
+        }
+        val path = File(expanded).toPath()
+        if (!path.isAbsolute || path.normalize() != path) throw IOException("无效 Termux 路径。")
+        val relative = when {
+            path.startsWith(configured) -> configured.relativize(path)
+            path.startsWith(root) -> root.relativize(path)
+            else -> throw IOException("此路径不属于 Termux HOME。")
+        }
+        return root.resolve(relative).toString()
+    }
+
+    fun isReadOnlyTermuxPath(path: String): Boolean {
+        val context = app ?: return false
+        if (!managesLocal(context) || RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux) return false
+        return runCatching {
+            val candidate = File(termuxHomePath(context, path)).toPath()
+            !candidate.startsWith(LocalEnvironmentManager.getProjectsDir(context).canonicalFile.toPath())
+        }.getOrDefault(false)
+    }
+
+    private fun termuxHomeRoute(context: Context, request: Request, operation: String, input: String?): Request {
+        if (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw"))
+            throw IOException("Termux HOME 当前仅开放只读访问。")
+        val root = termuxHomeRoot(context)
+        fun identity(): String {
+            val stat = android.system.Os.stat(root.absolutePath)
+            return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
+        }
+        val before = identity()
+        val mapped = input?.let { termuxHomePath(context, it) }
+        val session = host(context)
+        if (!managesLocal(context) || RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux ||
+            termuxHomeRoot(context) != root || identity() != before) throw IOException("Termux 环境已切换。")
+        val address = session.baseUrl.toHttpUrl()
+        val url = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+            .encodedPath("/api/fs/termux/" + operation).removeAllQueryParameters("dir")
+        if (mapped != null) url.setQueryParameter("path", mapped)
+        return request.newBuilder().url(url.build()).removeHeader("Host")
+            .removeHeader(AuthPreferences.currentFramedHeader).removeHeader("Authorization").removeHeader("Cookie")
+            .header(session.authHeaderName, "1").header("X-Agclio-Termux-Home-Identity", before).build()
+    }
+
     private fun explorerRoute(context: Context, request: Request): Request? {
         val path = request.url.encodedPath
         val inputPath = request.url.queryParameter("dir") ?: request.url.queryParameter("path")
@@ -355,6 +412,11 @@ object RustPublicServices {
             (inputPath?.startsWith("/@agclio-guest/") == true ||
                 path == "/api/fs/roots" && RuntimeEnvironments.current(context) is RuntimeEnvironment.IndependentLinux)) {
             return guestExplorerRoute(context, request, path.removePrefix("/api/fs/"), inputPath)
+        }
+        if (RuntimeEnvironments.current(context) is RuntimeEnvironment.Termux &&
+            request.method in setOf("GET","HEAD") &&
+            (path == "/api/fs/roots" || inputPath != null && inputPath != "~" && isReadOnlyTermuxPath(inputPath))) {
+            return termuxHomeRoute(context, request, path.removePrefix("/api/fs/"), inputPath)
         }
         val reads = setOf("/api/fs/roots", "/api/fs/browse", "/api/fs/stat", "/api/fs/search", "/api/fs/raw", "/api/fs/archive/list")
         val writes = setOf("/api/fs/new", "/api/fs/rename", "/api/fs/chmod", "/api/fs/delete", "/api/fs/transfer", "/api/fs/compress", "/api/fs/extract")
