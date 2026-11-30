@@ -30,7 +30,8 @@ internal fun stageAcpSetupUpdate(pending: List<JsonObject>, envelope: JsonObject
     } + envelope).takeLast(32)
 }
 
-internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: JsonObject): ChatMessage {
+internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: JsonObject,
+    knownChild: (String) -> Boolean = { false }): ChatMessage {
     val type = event.text("sessionUpdate")
     val blocks = before.structuredBlocks.toMutableList()
     // Preserve old cached messages when an in-flight legacy transcript is upgraded.
@@ -91,6 +92,26 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
             put(StructuredBlock.ToolExecution(blockId, sequence = old?.sequence ?: blocks.size,
                 nativeEventId = id, status = ExecutionState.fromLegacyStatus(tool.status),
                 toolCallId = id, toolCall = tool, argumentsRaw = tool.inputRaw))
+            // Session content is a display reference only. It never registers
+            // a child or grants control. A supplied array replaces prior links.
+            val referenceContent = event["content"] as? JsonArray
+            if (referenceContent != null) {
+                val prefix = "${before.id}:session:${id.length}:$id:"
+                val referenced = referenceContent.filterIsInstance<JsonObject>()
+                    .filter { it.text("type") == "session" }
+                    .mapNotNull { (it["sessionId"] as? JsonPrimitive)?.takeIf { value -> value.isString }?.content }
+                    .filter { it.isNotBlank() && knownChild(it) }.distinct()
+                val keep = referenced.map { prefix + it }.toSet()
+                blocks.removeAll { it is StructuredBlock.SubagentActivity && it.id.startsWith(prefix) && it.id !in keep }
+                for (childId in referenced) {
+                    val refId = prefix + childId
+                    val existing = blocks.firstOrNull { it.id == refId } as? StructuredBlock.SubagentActivity
+                    put(StructuredBlock.SubagentActivity(refId,
+                        sequence = existing?.sequence ?: ((blocks.maxOfOrNull { it.sequence } ?: -1) + 1),
+                        nativeEventId = childId, parentTaskId = id, childConversationId = childId,
+                        role = "子 Agent", agentType = "会话引用", status = ExecutionState.UNKNOWN))
+                }
+            }
             // ACP tool content is structured. Preserve the actual old/new text, not an invented edit count.
             val diffs = event.objects("content").filter { it.text("type") == "diff" }
                 .mapNotNull { diff ->

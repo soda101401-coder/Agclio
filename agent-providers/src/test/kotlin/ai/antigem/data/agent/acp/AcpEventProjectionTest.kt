@@ -103,6 +103,24 @@ class AcpEventProjectionTest {
     }
 
     @Test
+    fun sessionReferencesOnlyLinkKnownChildrenAndDoNotAssertActivity() {
+        val initial = message()
+        val tool = ToolCall(id = "t", command = "delegate")
+        val linked = projectAcpBlocks(initial, initial.copy(toolCalls = listOf(tool)),
+            event("""{"sessionUpdate":"tool_call","toolCallId":"t","content":[{"type":"session","sessionId":"child"},{"type":"session","sessionId":"foreign"},{"type":"session","sessionId":"child"}]}"""),
+            knownChild = { it == "child" })
+        val reference = linked.structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>().single()
+        assertEquals("child", reference.childConversationId)
+        assertEquals(ExecutionState.UNKNOWN, reference.status)
+        val preserved = projectAcpBlocks(linked, linked,
+            event("""{"sessionUpdate":"tool_call_update","toolCallId":"t","status":"completed"}"""))
+        assertEquals(reference, preserved.structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>().single())
+        val removed = projectAcpBlocks(preserved, preserved,
+            event("""{"sessionUpdate":"tool_call_update","toolCallId":"t","content":[]}"""))
+        assertTrue(removed.structuredBlocks.none { it is StructuredBlock.SubagentActivity })
+    }
+
+    @Test
     fun planUpdatesReplaceSnapshotAndDiffPreservesReportedText() {
         var m = message()
         m = projectAcpBlocks(m, m, event("""{"sessionUpdate":"plan","entries":[{"content":"edit","status":"in_progress","priority":"high"}]}"""))

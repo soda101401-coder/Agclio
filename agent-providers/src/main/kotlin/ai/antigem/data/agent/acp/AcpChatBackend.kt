@@ -1713,7 +1713,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     } ?: transcript.conversation.updatedAt
                 )
             } else transcript.conversation
-            if (executor.restoring && update != null) replay(id, executor.replay, update, transcript.provider.id == "agy")
+            val knownChild: (String) -> Boolean = { childId -> executor.subagents?.registry?.child(childId) != null }
+            if (executor.restoring && update != null) replay(id, executor.replay, update, transcript.provider.id == "agy", knownChild = knownChild)
             val toolOwner = if (!executor.restoring && transcript.provider.id == "agy" && update != null)
                 acpToolUpdateOwnerIndex(transcript.messages, update, transcript.previousMessageCount) else -1
             // The run job also includes account checks and attachment preparation.
@@ -1724,10 +1725,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 executor.restoring || update == null -> transcript.messages
                 toolOwner >= 0 -> transcript.messages.toMutableList().apply {
                     val original = this[toolOwner]
-                    this[toolOwner] = reduceMessage(original.copy(isStreaming = true), update)
+                    this[toolOwner] = reduceMessage(original.copy(isStreaming = true), update, knownChild)
                         .copy(isStreaming = original.isStreaming)
                 }
-                foreground -> reduce(transcript.messages, update)
+                foreground -> reduce(transcript.messages, update, knownChild)
                 transcript.provider.id == "agy" && (!state.connecting || executor.client?.isOpen == true) &&
                     update.str("sessionUpdate") in setOf("agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan") -> {
                     // AGY can report background work after the foreground prompt has ended.
@@ -1736,7 +1737,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     val existing = last?.takeIf { it.role == MessageRole.ASSISTANT && it.id == executor.backgroundMessageId }
                     val target = existing ?: ChatMessage(conversationId = id, role = MessageRole.ASSISTANT, content = "")
                     executor.backgroundMessageId = target.id
-                    val next = reduceMessage(target.copy(isStreaming = true), update).copy(isStreaming = false)
+                    val next = reduceMessage(target.copy(isStreaming = true), update, knownChild).copy(isStreaming = false)
                     if (existing == null) transcript.messages + next else transcript.messages.dropLast(1) + next
                 }
                 else -> transcript.messages
@@ -1770,7 +1771,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun newSubagentProjection(id: String, rootId: String, setup: AcpChildSetup) =
         AcpSubagentProjection(rootId, setup, onChildCancelled = { childId -> cancelApprovals(id, childId) }) { sessionId, history, event, startNew ->
-            replay(sessionId, history, event, routeNativeTools = true, startNew = startNew)
+            replay(sessionId, history, event, routeNativeTools = true, startNew = startNew,
+                knownChild = { childId -> executors[id]?.subagents?.registry?.child(childId) != null })
         }
 
     private fun publishSubagents(id: String, executor: Executor) {
@@ -1779,12 +1781,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private fun replay(id: String, history: MutableList<ChatMessage>, update: JsonObject, routeNativeTools: Boolean,
-        startNew: Boolean = false) {
+        startNew: Boolean = false, knownChild: (String) -> Boolean = { false }) {
         if (routeNativeTools) {
             val owner = acpToolUpdateOwnerIndex(history, update, 0)
             if (owner >= 0) {
                 val original = history[owner]
-                history[owner] = reduceMessage(original.copy(isStreaming = true), update)
+                history[owner] = reduceMessage(original.copy(isStreaming = true), update, knownChild)
                     .copy(isStreaming = original.isStreaming)
                 return
             }
@@ -1803,14 +1805,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val text = update.obj("content")?.str("text").orEmpty()
             history[history.lastIndex] = last.copy(content = last.content + text)
         } else {
-            history[history.lastIndex] = reduceMessage(history.last(), update)
+            history[history.lastIndex] = reduceMessage(history.last(), update, knownChild)
         }
     }
 
-    private fun reduce(messages: List<ChatMessage>, event: JsonObject): List<ChatMessage> =
-        messages.replaceLast { message -> reduceMessage(message, event) }
+    private fun reduce(messages: List<ChatMessage>, event: JsonObject, knownChild: (String) -> Boolean): List<ChatMessage> =
+        messages.replaceLast { message -> reduceMessage(message, event, knownChild) }
 
-    private fun reduceMessage(message: ChatMessage, event: JsonObject): ChatMessage {
+    private fun reduceMessage(message: ChatMessage, event: JsonObject, knownChild: (String) -> Boolean): ChatMessage {
         if (message.role != MessageRole.ASSISTANT || !message.isStreaming) return message
         val text = event.obj("content")?.str("text").orEmpty()
         val updated = when (event.str("sessionUpdate")) {
@@ -1867,7 +1869,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             else -> message
         }
-        return projectAcpBlocks(message, updated, event)
+        return projectAcpBlocks(message, updated, event, knownChild)
     }
 
     private suspend fun refreshAgentAccount(id: String, executor: Executor, client: AcpClient) {
