@@ -161,7 +161,10 @@ private fun copyText(context: Context, text: String) {
 
 private enum class DestOp { COPY, MOVE, EXTRACT }
 
-private data class DestRequest(val op: DestOp, val entries: List<ExplorerEntry>, val side: ExplorerSide = ExplorerSide.BRIDGE)
+private data class DestRequest(val op: DestOp, val entries: List<ExplorerEntry>, val side: ExplorerSide,
+    val connection: String = ai.antigem.data.local.RustPublicServices.editorConnectionScope(),
+    val marker: String? = if (side == ExplorerSide.BRIDGE) ai.antigem.data.local.RustPublicServices.homeMutationMarker(entries.map { it.path }) else null
+)
 
 /** One tab of the Files screen: a folder on the bridge's machine or (server / PC) this phone. */
 private data class ExplorerTabState(val id: Long, val side: ExplorerSide, val path: String)
@@ -265,6 +268,9 @@ fun FileExplorer(
     var loading by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var listingGeneration by remember { mutableStateOf(0L) }
+    var listedConnection by remember { mutableStateOf<String?>(null) }
+    var listedMarker by remember { mutableStateOf<String?>(null) }
+    var searchGeneration by remember { mutableStateOf(0L) }
     var loadError by remember { mutableStateOf<String?>(null) }
     val history = remember { mutableStateListOf<String>() }
 
@@ -310,6 +316,16 @@ fun FileExplorer(
         ai.antigem.ui.components.AppToastHelper.showToast(msg)
     }
 
+    fun listingIsCurrent(): Boolean = loaded && !loading && (side == ExplorerSide.PHONE ||
+        (listedConnection == ai.antigem.data.local.RustPublicServices.editorConnectionScope() &&
+            listedMarker == ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(path))))
+
+    fun checkListing(): Boolean {
+        if (listingIsCurrent()) return true
+        snack("文件目录已切换或正在加载，请刷新后重新选择。")
+        return false
+    }
+
     suspend fun load(target: String, pushFrom: String?): Boolean {
         if (inDialog && !allowHomeDestination && (target.startsWith("/@agclio-guest/") ||
                 ai.antigem.data.local.RustPublicServices.isReadOnlyTermuxPath(target))) {
@@ -338,7 +354,16 @@ fun FileExplorer(
             loadError = "文件连接已切换，请重新打开目录。"
             throw CancellationException("文件连接已切换")
         }
+        if (requestedMarker != null && requestedMarker != ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(target))) {
+            loaded = false
+            entries = emptyList()
+            selected.clear()
+            loadError = "HOME 已切换，请重新打开目录。"
+            throw CancellationException("HOME 已切换")
+        }
         res.onSuccess { l ->
+            listedConnection = requestedConnection
+            listedMarker = if (requestedSide == ExplorerSide.BRIDGE) ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(l.path)) else null
             if (pushFrom != null && pushFrom != l.path) history.add(pushFrom)
             path = l.path
             home = l.home
@@ -359,6 +384,8 @@ fun FileExplorer(
     }
 
     fun go(target: String) {
+        searchGeneration++
+        deepLoading = false
         if (searching) { searching = false; query = ""; deepResults = null }
         scope.launch { load(target, pushFrom = if (loaded) path else null) }
     }
@@ -386,7 +413,16 @@ fun FileExplorer(
                     loadError = "文件连接已切换，请重新打开目录。"
                     return@launch
                 }
+                if (requestedMarker != null && requestedMarker != ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(requestedPath))) {
+                    loaded = false
+                    entries = emptyList()
+                    selected.clear()
+                    loadError = "HOME 已切换，请重新打开目录。"
+                    return@launch
+                }
                 result.onSuccess { l ->
+                    listedConnection = requestedConnection
+                    listedMarker = if (requestedSide == ExplorerSide.BRIDGE) ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(l.path)) else null
                     entries = l.entries
                     home = l.home
                     loadError = null
@@ -401,6 +437,8 @@ fun FileExplorer(
 
     /** Shows [to] in [folder] (a fresh listing: selection, history and search start over). */
     fun show(to: ExplorerSide, folder: String) {
+        searchGeneration++
+        deepLoading = false
         listingGeneration++
         loading = false
         refreshing = false
@@ -457,6 +495,9 @@ fun FileExplorer(
     }
 
     fun goBack(): Boolean {
+        if (busy != null) return true
+        searchGeneration++
+        deepLoading = false
         val prev = history.removeLastOrNull() ?: return false
         scope.launch { load(prev, pushFrom = null) }
         return true
@@ -519,7 +560,7 @@ fun FileExplorer(
     }
 
     fun runOp(label: String, op: suspend () -> FsResult, cancelable: Boolean = false, after: suspend (FsResult) -> Unit = {}) {
-        if (busy != null) return
+        if (busy != null || !checkListing()) return
         scope.launch {
             busy = label
             busyProgress = null
@@ -627,14 +668,18 @@ fun FileExplorer(
         }
     }
 
-    fun perform(e: ExplorerEntry, choice: OpenChoice) = when (choice) {
+    fun perform(e: ExplorerEntry, choice: OpenChoice) {
+        if (!checkListing()) return
+        when (choice) {
         OpenChoice.IDE -> if (ideAvailable) openInIde(e) else openExternal(e)
         OpenChoice.EXTERNAL -> openExternal(e)
         OpenChoice.PREVIEW -> preview(e)
         OpenChoice.SHARE -> shareOne(e)
+        }
     }
 
     fun openEntry(e: ExplorerEntry) {
+        if (!checkListing()) return
         when {
             e.isDir -> go(e.path)
             onPickFiles != null -> onPickFiles(listOf(e))
@@ -739,6 +784,34 @@ fun FileExplorer(
         }
     }
 
+    fun startDeepSearch() {
+        if (!checkListing() || query.isBlank()) return
+        val generation = ++searchGeneration
+        val directoryGeneration = listingGeneration
+        val searchSide = side
+        val directory = path
+        val needle = query.trim()
+        val connection = listedConnection
+        val marker = listedMarker
+        val hidden = settings.showHidden
+        deepLoading = true
+        scope.launch {
+            try {
+                val result = if (searchSide == ExplorerSide.BRIDGE)
+                    FileExplorerApi.searchScoped(directory, needle, hidden, connection, marker)
+                else PhoneSource.search(directory, needle, hidden)
+                if (generation == searchGeneration && directoryGeneration == listingGeneration &&
+                    searchSide == side && directory == path && needle == query.trim() &&
+                    searching && deep && listingIsCurrent()) {
+                    result.onSuccess { deepResults = it.first; deepTruncated = it.second }
+                        .onFailure { snack(it.message ?: context.getString(R.string.workspace_file_search_failed)) }
+                }
+            } finally {
+                if (generation == searchGeneration) deepLoading = false
+            }
+        }
+    }
+
     val pickingFolder = onConfirmFolder != null && onPickFile == null && onPickFiles == null && onSave == null
     val shown = remember(entries, settings, pickingFolder) {
         arrange(entries, if (pickingFolder) settings.copy(foldersFirst = true) else settings)
@@ -748,7 +821,7 @@ fun FileExplorer(
         searching && query.isNotBlank() -> shown.filter { it.name.contains(query.trim(), ignoreCase = true) }
         else -> shown
     }
-    val cutPaths = if (ExplorerClipboard.move) ExplorerClipboard.entries.map { it.path }.toSet() else emptySet()
+    val cutPaths = if (ExplorerClipboard.move && ExplorerClipboard.side == side && ExplorerClipboard.isCurrent()) ExplorerClipboard.entries.map { it.path }.toSet() else emptySet()
     val crumbs = remember(path, home) { crumbsFor(path, home) }
     val folderName = crumbs.lastOrNull()?.label ?: path
     val existingNames = remember(entries) { entries.map { it.name }.toSet() }
@@ -812,32 +885,20 @@ fun FileExplorer(
                             query = query,
                             folderName = folderName,
                             deep = deep,
-                            onQuery = { query = it; if (deep) deepResults = null },
-                            onBack = { searching = false; query = ""; deepResults = null; deep = false },
+                            onQuery = { query = it; searchGeneration++; deepLoading = false; if (deep) deepResults = null },
+                            onBack = { searchGeneration++; deepLoading = false; searching = false; query = ""; deepResults = null; deep = false },
                             onDeep = { d ->
+                                searchGeneration++
+                                deepLoading = false
                                 deep = d
                                 deepResults = null
-                                if (d && query.isNotBlank()) {
-                                    scope.launch {
-                                        deepLoading = true
-                                        src().search(path, query.trim(), settings.showHidden)
-                                            .onSuccess { deepResults = it.first; deepTruncated = it.second }
-                                            .onFailure { snack(it.message ?: context.getString(R.string.workspace_file_search_failed)) }
-                                        deepLoading = false
-                                    }
-                                }
+                                if (d && query.isNotBlank()) startDeepSearch()
                             },
                             onSubmit = {
                                 focusManager.clearFocus()
                                 if (query.isNotBlank()) {
                                     deep = true
-                                    scope.launch {
-                                        deepLoading = true
-                                        src().search(path, query.trim(), settings.showHidden)
-                                            .onSuccess { deepResults = it.first; deepTruncated = it.second }
-                                            .onFailure { snack(it.message ?: context.getString(R.string.workspace_file_search_failed)) }
-                                        deepLoading = false
-                                    }
+                                    startDeepSearch()
                                 }
                             }
                         )
@@ -1015,15 +1076,23 @@ fun FileExplorer(
                             val folder = path
                             // checked now, not against the listing from when the folder was opened (a file may have
                             // been created there since: an earlier save, the agent, another app)
-                            scope.launch {
-                                val names = src().list(folder).getOrNull()?.entries?.map { it.name }?.toSet() ?: existingNames
-                                if (n in names) confirmOverwrite = n else onSave(folder, n)
+                            if (checkListing()) scope.launch {
+                                val generation = listingGeneration
+                                val result = if (side == ExplorerSide.BRIDGE)
+                                    FileExplorerApi.listScoped(folder, listedConnection, listedMarker)
+                                else PhoneSource.list(folder)
+                                if (generation != listingGeneration || folder != path || !checkListing()) return@launch
+                                result.onSuccess { listing ->
+                                    if (listing.entries.any { it.name == n }) confirmOverwrite = n else onSave(folder, n)
+                                }.onFailure { snack(it.message ?: "无法检查目标文件是否已存在。") }
                             }
                         }
                     )
                 } else if (onConfirmFolder != null && !selecting) {
                     ConfirmFolderBar(folderName = folderName, path = path, label = confirmLabel, enabled = loaded && busy == null) {
-                        if (onConfirmFolderAt != null) onConfirmFolderAt(path, side) else onConfirmFolder(path)
+                        if (checkListing()) {
+                            if (onConfirmFolderAt != null) onConfirmFolderAt(path, side) else onConfirmFolder(path)
+                        }
                     }
                 }
             }
@@ -1231,7 +1300,7 @@ fun FileExplorer(
             existingNames = existingNames,
             helper = if (isDir) stringResource(R.string.workspace_file_created_in_folder, folderName) else stringResource(R.string.workspace_file_needs_extension),
             onConfirm = { name ->
-                val r = src().create(path, name, isDir)
+                val r = if (checkListing()) src().create(path, name, isDir) else FsResult(false, error = "目录已切换")
                 if (r.ok) {
                     newIsDir = null
                     reload()
@@ -1283,7 +1352,7 @@ fun FileExplorer(
             onDuplicate = { close(); transfer(listOf(e), parentOf(e.path), move = false, policy = ConflictPolicy.RENAME) },
             onCompress = { close(); compressTargets = listOf(e) },
             onExtractHere = { close(); extract(e, null) },
-            onExtractTo = { close(); destRequest = DestRequest(DestOp.EXTRACT, listOf(e)) },
+            onExtractTo = { close(); destRequest = DestRequest(DestOp.EXTRACT, listOf(e), side) },
             onViewArchive = { close(); archiveFor = e },
             onCopyPath = { close(); copyText(context, e.path); snack(context.getString(R.string.workspace_file_path_copied)) },
             onDetails = { close(); detailsFor = e },
@@ -1345,7 +1414,7 @@ fun FileExplorer(
             existingNames = existingNames,
             onConfirm = { name ->
                 if (name == e.name) { renameTarget = null; null } else {
-                    val r = src().rename(e.path, name)
+                    val r = if (checkListing()) src().rename(e.path, name) else FsResult(false, error = "目录已切换")
                     if (r.ok) {
                         renameTarget = null
                         val newPath = r.path ?: "${parentOf(e.path)}/$name"
@@ -1395,7 +1464,7 @@ fun FileExplorer(
         ArchiveSheet(
             entry = e,
             onExtractHere = { archiveFor = null; extract(e, null) },
-            onExtractTo = { archiveFor = null; destRequest = DestRequest(DestOp.EXTRACT, listOf(e)) },
+            onExtractTo = { archiveFor = null; destRequest = DestRequest(DestOp.EXTRACT, listOf(e), side) },
             onDismiss = { archiveFor = null },
             side = side
         )
@@ -1433,7 +1502,7 @@ fun FileExplorer(
             confirmLabel = stringResource(R.string.file_explorer_replace_2),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
-            onConfirm = { confirmOverwrite = null; onSave?.invoke(path, name) },
+            onConfirm = { confirmOverwrite = null; if (checkListing()) onSave?.invoke(path, name) },
             onDismiss = { confirmOverwrite = null }
         )
     }
@@ -1450,7 +1519,7 @@ fun FileExplorer(
                 }
             ),
             // copy / move: the other tab is a destination too
-            allowPhoneTab = phoneTab && req.op != DestOp.EXTRACT,
+            allowPhoneTab = phoneTab,
             initialSide = req.side,
             title = when (req.op) {
                 DestOp.COPY -> stringResource(R.string.workspace_file_destination_copy, noun)
@@ -1466,7 +1535,13 @@ fun FileExplorer(
             onConfirmFolder = {},
             onConfirmFolderAt = { dest, destSide ->
                 destRequest = null
-                when (req.op) {
+                if (!checkListing() || (req.side == ExplorerSide.BRIDGE &&
+                    (req.connection != ai.antigem.data.local.RustPublicServices.editorConnectionScope() ||
+                    req.marker != ai.antigem.data.local.RustPublicServices.homeMutationMarker(req.entries.map { it.path })))) {
+                    snack("源文件所属环境已切换，请重新选择。")
+                } else if (req.op == DestOp.EXTRACT && destSide != req.side) {
+                    snack("解压目标必须与压缩包位于同一设备。")
+                } else when (req.op) {
                     DestOp.COPY -> transfer(req.entries, dest, move = false, policy = null, from = req.side, to = destSide)
                     DestOp.MOVE -> transfer(req.entries, dest, move = true, policy = null, from = req.side, to = destSide)
                     DestOp.EXTRACT -> extract(req.entries.first(), dest)

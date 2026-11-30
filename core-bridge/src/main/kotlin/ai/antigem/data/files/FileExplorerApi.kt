@@ -191,6 +191,8 @@ object FileExplorerApi {
                 val raw = resp.body?.string()
                 resp.code to (runCatching { JSONObject(raw ?: "") }.getOrNull() ?: JSONObject().put("error", errorOf(resp.code, raw)))
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.w(TAG, "GET $path failed: ${e.message}")
             0 to JSONObject().put("error", "IDE 桥接不可达。请确认它正在运行。")
@@ -376,8 +378,11 @@ object FileExplorerApi {
         )
     }
 
-    suspend fun search(dir: String, query: String, includeHidden: Boolean): Result<Pair<List<ExplorerEntry>, Boolean>> {
-        val (code, o) = get("/api/fs/search?dir=${enc(dir)}&q=${enc(query)}&hidden=${if (includeHidden) 1 else 0}", transferClient)
+    suspend fun search(dir: String, query: String, includeHidden: Boolean): Result<Pair<List<ExplorerEntry>, Boolean>> =
+        searchScoped(dir, query, includeHidden, null, null)
+
+    suspend fun searchScoped(dir: String, query: String, includeHidden: Boolean, scope: String?, marker: String?): Result<Pair<List<ExplorerEntry>, Boolean>> {
+        val (code, o) = get("/api/fs/search?dir=${enc(dir)}&q=${enc(query)}&hidden=${if (includeHidden) 1 else 0}", transferClient, scope, marker)
         if (code != 200 || o == null || !o.optBoolean("success")) return Result.failure(Exception(o?.err(code) ?: "搜索失败"))
         val arr = o.optJSONArray("items") ?: JSONArray()
         return Result.success((0 until arr.length()).map { parseEntry(arr.getJSONObject(it)) } to o.optBoolean("truncated"))
