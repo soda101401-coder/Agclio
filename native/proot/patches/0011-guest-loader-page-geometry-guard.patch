@@ -1,0 +1,200 @@
+diff --git a/src/execve/enter.c b/src/execve/enter.c
+--- a/src/execve/enter.c
++++ b/src/execve/enter.c
+@@ -54,75 +54,113 @@
+  * function returns -errno if an error occured, otherwise it returns
+  * 0.
+  */
+-static int add_mapping(const Tracee *tracee UNUSED, LoadInfo *load_info,
+-		const ProgramHeader *program_header)
+-{
+-	size_t index;
+-	word_t start_address;
+-	word_t end_address;
+-	static word_t page_size = 0;
+-	static word_t page_mask = 0;
+-
+-	if (page_size == 0) {
+-		page_size = sysconf(_SC_PAGE_SIZE);
+-		if ((int) page_size <= 0)
+-			page_size = 0x1000;
+-		page_mask = ~(page_size - 1);
+-	}
+-
+-	if (load_info->mappings == NULL)
+-		index = 0;
+-	else
+-		index = talloc_array_length(load_info->mappings);
+-
+-	load_info->mappings = talloc_realloc(load_info, load_info->mappings, Mapping, index + 1);
+-	if (load_info->mappings == NULL)
+-		return -ENOMEM;
+-
+-	start_address = P(vaddr) & page_mask;
+-	end_address   = (P(vaddr) + P(filesz) + page_size) & page_mask;
+-
+-	load_info->mappings[index].fd     = -1; /* Unknown yet.  */
+-	load_info->mappings[index].offset = P(offset) & page_mask;
+-	load_info->mappings[index].addr   = start_address;
+-	load_info->mappings[index].length = end_address - start_address;
+-	load_info->mappings[index].flags  = MAP_PRIVATE | MAP_FIXED;
+-	load_info->mappings[index].prot   =  ( (P(flags) & PF_R ? PROT_READ  : 0)
+-					| (P(flags) & PF_W ? PROT_WRITE : 0)
+-					| (P(flags) & PF_X ? PROT_EXEC  : 0));
+-
+-	/* "If the segment's memory size p_memsz is larger than the
+-	 * file size p_filesz, the "extra" bytes are defined to hold
+-	 * the value 0 and to follow the segment's initialized area."
+-	 * -- man 7 elf.  */
+-	if (P(memsz) > P(filesz)) {
+-		/* How many extra bytes in the current page?  */
+-		load_info->mappings[index].clear_length = end_address - P(vaddr) - P(filesz);
+-
+-		/* Create new pages for the remaining extra bytes.  */
+-		start_address = end_address;
+-		end_address   = (P(vaddr) + P(memsz) + page_size) & page_mask;
+-		if (end_address > start_address) {
+-			index++;
+-			load_info->mappings = talloc_realloc(load_info, load_info->mappings,
+-							Mapping, index + 1);
+-			if (load_info->mappings == NULL)
+-				return -ENOMEM;
+-
+-			load_info->mappings[index].fd     = -1;  /* Anonymous.  */
+-			load_info->mappings[index].offset =  0;
+-			load_info->mappings[index].addr   = start_address;
+-			load_info->mappings[index].length = end_address - start_address;
+-			load_info->mappings[index].clear_length = 0;
+-			load_info->mappings[index].flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED;
+-			load_info->mappings[index].prot   = load_info->mappings[index - 1].prot;
+-		}
+-	}
+-	else
+-		load_info->mappings[index].clear_length = 0;
+-
+-	return 0;
+-}
++/* The loader uses sequential MAP_FIXED mappings; it cannot merge overlapping
++ * pages with different backing or protections. Validate before rewriting
++ * execve, rather than silently mapping the wrong bytes on a larger host page. */
++static int mapping_error(const Tracee *tracee, const LoadInfo *load_info,
++		const char *reason, word_t page_size)
++{
++	note(tracee, ERROR, USER, "ELF load rejected (ENOEXEC, host page %lu): %s: %s",
++		page_size, load_info->user_path, reason);
++	return -ENOEXEC;
++}
++
++static int add_mapping(const Tracee *tracee, LoadInfo *load_info,
++		const ProgramHeader *program_header, int fd)
++{
++	const word_t maximum = (word_t) -1;
++	word_t vaddr = P(vaddr), offset = P(offset);
++	word_t filesz = P(filesz), memsz = P(memsz);
++	word_t start_address, file_end, end_address, mem_end;
++	word_t page_size, page_mask;
++	size_t i, index;
++	Mapping *mappings;
++	struct stat st;
++	int prot = ((P(flags) & PF_R ? PROT_READ : 0)
++		| (P(flags) & PF_W ? PROT_WRITE : 0)
++		| (P(flags) & PF_X ? PROT_EXEC : 0));
++	long observed = sysconf(_SC_PAGE_SIZE);
++
++	if (observed <= 0 || (observed & (observed - 1)) != 0)
++		return mapping_error(tracee, load_info, "invalid host page size", 0);
++	page_size = (word_t) observed;
++	page_mask = ~(page_size - 1);
++
++	if (filesz > memsz || memsz > maximum - vaddr ||
++			vaddr + memsz > maximum - (page_size - 1))
++		return mapping_error(tracee, load_info, "invalid PT_LOAD size/address", page_size);
++	if (memsz == 0)
++		return 0;
++	if (filesz != 0 && ((offset ^ vaddr) & (page_size - 1)) != 0)
++		return mapping_error(tracee, load_info, "PT_LOAD offset/vaddr not congruent", page_size);
++	if (filesz != 0) {
++		if (fstat(fd, &st) < 0)
++			return -errno;
++		if (st.st_size < 0 || offset > (word_t) st.st_size ||
++				filesz > (word_t) st.st_size - offset)
++			return mapping_error(tracee, load_info, "PT_LOAD file range exceeds ELF", page_size);
++	}
++
++	start_address = vaddr & page_mask;
++	file_end = vaddr + filesz;
++	end_address = (file_end + page_size - 1) & page_mask;
++	mem_end = (vaddr + memsz + page_size - 1) & page_mask;
++	index = load_info->mappings == NULL ? 0 : talloc_array_length(load_info->mappings);
++
++	/* The existing transcript uses the first file mapping for AT_PHDR/AT_BASE.
++	 * A pure BSS first segment cannot satisfy that contract. Later BSS-only
++	 * segments are anonymous, never file mappings beyond EOF. */
++	if (index == 0 && (filesz == 0 || (offset & page_mask) != 0))
++		return mapping_error(tracee, load_info, "first PT_LOAD cannot establish ELF base", page_size);
++
++	for (i = 0; i < index; i++) {
++		const Mapping *previous = &load_info->mappings[i];
++		word_t previous_end = previous->addr + previous->length;
++		word_t overlap = previous->addr > start_address ? previous->addr : start_address;
++		if (start_address >= previous_end || previous->addr >= mem_end)
++			continue;
++		/* Only an identical file-backed overlap with identical protections
++		 * and no zero-fill is safe to remap with this loader. */
++		if (filesz != 0 && filesz == memsz &&
++				!(previous->flags & MAP_ANONYMOUS) && previous->clear_length == 0 &&
++				previous->prot == (word_t) prot &&
++				previous->offset + (overlap - previous->addr) ==
++					(offset & page_mask) + (overlap - start_address))
++			continue;
++		return mapping_error(tracee, load_info, "overlapping PT_LOAD pages require an unsupported mapping", page_size);
++	}
++
++	if (filesz != 0 && memsz > filesz && end_address > file_end && !(prot & PROT_WRITE))
++		return mapping_error(tracee, load_info, "non-writable partial BSS cannot be zero-filled", page_size);
++
++	mappings = talloc_realloc(load_info, load_info->mappings, Mapping,
++		index + (filesz != 0 && mem_end > end_address ? 2 : 1));
++	if (mappings == NULL)
++		return -ENOMEM;
++	load_info->mappings = mappings;
++
++	if (filesz != 0) {
++		mappings[index].fd = -1;
++		mappings[index].offset = offset & page_mask;
++		mappings[index].addr = start_address;
++		mappings[index].length = end_address - start_address;
++		mappings[index].flags = MAP_PRIVATE | MAP_FIXED;
++		mappings[index].prot = prot;
++		mappings[index].clear_length = memsz > filesz ? end_address - file_end : 0;
++		if (mem_end == end_address)
++			return 0;
++		index++;
++		start_address = end_address;
++	}
++	mappings[index].fd = -1;
++	mappings[index].offset = 0;
++	mappings[index].addr = start_address;
++	mappings[index].length = mem_end - start_address;
++	mappings[index].clear_length = 0;
++	mappings[index].flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED;
++	mappings[index].prot = prot;
++	return 0;
++}
+ 
+ /**
+  * Translate @user_path into @host_path and check if this latter exists, is
+@@ -245,3 +283,3 @@
+ 	case PT_LOAD:
+-		status = add_mapping(data->tracee, data->load_info, program_header);
++		status = add_mapping(data->tracee, data->load_info, program_header, data->fd);
+ 		if (status < 0)
+@@ -300,4 +338,6 @@
+ 
+-	status = iterate_program_headers(tracee, fd, &load_info->elf_header, add_load_info, &data);
+-end:
++	status = iterate_program_headers(tracee, fd, &load_info->elf_header, add_load_info, &data);
++	if (status >= 0 && load_info->mappings == NULL)
++		status = mapping_error(tracee, load_info, "no nonempty PT_LOAD", 0);
++end:
+ 	if (fd >= 0)
