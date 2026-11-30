@@ -18,7 +18,7 @@ pub(super) fn result_response(result: io::Result<serde_json::Value>) -> Response
         Ok(value) => Json(value).into_response(),
         Err(e) => {
             let status = match e.kind() {
-                io::ErrorKind::AlreadyExists => StatusCode::CONFLICT,
+                io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => StatusCode::CONFLICT,
                 io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
                 io::ErrorKind::InvalidInput => StatusCode::BAD_REQUEST,
                 io::ErrorKind::PermissionDenied => StatusCode::FORBIDDEN,
@@ -51,7 +51,10 @@ pub(super) fn create_sync(root: &Path, req: NewReq) -> io::Result<serde_json::Va
 
 
 pub async fn create(State(state): State<FsState>, Json(req): Json<NewReq>) -> Response {
-    result_response(create_sync(&state.projects_dir, req))
+    result_response((|| {
+        let _admission = super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
+        create_sync(&state.projects_dir, req)
+    })())
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,7 +79,10 @@ pub(super) fn rename_sync(root: &Path, req: RenameReq) -> io::Result<serde_json:
 
 
 pub async fn rename(State(state): State<FsState>, Json(req): Json<RenameReq>) -> Response {
-    result_response(rename_sync(&state.projects_dir, req))
+    result_response((|| {
+        let _admission = super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
+        rename_sync(&state.projects_dir, req)
+    })())
 }
 #[derive(Deserialize)]
 pub struct ChmodReq { path: String, mode: String }
@@ -95,7 +101,10 @@ pub(super) fn chmod_sync(root: &Path, req: ChmodReq) -> io::Result<serde_json::V
 
 
 pub async fn chmod(State(state): State<FsState>, Json(req): Json<ChmodReq>) -> Response {
-    result_response(chmod_sync(&state.projects_dir, req))
+    result_response((|| {
+        let _admission = super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
+        chmod_sync(&state.projects_dir, req)
+    })())
 }
 #[derive(Deserialize)]
 pub struct DeleteReq { paths: Vec<String> }
@@ -139,7 +148,10 @@ pub(super) fn delete_sync(root: &Path, req: DeleteReq) -> io::Result<serde_json:
 }
 
 pub async fn delete(State(state): State<FsState>, Json(req): Json<DeleteReq>) -> Response {
-    let result = tokio::task::spawn_blocking(move || delete_sync(&state.projects_dir, req)).await;
+    let result = tokio::task::spawn_blocking(move || {
+        let _admission = super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
+        delete_sync(&state.projects_dir, req)
+    }).await;
     result_response(result.map_err(|e| io::Error::other(e.to_string())).and_then(|r|r))
 }
 
@@ -505,13 +517,18 @@ pub(super) async fn progress_job(headers: HeaderMap,
     job: impl FnOnce(Option<&ProgressSender>) -> io::Result<serde_json::Value> + Send + 'static) -> Response {
     let streaming = headers.get(header::ACCEPT).and_then(|v|v.to_str().ok()) == Some("application/x-ndjson");
     if !streaming {
-        let result = tokio::task::spawn_blocking(move || job(None)).await;
+        let result = tokio::task::spawn_blocking(move || {
+            let _admission = super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
+            job(None)
+        }).await;
         return result_response(result.map_err(|e| io::Error::other(e.to_string())).and_then(|v| v));
     }
     let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(8);
     tokio::task::spawn_blocking(move || {
-        let result = job(Some(&tx))
-            .unwrap_or_else(|error| json!({"success":false,"error":error.to_string()}));
+        let result = (|| {
+            let _admission = super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
+            job(Some(&tx))
+        })().unwrap_or_else(|error| json!({"success":false,"error":error.to_string()}));
         let _ = tx.blocking_send(event_line(json!({"type":"result","result":result})));
     });
     let stream = futures_util::stream::unfold(rx, |mut rx| async {

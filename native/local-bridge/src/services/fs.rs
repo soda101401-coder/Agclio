@@ -363,6 +363,10 @@ fn conflict_response(bytes: Option<Vec<u8>>, removed_message: &str) -> Response 
 }
 
 pub async fn file_save(State(state): State<FsState>, Json(req): Json<FileSaveReq>) -> Response {
+    let _admission = match super::mcp_memory::persistence_scope::acquire_shared_project_use() {
+        Ok(guard) => guard,
+        Err(error) => return super::fs_actions::result_response(Err(error)),
+    };
     let path = match state.resolve_project_path(req.project.as_deref(), &req.path) {
         Ok(path) => path,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
@@ -410,6 +414,10 @@ pub struct FilePatchReq {
 }
 
 pub async fn file_patch(State(state): State<FsState>, Json(req): Json<FilePatchReq>) -> Response {
+    let _admission = match super::mcp_memory::persistence_scope::acquire_shared_project_use() {
+        Ok(guard) => guard,
+        Err(error) => return super::fs_actions::result_response(Err(error)),
+    };
     let path = match state.resolve_project_path(req.project.as_deref(), &req.path) {
         Ok(path) => path,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
@@ -466,6 +474,10 @@ pub struct FileCreateReq {
 }
 
 pub async fn file_create(State(state): State<FsState>, Json(req): Json<FileCreateReq>) -> Response {
+    let _admission = match super::mcp_memory::persistence_scope::acquire_shared_project_use() {
+        Ok(guard) => guard,
+        Err(error) => return super::fs_actions::result_response(Err(error)),
+    };
     let path = match state.resolve_project_path(req.project.as_deref(), &req.path) {
         Ok(path) => path,
         Err(error) => return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error}))).into_response(),
@@ -520,6 +532,7 @@ pub async fn file_delete(State(state): State<FsState>, Json(req): Json<FileDelet
     if targets.len()>1000 { return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":"too many paths"}))).into_response(); }
     let project = req.project.clone();
     let result=tokio::task::spawn_blocking(move || -> io::Result<()> {
+        let _admission = super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
         let mut budget=100_000usize;
         for target in targets {
             let path=state.resolve_project_path(project.as_deref(),&target).map_err(|e|io::Error::new(io::ErrorKind::InvalidInput,e))?;
@@ -531,7 +544,7 @@ pub async fn file_delete(State(state): State<FsState>, Json(req): Json<FileDelet
     match result {
         Ok(Ok(()))=>Json(json!({"success":true})).into_response(),
         Ok(Err(error))=>{
-            let status=match error.kind(){io::ErrorKind::NotFound=>StatusCode::NOT_FOUND,io::ErrorKind::InvalidInput=>StatusCode::BAD_REQUEST,io::ErrorKind::PermissionDenied=>StatusCode::FORBIDDEN,_=>StatusCode::INTERNAL_SERVER_ERROR};
+            let status=match error.kind(){io::ErrorKind::NotFound=>StatusCode::NOT_FOUND,io::ErrorKind::InvalidInput=>StatusCode::BAD_REQUEST,io::ErrorKind::PermissionDenied=>StatusCode::FORBIDDEN,io::ErrorKind::WouldBlock=>StatusCode::CONFLICT,_=>StatusCode::INTERNAL_SERVER_ERROR};
             (status,Json(json!({"success":false,"error":error.to_string()}))).into_response()
         }
         Err(error)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
@@ -550,6 +563,10 @@ pub struct FileRenameReq {
 }
 
 pub async fn file_rename(State(state): State<FsState>, Json(req): Json<FileRenameReq>) -> Response {
+    let _admission = match super::mcp_memory::persistence_scope::acquire_shared_project_use() {
+        Ok(guard) => guard,
+        Err(error) => return super::fs_actions::result_response(Err(error)),
+    };
     let from=match state.resolve_project_path(req.project.as_deref(),&req.old_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
     let to=match state.resolve_project_path(req.project.as_deref(),&req.new_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
     file_rename_under(&state.projects_dir,&from,&to,&to)
@@ -577,7 +594,13 @@ pub(super) fn file_rename_under(root:&Path,from:&Path,to:&Path,displayed:&Path)-
 pub async fn file_copy(State(state): State<FsState>, Json(req): Json<FileRenameReq>) -> Response {
     let from=match state.resolve_project_path(req.project.as_deref(),&req.old_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
     let to=match state.resolve_project_path(req.project.as_deref(),&req.new_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
-    match tokio::task::spawn_blocking(move || file_copy_under(&state.projects_dir,&from,&to,&to)).await {
+    match tokio::task::spawn_blocking(move || {
+        let _admission = match super::mcp_memory::persistence_scope::acquire_shared_project_use() {
+            Ok(guard) => guard,
+            Err(error) => return super::fs_actions::result_response(Err(error)),
+        };
+        file_copy_under(&state.projects_dir,&from,&to,&to)
+    }).await {
         Ok(response)=>response,
         Err(error)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     }
@@ -791,7 +814,10 @@ pub struct UploadReq {
 }
 
 pub async fn upload_base64(State(state): State<FsState>, Json(req): Json<UploadReq>) -> Response {
-    let result = tokio::task::spawn_blocking(move || save_attachment(state, req)).await
+    let result = tokio::task::spawn_blocking(move || {
+        let _admission = super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
+        save_attachment(state, req)
+    }).await
         .map_err(|e| io::Error::other(e.to_string())).and_then(|r| r);
     super::fs_actions::result_response(result)
 }
@@ -933,6 +959,10 @@ pub struct MkdirReq {
 }
 
 pub async fn fs_mkdir(State(state): State<FsState>, Json(req): Json<MkdirReq>) -> Response {
+    let _admission = match super::mcp_memory::persistence_scope::acquire_shared_project_use() {
+        Ok(guard) => guard,
+        Err(error) => return super::fs_actions::result_response(Err(error)),
+    };
     use super::fs_stream::{c_name, open_at};
     use std::{os::fd::AsRawFd, os::unix::fs::OpenOptionsExt};
     let result = (|| -> io::Result<serde_json::Value> {
