@@ -1,0 +1,305 @@
+//! Read existing Go persistence without changing its storage or inferring session identity.
+//! Native snapshots/restores and mutating operations require separate ownership/runtime work.
+use super::{collect_memories, SharedStoreState};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha1::{Digest, Sha1};
+use std::{collections::{BTreeMap, BTreeSet, HashMap}, fs, io, path::{Component, Path, PathBuf}};
+
+type Result<T> = io::Result<T>;
+fn invalid(message: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, message) }
+fn required<'a>(query: &'a HashMap<String, String>, key: &str) -> Result<&'a str> {
+    query.get(key).map(String::as_str).filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("missing {key}")))
+}
+
+// Never follow symlinks in the legacy store or accept absolute/traversing paths from state.
+fn regular(root: &Path, relative: &Path) -> Result<PathBuf> {
+    let mut path = root.to_path_buf();
+    let mut components = relative.components().peekable();
+    if components.peek().is_none() { return Err(invalid("empty store path")); }
+    while let Some(component) = components.next() {
+        let Component::Normal(name) = component else { return Err(invalid("unsafe store path")); };
+        path.push(name);
+        let meta = fs::symlink_metadata(&path)?;
+        if (components.peek().is_some() && !meta.is_dir()) ||
+            (components.peek().is_none() && !meta.is_file()) {
+            return Err(invalid("store path is not a regular file"));
+        }
+    }
+    Ok(path)
+}
+fn json_file<T: serde::de::DeserializeOwned>(root: &Path, path: &Path) -> Result<Option<T>> {
+    match regular(root, path) {
+        Ok(file) => serde_json::from_slice(&fs::read(file)?).map(Some).map_err(io::Error::other),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+#[derive(Default, Deserialize)]
+struct HistoryState {
+    #[serde(default)]
+    chats: BTreeMap<String, ChatEntry>,
+    #[serde(default)]
+    applied: BTreeMap<String, Value>,
+    #[serde(default)]
+    excluded: BTreeMap<String, i64>,
+}
+#[derive(Deserialize)]
+struct ChatEntry {
+    file: String,
+    title: String,
+    agent: String,
+    project: String,
+    started: i64,
+    updated: i64,
+    #[serde(default)]
+    edited: bool,
+}
+fn history_state(state: &SharedStoreState) -> Result<HistoryState> {
+    let saved = json_file(&state.home_dir, Path::new(".antigem_bridge/memory/state.json"))?;
+    if saved.is_none() {
+        // An existing archive without its mapping cannot safely be assigned chat IDs.
+        let directory = state.memory_root().join("history");
+        match fs::read_dir(directory) {
+            Ok(mut entries) if entries.next().is_some() => return Err(invalid("history exists without state.json")),
+            Ok(_) => {},
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(saved.unwrap_or_default())
+}
+fn chat_file(state: &SharedStoreState, entry: &ChatEntry) -> Result<PathBuf> {
+    let segments: Vec<_> = entry.file.split('/').collect();
+    if segments.len() != 3 || segments[0] != "history" ||
+        segments.iter().any(|s| s.is_empty() || *s == "." || *s == ".." || s.contains('\\')) ||
+        !segments[2].ends_with(".md") || segments[2].eq_ignore_ascii_case("INDEX.md") {
+        return Err(invalid("invalid legacy history file"));
+    }
+    regular(&state.home_dir, &Path::new(".antigem/memory").join(&entry.file))
+}
+fn chat_value(state: &SharedStoreState, id: &str, entry: &ChatEntry) -> Result<Value> {
+    let path = chat_file(state, entry)?;
+    Ok(json!({"chat_id": id, "title": entry.title, "agent": entry.agent, "project": entry.project,
+        "file": entry.file, "path": path, "started": entry.started, "updated": entry.updated,
+        "edited": entry.edited, "size": fs::metadata(&path)?.len()}))
+}
+fn project_path(state: &SharedStoreState, input: &str) -> Result<String> {
+    let input = input.trim().strip_prefix("file://").unwrap_or(input.trim()).trim();
+    if input.is_empty() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "missing project")); }
+    let path = if input == "~" { state.home_dir.clone() }
+        else if let Some(relative) = input.strip_prefix("~/") { state.home_dir.join(relative) }
+        else { PathBuf::from(input) };
+    if !path.is_absolute() || path.components().any(|c| c == Component::ParentDir) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "project must be an absolute normalized path"));
+    }
+    // Keep the recorded identity when a project no longer exists.
+    let path = match fs::canonicalize(&path) {
+        Ok(p) => p,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => path,
+        Err(e) => return Err(e),
+    };
+    path.to_str().map(str::to_owned).ok_or_else(|| invalid("invalid project path encoding"))
+}
+fn words(value: &str) -> BTreeSet<String> {
+    value.to_lowercase().split(|c: char| !c.is_alphanumeric())
+        .filter(|s| s.chars().count() >= 3).map(str::to_owned).collect()
+}
+pub(super) fn memory_read(state: &SharedStoreState, route: &str, query: &HashMap<String, String>) -> Result<Value> {
+    let saved = history_state(state)?;
+    match route {
+        "history/list" => {
+            let mut chats = Vec::new();
+            for (id, entry) in &saved.chats {
+                if saved.excluded.contains_key(id) { continue; }
+                chats.push(chat_value(state, id, entry)?);
+            }
+            chats.sort_by_key(|c| std::cmp::Reverse(c["updated"].as_i64().unwrap_or(0)));
+            Ok(json!({"success": true, "chats": chats}))
+        }
+        "history/get" => {
+            let id = required(query, "chat_id")?;
+            let entry = saved.chats.get(id).filter(|_| !saved.excluded.contains_key(id))
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "this chat has no saved history"))?;
+            let text = fs::read_to_string(chat_file(state, entry)?)?;
+            Ok(json!({"success": true, "chat": chat_value(state, id, entry)?, "text": text}))
+        }
+        "applied" => {
+            let key = required(query, "key")?;
+            let mut applied = json!({"key": key, "found": false});
+            if let Some(record) = saved.applied.get(key) {
+                if !record.is_object() { return Err(invalid("invalid applied memory record")); }
+                applied["found"] = json!(true);
+                // Do not disclose the stored before-images or internal state.
+                for field in ["action", "id", "description", "error", "undone", "at"] {
+                    if let Some(value) = record.get(field) { applied[field] = value.clone(); }
+                }
+            }
+            Ok(json!({"success": true, "applied": applied}))
+        }
+        "search" => {
+            let terms = words(query.get("q").map(String::as_str).unwrap_or(""));
+            let project = query.get("project").filter(|s| !s.trim().is_empty())
+                .map(|p| project_path(state, p)).transpose()?;
+            let matches_project = |p: &str| project.as_ref().is_none_or(|wanted| wanted == p);
+            let mut memories: Vec<_> = collect_memories(&state.memory_root()).into_iter()
+                .filter(|m| m.scope == "global" || matches_project(&m.project))
+                .filter_map(|m| {
+                    let head = words(&format!("{} {}", m.file, m.description));
+                    let body = words(&m.text);
+                    let score: usize = terms.iter().map(|w| if head.contains(w) { 3 }
+                        else if body.contains(w) { 1 } else { 0 }).sum();
+                    (score > 0).then_some((score, m))
+                }).collect();
+            memories.sort_by_key(|(score, m)| (std::cmp::Reverse(*score), std::cmp::Reverse(m.updated)));
+            let mut history = Vec::new();
+            if !terms.is_empty() {
+                for (id, entry) in &saved.chats {
+                    if saved.excluded.contains_key(id) || !matches_project(&entry.project) { continue; }
+                    let text = fs::read_to_string(chat_file(state, entry)?)?;
+                    let lower = text.to_lowercase();
+                    let score: usize = terms.iter().map(|w| lower.matches(w.as_str()).count()).sum();
+                    if score == 0 { continue; }
+                    // Locate the snippet in the same Unicode string that was searched; no byte slicing.
+                    let first = terms.iter().filter_map(|w| lower.find(w.as_str())).min().unwrap_or(0);
+                    let start = lower[..first].chars().count().saturating_sub(50);
+                    let snippet: String = text.chars().skip(start).take(180).collect();
+                    let mut hit = chat_value(state, id, entry)?;
+                    hit["snippet"] = json!(snippet.split_whitespace().collect::<Vec<_>>().join(" "));
+                    hit["score"] = json!(score);
+                    history.push(hit);
+                }
+            }
+            history.sort_by_key(|h| (std::cmp::Reverse(h["score"].as_u64().unwrap_or(0)),
+                std::cmp::Reverse(h["updated"].as_i64().unwrap_or(0))));
+            history.truncate(20);
+            Ok(json!({"success": true, "memories": memories.into_iter().map(|(_,m)| m).collect::<Vec<_>>(),
+                "history": history}))
+        }
+        _ => Err(invalid("unsupported memory read")),
+    }
+}
+
+#[derive(Deserialize)]
+struct CheckpointUnit {
+    #[serde(default)]
+    skipped: Vec<String>,
+}
+#[derive(Deserialize)]
+struct CheckpointRecord {
+    id: String,
+    time: i64,
+    kind: String,
+    #[serde(default)]
+    keys: Vec<String>,
+    units: Vec<CheckpointUnit>,
+    #[serde(flatten)]
+    fields: BTreeMap<String, Value>,
+}
+impl CheckpointRecord {
+    fn summary(&self) -> Value {
+        let mut out = json!({"id": self.id, "time": self.time, "kind": self.kind,
+            "repos": self.units.len(), "skipped": self.units.iter().map(|u| u.skipped.len()).sum::<usize>()});
+        for name in ["agent","chat_id","title","mid_turn","late","took_ms","restored_from"] {
+            if let Some(v) = self.fields.get(name) { out[name] = v.clone(); }
+        }
+        out
+    }
+}
+fn checkpoint_records(state: &SharedStoreState, input: &str) -> Result<Vec<CheckpointRecord>> {
+    let project = project_path(state, input)?;
+    let hash = hex::encode(Sha1::digest(project.as_bytes()));
+    let directory = Path::new(".antigem_bridge/checkpoints/projects").join(&hash[..16]);
+    let meta: Option<Value> = json_file(&state.home_dir, &directory.join("project.json"))?;
+    if let Some(meta) = meta {
+        if meta.get("path").and_then(Value::as_str) != Some(project.as_str()) {
+            return Err(invalid("checkpoint project identity mismatch"));
+        }
+    } else {
+        match fs::symlink_metadata(state.home_dir.join(&directory)) {
+            Ok(_) => return Err(invalid("checkpoint project metadata missing")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        }
+    }
+    let mut records: Vec<CheckpointRecord> = json_file(&state.home_dir, &directory.join("records.json"))?
+        .unwrap_or_default();
+    records.sort_by_key(|r| std::cmp::Reverse(r.time));
+    Ok(records)
+}
+pub(super) fn checkpoint_history(state: &SharedStoreState, query: &HashMap<String, String>) -> Result<Value> {
+    let records = checkpoint_records(state, required(query, "project")?)?;
+    let limit = query.get("limit").and_then(|s| s.parse::<usize>().ok()).filter(|n| *n > 0)
+        .unwrap_or(records.len());
+    Ok(json!({"success": true, "checkpoints": records.iter().take(limit).map(CheckpointRecord::summary).collect::<Vec<_>>()}))
+}
+pub(super) fn checkpoint_lookup(state: &SharedStoreState, body: &Value) -> Result<Value> {
+    let project = body.get("project").and_then(Value::as_str).ok_or_else(|| invalid("missing project"))?;
+    let keys = body.get("keys").and_then(Value::as_array).ok_or_else(|| invalid("missing keys"))?;
+    let keys: BTreeSet<&str> = keys.iter().map(|key| key.as_str().ok_or_else(|| invalid("invalid key")))
+        .collect::<Result<_>>()?;
+    let mut out = BTreeMap::new();
+    for record in checkpoint_records(state, project)? {
+        if record.kind != "turn" { continue; }
+        for key in &record.keys {
+            if keys.contains(key.as_str()) { out.entry(key.clone()).or_insert_with(|| record.summary()); }
+        }
+    }
+    Ok(json!({"success": true, "checkpoints": out}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reads_existing_history_without_changing_state() {
+        let home = tempfile::tempdir().unwrap();
+        let state = SharedStoreState { home_dir: home.path().into() };
+        let file = home.path().join(".antigem/memory/history/no-project/chat.md");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "# preserved\n\n中文 searchable text").unwrap();
+        let path = home.path().join(".antigem_bridge/memory/state.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let original = json!({"chats":{"a":{"file":"history/no-project/chat.md","title":"preserved",
+            "agent":"codex","project":"","started":1,"updated":2,"turns":3,"edited":true}},
+            "applied":{},"excluded":{}});
+        fs::write(&path, original.to_string()).unwrap();
+        let reply = memory_read(&state,"history/get",&HashMap::from([("chat_id".into(),"a".into())])).unwrap();
+        assert_eq!(reply["chat"]["edited"], true);
+        assert_eq!(reply["text"], "# preserved\n\n中文 searchable text");
+        assert_eq!(fs::read_to_string(&path).unwrap(), original.to_string());
+        fs::write(&path, "{broken").unwrap();
+        assert!(memory_read(&state,"history/list",&HashMap::new()).is_err());
+    }
+    #[test]
+    fn checkpoint_lookup_keeps_newest_turn_and_legacy_counts() {
+        let home = tempfile::tempdir().unwrap();
+        let state = SharedStoreState { home_dir: home.path().into() };
+        let project = home.path().canonicalize().unwrap().join("gone");
+        let project = project.to_str().unwrap();
+        let hash = hex::encode(Sha1::digest(project.as_bytes()));
+        let dir = home.path().join(".antigem_bridge/checkpoints/projects").join(&hash[..16]);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("project.json"),json!({"path":project}).to_string()).unwrap();
+        fs::write(dir.join("records.json"),json!([
+            {"id":"a","time":1,"kind":"turn","keys":["k"],"units":[{}]},
+            {"id":"b","time":2,"kind":"turn","keys":["k"],"units":[{"skipped":["big"]}]}
+        ]).to_string()).unwrap();
+        let reply=checkpoint_lookup(&state,&json!({"project":project,"keys":["k"]})).unwrap();
+        assert_eq!(reply["checkpoints"]["k"]["id"],"b");
+        assert_eq!(reply["checkpoints"]["k"]["skipped"],1);
+    }
+    #[test]
+    fn rejects_traversal_and_symlink_in_saved_history() {
+        let home = tempfile::tempdir().unwrap();
+        let state = SharedStoreState { home_dir: home.path().into() };
+        let entry = ChatEntry {file:"history/../private.md".into(), title:"".into(),agent:"".into(),
+            project:"".into(),started:0,updated:0,edited:false};
+        assert!(chat_file(&state,&entry).is_err());
+        let dir = home.path().join(".antigem/memory");
+        fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(home.path(),dir.join("history")).unwrap();
+        assert!(regular(home.path(),Path::new(".antigem/memory/history/test.md")).is_err());
+    }
+}

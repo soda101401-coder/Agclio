@@ -104,3 +104,7 @@ Codex 原生 MCP 状态读取不再把存在配置或空错误推断为已连接
 - `/api/search` 独立于 `/api/fs/search`，使用已有 regex 依赖匹配 UTF-8 内容，返回 IdeApiClient 所需 `path/lineNumber/lineText` 数组；RustPublicServices 映射共享项目路径。限制文件大小、扫描和返回量，跳过符号链接；未复刻 ripgrep 的 gitignore 规则，取消/截断提示尚未接入前端。
 - `/api/projects/create` 接入空项目及 Python、Node、Web、C++、Kotlin 模板，共享项目树内自定义父目录；拒绝覆盖现有项目，原子保存自定义项目登记。外部目录及 Guest 私有目录仍未开放。
 - 完整 `/api/fs/*`、二进制流、公共附件/Artifact、Git clone/凭据及其他调用方仍待完成契约适配、权限、进度和取消。保留 Go 路由。未构建、未运行测试。
+
+### 公共持久化：旧数据只读接续
+
+Rust standalone 路由现在直接读取既有 `.antigem_bridge/memory/state.json` 的 chats、excluded、applied 映射及 `.antigem/memory/history` Markdown；接通 history/list、history/get、applied 和 search。Checkpoint history/lookup 读取原 SHA-1 项目目录、project.json、records.json，按旧 Summary 形状返回真实数据，不生成新快照或替换 Git 对象库。损坏 JSON、路径越界、历史文件缺失均报错；历史搜索保留项目范围，但分词策略不是 Go 的完整同义实现。旧自动上下文注入和同步继续暂停。此阶段只读：未完成手动写入、删除、导入导出、项目绑定、快照、恢复、跨运行环境身份绑定及 Android 主动路由切换。不能据此移除 Go 数据服务。已添加源码 fixture，禁止构建和运行测试，待后续验收。

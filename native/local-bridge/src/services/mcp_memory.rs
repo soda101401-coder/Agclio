@@ -1,10 +1,13 @@
 use axum::{
-    extract::{Path as AxumPath, State},
+    extract::{Path as AxumPath, Query, State},
     http::{Method, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
 use serde::Serialize;
+use std::collections::HashMap;
+#[path = "legacy_persistence.rs"]
+mod legacy_persistence;
 use serde_json::{json, Value};
 use std::{
     fs::{self, OpenOptions},
@@ -244,6 +247,20 @@ fn collect_memories(root: &Path) -> Vec<MemoryItem> {
     items
 }
 
+fn persistence_reply(result: io::Result<Value>) -> Response {
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => {
+            let status = match e.kind() {
+                io::ErrorKind::InvalidInput => StatusCode::BAD_REQUEST,
+                io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            (status, Json(json!({"success": false, "error": e.to_string()}))).into_response()
+        }
+    }
+}
+
 fn pending(domain: &str, route: &str) -> Response {
     (StatusCode::NOT_IMPLEMENTED, Json(json!({
         "success": false, "error": format!("{domain}/{route} migration incomplete"),
@@ -255,6 +272,7 @@ pub async fn memory_dispatch(
     State(state): State<SharedStoreState>,
     method: Method,
     AxumPath(route): AxumPath<String>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let root = state.memory_root();
     let route = route.trim_matches('/');
@@ -265,7 +283,9 @@ pub async fn memory_dispatch(
         // These operations require the original front matter, INDEX and applied/history
         // state semantics. Never overwrite existing memory with the incomplete port.
         ("POST", "save" | "delete" | "context" | "sync" | "undo" | "history/save" | "history/delete" | "history/clear")
-        | ("GET", "search" | "applied" | "history/list" | "history/get") => pending("memory", route),
+            => pending("memory", route),
+        ("GET", "search" | "applied" | "history/list" | "history/get") =>
+            persistence_reply(legacy_persistence::memory_read(&state, route, &query)),
         _ => (StatusCode::NOT_FOUND, Json(json!({"success": false, "error": format!("unknown memory call: {route}")}))).into_response(),
     }
 }
@@ -278,6 +298,8 @@ pub async fn checkpoints_dispatch(
     State(state): State<SharedStoreState>,
     method: Method,
     AxumPath(route): AxumPath<String>,
+    Query(query): Query<HashMap<String, String>>,
+    body: Option<Json<Value>>,
 ) -> Response {
     let settings_file = state.checkpoints_root().join("settings.json");
     let route = route.trim_matches('/');
@@ -305,8 +327,13 @@ pub async fn checkpoints_dispatch(
             }
             Json(json!({"success": true, "settings": settings})).into_response()
         }
-        ("POST", "settings" | "project" | "lookup" | "turn" | "bind" | "preview" | "restore" | "diff" | "delete")
-        | ("GET", "project" | "projects" | "history") => pending("checkpoints", route),
+        ("GET", "history") => persistence_reply(legacy_persistence::checkpoint_history(&state, &query)),
+        ("POST", "lookup") => match body {
+            Some(Json(body)) => persistence_reply(legacy_persistence::checkpoint_lookup(&state, &body)),
+            None => (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":"missing JSON body"}))).into_response(),
+        },
+        ("POST", "settings" | "project" | "turn" | "bind" | "preview" | "restore" | "diff" | "delete")
+        | ("GET", "project" | "projects") => pending("checkpoints", route),
         _ => (StatusCode::NOT_FOUND, Json(json!({"success": false, "error": format!("unknown checkpoints call: {route}")}))).into_response(),
     }
 }
