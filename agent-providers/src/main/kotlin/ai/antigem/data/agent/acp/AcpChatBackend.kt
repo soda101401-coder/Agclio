@@ -174,6 +174,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         var lastCheckpoint = 0L
         var backgroundMessageId: String? = null
         var pendingSessionUpdates: List<JsonObject>? = null
+        // Live events after the ordered setup response must not enter LOAD history.
+        var pendingLiveSessionUpdates: MutableList<JsonObject>? = null
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -1409,8 +1411,28 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             // third-party filter metadata or inject client tools, even on restore.
             val mcpServers = if (record.provider.id == "agy") JsonArray(emptyList())
                 else record.provider.mcpServers
-            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, mcpServers)
-                else client.newSession(directory, mcpServers)
+            // RESUME does not replay history. Keep its early events for the live reducer.
+            // LOAD replays until its successful response, which is observed on the
+            // transport reader before any following notification.
+            if (record.provider.id == "agy" && executor.restoring && !client.canLoadSession) {
+                executor.pendingLiveSessionUpdates = mutableListOf()
+            }
+            val onSetupResponse: suspend (JsonObject) -> Unit = { response ->
+                withContext(Dispatchers.Main.immediate) {
+                    check(executors[id] === executor && executor.connectionRevision == revision) {
+                        "ACP 会话连接已失效"
+                    }
+                    val returnedId = response.str("sessionId") ?: conversation.sessionId.takeIf { executor.restoring }
+                    require(!returnedId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
+                    check(record.provider.id != "agy" || !executor.restoring || returnedId == conversation.sessionId) {
+                        "AGY 恢复返回了不同的原生会话标识"
+                    }
+                    if (executor.pendingLiveSessionUpdates == null) executor.pendingLiveSessionUpdates = mutableListOf()
+                }
+            }
+            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, mcpServers,
+                onSetupResponse = onSetupResponse)
+                else client.newSession(directory, mcpServers, onSetupResponse = onSetupResponse)
             val sessionId = setup.str("sessionId") ?: conversation.sessionId.takeIf { executor.restoring }
             require(!sessionId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
             check(record.provider.id != "agy" || !executor.restoring || sessionId == conversation.sessionId) {
@@ -1445,11 +1467,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 ))
             }
             val pendingUpdates = executor.pendingSessionUpdates.orEmpty()
+            val pendingLiveUpdates = executor.pendingLiveSessionUpdates.orEmpty()
             executor.pendingSessionUpdates = null
-            for (envelope in pendingUpdates) {
+            executor.pendingLiveSessionUpdates = null
+            executor.restoring = false
+            executor.client = client
+            // Publish the native identity and reconcile history first. The live
+            // queue then goes through the ordinary reducer in transport order.
+            for (envelope in pendingUpdates + pendingLiveUpdates) {
                 if (acpEnvelopeHasSession(envelope, sessionId)) update(id, executor, envelope)
             }
-            executor.client = client
             return client
         } catch (failure: Exception) {
             if (record.provider.id == "agy" && RuntimeEnvironments.current(app).id == runtime.id &&
@@ -1464,6 +1491,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         } finally {
             executor.restoring = false
             executor.pendingSessionUpdates = null
+            executor.pendingLiveSessionUpdates = null
             executor.replay.clear()
         }
     }
@@ -1571,6 +1599,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
         val params = envelope.obj("params")
         val update = params?.obj("update")
+        if (envelope.str("method") == "session/update" && executor.pendingLiveSessionUpdates != null) {
+            executor.pendingLiveSessionUpdates?.add(envelope)
+            return
+        }
         if (envelope.str("method") == "session/update" && executor.pendingSessionUpdates != null) {
             // Session setup may emit usage/config updates before returning its ID.
             // Keep them separate until the replacement session actually succeeds.
@@ -1617,7 +1649,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         .copy(isStreaming = original.isStreaming)
                 }
                 foreground -> reduce(transcript.messages, update)
-                transcript.provider.id == "agy" && !state.connecting &&
+                transcript.provider.id == "agy" && (!state.connecting || executor.client?.isOpen == true) &&
                     update.str("sessionUpdate") in setOf("agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan") -> {
                     // AGY can report background work after the foreground prompt has ended.
                     // Do not reopen or overwrite its completed prompt/usage.
