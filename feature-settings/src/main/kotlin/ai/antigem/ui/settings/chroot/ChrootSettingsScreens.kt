@@ -653,16 +653,15 @@ fun ChrootManageScreen(
         }
 
         // ---------------- repair, about
-        ChrootSection("修复", "重新配置网络组、用户（Agclio 的 uid）、DNS 和桥接", DsRoundedIcons.AutoFix, AppColors.accentAlt, cardBg, cardBorder) {
+        ChrootSection("修复", "重新配置网络组、用户（Agclio 的 uid）和 DNS", DsRoundedIcons.AutoFix, AppColors.accentAlt, cardBg, cardBorder) {
             DsButton(
                 text = "修复",
                 kind = DsButtonKind.SECONDARY,
                 minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     ChrootManager.runTask(context, "正在修复 ${install.name}") { log ->
-                        val st = ChrootManager.start(context, install, withBridge = true, onLine = log)
+                        val st = ChrootManager.start(context, install, withBridge = false, onLine = log)
                         if (!st.ok) return@runTask ChrootManager.SuResult(1, emptyList(), st.message)
-                        log("== the bridge: ${if (st.bridgeUpdated) "updated" else "current"}")
                         ChrootManager.execAsRoot(
                             context, install.path,
                             ChrootScripts.userScript(install.user, android.os.Process.myUid(), "", sudoNoPassword = true, keepSudoers = true), log
