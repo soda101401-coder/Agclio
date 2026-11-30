@@ -995,6 +995,30 @@ mod editor_tests {
     use tempfile::TempDir;
 
     #[tokio::test]
+    async fn scoped_editor_returns_display_paths_and_patches_under_root() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("sample.txt");
+        fs::write(&file, "alpha\nbeta").unwrap();
+        let display = Path::new("/@agclio-guest/agclio-test/1:2/root");
+        let response = file_tree_under(&root,&root,display,2,true);
+        assert_eq!(response.status(),StatusCode::OK);
+        let bytes=to_bytes(response.into_body(),65536).await.unwrap();
+        let nodes:serde_json::Value=serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(nodes[0]["path"],json!(display.join("sample.txt")));
+        let response=content_search_under(&root,&root,display,"beta",10);
+        let bytes=to_bytes(response.into_body(),65536).await.unwrap();
+        let matches:serde_json::Value=serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(matches[0]["path"],json!(display.join("sample.txt")));
+        let response=file_patch_under(&root,&file,&display.join("sample.txt"),FilePatchReq{
+            project:None,path:display.join("sample.txt").to_string_lossy().into_owned(),
+            old_text:None,new_text:None,start_line:Some(2),end_line:Some(2),replacement:Some("gamma".into()),
+        });
+        assert_eq!(response.status(),StatusCode::OK);
+        assert_eq!(fs::read_to_string(&file).unwrap(),"alpha\ngamma");
+    }
+
+    #[tokio::test]
     async fn editor_save_conflicts_and_preserves_existing_content() {
         let dir = TempDir::new().unwrap();
         let file = dir.path().join("sample.txt");
