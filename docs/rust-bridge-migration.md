@@ -242,3 +242,5 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 ### 公共文件传输实时反馈
 - 现有 `/api/fs/transfer` 保持 JSON 响应，供 clone 原子发布及旧客户端使用；Android 本地 Rust 文件管理器通过 `Accept: application/x-ndjson` 协商同一接口的进度/最终结果流，不新增任务服务或依赖。进度显示真实写入暂存文件的字节数、已处理顶层项目数；目录总字节未预扫描，不伪造百分比。Tokio `spawn_blocking` 无法直接中止，流关闭通过有界 mpsc receiver 断开通知，复制每 64 KiB、目录递归及发布前协作检查；未发布暂存由 Stage 清理，已发布项保留。取消不是事务回滚，阻塞 I/O、fsync 或已进入 rename 的操作不能立即中止。旧 Go、远程与 PhoneSource 保留既有协议行为。
 - 参考 https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html 和 https://github.com/rclone/rclone/blob/master/docs/content/docs.md 。未构建、未运行测试。
+
+- 复核补充：项目注册原 `shared_project_path` 引用改为共享目录描述符校验；模板在私有 Stage 内完整写入并同步后以不覆盖的原子 rename 发布，登记失败时明确返回已创建路径，避免删除可能已经被 Agent 打开的项目。进度流请求环境发生切换时拒绝降级到旧 Go 写操作；迟到的进度只更新所属 UI Job。未构建、未运行测试。

@@ -594,9 +594,16 @@ fun FileExplorer(
                 !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
             runOp(if (move) context.getString(R.string.workspace_file_moving, noun, where) else context.getString(R.string.workspace_file_copying, noun, where), {
                 if (across) CrossTransfer.run(from, items, dest, move, policy ?: ConflictPolicy.RENAME) { busyProgress = it }
-                else if (streaming) FileExplorerApi.transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME) { p ->
-                    val bytes = android.text.format.Formatter.formatShortFileSize(context, p.bytesCopied)
-                    busyTransferDetail = p.processed.toString() + "/" + p.total + " · " + bytes
+                else if (streaming) {
+                    val operation = currentCoroutineContext()[Job]
+                    FileExplorerApi.transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME) { p ->
+                        scope.launch {
+                            if (busyTransferJob === operation && operation?.isActive == true) {
+                                val bytes = android.text.format.Formatter.formatShortFileSize(context, p.bytesCopied)
+                                busyTransferDetail = p.processed.toString() + "/" + p.total + " · " + bytes
+                            }
+                        }
+                    }
                 }
                 else ExplorerSource.of(to).transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME)
             }, cancelable = streaming) { r ->

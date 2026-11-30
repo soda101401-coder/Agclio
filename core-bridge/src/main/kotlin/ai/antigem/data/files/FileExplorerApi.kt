@@ -111,6 +111,10 @@ object FileExplorerApi {
                     ai.antigem.data.local.RustPublicServices.ExplorerRequest::class.java,
                     ai.antigem.data.local.RustPublicServices.ExplorerRequest).build()
                 ai.antigem.data.local.RustPublicServices.route(request)?.let { return@addInterceptor chain.proceed(it) }
+                if (request.url.encodedPath == "/api/fs/transfer" &&
+                    request.header("Accept") == "application/x-ndjson") {
+                    throw java.io.IOException("运行环境已切换，取消本地文件传输。")
+                }
                 // Public media URLs may be external. Never send bridge credentials
                 // to an unrelated origin (or let an external redirect inherit them).
                 if (!AuthPreferences.isBridgeUrl(request.url.toString())) return@addInterceptor chain.proceed(request)
@@ -246,8 +250,11 @@ object FileExplorerApi {
     ): FsResult {
         val payload = JSONObject().put("sources", JSONArray(sources)).put("targetDir", targetDir)
             .put("move", move).put("conflict", conflict.wire)
-        if (onProgress == null || !ai.antigem.data.local.RustPublicServices.active() || AuthPreferences.isRemoteEndpoint()) {
+        if (onProgress == null) {
             return post("/api/fs/transfer", payload).let { (c, o) -> batch(c, o, sources.size) }
+        }
+        if (!ai.antigem.data.local.RustPublicServices.active() || AuthPreferences.isRemoteEndpoint()) {
+            return FsResult(false, error = "运行环境已切换，请重新发起传输。")
         }
         val request = Request.Builder().url(base + "/api/fs/transfer")
             .header("Accept", "application/x-ndjson").post(payload.toString().toRequestBody(JSON)).build()
