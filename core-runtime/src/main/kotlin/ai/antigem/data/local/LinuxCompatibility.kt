@@ -8,15 +8,21 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 internal object LinuxCompatibility {
-    private data class Key(val device: String, val files: List<Stamp>)
+    private data class Key(
+        val device: String, val kernel: String?, val abi: List<String>, val pageSize: Long?,
+        val files: List<Stamp>
+    )
     private data class Stamp(val path: String, val length: Long, val modified: Long)
 
     private val environmentModes = ConcurrentHashMap<Key, Boolean>()
     private data class NodeResult(val flags: Map<String, String>?)
     private val nodeModes = ConcurrentHashMap<Key, NodeResult>()
 
-    private fun key(vararg files: File) = Key(Build.FINGERPRINT,
-        files.map { Stamp(it.absolutePath, it.length(), it.lastModified()) })
+    private fun key(vararg files: File) = Key(
+        Build.FINGERPRINT, System.getProperty("os.version"), Build.SUPPORTED_ABIS.toList(),
+        runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrNull(),
+        files.map { Stamp(it.absolutePath, it.length(), it.lastModified()) }
+    )
 
     fun prootMode(context: Context, root: File, executor: File, loader: File,
         plan: (Boolean, List<String>) -> LocalPtyLaunch): Boolean {

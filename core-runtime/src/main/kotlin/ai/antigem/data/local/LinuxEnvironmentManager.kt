@@ -81,14 +81,18 @@ object LinuxEnvironmentManager {
     fun supported(context: Context): Boolean =
         canInstall() && LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.CREST)
 
-    fun installed(context: Context, distro: LinuxTerminalRuntime): Boolean = runCatching {
+    /** The installed image is independent of the current APK image catalog. */
+    fun installedImage(context: Context, distro: LinuxTerminalRuntime): String? = runCatching {
         val dir = location(context, distro).toPath()
         val marker = dir.resolve("image")
-        Files.isDirectory(dir, NOFOLLOW_LINKS) &&
-            Files.isDirectory(dir.resolve("rootfs"), NOFOLLOW_LINKS) &&
-            Files.isRegularFile(marker, NOFOLLOW_LINKS) &&
-            Files.size(marker) in 1..256 && Files.readString(marker).trim() == distro.image
-    }.getOrDefault(false)
+        if (!Files.isDirectory(dir, NOFOLLOW_LINKS) ||
+            !Files.isDirectory(dir.resolve("rootfs"), NOFOLLOW_LINKS) ||
+            !Files.isRegularFile(marker, NOFOLLOW_LINKS) ||
+            Files.size(marker) !in 1..256) null
+        else Files.readString(marker).trim().takeIf { LinuxSystemBindings.validInstalledImage(it, distro.image) }
+    }.getOrNull()
+
+    fun installed(context: Context, distro: LinuxTerminalRuntime): Boolean = installedImage(context, distro) != null
 
     private fun update(distro: LinuxTerminalRuntime, status: LinuxInstallStatus) = synchronized(lock) {
         _states.value = _states.value + (distro to status)
@@ -441,8 +445,14 @@ object LinuxEnvironmentManager {
         val effectiveGuestEnv = if (compatibility && libc == RuntimeLibc.GLIBC && guestEnv["GLIBC_TUNABLES"] == null)
             guestEnv + ("GLIBC_TUNABLES" to "glibc.pthread.rseq=0")
         else guestEnv
+        val procBinds = LinuxSystemBindings.prepareProcFallbacks(
+            root, File("/proc"), LinuxSystemBindings.bootTimeSeconds)
         val args = buildList {
-            addAll(listOf("proot", "-r", root.absolutePath, "-b", "/dev", "-b", "/proc"))
+            addAll(listOf("proot", "-r", root.absolutePath))
+            LinuxSystemBindings.deviceBinds(File("/dev")).forEach { addAll(listOf("-b", it)) }
+            // Preserve live process directories; overlay only unreadable global entries.
+            addAll(listOf("-b", "/proc"))
+            procBinds.forEach { addAll(listOf("-b", it)) }
             addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
             if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
             if (resolver.isNotEmpty()) addAll(listOf("-b", "$resolver:/etc/resolv.conf"))

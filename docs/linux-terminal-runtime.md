@@ -38,3 +38,27 @@ Android 17 上按 Default / file-backed / PRoot 交替测量，各运行 10 次�
 ### 宿主执行与兼容性分工
 
 独立 ARM64 镜像安装不再依赖任何兼容执行器是否存在。AndroidHostRuntime 提供系统 Shell、明确的宿主环境变量与原生 stdio；RustProcessRuntime 负责通用监管、握手及管道，Termux 仅负责自身的路径及环境适配。独立 Linux 的 PTY 和 stdio 共享同一个启动计划，Crest 默认模式只是现阶段实验适配，后续替换兼容组件无需更改镜像安装器和进程管理。Android 原生 Shell 使用 APP UID；没有 Termux 时优先进入系统 Shell，已安装 Termux 时原默认路径不变。旧版无 Rust 的 APK 仍可使用 JNI 直接启动系统 Shell；打包 Rust 时使用 owned PTY。独立 Linux 仍须 Rust/Crest 都可用才允许启动。新增终端不是全局 Agent 切换。待真机核对纯净安装、系统 Shell、独立 Linux 及旧 Termux 路径。
+
+
+## 独立 Linux 系统适配：现行开发记录
+
+本节覆盖上文早期试验描述中已变化的独立环境行为。独立 rootfs 不依赖 Termux；默认执行策略使用 Crest，要求 kernel-exec 的命令使用 APK 内固定 PRoot。PTY 与 stdio 共享 AndroidHostRuntime/Rust 监管和 LinuxEnvironmentManager 启动计划。共享组件及旧 Termux 容器继续使用既有路径。PRoot/Crest 共享应用 UID 和宿主内核，设备映射白名单不是强隔离边界。
+
+### 第一阶段：本轮实际实现
+
+- PRoot 仅映射 null、zero、random、urandom、tty、ptmx、pts 中存在的宿主设备；不再默认绑定整个 /dev。保留真实 /proc 及进程目录。仅在 stat/loadavg 无法读取时按环境在 rootfs 同级 proc-compat 生成兼容文件。btime 由 Android elapsedRealtime 推导，CPU/load 等字段为合成占位，不可用于资源监控。未迁入任何第三方补丁。Crest 保持原有合成 proc/dev 行为。
+- 兼容探测缓存增加内核、ABI、页面大小维度，继续使用原有文件元数据和设备指纹，不引入第二套探测器。
+- 安装标记按发行版与标签、合法摘要识别；同标签旧摘要仍算已安装。实际旧镜像信息通过 installedImage 返回，未实现升级事务或完整 UI。
+- 新增 LinuxSystemBindingsTest：设备白名单、按需 proc overlay、符号链接目录拒绝、旧镜像识别。测试源码尚未运行。
+
+### 上游依据与版本
+
+- Horus MIT（Copyright 2026 0x1379）：https://github.com/scarif-labs/horus/tree/2537d3f535a95940d25c9d1ad383e03f24075dfd ，已阅读 ProotSessionLauncher 的设备映射、proc 读取检测、resolver 写入及 TerminalSessionService 默认网络回调，及 ProotSessionLauncherTest 中相应测试；本轮独立实现白名单及必要 proc 补偿，不逐字迁入源码。Horus PRoot patch 已查看涉及 tracee、syscall、seccomp、fake_id0、link2symlink、sysvipc、socket、exit_status 的文件范围，尚未逐项与当前版本比对，不作为已迁入补丁。
+- Termux PRoot CLI： https://github.com/termux/proot/tree/c0b2d098469a64a88c0a7e240b1a1dc252988cdb ，检查 src/cli/cli.c 的绑定初始化。APK 实际基准仍是 scripts/build-proot-executor.sh 中固定 5.1.107.102、talloc 2.5.0、android-shmem 0.7，未替换预编译执行器。
+- Android 官方： https://developer.android.com/reference/android/net/ConnectivityManager.NetworkCallback 、https://developer.android.com/reference/android/net/LinkProperties 、https://developer.android.com/guide/practices/page-sizes 、https://developer.android.com/about/versions/10/behavior-changes-10 。高 targetSdk 和 16KB 尚未完成专项验证。
+
+### 剩余事项与验收
+
+优先继续处理 DNS 所有权及默认网络变化、Guest /dev/shm 与 /tmp、fd 链接语义、身份与硬链接能力检测。DNS 不能把原有用户 resolver 当作应用托管，也不能直接用原子替换更新正在单文件 bind 的 inode。进一步比较 Termux PRoot 与 Horus 补丁并固定源码构建条件；Crest 合成系统文件与映射机制独立审查。然后处理独立前台运行服务、会话重连与恢复、安装维护事务和 UI。未执行任何编译、构建、打包、CI 或 Android 真机测试。
+
+后续统一验收：Ubuntu 24.04、Debian 13、Alpine musl 分别覆盖 PRoot/Crest；验证 PTY 交互、Ctrl-C、/dev/fd、/proc/self/fd、ps/top、真实与合成 proc 区分、软件包硬链接、网络变化、进程退出与回收；记录设备 API、内核、页大小、执行器/loader、Rootfs 摘要。尤其确认 PRoot 5.1.107.102 单设备绑定与 overlay 在 Android 17 上的真实行为。
