@@ -296,6 +296,10 @@ fun FileExplorer(
     }
 
     suspend fun load(target: String, pushFrom: String?): Boolean {
+        if (inDialog && target.startsWith("/@agclio-guest/")) {
+            snack("Linux HOME 当前为只读浏览，不能用作项目或附件选择路径。")
+            return false
+        }
         loading = true
         val res = try { src().list(target) } finally { loading = false }
         res.onSuccess { l ->
@@ -1062,7 +1066,8 @@ fun FileExplorer(
 
     if (placesOpen) {
         PlacesSheet(
-            roots = roots, projects = projects, recent = ExplorerPrefs.recentFolders(), currentPath = path,
+            roots = if (inDialog) roots.filter { it.kind != "guest-home" } else roots,
+            projects = projects, recent = ExplorerPrefs.recentFolders().filterNot { inDialog && it.startsWith("/@agclio-guest/") }, currentPath = path,
             onPick = { placesOpen = false; go(it) }, onDismiss = { placesOpen = false }
         )
     }

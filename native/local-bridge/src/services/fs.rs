@@ -56,10 +56,10 @@ impl FsState {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct FsItemNode {
-    name: String,
-    path: String,
-    is_dir: bool,
+pub(super) struct FsItemNode {
+    pub(super) name: String,
+    pub(super) path: String,
+    pub(super) is_dir: bool,
     size: u64,
     mod_time: i64,
     hidden: bool,
@@ -69,7 +69,7 @@ struct FsItemNode {
     mode: Option<String>,
 }
 
-fn node_from_path(path: &Path) -> Option<FsItemNode> {
+pub(super) fn node_from_path(path: &Path) -> Option<FsItemNode> {
     let meta = fs::symlink_metadata(path).ok()?;
     let mod_time = meta
         .modified()

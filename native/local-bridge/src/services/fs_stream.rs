@@ -50,7 +50,7 @@ pub(super) fn parent_and_name(root: &Path, target: &Path) -> io::Result<(File, P
     }
     Err(invalid("file path required"))
 }
-fn open_regular(root: &Path, path: &Path) -> io::Result<File> {
+pub(super) fn open_regular(root: &Path, path: &Path) -> io::Result<File> {
     let (dir, _, name) = parent_and_name(root, path)?;
     let file = open_at(&dir, OsStr::from_bytes(name.as_bytes()), libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
     if !file.metadata()?.is_file() { return Err(invalid("not a regular file")); }
@@ -87,6 +87,10 @@ pub(super) async fn stream_under(root: &Path, path: &Path, headers: &HeaderMap) 
         Ok(file) => file,
         Err(e) => return fail(StatusCode::NOT_FOUND, &e.to_string()),
     };
+    stream_file(file, path, headers).await
+}
+
+pub(super) async fn stream_file(file: File, path: &Path, headers: &HeaderMap) -> Response {
     let len = match file.metadata() {
         Ok(meta) => meta.len(),
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),

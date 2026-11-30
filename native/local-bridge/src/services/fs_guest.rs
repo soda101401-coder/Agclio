@@ -1,0 +1,164 @@
+//! Read-only Guest HOME explorer using the existing persistence identity and lease.
+use super::{fs::{FsState, FsItemNode, node_from_path, guess_mime},
+    fs_actions::{open_directory, result_response},
+    fs_stream::{open_regular, stream_file, parent_and_name},
+    mcp_memory::{SharedStoreState, persistence_scope::with_memory_scope}};
+use axum::{extract::{Query, State, Path as Route}, http::HeaderMap, response::Response};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{fs::{self, File}, io, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::PermissionsExt}},
+    path::{Component, Path, PathBuf}, time::{Duration, Instant}};
+
+fn bad(s: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, s) }
+fn namespace(headers: &HeaderMap) -> io::Result<PathBuf> {
+    let id = headers.get("x-agclio-persistence-environment").and_then(|v| v.to_str().ok()).ok_or_else(|| bad("missing guest identity"))?;
+    let identity = headers.get("x-agclio-persistence-home-identity").and_then(|v| v.to_str().ok()).ok_or_else(|| bad("missing guest HOME identity"))?;
+    let valid_identity = identity.split_once(':').map_or(false, |(a,b)| !a.is_empty() && !b.is_empty() && a.bytes().chain(b.bytes()).all(|c| c.is_ascii_digit()));
+    if !id.starts_with("agclio-") || id.len()>80 || !id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') || !valid_identity {
+        return Err(bad("invalid guest identity"));
+    }
+    Ok(Path::new("/@agclio-guest").join(id).join(identity).join("root"))
+}
+fn relative(path: &Path, prefix: &Path) -> io::Result<PathBuf> {
+    let rel = path.strip_prefix(prefix).map_err(|_| bad("guest environment changed; reopen the file manager"))?;
+    if rel.components().any(|c| !matches!(c, Component::Normal(_))) { return Err(bad("invalid guest path")); }
+    Ok(rel.to_owned())
+}
+fn scoped<T>(state: &FsState, headers: &HeaderMap, action: impl FnOnce(&Path, &Path) -> io::Result<T>) -> io::Result<T> {
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none() { return Err(bad("guest explorer requires Android runtime")); }
+    let prefix = namespace(headers)?;
+    with_memory_scope(&SharedStoreState { home_dir: state.home_dir.clone() }, headers, |scope| action(&scope.home_dir, &prefix))
+}
+fn fd_path(dir: &File) -> PathBuf { PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd())) }
+fn node(dir: &File, name: &std::ffi::OsStr, displayed: &Path) -> Option<FsItemNode> {
+    name.to_str()?;
+    let mut item = node_from_path(&fd_path(dir).join(name))?;
+    item.path = displayed.to_str()?.to_owned();
+    Some(item)
+}
+fn browse(root: &Path, prefix: &Path, rel: &Path) -> io::Result<Value> {
+    let dir = open_directory(root, &root.join(rel))?;
+    let shown = prefix.join(rel);
+    let mut items = Vec::new();
+    for (index, entry) in fs::read_dir(fd_path(&dir))?.enumerate() {
+        if index >= 20_000 { return Err(bad("directory has too many entries; use search")); }
+        let name = entry?.file_name();
+        if let Some(item) = node(&dir, &name, &shown.join(&name)) { items.push(item); }
+    }
+    items.sort_by(|a,b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
+    let parent = shown.parent().filter(|p| p.starts_with(prefix));
+    Ok(json!({"success":true,"currentPath":shown,"path":shown,"parentPath":parent,
+        "parent":parent,"homePath":prefix,"items":items,"directories":items.iter().filter(|i| i.is_dir).collect::<Vec<_>>() }))
+}
+fn stat(root: &Path, prefix: &Path, rel: &Path) -> io::Result<Value> {
+    let (meta, item) = if rel.as_os_str().is_empty() {
+        let dir = open_directory(root, root)?;
+        let meta = dir.metadata()?;
+        let mut item = node_from_path(root).ok_or_else(|| bad("guest HOME unavailable"))?;
+        item.path = prefix.to_string_lossy().into_owned();
+        (meta,item)
+    } else {
+        let (parent, _, name) = parent_and_name(root, &root.join(rel))?;
+        let name = std::ffi::OsStr::from_bytes(name.as_bytes());
+        let meta = fs::symlink_metadata(fd_path(&parent).join(name))?;
+        let item = node(&parent, name, &prefix.join(rel)).ok_or_else(|| bad("file not found"))?;
+        (meta,item)
+    };
+    let mode = meta.permissions().mode() & 0o777;
+    let mut value = serde_json::to_value(item).map_err(io::Error::other)?;
+    let obj = value.as_object_mut().ok_or_else(|| bad("invalid file metadata"))?;
+    obj.insert("success".into(),json!(true));
+    obj.insert("modeOctal".into(),json!(format!("{mode:04o}")));
+    obj.insert("mime".into(),json!(if meta.is_dir() {"inode/directory"} else {guess_mime(rel)}));
+    obj.insert("readable".into(),json!(mode & 0o400 != 0));
+    obj.insert("writable".into(),json!(false));
+    obj.insert("executable".into(),json!(!meta.is_dir() && mode & 0o100 != 0));
+    obj.insert("partial".into(),json!(meta.is_dir()));
+    Ok(value)
+}
+#[derive(Deserialize)]
+pub struct GuestQuery {
+    #[serde(default,alias="dir")]
+    path: Option<String>,
+    #[serde(default,alias="q")]
+    query: String,
+    #[serde(default)]
+    limit: Option<usize>,
+    #[serde(default)]
+    hidden: Option<u8>,
+    #[serde(default)]
+    files: Option<u8>,
+}
+fn search(root:&Path,prefix:&Path,rel:&Path,q:&GuestQuery)->io::Result<Value>{
+    let needle=q.query.trim().to_lowercase();
+    let limit=q.limit.unwrap_or(300).clamp(1,2000);
+    let deadline=Instant::now()+Duration::from_secs(8);
+    let mut items=Vec::new();
+    let mut stack=vec![rel.to_owned()];
+    let mut visited=0usize;
+    let mut truncated=false;
+    if !needle.is_empty() {
+        'walk: while let Some(dir)=stack.pop(){
+            let fd=match open_directory(root,&root.join(&dir)) {Ok(fd)=>fd,Err(_) if dir!=rel=>continue,Err(e)=>return Err(e)};
+            for entry in fs::read_dir(fd_path(&fd))?{
+                if visited>=100_000 || Instant::now()>=deadline || items.len()>=limit {truncated=true;break 'walk;}
+                visited+=1;
+                let entry=entry?;
+                let name=entry.file_name();
+                let Some(label)=name.to_str() else {continue};
+                if q.hidden!=Some(1)&&label.starts_with('.') {continue}
+                let next=dir.join(&name);
+                let Some(item)=node(&fd,&name,&prefix.join(&next)) else {continue};
+                if item.is_dir && next.components().count()<128 &&
+                    !matches!(label,".git"|".gradle"|"node_modules"|"target"|"build") {stack.push(next.clone());}
+                let matched=if needle.contains('/') {next.strip_prefix(rel).unwrap_or(&next).to_string_lossy().to_lowercase().contains(&needle)}
+                    else {label.to_lowercase().contains(&needle)};
+                if matched&&(q.files!=Some(1)||!item.is_dir){items.push(item);}
+            }
+        }
+    }
+    items.sort_by(|a,b|b.is_dir.cmp(&a.is_dir).then_with(||a.name.cmp(&b.name)));
+    Ok(json!({"success":true,"items":items,"truncated":truncated}))
+}
+pub async fn read(State(state):State<FsState>,Route(op):Route<String>,Query(q):Query<GuestQuery>,headers:HeaderMap)->Response{
+    if op=="raw"{
+        let scope_headers=headers.clone();
+        let result=tokio::task::spawn_blocking(move||scoped(&state,&scope_headers,|root,prefix|{
+            let path=q.path.as_deref().ok_or_else(||bad("missing guest path"))?;
+            let rel=relative(Path::new(path),prefix)?;
+            Ok((open_regular(root,&root.join(&rel))?,rel))
+        })).await;
+        return match result {
+            Ok(Ok((file,path)))=>stream_file(file,&path,&headers).await,
+            Ok(Err(e))=>result_response(Err(e)),
+            Err(e)=>result_response(Err(io::Error::other(e.to_string()))),
+        }
+    }
+    let result=tokio::task::spawn_blocking(move||scoped(&state,&headers,|root,prefix|{
+        if op=="roots" {
+            return Ok(json!({"success":true,"home":state.projects_dir,"roots":[
+                {"name":"Projects","path":state.projects_dir,"kind":"projects"},
+                {"name":"Linux HOME (read-only)","path":prefix,"kind":"guest-home"}]}));
+        }
+        let path=q.path.as_deref().ok_or_else(||bad("missing guest path"))?;
+        let rel=relative(Path::new(path),prefix)?;
+        match op.as_str(){
+            "browse"=>browse(root,prefix,&rel),
+            "stat"=>stat(root,prefix,&rel),
+            "search"=>search(root,prefix,&rel,&q),
+            _=>Err(bad("unsupported guest operation")),
+        }
+    })).await;
+    result_response(result.map_err(|e|io::Error::other(e.to_string())).and_then(|r|r))
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn scoped_paths_reject_other_environment_and_parent(){
+        let prefix=Path::new("/@agclio-guest/agclio-a/1:2/root");
+        assert_eq!(relative(&prefix.join("docs/a.txt"),prefix).unwrap(),PathBuf::from("docs/a.txt"));
+        assert!(relative(Path::new("/@agclio-guest/agclio-b/1:2/root/a"),prefix).is_err());
+        assert!(relative(&prefix.join("../escape"),prefix).is_err());
+    }
+}

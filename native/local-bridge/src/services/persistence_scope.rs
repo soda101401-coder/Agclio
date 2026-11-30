@@ -30,7 +30,7 @@ fn guest_home(base:&Path,id:&str)->io::Result<PathBuf>{
     }
     Ok(path)
 }
-pub(super) fn with_memory_scope<T>(state:&SharedStoreState,headers:&HeaderMap,action:impl FnOnce(&SharedStoreState)->io::Result<T>)->io::Result<T>{
+pub(in crate::services) fn with_memory_scope<T>(state:&SharedStoreState,headers:&HeaderMap,action:impl FnOnce(&SharedStoreState)->io::Result<T>)->io::Result<T>{
     if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){
         if headers.contains_key(HEADER)||headers.contains_key(IDENTITY){return Err(invalid("unexpected environment on standalone bridge"));}
         return action(state);

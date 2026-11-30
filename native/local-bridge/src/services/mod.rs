@@ -2,6 +2,7 @@ pub mod fs;
 mod fs_stream;
 mod fs_actions;
 mod fs_archive;
+mod fs_guest;
 pub mod git;
 mod git_runtime;
 pub mod mcp_memory;
@@ -70,6 +71,7 @@ impl PublicServices {
             .route("/api/search", get(fs::content_search))
             .route("/api/upload", post(fs::upload_base64).layer(axum::extract::DefaultBodyLimit::max(24 * 1024 * 1024)))
             .route("/api/fs/roots", get(fs::fs_roots))
+            .route("/api/fs/guest/{operation}", get(fs_guest::read))
             .route("/api/fs/browse", get(fs::fs_browse))
             .route("/api/fs/stat", get(fs::fs_stat))
             .route("/api/fs/mkdir", post(fs::fs_mkdir))

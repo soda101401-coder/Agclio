@@ -246,8 +246,39 @@ object RustPublicServices {
             .header(session.authHeaderName, "1").build()
     }
 
+    private fun guestExplorerRoute(context: Context, request: Request, operation: String, input: String?): Request {
+        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
+            ?: throw IOException("当前环境不是独立 Linux。")
+        if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")
+        val identity = persistenceHomeIdentity(context, runtime)
+        val prefix = "/@agclio-guest/" + runtime.distro.container + "/" + identity + "/root"
+        if (operation != "roots" && (input == null || input != prefix && !input.startsWith(prefix + "/"))) {
+            throw IOException("Linux 文件所属环境已切换，请重新打开文件管理器。")
+        }
+        if (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw"))
+            throw IOException("Linux HOME 当前只支持浏览、搜索和下载。")
+        LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
+        val session = host(context)
+        check(RuntimeEnvironments.current(context).identity == runtime.identity &&
+            persistenceHomeIdentity(context, runtime) == identity && managesLocal(context)) { "Linux 环境已切换。" }
+        val address = session.baseUrl.toHttpUrl()
+        val url = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+            .encodedPath("/api/fs/guest/" + operation).removeAllQueryParameters("dir")
+        if (input != null) url.setQueryParameter("path", input)
+        return request.newBuilder().url(url.build()).removeHeader("Host")
+            .removeHeader(AuthPreferences.currentFramedHeader).removeHeader("Authorization").removeHeader("Cookie")
+            .header(session.authHeaderName, "1")
+            .header("X-Agclio-Persistence-Environment", runtime.distro.container)
+            .header("X-Agclio-Persistence-Home-Identity", identity).build()
+    }
+
     private fun explorerRoute(context: Context, request: Request): Request? {
         val path = request.url.encodedPath
+        val inputPath = request.url.queryParameter("dir") ?: request.url.queryParameter("path")
+        if (request.method in setOf("GET", "HEAD") &&
+            (path == "/api/fs/roots" || inputPath?.startsWith("/@agclio-guest/") == true)) {
+            return guestExplorerRoute(context, request, path.removePrefix("/api/fs/"), inputPath)
+        }
         val reads = setOf("/api/fs/roots", "/api/fs/browse", "/api/fs/stat", "/api/fs/search", "/api/fs/raw", "/api/fs/archive/list")
         val writes = setOf("/api/fs/new", "/api/fs/rename", "/api/fs/chmod", "/api/fs/delete", "/api/fs/transfer", "/api/fs/compress", "/api/fs/extract")
         val jsonWrite = request.method == "POST" && path in writes

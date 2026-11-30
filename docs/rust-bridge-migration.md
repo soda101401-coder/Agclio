@@ -188,3 +188,6 @@ restore 预检旧树与当前树的 literal blob、权限和文件类型，先�
 新增 GET /api/memory/history/export（可选 chat_id）及 POST /api/memory/history/import，使用 agclio-history-v1 JSON 封装原会话 ID、旧 metadata、Markdown 原文及 SHA-1 内容完整性校验。只读已保存且未排除的历史，不包含账户凭据、原生会话数据库或 applied before-image；导入不恢复 Agent 原生会话、不重启自动注入。Rust 校验大小、身份、路径、校验值及重复，完全一致跳过，冲突/墓碑/孤立文件拒绝整批，现有数据不覆盖。复用既有事务、目录和 INDEX。上限 16 MiB/2048 条；已接入 Android 客户端方法及本地路由，尚未增加归档文件选择 UI，未构建测试。
 
 历史页已增加批量 JSON 归档导入/导出入口：Android SAF 读写用户指定文件，限制 16 MiB，导入前确认并携带页面存储范围；Rust 负责归档内容和事务。旧 Go/不支持归档的远程服务返回明确错误，未静默模拟。新增往返/重复/校验失败 fixture，未运行、未构建。
+
+### Guest HOME 公共只读入口
+- 复用 persistence_scope 发行版/HOME dev:ino 身份及 Linux maintenance/use.lock；新增 `/api/fs/guest/{operation}`（roots/browse/stat/search/raw），根列表展示 Linux HOME，只读虚拟路径 `/@agclio-guest/<distro>/<dev:ino>/root`，不暴露宿主 rootfs 路径，不允许旧发行版/重置前路径映射到新 HOME。目录浏览和文件打开复用描述符约束，搜索限时/限量；文件流复用 Range。租约保护打开及目录/搜索过程，下载继续读取已打开 fd（不阻塞整个环境维护）。选择器排除虚拟根，不把它用作 Agent/项目路径。暂不支持 Guest HOME 写入、IDE 编辑、跨目录移动或任意 Guest 根挂载；共享项目保持原路径及读写能力。未构建、未运行测试。

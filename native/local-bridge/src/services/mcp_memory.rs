@@ -6,7 +6,7 @@ use axum::{
 };
 use serde::Serialize;
 #[path = "persistence_scope.rs"]
-mod persistence_scope;
+pub(super) mod persistence_scope;
 use std::collections::HashMap;
 #[path = "legacy_persistence.rs"]
 mod legacy_persistence;
