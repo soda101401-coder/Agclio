@@ -518,7 +518,14 @@ object RuntimeEnvironments {
         arguments: List<String> = emptyList()): String = withContext(Dispatchers.IO) {
         fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
         val plan = (runtime as? RuntimeEnvironment.Termux)?.let {
-            TermuxProcessEnvironment.glibcStdioPlan(it.context, File(executable), arguments)
+            val binary = File(executable)
+            if (TermuxProcessEnvironment.isGlibcExecutable(binary)) {
+                // Existing installations may not have extracted the current loader yet.
+                check(LocalEnvironmentManager.ensureGlibcEnvironment(it.context)) {
+                    "Termux glibc runtime is unavailable."
+                }
+            }
+            TermuxProcessEnvironment.glibcStdioPlan(it.context, binary, arguments)
         }
         buildString {
             if (plan != null) {
