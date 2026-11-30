@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::HashSet, ffi::{CString, OsStr}, fs::{self, File}, io::{self, Read},
-    os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::MetadataExt}},
+    os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}}},
     path::{Component, Path, PathBuf},
 };
 use tar::Archive;
@@ -203,7 +203,7 @@ fn ensure_dir(parent: &File, name: &OsStr) -> io::Result<File> {
     }
     open_at(parent, name, libc::O_RDONLY | libc::O_DIRECTORY, 0)
 }
-fn unpack_item(root: &File, name: &Path, is_dir: bool, reader: &mut impl Read, size: Option<u64>, budget: &mut Budget<'_>) -> io::Result<()> {
+fn unpack_item(root: &File, name: &Path, is_dir: bool, reader: &mut impl Read, size: Option<u64>, mode: Option<u32>, budget: &mut Budget<'_>) -> io::Result<()> {
     budget.entry()?;
     let path = relative_name(name)?;
     if path.as_os_str().is_empty() { return if is_dir { Ok(()) } else { Err(invalid("empty archive entry")) }; }
@@ -215,11 +215,74 @@ fn unpack_item(root: &File, name: &Path, is_dir: bool, reader: &mut impl Read, s
         } else {
             let mut output = open_at(&current, name, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o644)?;
             budget.copy(reader, &mut output, size)?;
+            if let Some(mode) = mode {
+                output.set_permissions(fs::Permissions::from_mode(mode & 0o777))?;
+            }
             output.sync_all()?;
         }
     }
     Ok(())
 }
+// Project backups can contain relative symlinks. Never follow one during
+// extraction: every ancestor is opened with O_NOFOLLOW, including entries
+// appearing after a link in the archive.
+fn unpack_link(root: &File, name: &Path, reader: &mut impl Read, size: u64, budget: &mut Budget<'_>) -> io::Result<()> {
+    budget.entry()?;
+    let path = relative_name(name)?;
+    let leaf = path.file_name().ok_or_else(|| invalid("empty link name"))?;
+    if size == 0 || size > 4096 { return Err(invalid("invalid link target size")); }
+    let mut bytes = Vec::new();
+    budget.copy(reader, &mut bytes, Some(size))?;
+    let target = Path::new(OsStr::from_bytes(&bytes));
+    let parent = path.parent().ok_or_else(|| invalid("invalid link path"))?;
+    let mut depth = parent.components().count();
+    for part in target.components() {
+        match part {
+            Component::Normal(name) if !name.as_bytes().contains(&b'\\') => depth += 1,
+            Component::CurDir => {},
+            Component::ParentDir if depth > 0 => depth -= 1,
+            _ => return Err(invalid("link target escapes archive")),
+        }
+    }
+    let mut dir = root.try_clone()?;
+    for part in parent.components() {
+        if let Component::Normal(name) = part { dir = ensure_dir(&dir, name)?; }
+    }
+    let target = c_name(target.as_os_str())?;
+    let name = c_name(leaf)?;
+    if unsafe { libc::symlinkat(target.as_ptr(), dir.as_raw_fd(), name.as_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn unpack_zip(root: &File, input: File, project: bool, budget: &mut Budget<'_>) -> io::Result<()> {
+    let mut archive = ZipArchive::new(input).map_err(zip_error)?;
+    if archive.len() > MAX_ENTRIES { return Err(invalid("archive entry limit exceeded")); }
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(zip_error)?;
+        let mode = entry.unix_mode();
+        let name = PathBuf::from(entry.name());
+        let size = entry.size();
+        let is_dir = entry.is_dir();
+        match mode.unwrap_or(0) & 0o170000 {
+            0 | 0o100000 | 0o040000 =>
+                unpack_item(root, &name, is_dir, &mut entry, Some(size),
+                    if project { mode } else { None }, budget)?,
+            0o120000 if project && !is_dir => unpack_link(root, &name, &mut entry, size, budget)?,
+            _ => return Err(invalid("archive contains links or special files")),
+        }
+    }
+    Ok(())
+}
+
+// Restore will use a private Stage, never an existing project directory.
+// The caller must validate link targets again relative to each restored root.
+#[allow(dead_code)]
+pub(super) fn unpack_project_zip(root: &File, input: File) -> io::Result<()> {
+    unpack_zip(root, input, true, &mut Budget::new(None))
+}
+
 fn unpack_tar(root: &File, reader: impl Read, budget: &mut Budget<'_>) -> io::Result<()> {
     // Cap decompressed headers and padding as well as regular file content.
     let mut archive = Archive::new(reader.take(MAX_BYTES + (256 << 20)));
@@ -229,7 +292,7 @@ fn unpack_tar(root: &File, reader: impl Read, budget: &mut Budget<'_>) -> io::Re
         if !ty.is_file() && !ty.is_dir() { return Err(invalid("archive contains links or special files")); }
         let path = entry.path()?.into_owned();
         let size = entry.size();
-        unpack_item(root, &path, ty.is_dir(), &mut entry, Some(size), budget)?;
+        unpack_item(root, &path, ty.is_dir(), &mut entry, Some(size), None, budget)?;
     }
     Ok(())
 }
@@ -258,22 +321,10 @@ pub(super) fn extract_sync(scope_root: &Path, req: ExtractReq, sender: Option<&P
     let mut budget = Budget::new(sender);
     budget.checkpoint(true)?;
     match kind {
-        Kind::Zip => {
-            let mut archive = ZipArchive::new(input).map_err(zip_error)?;
-            if archive.len() > MAX_ENTRIES { return Err(invalid("archive entry limit exceeded")); }
-            for i in 0..archive.len() {
-                let mut entry = archive.by_index(i).map_err(zip_error)?;
-                let mode = entry.unix_mode().unwrap_or(0) & 0o170000;
-                if !matches!(mode, 0 | 0o100000 | 0o040000) { return Err(invalid("archive contains links or special files")); }
-                let name = PathBuf::from(entry.name());
-                let is_dir = entry.is_dir();
-                let size = entry.size();
-                unpack_item(&root, &name, is_dir, &mut entry, Some(size), &mut budget)?;
-            }
-        }
+        Kind::Zip => unpack_zip(&root, input, false, &mut budget)?,
         Kind::Tar => unpack_tar(&root, input, &mut budget)?,
         Kind::Tgz => unpack_tar(&root, GzDecoder::new(input), &mut budget)?,
-        Kind::Gz => unpack_item(&root, Path::new(&stem), false, &mut GzDecoder::new(input), None, &mut budget)?,
+        Kind::Gz => unpack_item(&root, Path::new(&stem), false, &mut GzDecoder::new(input), None, None, &mut budget)?,
     }
     budget.checkpoint(true)?;
     let result_dir = if !explicit && kind != Kind::Gz {
@@ -354,6 +405,21 @@ mod tests {
         assert!(budget.copy(&mut &b"hello"[..], &mut out, None).is_err());
         assert!(out.len() <= 3);
     }
+    #[test]
+    fn project_zip_links_cannot_redirect_extraction() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = File::open(tmp.path()).unwrap();
+        let mut budget = Budget::new(None);
+        unpack_link(&root, Path::new("dir/link"), &mut &b"../other"[..], 8, &mut budget).unwrap();
+        assert_eq!(fs::read_link(tmp.path().join("dir/link")).unwrap(), Path::new("../other"));
+        assert!(unpack_item(&root, Path::new("dir/link/file"), false, &mut &b"x"[..],
+            Some(1), Some(0o755), &mut budget).is_err());
+        assert!(unpack_link(&root, Path::new("dir/escape"), &mut &b"../../outside"[..], 13, &mut budget).is_err());
+        unpack_item(&root, Path::new("dir/script"), false, &mut &b"x"[..],
+            Some(1), Some(0o755), &mut budget).unwrap();
+        assert_eq!(fs::metadata(tmp.path().join("dir/script")).unwrap().mode() & 0o777, 0o755);
+    }
+
     #[test]
     fn reject_escape_paths() {
         assert!(relative_name(Path::new("../escape")).is_err());
