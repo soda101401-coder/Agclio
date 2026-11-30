@@ -123,3 +123,5 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 ## 阶段二十五：Termux 原生启停链路
 
 沿用 Termux Rust stdio 既有选择（默认 Go 不变），受管 Go 由 --no-opencode 禁用并提供鉴权后的 410 ownership 证明；旧 Go、错误 HOME、未重启的 bridge 均拒绝接管。复用 RustProcessRuntime 的 stdio-v1 记录，先完成 supervisor 握手，再调用 owner.acquire（验证 launching + 活动 lease、准备原配置并持久化 marker），最后才提交启动 frame，避免未登记执行留下 marker。无 frame 的 EOF/取消产生无子进程清理证据；正常停止需原生 cleanup receipt 后释放。配置请求携带 active record，复用原生代理、OpenAPI、TUI target 与共享 CLI 解析。未经证实的中断保持所有权阻断，不自动退回 Go；当前要求更新且运行中的受管 Go 证明（纯 Rust 无 Go 环境尚未接入该预览），切换执行后端后需重启旧 Bridge。未构建、未运行测试，Termux 真机的 Bun/工具/退出行为仍待验证。
+
+阶段二十五静态复核：原 host 已退出时，当前 authenticated host 可使用相同记录确认释放；stop 在发送终止前记录 pending owner；prepare 完成后重新核实 supervisor 仍处于 admission。启动帧超时未启动 CLI，按原生 prelaunch cancelled 记录清理，避免永久留下无子进程 marker。未构建或运行测试。

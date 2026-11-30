@@ -483,7 +483,7 @@ object RustOpenCodeRuntime {
                 val host = LocalServerManager.ensureRustHost(context)
                 if (runtime is RuntimeEnvironment.Termux) {
                     requireTermuxHandoff(runtime)
-                    recoverPendingOwner(context)
+                    recoverPendingOwner(context, host)
                 }
                 val record = active?.takeIf { it.runtime == runtime.identity && it.host == host }?.ownerRecord
                 val result = configLocked(context, runtime, host, action, id, value, record)
@@ -542,30 +542,35 @@ object RustOpenCodeRuntime {
         }
     }
 
-    private fun recoverPendingOwner(context: Context) {
+    private fun recoverPendingOwner(context: Context, currentHost: RustLocalBridge.Session? = null) {
         val pending = pendingOwner ?: return
         val receipt = RustTerminalRuntime.inspectStdio(context, pending.record)
-        check(receipt?.confirmsCleanup(pending.record, receipt.exitCode, stdio = true) == true) {
+        check(receipt != null && receipt.confirmsCleanup(pending.record, receipt.exitCode, stdio = true)) {
             "OpenCode 上一次执行的清理尚未确认；请勿切换到旧服务。"
         }
-        // If the host retired, the new host validates the same durable marker.
-        check(pending.host.isAlive) { "OpenCode 所有权恢复需要重启 Rust Host 后重新进入。" }
-        configLocked(context, pending.runtime, pending.host, "owner.release", ownerRecord = pending.record)
+        val host = currentHost ?: pending.host
+        check(LocalServerManager.isCurrentRustHost(host)) {
+            "OpenCode 所有权恢复需要重启 Rust Host 后重新进入。"
+        }
+        check("opencode-termux-owner-v2" in host.capabilities)
+        configLocked(context, pending.runtime, host, "owner.release", ownerRecord = pending.record)
         pendingOwner = null
     }
 
     private fun stopLocked() {
         val binding = active ?: return
         active = null
+        val termux = binding.terminal.runtime as? RuntimeEnvironment.Termux
+        if (termux != null && binding.ownerRecord != null) {
+            pendingOwner = PendingOwner(termux, binding.host, binding.ownerRecord)
+        }
         try {
             binding.host.clearOpenCodeEndpoint()
         } finally {
             binding.handle.terminateTree()
-            if (binding.ownerRecord != null) {
-                val runtime = binding.terminal.runtime as RuntimeEnvironment.Termux
-                pendingOwner = PendingOwner(runtime, binding.host, binding.ownerRecord)
+            if (termux != null && binding.ownerRecord != null) {
                 check(binding.handle.process.waitFor(6, TimeUnit.SECONDS)) { "OpenCode 尚未退出。" }
-                recoverPendingOwner(runtime.context)
+                if (LocalServerManager.isCurrentRustHost(binding.host)) recoverPendingOwner(termux.context)
             }
         }
     }
@@ -639,7 +644,7 @@ object RustOpenCodeRuntime {
             val host = LocalServerManager.ensureRustHost(app)
             if (runtime is RuntimeEnvironment.Termux) {
                 requireTermuxHandoff(runtime)
-                recoverPendingOwner(app)
+                recoverPendingOwner(app, host)
                 check("opencode-termux-owner-v2" in host.capabilities) { "Rust Host 需要更新 OpenCode 所有权协议。" }
             } else configLocked(app, runtime, host, "prepare")
             val configPath = "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"

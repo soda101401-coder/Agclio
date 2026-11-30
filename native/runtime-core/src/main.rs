@@ -178,6 +178,10 @@ fn execute(
         Err(_) if stopped(parent) => {
             return complete_unlaunched(registration, Phase::Cancelled, 143);
         }
+        // The admission deadline elapsed before a complete frame was accepted.
+        // No CLI was started, so this is a confirmed prelaunch cancellation.
+        Err(error) if error.kind() == io::ErrorKind::TimedOut =>
+            return complete_unlaunched(registration, Phase::Cancelled, 143),
         Err(error) => return session::complete(registration, Err(error)),
     };
     let owned = request.owned_tree;

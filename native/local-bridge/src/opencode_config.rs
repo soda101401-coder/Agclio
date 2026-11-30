@@ -175,6 +175,11 @@ fn termux_owner_command(state: &ConfigState, c: &Command) -> io::Result<Value> {
             regenerate(&mut config, &old_ids, &old_mcp)?;
             save(&dir, &config)?;
         }
+        let snapshot = execution_snapshot(state, &c.owner_record)?;
+        if snapshot["phase"] != "launching" || snapshot["revision"] != 1 ||
+            snapshot["lease_inactive"] != false {
+            return Err(err("OpenCode supervisor admission expired"));
+        }
         write_json(&owner_marker(&dir)?, &json!({"record":c.owner_record}))?;
         *current = Some(TermuxOwner { identity:c.home_identity.clone(), record:c.owner_record.clone(), dir, lease:Arc::new(lease) });
     } else {
