@@ -10,6 +10,8 @@ import lzma
 import pathlib
 import re
 import sys
+import subprocess
+import tempfile
 import tarfile
 import zipfile
 
@@ -67,9 +69,182 @@ def describe(data, role, name):
     }
 
 
-def audit(apk, expected=None):
+
+# LLVM is the symbol/version reader. The pinned verify_elf remains the geometry
+# and role authority, and no APK member is ever executed.
+SYMBOL = re.compile(r"^\s*\d+:\s+[0-9a-fA-F]+\s+\S+\s+\S+\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)(?:\s+\((\d+)\))?\s*$")
+VERSION_FILE = re.compile(r"\bFile:\s+(\S+)")
+VERSION_NAME = re.compile(r"\bName:\s+(\S+).*?\bVersion:\s+(\d+)")
+DYNAMIC_LOOKUP = {"dlopen", "android_dlopen_ext", "dlsym", "dlvsym"}
+
+
+def parse_symbols(symbols, versions):
+    imports, exports, providers = [], [], {}
+    provider = None
+    for line in versions.splitlines():
+        match = VERSION_FILE.search(line)
+        if match:
+            provider = match.group(1)
+        match = VERSION_NAME.search(line)
+        if match and provider:
+            providers[int(match.group(2))] = (provider, match.group(1))
+    for line in symbols.splitlines():
+        match = SYMBOL.match(line)
+        if not match:
+            continue
+        binding, visibility, index, raw, version_index = match.groups()
+        name, sep, version = raw.partition("@")
+        default = version.startswith("@")
+        version = version.lstrip("@") if sep else None
+        if index == "UND" and binding in ("GLOBAL", "WEAK", "UNIQUE"):
+            required_from = providers.get(int(version_index)) if version_index else None
+            imports.append({"name": name, "version": version, "weak": binding == "WEAK",
+                            "provider": required_from[0] if required_from and required_from[1] == version else None})
+        elif index != "UND" and binding in ("GLOBAL", "WEAK", "UNIQUE") and visibility in ("DEFAULT", "PROTECTED"):
+            exports.append((name, version, default))
+    return imports, exports
+
+
+def matches(symbol, exported):
+    name, version, default = exported
+    return name == symbol["name"] and (
+        version == symbol["version"] if symbol["version"] is not None else version is None or default)
+
+
+class NativeSymbols:
+    def __init__(self, ndk, api, host_tag):
+        self.ndk, self.api = ndk, api
+        toolchain = ndk / "toolchains/llvm/prebuilt" / host_tag
+        self.readelf = toolchain / "bin" / ("llvm-readelf.exe" if sys.platform == "win32" else "llvm-readelf")
+        self.stubs = toolchain / "sysroot/usr/lib/aarch64-linux-android" / str(api)
+        self.public = None
+        self.metadata_error = None
+        self.cache = {}
+        try:
+            data = json.loads((ndk / "meta/system_libs.json").read_text())
+            require(isinstance(data, dict) and all(type(v) is int for v in data.values()),
+                    "Unknown NDK system_libs metadata format")
+            self.public = data
+        except (OSError, ValueError) as exc:
+            self.metadata_error = str(exc)
+
+    def read(self, path):
+        # Read GNU-format tables with a fixed locale; no shell or target loader.
+        import os
+        args = [str(self.readelf), "--wide", "--dyn-syms", "--version-info", str(path)]
+        out = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=30,
+                             env={**os.environ, "LC_ALL": "C"})
+        require(out.returncode == 0 and not out.stderr.strip(), "llvm-readelf: " + out.stderr.strip()[:1024])
+        return parse_symbols(out.stdout, out.stdout)
+
+    def inspect(self, data):
+        with tempfile.TemporaryDirectory(prefix="agclio-native-audit-") as directory:
+            path = pathlib.Path(directory) / "object.elf"
+            path.write_bytes(data)
+            return self.read(path)
+
+    def library(self, name):
+        if name in self.cache:
+            return self.cache[name]
+        if not re.fullmatch(r"lib[^/\\]+\.so", name):
+            result = ("non-standard-path", None)
+        elif self.public is None:
+            result = ("ndk-metadata-unverified", None)
+        elif name not in self.public:
+            result = ("non-ndk-public-or-external", None)
+        elif self.public[name] > self.api:
+            result = ("public-introduced-after-requested-api", None)
+        elif not self.stubs.is_dir() or not (self.stubs / name).is_file():
+            result = ("public-stub-unavailable", None)
+        else:
+            try:
+                _, exports = self.read(self.stubs / name)
+                result = ("ndk-public-stub", exports)
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                result = ("public-stub-unreadable: " + str(exc), None)
+        self.cache[name] = result
+        return result
+
+
+def audit_symbols(rows, tables, checker, pending, failures):
+    android = [r for r in rows if r["role"] not in ("guest-go", "guest-archive")]
+    packaged = {}
+    for row in android:
+        if row["path"].startswith(ROOT) and row.get("geometry_16k") == "pass":
+            name = row["path"].rsplit("/", 1)[-1]
+            packaged[name] = row
+            for soname in row.get("soname", []):
+                if soname != name:
+                    pending.append(row["path"] + ": SONAME differs from APK filename: " + soname)
+    for row in rows:
+        if "needed" not in row:
+            continue
+        path = row["path"]
+        guest = row["role"] in ("guest-go", "guest-archive")
+        imports, exports = tables.get(path, (None, None))
+        row["undefined_symbols"] = imports
+        if imports is not None:
+            row["runtime_lookup_imports"] = sorted({s["name"] for s in imports} & DYNAMIC_LOOKUP)
+        if guest:
+            row["dependency_scope"] = "guest-linux; no Android stub comparison"
+            continue
+        # Traverse only declared dependencies; do not borrow unrelated APK
+        # exports. Global/JNI namespace and dlopen scopes remain unverified.
+        queue = list(row["needed"])
+        seen, evidence, candidates = set(), {}, {}
+        while queue:
+            name = queue.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            if name in packaged:
+                dep = packaged[name]
+                table = tables.get(dep["path"])
+                evidence[name] = "apk-packaged" if table else "apk-symbols-unverified"
+                candidates[name] = table[1] if table else None
+                queue.extend(dep.get("needed", []))
+            elif checker is None:
+                evidence[name] = "external-unverified-no-ndk"
+                candidates[name] = None
+            else:
+                evidence[name], candidates[name] = checker.library(name)
+        row["dependency_evidence"] = evidence
+        if any(v == "public-introduced-after-requested-api" for v in evidence.values()):
+            pending.append(path + ": public dependency newer than requested comparison API")
+        if imports is None:
+            row["symbol_comparison"] = "unverified"
+            continue
+        unmatched = []
+        for symbol in imports:
+            possible = [name for name, exported in candidates.items()
+                        if (symbol["provider"] is None or symbol["provider"] == name)
+                        and exported is not None and any(matches(symbol, e) for e in exported)]
+            if not possible:
+                unmatched.append(symbol)
+        row["unmatched_strong"] = [s for s in unmatched if not s["weak"]]
+        row["unmatched_weak"] = [s for s in unmatched if s["weak"]]
+        if row["unmatched_strong"] or any(v is None for v in candidates.values()):
+            row["symbol_comparison"] = "unverified-or-unmatched"
+            pending.append(path + ": review unmatched imports or unavailable dependency evidence")
+        else:
+            row["symbol_comparison"] = "declared-scope-static-match-only"
+        if row["runtime_lookup_imports"]:
+            pending.append(path + ": runtime symbol/library lookup cannot be resolved statically")
+    # No namespace or global lookup simulation. Unmatched strong references
+    # may be provided by the real load context; never call them device failures.
+
+
+def audit(apk, expected=None, checker=None):
     expected = expected or {}
     rows, failures, pending = [], [], []
+    tables = {}
+    if checker is None:
+        pending.append("No NDK supplied; dynamic symbols and public API comparison unverified")
+    else:
+        if checker.metadata_error:
+            pending.append("NDK public library metadata: " + checker.metadata_error)
+        if not checker.stubs.is_dir():
+            pending.append(f"Exact ARM64 API {checker.api} stub directory unavailable; no implicit API substitution")
     names = apk.namelist()
     for name in sorted(REQUIRED | set(expected)):
         if names.count(name) != 1:
@@ -114,11 +289,15 @@ def audit(apk, expected=None):
                 with apk.open(digest_name) as source:
                     require(source.read(128).decode("ascii").strip() == row["sha256"], "Go digest mismatch")
             row.update(describe(data, role, name))
+            if checker is not None:
+                try:
+                    tables[path] = checker.inspect(data)
+                except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                    pending.append(path + ": symbol reader unavailable: " + str(exc))
         except (ValueError, OSError, EOFError, lzma.LZMAError, zipfile.BadZipFile) as exc:
             row["error"] = str(exc)
             failures.append(f"{path}: {exc}")
-    # A JNI dependency may be provided by the Android linker namespace, not the APK.
-    # Report external names; the target API symbol/namespace audit is separate.
+    # Record names independently from optional LLVM symbol evidence.
     packaged = {r["path"].rsplit("/", 1)[-1] for r in rows if r["path"].startswith(ROOT)}
     for row in rows:
         if row.get("needed"):
@@ -146,6 +325,11 @@ def audit(apk, expected=None):
                     row = {"path": GUEST_ARCHIVE + ":" + member.name, "role": "guest-archive",
                            "sha256": hashlib.sha256(data).hexdigest()}
                     rows.append(row)
+                    if checker is not None:
+                        try:
+                            tables[row["path"]] = checker.inspect(data)
+                        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                            pending.append(row["path"] + ": symbol reader unavailable: " + str(exc))
                     try:
                         info = inspect_elf(data)
                         row.update(geometry_16k="pass", elf_type=info["kind"], needed=info["needed"])
@@ -158,11 +342,13 @@ def audit(apk, expected=None):
         pending.append(f"{GUEST_ARCHIVE}: absent or duplicated; Guest archive unassessed")
     if not any(r["role"] == "jni" for r in rows):
         failures.append("No third-party/JNI library inventoried; check merged native dependencies")
-    pending.extend(["NDK API symbol availability and Android linker namespace resolution",
+    audit_symbols(rows, tables, checker, pending, failures)
+    pending.extend(["Android linker namespace, runtime dlopen/dlsym and actual device library availability",
                     "Merged manifest install-time extraction and on-device nativeLibraryDir",
                     "Downloaded CLI, Termux bootstrap and installed Guest packages",
                     "Host and Guest execution, page-size and lifecycle device acceptance"])
     return {"members": rows, "static_failures": failures, "unverified": pending,
+            "ndk_comparison_api": checker.api if checker else None,
             "decision": "static-failed" if failures else "static-inventory-only"}
 
 
@@ -170,7 +356,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=pathlib.Path)
     parser.add_argument("--expect", action="append", default=[], metavar="APK_PATH=RAW_ELF")
+    parser.add_argument("--ndk", type=pathlib.Path, help="Existing local NDK; never downloads or builds")
+    parser.add_argument("--api", type=int, help="Exact ARM64 stub API to compare, not targetSdk")
+    parser.add_argument("--host-tag", default="linux-x86_64")
     args = parser.parse_args()
+    if bool(args.ndk) != bool(args.api) or (args.api is not None and args.api < 21):
+        parser.error("--ndk and --api >= 21 must be supplied together")
+    checker = NativeSymbols(args.ndk, args.api, args.host_tag) if args.ndk else None
     expected = {}
     for item in args.expect:
         path, sep, file = item.partition("=")
@@ -178,7 +370,7 @@ def main():
             parser.error("Invalid or duplicate --expect")
         expected[path] = pathlib.Path(file)
     with zipfile.ZipFile(args.apk) as apk:
-        result = audit(apk, expected)
+        result = audit(apk, expected, checker)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return bool(result["static_failures"])
 

@@ -37,3 +37,31 @@ class NativeInventoryTests(unittest.TestCase):
         with zipfile.ZipFile(buf) as apk:
             result = audit(apk)
         self.assertTrue(any("extracted-library packaging" in e for e in result["static_failures"]))
+
+
+class NativeSymbolEvidenceTests(unittest.TestCase):
+    def test_versions_and_weak_imports(self):
+        from verify_apk_native import parse_symbols, matches
+        imports, exports = parse_symbols("""
+  1: 0000000000000000 0 FUNC GLOBAL DEFAULT UND foo@LIBC (2)
+  2: 0000000000000000 0 FUNC WEAK DEFAULT UND optional
+  3: 0000000000000010 4 FUNC GLOBAL DEFAULT 7 foo@@LIBC
+  4: 0000000000000020 4 FUNC GLOBAL DEFAULT 7 old@LIBC_OLD
+""", "File: libc.so Cnt: 1\nName: LIBC Flags: none Version: 2")
+        self.assertEqual(imports[0]["provider"], "libc.so")
+        self.assertTrue(imports[1]["weak"])
+        self.assertTrue(matches(imports[0], exports[0]))
+        self.assertFalse(matches({"name": "old", "version": None}, exports[1]))
+
+    def test_unrelated_apk_export_is_not_dependency_evidence(self):
+        from verify_apk_native import audit_symbols
+        rows = [
+            {"path": ROOT + "liba.so", "role": "jni", "needed": ["libb.so"], "geometry_16k": "pass"},
+            {"path": ROOT + "libb.so", "role": "jni", "needed": [], "geometry_16k": "pass"},
+            {"path": ROOT + "libc_test.so", "role": "jni", "needed": [], "geometry_16k": "pass"},
+        ]
+        symbol = {"name": "foo", "version": None, "provider": None, "weak": False}
+        tables = {rows[0]["path"]: ([symbol], []), rows[1]["path"]: ([], []),
+                  rows[2]["path"]: ([], [("foo", None, False)])}
+        audit_symbols(rows, tables, None, [], [])
+        self.assertEqual(rows[0]["unmatched_strong"], [symbol])
