@@ -39,7 +39,7 @@ python3 scripts/verify-proot-bundle.py /absolute/candidate --profile enhanced --
 python3 native/runtime-core/verify_apk_native.py /absolute/release.apk --ndk /absolute/ndk --api 35
 ```
 
-将第二条的比较 API 按实际编译链分别使用 API 28（Rust）、35（source PRoot）或本地 NDK 确实存在的目标 API，记录不可用，不能冒充 API 37 stub。第一条验证四 ELF、源码 archive/tree、锁、补丁顺序、构建器/verifier、材料与许可证摘要以及 APK 实际 native bytes、provenance 和 license assets。第二条扫描整包 JNI/Guest ELF，默认禁止本地 Go Bridge 资产并要求 Cloud helper；历史 APK 检查可显式指定 --legacy-go / --without-cloud，正式脚本不得使用这些开关。比较强弱符号、版本和 NDK 公共 stub；运行时动态加载、私有库与 linker namespace 仍要实机验证。
+将第二条的比较 API 按实际编译链分别使用 API 28（Rust）、35（source PRoot）或本地 NDK 确实存在的目标 API，记录不可用，不能冒充 API 37 stub。第一条验证四 ELF、源码 archive/tree、锁、补丁顺序、构建器/verifier、材料与许可证摘要以及 APK 实际 native bytes、provenance 和 license assets。第二条扫描整包 JNI/Guest ELF，默认禁止本地 Go Bridge 资产及已退役的 Cloud helper；历史 APK 检查可显式指定 --legacy-go / --with-cloud，正式脚本不得使用这些开关。比较强弱符号、版本和 NDK 公共 stub；运行时动态加载、私有库与 linker namespace 仍要实机验证。
 
 源码准备、实际构建、静态一致性、真机验收是不同状态。用户明确授权 enhanced 进入本次正式构建，不代表已完成设备验收或成为已验证稳定产物。静态检查仍返回 consistent-not-accepted；将真实设备矩阵与精确四文件、provenance、APK 摘要独立绑定。正式工作流附对应源材料和许可证归档，实际分发前仍需审核 LGPL 动态替换及 GPL 对应源码履约；本阶段不发布。
 
@@ -109,7 +109,7 @@ LinuxSystemManagement/Storage/NetworkDiagnostics 提供系统概览、进程、�
 
 | 类别 | 事项 |
 | --- | --- |
-| 正式启用前的证据门槛 | 当前整合 APK 编译、Go 全局退役、Codex Cloud 缺 Cargo.lock（需真实解析并审查，不能伪造）、原生加载/符号/namespace、升级及 Ubuntu PRoot 基本使用、实际包安装及完整监管回收；0011 真实编译/设备验收，16KB 不安全映射拒绝不等于全兼容 |
+| 正式启用前的证据门槛 | 当前整合 APK 编译、Go 全局退役、原生加载/符号/namespace、升级及 Ubuntu PRoot 基本使用、实际包安装及完整监管回收；0011 真实编译/设备验收，16KB 不安全映射拒绝不等于全兼容 |
 | 可选增强 | scoped link2symlink（非 CLEAR rootfs 继续拒绝；完整事务、并发恢复和跨绑定验收前不启用）、Private DNS 通用系统转发、完整终端屏幕恢复、外部 Rootfs 通用导入、非 APT 完整管理 |
 | 专项或设备依赖 | Crest 原生 IPC/进程/动态加载等尚未覆盖的能力；高 targetSdk 独立受控实验、厂商后台/Doze/Phantom、SAF provider；不改变正式配置 |
 

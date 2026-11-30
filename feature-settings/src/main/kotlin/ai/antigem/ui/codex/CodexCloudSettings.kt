@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -35,6 +36,7 @@ private data class CloudReview(val task: CodexCloudTask, val attempt: Int, val r
 @Composable
 internal fun CodexCloudSettings(backend: CodexChatBackend) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val cloud = remember(context, backend) { CodexCloud(context, backend.client) }
     val enabled by cloud.enabled.collectAsState()
     val activeProject by IdeDaemonManager.activeProject.collectAsState()
@@ -89,6 +91,10 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
                         tasks = emptyList(); cursor = null; loaded = false; selected = null; review = null; receipt = null
                     }
                 }, enabled = !busy) })
+        }
+        DsSettingsGroup(1) {
+            DsSettingsRow(title = stringResource(R.string.codex_cloud_web), icon = DsRoundedIcons.Cloud,
+                enabled = !busy, onClick = { run { uriHandler.openUri(CodexCloud.WEB_URL) } })
         }
         if (enabled) DsSettingsGroup(2) { index ->
             if (index == 0) DsSettingsRow(title = stringResource(R.string.codex_cloud_new),
