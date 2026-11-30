@@ -16,6 +16,24 @@ internal object LinuxCompatibility {
 
     enum class HardLinks { UNKNOWN, AVAILABLE, UNAVAILABLE }
     enum class Capability { UNKNOWN, AVAILABLE, UNAVAILABLE }
+    enum class HardlinkState { UNKNOWN, NATIVE, SIMULATED, SIMULATION_LIMITED, UNAVAILABLE, INCOMPATIBLE_METADATA }
+
+    // Isolated probe success is not permission to select the simulated mode.
+    // No current packaged executor has passed the scoped/lifecycle acceptance.
+    internal fun hardlinkState(
+        metadata: LinuxSystemBindings.HardlinkMetadata,
+        capabilities: ProotCapabilities?,
+        scopedExecutorAccepted: Boolean = false
+    ): HardlinkState = when {
+        metadata != LinuxSystemBindings.HardlinkMetadata.CLEAR -> HardlinkState.INCOMPATIBLE_METADATA
+        capabilities == null -> HardlinkState.UNKNOWN
+        capabilities.hardLinks == HardLinks.AVAILABLE -> HardlinkState.NATIVE
+        capabilities.simulatedHardLinks == HardLinks.AVAILABLE ->
+            if (scopedExecutorAccepted) HardlinkState.SIMULATED else HardlinkState.SIMULATION_LIMITED
+        capabilities.hardLinks == HardLinks.UNAVAILABLE &&
+            capabilities.simulatedHardLinks == HardLinks.UNAVAILABLE -> HardlinkState.UNAVAILABLE
+        else -> HardlinkState.UNKNOWN
+    }
     data class ProotCapabilities(
         val compatibilityMode: Boolean,
         val hardLinks: HardLinks,

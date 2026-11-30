@@ -105,6 +105,37 @@ class LinuxSystemBindingsTest {
         } finally { parent.deleteRecursively() }
     }
 
+    @Test fun registeredBackingBlocksBothStableExecutorsEvenWhenEmpty() {
+        val parent = Files.createTempDirectory("agclio-managed-l2s").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            val store = LinuxSystemBindings.hardlinkStore(root).apply { mkdir() }
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.UNKNOWN, LinuxSystemBindings.hardlinkMetadata(root))
+            val backing = store.resolve("backing").apply { mkdir() }
+            val record = store.resolve("format").apply { writeText(LinuxSystemBindings.hardlinkRecord(root)) }
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.MANAGED, LinuxSystemBindings.hardlinkMetadata(root))
+            backing.resolve("orphan").writeText("preserve")
+            assertTrue(LinuxSystemBindings.hasHardlinkMetadata(root))
+            record.writeText("unknown-version")
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.UNKNOWN, LinuxSystemBindings.hardlinkMetadata(root))
+            assertEquals("preserve", backing.resolve("orphan").readText())
+            record.writeText(LinuxSystemBindings.hardlinkRecord(root).replace(root.path, "/old/rootfs"))
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.UNKNOWN, LinuxSystemBindings.hardlinkMetadata(root))
+        } finally { parent.deleteRecursively() }
+    }
+
+    @Test fun successfulIsolatedProbeDoesNotAuthorizeSimulation() {
+        val caps = LinuxCompatibility.ProotCapabilities(false, LinuxCompatibility.HardLinks.UNAVAILABLE,
+            LinuxCompatibility.HardLinks.AVAILABLE)
+        val clear = LinuxSystemBindings.HardlinkMetadata.CLEAR
+        assertEquals(LinuxCompatibility.HardlinkState.SIMULATION_LIMITED, LinuxCompatibility.hardlinkState(clear, caps))
+        assertEquals(LinuxCompatibility.HardlinkState.INCOMPATIBLE_METADATA,
+            LinuxCompatibility.hardlinkState(LinuxSystemBindings.HardlinkMetadata.MANAGED, caps))
+        assertEquals(LinuxCompatibility.HardlinkState.NATIVE,
+            LinuxCompatibility.hardlinkState(clear, caps.copy(hardLinks = LinuxCompatibility.HardLinks.AVAILABLE)))
+        assertEquals(LinuxCompatibility.HardlinkState.UNKNOWN, LinuxCompatibility.hardlinkState(clear, null))
+    }
+
     @Test fun packagePrerequisitesAreNotPackageManagementAcceptance() {
         assertEquals(LinuxCompatibility.Capability.UNKNOWN, LinuxCompatibility.result("identity=available", "package-prerequisites"))
         assertEquals(LinuxCompatibility.Capability.AVAILABLE, LinuxCompatibility.result("flock=available\n", "flock"))

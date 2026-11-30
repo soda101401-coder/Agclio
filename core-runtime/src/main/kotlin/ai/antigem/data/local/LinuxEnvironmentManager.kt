@@ -536,8 +536,9 @@ object LinuxEnvironmentManager {
             require(bridge == null && bridgeHandoff == null && tools.mounts.isEmpty() && tools.sdk == null) { "PRoot does not provide read-only shared mounts" }
             val executor = checkNotNull(prootExecutable(context)) { "The packaged PRoot executor is unavailable" }
             val loader = File(executor.parentFile, "libagclio_proot_loader.so")
-            require(!LinuxSystemBindings.hasHardlinkMetadata(root)) {
-                "PRoot hardlink metadata requires isolated repair or migration"
+            val hardlinkMetadata = LinuxSystemBindings.hardlinkMetadata(root)
+            require(hardlinkMetadata == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
+                "PRoot hardlink metadata is not compatible with the current stable executor: $hardlinkMetadata"
             }
             val identity = LinuxSystemBindings.guestIdentity(root, guestEnv - "HOME")
             val finalIdentity = LinuxSystemBindings.guestIdentity(root, (guestEnv - "HOME") + request.environment)
@@ -545,6 +546,9 @@ object LinuxEnvironmentManager {
                 prootPlan(context, root, probe, "", projects, "/", identity, mode, distro.libc,
                     isolatedProbe = true, hardlinkBacking = backing)
             }
+            val hardlinkState = LinuxCompatibility.hardlinkState(hardlinkMetadata,
+                LinuxCompatibility.prootCapabilities(root, executor, loader))
+            android.util.Log.i("LinuxEnvironmentManager", "PRoot hardlink state: $hardlinkState")
             val nodeEnvironment = tools.privateTools[SharedTool.NODE]?.let { guest ->
                 val binary = "$guest/bin/node"
                 LinuxCompatibility.nodeEnvironment(context, root, executor, File(root, binary.removePrefix("/")), binary) { probe, flags ->
@@ -555,8 +559,9 @@ object LinuxEnvironmentManager {
             return prootPlan(context, root, command, workspace, projects, cwd,
                 finalIdentity + nodeEnvironment + request.environment, compatibility, distro.libc)
         }
-        require(!LinuxSystemBindings.hasHardlinkMetadata(root)) {
-            "This rootfs contains PRoot hardlink metadata; Crest cannot safely interpret it"
+        val hardlinkMetadata = LinuxSystemBindings.hardlinkMetadata(root)
+        require(hardlinkMetadata == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
+            "Rootfs hardlink metadata is not accepted by the current Crest launch policy: $hardlinkMetadata"
         }
         require(supported(context)) { "Crest-Chroot is unavailable" }
         val crest = distro.crestExecutable(context)

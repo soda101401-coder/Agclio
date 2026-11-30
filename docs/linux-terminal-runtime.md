@@ -101,3 +101,20 @@ LinuxCompatibility 继续使用已有缓存和普通/兼容模式探测。区分
 #### 独立原生验收源码
 
 新增 `core-runtime/src/test/resources/linux/guest-ipc-probe.c`，供获准的 Ubuntu 真机验收使用，不集成到日常启动，也不自动安装工具。测试分别执行 POSIX shm 跨进程按名重新打开及读写、System V shm fork 共享映射、memfd 共享映射、futex syscall、Unix pathname socket 实际通信、inotify 创建事件、O_TMPFILE 通过 /proc/self/fd 的 linkat 提交、fcntl 记录锁的进程间冲突。各项独立输出 available/unavailable；整体退出码仅说明测试流程，不能替代逐项判断。System V 跨独立 tracer、futex 跨进程等待唤醒、ashmem 以及 mountinfo/uptime/pts 和 /sys 仍须另外验收。未执行编译、测试或构建。源码不改变执行器或默认策略。
+
+### 第二阶段 A：硬链接存储与作用域（源码候选，未启用）
+
+本轮保留预编译 PRoot 5.1.107.102 和默认 Crest 启动，正常启动不会创建正式 backing，不自动启用模拟、不迁移、不回收。LinuxSystemBindings 增加 CLEAR/LEGACY/MANAGED/UNKNOWN 检查：同时识别 rootfs/.l2s 和 rootfs 同级 proot-hardlinks-v1/{format,backing}；format 为 agclio-proot-l2s-v1、canonical root 和 backing 的绝对路径，未知版本、缺目录、符号链接、旧路径或两种元数据并存均拒绝。即使登记的 backing 为空也保留所有权。记录与 backing 需随同 rootfs 备份，迁移必须显式修复绝对链接。未登记的任意自定义 PROOT_L2S_DIR、历史散落链或不受应用管理的 Rootfs 不能由此证明安全，需离线完整清查。隔离探测的 hardlink-probes 仍独立保留，不纳入正式 backing 或自动删除。LinuxCompatibility 区分 native、simulation limited、unavailable、unknown 和 incompatible metadata；scoped accepted 参数仅用于未来验收契约，当前不传 true。两条独立正式执行路径复用元数据门禁。
+
+原生候选补丁 native/proot/patches/0001-scoped-link2symlink-candidate.patch 基于 Termux 52d65a4dc140ca554d241a1438ddd4f6b00c9813 的真实文件生成，仅为源码交付，不进入现有预编译打包脚本。通过 AGCLIO_L2S_ROOT opt-in，依赖已经转换的宿主路径及 get_binding(GUEST/HOST) 判定、拒绝 rootfs/外部绑定及不同外部绑定之间的 link/rename，外部同一绑定保持原生操作；限定 backing 识别及 stat/statx 计数范围，禁止 scoped 模式使用 upstream proc-fd copy fallback（会先 unlink 目标），对 AT_EMPTY_PATH 返回 EOPNOTSUPP，真实 fd/linkat 及 O_TMPFILE 支持待专项验证。原生候选在打开 pinned backing dirfd 后以 .gc.lock POSIX shared lock 与未来回收器协调，以不同 .writer.lock 的独占锁拒绝第二个候选 tracer，失败不继续。该候选要求 launcher 校验 canonical root/store 及所有 bind 源不交叠、在环境租约持有时创建 version record，使用固定 backing 及同路径映射；本轮未接入正式 launcher、未创建正式存储，也未确认当前二进制支持 opt-in。候选不是强隔离边界。
+
+静态研究依据：
+- Termux PRoot 固定源码 src/extension/link2symlink/link2symlink.c 已有 dirfd+O_NOFOLLOW、独占 symlink 占位、失败后引用计数处理、rename/unlink exit 校验、fd cache/statx；其 count 仍通过 rename data + unlink/recreate intermediate 更新，读写窗口及回滚未完整解决，且 get_binding(HOST) 对 rootfs 内路径有特殊跳过规则，不能仅凭 guest 前缀过滤。
+- Horus 2537d3f535a95940d25c9d1ad383e03f24075dfd native/patches/proot-android.patch:476-581 及 native/tests/hardlink_storage_lock_test.c：fcntl shared/exclusive GC 互斥，非修改事务锁；新 Termux 已含其中 errno 和 dangling-link 修复，本轮不重复移植。回收器具体 Android 实现未定位，不引入自动回收。
+- PRoot-Distro f8abdd9957f80586fb184fdd7d558950b8e641db proot_distro/locking.py、l2s.py：容器全生命周期 flock 与镜像迁移处理；与 POSIX fcntl 锁不是同一命名空间。
+- oonid/pr ddaeafd51e010616c32d23ea09d4bc0d1f5ca54e docs/plans/link2symlink-store.md 对占位、回滚和 exit 后计数进行审计，较新 Termux 已有部分改进，不直接覆盖。
+- dsh-mobile-runtime e5112e158954aea64ee542823bff1876f34abbd3 scripts/build-proot-android.sh 具有固定源码、NDK、依赖及 ELF 检查的独立构建路线，尚未接入本项目。Crest 1ccad611c9c5156e3cdefcb3e2a569a01672fe47 include/cng/l2s.h、src/monitor/l2s.c 的 pr_chain/pr_find_data 能读取并维护部分 PRoot 两级链；其新组是 inode+marker 格式，PRoot 不读，Crest 还只接受四位计数而 Termux 支持九位；其 flock 不与 PRoot fcntl 互通。因此不能认为双向兼容或允许活跃切换。
+
+未完成条件：同一 tracer 的多个 tracee 在 enter/exit 之间仍可能交叉，独占 writer 锁仅排斥其他候选 tracer，不解决内部竞争。需设计非阻塞、事件循环安全的操作调度或事务协议，防止阻塞 tracer 等待自身 tracee；需要 atomic intermediate replacement、失败回滚、崩溃恢复及引用关系核查。候选未证明绑定别名、目录 FD、符号链接竞态、fake-id 权限覆盖、getdents 隐藏及 statx 全语义；也没有贯穿现有 Rust owned PTY/stdio 的跨进程环境生命周期租约，旧 tracer/Crest 不参与候选锁。正式接入必须先补齐这些条件，再以真机验证 native/shared bind 保持原语义、raw linkat/renameat errno、dpkg 安装、异常中断后重开与 backup/restore。新增 guest-hardlink-probe.sh 供隔离设备验收，检查共享写入、失败保留、rename 覆盖、多子进程及 tar 解包；未执行。当前只完成第二阶段 A 的源码候选及现有路径防护，不声明包管理或硬链接模拟已正式可用。
+
+候选 CLI 同时修改 src/cli/proot.c 的 handle_option_link2symlink：只有 AGCLIO_L2S_ROOT 显式存在时，扩展初始化失败才返回错误并拒绝继续；旧模式保持上游行为。否则 GC/writer 锁申请失败会被原生 CLI 降级为 warning，无法形成可靠契约。补充 guest-hardlink-boundary.c，用 raw dirfd-relative linkat/renameat 检验 EXDEV、stat/statx 的 inode/nlink、共享内容及宿主绑定内原生 link 行为，必须另行用 Android 宿主 lstat 核查，不能只依靠 PRoot 返回值。异常中断后的完整链一致性及多 tracer 生命周期测试尚未实现；禁止将候选视为已完成的生产补丁。

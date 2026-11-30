@@ -83,13 +83,44 @@ internal object LinuxSystemBindings {
         Files.createTempDirectory(dir.toPath(), "probe-").toFile().canonicalFile
     }
 
-    /** A failed metadata inspection is not proof that switching is safe. */
-    internal fun hasHardlinkMetadata(root: File): Boolean {
-        val path = File(root, ".l2s").toPath()
-        if (Files.notExists(path, NOFOLLOW_LINKS)) return false
-        if (!Files.isDirectory(path, NOFOLLOW_LINKS)) return true
-        return runCatching { Files.newDirectoryStream(path).use { it.iterator().hasNext() } }.getOrDefault(true)
-    }
+    enum class HardlinkMetadata { CLEAR, LEGACY, MANAGED, UNKNOWN }
+
+    // A future scoped executor stores absolute host paths in its link chains.
+    // The record and backing must travel together, and a relocated store must
+    // not be silently treated as compatible. Neither is created on normal launch.
+    internal fun hardlinkStore(root: File): File =
+        File(requireNotNull(root.parentFile), "proot-hardlinks-v1")
+
+    internal fun hardlinkRecord(root: File): String =
+        "agclio-proot-l2s-v1\nroot=${root.canonicalPath}\nbacking=${File(hardlinkStore(root), "backing").canonicalPath}\n"
+
+    internal fun hardlinkMetadata(root: File): HardlinkMetadata = runCatching {
+        val parent = requireNotNull(root.parentFile).toPath()
+        if (!Files.isDirectory(parent, NOFOLLOW_LINKS) ||
+            !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) return@runCatching HardlinkMetadata.UNKNOWN
+        val legacy = File(root, ".l2s").toPath()
+        val store = hardlinkStore(root).toPath()
+        val legacyPresent = if (Files.notExists(legacy, NOFOLLOW_LINKS)) false else {
+            if (!Files.isDirectory(legacy, NOFOLLOW_LINKS)) return@runCatching HardlinkMetadata.UNKNOWN
+            Files.newDirectoryStream(legacy).use { it.iterator().hasNext() }
+        }
+        if (Files.notExists(store, NOFOLLOW_LINKS)) {
+            return@runCatching if (legacyPresent) HardlinkMetadata.LEGACY else HardlinkMetadata.CLEAR
+        }
+        if (!Files.isDirectory(store, NOFOLLOW_LINKS)) return@runCatching HardlinkMetadata.UNKNOWN
+        val record = store.resolve("format")
+        val backing = store.resolve("backing")
+        if (legacyPresent || !Files.isRegularFile(record, NOFOLLOW_LINKS) ||
+            !Files.isDirectory(backing, NOFOLLOW_LINKS) || Files.size(record) !in 1..16384 ||
+            Files.readString(record) != hardlinkRecord(root)) return@runCatching HardlinkMetadata.UNKNOWN
+        // Even an empty, registered store is executor-owned. A crash or stale
+        // member can leave references not visible in the backing directory.
+        HardlinkMetadata.MANAGED
+    }.getOrDefault(HardlinkMetadata.UNKNOWN)
+
+    /** Retain the existing fail-closed guard for both stable executors. */
+    internal fun hasHardlinkMetadata(root: File): Boolean =
+        hardlinkMetadata(root) != HardlinkMetadata.CLEAR
 
     /** Fill only missing paths. Never follow or replace guest-created links. */
     fun prepareGuestDevices(root: File) = synchronized(lock) {
