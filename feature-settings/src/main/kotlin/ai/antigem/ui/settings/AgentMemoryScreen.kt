@@ -316,7 +316,9 @@ private fun ErrorText(text: String) {
 private fun MemoryCard(m: MemoryBridgeClient.Memory, onClick: () -> Unit) {
     DsSettingsRow(
         title = m.name.ifBlank { stringResource(R.string.agclio_chat_untitled) },
-        subtitle = m.description.trim().takeIf { it.isNotBlank() },
+        subtitle = listOfNotNull(m.description.trim().takeIf { it.isNotBlank() },
+            m.nativeOrigin?.let { origin -> origin.label + " 原生导入" + if (origin.isEdited(m.text)) " · 已编辑" else "" })
+            .joinToString(" · ").takeIf { it.isNotBlank() },
         trailingText = if (m.isAlways) stringResource(R.string.agclio_chat_memory_always) else null,
         showChevron = true,
         onClick = onClick
@@ -400,6 +402,12 @@ private fun MemoryEditor(
         canSave = !saving && name.isNotBlank() && text.isNotBlank() && (!oneProject || project.isNotBlank())
     ) {
         Column(Modifier.fillMaxWidth()) {
+            memory.nativeOrigin?.let { origin ->
+                DsHintBanner(text = "${origin.label} 原生导入 · ${origin.kind}\n" +
+                    (if (origin.isEdited(memory.text)) "公共副本已编辑；不覆盖原生来源。" else "公共副本与导入片段一致。") +
+                    "\n来源版本：${origin.revision.take(12)}；并非账户归属证明。")
+                Spacer(Modifier.height(10.dp))
+            }
             DsTextField(
                 value = name,
                 onValueChange = { name = it },

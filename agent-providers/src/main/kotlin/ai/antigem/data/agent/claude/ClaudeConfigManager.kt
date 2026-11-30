@@ -247,7 +247,9 @@ class ClaudeConfigManager(
                         mode = "passive",
                         description = "Claude Code 原生记忆：${note.name}",
                         text = note.content,
-                        storageScope = storageScope
+                        storageScope = storageScope,
+                        origin = ai.antigem.data.memory.NativeMemoryOrigin.capture(
+                            "claude", "auto-memory", sourceDir + "/" + note.name, note.content, note.content)
                     ).getOrThrow()
                     ai.antigem.data.memory.AgentMemory.changed()
                     true

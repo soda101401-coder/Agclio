@@ -59,10 +59,16 @@ class AgyLearningImporter(context: Context) {
             verify()
             if (existing.any { it.isProject && it.project.trimEnd('/') == project && it.text.trim() == text })
                 return@withLock false
+            val kind = when (snapshot.kind) {
+                AgyNativeConfigKind.RULE -> "rule"
+                AgyNativeConfigKind.SKILL -> "skill"
+                else -> "instructions"
+            }
+            val origin = NativeMemoryOrigin.capture("agy", kind, snapshot.path, snapshot.text, text)
             val saved = MemoryBridgeClient.save(id = null, file = AgyLearningExcerpt.fileName(snapshot.path, text),
                 scope = "project", project = project, mode = "passive",
                 description = "AGY 原生知识 · ${snapshot.kind.title} · ${snapshot.target.name.orEmpty()}",
-                text = text, storageScope = storageScope).getOrThrow()
+                text = text, storageScope = storageScope, origin = origin).getOrThrow()
             check(saved.isProject && saved.text.trim() == text && !saved.isAlways) { "公共记忆保存结果异常，请刷新核对。" }
             AgentMemory.changed()
             true

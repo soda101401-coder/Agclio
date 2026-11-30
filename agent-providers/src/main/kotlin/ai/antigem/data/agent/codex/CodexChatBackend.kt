@@ -2019,7 +2019,9 @@ class CodexChatBackend(
         val saved = memory.save(id = null, file = "codex-memory-" + hash.take(24) + ".md",
             scope = "global", project = null, mode = "passive",
             description = "Codex 原生记忆摘要 · 已审核片段 · 会话 ${expected.threadId}",
-            text = text, storageScope = expected.storageScope).getOrThrow()
+            text = text, storageScope = expected.storageScope,
+            origin = ai.antigem.data.memory.NativeMemoryOrigin.capture(
+                "codex", "summary", expected.threadId, checkNotNull(expected.summary), text)).getOrThrow()
         check(!saved.isProject && !saved.isAlways && saved.text.trim() == text) { "公共记忆保存结果异常，请核对。" }
         ai.antigem.data.memory.AgentMemory.changed()
         true

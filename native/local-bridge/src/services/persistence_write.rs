@@ -213,6 +213,25 @@ fn index_text(items:&[Value])->String {
 fn memory_values(state:&SharedStoreState)->Result<Vec<Value>> {
     collect_memories(&state.memory_root())?.into_iter().map(|m|serde_json::to_value(m).map_err(io::Error::other)).collect()
 }
+// A reviewed native import can set provenance only at creation. Old source
+// strings remain readable and edits retain their original provenance.
+fn native_memory_source<'a>(body:&'a Value,id:&str,text:&str,mode:&str)->Result<&'a str>{
+    let Some(value)=body.get("source") else {return Ok("");};
+    let source=value.as_str().ok_or_else(||input("invalid memory source"))?;
+    if source.is_empty(){return Ok("");}
+    let parts:Vec<_>=source.split(':').collect();
+    let hash=|s:&str| s.len()==64 && s.bytes().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if !id.is_empty() || mode!="passive" || parts.len()!=6 || parts[0]!="native-v1" ||
+        !matches!((parts[1],parts[2]),("agy","rule"|"skill"|"instructions")|("claude","auto-memory")|("codex","summary")) ||
+        !parts[3..].iter().all(|s|hash(s)) {
+        return Err(input("invalid native memory provenance"));
+    }
+    let normalized=text.replace("\r\n","\n");
+    use sha2::Digest as _;
+    let digest=hex::encode(sha2::Sha256::digest(normalized.trim().as_bytes()));
+    if digest!=parts[5]{return Err(input("native memory excerpt checksum mismatch"));}
+    Ok(source)
+}
 fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
     let root=&state.home_dir;
     let mut items=memory_values(state)?;
@@ -252,7 +271,8 @@ fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
     let mut description=one_line(field(body,"description"));
     if description.is_empty(){description=text.lines().find(|s|!s.trim().is_empty()).unwrap_or("").trim().chars().take(120).collect();}
     let mode=match field(body,"mode") {"always"|"pinned"|"default"|"always-on"=>"always",_=>"passive"};
-    let source=old.as_ref().map(|m|field(m,"source")).unwrap_or("");
+    let imported_source=native_memory_source(body,id,text,mode)?;
+    let source=old.as_ref().map(|m|field(m,"source")).unwrap_or(imported_source);
     let value=json!({"id":new_id,"file":file,"scope":scope,"project":project,"project_dir":dir,
         "mode":mode,"description":description,"text":text,"updated":updated,"agent":"user","source":source,"path":root.join(&dest)});
     let mut rendered=String::from("---\n");
@@ -676,6 +696,20 @@ mod tests{
         write(root,&a,Some("external")).unwrap();
         assert!(recover(root).is_err());
         assert_eq!(read(root,&a).unwrap().as_deref(),Some("external"));
+    }
+    #[test]
+    fn native_import_provenance_survives_user_edits(){
+        use sha2::Digest as _;
+        let tmp=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:tmp.path().into()};
+        let hash=hex::encode(sha2::Sha256::digest(b"lesson"));
+        let source=format!("native-v1:agy:rule:{hash}:{hash}:{hash}");
+        let saved=memory_write(&state,"save",&json!({"file":"lesson","scope":"global","text":"lesson","source":source})).unwrap();
+        assert_eq!(saved["memory"]["source"].as_str(),Some(source.as_str()));
+        let edited=memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","scope":"global","text":"edited"})).unwrap();
+        assert_eq!(edited["memory"]["source"].as_str(),Some(source.as_str()));
+        assert!(memory_write(&state,"save",&json!({"file":"invalid","text":"different","source":source})).is_err());
+        assert!(memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"lesson","source":source})).is_err());
     }
     #[test]
     fn manual_memory_roundtrip_retains_format_and_index(){

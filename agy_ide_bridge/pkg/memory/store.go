@@ -15,6 +15,7 @@ package memory
 
 import (
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -531,6 +532,25 @@ type SaveRequest struct {
 	Mode        string `json:"mode"`
 	Description string `json:"description"`
 	Text        string `json:"text"`
+	Source      string `json:"source,omitempty"`
+}
+
+// The legacy bridge retains the same on-disk format as Rust. Provenance is
+// accepted only for a new passive copy; it is not proof of account ownership.
+func validNativeMemorySource(source, text string) bool {
+	parts := strings.Split(source, ":")
+	if len(parts) != 6 || parts[0] != "native-v1" { return false }
+	kind := parts[1] + ":" + parts[2]
+	switch kind {
+	case "agy:rule", "agy:skill", "agy:instructions", "claude:auto-memory", "codex:summary":
+	default: return false
+	}
+	for _, hash := range parts[3:] {
+		if len(hash) != 64 || strings.ToLower(hash) != hash { return false }
+		if _, err := hex.DecodeString(hash); err != nil { return false }
+	}
+	digest := sha256.Sum256([]byte(strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))))
+	return hex.EncodeToString(digest[:]) == parts[5]
 }
 
 // Save writes a memory from the settings screen (moving it when its name or scope changed).
@@ -581,6 +601,12 @@ func (m *Manager) Save(req SaveRequest) (*Memory, error) {
 	}
 	if mem.Description == "" {
 		mem.Description = firstLine(text, 120)
+	}
+	if req.Source != "" {
+		if req.ID != "" || mem.Mode != ModePassive || !validNativeMemorySource(req.Source, text) {
+			return nil, errors.New("invalid native memory provenance")
+		}
+		mem.Source = req.Source
 	}
 	if old != nil {
 		mem.Source = old.Source
