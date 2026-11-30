@@ -20,6 +20,28 @@ object LocalSkillsService {
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
 
+    private fun homeIdentity(context: Context, runtime: RuntimeEnvironment): String {
+        val distro = RuntimeEnvironments.independentDistro(runtime)
+        val home = if (distro != null) {
+            val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
+            check(runtime.homePath == "/root" &&
+                LinuxSystemBindings.guestIdentity(root, emptyMap())["HOME"] == runtime.homePath) {
+                "Guest HOME is not supported by the shared skills catalog"
+            }
+            java.io.File(root, "root").also {
+                LinuxEnvironmentLease.preparePersistenceLease(context, distro)
+            }
+        } else {
+            check(runtime is RuntimeEnvironment.Termux)
+            java.io.File(context.filesDir.canonicalFile, "home").also {
+                check(java.io.File(runtime.homePath).canonicalFile == it) { "Unexpected Termux HOME" }
+            }
+        }
+        check(home.canonicalFile == home && home.isDirectory) { "Skills HOME unavailable or redirected" }
+        val stat = android.system.Os.stat(home.absolutePath)
+        return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
+    }
+
     /** Keep the environment lease and archive alive until the native installer exits.
      * The callback receives only a path in the selected Agent's own HOME. */
     suspend fun <T> withAgyPluginStage(context: Context, expectedRuntime: String, input: String,
@@ -33,22 +55,15 @@ object LocalSkillsService {
         check(termux || distro != null) { "Plugin staging is unavailable in this environment" }
         val lease = distro?.let { LinuxEnvironmentLease.use(app, it) }
         try {
-            if (distro != null) {
-                val root = LinuxEnvironmentManager.rootfs(app, distro)
-                check(runtime.homePath == "/root" &&
-                    LinuxSystemBindings.guestIdentity(root, emptyMap())["HOME"] == runtime.homePath)
-            } else {
-                check(java.io.File(runtime.homePath).canonicalFile ==
-                    java.io.File(app.filesDir.canonicalFile, "home"))
-            }
-            val binding = PublicServiceBinding.acquire(app, "guest-skills-catalog-v1", runtime.identity)
+            val identity = homeIdentity(app, runtime)
+            val binding = PublicServiceBinding.acquire(app, "guest-skills-scope-v1", runtime.identity)
             val source = SkillRepositoryDownload.parse(input)
             SkillRepositoryDownload.fetch(app, source).use { archive ->
                 val payload = JSONObject().put("container", distro?.container.orEmpty()).put("termux", termux)
-                    .put("agent", "agy").put("archive", archive.token).put("repo", source.repo)
+                    .put("home_identity", identity).put("agent", "agy").put("archive", archive.token).put("repo", source.repo)
                     .put("reference", source.ref).put("subpath", source.subpath)
                 try {
-                    val path = binding.call("/api/local/extensions/skills", payload.put("operation", "stage-plugin"))
+                    val path = binding.call("/api/local/extensions/skills", payload.put("operation", "stage-plugin"), 240)
                         .getString("path")
                     // Agent-visible path must be exactly the staging root plus one safe name.
                     val prefix = (if (termux) java.io.File(runtime.homePath).canonicalPath else runtime.homePath) +
@@ -127,29 +142,21 @@ object LocalSkillsService {
         }
         val lease = distro?.let { LinuxEnvironmentLease.use(context, it) }
         try {
-            if (distro != null) {
-                val root = LinuxEnvironmentManager.rootfs(context, distro)
-                check(runtime.homePath == "/root" &&
-                    LinuxSystemBindings.guestIdentity(root, emptyMap())["HOME"] == runtime.homePath) {
-                    "Guest HOME is not supported by the shared skills catalog"
-                }
-            } else {
-                check(java.io.File(runtime.homePath).canonicalFile ==
-                    java.io.File(context.filesDir.canonicalFile, "home")) { "Unexpected Termux HOME" }
-            }
-            val binding = PublicServiceBinding.acquire(context, "guest-skills-catalog-v1", runtime.identity)
+            val identity = homeIdentity(context, runtime)
+            val binding = PublicServiceBinding.acquire(context, "guest-skills-scope-v1", runtime.identity)
             val dirs = ownership?.dirs ?: runtime.processEnvironmentDefaults()
                 .filterKeys { it in configKeys }.filterValues { it.isNotEmpty() }
             val payload = JSONObject(body)
                 .put("container", distro?.container.orEmpty()).put("termux", termux)
-                .put("config_dirs", JSONObject(dirs))
+                .put("home_identity", identity).put("config_dirs", JSONObject(dirs))
                 .put("operation", path.removePrefix("/"))
             fun call(data: JSONObject): JSONObject {
                 binding.requireCurrent()
                 if (ownership != null) check(legacyOwnership() == ownership) {
                     "Go ownership or Agent config changed; refresh before continuing"
                 }
-                return binding.call("/api/local/extensions/skills", data)
+                return binding.call("/api/local/extensions/skills", data,
+                    if (data.optString("operation") in setOf("inspect", "install", "update")) 240 else null)
             }
             if (path in setOf("/inspect", "/install", "/update")) {
                 val source = if (path == "/update") {

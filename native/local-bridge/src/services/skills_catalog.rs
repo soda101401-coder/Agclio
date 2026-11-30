@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::{
     fs::{self, OpenOptions},
     io::{self, Read},
-    os::unix::fs::{symlink, OpenOptionsExt},
+    os::unix::fs::{symlink, MetadataExt, OpenOptionsExt},
     path::{Component, Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -27,6 +27,7 @@ struct Request {
     container: String,
     #[serde(default)]
     termux: bool,
+    home_identity: String,
     operation: String,
     agent: String,
     #[serde(default)]
@@ -99,14 +100,6 @@ fn checked_dir(base: &Path, relative: &Path, create: bool) -> io::Result<PathBuf
             Err(e) => return Err(e),
         }
     }
-    Ok(path)
-}
-
-fn guest_home(home: &Path, container: &str) -> io::Result<PathBuf> {
-    if !valid_id(container) { return Err(invalid("Invalid runtime identity")); }
-    let home = fs::canonicalize(home)?;
-    let path = checked_dir(&home, &Path::new("linux-runtimes").join(container).join("rootfs/root"), false)?;
-    if !fs::symlink_metadata(&path)?.is_dir() { return Err(invalid("Guest HOME is missing")); }
     Ok(path)
 }
 
@@ -343,10 +336,31 @@ fn assign(home: &Layout, agent: &str, id: &str, enabled: bool) -> io::Result<()>
 }
 
 fn operation(state: &Store, request: Request) -> io::Result<Value> {
-    let mut home = if request.termux {
+    if request.termux {
         if !request.container.is_empty() { return Err(invalid("Unexpected Termux container")); }
-        Layout::termux(&state.home)?
-    } else { Layout::independent(&guest_home(&state.home, &request.container)?) };
+        let home = Layout::termux(&state.home)?;
+        let meta = fs::symlink_metadata(&home.home)?;
+        if !meta.is_dir() || request.home_identity != format!("{}:{}", meta.dev(), meta.ino()) {
+            return Err(invalid("Termux HOME was replaced; reopen settings"));
+        }
+        return scoped_operation(state, home, request);
+    }
+    // Reuse the same process-scoped POSIX lock gate as Memory/Checkpoint.
+    // The lease lives inside the blocking worker, even if Android times out.
+    use super::mcp_memory::{persistence_scope, SharedStoreState};
+    use axum::http::{HeaderMap, HeaderValue};
+    let mut headers = HeaderMap::new();
+    headers.insert("x-agclio-persistence-environment", HeaderValue::from_str(&request.container)
+        .map_err(|_| invalid("Invalid Skills environment"))?);
+    headers.insert("x-agclio-persistence-home-identity", HeaderValue::from_str(&request.home_identity)
+        .map_err(|_| invalid("Invalid Skills HOME identity"))?);
+    let shared = SharedStoreState { home_dir: state.home.clone() };
+    persistence_scope::with_scope(&shared, &headers, false, |scope| {
+        scoped_operation(state, Layout::independent(&scope.home_dir), request)
+    })
+}
+
+fn scoped_operation(state: &Store, mut home: Layout, request: Request) -> io::Result<Value> {
     home.configure(&request.config_dirs)?;
     // Resolve interrupted directory publications before exposing or mutating
     // their inventory. The shared library can affect every native assignment.

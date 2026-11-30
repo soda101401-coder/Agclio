@@ -79,3 +79,7 @@ Go 的受管交接响应返回原配置目录环境变量、HOME 与原生 Bridg
 ## Skills 安装事务恢复
 
 新安装使用独立 v2 暂存命名空间，发布前将每个目标及新目录的 inode/dev 写入同步落盘的计划，发布使用已有 renameat2，成功后持久化 commit marker，再转移到独立可清理命名空间。普通失败、进程退出后的下次查询/操作复用同一恢复逻辑：未提交按目录身份反向交换，已提交只清理已确认的旧备份；发现外部变更或无效计划时保留目录并报错。旧版无计划备份不会自动删除；AGY 原生安装进程是否已退出不能由 Skills 文件事务判断，异常退出的插件暂存保留待原生执行清理证据。无跨外部进程修改的原子保证，未构建或执行源码回归用例。
+
+## 构建前静态整改
+
+Skills 的独立 Linux 阻塞操作复用 Memory/Checkpoint 已有 persistence_scope POSIX 锁及 HOME dev/inode 身份校验；Android 提供实际 HOME 身份和现有租约目录，Rust 工作线程持有锁直至操作退出，即使 HTTP 客户端超时。Termux 同样验证 HOME 身份。较大解包请求使用现有 Session.call 可配置超时（240 秒）。禁止 replace 覆盖不含常规 SKILL.md 的原生目录或插件。新能力 guest-skills-scope-v1 防止旧宿主误接新请求。仍需统一构建和设备验收，未运行测试。

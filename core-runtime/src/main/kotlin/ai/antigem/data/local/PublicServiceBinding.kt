@@ -20,9 +20,9 @@ internal class PublicServiceBinding private constructor(
         }
     }
 
-    fun call(path: String, body: JSONObject? = null): JSONObject {
+    fun call(path: String, body: JSONObject? = null, timeoutSeconds: Long? = null): JSONObject {
         requireCurrent()
-        return session.call(path, body).also { requireCurrent() }
+        return session.call(path, body, timeoutSeconds).also { requireCurrent() }
     }
 
     companion object {

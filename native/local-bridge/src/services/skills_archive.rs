@@ -339,6 +339,11 @@ fn install(snapshot: &mut Snapshot, home: &Layout, req: &Request, skills: Vec<Sk
             let target = dest.join(&skill.id);
             let existing = match fs::symlink_metadata(&target) {
                 Ok(meta) if meta.is_dir() => {
+                    // The explicit replace option applies to skills, not arbitrary
+                    // directories or native plugins that happen to share an ID.
+                    if !fs::symlink_metadata(target.join("SKILL.md")).is_ok_and(|m| m.is_file()) {
+                        return Err(invalid("Refusing to replace a non-skill directory"));
+                    }
                     let old = source(&target)?;
                     if req.operation == "update" && old.as_ref() != req.expected_source.as_ref() {
                         return Err(invalid("Source changed; refresh before updating"));
