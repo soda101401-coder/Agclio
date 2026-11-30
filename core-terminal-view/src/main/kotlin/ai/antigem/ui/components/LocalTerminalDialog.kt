@@ -623,7 +623,7 @@ fun LocalTerminalContent(
                                 setTerminalSizeListener { cols, rows, widthPx, heightPx ->
                                     activeSession.updateSize(cols, rows, widthPx, heightPx)
                                 }
-                                attachSession(activeSession.terminalSession, activeSession.serviceOwned)
+                                attachSession(activeSession.terminalSession, activeSession.externalEmulator)
                                 activeSession.terminalSession.emulator?.setCursorStyle()
                                 currentTerminalView = this
                                 if (showKeyboardOnOpen) post {
@@ -638,7 +638,7 @@ fun LocalTerminalContent(
                             tv.setTextSize(terminalTextSize)
                             if (tv.currentSession != activeSession.terminalSession) {
                                 tv.setTerminalSizeListener(null)
-                                tv.attachSession(activeSession.terminalSession, activeSession.serviceOwned)
+                                tv.attachSession(activeSession.terminalSession, activeSession.externalEmulator)
                                 activeSession.terminalSession.emulator?.setCursorStyle()
                             }
                             tv.setTerminalInputListener(object : TerminalView.TerminalInputListener {

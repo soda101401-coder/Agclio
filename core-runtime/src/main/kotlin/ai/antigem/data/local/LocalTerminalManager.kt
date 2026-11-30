@@ -80,6 +80,7 @@ class LocalPtySession(
     val nativeFeedback: AgyStatuslineLease? = null,
     private val hostedSession: RuntimeHostSession? = null,
     private val restoredHosted: Boolean = false,
+    private val externalTransport: ExternalPtyTransport? = null,
 ) : TerminalSessionClient {
     private val TAG = "AntiGemTerminal"
 
@@ -87,7 +88,7 @@ class LocalPtySession(
     var assignedWindowId: String? = initialWindowId
 
     val runtime: RuntimeEnvironment? =
-        if (isSsh) null else runtime ?: when (hostTarget) {
+        if (isSsh || externalTransport != null) null else runtime ?: when (hostTarget) {
             HostTerminalTarget.Android -> RuntimeEnvironments.native(context)
             is HostTerminalTarget.Linux -> RuntimeEnvironments.independentLinux(context, hostTarget.distro,
                 policy = hostTarget.policy, workspace = hostTarget.workspace)
@@ -104,7 +105,8 @@ class LocalPtySession(
         private set
 
     val serviceOwned: Boolean get() = hostedSession != null
-    val executionId: String? = if (hostedSession != null) hostedSession.executionId else if (RustProcessRuntime.packaged(context) && (this.runtime is RuntimeEnvironment.Owned ||
+    val externalEmulator: Boolean get() = serviceOwned || externalTransport != null
+    val executionId: String? = if (externalTransport != null) null else if (hostedSession != null) hostedSession.executionId else if (RustProcessRuntime.packaged(context) && (this.runtime is RuntimeEnvironment.Owned ||
         (this.runtime is RuntimeEnvironment.Termux && !bridgeLog &&
             (superviseOwnedTerminal || (runtimeTerminal && TermuxStdioBackends.rustSelected(context)))))
     ) RustTerminalRuntime.newId() else null
@@ -134,7 +136,7 @@ class LocalPtySession(
         data class Resize(val rows: Int, val cols: Int) : HostAction
     }
     private val hostActions = Channel<HostAction>(32)
-    private var suppressHostReplies = restoredHosted
+    private var suppressHostReplies = restoredHosted || externalTransport != null
     @Volatile private var hostAttached = false
     private var historyMissing = false
     @Volatile private var environmentLease: LinuxEnvironmentLease.Use? = null
@@ -165,7 +167,7 @@ class LocalPtySession(
             TAG,
             "[$id] Initializing session: name=$name, isSsh=$isSsh, winIdx=$tmuxWindowIndex, paneId=$initialPaneId, dir=$workingDirectory"
         )
-        if (hostedSession != null) {
+        if (externalEmulator) {
             require(!isSsh)
             terminalSession = com.termux.terminal.ExternalTerminalSession.create(
                 context.filesDir.absolutePath, ptyCols, ptyRows, ptyWidthPx / ptyCols,
@@ -353,6 +355,61 @@ class LocalPtySession(
                 }
             }
             hostActions.close()
+        }
+    }
+
+    /** Attach an already owned protocol terminal without a JNI process.
+     * The provider owns its lifecycle; closing the renderer detaches only. */
+    private fun attachExternal(transport: ExternalPtyTransport) {
+        sessionScope.launch {
+            for (action in hostActions) {
+                if (!hostAttached) continue
+                try {
+                    when (action) {
+                        is HostAction.Input -> transport.write(action.bytes)
+                        is HostAction.Resize -> transport.resize(action.rows, action.cols)
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) {
+                    _hostStatus.value = "终端操作未确认，未自动重试"
+                }
+            }
+        }
+        sessionScope.launch {
+            _hostStatus.value = "正在连接原生终端"
+            try {
+                transport.attach { event ->
+                    withContext(Dispatchers.Main.immediate) {
+                        when (event) {
+                            is ExternalPtyEvent.Output -> {
+                                terminalSession.emulator?.append(event.bytes, event.bytes.size)
+                                notifyTextChanged()
+                            }
+                            is ExternalPtyEvent.Ready -> {
+                                suppressHostReplies = false
+                                hostAttached = true
+                                _hostStatus.value = if (event.historyTruncated) "历史仅保留服务端可用部分" else null
+                                queueHost(HostAction.Resize(ptyRows, ptyCols))
+                            }
+                            is ExternalPtyEvent.Exited -> {
+                                hostAttached = false
+                                suppressHostReplies = true
+                                _exitCode.value = event.code
+                                _hostStatus.value = "原生终端已退出"
+                                notifySessionClosed()
+                            }
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                _hostStatus.value = "终端连接或状态未确认"
+            } finally {
+                hostAttached = false
+                suppressHostReplies = true
+                hostActions.close()
+                if (!_isExited.value) _hostStatus.value = "连接已断开 · 重新打开终端以连接"
+            }
         }
     }
 
@@ -1113,7 +1170,7 @@ class LocalPtySession(
 
     fun write(text: String) {
         if (_isExited.value) return
-        if (serviceOwned) {
+        if (externalEmulator) {
             writeBytes(text.toByteArray(Charsets.UTF_8))
             return
         }
@@ -1127,7 +1184,7 @@ class LocalPtySession(
 
     fun writeCodePoint(prependEscape: Boolean, codePoint: Int) {
         if (_isExited.value) return
-        if (!serviceOwned) Log.d(TAG, "[$id] writeCodePoint: prependEscape=$prependEscape, codePoint=$codePoint")
+        if (!externalEmulator) Log.d(TAG, "[$id] writeCodePoint: prependEscape=$prependEscape, codePoint=$codePoint")
         val str = if (prependEscape) {
             "\u001B" + String(Character.toChars(codePoint))
         } else {
@@ -1138,7 +1195,7 @@ class LocalPtySession(
 
     fun writeBytes(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size) {
         if (_isExited.value || count <= 0) return
-        if (serviceOwned) {
+        if (externalEmulator) {
             // Preserve byte order, including split UTF-8 and control sequences. Reject
             // an oversized paste instead of partially and silently enqueueing it.
             if (count > RuntimeHostProtocol.MAX_PTY_INPUT) {
@@ -1172,8 +1229,8 @@ class LocalPtySession(
         LocalTerminalManager.lastKnownRows = rows
         LocalTerminalManager.lastKnownWidthPx = widthPx
         LocalTerminalManager.lastKnownHeightPx = heightPx
-        if (serviceOwned) {
-            terminalSession.emulator?.resize(cols, rows, widthPx / cols, heightPx / rows)
+        if (externalEmulator) {
+            terminalSession.emulator?.resize(cols, rows, (widthPx / cols).coerceAtLeast(1), (heightPx / rows).coerceAtLeast(1))
             queueHost(HostAction.Resize(rows, cols))
             return
         }
@@ -1208,7 +1265,7 @@ class LocalPtySession(
         Log.d(TAG, "[$id] Closing session...")
         sessionScope.cancel()
         hostActions.close()
-        if (serviceOwned) return // Detach only; explicit stop is a distinct service operation.
+        if (externalEmulator) return // Detach only; explicit stop is a distinct owner operation.
         nativeFeedback?.close()
         try {
             sshChannel?.disconnect()
@@ -1242,6 +1299,8 @@ class LocalPtySession(
     init {
         if (hostedSession != null) {
             attachHosted(hostedSession)
+        } else if (externalTransport != null) {
+            attachExternal(externalTransport)
         } else if (isSsh) {
             sessionScope.launch {
                 connectSsh()
