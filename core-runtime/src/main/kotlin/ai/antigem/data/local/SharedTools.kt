@@ -128,6 +128,9 @@ object SharedTools {
     internal fun portableCodexBinary(context: Context, libc: RuntimeLibc): File? =
         bindCli(root(context), "codex", libc)?.let { File(it.source, "bin/codex") }
 
+    internal fun portableClaudeBinary(context: Context): File? =
+        bindCli(root(context), "claude", RuntimeLibc.GLIBC)?.let { File(it.source, "claude") }
+
     internal fun portableAgyBinary(context: Context): File? =
         bindCli(root(context), "agy", RuntimeLibc.GLIBC)?.let { File(it.source, "agy") }
 
