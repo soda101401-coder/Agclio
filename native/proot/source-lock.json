@@ -49,14 +49,32 @@
   "profiles": {
     "upstream": [],
     "enhanced": [
+      "0002",
       "0003",
       "0004",
       "0006",
       "0007",
-      "0009"
+      "0009",
+      "0010"
     ]
   },
   "patches": [
+    {
+      "id": "0002",
+      "file": "0002-initial-guest-exit-status-upstream-candidate.patch",
+      "sha256": "3994a16c2bfd11f3ea549c1a74629c937d9e39003e0b63a35d0bf853e2e1995d",
+      "base": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
+      "order": 2,
+      "requires": [],
+      "exclusive_with": [],
+      "files": [
+        "src/tracee/event.c"
+      ],
+      "activation": "always when included",
+      "changes_default_behavior": true,
+      "acceptance": "guest-process-probe.c outer exit status",
+      "status": "rebased-source-only-unbuilt-unaccepted"
+    },
     {
       "id": "0003",
       "file": "0003-preserve-at-syscall-flags-upstream-candidate.patch",
@@ -136,6 +154,24 @@
       "activation": "always when included",
       "changes_default_behavior": true,
       "acceptance": "absolute path with invalid dirfd, relative non-AT_FDCWD, nonzero flags",
+      "status": "rebased-source-only-unbuilt-unaccepted"
+    },
+    {
+      "id": "0010",
+      "file": "0010-native-child-event-upstream-candidate.patch",
+      "sha256": "440186ae3690dc978d9aa669c212c053986da1505c280c16971008e3fec1be55",
+      "base": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
+      "order": 10,
+      "requires": [],
+      "exclusive_with": [],
+      "files": [
+        "src/tracee/tracee.c",
+        "src/tracee/tracee.h",
+        "src/tracee/event.c"
+      ],
+      "activation": "always when included",
+      "changes_default_behavior": true,
+      "acceptance": "guest-process-probe.c nested ptrace clone3-trace-fork / clone3-trace-clone; regular fork/vfork and lost-event stress",
       "status": "rebased-source-only-unbuilt-unaccepted"
     }
   ]
