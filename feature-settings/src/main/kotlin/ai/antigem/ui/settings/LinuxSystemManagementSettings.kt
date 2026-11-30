@@ -158,6 +158,8 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 Text(info.artifacts.joinToString("\n"), style = AntiGemDesign.typography.rowSubtitle)
                 Text(stringResource(R.string.linux_system_host_info, info.hostKernel ?: "unknown",
                     info.hostPageSize?.toString() ?: "unknown", info.hostAbi ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
+                Text(stringResource(R.string.linux_system_host_sdk, info.hostApi?.toString() ?: "unknown",
+                    info.targetSdk?.toString() ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
                 Text(info.guest.output.ifBlank { "exit=" + info.guest.exitCode }, style = AntiGemDesign.typography.rowSubtitle)
             }
         }

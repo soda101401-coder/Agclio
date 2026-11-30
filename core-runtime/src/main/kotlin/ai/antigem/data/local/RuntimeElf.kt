@@ -6,7 +6,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** The Android launchers in this project support little-endian 64-bit ELF. */
-internal data class RuntimeElf(val abi: String, val interpreter: String?) {
+internal data class RuntimeElf(val abi: String, val interpreter: String?,
+    /** Static PT_LOAD geometry only; null means no load segments observed. */
+    val loadGeometry16k: Boolean? = null) {
     val libc: RuntimeLibc? get() = when {
         interpreter == null -> null
         interpreter.startsWith("/system/bin/linker") || interpreter.startsWith("/apex/com.android.runtime/bin/linker") ->
@@ -34,10 +36,25 @@ internal data class RuntimeElf(val abi: String, val interpreter: String?) {
             require(offset >= 0 && entrySize >= 56 && count in 1..1024 &&
                 offset <= input.length() - entrySize.toLong() * count) { "Invalid ELF program headers" }
             val bytes = ByteArray(56)
+            var interpreter: String? = null
+            var geometry: Boolean? = null
             repeat(count) { i ->
                 input.seek(offset + i * entrySize.toLong())
                 input.readFully(bytes)
                 val ph = bytes.littleEndian()
+                if (ph.getInt(0) == 1) {
+                    val fileOffset = ph.getLong(8)
+                    val address = ph.getLong(16)
+                    val fileSize = ph.getLong(32)
+                    val memorySize = ph.getLong(40)
+                    val align = ph.getLong(48)
+                    val compatible = fileOffset >= 0 && address >= 0 &&
+                        fileSize >= 0 && memorySize >= fileSize &&
+                        fileOffset <= input.length() - fileSize &&
+                        align >= 16384 && (align and (align - 1)) == 0L &&
+                        fileOffset % align == address % align
+                    geometry = geometry != false && compatible
+                }
                 if (ph.getInt(0) == 3) {
                     val start = ph.getLong(8)
                     val size = ph.getLong(32)
@@ -45,10 +62,13 @@ internal data class RuntimeElf(val abi: String, val interpreter: String?) {
                     input.seek(start)
                     val name = ByteArray(size.toInt()).also(input::readFully)
                     require(name.last() == 0.toByte())
-                    return RuntimeElf(abi, name.decodeToString(0, name.lastIndex))
+                    require(interpreter == null && name.dropLast(1).none { it == 0.toByte() }) {
+                        "Invalid ELF interpreter"
+                    }
+                    interpreter = name.decodeToString(0, name.lastIndex)
                 }
             }
-            RuntimeElf(abi, null)
+            RuntimeElf(abi, interpreter, geometry)
         }
 
         private fun ByteArray.littleEndian() = ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN)

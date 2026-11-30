@@ -1,7 +1,9 @@
 package ai.antigem.data.local
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import java.io.File
 import kotlinx.coroutines.withContext
 
 /** Explicit local guest. Reads use owned stdio; mutations use RuntimeHostService
@@ -15,7 +17,8 @@ object LinuxSystemManagement {
     data class PackagePlan(val targetIdentity: String, val action: Action, val value: String, val preview: Observation?)
     data class Overview(val image: String?, val source: String?, val executor: String?, val mode: String?,
         val hostKernel: String?, val hostPageSize: Long?, val hostAbi: String?, val guest: Observation,
-        val executorDetail: String, val artifacts: List<String>, val executorVersion: String?)
+        val executorDetail: String, val artifacts: List<String>, val executorVersion: String?,
+        val hostApi: Int? = null, val targetSdk: Int? = null)
 
     fun family(distro: LinuxTerminalRuntime): PackageFamily = when (distro) {
         LinuxTerminalRuntime.UBUNTU, LinuxTerminalRuntime.DEBIAN -> PackageFamily.APT
@@ -153,14 +156,40 @@ object LinuxSystemManagement {
                 val source = if (image == null) null else if (LinuxInstalledImageReceipt.present(root.parentFile!!.toPath()))
                     LinuxInstalledImageReceipt.source(root.parentFile!!.toPath(), distro) else "legacy-marker"
                 val guest = if (selection.selected == null) Observation(-1, selection.reason)
-                else read(context, distro, policy, listOf("/bin/sh", "-c", overviewScript))
+                else try {
+                    read(context, distro, policy, listOf("/bin/sh", "-c", overviewScript))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Observation(-1, "Guest query failed (${failure.javaClass.simpleName}): " +
+                        failure.message.orEmpty().take(512))
+                }
+                val native = File(context.applicationInfo.nativeLibraryDir)
+                val artifacts = (listOf(File(native, "libagclio_runtime_core.so")) +
+                    listOf("libagclio_local_bridge.so", "libagclio_codex_cloud.so")
+                        .map { File(native, it) }.filter { it.exists() } +
+                    selection.attempts.flatMap { LinuxEnvironmentManager.executorFiles(context, it.executor) })
+                    .distinctBy { it.absolutePath }.map(::artifactObservation)
                 Overview(image, source, selection.executor?.title, selection.selected?.mode?.name,
                     selection.availability.kernel, selection.availability.pageSize, selection.availability.abi,
                     guest, selection.reason,
-                    selection.executor?.let { selection.availability.artifacts[it] }.orEmpty().map { it.name + " · " + it.size + " bytes" },
-                    selection.executor?.let { LinuxCompatibility.observedHostVersion(LinuxEnvironmentManager.executorFiles(context, it)) })
+                    artifacts,
+                    selection.executor?.let { LinuxCompatibility.observedHostVersion(LinuxEnvironmentManager.executorFiles(context, it)) },
+                    selection.availability.api, context.applicationInfo.targetSdkVersion)
             }
         }
+
+    /** Observation only: inode identity and load geometry do not attest execution. */
+    private fun artifactObservation(file: File): String {
+        val stamp = LinuxCompatibility.stamp(file)
+        val elf = runCatching { RuntimeElf.read(file) }
+        val geometry = elf.getOrNull()?.loadGeometry16k?.let { if (it) "aligned" else "mismatch" } ?: "unknown"
+        val details = elf.getOrNull()?.let {
+            "${it.abi} · PT_INTERP=${it.interpreter ?: "none"}"
+        } ?: (elf.exceptionOrNull()?.javaClass?.simpleName ?: "not ELF")
+        return "${file.name} · ${stamp.length} bytes · ${stamp.device ?: "?"}:${stamp.inode ?: "?"}" +
+            " · mtime=${stamp.modified} · 16KB PT_LOAD=$geometry · $details"
+    }
 
     private val overviewScript = """
         printf '%s\n' '--- Guest release ---'
@@ -169,6 +198,10 @@ object LinuxSystemManagement {
         id
         printf 'SHELL=%s\n' "${'$'}SHELL"
         printf 'Guest architecture: '; uname -m
+        printf 'Guest page size: '
+        if command -v getconf >/dev/null 2>&1; then
+            getconf PAGESIZE 2>/dev/null || getconf PAGE_SIZE 2>/dev/null || printf '%s\n' unknown
+        else printf '%s\n' unknown; fi
         printf '%s\n' '--- libc ---'
         if command -v getconf >/dev/null 2>&1; then getconf GNU_LIBC_VERSION 2>/dev/null || true; fi
         if command -v ldd >/dev/null 2>&1; then ldd --version 2>&1 | head -n 4; fi

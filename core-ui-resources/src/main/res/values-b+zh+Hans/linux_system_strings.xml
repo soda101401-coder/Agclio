@@ -40,4 +40,5 @@
     <string name="linux_system_scratch">执行器临时数据</string>
     <string name="linux_system_shared_components">公共组件仓库</string>
     <string name="linux_system_shared_projects">共享工程</string>
+    <string name="linux_system_host_sdk">Android API：%1$s · 目标 SDK：%2$s</string>
 </resources>

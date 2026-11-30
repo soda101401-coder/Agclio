@@ -166,6 +166,17 @@ object RuntimeHostClient {
         dnsCall(app, distro, "unregister")
     }
 
+    /** Report platform refusal before returning a request ID. No retry or fallback. */
+    private fun requestForegroundStart(context: Context, intent: Intent) {
+        val component = try {
+            context.startForegroundService(intent)
+        } catch (failure: RuntimeException) {
+            throw IOException("Runtime foreground start rejected (${failure.javaClass.simpleName}): " +
+                failure.message.orEmpty().take(512), failure)
+        }
+        if (component == null) throw IOException("Runtime foreground service unavailable")
+    }
+
     /** Invoke only from a visible user action, after connect. No automatic replay. */
     fun start(context: Context, command: String, distro: LinuxTerminalRuntime? = null,
         policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT): String =
@@ -181,7 +192,7 @@ object RuntimeHostClient {
         val current = checkNotNull(snapshot.value) { "Connect to runtime service first" }
         check(synchronized(lock) { connection?.remote != null }) { "Runtime service disconnected" }
         val id = UUID.randomUUID().toString()
-        context.startForegroundService(Intent(context, RuntimeHostService::class.java).apply {
+        requestForegroundStart(context, Intent(context, RuntimeHostService::class.java).apply {
             action = RuntimeHostProtocol.START
             putExtra("version", RuntimeHostProtocol.VERSION)
             putExtra("generation", current.generation)
@@ -201,7 +212,7 @@ object RuntimeHostClient {
         cwd: String?, rows: Int, cols: Int): String {
         val current = connect(context)
         val id = UUID.randomUUID().toString()
-        context.startForegroundService(Intent(context, RuntimeHostService::class.java).apply {
+        requestForegroundStart(context, Intent(context, RuntimeHostService::class.java).apply {
             action = RuntimeHostProtocol.START
             putExtra("version", RuntimeHostProtocol.VERSION)
             putExtra("generation", current.generation)

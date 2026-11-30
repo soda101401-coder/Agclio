@@ -132,8 +132,10 @@ class RuntimeHostService : Service() {
         }
         // A foreground-service start must be promoted promptly, even if its
         // generation is stale. No command starts before successful promotion.
+        var promoted = false
         try {
             promote()
+            promoted = true
             requireNotNull(intent)
             require(intent.action == RuntimeHostProtocol.START)
             require(intent.getIntExtra("version", 0) == RuntimeHostProtocol.VERSION)
@@ -183,7 +185,9 @@ class RuntimeHostService : Service() {
             if (id != null && RuntimeHostProtocol.validId(id) && !claims.contains(id) &&
                 intent?.getStringExtra("generation") == generation && claims.claim(id)) {
                 jobs[id] = Entry(RuntimeHostSession(id, generation, "unknown", "unknown",
-                    android.os.Process.myPid(), RuntimeHostPhase.FAILED, detail = failure.message.orEmpty().take(512)))
+                    android.os.Process.myPid(), RuntimeHostPhase.FAILED, detail =
+                        (if (promoted) failure.message.orEmpty() else
+                            "Runtime foreground promotion failed (${failure.javaClass.simpleName}): " + failure.message.orEmpty()).take(512)))
                     .apply { active = false }
             }
             publish()

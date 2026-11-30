@@ -40,4 +40,5 @@
     <string name="linux_system_scratch">Executor scratch</string>
     <string name="linux_system_shared_components">Shared component store</string>
     <string name="linux_system_shared_projects">Shared projects</string>
+    <string name="linux_system_host_sdk">Android API: %1$s · targetSdk: %2$s</string>
 </resources>
