@@ -128,3 +128,5 @@ Rust standalone 路由现在直接读取既有 `.antigem_bridge/memory/state.jso
 - 过渡期 Go 与 Rust 使用同一 app-private `hub-owner.lock`：Android Termux 启动旧 Go 时提供 owner 目录，Go 在启用 Hub 时先校验目录和文件身份、获取非阻塞独占 flock 并持有至 Bridge 退出；`--no-hub` 不取锁，其他 Go 服务不受影响。Rust 复用原锁，Android 统一目录准备逻辑。未修改远程/独立 Linux Go 启动参数。此锁限制更新后的受管进程，不覆盖旧 APK、外部手工 Hub 或异常退出后残留子进程；端口与真实归属校验仍必须保留。未构建、未运行测试。
 
 补齐 standalone Checkpoint projects 真实项目枚举、记录数量和存储体积；修复事务重复目标校验、历史身份冲突、空历史删除 tombstone，并将同步磁盘锁和读取移至 blocking worker。Android Host 仍待正确 HOME 绑定；未启用快照写入或恢复。旧 Go 与 Rust 不可并发写同一 HOME。源码变更未编译/运行。
+
+- `/api/fs/transfer`：接入 FileExplorerApi 批量复制/移动契约及逐项结果；复制在目标目录私有暂存后发布，移动使用原子 rename；拒绝将目录移入自身、符号链接/特殊文件复制及越界，支持 rename/skip/overwrite，覆盖非空目录与跨设备移动暂明确报错，不删除原目标或原文件。复制大小/节点受限；实时进度与取消未接入。删除旧未使用的 Rust transfer handler，Go 兼容入口保留。未构建、未运行测试。

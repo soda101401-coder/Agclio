@@ -75,7 +75,7 @@ impl PublicServices {
             .route("/api/fs/new", post(fs_actions::create))
             .route("/api/fs/rename", post(fs_actions::rename))
             .route("/api/fs/chmod", post(fs_actions::chmod))
-            .route("/api/fs/transfer", post(fs::fs_transfer))
+            .route("/api/fs/transfer", post(fs_actions::transfer))
             .route("/api/fs/delete", post(fs_actions::delete))
             .route("/api/fs/compress", post(fs::fs_compress))
             .route("/api/fs/extract", post(fs::fs_extract))

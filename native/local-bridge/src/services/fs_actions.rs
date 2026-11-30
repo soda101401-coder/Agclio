@@ -3,7 +3,7 @@ use super::{fs::FsState, fs_stream::{c_name, open_at, parent_and_name}};
 use axum::{extract::State, http::StatusCode, response::{IntoResponse, Response}, Json};
 use serde::Deserialize;
 use serde_json::json;
-use std::{ffi::{CString, OsStr}, fs::{self, File}, io, os::{fd::AsRawFd, unix::ffi::OsStrExt}, path::Path};
+use std::{ffi::{CString, OsStr}, fs::{self, File}, io::{self, Read}, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}}}, path::Path};
 
 fn bad(message: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, message) }
 fn valid_name(name: &str) -> io::Result<CString> {
@@ -13,7 +13,7 @@ fn valid_name(name: &str) -> io::Result<CString> {
     }
     c_name(OsStr::new(name))
 }
-fn result_response(result: io::Result<serde_json::Value>) -> Response {
+pub(super) fn result_response(result: io::Result<serde_json::Value>) -> Response {
     match result {
         Ok(value) => Json(value).into_response(),
         Err(e) => {
@@ -90,7 +90,7 @@ pub struct DeleteReq { paths: Vec<String> }
 
 // Walk directories using opened descriptors. A symlink is unlinked as an
 // entry, never traversed. Depth and item limits bound a single operation.
-fn remove_entry(parent: &File, name: &OsStr, depth: usize, budget: &mut usize) -> io::Result<()> {
+pub(super) fn remove_entry(parent: &File, name: &OsStr, depth: usize, budget: &mut usize) -> io::Result<()> {
     if depth > 128 || *budget == 0 { return Err(bad("delete limit exceeded")); }
     *budget -= 1;
     let c = c_name(name)?;
@@ -129,4 +129,177 @@ pub async fn delete(State(state): State<FsState>, Json(req): Json<DeleteReq>) ->
         json!({"success": failed == 0, "failed": failed, "results": results})
     }).await;
     result_response(result.map_err(|e| io::Error::other(e.to_string())))
+}
+
+static STAGE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(super) fn rename_entry(from: &File, src: &CString, to: &File, dst: &CString, overwrite: bool) -> io::Result<()> {
+    let rc = if overwrite {
+        unsafe { libc::renameat(from.as_raw_fd(), src.as_ptr(), to.as_raw_fd(), dst.as_ptr()) }
+    } else {
+        let rc = unsafe { libc::syscall(libc::SYS_renameat2, from.as_raw_fd(), src.as_ptr(), to.as_raw_fd(), dst.as_ptr(), 1u32) };
+        if rc == 0 { 0 } else { -1 }
+    };
+    checked(rc)
+}
+
+pub(super) fn open_directory(root: &Path, path: &Path) -> io::Result<File> {
+    // Resolve a sentinel final name without opening it; the parent descriptor
+    // is the selected directory, including when it is the shared root.
+    let (dir, _, _) = parent_and_name(root, &path.join(".agclio-dir-probe"))?;
+    Ok(dir)
+}
+
+fn same_file(a: &File, b: &File) -> io::Result<bool> {
+    let (a, b) = (a.metadata()?, b.metadata()?);
+    Ok(a.dev() == b.dev() && a.ino() == b.ino())
+}
+
+// Check descriptor ancestry, not just the textual pathname.
+pub(super) fn inside(source: &File, target: &File) -> io::Result<bool> {
+    let mut dir = target.try_clone()?;
+    for _ in 0..256 {
+        if same_file(source, &dir)? { return Ok(true); }
+        let parent = open_at(&dir, OsStr::new(".."), libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
+        if same_file(&dir, &parent)? { return Ok(false); }
+        dir = parent;
+    }
+    Err(bad("directory ancestry too deep"))
+}
+
+pub(super) struct Stage {
+    parent: File,
+    name: CString,
+    pub dir: File,
+}
+impl Stage {
+    pub fn new(parent: &File) -> io::Result<Self> {
+        for _ in 0..32 {
+            let name = CString::new(format!(".agclio-stage-{}-{}", std::process::id(),
+                STAGE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).unwrap();
+            let rc = unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o700) };
+            if rc != 0 {
+                let e = io::Error::last_os_error();
+                if e.kind() == io::ErrorKind::AlreadyExists { continue; }
+                return Err(e);
+            }
+            let dir = match open_at(parent, OsStr::from_bytes(name.as_bytes()), libc::O_RDONLY | libc::O_DIRECTORY, 0) {
+                Ok(dir) => dir,
+                Err(e) => {
+                    unsafe { libc::unlinkat(parent.as_raw_fd(), name.as_ptr(), libc::AT_REMOVEDIR); }
+                    return Err(e);
+                }
+            };
+            return Ok(Self { parent: parent.try_clone()?, name, dir });
+        }
+        Err(io::Error::other("could not reserve temporary directory"))
+    }
+}
+impl Drop for Stage {
+    fn drop(&mut self) {
+        let _ = remove_entry(&self.parent, OsStr::from_bytes(self.name.as_bytes()), 0, &mut 100_001);
+    }
+}
+
+pub(super) fn unique_name(original: &CString, i: usize) -> io::Result<CString> {
+    if i == 1 { return Ok(original.clone()); }
+    let path = Path::new(OsStr::from_bytes(original.as_bytes()));
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = path.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
+    CString::new(format!("{stem} ({i}){ext}")).map_err(|_| bad("invalid name"))
+}
+
+fn copy_opened(mut source: File, dest: &File, name: &OsStr, depth: usize, nodes: &mut usize, bytes: &mut u64) -> io::Result<()> {
+    if depth > 128 || *nodes == 0 { return Err(bad("copy entry limit exceeded")); }
+    *nodes -= 1;
+    let meta = source.metadata()?;
+    if meta.is_dir() {
+        let c = c_name(name)?;
+        checked(unsafe { libc::mkdirat(dest.as_raw_fd(), c.as_ptr(), 0o700) })?;
+        let child = open_at(dest, name, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
+        for entry in fs::read_dir(format!("/proc/self/fd/{}", source.as_raw_fd()))? {
+            let name = entry?.file_name();
+            let item = open_at(&source, &name, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
+            copy_opened(item, &child, &name, depth + 1, nodes, bytes)?;
+        }
+        child.set_permissions(fs::Permissions::from_mode(meta.mode() & 0o777))?;
+    } else if meta.is_file() {
+        if meta.len() > *bytes { return Err(bad("copy size limit exceeded")); }
+        let mut out = open_at(dest, name, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600)?;
+        let n = io::copy(&mut std::io::Read::by_ref(&mut source).take(meta.len().saturating_add(1)), &mut out)?;
+        if n != meta.len() || source.metadata()?.modified()? != meta.modified()? { return Err(io::Error::other("source changed during copy")); }
+        *bytes -= n;
+        out.set_permissions(fs::Permissions::from_mode(meta.mode() & 0o777))?;
+        out.sync_all()?;
+    } else { return Err(bad("unsupported file type")); }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferReq {
+    sources: Vec<String>,
+    target_dir: String,
+    #[serde(default, rename = "move")]
+    moving: bool,
+    #[serde(default = "rename_policy")]
+    conflict: String,
+}
+fn rename_policy() -> String { "rename".into() }
+
+fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes: &mut usize, bytes: &mut u64)
+    -> io::Result<serde_json::Value> {
+    let (parent, _, name) = parent_and_name(root, Path::new(source))?;
+    let original = OsStr::from_bytes(name.as_bytes());
+    let input = open_at(&parent, original, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
+    if !input.metadata()?.is_file() && !input.metadata()?.is_dir() { return Err(bad("unsupported file type")); }
+    if input.metadata()?.is_dir() && inside(&input, dest)? { return Err(bad("cannot put a folder inside itself")); }
+    let same_parent = same_file(&parent, dest)?;
+    if same_parent && req.moving {
+        return Ok(json!({"source": source, "target": source, "skipped": true}));
+    }
+    let policy = if same_parent { "rename" } else { req.conflict.as_str() };
+    let stage = if req.moving { None } else {
+        let stage = Stage::new(dest)?;
+        copy_opened(input, &stage.dir, OsStr::new("payload"), 0, nodes, bytes)?;
+        Some(stage)
+    };
+    let payload = CString::new("payload").unwrap();
+    let (from, old) = if let Some(stage) = &stage { (&stage.dir, &payload) } else { (&parent, &name) };
+    for i in 1..=10_000 {
+        let candidate = unique_name(&name, i)?;
+        let overwrite = policy == "overwrite";
+        match rename_entry(from, old, dest, &candidate, overwrite) {
+            Ok(()) => return Ok(json!({"source": source, "target": Path::new(&req.target_dir).join(OsStr::from_bytes(candidate.as_bytes())).to_string_lossy()})),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && policy == "skip" =>
+                return Ok(json!({"source": source, "target": Path::new(&req.target_dir).join(original).to_string_lossy(), "skipped": true})),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && policy == "rename" => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("could not reserve destination name"))
+}
+
+pub async fn transfer(State(state): State<FsState>, Json(req): Json<TransferReq>) -> Response {
+    if req.sources.is_empty() || req.sources.len() > 1000 || !matches!(req.conflict.as_str(), "rename" | "skip" | "overwrite") {
+        return result_response(Err(bad("invalid transfer request")));
+    }
+    let result = tokio::task::spawn_blocking(move || -> io::Result<serde_json::Value> {
+        let dest = open_directory(&state.projects_dir, Path::new(&req.target_dir))?;
+        let mut results = Vec::with_capacity(req.sources.len());
+        let mut failed = 0;
+        let mut nodes = 100_000;
+        let mut bytes = 8u64 << 30;
+        for source in &req.sources {
+            match transfer_one(&state.projects_dir, source, &dest, &req, &mut nodes, &mut bytes) {
+                Ok(result) => results.push(result),
+                Err(e) => {
+                    failed += 1;
+                    results.push(json!({"source": source, "error": e.to_string()}));
+                }
+            }
+        }
+        Ok(json!({"success": failed == 0, "failed": failed, "results": results}))
+    }).await;
+    result_response(result.map_err(|e| io::Error::other(e.to_string())).and_then(|v| v))
 }

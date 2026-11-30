@@ -144,7 +144,7 @@ object RustPublicServices {
     private fun explorerRoute(context: Context, request: Request): Request? {
         val path = request.url.encodedPath
         val reads = setOf("/api/fs/roots", "/api/fs/browse", "/api/fs/stat", "/api/fs/search", "/api/fs/raw")
-        val writes = setOf("/api/fs/new", "/api/fs/rename", "/api/fs/chmod", "/api/fs/delete")
+        val writes = setOf("/api/fs/new", "/api/fs/rename", "/api/fs/chmod", "/api/fs/delete", "/api/fs/transfer")
         val jsonWrite = request.method == "POST" && path in writes
         if (!(request.method == "GET" && path in reads || request.method == "POST" && path == "/api/fs/upload" || jsonWrite)) return null
         val target = request.url.newBuilder()
@@ -160,6 +160,11 @@ object RustPublicServices {
             }
             when (path) {
                 "/api/fs/new" -> payload.put("dir", projectPath(context, payload.getString("dir"), true))
+                "/api/fs/transfer" -> {
+                    val sources = payload.getJSONArray("sources")
+                    payload.put("sources", JSONArray((0 until sources.length()).map { projectPath(context, sources.getString(it), false) }))
+                    payload.put("targetDir", projectPath(context, payload.getString("targetDir"), true))
+                }
                 "/api/fs/delete" -> {
                     val paths = payload.getJSONArray("paths")
                     payload.put("paths", JSONArray((0 until paths.length()).map { projectPath(context, paths.getString(it), false) }))

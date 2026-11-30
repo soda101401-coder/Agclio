@@ -960,51 +960,6 @@ pub async fn fs_chmod(Json(req): Json<ChmodReq>) -> Response {
 }
 
 #[derive(Deserialize)]
-pub struct TransferReq {
-    pub op: String, // "copy" | "move"
-    pub sources: Vec<String>,
-    pub destination: String,
-}
-
-pub async fn fs_transfer(Json(req): Json<TransferReq>) -> Response {
-    let dest_dir = PathBuf::from(&req.destination);
-    if !dest_dir.is_dir() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"success": false, "error": "destination is not a directory"})),
-        )
-            .into_response();
-    }
-    for src in &req.sources {
-        let src_path = Path::new(src);
-        let Some(name) = src_path.file_name() else {
-            continue;
-        };
-        let target = dest_dir.join(name);
-        let res = match req.op.as_str() {
-            "move" => fs::rename(src_path, &target).or_else(|_| {
-                copy_recursive(src_path, &target)?;
-                if src_path.is_dir() {
-                    fs::remove_dir_all(src_path)
-                } else {
-                    fs::remove_file(src_path)
-                }
-            }),
-            "copy" => copy_recursive(src_path, &target),
-            _ => Err(io::Error::new(io::ErrorKind::InvalidInput, "unknown op")),
-        };
-        if let Err(e) = res {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"success": false, "error": e.to_string()})),
-            )
-                .into_response();
-        }
-    }
-    Json(json!({"success": true})).into_response()
-}
-
-#[derive(Deserialize)]
 pub struct CompressReq {
     pub sources: Vec<String>,
     pub destination: String,
