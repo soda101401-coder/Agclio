@@ -31,6 +31,17 @@ class BridgeModuleTest {
     }
 
     @Test
+    fun rustRemoteCanStartClaudeWithoutCodex() {
+        val command = RemoteServerManager.rustLaunchCommand(
+            "/home/user/agclio-local-bridge", "/home/user", "/home/user/agclio-runtime-core",
+            null, "/home/user/bridge.token", 1234, claude = "/home/user's dir/claude"
+        )
+        assertTrue(command.contains("--claude-stdio "))
+        assertTrue(command.contains(RemoteServerManager.q("/home/user's dir/claude")))
+        assertTrue(!command.contains("--codex-stdio"))
+    }
+
+    @Test
     fun rustTokenUsesStdinAndAtomicNoClobberPublication() {
         val command = RemoteServerManager.rustTokenInstallCommand("/home/user's dir/bridge.token")
         assertTrue(command.contains(RemoteServerManager.q("/home/user's dir/bridge.token")))

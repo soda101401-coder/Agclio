@@ -396,13 +396,37 @@ async fn remote_query(State(host):State<ControlHost>, axum::Extension(config):ax
     query_route(State(host), Path(kind), Json(plan)).await
 }
 
+async fn remote_logout(State(host):State<ControlHost>, axum::Extension(config):axum::Extension<super::remote::Config>) -> Response {
+    let plan = match remote_plan(&config, None) {
+        Ok(plan) => plan, Err(_) => return fail(StatusCode::CONFLICT,"Invalid remote Claude plan"),
+    };
+    logout_route(State(host), Json(plan)).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteLoginStart { method:String }
+
+async fn remote_login_start(State(host):State<ControlHost>, axum::Extension(config):axum::Extension<super::remote::Config>,
+    Json(req):Json<RemoteLoginStart>) -> Response {
+    let plan = match remote_plan(&config, None) {
+        Ok(plan) => plan, Err(_) => return fail(StatusCode::CONFLICT,"Invalid remote Claude plan"),
+    };
+    login_start(State(host), Json(LoginStart {plan, method:req.method})).await
+}
+
 pub(super) fn remote_routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Receiver<bool>,config:super::remote::Config)
     -> (Router<S>, Arc<Semaphore>) {
     let host=ControlHost{core:Arc::new(core),shutdown,gate:Arc::new(Semaphore::new(1)),login:Arc::new(Mutex::new(None))};
     let gate = host.gate.clone();
     let router = Router::new()
         .route("/api/claude/status",get(remote_status))
+        .route("/api/claude/auth/logout",post(remote_logout))
+        .route("/api/claude/auth/login",post(remote_login_start))
+        .route("/api/claude/auth/login/{id}",get(login_state).delete(login_cancel))
+        .route("/api/claude/auth/login/{id}/code",post(login_code))
         .route("/api/claude/{kind}",get(remote_query))
+        .layer(DefaultBodyLimit::max(256*1024))
         .layer(axum::Extension(config))
         .with_state(host);
     (router, gate)

@@ -494,6 +494,13 @@ object RemoteServerManager {
     fun usesManagedRustCodex(context: Context): Boolean =
         AuthPreferences.isRemoteEndpoint() && isRemote && rustSelected(context)
 
+    fun usesManagedRustClaude(context: Context): Boolean =
+        AuthPreferences.isRemoteEndpoint() && isRemote && rustSelected(context)
+
+    fun usesManagedRustClaudeComponent(context: Context): Boolean =
+        usesManagedRustClaude(context) && AuthPreferences.getInstance(context)
+            .getRemoteClaudeBinSync().trim().let { it.isBlank() || it == DEFAULT_CLAUDE_BIN }
+
     fun usesManagedRustCodexComponent(context: Context): Boolean =
         usesManagedRustCodex(context) && AuthPreferences.getInstance(context)
             .getRemoteCodexBinSync().trim().let { it.isBlank() || it == DEFAULT_CODEX_BIN }
@@ -556,6 +563,10 @@ object RemoteServerManager {
     private fun rustAgentsReady(context: Context): Boolean {
         val enabled = ai.antigem.data.agent.AgentPreferences.enabledSync(context)
         return enabled.isNotEmpty() && enabled.all { agent ->
+            if (agent == AgentKind.CLAUDE) {
+                val caps = rustStatus()?.optJSONArray("capabilities") ?: return@all false
+                return@all (0 until caps.length()).any { caps.optString(it) == "claude-remote-v1" }
+            }
             val path = when (agent) {
                 AgentKind.CODEX -> "/api/codex/status"
                 AgentKind.OPENCODE -> "/api/opencode/status"
@@ -566,14 +577,15 @@ object RemoteServerManager {
     }
 
     internal fun rustLaunchCommand(bin: String, home: String, core: String, codex: String?, tokenFile: String,
-        port: Int, opencodePort: Int? = null, opencodePasswordFile: String? = null): String {
+        port: Int, opencodePort: Int? = null, opencodePasswordFile: String? = null, claude: String? = null): String {
         require(port in 1..65535)
         require((opencodePort == null) == (opencodePasswordFile == null))
-        require(codex != null || opencodePort != null)
+        require(codex != null || opencodePort != null || claude != null)
         require(opencodePort == null || (opencodePort in 1..65535 && opencodePort != port))
         return buildString {
             append("exec ${q(bin)} --server-managed --port $port --token-file ${q(tokenFile)} --home-dir ${q(home)}")
             if (codex != null) append(" --codex-stdio ${q(core)} ${q(codex)}")
+            if (claude != null) append(" --claude-stdio ${q(core)} ${q(claude)}")
             if (opencodePort != null) append(" --opencode-port $opencodePort --opencode-password-file ${q(checkNotNull(opencodePasswordFile))}")
         }
     }
@@ -630,8 +642,8 @@ object RemoteServerManager {
         val p = plan(context)
         check(p.bind == "127.0.0.1") { "Rust 远程服务仅支持 SSH 隧道或回环反向代理。" }
         val enabled = ai.antigem.data.agent.AgentPreferences.enabledSync(context)
-        check(enabled.isNotEmpty() && enabled.all { it == AgentKind.CODEX || it == AgentKind.OPENCODE }) {
-            "Rust 远程模式当前支持 Codex 和已部署的 OpenCode v2 服务；其他 Agent 尚未迁移。"
+        check(enabled.isNotEmpty() && enabled.all { it == AgentKind.CODEX || it == AgentKind.OPENCODE || it == AgentKind.CLAUDE }) {
+            "Rust 远程模式当前支持 Codex、Claude Code 和已部署的 OpenCode v2 服务；其他 Agent 尚未迁移。"
         }
         check(exec(s, "command -v tmux >/dev/null && command -v curl >/dev/null").first == 0) {
             "Rust 远程服务需要服务器安装 tmux 和 curl。"
@@ -644,32 +656,36 @@ object RemoteServerManager {
         val token = "$dir/bridge.token"
         val log = "$dir/bridge.log"
         val prefs = AuthPreferences.getInstance(context)
-        val codex = if (AgentKind.CODEX in enabled) {
-            val managed = if (usesManagedRustCodexComponent(context)) {
-                val (code, output) = exec(s, "${q(bin)} component-tool --server-managed ${q("$home/components")} codex --active-path", 10_000)
+        fun resolveAgent(tool: String, configuredPath: String, useComponent: Boolean): String {
+            val managed = if (useComponent) {
+                val (code, output) = exec(s, "${q(bin)} component-tool --server-managed ${q("$home/components")} ${q(tool)} --active-path", 10_000)
                 when (code) {
                     0 -> output.trim().also {
                         check(it.startsWith('/') && !it.contains('\n') && exec(s, "test -x ${q(it)}").first == 0) {
-                            "远程 Codex 组件路径无效。"
+                            "远程 $tool 组件路径无效。"
                         }
                     }
-                    3 -> null // no selected release; preserve an existing native installation
-                    else -> error("无法读取远程 Codex 组件：${output.take(200)}")
+                    3 -> null
+                    else -> error("无法读取远程 $tool 组件：${output.take(200)}")
                 }
             } else null
-            val configured = managed ?: expandHome(effectiveCodexBin(prefs), home)
+            val configured = managed ?: expandHome(configuredPath, home)
             val resolved = if (configured.startsWith('/')) {
                 configured.takeIf { exec(s, "test -x ${q(it)}").first == 0 }
             } else if (!configured.contains('/')) {
                 val (code, path) = exec(s, "export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\"; command -v ${q(configured)}")
                 path.trim().takeIf { code == 0 && it.startsWith('/') && !it.contains('\n') && exec(s, "test -x ${q(it)}").first == 0 }
             } else null
-            checkNotNull(resolved) { "服务器上的 Codex CLI 尚未安装或不可执行。" }
-        } else null
+            return checkNotNull(resolved) { "服务器上的 $tool CLI 尚未安装或不可执行。" }
+        }
+        val codex = if (AgentKind.CODEX in enabled)
+            resolveAgent("codex", effectiveCodexBin(prefs), usesManagedRustCodexComponent(context)) else null
+        val claude = if (AgentKind.CLAUDE in enabled)
+            resolveAgent("claude", effectiveClaudeBin(prefs), usesManagedRustClaudeComponent(context)) else null
         fun privateFile(path: String): String = "test -f ${q(path)} && test ! -L ${q(path)}" +
             " && test \"\$(stat -c %a ${q(path)})\" = 600" +
             " && test \"\$(stat -c %u ${q(path)})\" = \"\$(id -u)\""
-        check(codex == null || exec(s, "test -x ${q(core)}").first == 0) {
+        check((codex == null && claude == null) || exec(s, "test -x ${q(core)}").first == 0) {
             "请在 Rust 桥接目录安装同版本 Linux agclio-runtime-core。"
         }
         val opencodePassword = "$dir/opencode.password".takeIf { AgentKind.OPENCODE in enabled }
@@ -698,7 +714,7 @@ object RemoteServerManager {
         }
         prepareRustToken(s, token)
         val command = "umask 077; export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\"; " +
-            "cd ${q(home)} && " + rustLaunchCommand(bin, home, core, codex, token, p.bridgePort, opencodePort, opencodePassword) +
+            "cd ${q(home)} && " + rustLaunchCommand(bin, home, core, codex, token, p.bridgePort, opencodePort, opencodePassword, claude) +
             " >> ${q(log)} 2>&1"
         val (code, _) = exec(s, "tmux new-session -d -s $RUST_TMUX_SESSION ${q(command)}", 30_000)
         check(code == 0) { "无法创建 Rust 远程 tmux 会话。" }

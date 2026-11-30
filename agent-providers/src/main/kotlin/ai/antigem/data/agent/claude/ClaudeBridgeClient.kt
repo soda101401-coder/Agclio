@@ -8,6 +8,9 @@ import ai.antigem.data.local.RustClaudeRuntime
 import ai.antigem.data.local.RustClaudeSessionBinding
 import kotlinx.coroutines.CancellationException
 import ai.antigem.data.remote.AgyBridgeService
+import ai.antigem.data.remote.RemoteServerManager
+import ai.antigem.data.agent.remoteComponentJob
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -41,6 +44,27 @@ class ClaudeBridgeClient(
     private val context: Context? = null,
 ) {
     private val jsonType = "application/json".toMediaType()
+    private fun managedRemote() = context?.let(RemoteServerManager::usesManagedRustClaude) == true
+    private data class RemoteBinding(val base: String, val header: String, val generation: Long, val first: Long) {
+        fun isCurrent() = AuthPreferences.isRemoteEndpoint() &&
+            AuthPreferences.currentBridgeHttpUrl.trimEnd('/') == base &&
+            AuthPreferences.currentFramedHeader == header
+    }
+    private val remoteBindings = java.util.concurrent.ConcurrentHashMap<String, RemoteBinding>()
+
+    private suspend fun remoteState(id: String): JSONObject =
+        get<kotlinx.serialization.json.JsonObject>("/sessions/$id/binding").getOrThrow().let {
+            JSONObject(it.toString()).also { state ->
+                check(state.optBoolean("success")) { state.optString("error", "Claude 会话状态不可用") }
+            }
+        }
+
+    private fun remoteBinding(state: JSONObject, base: String, header: String): RemoteBinding {
+        check(state.optBoolean("success") && state.optBoolean("live") && !state.optBoolean("reaped")) {
+            state.optString("error", "Claude 远程进程未就绪")
+        }
+        return RemoteBinding(base, header, state.getLong("generation"), state.getLong("bufferStartSeq"))
+    }
 
     private fun url(path: String) = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/claude" + path
 
@@ -110,14 +134,26 @@ class ClaudeBridgeClient(
      */
     suspend fun prepareSend(id: String, spawn: BridgeConfigFrame, existing: Boolean): Result<Boolean> =
         try {
-            Result.success(RustClaudeRuntime.prepareSend(id, org.json.JSONObject(ClaudeJson.encodeToString(spawn)), existing))
+            if (managedRemote()) {
+                val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+                val header = AuthPreferences.currentFramedHeader
+                val options = JSONObject(ClaudeJson.encodeToString(spawn)).apply { remove("type") }
+                val state = JSONObject(call<kotlinx.serialization.json.JsonObject>(
+                    Request.Builder().url("$base/api/claude/sessions/$id/prepare")
+                        .post(options.toString().toRequestBody(jsonType)).build(), slowClient
+                ).getOrThrow().toString())
+                val binding = remoteBinding(state, base, header)
+                check(binding.isCurrent() && managedRemote()) { "Claude 远程环境已切换" }
+                remoteBindings[id] = binding
+                Result.success(state.getBoolean("newGeneration"))
+            } else Result.success(RustClaudeRuntime.prepareSend(id, JSONObject(ClaudeJson.encodeToString(spawn)), existing))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             Result.failure(failure)
         }
 
-    fun ownsRustChat(id: String) = !AuthPreferences.isRemoteEndpoint()
+    fun ownsRustChat(id: String) = !AuthPreferences.isRemoteEndpoint() || managedRemote()
 
     suspend fun history(sessionId: String, full: Boolean = false): Result<ClaudeHistoryResponse> {
         if (AuthPreferences.isRemoteEndpoint())
@@ -151,6 +187,13 @@ class ClaudeBridgeClient(
 
     private suspend fun nativeStop(id: String, restart: Boolean): Result<BridgeSimpleResponse>? {
         return try {
+            if (managedRemote()) {
+                val state = remoteState(id)
+                if (!state.optBoolean("exists") || state.optBoolean("reaped"))
+                    return Result.success(BridgeSimpleResponse(success = true))
+                val action = if (restart) "restart-native" else "stop"
+                return post("/sessions/$id/$action", JSONObject().put("generation", state.getLong("generation")).toString())
+            }
             if (AuthPreferences.isRemoteEndpoint()) return null
             check(RustClaudeRuntime.routesNativeChat(id) || RustClaudeRuntime.nativeManagerRetired()) { "Claude 旧管理器尚未完成退役。" }
             Result.success(ClaudeJson.decodeFromString<BridgeSimpleResponse>(RustClaudeRuntime.stopIdleOrBound(id, restart)))
@@ -319,7 +362,13 @@ class ClaudeBridgeClient(
             ?: post("/plugins/$action", ClaudeJson.encodeToString(body))
 
     suspend fun cliJob(): Result<ClaudeCliJobResponse> =
-        if (AuthPreferences.isRemoteEndpoint()) get("/cli/job")
+        if (managedRemote()) runCatching {
+            ClaudeCliJobResponse(success = true, job = remoteComponentJob("claude")?.let { job ->
+                if (!job.running && job.exit_code == 0)
+                    job.copy(log = job.log + "\n请在任务结束后重启远程服务以启用新版本。")
+                else job
+            })
+        } else if (AuthPreferences.isRemoteEndpoint()) get("/cli/job")
         else runCatching { ClaudeCliJobResponse(success = true, job = readLocalAgentCliJob(context, "claude")) }
 
     /** Saves an attachment of chat [sessionId] on the bridge; Claude is given its path. */
@@ -332,7 +381,10 @@ class ClaudeBridgeClient(
     /** action: install | update */
     suspend fun startCliJob(action: String): Result<ClaudeCliJobResponse> {
         if (action !in setOf("install", "update")) return Result.failure(IllegalArgumentException("Invalid CLI action"))
-        return if (AuthPreferences.isRemoteEndpoint()) post("/cli/$action")
+        return if (managedRemote()) runCatching {
+            check(context?.let(RemoteServerManager::usesManagedRustClaudeComponent) == true) { "自定义 Claude 路径由服务器管理员更新。" }
+            ClaudeCliJobResponse(success = true, job = checkNotNull(remoteComponentJob("claude", action)))
+        } else if (AuthPreferences.isRemoteEndpoint()) post("/cli/$action")
         else runCatching { ClaudeCliJobResponse(success = true, job = startLocalAgentCliJob(context, "claude", action)) }
     }
 
@@ -341,11 +393,32 @@ class ClaudeBridgeClient(
      * (`since = -1`: no replay). Spawn options apply when the bridge starts the process for the first message.
      */
     fun connect(sessionId: String, since: Long, spawn: BridgeConfigFrame): Flow<ClaudeSocketEvent> =
-        if (AuthPreferences.isRemoteEndpoint()) connectLegacy(sessionId, since, spawn) else connectRust(sessionId, since)
+        if (AuthPreferences.isRemoteEndpoint() && !managedRemote()) connectLegacy(sessionId, since, spawn)
+        else connectRust(sessionId, since)
 
     private fun connectRust(sessionId: String, since: Long): Flow<ClaudeSocketEvent> = callbackFlow {
-        val binding = try {
-            checkNotNull(RustClaudeRuntime.chatBinding(sessionId))
+        val current: () -> Boolean
+        val connectSocket: (WebSocketListener) -> WebSocket
+        try {
+            if (managedRemote()) {
+                val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+                val header = AuthPreferences.currentFramedHeader
+                val binding = remoteBinding(remoteState(sessionId), base, header)
+                val previous = remoteBindings[sessionId]
+                check(previous == null || since < 0 || previous == binding) { "Claude 远程会话代际已切换，请重新加载历史。" }
+                remoteBindings[sessionId] = binding
+                current = { binding.isCurrent() && managedRemote() && remoteBindings[sessionId]?.generation == binding.generation }
+                val target = "$base/api/claude/sessions/$sessionId/socket".toHttpUrl().newBuilder()
+                    .addQueryParameter("generation", binding.generation.toString())
+                    .addQueryParameter("since", (if (since < 0) binding.first else since).toString()).build()
+                connectSocket = { listener -> bridge.wsClient.newWebSocket(Request.Builder().url(target).build(), listener) }
+            } else {
+                val binding = checkNotNull(RustClaudeRuntime.chatBinding(sessionId))
+                current = binding::isCurrent
+                connectSocket = { listener -> binding.connect(since, listener) }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             trySend(ClaudeSocketEvent.Closed(failure.message, terminal = true))
             close()
@@ -354,16 +427,16 @@ class ClaudeBridgeClient(
         val terminal = java.util.concurrent.atomic.AtomicBoolean(false)
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (!binding.isCurrent()) {
+                if (!current()) {
                     webSocket.cancel()
                     trySend(ClaudeSocketEvent.Closed("Claude Rust binding changed", terminal = true))
                     close()
                     return
                 }
-                trySend(ClaudeSocketEvent.Opened(ClaudeSocket(webSocket, binding::isCurrent)))
+                trySend(ClaudeSocketEvent.Opened(ClaudeSocket(webSocket, current)))
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
-                if (!binding.isCurrent()) {
+                if (!current()) {
                     webSocket.cancel()
                     trySend(ClaudeSocketEvent.Closed("Claude Rust binding changed", terminal = true))
                     close()
@@ -392,12 +465,12 @@ class ClaudeBridgeClient(
                 close()
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                trySend(ClaudeSocketEvent.Closed(t.message.takeUnless { terminal.get() }, terminal.get() || !binding.isCurrent() || response?.code in setOf(401, 403, 404, 409)))
+                trySend(ClaudeSocketEvent.Closed(t.message.takeUnless { terminal.get() }, terminal.get() || !current() || response?.code in setOf(401, 403, 404, 409)))
                 close()
             }
         }
         val ws = try {
-            binding.connect(since, listener)
+            connectSocket(listener)
         } catch (failure: Exception) {
             trySend(ClaudeSocketEvent.Closed(failure.message, terminal = true))
             close()
