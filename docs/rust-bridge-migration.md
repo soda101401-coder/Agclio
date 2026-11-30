@@ -134,3 +134,7 @@ Rust standalone 路由现在直接读取既有 `.antigem_bridge/memory/state.jso
 - `/api/fs/compress`、`/api/fs/extract`、`/api/fs/archive/list`：接入 FileExplorerApi 现有请求，生成 ZIP，支持 ZIP/JAR/APK/AAR/WHL/EPUB、TAR、TGZ、GZ 解压（GZ 单文件不可浏览），2000 项浏览上限；复用 Cargo 已有 zip/tar/flate2，暂未支持原 Go 的 bzip2。描述符约束源和目标，拒绝路径穿越、归档链接/特殊文件及重复文件名；归档全量检查后发布，默认新目录原子发布，显式已有目标按顶层项避让冲突、逐项发布（不保证全局事务），显式覆盖暂拒绝。8 GiB/10 万项限制，压缩目标不允许置于源目录内，尚无实时进度/即时取消。删除被替换的旧 Rust 归档 handler。未构建、未运行测试。
 
 - Hub 宿主关闭现在等待独立的管理器清理任务（最多 6s），不再被原 HTTP 750ms 关闭窗口直接取消；Android 对具备 Hub 预览能力的宿主保留 8s 等待。Runtime 报告清理不明确时保留私有镜像作为恢复阻断标记，并在宿主存活时继续持有 owner 锁；更新后的本地 Go 也拒绝在锁内发现该镜像时启动 Hub。正常确认退出仍清理镜像并释放锁。未证明异常宿主退出的进程树已回收时不自动删除阻断标记；不声称 SIGKILL 后可自动恢复。未构建、未测试。
+
+### Git clone（独立 Linux、无 Go）
+- `GitCloneDialog` 优先 `LocalGitClone`；复用 `RuntimeEnvironment.start`/`collectRuntimeCommand` 及 Rust stdio 监管，使用当前 Guest 的 Git CLI、HOME、PATH 和原生 credential helper，真实 carriage-return 进度，协程取消终止进程树。克隆到共享项目暂存目录，完成后由已有 `/api/fs/transfer` 原子无覆盖移动；失败/取消不跟随仓库符号链接清理暂存目录。禁止 URL 内嵌凭据，仅支持 HTTPS，原远端及 Termux 兼容入口保留。
+- 参考 https://git-scm.com/docs/git-clone 和 https://cli.github.com/manual/gh_auth_setup-git；现有 GitHubManager 仍固定 Termux，Guest 登录管理需另行接通，未自动复制账户密钥。Rust HTTP `/api/git/clone` 旧入口仍未迁移，独立 Linux 页面已绕过它。未构建、未运行测试。
