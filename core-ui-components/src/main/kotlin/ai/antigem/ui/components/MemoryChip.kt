@@ -9,6 +9,10 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.ensureActive
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.theme.AntiGemDesign
 import androidx.compose.ui.res.stringResource
@@ -113,7 +117,12 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     val key = remember(body) { MemoryBridgeClient.blockKey(body) }
     val enabled by AgentMemory.enabled.collectAsState()
     val changes by AgentMemory.changes.collectAsState()
+    val context = LocalContext.current
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val storageScope = remember(key) { MemoryBridgeClient.storageScope() }
+    val currentScope = remember(runtime.id, changes) { MemoryBridgeClient.storageScope() }
+    val scopeMatches = storageScope == currentScope && MemoryBridgeClient.canUndoLegacyBlock(storageScope)
     var status by remember(key) { mutableStateOf<MemoryBridgeClient.Applied?>(null) }
     var asked by remember(key) { mutableStateOf(false) }
     var busy by remember(key) { mutableStateOf(false) }
@@ -123,8 +132,10 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     var undoPreview by remember(key, storageScope) { mutableStateOf<MemoryBridgeClient.UndoPreview?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(key, storageScope, complete, enabled, changes) {
-        if (!complete) return@LaunchedEffect
+    LaunchedEffect(key, storageScope, complete, enabled, changes, scopeMatches) {
+        confirmUndo = false
+        undoPreview = null
+        if (!complete || !scopeMatches) return@LaunchedEffect
         status = null
         error = null
         asked = false
@@ -132,8 +143,9 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         if (storageScope.startsWith("remote:") && !enabled) return@LaunchedEffect
         // Automatic legacy sync is paused. Read existing records once;
         // never report a pending write or retry a write that will not occur.
-        MemoryBridgeClient.applied(key, storageScope)
-            .onSuccess { status = it }
+        val result = MemoryBridgeClient.applied(key, storageScope)
+        ensureActive()
+        result.onSuccess { status = it }
             .onFailure { error = it.message ?: "无法读取旧版记忆记录" }
         asked = true
     }
@@ -141,8 +153,9 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     val s = status
     val title = when {
         !complete -> "旧版记忆请求"
+        !scopeMatches -> "记忆存储环境已切换"
         storageScope.startsWith("remote:") && !enabled -> "旧版记忆记录未读取"
-        error != null -> error!!
+        error != null && s == null -> "旧版记忆记录读取失败"
         s?.found == true && s.undone -> "已撤销"
         s?.found == true && s.action == "error" -> "未保存：${s.error}"
         s?.found == true && s.action == "deleted" -> "已从记忆中删除"
@@ -154,7 +167,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     val description = s?.description?.takeIf { it.isNotBlank() } ?: info.description
     val summary = listOf(info.file, description).filter { it.isNotBlank() }.joinToString(" — ")
     val localRecord = storageScope.startsWith("local:")
-    val canUndo = complete && (localRecord || enabled) && MemoryBridgeClient.canUndoLegacyBlock(storageScope) &&
+    val canUndo = complete && scopeMatches && (localRecord || enabled) &&
         s?.found == true && !s.undone && s.action in setOf("saved", "updated", "deleted")
 
     DsGroupedCard(
@@ -172,6 +185,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                         DsButton(
                             text = stringResource(R.string.browser_screen_undo),
                             onClick = {
+                                if (busy || !MemoryBridgeClient.canUndoLegacyBlock(storageScope)) return@DsButton
                                 undoPreview = null
                                 if (localRecord) {
                                     busy = true
@@ -179,9 +193,11 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                                         try {
                                             MemoryBridgeClient.previewUndo(key, storageScope)
                                                 .onSuccess { preview ->
-                                                    undoPreview = preview
-                                                    error = null
-                                                    confirmUndo = true
+                                                    if (MemoryBridgeClient.canUndoLegacyBlock(storageScope)) {
+                                                        undoPreview = preview
+                                                        error = null
+                                                        confirmUndo = true
+                                                    }
                                                 }
                                                 .onFailure { error = it.message ?: "无法预览记忆撤销" }
                                         } finally { busy = false }
@@ -197,6 +213,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                     }
                 }
             )
+            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             DsExpandableContent(expanded = expanded) {
                 Column {
                     DsHairlineDivider()
@@ -253,15 +270,15 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
             message = if (localRecord)
                 "旧记录只保留修改前的内容。请核对当前文件及恢复内容；确认后会按以下预览恢复，可能覆盖后续编辑。"
             else "$what 此操作无法撤销：若要重新保存，请让智能体添加，或在“设置 → 智能体 → 智能体记忆与历史”中添加。",
-            confirmEnabled = !localRecord || undoPreview != null,
+            confirmEnabled = !busy && scopeMatches && (!localRecord || undoPreview != null),
             content = {
                 undoPreview?.let { preview ->
                     Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
                         for (file in preview.changes) {
-                            Text(file.id, style = MaterialTheme.typography.titleSmall)
-                            MemoryField("当前内容", file.current ?: "（文件不存在）")
-                            MemoryField("恢复后内容", file.previous ?: "（删除文件）")
-                            DsHairlineDivider()
+                            SelectionContainer { Text(file.id, style = MaterialTheme.typography.titleSmall) }
+                            MemoryUndoContent("当前内容", file.current, "（文件不存在）")
+                            MemoryUndoContent("恢复后内容", file.previous, "（删除文件）")
+                            DsHairlineDivider(Modifier.padding(vertical = 8.dp))
                         }
                     }
                 }
@@ -270,6 +287,12 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
+                if (busy || !MemoryBridgeClient.canUndoLegacyBlock(storageScope) || (localRecord && undoPreview == null)) {
+                    confirmUndo = false
+                    undoPreview = null
+                    error = "记忆存储环境或预览已变化，请重新读取。"
+                    return@DsConfirmDialog
+                }
                 val token = undoPreview?.token
                 confirmUndo = false
                 undoPreview = null
@@ -299,5 +322,15 @@ private fun MemoryField(label: String, value: String) {
     Row(Modifier.padding(bottom = 4.dp)) {
         Text("$label  ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
         Text(value, fontSize = 12.sp)
+    }
+}
+
+/** Stack complete content rather than squeeze it beside a label in the undo preview. */
+@Composable
+private fun MemoryUndoContent(label: String, content: String?, absent: String) {
+    Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+    SelectionContainer {
+        Text(content?.ifEmpty { "（空文件）" } ?: absent, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
     }
 }

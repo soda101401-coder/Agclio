@@ -62,6 +62,9 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRadioButton
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
 
 /**
  * Settings → Project checkpoints: on / off / per project, how long checkpoints are kept, and every project's
@@ -74,7 +77,9 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
     val settings by ProjectCheckpoints.settings.collectAsState()
     val changes by ProjectCheckpoints.changes.collectAsState()
     var projects by remember { mutableStateOf<List<CheckpointProjectInfo>?>(null) }
-    var loadError by remember { mutableStateOf<String?>(null) }
+    var settingsError by remember { mutableStateOf<String?>(null) }
+    var projectsError by remember { mutableStateOf<String?>(null) }
+    var settingsLoading by remember { mutableStateOf(true) }
     var managing by remember { mutableStateOf(false) }
     var storageLimits by remember { mutableStateOf(false) }
     var historyFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
@@ -82,9 +87,20 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
     var deleteAllFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(refresh) { ProjectCheckpoints.refreshSettings(storage).onFailure { loadError = it.message ?: "无法读取检查点设置" } }
-    LaunchedEffect(changes, refresh) {
-        ProjectCheckpoints.projects(storage).fold({ projects = it; loadError = null }, { projects = null; loadError = it.message ?: "桥接服务没有响应" })
+    LaunchedEffect(storage, refresh) {
+        settingsLoading = true
+        settingsError = null
+        val result = ProjectCheckpoints.refreshSettings(storage)
+        ensureActive()
+        result.onFailure { settingsError = it.message ?: "无法读取检查点设置" }
+        settingsLoading = false
+    }
+    LaunchedEffect(storage, changes, refresh) {
+        projects = null
+        projectsError = null
+        val result = ProjectCheckpoints.projects(storage)
+        ensureActive()
+        result.fold({ projects = it }, { projectsError = it.message ?: "桥接服务没有响应" })
     }
 
     val openHistory = historyFor
@@ -92,7 +108,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
         BackHandler { historyFor = null }
         CheckpointHistory(project = openHistory, storage = storage, onBack = { historyFor = null }, onClean = { cleanFor = openHistory }, onDeleteAll = { deleteAllFor = openHistory })
     } else {
-        val s = settings
+        val s = settings.takeIf { !settingsLoading && settingsError == null && storage == ProjectCheckpoints.storageScope() }
         val muted = MaterialTheme.colorScheme.onSurfaceVariant
         val leavePage: () -> Unit = {
             when {
@@ -163,9 +179,11 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(top = 12.dp)
                     )
                 }
-                loadError?.let {
+                if (settingsLoading && !managing) DsLoadingRow("正在读取检查点设置…")
+                val visibleErrors = listOfNotNull(settingsError, projectsError.takeIf { managing })
+                if (visibleErrors.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
-                    Notice(DsRoundedIcons.Warning, AppColors.danger, it)
+                    visibleErrors.forEach { Notice(DsRoundedIcons.Warning, AppColors.danger, it) }
                     DsButton(text = stringResource(R.string.checkpoint_restore_sheet_try_again), onClick = { refresh++ }, kind = DsButtonKind.TEXT)
                 }
 
@@ -210,12 +228,13 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                         SectionLabel("项目")
                         val list = projects
                         when {
-                            list == null && loadError == null -> DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading), Modifier.padding(vertical = 12.dp))
-                            list.isNullOrEmpty() -> Text(
-                                if (mode == CheckpointSettings.MODE_OFF) stringResource(R.string.project_checkpoints_screen_turn_checkpoints_on_above_then_start_a)
-                                else stringResource(R.string.project_checkpoints_screen_no_project_has_checkpoints_yet_they_appear),
-                                fontSize = 12.5.sp, color = muted
-                            )
+                            projectsError != null -> Unit
+                            list == null -> DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading), Modifier.padding(vertical = 12.dp))
+                            list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.History, title = "暂无项目检查点",
+                                subtitle = if (s == null) "检查点设置尚未确认。"
+                                    else if (mode == CheckpointSettings.MODE_OFF) stringResource(R.string.project_checkpoints_screen_turn_checkpoints_on_above_then_start_a)
+                                    else stringResource(R.string.project_checkpoints_screen_no_project_has_checkpoints_yet_they_appear),
+                                kind = DsEmptyStateKind.INLINE)
                             else -> GroupedSettingsSurface(list.size, MaterialTheme.colorScheme.surface) { index ->
                                 val p = list[index]
                                 ProjectCard(
@@ -237,7 +256,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                             listOf(
                                 "只还原项目内的文件。智能体安装的软件包、项目外的文件、它启动的服务或发送的内容都不会被撤销。",
                                 "被 .gitignore 忽略的文件（以及 node_modules、.gradle、缓存）不会保存，还原时也从不会改动它们。",
-                                "还原前会先保存文件当前的状态，所以「撤销还原」总是可用。",
+                                "还原前会保存文件当前的状态；撤销点成功创建后可用于撤销还原。",
                                 "在对话中回退（编辑）只会改变对话。文件只能通过还原点回退。",
                                 "这些副本保存在与桥接服务同一台机器上（~/.antigem_bridge/checkpoints），也就是项目所在的机器。"
                             ).forEach { t ->

@@ -50,6 +50,7 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -95,11 +96,16 @@ fun CheckpointRestoreSheet(
     val boundStorage = remember(projectPath, checkpoint.id) { storage }
     val latestChatRestore by rememberUpdatedState(onRestoreChat)
     var state by remember(projectPath, checkpoint.id, boundStorage) { mutableStateOf<SheetState>(SheetState.Loading) }
-    var mode by remember { mutableStateOf(if (onRestoreChat != null) RestoreMode.CHAT_AND_FILES else RestoreMode.FILES) }
-    var reload by remember { mutableIntStateOf(0) }
+    var selectedMode by remember(projectPath, checkpoint.id, boundStorage, onRestoreChat != null) {
+        mutableStateOf(if (onRestoreChat != null) RestoreMode.CHAT_AND_FILES else RestoreMode.FILES)
+    }
+    val mode = if (onRestoreChat == null) RestoreMode.FILES else selectedMode
+    var reload by remember(projectPath, checkpoint.id, boundStorage) { mutableIntStateOf(0) }
     LaunchedEffect(projectPath, checkpoint.id, boundStorage, reload) {
         state = SheetState.Loading
-        state = ProjectCheckpoints.preview(projectPath, checkpoint.id, boundStorage).fold(
+        val result = ProjectCheckpoints.preview(projectPath, checkpoint.id, boundStorage)
+        ensureActive()
+        state = result.fold(
             onSuccess = { SheetState.Ready(it) },
             onFailure = { SheetState.Failed(it.message ?: "无法比较文件") }
         )
@@ -157,7 +163,7 @@ fun CheckpointRestoreSheet(
                                         RestoreMode.FILES -> DsRoundedIcons.FolderRestore
                                         RestoreMode.CHAT -> DsRoundedIcons.Chat
                                     },
-                                    onClick = { mode = m }
+                                    onClick = { selectedMode = m }
                                 )
                             }
                         }
@@ -184,7 +190,9 @@ fun CheckpointRestoreSheet(
                         onSecondary = onDismiss,
                         primaryEnabled = !agentBusy && (!mode.files || otherRunningChats == 0) && !nothingToRestore,
                         onPrimary = {
+                            if (state !is SheetState.Ready || agentBusy) return@DsActionPair
                             val chosen = if (latestChatRestore == null) RestoreMode.FILES else mode
+                            if (chosen.files && (otherRunningChats > 0 || (!chosen.chat && pv.files.isEmpty()))) return@DsActionPair
                             if (boundStorage != ProjectCheckpoints.storageScope()) {
                                 state = SheetState.Failed("检查点所属环境已切换，请重新打开。")
                                 return@DsActionPair
@@ -348,7 +356,10 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
     }
     LaunchedEffect(open) {
         if (open && diff == null && !f.binary) {
-            ProjectCheckpoints.diff(projectPath, checkpointId, f.path, storage).fold({ diff = it }, { diffError = it.message })
+            diffError = null
+            val result = ProjectCheckpoints.diff(projectPath, checkpointId, f.path, storage)
+            ensureActive()
+            result.fold({ diff = it; diffError = null }, { diffError = it.message ?: "无法读取文件差异" })
         }
     }
     val name = f.path.substringAfterLast('/')
@@ -379,7 +390,7 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
             Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
                 when {
                     f.binary -> Text(stringResource(R.string.checkpoint_restore_sheet_a_binary_file_it_is_put_back), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    diffError != null -> Text(diffError!!, fontSize = 12.sp, color = AppColors.danger)
+                    diffError != null -> DsHintBanner(text = diffError.orEmpty(), tone = DsStatusTone.DANGER)
                     diff == null -> DsIndeterminateTrack(Modifier.fillMaxWidth().height(2.dp))
                     else -> DiffBlock(diff!!)
                 }
@@ -464,6 +475,10 @@ private fun DoneBody(
             primaryLabel = stringResource(R.string.browser_screen_done),
             secondaryEnabled = canUndo,
             onSecondary = {
+                if (storage != ProjectCheckpoints.storageScope()) {
+                    onUndoFailed("检查点所属环境已切换，请重新打开。")
+                    return@DsActionPair
+                }
                 onUndoing()
                 scope.launch {
                     ProjectCheckpoints.restore(projectPath, undo, storage).fold(

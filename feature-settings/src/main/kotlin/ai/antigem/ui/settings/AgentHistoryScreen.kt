@@ -316,9 +316,10 @@ fun AgentHistoryScreen() {
             message = stringResource(R.string.agent_history_screen_they_are_not_saved_again_new_chats),
             confirmLabel = stringResource(R.string.browser_screen_remove),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            confirmEnabled = historyReady && !archiveBusy && !archivePicking && pendingImport == null && open == null && !clearing && chats == target,
             onConfirm = {
                 clearTarget = null
-                if (!historyReady || archiveBusy || archivePicking || pendingImport != null || open != null || clearing) return@DsConfirmDialog
+                if (!historyReady || archiveBusy || archivePicking || pendingImport != null || open != null || clearing || chats != target) return@DsConfirmDialog
                 clearing = true
                 clearError = null
                 scope.launch {
@@ -526,6 +527,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             message = stringResource(R.string.agent_history_screen_the_agents_can_no_longer_look_it),
             confirmLabel = stringResource(R.string.browser_screen_remove),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            confirmEnabled = !busy && !loading && failed == null && info.file.isNotBlank(),
             onConfirm = {
                 confirmRemove = false
                 if (busy || loading || failed != null || info.file.isBlank()) return@DsConfirmDialog
