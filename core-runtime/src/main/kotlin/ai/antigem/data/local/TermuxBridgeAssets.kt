@@ -282,6 +282,17 @@ internal object TermuxBridgeAssets {
         target
     }
 
+    /** The old APK installation receipt, not the new asset, identifies an upgrade candidate. */
+    internal fun verifiedInstalledBridge(context: Context): File? = synchronized(bridgeUnpackLock) {
+        val target = File(context.filesDir.canonicalFile, "usr/bin/agy_ide_bridge")
+        val sha = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_BRIDGE_CACHED_SHA256, null)
+            ?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
+            ?: return@synchronized null
+        target.takeIf { it.canonicalFile == it && isFileMatchingSha256(it, sha) &&
+            android.system.Os.lstat(it.absolutePath).st_uid == AppRuntimeProcesses.ownerUid }
+    }
+
     internal fun ensureBridgeBinary(context: Context): Boolean = synchronized(bridgeUnpackLock) {
         check(hasPackagedBridge(context)) { "Current APK does not ship a Go bridge" }
         unpackBridgeIfNeeded(context)

@@ -705,7 +705,15 @@ object LocalServerManager {
                 check(activeBridgeUrl == null && detachedRuntime == null &&
                     _serverSession.value?.isExited?.value != false) { "旧 Bridge 仍有受管会话，不能直接退役。" }
                 val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
-                check(port in 1..65535 && compatibilityPortFree(port)) { "旧 Bridge 端口仍被占用，不能确认退役。" }
+                check(port in 1..65535) { "Invalid legacy Bridge port" }
+                if (!compatibilityPortFree(port)) {
+                    LegacyBridgeRetirement.stopUntrackedTermux(context, RuntimeEnvironments.current(context),
+                        AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))
+                    check(withTimeoutOrNull(5_000L) {
+                        while (!compatibilityPortFree(port)) delay(250)
+                        true
+                    } == true) { "旧 Bridge 端口仍被占用，不能确认退役。" }
+                }
                 TermuxBridgeAssets.retireVerifiedUnpackedBridge(context)
             }
             if (localAgyEnabled(context)) {
@@ -784,6 +792,16 @@ object LocalServerManager {
 
         val foreground = runtime as LocalBridgeRuntime.Foreground
         val bridgeUrl = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        // Verify an untracked owner before replacing its executable inode.
+        val port = java.net.URI(bridgeUrl).port
+        check(port in 1..65535) { "Invalid legacy Bridge port" }
+        if ((existingSession == null || existingSession.isExited.value) && !compatibilityPortFree(port)) {
+            LegacyBridgeRetirement.stopUntrackedTermux(appContext, environment, bridgeUrl)
+            check(withTimeoutOrNull(5_000L) {
+                while (!compatibilityPortFree(port)) delay(250)
+                true
+            } == true) { "Old Bridge still listening; refusing duplicate launch" }
+        }
         val bridgeUpdated = foreground.syncExecutable()
         if (!forceRestart && !bridgeUpdated && activeBridgeUrl == bridgeUrl &&
             existingSession != null && !existingSession.isExited.value &&
@@ -796,13 +814,6 @@ object LocalServerManager {
         // a restart or bridge binary update always stops the old bridge gracefully and launches a fresh session
         if (existingSession != null && !existingSession.isExited.value) {
             retireServerSession(existingSession, activeBridgeUrl)
-        } else if (bridgeUpdated) {
-            val healthUrl = "$bridgeUrl/api/health"
-            if (bridgeStillUp(healthUrl)) {
-                Log.i(TAG, "[ServerManager] Stopping orphaned old bridge on $healthUrl before launching updated binary")
-                requestBridgeShutdown(bridgeUrl)
-                withTimeoutOrNull(5_000L) { while (bridgeStillUp(healthUrl)) delay(250) }
-            }
         }
         try {
             foreground.prepare()
@@ -1181,11 +1192,11 @@ object LocalServerManager {
                     // One-way upgrade of an old app-managed Go owner. Do not
                     // terminate a process based solely on its occupied Hub port.
                     val oldUrl = activeBridgeUrl ?: AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-                    check(bridgeHealthy("$oldUrl/api/health")) { "Hub port occupied; old owner not verified" }
                     if (activeBridgeUrl != null || detachedRuntime != null) {
                         stopServerInternal(stopHub = false)
+                        check(_status.value is LocalServerStatus.Stopped) { "Old tracked bridge did not stop" }
                     } else {
-                        requestBridgeShutdown(oldUrl)
+                        LegacyBridgeRetirement.stopUntrackedTermux(context, runtime, oldUrl, uri.port)
                     }
                     check(withTimeoutOrNull(5_000L) {
                         while (bridgeStillUp("$oldUrl/api/health") ||
