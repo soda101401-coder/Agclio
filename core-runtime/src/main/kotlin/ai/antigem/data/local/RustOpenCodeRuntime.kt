@@ -375,23 +375,10 @@ object RustOpenCodeRuntime {
         check(base.host in setOf("127.0.0.1", "localhost", "::1") &&
             base.username.isEmpty() && base.password.isEmpty() &&
             base.scheme == "http") { "OpenCode requires a local runtime endpoint." }
-        // A pure Rust installation does not need to start a Go bridge just to
-        // receive a retirement response. The Rust HOME flock and durable
-        // marker still gate every native operation in either admission mode.
-        if (LocalServerManager.standaloneTermuxWithoutLegacy(context, base.port)) return
-        val request = Request.Builder().url(base.newBuilder().addPathSegments("api/opencode/ownership").build())
-            .header(ai.antigem.data.preferences.AuthPreferences.currentFramedHeader, "true").get().build()
-        val retired = try {
-            healthClient.newCall(request).execute().use { response ->
-                if (response.code != 410 || response.header("X-Agclio-OpenCode-Owner") != "rust-v1") false
-                else {
-                    val info = JSONObject(response.peekBody(4096).string())
-                    info.optBoolean("retired") && java.io.File(info.getString("home")).canonicalFile ==
-                        java.io.File(runtime.homePath).canonicalFile
-                }
-            }
-        } catch (_: Exception) { false }
-        check(retired) { "请重启已更新的本地 Bridge，确认旧 OpenCode 服务已停用后再使用 Rust。" }
+        check(RuntimeEnvironments.current(context).identity == runtime.identity &&
+            LocalServerManager.standaloneTermuxWithoutLegacy(context, base.port)) {
+            "旧 Termux Bridge 尚未完成退役，无法接管 OpenCode 配置及服务。"
+        }
     }
 
     private fun requireLinuxHandoff(context: Context, runtime: RuntimeEnvironment.IndependentLinux) {
