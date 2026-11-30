@@ -144,12 +144,19 @@ class RuntimeHostService : Service() {
             require(RuntimeHostProtocol.validId(id))
             if (claims.contains(id)) { publish(); idleIfNeeded(); return START_NOT_STICKY }
             val interactive = intent.getBooleanExtra("pty", false)
+            val termuxTmux = intent.getBooleanExtra("termuxTmux", false)
             val packageAction = intent.getStringExtra("packageAction")?.let(LinuxSystemManagement.Action::valueOf)
             val packageName = intent.getStringExtra("packageName").orEmpty()
             val packageTargetIdentity = intent.getStringExtra("packageTargetIdentity")
             val command = intent.getStringExtra("command")
-            if (!interactive) require(!command.isNullOrBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
+            if (!interactive && !termuxTmux) require(!command.isNullOrBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
             val distro = intent.getStringExtra("distro")?.let(LinuxTerminalRuntime::valueOf)
+            if (termuxTmux) {
+                require(!interactive && command == null && distro == null && packageAction == null)
+                require(jobs.values.none { it.active && it.session.kind == RuntimeHostKind.TERMUX }) {
+                    "Termux tmux server already starting or running"
+                }
+            }
             if (packageAction != null) {
                 require(!interactive && distro != null && command == LinuxSystemManagement.packageCommand(distro, packageAction, packageName))
                 require(packageTargetIdentity != null && packageTargetIdentity.matches(Regex("-?[0-9]+:-?[0-9]+")))
@@ -165,10 +172,10 @@ class RuntimeHostService : Service() {
             val policy = LinuxExecPolicy.valueOf(checkNotNull(intent.getStringExtra("policy")))
             require(jobs.values.count { it.active } < RuntimeHostProtocol.MAX_ACTIVE) { "Active command limit reached" }
             require(claims.claim(id)) { "Request history full; reconnect to a fresh service after stopping it" }
-            val entry = Entry(RuntimeHostSession(id, generation, distro?.container ?: "android",
-                if (distro == null) "Android" else if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest",
+            val entry = Entry(RuntimeHostSession(id, generation, if (termuxTmux) "termux" else distro?.container ?: "android",
+                if (termuxTmux) "tmux" else if (distro == null) "Android" else if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest",
                 android.os.Process.myPid(), RuntimeHostPhase.STARTING,
-                kind = if (!interactive) RuntimeHostKind.COMMAND else
+                kind = if (termuxTmux) RuntimeHostKind.TERMUX else if (!interactive) RuntimeHostKind.COMMAND else
                     if (distro == null) RuntimeHostKind.ANDROID_PTY else RuntimeHostKind.LINUX_PTY,
                 rows = rows, cols = cols, packageAction = packageAction?.name,
                 packageName = packageName.takeIf { packageAction != null }), distro)
@@ -178,7 +185,7 @@ class RuntimeHostService : Service() {
             publish()
             scope.launch {
                 if (interactive) executePty(entry, checkNotNull(entry.pty), distro, policy, cwd, rows, cols)
-                else execute(entry, checkNotNull(command), distro, policy, packageTargetIdentity)
+                else execute(entry, if (termuxTmux) "" else checkNotNull(command), distro, policy, packageTargetIdentity)
             }
         } catch (failure: Exception) {
             val id = intent?.getStringExtra("requestId")
@@ -209,7 +216,20 @@ class RuntimeHostService : Service() {
             val runtime = if (distro == null) RuntimeEnvironments.native(this)
                 else RuntimeEnvironments.independentLinux(this, distro, policy)
             val shell = if (distro == null) "/system/bin/sh" else "/bin/sh"
-            val execution = (runtime as RuntimeEnvironment.Owned).startOwned(
+            val execution = if (entry.session.kind == RuntimeHostKind.TERMUX) {
+                val termux = RuntimeEnvironment.Termux(this, rust = true)
+                check(termux.isInstalled && RustProcessRuntime.packaged(this))
+                val plan = RustTerminalRuntime.foregroundServerPlan(termux)
+                val id = RustTerminalRuntime.newId()
+                RuntimeExecutions.start(id, termux.id, RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)) {
+                    RustProcessRuntime.startTermuxOwned(this, listOf(plan.executable) + plan.args.drop(1),
+                        java.io.File(plan.cwd), plan.environment.associate {
+                            it.substringBefore('=') to it.substringAfter('=')
+                        }, true, id, beforeLaunch = {
+                            if (entry.stop || destroyed) throw CancellationException("Stopped before tmux launch")
+                        })
+                }
+            } else (runtime as RuntimeEnvironment.Owned).startOwned(
                 RuntimeLaunchRequest(listOf(shell, "-c", command), redirectErrorStream = true,
                     owner = RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)),
                 recordNative = true, beforeLaunch = {
