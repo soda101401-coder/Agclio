@@ -3,12 +3,10 @@ package ai.antigem.ui.settings
 import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.data.memory.NativeMemoryOrigin
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import androidx.compose.material3.Text
+import ai.antigem.ui.designsystem.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CancellationException
 
@@ -58,25 +56,37 @@ internal fun NativeMemoryReviewContent(state: NativeMemoryReviewState) {
         return
     }
     if (state.copies.isEmpty()) {
-        Text("未发现具有可核验来源记录的同源公共记忆。")
+        DsEmptyState(icon = DsRoundedIcons.Memory, title = "未发现可核验的同源公共记忆",
+            kind = DsEmptyStateKind.INLINE)
         return
     }
     val changed = state.copies.count { it.sourceChanged }
     val edited = state.copies.count { it.publicEdited }
-    DsHintBanner(text = "发现 ${state.copies.size} 条同源公共记忆；来源变化 $changed 条，公共副本已编辑 $edited 条。原有副本保持不变，只有新的原文片段才会新增。")
+    val missing = state.copies.count { it.originalExcerptPresent == false }
+    DsHintBanner(text = "发现 ${state.copies.size} 条同源公共记忆；来源变化 $changed 条，公共副本已编辑 $edited 条。原有副本保持不变，只有新的原文片段才会新增。",
+        tone = if (changed > 0 || edited > 0 || missing > 0) DsStatusTone.WARNING else DsStatusTone.NEUTRAL)
     var expanded by remember(state.copies) { mutableStateOf(false) }
-    DsButton(text = if (expanded) "收起来源对照" else "查看来源对照",
-        kind = DsButtonKind.TEXT, onClick = { expanded = !expanded })
-    if (expanded) {
-        state.copies.take(20).forEach { copy ->
-            Text(copy.name + " · " + (if (copy.sourceChanged) "来源版本变化" else "来源版本一致") +
-                (if (copy.publicEdited) " · 副本已编辑" else " · 副本未编辑") +
-                when (copy.originalExcerptPresent) {
-                    true -> " · 原文仍存在"
-                    false -> " · 未找到原文"
-                    null -> " · 原文状态未知"
-                })
+    DsGroupedCard {
+        DsSettingsRow(title = "来源对照", subtitle = "${state.copies.size} 条记录", expanded = expanded,
+            onClick = { expanded = !expanded })
+        DsExpandableContent(expanded = expanded) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val visible = state.copies.take(20)
+                DsSettingsGroup(visible.size) { index ->
+                    val copy = visible[index]
+                    DsSettingsRow(title = copy.name,
+                        subtitle = listOf(
+                            if (copy.sourceChanged) "来源版本变化" else "来源版本一致",
+                            if (copy.publicEdited) "副本已编辑" else "副本未编辑",
+                            when (copy.originalExcerptPresent) {
+                                true -> "原文仍存在"
+                                false -> "未找到原文"
+                                null -> "原文状态未知"
+                            }).joinToString(" · "))
+                }
+                if (state.copies.size > 20) DsHintBanner(text = "其余 ${state.copies.size - 20} 条请在公共记忆中查看。")
+            }
         }
-        if (state.copies.size > 20) Text("其余 ${state.copies.size - 20} 条请在公共记忆中查看。")
     }
 }

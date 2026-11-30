@@ -255,3 +255,9 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 - 共同开发分支 2b3df10 已整合到 Hub 暂存分支，保留原生 Linux lease 统一确认、Claude/OpenCode 变更与公共服务。普通聊天 StartCascade/SendUserCascadeMessage/Cancel/HandleInteraction/ResolveOutstandingSteps 均复用账户绑定 RPC，StreamAgentStateUpdates 使用实例与账户守卫流；移除发送队列专用传输分支。审批失败不再自动扩大为 ResolveOutstandingSteps。剩余兼容 Wire getter 按当前 URL 生成客户端，保留共享连接池，禁用自动重试和重定向；非聊天旧流的逐帧身份保护仍待统一。未构建、未测试。
 
 - Hub 生命周期收口：显式宿主启停按 operationLock→rustHostLock 顺序，与账户切换串行；Rust Hub 选中时禁止直接停止/重启整个宿主，需使用 Hub 自身重启或先返回兼容所有权。停止确认不只看端口，还核实共享私有镜像/owner blocker 不存在；丢失绑定响应仍走状态查询和清理保护。连接设置新增显式 Rust Hub 接管、返回 Go 与独立重启入口，保留默认兼容模式，仅当前应用运行有效；已知运行任务禁止 UI 切换。尚未真机验收，未默认启用，不退役 Go。未构建、未测试。
+
+### 公共文件传输实时反馈
+- 现有 `/api/fs/transfer` 保持 JSON 响应，供 clone 原子发布及旧客户端使用；Android 本地 Rust 文件管理器通过 `Accept: application/x-ndjson` 协商同一接口的进度/最终结果流，不新增任务服务或依赖。进度显示真实写入暂存文件的字节数、已处理顶层项目数；目录总字节未预扫描，不伪造百分比。Tokio `spawn_blocking` 无法直接中止，流关闭通过有界 mpsc receiver 断开通知，复制每 64 KiB、目录递归及发布前协作检查；未发布暂存由 Stage 清理，已发布项保留。取消不是事务回滚，阻塞 I/O、fsync 或已进入 rename 的操作不能立即中止。旧 Go、远程与 PhoneSource 保留既有协议行为。
+- 参考 https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html 和 https://github.com/rclone/rclone/blob/master/docs/content/docs.md 。未构建、未运行测试。
+
+- 复核补充：项目注册原 `shared_project_path` 引用改为共享目录描述符校验；模板在私有 Stage 内完整写入并同步后以不覆盖的原子 rename 发布，登记失败时明确返回已创建路径，避免删除可能已经被 Agent 打开的项目。进度流请求环境发生切换时拒绝降级到旧 Go 写操作；迟到的进度只更新所属 UI Job。未构建、未运行测试。

@@ -249,11 +249,15 @@ internal fun AgyNativeConfigScreen(
                     }
                 },
                 content = {
-                    NativeMemoryReviewContent(review)
-                    DsTextField(value = importExcerpt, onValueChange = { importExcerpt = it },
-                        singleLine = false, minLines = 4, maxLines = 12, label = "粘贴要保留的原文片段")
-                    if (importExcerpt.isNotBlank() && !valid)
-                        Text("请选择实际保存的原文，不包含 Agclio 管理索引。", style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NativeMemoryReviewContent(review)
+                        DsTextField(value = importExcerpt, onValueChange = { importExcerpt = it },
+                            singleLine = false, minLines = 4, maxLines = 12, label = "粘贴要保留的原文片段",
+                            isError = importExcerpt.isNotBlank() && !valid,
+                            supportingText = if (importExcerpt.isNotBlank() && !valid)
+                                "请选择实际保存的原文，不包含 Agclio 管理索引。" else null)
+                    }
                 }
             )
         }

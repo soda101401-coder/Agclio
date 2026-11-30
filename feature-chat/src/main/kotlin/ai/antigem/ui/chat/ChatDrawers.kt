@@ -225,6 +225,38 @@ internal fun ChatHistoryDrawerHost(
             }
         )
     }
+    var nativeMoveReview by remember(openCodeBackend) {
+        mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeChatBackend.NativeMoveReview?>(null)
+    }
+    var nativeMoveBusy by remember(openCodeBackend) { mutableStateOf(false) }
+    nativeMoveReview?.let { review ->
+        ai.antigem.ui.designsystem.DsConfirmDialog(
+            title = "移动 OpenCode 会话",
+            message = "会话：${review.title.ifBlank { review.id }}\n源目录：${review.source}\n目标目录：${review.destination}" +
+                "\n由 OpenCode 在原生执行边界移动会话，源目录的项目文件和快照不会搬运。关联子会话由 OpenCode 尝试移动，需分别确认结果。",
+            confirmLabel = "移动", dismissLabel = "取消",
+            confirmEnabled = !nativeMoveBusy,
+            onDismiss = { nativeMoveReview = null },
+            onConfirm = {
+                nativeMoveReview = null
+                if (!nativeMoveBusy) {
+                    nativeMoveBusy = true
+                    scope.launch {
+                        try {
+                            val confirmed = openCodeBackend.confirmNativeMove(review).getOrThrow()
+                            AppToastHelper.showToast(
+                                if (confirmed) "根会话已移动，请检查关联子会话。" else "移动已接收，请检查历史和原生待处理任务。",
+                                ChatToastType.INFO
+                            )
+                        } catch (failure: Exception) {
+                            if (failure is kotlinx.coroutines.CancellationException) throw failure
+                            AppToastHelper.showToast("移动未确认：${failure.message}。请刷新历史，不会自动重试。", ChatToastType.ERROR)
+                        } finally { nativeMoveBusy = false }
+                    }
+                }
+            }
+        )
+    }
     val runStates by viewModel.activeRunStates.collectAsState()
     val paseoAgents by viewModel.paseoBackend.conversations.collectAsState()
     val paseoConnected by viewModel.paseoBackend.connected.collectAsState()
@@ -337,7 +369,20 @@ internal fun ChatHistoryDrawerHost(
                         rename = { id, title -> viewModel.renameConversation(id, title) },
                         archive = { id, archived -> viewModel.setConversationArchived(id, archived) },
                         restart = { id, onDone -> viewModel.claudeBackend.restartChat(id, onDone) },
-                        exportOpenCode = viewModel.openCodeBackend::exportNativeSession
+                        exportOpenCode = viewModel.openCodeBackend::exportNativeSession,
+                        moveOpenCode = { id ->
+                            if (!nativeMoveBusy && nativeMoveReview == null) {
+                                nativeMoveBusy = true
+                                scope.launch {
+                                    try {
+                                        nativeMoveReview = openCodeBackend.prepareNativeMove(id).getOrThrow()
+                                    } catch (failure: Exception) {
+                                        if (failure is kotlinx.coroutines.CancellationException) throw failure
+                                        AppToastHelper.showToast(failure.message ?: "无法审阅会话移动。", ChatToastType.ERROR)
+                                    } finally { nativeMoveBusy = false }
+                                }
+                            }
+                        }
                     )
                 }
             )

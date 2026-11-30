@@ -1,8 +1,8 @@
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use super::fs::{atomic_save, shared_project_path};
-use std::io::Write;
+use super::{fs::atomic_save, fs_actions::{open_directory, rename_entry, Stage}, fs_stream::{c_name, open_at}};
+use std::{ffi::OsStr, io::{self, Write}, path::Component};
 
 static PROJECT_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 use std::{
@@ -10,6 +10,20 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+
+// Return the canonical display path only after opening the directory through
+// the shared descriptor traversal. Filesystem mutations must open it again.
+fn shared_project_directory(root: &Path, input: &Path) -> io::Result<PathBuf> {
+    let canonical = root.canonicalize()?;
+    let relative = input.strip_prefix(root).or_else(|_| input.strip_prefix(&canonical))
+        .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "project outside shared root"))?;
+    if relative.components().any(|part| !matches!(part, Component::Normal(_))) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid project path"));
+    }
+    let path = canonical.join(relative);
+    open_directory(&canonical, &path)?;
+    Ok(path)
+}
 
 #[derive(Clone)]
 pub struct ProjectsState {
@@ -76,7 +90,7 @@ impl ProjectsState {
                     .or_else(|_| input.strip_prefix("/opt/agclio/projects"));
                 let Ok(relative) = relative else { continue };
                 let candidate = root.join(relative);
-                let Ok(path) = shared_project_path(&root, &candidate) else { continue };
+                let Ok(path) = shared_project_directory(&root, &candidate) else { continue };
                 if !path.is_dir() || path == root { continue }
                 entry.path = path.to_string_lossy().into_owned();
                 if entry.name.trim().is_empty() { entry.name = path.file_name().unwrap_or_default().to_string_lossy().into_owned(); }
@@ -104,7 +118,7 @@ impl ProjectsState {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         for mut item in self.load_custom()? {
-            if let Ok(path) = shared_project_path(&self.projects_dir, Path::new(&item.path)) {
+            if let Ok(path) = shared_project_directory(&self.projects_dir, Path::new(&item.path)) {
                 if !path.is_dir() || path == self.projects_dir.canonicalize()? { continue; }
                 item.path = path.to_string_lossy().into_owned();
                 item.is_custom = true;
@@ -170,13 +184,13 @@ pub async fn add_project(
 ) -> impl IntoResponse {
     let trimmed = req.path.trim();
     let _guard = PROJECT_WRITES.lock().unwrap_or_else(|e| e.into_inner());
-    if !shared_project_path(&state.projects_dir, Path::new(trimmed)).map(|p| p.is_dir() && p != state.projects_dir.canonicalize().unwrap_or_default()).unwrap_or(false) {
+    if !shared_project_directory(&state.projects_dir, Path::new(trimmed)).map(|p| p.is_dir() && p != state.projects_dir.canonicalize().unwrap_or_default()).unwrap_or(false) {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({"success": false, "error": "directory does not exist"})),
         );
     }
-    let canonical = match shared_project_path(&state.projects_dir, Path::new(trimmed)) {
+    let canonical = match shared_project_directory(&state.projects_dir, Path::new(trimmed)) {
         Ok(p) => p, Err(e) => return registry_error(e),
     };
     let path = canonical.to_string_lossy().into_owned();
@@ -246,36 +260,45 @@ pub async fn create_project(
     };
     let requested = req.path.as_deref().filter(|s| !s.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| state.projects_dir.clone());
     let target = if requested != state.projects_dir && requested.file_name().and_then(|n| n.to_str()) == Some(name) { requested } else { requested.join(name) };
-    let parent = match target.parent().and_then(|p| shared_project_path(&state.projects_dir, p).ok()) {
+    let parent = match target.parent().and_then(|p| shared_project_directory(&state.projects_dir, p).ok()) {
         Some(p) if p.is_dir() => p,
         _ => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid shared project parent"}))),
     };
     let dir = parent.join(name);
-    if let Err(e) = fs::create_dir(&dir) {
-        let status = if e.kind() == std::io::ErrorKind::AlreadyExists { StatusCode::CONFLICT } else { StatusCode::INTERNAL_SERVER_ERROR };
-        return (status, Json(json!({"success": false, "error": e.to_string()})));
-    }
-    let mut created = Vec::new();
-    let result: std::io::Result<()> = (|| {
+    let mut custom = match state.load_for_write() { Ok(v) => v, Err(e) => return registry_error(e) };
+    let published = (|| -> io::Result<()> {
+        let parent_fd = open_directory(&state.projects_dir, &parent)?;
+        let stage = Stage::new(&parent_fd)?;
+        let payload_name = c_name(OsStr::new("project"))?;
+        use std::os::fd::AsRawFd;
+        if unsafe { libc::mkdirat(stage.dir.as_raw_fd(), payload_name.as_ptr(), 0o755) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let payload = open_at(&stage.dir, OsStr::new("project"), libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
         for (filename, content) in files {
-            let path = dir.join(filename);
-            let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
-            created.push(path);
+            let mut file = open_at(&payload, OsStr::new(filename), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o644)?;
             file.write_all(content.as_bytes())?;
             file.sync_all()?;
         }
-        let mut custom = state.load_for_write()?;
-        let path = dir.to_string_lossy().into_owned();
-        if !custom.iter().any(|p| p.path == path) {
-            custom.push(ProjectSummary { name: name.to_owned(), path, is_custom: true });
-            state.save_custom(&custom)?;
-        }
-        Ok(())
+        payload.sync_all()?;
+        rename_entry(&stage.dir, &payload_name, &parent_fd, &c_name(OsStr::new(name))?, false)
     })();
-    if let Err(e) = result {
-        for path in created { let _ = fs::remove_file(path); }
-        let _ = fs::remove_dir(&dir);
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"success": false, "error": e.to_string()})));
+    if let Err(e) = published {
+        let status = if e.kind() == io::ErrorKind::AlreadyExists { StatusCode::CONFLICT }
+            else if e.kind() == io::ErrorKind::PermissionDenied { StatusCode::FORBIDDEN }
+            else { StatusCode::INTERNAL_SERVER_ERROR };
+        return (status, Json(json!({"success":false,"error":e.to_string()})));
+    }
+    let path = dir.to_string_lossy().into_owned();
+    if !custom.iter().any(|p| p.path == path) {
+        custom.push(ProjectSummary { name: name.to_owned(), path: path.clone(), is_custom: true });
+        if let Err(error) = state.save_custom(&custom) {
+            // Publication already succeeded. Do not delete a live project
+            // that an Agent could have opened while registry persistence failed.
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
+                "success":false,"path":path,"error":format!("project created, registry update failed: {error}")
+            })));
+        }
     }
     (
         StatusCode::OK,

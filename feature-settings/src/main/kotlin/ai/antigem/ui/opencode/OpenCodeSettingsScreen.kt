@@ -173,6 +173,7 @@ fun OpenCodeSettingsScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            OpenCodeNativePluginsPanel(backend)
             ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.OPENCODE, AppColors.primary)
         }
         return

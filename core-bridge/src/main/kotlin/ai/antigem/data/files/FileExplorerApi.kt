@@ -73,6 +73,8 @@ data class ArchiveEntry(val name: String, val size: Long, val isDir: Boolean)
 /** The result of an action: ok, with an optional path it produced and a message for the user when it failed. */
 data class FsResult(val ok: Boolean, val path: String? = null, val error: String? = null, val failed: Int = 0, val count: Int = 0)
 
+data class FsTransferProgress(val processed: Int, val total: Int, val bytesCopied: Long)
+
 enum class ConflictPolicy(val wire: String) { RENAME("rename"), OVERWRITE("overwrite"), SKIP("skip") }
 
 /**
@@ -109,6 +111,10 @@ object FileExplorerApi {
                     ai.antigem.data.local.RustPublicServices.ExplorerRequest::class.java,
                     ai.antigem.data.local.RustPublicServices.ExplorerRequest).build()
                 ai.antigem.data.local.RustPublicServices.route(request)?.let { return@addInterceptor chain.proceed(it) }
+                if (request.url.encodedPath == "/api/fs/transfer" &&
+                    request.header("Accept") == "application/x-ndjson") {
+                    throw java.io.IOException("运行环境已切换，取消本地文件传输。")
+                }
                 // Public media URLs may be external. Never send bridge credentials
                 // to an unrelated origin (or let an external redirect inherit them).
                 if (!AuthPreferences.isBridgeUrl(request.url.toString())) return@addInterceptor chain.proceed(request)
@@ -238,11 +244,62 @@ object FileExplorerApi {
         return FsResult(failed == 0, error = firstError, failed = failed, count = results.length() - failed)
     }
 
-    suspend fun transfer(sources: List<String>, targetDir: String, move: Boolean, conflict: ConflictPolicy): FsResult =
-        post(
-            "/api/fs/transfer",
-            JSONObject().put("sources", JSONArray(sources)).put("targetDir", targetDir).put("move", move).put("conflict", conflict.wire)
-        ).let { (c, o) -> batch(c, o, sources.size) }
+    suspend fun transfer(
+        sources: List<String>, targetDir: String, move: Boolean, conflict: ConflictPolicy,
+        onProgress: ((FsTransferProgress) -> Unit)? = null
+    ): FsResult {
+        val payload = JSONObject().put("sources", JSONArray(sources)).put("targetDir", targetDir)
+            .put("move", move).put("conflict", conflict.wire)
+        if (onProgress == null) {
+            return post("/api/fs/transfer", payload).let { (c, o) -> batch(c, o, sources.size) }
+        }
+        if (!ai.antigem.data.local.RustPublicServices.active() || AuthPreferences.isRemoteEndpoint()) {
+            return FsResult(false, error = "运行环境已切换，请重新发起传输。")
+        }
+        val request = Request.Builder().url(base + "/api/fs/transfer")
+            .header("Accept", "application/x-ndjson").post(payload.toString().toRequestBody(JSON)).build()
+        val call = transferClient.newCall(request)
+        return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (cont.isActive) cont.resume(FsResult(false, error = e.message ?: "文件传输失败"))
+                }
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val result = try {
+                        response.use { resp ->
+                            val body = resp.body ?: throw java.io.IOException("文件传输未返回结果")
+                            if (!resp.isSuccessful || body.contentType()?.subtype != "x-ndjson") {
+                                val raw = body.string()
+                                batch(resp.code, runCatching { JSONObject(raw) }.getOrElse {
+                                    JSONObject().put("error", errorOf(resp.code, raw))
+                                }, sources.size)
+                            } else {
+                                val stream = body.source()
+                                var finalResult: FsResult? = null
+                                while (cont.isActive) {
+                                    val line = stream.readUtf8Line() ?: break
+                                    val event = JSONObject(line)
+                                    when (event.optString("type")) {
+                                        "progress" -> onProgress(FsTransferProgress(
+                                            event.getInt("processed"), event.getInt("total"), event.getLong("bytesCopied")))
+                                        "result" -> {
+                                            finalResult = batch(resp.code, event.getJSONObject("result"), sources.size)
+                                            break
+                                        }
+                                    }
+                                }
+                                finalResult ?: FsResult(false, error = "传输连接已中断，部分文件可能已完成，请刷新目录确认。")
+                            }
+                        }
+                    } catch (e: Exception) {
+                        FsResult(false, error = e.message ?: "文件传输失败")
+                    }
+                    if (cont.isActive) cont.resume(result)
+                }
+            })
+        }
+    }
 
     suspend fun delete(paths: List<String>): FsResult =
         post("/api/fs/delete", JSONObject().put("paths", JSONArray(paths))).let { (c, o) -> batch(c, o, paths.size) }
