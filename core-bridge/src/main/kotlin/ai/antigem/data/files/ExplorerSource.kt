@@ -71,6 +71,44 @@ object PhoneSource : ExplorerSource {
         else -> File(path)
     }
 
+    private fun validLeaf(name: String): Boolean =
+        name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name && '\u0000' !in name
+
+    // No FOLLOW_LINKS: deletion removes symlink entries, never their targets.
+    private suspend fun deleteTree(file: File) {
+        val context = coroutineContext
+        val path = file.toPath().toAbsolutePath().normalize()
+        require(path.parent != null && path != File(home).canonicalFile.toPath()) { "不能删除存储根目录" }
+        // Resolve the parent once, not the selected entry itself.
+        val parent = checkNotNull(path.parent).toFile().canonicalFile.toPath()
+        val target = parent.resolve(path.fileName)
+        require(target != File(home).canonicalFile.toPath()) { "不能删除存储根目录" }
+        appContext?.let { app ->
+            val privateRoot = app.filesDir.canonicalFile.toPath()
+            require(!privateRoot.startsWith(target) && !target.startsWith(privateRoot)) {
+                "应用私有目录请通过对应的运行环境管理入口操作"
+            }
+        }
+        if (!java.nio.file.Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
+        java.nio.file.Files.walkFileTree(target, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+            override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                context.ensureActive()
+                return java.nio.file.FileVisitResult.CONTINUE
+            }
+            override fun visitFile(path: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                context.ensureActive()
+                java.nio.file.Files.delete(path)
+                return java.nio.file.FileVisitResult.CONTINUE
+            }
+            override fun postVisitDirectory(dir: java.nio.file.Path, exc: java.io.IOException?): java.nio.file.FileVisitResult {
+                context.ensureActive()
+                if (exc != null) throw exc
+                java.nio.file.Files.delete(dir)
+                return java.nio.file.FileVisitResult.CONTINUE
+            }
+        })
+    }
+
     private fun entryOf(f: File): ExplorerEntry {
         val isDir = f.isDirectory
         val symlink = runCatching { f.canonicalPath != f.absolutePath }.getOrDefault(false)
@@ -146,7 +184,7 @@ object PhoneSource : ExplorerSource {
     }
 
     override suspend fun create(dir: String, name: String, isDir: Boolean): FsResult = withContext(Dispatchers.IO) {
-        if (name.isBlank() || name.contains('/')) return@withContext FsResult(false, error = "名称无效")
+        if (!validLeaf(name)) return@withContext FsResult(false, error = "名称无效")
         val f = File(resolve(dir), name)
         if (f.exists()) return@withContext FsResult(false, error = "“$name”已存在")
         val ok = runCatching { if (isDir) f.mkdirs() else f.createNewFile() }.getOrDefault(false)
@@ -154,7 +192,7 @@ object PhoneSource : ExplorerSource {
     }
 
     override suspend fun rename(path: String, newName: String): FsResult = withContext(Dispatchers.IO) {
-        if (newName.isBlank() || newName.contains('/')) return@withContext FsResult(false, error = "名称无效")
+        if (!validLeaf(newName)) return@withContext FsResult(false, error = "名称无效")
         val f = resolve(path)
         val to = File(f.parentFile, newName)
         if (to.exists()) return@withContext FsResult(false, error = "“$newName”已存在")
@@ -180,7 +218,7 @@ object PhoneSource : ExplorerSource {
                     ConflictPolicy.OVERWRITE -> {}
                 }
             }
-            if (src.isDirectory && to.absolutePath.startsWith(src.absolutePath + "/")) { failed++; error = "无法将文件夹复制到其自身内部"; continue }
+            if (src.canonicalFile == to.canonicalFile || (src.isDirectory && to.canonicalFile.toPath().startsWith(src.canonicalFile.toPath()))) { failed++; error = "无法将文件复制到其自身或文件夹内部"; continue }
             val ok = runCatching {
                 // Never retire a live source tree after an unverified copy.
                 if (move) {
@@ -191,6 +229,7 @@ object PhoneSource : ExplorerSource {
                 } else {
                     if (to.exists() && src.isDirectory != to.isDirectory)
                         throw java.io.IOException("源与目标类型不一致，未覆盖目标。")
+                    require(src.walkTopDown().onFail { _, error -> throw error }.none { java.nio.file.Files.isSymbolicLink(it.toPath()) }) { "不支持复制包含符号链接的目录" }
                     src.copyRecursively(to, overwrite = conflict == ConflictPolicy.OVERWRITE)
                 }
             }.getOrElse { e -> error = e.message; false }
@@ -203,11 +242,22 @@ object PhoneSource : ExplorerSource {
         var done = 0
         var failed = 0
         val completed = mutableSetOf<String>()
+        var error: String? = null
         for (p in paths) {
             coroutineContext.ensureActive()
-            if (resolve(p).deleteRecursively()) { done++; completed += p } else failed++
+            try {
+                require(p.isNotBlank() && p != "~") { "不能删除存储根目录" }
+                deleteTree(resolve(p))
+                done++
+                completed += p
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                failed++
+                if (error == null) error = e.message ?: "删除失败"
+            }
         }
-        FsResult(failed == 0, error = if (failed > 0) "无法删除 $failed 项" else null, failed = failed, count = done, completedPaths = completed)
+        FsResult(failed == 0, error = error, failed = failed, count = done, completedPaths = completed)
     }
 
     private val archiveEntryLimit = 100_000
@@ -247,7 +297,7 @@ object PhoneSource : ExplorerSource {
             val buffer = ByteArray(64 * 1024)
             ZipOutputStream(temporary.outputStream().buffered()).use { zip ->
                 for (root in roots) {
-                    for (file in root.walkTopDown().maxDepth(129).onFail { _, error -> throw error }) {
+                    for (file in root.walkTopDown().onFail { _, error -> throw error }) {
                         coroutineContext.ensureActive()
                         require(++entries <= archiveEntryLimit) { "压缩文件数量超过限制" }
                         require(!java.nio.file.Files.isSymbolicLink(file.toPath())) { "不支持压缩符号链接" }
@@ -389,7 +439,7 @@ object PhoneSource : ExplorerSource {
         val hits = mutableListOf<ExplorerEntry>()
         var truncated = false
         runCatching {
-            val all = root.walkTopDown().onEnter { d -> d == root || includeHidden || !d.name.startsWith(".") }.drop(1)
+            val all = root.walkTopDown().maxDepth(128).onEnter { d -> !java.nio.file.Files.isSymbolicLink(d.toPath()) && (d == root || includeHidden || !d.name.startsWith(".")) }.drop(1)
             for (f in all) {
                 coroutineContext.ensureActive()
                 if (hits.size >= 500) { truncated = true; break }
