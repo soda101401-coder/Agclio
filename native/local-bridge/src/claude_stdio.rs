@@ -275,8 +275,8 @@ impl Stream {
         }
         Ok(())
     }
-    fn snapshot(&self, gen: u64, reaped: bool) -> Value {
-        json!({"generation":gen,"live":self.live,"nativeInitialized":self.initialized,
+    fn snapshot(&self, generation: u64, reaped: bool) -> Value {
+        json!({"generation":generation,"live":self.live,"nativeInitialized":self.initialized,
             "reaped":reaped,"exitCode":self.exit_code,"reason":self.reason,
             "busy":self.pending_turns()>0,"pendingTurns":self.pending_turns(),
             "bufferStartSeq":self.first(),"nextSeq":self.next})
@@ -584,8 +584,8 @@ fn fail(status: StatusCode, message: &str) -> Response {
     response(status,json!({"success":false,"error":message}))
 }
 impl Host {
-    async fn instance(&self, id: &str, gen: u64) -> Option<Instance> {
-        self.sessions.lock().await.get(id).filter(|i| i.generation == gen).cloned()
+    async fn instance(&self, id: &str, generation: u64) -> Option<Instance> {
+        self.sessions.lock().await.get(id).filter(|i| i.generation == generation).cloned()
     }
     async fn bind(&self, id: String, plan: Launch) -> io::Result<Value> {
         let mut sessions = self.sessions.lock().await;
