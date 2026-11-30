@@ -2,12 +2,13 @@
 //! per-request distro ID and derives the existing guest HOME under app storage.
 use super::SharedStoreState;
 use axum::http::HeaderMap;
-use std::{fs, io, os::fd::AsRawFd, os::unix::fs::OpenOptionsExt, path::{Path,PathBuf}, sync::Mutex};
+use std::{fs, io, os::fd::AsRawFd, os::unix::fs::{MetadataExt,OpenOptionsExt}, path::{Path,PathBuf}, sync::Mutex};
 
 // POSIX locks are process-scoped. Serialize opening/closing the environment
 // lease file in this process so one request cannot release another's lock.
 static ENVIRONMENT_GATE: Mutex<()> = Mutex::new(());
 const HEADER: &str = "x-agclio-persistence-environment";
+const IDENTITY: &str = "x-agclio-persistence-home-identity";
 
 fn invalid(message:&str)->io::Error {io::Error::new(io::ErrorKind::InvalidInput,message)}
 fn direct_directory(path:&Path)->io::Result<()> {
@@ -31,7 +32,7 @@ fn guest_home(base:&Path,id:&str)->io::Result<PathBuf>{
 }
 pub(super) fn with_memory_scope<T>(state:&SharedStoreState,headers:&HeaderMap,action:impl FnOnce(&SharedStoreState)->io::Result<T>)->io::Result<T>{
     if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){
-        if headers.contains_key(HEADER){return Err(invalid("unexpected environment on standalone bridge"));}
+        if headers.contains_key(HEADER)||headers.contains_key(IDENTITY){return Err(invalid("unexpected environment on standalone bridge"));}
         return action(state);
     }
     let id=headers.get(HEADER).and_then(|v|v.to_str().ok())
@@ -54,6 +55,11 @@ pub(super) fn with_memory_scope<T>(state:&SharedStoreState,headers:&HeaderMap,ac
         return Err(io::Error::new(io::ErrorKind::WouldBlock,"environment maintenance is active or lease unavailable"));
     }
     let home=guest_home(&state.home_dir,id)?;
+    let meta=fs::metadata(&home)?;
+    let identity=format!("{}:{}",meta.dev(),meta.ino());
+    if headers.get(IDENTITY).and_then(|v|v.to_str().ok())!=Some(identity.as_str()){
+        return Err(io::Error::new(io::ErrorKind::WouldBlock,"persistence HOME was replaced; reopen the page"));
+    }
     let scoped=SharedStoreState{home_dir:home};
     action(&scoped)
 }

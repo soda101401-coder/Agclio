@@ -150,3 +150,5 @@ Rust standalone 路由现在直接读取既有 `.antigem_bridge/memory/state.jso
 APP 选择真实运行环境、确认 guest HOME、准备既有 LinuxEnvironmentLease 目录及绑定请求身份；Rust 按认证请求中的发行版 ID 解析现有 rootfs/root，持有与 Android 维护相互排斥的 POSIX shared use.lock 至操作完成，继续使用原 Memory 目录和事务引擎。仅无 Go 的独立 Linux 路径启用 Memory 手动管理，保留远程和已有 Go 路由；Checkpoint Host 路由继续关闭，待运行时 Git 接入。旧历史是按环境公共归档，不能推断原账户所有权。用户切换环境时旧编辑器应携带首次加载身份。暂限 guest HOME /root，其他环境不隐式迁移。未构建、未运行测试。
 
 APP Memory 请求已接入既有公共路由分发，页面从首次加载到编辑/删除始终携带存储范围；本地 Go/Rust 后端归属变化同样要求重新打开。历史页通过 Android CreateDocument 导出已经读取的 Markdown 原文，不让 Rust 访问用户选择的外部文件位置，导出不修改归档。历史导入与多条导出尚未接入，未构建及运行测试。
+
+同发行版重装/替换 HOME 也会使旧页面身份失效：APP 记录 HOME 的 dev/inode，Rust 获取环境 lease 后重新校验。此为文件系统身份隔离，不推断旧归档的 Agent 登录账户。

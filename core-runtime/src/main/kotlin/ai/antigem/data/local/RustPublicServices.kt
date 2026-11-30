@@ -69,8 +69,21 @@ object RustPublicServices {
     fun memoryScope(): String {
         val context = app
         val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-        return if (AuthPreferences.isRemoteEndpoint()) "remote:$endpoint"
-        else "local:$endpoint:${context?.let { RuntimeEnvironments.current(it).id }.orEmpty()}:${context?.let(::managesLocal) == true}"
+        if (AuthPreferences.isRemoteEndpoint()) return "remote:$endpoint"
+        val runtime = context?.let { RuntimeEnvironments.current(it) }
+        val rust = context?.let(::managesLocal) == true
+        val identity = if (rust && context != null && runtime is RuntimeEnvironment.IndependentLinux)
+            runCatching { persistenceHomeIdentity(context, runtime) }.getOrDefault("unavailable")
+        else ""
+        return "local:$endpoint:${runtime?.id.orEmpty()}:$rust:$identity"
+    }
+
+    private fun persistenceHomeIdentity(context: Context, runtime: RuntimeEnvironment.IndependentLinux): String {
+        val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
+        val home = File(root, "root")
+        if (home.canonicalFile != home || !home.isDirectory) throw IOException("无法确认历史存储目录。")
+        val stat = android.system.Os.stat(home.absolutePath)
+        return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
     }
 
     private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest): Request? {
@@ -88,16 +101,19 @@ object RustPublicServices {
         val home = LinuxSystemBindings.guestIdentity(root, emptyMap()).getValue("HOME")
         if (home != "/root" || !File(root, "root").isDirectory || File(root, "root").canonicalFile != File(root, "root"))
             throw IOException("无法确认独立 Linux 的历史存储目录。")
+        val homeIdentity = persistenceHomeIdentity(context, runtime)
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
         val session = host(context)
         if ("memory-runtime-scope-v1" !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
-        if (tag.scope != memoryScope() || !managesLocal(context)) throw IOException("历史存储环境已切换，请重试。")
+        if (tag.scope != memoryScope() || !tag.scope.endsWith(":$homeIdentity") || !managesLocal(context))
+            throw IOException("历史存储环境已切换，请重试。")
         val address = session.baseUrl.toHttpUrl()
         return request.newBuilder().url(request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port).build())
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization").removeHeader("Cookie")
             .header(session.authHeaderName, "1")
-            .header("X-Agclio-Persistence-Environment", runtime.distro.container).build()
+            .header("X-Agclio-Persistence-Environment", runtime.distro.container)
+            .header("X-Agclio-Persistence-Home-Identity", homeIdentity).build()
     }
 
     /** Returns null only when the route is not owned by this service. */
