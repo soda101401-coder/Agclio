@@ -2,6 +2,8 @@
 //! Runtime Core owns each process tree. The CLI owns tools, permissions and transcripts.
 #[path = "claude_control.rs"]
 mod control;
+#[path = "claude_history.rs"]
+mod native_history;
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, State},
     http::{header, StatusCode},
@@ -57,6 +59,8 @@ struct Launch {
     cwd: PathBuf,
     env: BTreeMap<String, String>,
     resume: bool,
+    fork_from: Option<String>,
+    resume_session_at: Option<String>,
     model: Option<String>,
     permission_mode: Option<String>,
     effort: Option<String>,
@@ -77,8 +81,21 @@ impl Launch {
             "--verbose", "--permission-prompt-tool", "stdio", "--include-partial-messages",
             "--replay-user-messages", "--setting-sources=user,project,local"]
             .into_iter().map(str::to_owned));
-        argv.push(if self.resume { "--resume" } else { "--session-id" }.into());
-        argv.push(id.into());
+        if let Some(source)=&self.fork_from {
+            if self.resume || !valid_session(source) || source.eq_ignore_ascii_case(id) {
+                return Err(invalid("Invalid Claude fork source"));
+            }
+            argv.extend(["--resume".into(),source.clone(),"--fork-session".into(),"--session-id".into(),id.into()]);
+        } else {
+            argv.push(if self.resume { "--resume" } else { "--session-id" }.into());
+            argv.push(id.into());
+        }
+        if let Some(at)=&self.resume_session_at {
+            if !(self.resume || self.fork_from.is_some()) || !valid_session(at) {
+                return Err(invalid("Invalid Claude resume checkpoint"));
+            }
+            argv.extend(["--resume-session-at".into(),at.clone()]);
+        }
         if let Some(model) = &self.model {
             if model.is_empty() || model.starts_with('-') || model.contains('\0') {
                 return Err(invalid("Invalid Claude model"));
@@ -285,6 +302,9 @@ async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8]) -> io::Result<(Chi
 impl Instance {
     async fn start(core: &FsPath, id: &str, plan: Launch) -> io::Result<Self> {
         let frame = plan.frame(id)?;
+        if plan.fork_from.is_some() || plan.resume_session_at.is_some() {
+            native_history::validate_resume(&plan,id)?;
+        }
         let history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
         Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history).await
     }
@@ -437,6 +457,11 @@ impl Host {
             if !*old.reaped.borrow() { return Err(invalid("Previous Claude generation not reaped")); }
         } else if sessions.len() >= MAX_SESSIONS {
             return Err(invalid("Claude preview session capacity reached"));
+        }
+        if let Some(source)=plan.fork_from.as_ref() {
+            if sessions.get(source).is_some_and(|i| !*i.reaped.borrow()) {
+                return Err(invalid("Stop the source Claude session before forking"));
+            }
         }
         let instance = Instance::start(&self.core,&id,plan).await?;
         let snapshot = instance.stream.lock().await.snapshot(instance.generation,*instance.reaped.borrow());
@@ -628,6 +653,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/local/claude/{id}/history",get(history))
         .route("/api/local/claude/{id}/forget",post(forget))
         .layer(DefaultBodyLimit::max(MAX_FRAME+256*1024))
+        .merge(native_history::routes())
         .with_state(host)
         .merge(controls))
 }
@@ -667,6 +693,11 @@ impl Transcript {
             Err(e) if e.kind()==io::ErrorKind::NotFound && self.offset==0=>return Ok(Vec::new()),
             Err(e)=>return Err(e),
         };
+        read_transcript(file,limit,false)
+    }
+}
+
+fn read_transcript(file:std::fs::File,limit:Option<u64>,sidechain:bool)->io::Result<Vec<Value>> {
         let size=limit.unwrap_or(file.metadata()?.len());
         if size>MAX_HISTORY { return Err(invalid("Claude transcript exceeds preview limit")); }
         if file.metadata()?.len()<size { return Err(invalid("Claude transcript truncated")); }
@@ -678,11 +709,13 @@ impl Transcript {
         if bytes.last()!=Some(&b'\n') {
             bytes.truncate(bytes.iter().rposition(|b| *b==b'\n').map_or(0,|i|i+1));
         }
-        transcript_chain(&bytes)
-    }
+        transcript_chain_mode(&bytes,sidechain)
 }
 
-fn transcript_chain(bytes:&[u8])->io::Result<Vec<Value>> {
+#[cfg(test)]
+fn transcript_chain(bytes:&[u8])->io::Result<Vec<Value>> { transcript_chain_mode(bytes,false) }
+
+fn transcript_chain_mode(bytes:&[u8],sidechain:bool)->io::Result<Vec<Value>> {
     struct Entry { parent:Option<String>, raw:Option<Value>, tool_result:bool }
     let mut by_id=BTreeMap::<String,Entry>::new();
     let mut order=Vec::new();
@@ -690,7 +723,7 @@ fn transcript_chain(bytes:&[u8])->io::Result<Vec<Value>> {
     for line in bytes.split(|b| *b==b'\n').filter(|l| !l.is_empty()) {
         if line.len()>MAX_FRAME { return Err(invalid("Claude history line exceeds limit")); }
         let v:Value=serde_json::from_slice(line)?;
-        if v["isSidechain"]==true { continue; }
+        if !sidechain && v["isSidechain"]==true { continue; }
         let Some(id)=v["uuid"].as_str().map(str::to_owned) else { continue };
         if id.len()>512 || by_id.len()>=100_000 { return Err(invalid("Claude history graph exceeds limit")); }
         let kind=v["type"].as_str().unwrap_or("");
