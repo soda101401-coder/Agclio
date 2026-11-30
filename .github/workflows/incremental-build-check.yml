@@ -4,7 +4,14 @@ on:
   workflow_dispatch:
   push:
     branches: [staging/go-free-apk-packaging]
-    paths: ['.github/workflows/incremental-build-check.yml']
+    paths:
+      - '.github/workflows/incremental-build-check.yml'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - '**/build.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - 'scripts/build-rust-android.sh'
+      - 'scripts/build_all_apks.sh'
 
 permissions:
   contents: read
@@ -62,7 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:compileDebugKotlin --dry-run --console=plain | tee "$RUNNER_TEMP/kotlin-task-graph.txt"
-          if grep -E ':(verifyProotCandidate|verifyDebugNativeInputs|verifyReleaseNativeInputs) SKIPPED' "$RUNNER_TEMP/kotlin-task-graph.txt"; then
+          if grep -E ':(verifyProotCandidate|verifyDebugNativeInputs|verifyReleaseNativeInputs|packageSharedGeneratedAssets|termuxAmDebug|termuxAmRelease) SKIPPED|^:termux-am:assemble' "$RUNNER_TEMP/kotlin-task-graph.txt"; then
             echo "::error::Code-only compile still schedules native packaging validation"
             exit 1
           fi
@@ -71,6 +78,13 @@ jobs:
           ./gradlew :app:assembleRelease --dry-run --console=plain | tee "$RUNNER_TEMP/release-task-graph.txt"
           grep -F ':app:verifyReleaseNativeInputs SKIPPED' "$RUNNER_TEMP/release-task-graph.txt"
           grep -F ':app:verifyProotCandidate SKIPPED' "$RUNNER_TEMP/release-task-graph.txt"
+          grep -F ':app:packageSharedGeneratedAssets SKIPPED' "$RUNNER_TEMP/release-task-graph.txt"
+          grep -F ':termux-am:assembleRelease SKIPPED' "$RUNNER_TEMP/release-task-graph.txt"
+          ./gradlew :app:compileReleaseKotlin --dry-run --console=plain | tee "$RUNNER_TEMP/release-kotlin-task-graph.txt"
+          if grep -E ':(verifyProotCandidate|verifyDebugNativeInputs|verifyReleaseNativeInputs|packageSharedGeneratedAssets|termuxAmDebug|termuxAmRelease) SKIPPED|^:termux-am:assemble' "$RUNNER_TEMP/release-kotlin-task-graph.txt"; then
+            echo "::error::Release code-only compile schedules packaging"
+            exit 1
+          fi
       - name: Compile Kotlin without assembling an APK
         id: kotlin
         if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}

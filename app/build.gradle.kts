@@ -421,7 +421,7 @@ abstract class PackagedAssetsTask : Sync() {
  */
 @CacheableTask
 abstract class TermuxAmAssetTask : DefaultTask() {
-    @get:InputFiles
+    @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val apkDir: DirectoryProperty
 
@@ -555,6 +555,19 @@ val generateChangelog = tasks.register<GenerateChangelogTask>("generateChangelog
     })
     outputDir.set(layout.buildDirectory.dir("generated/changelog/kotlin"))
 }
+val packagedAssets = tasks.register<PackagedAssetsTask>("packageSharedGeneratedAssets") {
+    dependsOn(deleteLegacyPackagedAssets)
+    assetDirectory.set(layout.buildDirectory.dir("generated/shared-packaged-assets"))
+    from(rootProject.layout.projectDirectory.dir("scripts")) {
+        include(
+            "paseo-team.sh",
+        )
+        rename { it.removeSuffix(".sh") }
+        into("bin")
+    }
+    from(rootProject.layout.projectDirectory.dir("extension_docs")) { into("extension-docs") }
+}
+
 androidComponents {
     // AGP 9.5 realizes Compose Preview for release as well as debug.
     beforeVariants(selector().withBuildType("release")) { variant ->
@@ -566,17 +579,6 @@ androidComponents {
     onVariants { variant ->
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateChangelog, GenerateChangelogTask::outputDir)
 
-        val packagedAssets = tasks.register<PackagedAssetsTask>("package${variant.name.replaceFirstChar { it.uppercase() }}GeneratedAssets") {
-            dependsOn(deleteLegacyPackagedAssets)
-            from(rootProject.layout.projectDirectory.dir("scripts")) {
-                include(
-                    "paseo-team.sh",
-                )
-                rename { it.removeSuffix(".sh") }
-                into("bin")
-            }
-            from(rootProject.layout.projectDirectory.dir("extension_docs")) { into("extension-docs") }
-        }
         variant.sources.assets?.addGeneratedSourceDirectory(packagedAssets, PackagedAssetsTask::assetDirectory)
 
 

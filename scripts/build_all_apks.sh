@@ -168,13 +168,14 @@ verify_runtime_apk() {
     if [[ "$ABI" != arm64 ]]; then
         return
     fi
-    for library in "${RUNTIME_LIBRARIES[@]}"; do
-        entry="lib/arm64-v8a/${library##*/}"
-        if ! unzip -p "$1" "$entry" | cmp -s "$library" -; then
-            printf 'APK is missing the staged ARM64 runtime payload: %s\n' "$entry" >&2
-            return 1
-        fi
-    done
+    # Rust and PRoot verifiers below compare the exact staged bytes and
+    # reject duplicate entries. Only Crest needs its own APK payload check.
+    library="${RUNTIME_LIBRARIES[2]}"
+    entry="lib/arm64-v8a/${library##*/}"
+    if ! unzip -p "$1" "$entry" | cmp -s "$library" -; then
+        printf 'APK is missing the staged ARM64 runtime payload: %s\n' "$entry" >&2
+        return 1
+    fi
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}" "$1"
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}" "$1"
     python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST" --apk "$1"
