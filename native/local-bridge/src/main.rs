@@ -1,5 +1,4 @@
 mod auth;
-mod codex_account;
 mod codex_attachment;
 mod codex_stdio;
 mod codex_host;
@@ -12,8 +11,6 @@ mod agy_hub_host;
 mod agy_hub_accounts;
 mod codex_turn_meta;
 mod components;
-mod legacy_go;
-mod legacy_ws;
 mod loopback_proxy;
 mod opencode_proxy;
 mod opencode_config;
@@ -118,8 +115,6 @@ struct Ready {
     pid: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     nonce: Option<String>,
-    #[serde(rename = "upstreamPid", skip_serializing_if = "Option::is_none")]
-    upstream_pid: Option<u32>,
     capabilities: Vec<&'static str>,
     #[serde(rename = "codexError", skip_serializing_if = "Option::is_none")]
     codex_error: Option<String>,
@@ -138,8 +133,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let mut port_arg: Option<String> = None;
     let mut token_file: Option<PathBuf> = None;
-    let mut legacy_go_port: Option<u16> = None;
-    let mut legacy_go_token: Option<PathBuf> = None;
     let mut opencode_endpoint_file: Option<PathBuf> = None;
     let mut opencode_port: Option<u16> = None;
     let mut opencode_password_file: Option<PathBuf> = None;
@@ -159,14 +152,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             "--token-file" if i + 1 < args.len() => {
                 token_file = Some(PathBuf::from(&args[i + 1]));
-                i += 2;
-            }
-            "--legacy-go-port" if i + 1 < args.len() => {
-                legacy_go_port = Some(args[i + 1].parse()?);
-                i += 2;
-            }
-            "--legacy-go-token-file" if i + 1 < args.len() => {
-                legacy_go_token = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--opencode-endpoint-file" if i + 1 < args.len() => {
@@ -207,7 +192,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             _ => {
                 return Err(format!(
-                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE]) (unexpected arg: {})",
+                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE]) (unexpected arg: {})",
                     args[i]
                 )
                 .into());
@@ -221,11 +206,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let auth = match token_file {
         Some(path) => Some(auth::Auth::from_file(&path)?),
         None => None,
-    };
-    let mut legacy_go = match (legacy_go_port, legacy_go_token) {
-        (Some(p), Some(t)) => Some(legacy_go::LegacyGo::new(p, &t)?),
-        (None, None) => None,
-        _ => return Err("--legacy-go-port and --legacy-go-token-file must be paired".into()),
     };
     let mut opencode = match (opencode_endpoint_file, opencode_port, opencode_password_file) {
         (Some(file), None, None) => Some(opencode_proxy::OpenCodeProxy::published(file)?),
@@ -250,12 +230,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if agy_hub_preview.is_some() && host_core.is_none() {
         return Err("AGY Hub preview requires the authenticated Rust host".into());
     }
-    if host_core.is_some() && (auth.is_none() || legacy_go.is_some() || direct_codex.is_some()) {
-        return Err("host mode requires authentication and cannot share legacy or sidecar routes".into());
+    if host_core.is_some() && (auth.is_none() || direct_codex.is_some()) {
+        return Err("host mode requires authentication and cannot share direct sidecar routes".into());
     }
-    if direct_codex.is_some() && (auth.is_none() || legacy_go.is_some()) {
+    if direct_codex.is_some() && auth.is_none() {
         return Err(
-            "direct Codex requires bridge authentication and cannot share its routes with Go"
+            "direct Codex requires bridge authentication"
                 .into(),
         );
     }
@@ -265,18 +245,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some(upstream) = &mut opencode {
         upstream.bind_listener(address.port())?;
     }
-    if legacy_go
-        .as_ref()
-        .is_some_and(|go| go.port() == address.port())
-    {
-        return Err("Go upstream cannot be the Rust bridge itself".into());
-    }
-    let upstream_pid = if let Some(go) = &mut legacy_go {
-        Some(go.bind_owner().await?)
-    } else {
-        None
-    };
-
     let nonce = env::var("AGCLIO_BRIDGE_READY_NONCE")
         .ok()
         .filter(|value| value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
@@ -313,7 +281,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .or_else(|| env::var("AGCLIO_COMPONENTS_DIR").ok().filter(|v| !v.is_empty()).map(PathBuf::from))
         .unwrap_or_else(|| home_dir.join("components"));
 
-    let standalone = legacy_go.is_none();
     let mut capabilities = vec![
         "health",
         "status",
@@ -323,19 +290,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "component-tool",
         "version-repo",
     ];
-    if standalone {
-        capabilities.extend([
-            "projects",
-            "files",
-            "fs-explorer",
-            "git",
-            "mcp-config",
-            "memory-list",
-            "checkpoint-settings-read",
-            "agent-skills",
-            "ws-hub",
-        ]);
-    }
+    capabilities.extend([
+        "projects",
+        "files",
+        "fs-explorer",
+        "git",
+        "mcp-config",
+        "memory-list",
+        "checkpoint-settings-read",
+        "agent-skills",
+        "ws-hub",
+    ]);
     if host_core.is_some() {
         if env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some() { capabilities.extend(["memory-runtime-scope-v1","checkpoint-runtime-scope-v1","checkpoint-restore-idle-v1","termux-persistence-scope-v1"]); }
         capabilities.extend(["codex-stdio", "codex-dynamic-binding", "git-runtime-binding", "opencode-config-v1", "opencode-termux-config-v1", "opencode-termux-owner-v2"]);
@@ -365,16 +330,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         if host_core.is_some() {
             protected = protected.merge(opencode_config::routes(home_dir.clone()));
         }
-        if let Some(go) = legacy_go {
-            protected = protected.merge(go.routes());
-        } else {
-            protected = protected
-                .route("/api/server/info", any(server_info::info))
-                .route("/api/status", any(status))
-                .merge(
-                    services::PublicServices::new(home_dir, workspace_dir, projects_dir).routes(),
-                );
-        }
+        protected = protected
+            .route("/api/server/info", any(server_info::info))
+            .route("/api/status", any(status))
+            .merge(
+                services::PublicServices::new(home_dir, workspace_dir, projects_dir).routes(),
+            );
         if let Some((core, plan)) = direct_codex {
             let (stop_codex, codex_exited) = watch::channel(false);
             let started = match plan {
@@ -426,11 +387,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let ready = Ready {
         protocol: "agclio-bridge-v1",
         backend: "rust",
-        mode: if standalone { "standalone" } else { "relay" },
+        mode: "standalone",
         port: address.port(),
         pid: std::process::id(),
         nonce,
-        upstream_pid,
         capabilities,
         codex_error,
     };
