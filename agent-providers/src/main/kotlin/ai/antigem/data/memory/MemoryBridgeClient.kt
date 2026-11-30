@@ -248,15 +248,35 @@ object MemoryBridgeClient {
     suspend fun applied(key: String, scope: String = storageScope()): Result<Applied> =
         get("/applied?key=${enc(key)}", scope).mapCatching { decodeApplied(it, key) }
 
-    // Old remote bridges retain their native undo protocol. Local historical
-    // records are readable, but lack a complete after-image for a safe undo.
-    fun canUndoLegacyBlock(scope: String): Boolean =
-        AuthPreferences.isRemoteEndpoint() && scope == storageScope()
+    @Serializable
+    data class UndoFile(val id: String, val current: String?, val previous: String?)
 
-    suspend fun undo(key: String, scope: String = storageScope()): Result<Applied> {
-        if (!canUndoLegacyBlock(scope))
-            return Result.failure(IllegalStateException("此存储环境不支持旧版记忆撤销。"))
-        return post("/undo", JSONObject().put("key", key), scope = scope).mapCatching {
+    @Serializable
+    data class UndoPreview(val token: String, val changes: List<UndoFile>)
+
+    fun canUndoLegacyBlock(scope: String): Boolean =
+        scope == storageScope()
+
+    suspend fun previewUndo(key: String, scope: String): Result<UndoPreview> {
+        if (!canUndoLegacyBlock(scope) || !scope.startsWith("local:"))
+            return Result.failure(IllegalStateException("记忆存储环境已切换。"))
+        return post("/undo/preview", JSONObject().put("key", key), syncClient, scope).mapCatching {
+            val preview = it.field<UndoPreview>("preview") ?: error("Missing memory undo preview")
+            require(preview.token.matches(Regex("[0-9a-f]{64}")) &&
+                preview.changes.isNotEmpty() && preview.changes.all { file -> file.id.isNotBlank() } &&
+                preview.changes.map { file -> file.id }.toSet().size == preview.changes.size) {
+                "Invalid memory undo preview"
+            }
+            preview
+        }
+    }
+
+    suspend fun undo(key: String, scope: String = storageScope(), token: String? = null): Result<Applied> {
+        if (!canUndoLegacyBlock(scope) || (scope.startsWith("local:") && token.isNullOrBlank()))
+            return Result.failure(IllegalStateException("请重新预览并确认记忆撤销。"))
+        val body = JSONObject().put("key", key)
+        if (token != null) body.put("token", token)
+        return post("/undo", body, syncClient, scope).mapCatching {
             decodeApplied(it, key).also { record ->
                 require(record.found && record.undone) { "Memory undo not confirmed" }
             }
