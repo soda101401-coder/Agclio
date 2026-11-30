@@ -30,4 +30,12 @@
     <string name="runtime_local_executions_empty">No registered executions in this process</string>
     <string name="runtime_local_execution_exited">Transport exited</string>
     <string name="runtime_local_execution_unspecified">Unspecified runtime</string>
+    <string name="runtime_local_role_unspecified">Unclassified execution</string>
+    <string name="runtime_local_role_acp_session">ACP session transport</string>
+    <string name="runtime_local_role_acp_probe">ACP management or probe</string>
+    <string name="runtime_local_role_acp_terminal">ACP client terminal</string>
+    <string name="runtime_local_role_opencode">OpenCode service</string>
+    <string name="runtime_local_role_bridge">Shared Rust Bridge</string>
+    <string name="runtime_local_agent_other">Other Agent</string>
+    <string name="runtime_local_conversation_id">Conversation %1$s</string>
 </resources>

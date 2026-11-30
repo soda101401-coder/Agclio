@@ -166,9 +166,31 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             RuntimeExecutionPhase.FAILED -> R.string.runtime_host_failed
             RuntimeExecutionPhase.LOST -> R.string.runtime_host_unknown
         })
-        DsSettingsRow(title = item.runtimeId ?: stringResource(R.string.runtime_local_execution_unspecified),
-            subtitle = "$phase · " + item.id.toString().take(8) +
-                (item.exitCode?.let { " · exit=$it" } ?: ""),
+        val role = stringResource(when (item.owner.role) {
+            RuntimeExecutionRole.UNSPECIFIED -> R.string.runtime_local_role_unspecified
+            RuntimeExecutionRole.COMMAND -> R.string.runtime_host_kind_command
+            RuntimeExecutionRole.ACP_SESSION -> R.string.runtime_local_role_acp_session
+            RuntimeExecutionRole.ACP_PROBE -> R.string.runtime_local_role_acp_probe
+            RuntimeExecutionRole.ACP_TERMINAL -> R.string.runtime_local_role_acp_terminal
+            RuntimeExecutionRole.OPENCODE_SERVER -> R.string.runtime_local_role_opencode
+            RuntimeExecutionRole.SHARED_BRIDGE -> R.string.runtime_local_role_bridge
+            RuntimeExecutionRole.HOST_PTY -> R.string.runtime_host_kind_pty
+        })
+        val agent = when (item.owner.agent) {
+            RuntimeExecutionAgent.AGY -> "AGY"
+            RuntimeExecutionAgent.CODEX -> "Codex"
+            RuntimeExecutionAgent.CLAUDE -> "Claude Code"
+            RuntimeExecutionAgent.OPENCODE -> "OpenCode"
+            RuntimeExecutionAgent.OTHER -> stringResource(R.string.runtime_local_agent_other)
+            null -> null
+        }
+        val environment = item.runtimeId ?: stringResource(R.string.runtime_local_execution_unspecified)
+        val identity = item.owner.conversationId?.let {
+            stringResource(R.string.runtime_local_conversation_id, it.take(8))
+        }
+        DsSettingsRow(title = listOfNotNull(agent?.takeUnless { item.owner.role == RuntimeExecutionRole.OPENCODE_SERVER }, role).joinToString(" · "),
+            subtitle = listOfNotNull(environment, phase, identity, item.id.toString().take(8),
+                item.exitCode?.let { "exit=$it" }).joinToString(" · "),
             icon = DsRoundedIcons.Terminal, showChevron = false, enabled = false, onClick = {})
     }
     target?.let { choice ->

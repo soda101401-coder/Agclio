@@ -30,4 +30,12 @@
     <string name="runtime_local_executions_empty">当前进程暂无执行登记</string>
     <string name="runtime_local_execution_exited">传输进程已退出</string>
     <string name="runtime_local_execution_unspecified">未标识的运行环境</string>
+    <string name="runtime_local_role_unspecified">未分类执行</string>
+    <string name="runtime_local_role_acp_session">ACP 会话传输</string>
+    <string name="runtime_local_role_acp_probe">ACP 管理或探测</string>
+    <string name="runtime_local_role_acp_terminal">ACP 客户端终端</string>
+    <string name="runtime_local_role_opencode">OpenCode 服务</string>
+    <string name="runtime_local_role_bridge">共享 Rust Bridge</string>
+    <string name="runtime_local_agent_other">其他 Agent</string>
+    <string name="runtime_local_conversation_id">会话 %1$s</string>
 </resources>
