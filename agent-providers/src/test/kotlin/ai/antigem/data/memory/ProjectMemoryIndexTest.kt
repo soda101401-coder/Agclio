@@ -23,10 +23,22 @@ class ProjectMemoryIndexTest {
     }
 
     @Test fun dedicatedTargetsAreAdditiveAndDoNotOverlapEachOther() {
-        assertEquals(setOf(ProjectMemoryTarget.AGY, ProjectMemoryTarget.CLAUDE),
+        assertEquals(setOf(ProjectMemoryTarget.AGY, ProjectMemoryTarget.CLAUDE, ProjectMemoryTarget.OPENCODE),
             ProjectMemoryTarget.SHARED.overlappingTargets().toSet())
         assertEquals(listOf(ProjectMemoryTarget.SHARED), ProjectMemoryTarget.AGY.overlappingTargets())
         assertEquals(listOf(ProjectMemoryTarget.SHARED), ProjectMemoryTarget.CLAUDE.overlappingTargets())
+        assertEquals(listOf(ProjectMemoryTarget.SHARED), ProjectMemoryTarget.OPENCODE.overlappingTargets())
+    }
+
+    @Test fun openCodeRegistrationPreservesOtherFieldsAndIsIdempotent() {
+        val kind = ai.antigem.data.agent.agy.AgyNativeConfigKind.OPENCODE_PROJECT_JSONC
+        val original = "{\n  // keep this comment\n  \"model\": \"example\",\n  \"instructions\": [\"existing.md\"],\n}"
+        val changed = OpenCodeMemoryRegistration.append(kind, original)
+        assertTrue(changed.contains("// keep this comment"))
+        assertTrue(changed.contains("\"model\": \"example\""))
+        assertEquals(listOf("existing.md", OpenCodeMemoryRegistration.INDEX), OpenCodeMemoryRegistration.entries(kind, changed))
+        assertEquals(changed, OpenCodeMemoryRegistration.append(kind, changed))
+        assertTrue(runCatching { OpenCodeMemoryRegistration.append(kind, "{\"instructions\": [/* preserve */ \"a.md\"]}") }.isFailure)
     }
 
     @Test fun rejectsCrossProjectAndMalformedReferences() {

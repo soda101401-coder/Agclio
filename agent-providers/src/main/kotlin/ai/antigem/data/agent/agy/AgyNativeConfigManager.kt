@@ -24,6 +24,11 @@ enum class AgyNativeConfigKind(val relativePath: String, val title: String, val 
     AGENTS_MD(".gemini/AGENTS.md", "AGENTS.md", true),
     GEMINI_MD(".gemini/GEMINI.md", "GEMINI.md", true),
     CLAUDE_PROJECT_MEMORY(".claude/rules/agclio-project-memory.md", "Claude 项目知识索引", true),
+    OPENCODE_PROJECT_MEMORY(".opencode/agclio-project-memory.md", "OpenCode 项目知识索引", true),
+    OPENCODE_PROJECT_JSON("opencode.json", "OpenCode 项目配置"),
+    OPENCODE_PROJECT_JSONC("opencode.jsonc", "OpenCode 项目配置 JSONC"),
+    OPENCODE_DIR_JSON(".opencode/opencode.json", "OpenCode 目录配置"),
+    OPENCODE_DIR_JSONC(".opencode/opencode.jsonc", "OpenCode 目录配置 JSONC"),
     CONFIG_AGENTS_MD(".gemini/config/AGENTS.md", "config/AGENTS.md", true),
     CONFIG_GEMINI_MD(".gemini/config/GEMINI.md", "config/GEMINI.md", true),
     SKILL(".gemini/config/skills", "共享 Skills", true),
@@ -44,17 +49,17 @@ data class AgyNativeConfigTarget(
 ) {
     init {
         require(if (kind.named) validName(name.orEmpty()) else name == null) { "无效的配置名称。" }
-        require(kind != AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY || !workspace.isNullOrBlank()) { "Claude 项目知识必须绑定工作区。" }
+        require(kind !in projectOnlyKinds || !workspace.isNullOrBlank()) { "项目原生配置必须绑定工作区。" }
         require(workspace == null || kind in setOf(AgyNativeConfigKind.MCP, AgyNativeConfigKind.HOOKS,
             AgyNativeConfigKind.SKILLS_MANIFEST, AgyNativeConfigKind.RULES_MANIFEST,
             AgyNativeConfigKind.AGENTS_MD, AgyNativeConfigKind.GEMINI_MD, AgyNativeConfigKind.SKILL,
-            AgyNativeConfigKind.RULE, AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY)) { "该配置仅支持全局作用域。" }
+            AgyNativeConfigKind.RULE) + projectOnlyKinds) { "该配置仅支持全局作用域。" }
     }
     internal fun path(home: String, project: String?): String {
         val relative = if (project == null) kind.relativePath else when (kind) {
             AgyNativeConfigKind.AGENTS_MD -> "AGENTS.md"
             AgyNativeConfigKind.GEMINI_MD -> "GEMINI.md"
-            AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY -> kind.relativePath
+            in projectOnlyKinds -> kind.relativePath
             else -> ".agents/" + kind.relativePath.removePrefix(".gemini/config/")
         }
         val suffix = when {
@@ -65,6 +70,10 @@ data class AgyNativeConfigTarget(
         return (project ?: home).trimEnd('/') + "/" + relative + suffix
     }
     companion object {
+        internal val projectOnlyKinds = setOf(AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY,
+            AgyNativeConfigKind.OPENCODE_PROJECT_MEMORY, AgyNativeConfigKind.OPENCODE_PROJECT_JSON,
+            AgyNativeConfigKind.OPENCODE_PROJECT_JSONC, AgyNativeConfigKind.OPENCODE_DIR_JSON,
+            AgyNativeConfigKind.OPENCODE_DIR_JSONC)
         fun validName(name: String) = name.isNotBlank() && name.length <= 128 &&
             !name.startsWith('.') && name.none { it == '/' || it == '\\' || it.isISOControl() }
     }
@@ -116,6 +125,14 @@ class AgyNativeConfigManager(context: Context) {
                 "set -eu; for p in \"\$1/.claude\" \"\$1/.claude/rules\"; do [ ! -L \"\$p\" ] || exit 41; if [ -e \"\$p\" ]; then [ -d \"\$p\" ] || exit 41; fi; done",
                 "claude-project-memory", requireNotNull(project)), timeoutSeconds = 10)
             check(result.exitCode == 0) { "Claude 规则目录不是普通目录，或存在符号链接；请在原生终端管理。" }
+        }
+        if (target.kind in setOf(AgyNativeConfigKind.OPENCODE_PROJECT_MEMORY,
+                AgyNativeConfigKind.OPENCODE_DIR_JSON, AgyNativeConfigKind.OPENCODE_DIR_JSONC)) {
+            val sh = runtime.resolveExecutable("sh", runtime.homePath)
+            val result = runtime.executeArgv(listOf(sh, "-c",
+                "set -eu; p=\"\$1/.opencode\"; [ ! -L \"\$p\" ] || exit 41; if [ -e \"\$p\" ]; then [ -d \"\$p\" ] || exit 41; fi",
+                "opencode-project-memory", requireNotNull(project)), timeoutSeconds = 10)
+            check(result.exitCode == 0) { "OpenCode 目录不是普通目录或存在符号链接。" }
         }
         return path
     }
@@ -248,8 +265,8 @@ class AgyNativeConfigManager(context: Context) {
 @OptIn(ExperimentalSerializationApi::class)
 internal fun validateNativeAgyConfig(kind: AgyNativeConfigKind, text: String): JsonObject {
     val parser = Json {
-        allowComments = kind == AgyNativeConfigKind.MCP
-        allowTrailingComma = kind == AgyNativeConfigKind.MCP
+        allowComments = kind in setOf(AgyNativeConfigKind.MCP, AgyNativeConfigKind.OPENCODE_PROJECT_JSONC, AgyNativeConfigKind.OPENCODE_DIR_JSONC)
+        allowTrailingComma = allowComments
     }
     val root = try { parser.parseToJsonElement(text) as? JsonObject }
         catch (_: Exception) { null }

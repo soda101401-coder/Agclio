@@ -5,6 +5,10 @@ import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigSnapshot
 import ai.antigem.data.agent.agy.AgyNativeConfigTarget
+import ai.antigem.data.agent.agy.AgyConfigPatch
+import ai.antigem.data.agent.agy.validateNativeAgyConfig
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
@@ -80,11 +84,38 @@ object ProjectMemoryIndex {
 enum class ProjectMemoryTarget(val label: String, internal val kind: AgyNativeConfigKind) {
     SHARED("公共", AgyNativeConfigKind.AGENTS_MD),
     AGY("AGY", AgyNativeConfigKind.GEMINI_MD),
-    CLAUDE("Claude", AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY);
+    CLAUDE("Claude", AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY),
+    OPENCODE("OpenCode", AgyNativeConfigKind.OPENCODE_PROJECT_MEMORY);
 
     fun overlappingTargets(): List<ProjectMemoryTarget> = when (this) {
-        SHARED -> listOf(AGY, CLAUDE)
-        AGY, CLAUDE -> listOf(SHARED)
+        SHARED -> listOf(AGY, CLAUDE, OPENCODE)
+        AGY, CLAUDE, OPENCODE -> listOf(SHARED)
+    }
+}
+
+/** Register one reference-only index alongside native user instructions. */
+internal object OpenCodeMemoryRegistration {
+    const val INDEX = ".opencode/agclio-project-memory.md"
+    val kinds = listOf(AgyNativeConfigKind.OPENCODE_PROJECT_JSON,
+        AgyNativeConfigKind.OPENCODE_PROJECT_JSONC, AgyNativeConfigKind.OPENCODE_DIR_JSON,
+        AgyNativeConfigKind.OPENCODE_DIR_JSONC)
+
+    fun entries(snapshot: AgyNativeConfigSnapshot): List<String> =
+        entries(snapshot.kind, snapshot.text)
+
+    fun entries(kind: AgyNativeConfigKind, text: String): List<String> {
+        val raw = validateNativeAgyConfig(kind, text)["instructions"] ?: return emptyList()
+        return (raw as? JsonArray ?: error("OpenCode instructions 不是数组。")).map {
+            (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content
+                ?: error("OpenCode instructions 包含非字符串。")
+        }
+    }
+
+    fun append(kind: AgyNativeConfigKind, text: String): String {
+        val values = entries(kind, text)
+        if (INDEX in values) return text
+        return AgyConfigPatch.change(kind, text, listOf("instructions"),
+            JsonArray((values + INDEX).map { JsonPrimitive(it) }))
     }
 }
 
@@ -97,10 +128,14 @@ class ProjectMemoryDistributor(context: Context) {
         val storageScope: String,
         val selected: List<MemoryBridgeClient.Memory>,
         val target: AgyNativeConfigSnapshot,
-        val text: String
+        val text: String,
+        val registration: AgyNativeConfigSnapshot? = null,
+        val registrationText: String? = null,
+        internal val openCodeConfigs: List<AgyNativeConfigSnapshot> = emptyList()
     ) {
         val beforeBlock get() = ProjectMemoryIndex.managedBlock(target.text)
         val afterBlock get() = ProjectMemoryIndex.managedBlock(text)
+        val hasChanges get() = beforeBlock != afterBlock || registration?.text != registrationText
     }
 
     private fun verify(scope: String, runtimeId: String? = null) {
@@ -130,8 +165,30 @@ class ProjectMemoryDistributor(context: Context) {
             val target = inspect(project, storageScope, destination)
             val refs = selected.map { ProjectMemoryIndex.reference(it, project) }
             verifyNoOverlap(project, storageScope, destination, refs)
+            if (destination == ProjectMemoryTarget.OPENCODE) {
+                check(target.text.isBlank() || ProjectMemoryIndex.managedBlock(target.text) != null) {
+                    "OpenCode 索引路径已有非 Agclio 文件，请手动处理。"
+                }
+            }
             val text = ProjectMemoryIndex.render(target.text, refs)
-            Preview(project, storageScope, selected.toList(), target, text)
+            if (destination != ProjectMemoryTarget.OPENCODE || refs.isEmpty())
+                return@withContext Preview(project, storageScope, selected.toList(), target, text)
+            val configs = inspectOpenCodeConfigs(project, storageScope, target.runtimeId)
+            val registered = configs.any { OpenCodeMemoryRegistration.INDEX in OpenCodeMemoryRegistration.entries(it) }
+            if (registered) return@withContext Preview(project, storageScope, selected.toList(), target, text, openCodeConfigs = configs)
+            // Prefer an existing project file; otherwise create a root JSONC file.
+            val registration = configs.lastOrNull { it.exists } ?: configs[1]
+            val registrationText = OpenCodeMemoryRegistration.append(registration.kind, registration.text)
+            Preview(project, storageScope, selected.toList(), target, text, registration, registrationText, configs)
+        }
+
+    private suspend fun inspectOpenCodeConfigs(project: String, storageScope: String, runtimeId: String): List<AgyNativeConfigSnapshot> =
+        OpenCodeMemoryRegistration.kinds.map { kind ->
+            verify(storageScope, runtimeId)
+            config.inspect(AgyNativeConfigTarget(kind, workspace = project)).also {
+                verify(storageScope, it.runtimeId)
+                check(it.runtimeId == runtimeId) { "OpenCode 运行环境已切换。" }
+            }
         }
 
     private suspend fun verifyNoOverlap(project: String, storageScope: String,
@@ -174,6 +231,25 @@ class ProjectMemoryDistributor(context: Context) {
         verifyNoOverlap(preview.project, preview.storageScope, destination,
             preview.selected.map { ProjectMemoryIndex.reference(it, preview.project) })
         verify(preview.storageScope, preview.target.runtimeId)
-        config.save(preview.target, preview.text)
+        if (preview.openCodeConfigs.isNotEmpty()) {
+            val current = inspectOpenCodeConfigs(preview.project, preview.storageScope, preview.target.runtimeId)
+            check(current.zip(preview.openCodeConfigs).all { (a, b) ->
+                a.path == b.path && a.exists == b.exists && a.text == b.text
+            }) { "OpenCode 原生配置已改变，请重新预览。" }
+        }
+        val result = if (preview.target.text == preview.text) preview.target
+            else config.save(preview.target, preview.text)
+        val registration = preview.registration
+        if (registration != null) {
+            verify(preview.storageScope, result.runtimeId)
+            try {
+                config.save(registration, checkNotNull(preview.registrationText))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error("知识索引已写入，但 OpenCode 配置注册未确认；请重新预览并重试。")
+            }
+        }
+        result
     }
 }
