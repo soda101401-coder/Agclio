@@ -182,9 +182,10 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
             other => return action_response(other),
         }
     } else { i64::from(ahead) };
-    let (_, stash_out, _) = run_git(&q.project, &["stash", "list"])
-        .await
-        .unwrap_or((false, String::new(), String::new()));
+    let stash_out = match run_git(&q.project, &["stash", "list"]).await {
+        Ok((true, out, _)) => out,
+        other => return action_response(other),
+    };
 
     Json(json!({
         "isGitRepo": true,
@@ -265,32 +266,30 @@ pub async fn git_clone(Json(req): Json<GitCloneReq>) -> Response {
 }
 
 pub async fn git_config_get(Query(q): Query<ProjectQuery>) -> Response {
-    let get = |key: &'static str| {
-        let project = q.project.clone();
-        async move {
-            run_git(&project, &["config", "--get", key])
-                .await
-                .ok()
-                .filter(|(ok, _, _)| *ok)
-                .map(|(_, s, _)| s.trim().to_owned())
-                .unwrap_or_default()
+    async fn value(project: String, key: &'static str) -> Result<String,String> {
+        match run_git(&project,&["config","--get",key]).await {
+            Ok((true,out,_))=>Ok(out.trim().to_owned()),
+            Ok((false,out,err)) if out.is_empty() && err.is_empty()=>Ok(String::new()),
+            Ok((false,_,err))=>Err(if err.is_empty(){format!("git config --get {key} failed")}else{err}),
+            Err(error)=>Err(error),
         }
-    };
-    let (user_name, user_email, pull_rebase, remote_url) = tokio::join!(
-        get("user.name"),
-        get("user.email"),
-        get("pull.rebase"),
-        get("remote.origin.url")
+    }
+    let (name,email,rebase,remote)=tokio::join!(
+        value(q.project.clone(),"user.name"),
+        value(q.project.clone(),"user.email"),
+        value(q.project.clone(),"pull.rebase"),
+        value(q.project.clone(),"remote.origin.url")
     );
-    Json(json!({
-        "userName": user_name,
-        "userEmail": user_email,
-        "pullRebase": pull_rebase,
-        "remoteUrl": remote_url,
-    }))
-    .into_response()
+    let (user_name,user_email,pull_rebase,remote_url)=match (name,email,rebase,remote) {
+        (Ok(a),Ok(b),Ok(c),Ok(d))=>(a,b,c,d),
+        (Err(e),_,_,_)|(_,Err(e),_,_)|(_,_,Err(e),_)|(_,_,_,Err(e))=>return action_response(Err(e)),
+    };
+    Json(json!({"userName":user_name,"userEmail":user_email,"pullRebase":pull_rebase,"remoteUrl":remote_url})).into_response()
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitSetConfigReq
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitSetConfigReq {

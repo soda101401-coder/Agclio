@@ -222,3 +222,8 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 - Git 复用现有 generation/bind/stdio-v1，Termux 使用原生 Bionic Git、原 HOME/PREFIX/PATH/环境变量和宿主 canonical projects 根；Rust 只额外接受与实际共享根精确相同的 native root，不扩大 checkpoint binding。Clone 复用已有原子发布，处理宿主别名。Memory/Checkpoint 仍由原 Guest 专用所有权条件独立决定，不随公共文件接管切换。旧 HOME 私有目录、历史附件和外部项目尚未完成独立于 Go 的访问；无自动删除/迁移或隐式绕过。未构建、未运行测试。
 
 - Termux 原 HOME 只读兼容：复用 Guest HOME 的描述符读取、浏览、详情、限量搜索及 Range 下载，固定 app files/home 根并验证 dev:ino，保留实际宿主路径及旧 `~/.antigem/uploads` 文件。文件管理根列表展示 Termux HOME；项目/附件选择器不开放该只读根。共享项目的写入、Git、归档及上传仍走原公共服务。未开放任意宿主目录或旧 HOME 写入，未迁移历史数据。未构建、未运行测试。
+
+### IDE 文件接口安全收口与 Git 错误透传
+- `/api/file/*` 旧 IDE 兼容路由改用共享根目录 fd-relative `openat(O_NOFOLLOW)`、`renameat2(RENAME_NOREPLACE)` 和已有安全删除/复制暂存实现。读、写、patch、创建、删除、重命名、复制不再依赖路径式 `File::open`/`create_dir_all`/`remove_dir_all`/递归复制；文件树改为从已打开目录 fd 遍历，符号链接只作为叶节点展示。保存保留 SHA-256 冲突响应、原权限、临时文件 fsync 与父目录 fsync；patch 使用读取时哈希二次校验。复制使用 8GiB/100k 节点/128 层预算、拒绝符号链接和目标覆盖。
+- Git 状态此前忽略 `stash list` 错误并报告无 stash；Git 配置读取此前把执行失败伪装为空配置。现在只有 Git 明确表示键不存在时才返回空值，其他错误透传。Git 官方 porcelain 状态接口保持不变。
+- 参考：Rust std 文件系统 TOCTOU 说明 https://doc.rust-lang.org/std/fs/；Git restore/clean/status 官方文档 https://git-scm.com/docs/git-restore https://git-scm.com/docs/git-clean https://git-scm.com/docs/git-status；Termux HOME/PREFIX 布局 https://github.com/termux/termux-packages/wiki/Termux-file-system-layout 。未构建、未运行测试。

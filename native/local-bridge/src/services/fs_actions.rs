@@ -209,7 +209,7 @@ pub(super) fn unique_name(original: &CString, i: usize) -> io::Result<CString> {
     CString::new(format!("{stem} ({i}){ext}")).map_err(|_| bad("invalid name"))
 }
 
-fn copy_opened(mut source: File, dest: &File, name: &OsStr, depth: usize, nodes: &mut usize, bytes: &mut u64) -> io::Result<()> {
+pub(super) fn copy_opened(mut source: File, dest: &File, name: &OsStr, depth: usize, nodes: &mut usize, bytes: &mut u64) -> io::Result<()> {
     if depth > 128 || *nodes == 0 { return Err(bad("copy entry limit exceeded")); }
     *nodes -= 1;
     let meta = source.metadata()?;
