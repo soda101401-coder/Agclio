@@ -52,6 +52,16 @@ class BridgeModuleTest {
     }
 
     @Test
+    fun rustRemoteLaunchesFixedAgyHubWithoutPhonePlan() {
+        val command = RemoteServerManager.rustLaunchCommand(
+            "/home/user/agclio-local-bridge", "/home/user", "/home/user/agclio-runtime-core",
+            null, "/home/user/bridge.token", 1234, agy = "/home/user/bin/agy", hubPort = 1235
+        )
+        assertTrue(command.contains("--agy-hub "))
+        assertTrue(command.contains(RemoteServerManager.q("/home/user/bin/agy") + " 1235"))
+    }
+
+    @Test
     fun rustTokenUsesStdinAndAtomicNoClobberPublication() {
         val command = RemoteServerManager.rustTokenInstallCommand("/home/user's dir/bridge.token")
         assertTrue(command.contains(RemoteServerManager.q("/home/user's dir/bridge.token")))

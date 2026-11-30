@@ -700,6 +700,32 @@ ThreadingHTTPServer(("127.0.0.1", port), API).serve_forever()
     print("Native remote OpenCode lifecycle passed")
 
 
+def remote_agy_rejects_invalid_deployment(binary, core):
+    """The remote launch adapter must never run arbitrary non-ELF launchers."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        token = root / "token"
+        token.write_text("abcd01234567")
+        token.chmod(0o600)
+        cli = root / "agy"
+        marker = root / "launched"
+        source = "#!/bin/sh\ntouch " + str(marker) + "\n"
+        cli.write_text(source)
+        cli.chmod(0o700)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            hub_port = str(sock.getsockname()[1])
+        args = [binary, "--port", "0", "--home-dir", directory,
+                "--agy-hub", core, str(cli), hub_port]
+        for flags in ([], ["--server-managed", "--token-file", str(token)]):
+            result = subprocess.run(args + flags, input=b"", capture_output=True, timeout=10)
+            assert result.returncode != 0
+            assert not marker.exists()
+            assert cli.read_text() == source
+            assert not (root / ".antigem/rust-hub/agy-hub").exists()
+    print("Native remote Hub invalid deployment rejected")
+
+
 if __name__ == "__main__":
     main(sys.argv[1])
     server_managed_lifecycle(sys.argv[1])
@@ -707,6 +733,7 @@ if __name__ == "__main__":
         host_codex_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         remote_claude_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         remote_opencode_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
+        remote_agy_rejects_invalid_deployment(sys.argv[1], str(Path(sys.argv[2]).resolve()))
     if len(sys.argv) == 4:
         direct_codex(sys.argv[1], sys.argv[2], sys.argv[3])
         direct_codex_exit(sys.argv[1], sys.argv[2])
