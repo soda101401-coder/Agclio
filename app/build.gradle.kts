@@ -123,6 +123,7 @@ tasks.configureEach {
             dependsOn(verifyDebugNativeInputs)
         "mergeReleaseJniLibFolders", "mergeReleaseNativeLibs", "mergeReleaseAssets", "packageRelease" ->
             dependsOn(verifyReleaseNativeInputs)
+        else -> Unit
     }
 }
 val releaseKeystorePath = System.getenv("ANTIGEM_KEYSTORE")?.trim()?.takeIf { it.isNotEmpty() }
