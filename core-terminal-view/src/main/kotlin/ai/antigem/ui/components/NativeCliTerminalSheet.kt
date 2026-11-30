@@ -116,17 +116,30 @@ fun NativeCliTerminalDialog(
     val latestTurnActive by rememberUpdatedState(isFrontendTurnActive)
     val scope = rememberCoroutineScope()
 
+    var cleanupError by remember { mutableStateOf<String?>(null) }
     val cleanupAndDismiss: () -> Unit = {
         if (!dismissed) {
-            dismissed = true
             val closing = ptySession
-            scope.launch {
-                closing?.close()
-                if (closing != null) {
-                    withTimeoutOrNull(8_000) { closing.isExited.first { it } }
+            val sameSession = attachSameSession && canResumeSameSession
+            if (stage == HandoffStage.RUNNING_TERMINAL && closing == null && !launchFailed) {
+                // Do not return while launch/ownership transfer is still in flight.
+                cleanupError = "终端正在启动，请等待启动结果后返回。"
+            } else {
+                dismissed = true
+                cleanupError = null
+                scope.launch {
+                    closing?.close()
+                    if (closing != null) {
+                        val exited = withTimeoutOrNull(8_000) { closing.isExited.first { it } } == true
+                        if (sameSession && (!exited || !closing.dedicatedExitConfirmed())) {
+                            cleanupError = "原生终端退出尚未获得进程监管确认，请稍后重试返回。"
+                            dismissed = false
+                            return@launch
+                        }
+                    }
+                    ptySession = null
+                    onDismissAndRefresh()
                 }
-                ptySession = null
-                onDismissAndRefresh()
             }
         }
     }
@@ -289,6 +302,7 @@ fun NativeCliTerminalDialog(
             }
         }
         val statusText = when {
+            dismissed -> "正在确认终端退出"
             launchFailed -> "启动失败"
             isExited && exitCode == 0 -> "正常退出"
             isExited && exitCode != null -> "退出码：$exitCode"
@@ -414,6 +428,9 @@ fun NativeCliTerminalDialog(
             }
 
             DsHairlineDivider()
+            cleanupError?.let {
+                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+            }
 
             Box(
                 modifier = Modifier
