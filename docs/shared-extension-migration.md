@@ -15,13 +15,13 @@ Android 保留现有 SharedMcpManager 和各 Agent 原生配置投影，Rust 宿
 
 ## 独立 Linux Skills 过渡
 
-仅在已安装独立 Linux 且无 Go Bridge 时启用 guest-skills-catalog-v1。Android 按选定环境获取租约，并检查宿主身份和运行环境；Rust 读取现有 guest /root/.agclio/skills、各 Agent 原生技能目录、来源记录及 Claude 旧插件 manifest。绝不从 Android HOME 猜测 guest 目录。分配使用原共享链接约定，禁止覆盖或移除未管理的原生目录，不建立新库。其他环境仍走原 Go。无法安全解析的原生链接或不同 guest HOME 明确报告错误，而非显示空安装状态。
+在已安装独立 Linux 无 Go 或受管 Go 明确交接后启用 guest-skills-catalog-v1。Android 按选定环境获取租约，并检查宿主身份和运行环境；Rust 读取现有 guest /root/.agclio/skills、各 Agent 原生技能目录、来源记录及 Claude 旧插件 manifest。绝不从 Android HOME 猜测 guest 目录。分配使用原共享链接约定，禁止覆盖或移除未管理的原生目录，不建立新库。其他环境仍走原 Go。无法安全解析的原生链接或不同 guest HOME 明确报告错误，而非显示空安装状态。
 
-GitHub inspect/install/update/remove 已接通 Android 临时归档下载与 Rust 目录服务（待编译和设备验收）；AGY 任意仓库插件 installer 尚未接通官方管理器。Termux、Ubuntu 和远程 Go 保留原完整实现。Rules 的 Agent 原生管理继续保留，不建立重复规则目录。新增用例仅源码，未执行。
+GitHub inspect/install/update/remove 已接通 Android 临时归档下载与 Rust 目录服务（待编译和设备验收）；AGY 插件安装已接通官方管理器；Termux 共用 Rust 目录服务，root chroot 和远程保留原完整实现。Rules 的 Agent 原生管理继续保留，不建立重复规则目录。新增用例仅源码，未执行。
 
 ## GitHub Skills 安装实现
 
-Android 发起有界 HTTPS 归档下载，Rust 解析、检查、安装、更新及删除现有 guest 目录。保留原 .antigem-source.json、共享链接及 ID；完整暂存后检查冲突，通过同一文件系统 renameat2 排他发布或原子交换；回滚失败保留备份。禁止归档路径穿越、特殊文件、超限解压及覆盖原生链接。更新按原来源及元数据比对。仅独立 Linux 无 Go 模式；旧 GitHub tree/raw 优化暂不迁移，使用 codeload 归档，未验证实际服务、文件系统及 Android 取消边界。新增源码测试未运行。
+Android 发起有界 HTTPS 归档下载，Rust 解析、检查、安装、更新及删除现有 guest 目录。保留原 .antigem-source.json、共享链接及 ID；完整暂存后检查冲突，通过同一文件系统 renameat2 排他发布或原子交换；回滚失败保留备份。禁止归档路径穿越、特殊文件、超限解压及覆盖原生链接。更新按原来源及元数据比对。适用于受支持的本地环境及明确的所有权交接；旧 GitHub tree/raw 优化暂不迁移，使用 codeload 归档，未验证实际服务、文件系统及 Android 取消边界。新增源码测试未运行。
 
 ## 公共宿主连接契约
 
@@ -29,7 +29,7 @@ RustLocalBridge.Session 使用启动 nonce 作为本次宿主代次；认证 /ap
 
 ## Termux 目录兼容
 
-与独立 Linux 共用一套 Rust Skills 管理逻辑。Termux 无 Go 模式读取原 files/home 下各 Agent 目录及 files/components/skills 公共库，保留 Android 两种常用应用路径别名的共享链接；不新建目录仓库。独立 Linux 继续使用 guest /root 布局与环境租约。已有本地 Go 时仍保留原服务，避免双写；root chroot 与远程保持原 Go。现有默认 HOME 和配置目录之外的自定义目录未承诺兼容。
+与独立 Linux 共用一套 Rust Skills 管理逻辑。Termux 无 Go 模式读取原 files/home 下各 Agent 目录及 files/components/skills 公共库，保留 Android 两种常用应用路径别名的共享链接；不新建目录仓库。独立 Linux 继续使用 guest /root 布局与环境租约。受管本地 Go 可以明确停用旧 Skills 路由；旧版本未确认交接时保留原服务。root chroot 与远程保持原 Go。现有默认 HOME 和配置目录之外的自定义目录未承诺兼容。
 
 ## AGY 原生插件安装
 
@@ -63,3 +63,7 @@ Google 官方文档 https://antigravity.google/docs/plugins?app=antigravity 已�
 ## 公共 MCP 目录边界校验
 
 Rust 目录服务补齐与 Kotlin SharedMcpDefinition 一致的字段类型、命令/HTTP transport 互斥及 URL 基本检查，拒绝非 HTTP(S)、用户信息、混合 transport、非法字段和硬链接目录文件。原 ID、分配、headers/env 及旧默认字段仍兼容，失败不覆盖原目录；错误不返回配置内容。没有迁移原生 Agent 认证或改变凭据格式。独立 Keystore 凭据存储需定义旧 APK 回退和原生配置投影的兼容策略，暂不改写现有用户凭据。源码回归用例未执行。
+
+## 受管本地 Skills 写入权交接
+
+在打包 Rust 的 Termux/独立 Linux 受管 Go 前台启动计划中设置 AGCLIO_DISABLE_AGENT_SKILLS=1；新 Go 仅将 /api/agent-skills/ 路由族替换为鉴权后 410 ownership 标记，不启动 Skills 管理器，其他服务不变。Android 在旧 Go 产物存在时，只有同一 loopback 地址的明确 410 + X-Agclio-Skills-Owner: rust-v1 响应才走已认证 Rust 路由。超时、404、旧版本或未交接 Go 继续保留旧接口；选定 Rust 后不对失败操作重试 Go。远程与 root chroot 不设置停用标记。交接须在新受管 Go 重启后生效；旧 APK/手动启动的 Go 不受该标记约束，不能据此认定所有外部写入已隔离。未构建、未运行测试及真机验收。

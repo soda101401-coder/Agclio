@@ -490,7 +490,13 @@ object LocalServerManager {
         val sessionRuntime = if (launchRuntime is RuntimeEnvironment.IndependentLinux && openCodeEndpoint != null) {
             launchRuntime.withBridgeHandoff(checkNotNull(openCodeEndpoint.parentFile))
         } else launchRuntime
+        // Only the bundled, managed foreground bridge is eligible for Skills
+        // retirement. A legacy binary that ignores this flag is detected by
+        // LocalSkillsService's authenticated ownership probe.
+        val retireSkills = rustHostAvailable(appContext) &&
+            (environment is RuntimeEnvironment.Termux || environment is RuntimeEnvironment.IndependentLinux)
         val bridgeEnvironment = foreground.launchEnvironment +
+            (if (retireSkills) mapOf("AGCLIO_DISABLE_AGENT_SKILLS" to "1") else emptyMap()) +
             (endpointPath?.let { mapOf("AGCLIO_OPENCODE_ENDPOINT_FILE" to it) } ?: emptyMap()) +
             (if (nativeOpenCode) mapOf("AGCLIO_OPENCODE_CONFIG_ONLY" to "1") else emptyMap()) +
             (if (environment is RuntimeEnvironment.Termux) mapOf(

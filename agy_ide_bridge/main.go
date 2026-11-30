@@ -401,15 +401,30 @@ func main() {
 	mux.Handle("/api/memory/", memory.NewManager(cfg.HomeDir))
 
 	// Each agent's own skills folder (add from GitHub, update, remove) and Antigravity plugins from GitHub
-	pluginMgr := plugins.NewManager(cfg.HomeDir)
-	mux.Handle("/api/agent-skills/", plugins.NewAgentSkills(pluginMgr, cfg.HomeDir, func() string {
-		if hubMgr != nil {
-			if p := hubMgr.GetAgyBin(); p != "" {
-				return p
+	// The managed Android launcher can retire only this route family. Remote
+	// and older callers retain the legacy implementation by default. A client
+	// must see the authenticated ownership response before switching writers.
+	if os.Getenv("AGCLIO_DISABLE_AGENT_SKILLS") == "1" {
+		mux.HandleFunc("/api/agent-skills/", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Agclio-Skills-Owner", "rust-v1")
+			w.WriteHeader(http.StatusGone)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"success": false, "owner": "rust-v1", "error": "Managed skills service has moved to the Rust host",
+			})
+		})
+	} else {
+		pluginMgr := plugins.NewManager(cfg.HomeDir)
+		mux.Handle("/api/agent-skills/", plugins.NewAgentSkills(pluginMgr, cfg.HomeDir, func() string {
+			if hubMgr != nil {
+				if p := hubMgr.GetAgyBin(); p != "" {
+					return p
+				}
 			}
-		}
-		return hub.InstallerAgyPath()
-	}))
+			return hub.InstallerAgyPath()
+		}))
+	}
 
 	// REST Endpoints
 	mux.HandleFunc("/api/health", h.HealthHandler)

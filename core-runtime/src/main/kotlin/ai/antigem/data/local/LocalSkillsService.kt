@@ -5,11 +5,16 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
 
 /**
- * Existing Go installations keep their complete skill-management contract.
- * Termux and independent Linux without a Go bridge use the same Rust
- * catalog contract with explicit runtime layouts. Remote Go remains compatible.
+ * Remote/older Go installations keep their skill-management contract.
+ * A managed local Go bridge may retire that route while continuing Hub service.
+ * Termux and independent Linux use the same scoped Rust catalog.
  */
 object LocalSkillsService {
     @Volatile private var app: Context? = null
@@ -65,6 +70,27 @@ object LocalSkillsService {
         } finally { lease?.close() }
     }
 
+    private val ownershipClient by lazy {
+        OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false)
+            .followSslRedirects(false).retryOnConnectionFailure(false)
+            .callTimeout(3, TimeUnit.SECONDS).build()
+    }
+
+    /** A 404, timeout or old binary is not evidence that Go relinquished its writer. */
+    private fun legacyRetired(): Boolean {
+        val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/').toHttpUrlOrNull() ?: return false
+        if (base.host !in setOf("127.0.0.1", "localhost", "::1") ||
+            base.username.isNotEmpty() || base.password.isNotEmpty()) return false
+        val request = Request.Builder()
+            .url(base.newBuilder().addPathSegments("api/agent-skills/ownership").build())
+            .header(AuthPreferences.currentFramedHeader, "true").get().build()
+        return try {
+            ownershipClient.newCall(request).execute().use {
+                it.code == 410 && it.header("X-Agclio-Skills-Owner") == "rust-v1"
+            }
+        } catch (_: java.io.IOException) { false }
+    }
+
     suspend fun list(agent: String): String? =
         request("/list", JSONObject().put("agent", agent).toString())
 
@@ -75,7 +101,7 @@ object LocalSkillsService {
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
         if (!termux && distro == null) return@withContext null
-        if (LocalServerManager.hasServerScript(context)) return@withContext null
+        if (LocalServerManager.hasServerScript(context) && !legacyRetired()) return@withContext null
         check(runtime.isInstalled && LocalServerManager.rustHostAvailable(context)) {
             "Selected Linux environment or Rust host is unavailable"
         }
