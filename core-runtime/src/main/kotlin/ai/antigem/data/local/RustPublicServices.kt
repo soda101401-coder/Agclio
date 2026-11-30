@@ -156,6 +156,8 @@ object RustPublicServices {
             if (home != "/root" || !File(root, "root").isDirectory || File(root, "root").canonicalFile != File(root, "root"))
                 throw IOException("无法确认独立 Linux 的历史存储目录。")
             LinuxEnvironmentLease.preparePersistenceLease(context, distro)
+        } else {
+            LinuxEnvironmentLease.prepareTermuxPersistenceLease(context)
         }
         val homeIdentity = persistenceHomeIdentity(context, runtime)
         val environment = distro?.container ?: "termux"
@@ -171,6 +173,7 @@ object RustPublicServices {
             // Prepare all known lease directories before Rust takes exclusive
             // owner/use locks; otherwise a new distro could create its lease
             // directory during restore and bypass the enumeration.
+            LinuxEnvironmentLease.prepareTermuxPersistenceLease(context)
             LinuxTerminalRuntime.entries.forEach { LinuxEnvironmentLease.preparePersistenceLease(context, it) }
         }
         val address = session.baseUrl.toHttpUrl()
