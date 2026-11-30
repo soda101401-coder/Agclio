@@ -112,6 +112,19 @@ fn exclusive_leases(lease_root:&Path,selected:&str)->io::Result<Vec<fs::File>>{
     Ok(held)
 }
 
+// Older persistent tmux servers are not owned by a Runtime Core record.
+// Do not allow a cross-environment restore while the known socket remains.
+// An absent socket alone is not cleanup proof; Termux restore remains gated
+// until persistent server lifetime is itself supervised.
+fn check_legacy_tmux(base:&Path)->io::Result<()>{
+    let socket=base.join("usr/tmp/agclio-pty.sock");
+    match fs::symlink_metadata(socket){
+        Ok(_)=>Err(io::Error::new(io::ErrorKind::WouldBlock,"persistent Termux terminal server is present; close its sessions and confirm cleanup before restoring")),
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>Ok(()),
+        Err(e)=>Err(e),
+    }
+}
+
 pub(in crate::services) fn with_memory_scope<T>(state:&SharedStoreState,headers:&HeaderMap,action:impl FnOnce(&SharedStoreState)->io::Result<T>)->io::Result<T>{
     with_scope(state,headers,false,action)
 }
@@ -138,6 +151,7 @@ pub(in crate::services) fn with_scope<T>(state:&SharedStoreState,headers:&Header
     // These guards are retained past HTTP cancellation, until worker return.
     let _leases=if restore{exclusive_leases(&lease_root,id)?}
         else{vec![lock_file(&lease_dir,"use.lock",false)?]};
+    if restore{check_legacy_tmux(&state.home_dir)?;}
     check_maintenance(&lease_root,id)?;
     let home=guest_home(&state.home_dir,id)?;
     let meta=fs::metadata(&home)?;
@@ -177,6 +191,22 @@ mod tests{
         assert_eq!(lock_file(&root.join("termux"),"use.lock",false).unwrap_err().kind(),io::ErrorKind::WouldBlock);
         drop(held);
         assert!(lock_file(&root.join("termux"),"use.lock",false).is_ok());
+    }
+    #[test]
+    fn legacy_tmux_socket_blocks_cross_environment_restore(){
+        let temp=tempfile::tempdir().unwrap();
+        let root=temp.path();
+        let dir=root.join("usr/tmp");
+        fs::create_dir_all(&dir).unwrap();
+        assert!(check_legacy_tmux(root).is_ok());
+        let socket=dir.join("agclio-pty.sock");
+        let server=std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        assert_eq!(check_legacy_tmux(root).unwrap_err().kind(),io::ErrorKind::WouldBlock);
+        drop(server);
+        // Stale socket is not evidence that the old daemon tree was reaped.
+        assert_eq!(check_legacy_tmux(root).unwrap_err().kind(),io::ErrorKind::WouldBlock);
+        fs::remove_file(socket).unwrap();
+        assert!(check_legacy_tmux(root).is_ok());
     }
     #[test]
     fn guest_mapping_never_uses_host_home_or_other_distro(){
