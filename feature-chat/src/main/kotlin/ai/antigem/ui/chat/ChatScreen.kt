@@ -1588,6 +1588,7 @@ fun ChatScreen(
                 initialLiveChildId = nativeLiveChildId, onOpenTasksTerminal = {
                     nativeChildrenConversation = null
                     nativeLiveChildId = null
+                    viewModel.setNativeTerminalOpen(true)
                     showNativeCliTerminal = true
                 }) {
                 nativeChildrenConversation = null
@@ -1596,6 +1597,10 @@ fun ChatScreen(
             else if (isCodexChat) CodexNativeChildrenSheet(codexBackend, conversationId) { nativeChildrenConversation = null }
         }
         if (showNativeCliTerminal) {
+            androidx.compose.runtime.DisposableEffect(viewModel) {
+                viewModel.setNativeTerminalOpen(true)
+                onDispose { viewModel.setNativeTerminalOpen(false) }
+            }
             val activeAgent = currentConv?.agent ?: newChatAgent
             val detectedBinary = when (activeAgent) {
                 ai.antigem.domain.model.AgentKind.OPENCODE -> viewModel.openCodeBackend.status.collectAsState().value?.binary
@@ -1615,6 +1620,7 @@ fun ChatScreen(
                     showNativeCliTerminal = false
                     // AGY is an independent native terminal, not a verified handoff.
                     if (activeAgent != ai.antigem.domain.model.AgentKind.AGY) viewModel.refreshCurrentConversation()
+                    viewModel.setNativeTerminalOpen(false)
                 },
                 binaryOverride = detectedBinary,
                 verifySameSessionHandoff = when (activeAgent) {
@@ -2012,7 +2018,10 @@ fun ChatScreen(
         onOpenMcp = { showSettingsDialog = true },
         onOpenNativeCli = if (!isReadOnlyChat && !isPaseoChat && (currentConv?.acpProvider == null || isAgyAcpChat) &&
             currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode) {
-            { showNativeCliTerminal = true }
+            {
+                viewModel.setNativeTerminalOpen(true)
+                showNativeCliTerminal = true
+            }
         } else null,
         onOpenNativeChildren = if (!isReadOnlyChat && currentConv?.sessionId?.isNotBlank() == true &&
             currentConv?.isCloud != true && (isCodexChat || (isAgyAcpChat && !AuthPreferences.currentRemoteMode))) {
