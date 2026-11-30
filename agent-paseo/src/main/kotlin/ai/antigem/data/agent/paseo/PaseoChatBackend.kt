@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.ComponentTasks
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
@@ -51,36 +52,48 @@ class PaseoChatBackend(
 ) {
     private val client = PaseoDaemonClient(app)
     private val localDaemon = PaseoLocalDaemonAccess(app)
-    private val _localService = MutableStateFlow(PaseoLocalServiceStatus())
+    private val _localService = PaseoManagedInstallation.status
     val localService = _localService.asStateFlow()
 
     fun refreshLocalService() {
         scope.launch(Dispatchers.IO) {
-            if (_localService.value.installing) return@launch
-            val status = localDaemon.installationStatus()
-            _localService.update { if (it.installing) it else status.copy(error = it.error) }
+            val before = _localService.value
+            if (before.installing) return@launch
+            try {
+                val status = localDaemon.installationStatus()
+                _localService.compareAndSet(before, status.copy(error = before.error))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _localService.compareAndSet(before, before.copy(prerequisitesReady = false,
+                    error = failure.message ?: "Paseo installation status unavailable."))
+            }
         }
     }
 
     fun installLocalService() {
         val before = _localService.value
-        if (before.installing || !before.prerequisitesReady ||
-            !_localService.compareAndSet(before, before.copy(installing = true, error = null, progress = ""))) return
-        scope.launch(Dispatchers.IO) {
-            var failure: String? = null
-            try {
-                localDaemon.installManaged { line ->
-                    _localService.update { it.copy(progress = line.takeLast(240)) }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failure = error.message ?: "Paseo installation failed."
-            } finally {
-                _localService.update { it.copy(installing = false, progress = "", error = failure) }
+        if (before.installing || !before.prerequisitesReady) return
+        val origin = RuntimeEnvironments.current(app).identity
+        val started = ComponentTasks.start(
+            id = "paseo", exclusiveGroup = "agent-cli",
+            onStart = { _localService.update { it.copy(installing = true, error = null, progress = "") } },
+            onComplete = { failure ->
+                _localService.update { it.copy(installing = false, progress = "", error = when (failure) {
+                    null -> null
+                    is CancellationException -> "Paseo installation cancelled."
+                    else -> failure.message ?: "Paseo installation failed."
+                }) }
             }
-            refreshLocalService()
+        ) {
+            localDaemon.installManaged(origin) { line ->
+                _localService.update { it.copy(progress = line.takeLast(240)) }
+            }
+            val status = localDaemon.installationStatus()
+            _localService.update { status.copy(installing = true, progress = it.progress) }
         }
+        if (!started) _localService.update { if (it.installing) it else
+            it.copy(error = "Another CLI component operation is in progress.") }
     }
     private val connectionPreferences = PaseoConnectionPreferences(app)
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())

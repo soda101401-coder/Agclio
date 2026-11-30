@@ -4,6 +4,7 @@ import android.content.Context
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -21,6 +22,8 @@ data class PaseoLocalServiceStatus(
 
 internal object PaseoManagedInstallation {
     const val COMPATIBLE_VERSION = "0.17.0-beta.1"
+    // App-owned component tasks outlive an individual chat/settings backend.
+    val status = MutableStateFlow(PaseoLocalServiceStatus())
     data class Release(val version: String, val cli: File)
 
     /**

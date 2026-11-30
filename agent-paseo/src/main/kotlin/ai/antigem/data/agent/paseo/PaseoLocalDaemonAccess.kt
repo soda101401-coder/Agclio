@@ -76,8 +76,9 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
             prerequisitesReady = if (guest != null) guestService.prerequisitesReady(guest) else prerequisites)
     }
 
-    suspend fun installManaged(onOutput: (String) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun installManaged(origin: ai.antigem.data.local.RuntimeEnvironmentIdentity, onOutput: (String) -> Unit) = withContext(Dispatchers.IO) {
         startupMutex.withLock {
+            check(RuntimeEnvironments.current(context).identity == origin) { "Runtime changed; reopen Paseo settings." }
             check(discoverRunningDaemon() == null) { "Stop the local Paseo daemon before changing its installation." }
             val guest = if (guestService.pinned) {
                 guestService.pinnedLocation() ?: error("Paseo 原有 Linux 环境不可用，请恢复该环境。")
