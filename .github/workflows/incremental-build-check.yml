@@ -46,20 +46,29 @@ jobs:
           set -euo pipefail
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
-      - name: Gradle task graph and configuration
+      # Full task enumeration also realizes IDE-only Compose Preview tasks.
+      # Keep its outcome separate from the production compile graph.
+      - name: Enumerate all Gradle tasks
+        id: all-tasks
+        continue-on-error: true
+        run: ./gradlew tasks --all --console=plain
+      - name: Verify production Gradle graph and configuration cache
         id: gradle-config
         run: |
           set -euo pipefail
-          ./gradlew tasks --all --console=plain
-          ./gradlew tasks --all --console=plain | tee "$RUNNER_TEMP/gradle-repeat.txt"
-          grep -F 'Reusing configuration cache.' "$RUNNER_TEMP/gradle-repeat.txt"
           ./gradlew :app:compileDebugKotlin --dry-run --console=plain | tee "$RUNNER_TEMP/kotlin-task-graph.txt"
           if grep -E ':(verifyProotCandidate|verifyDebugNativeInputs|verifyReleaseNativeInputs) SKIPPED' "$RUNNER_TEMP/kotlin-task-graph.txt"; then
             echo "::error::Code-only compile still schedules native packaging validation"
             exit 1
           fi
+          ./gradlew :app:compileDebugKotlin --dry-run --console=plain | tee "$RUNNER_TEMP/gradle-repeat.txt"
+          grep -F 'Reusing configuration cache.' "$RUNNER_TEMP/gradle-repeat.txt"
+          ./gradlew :app:assembleRelease --dry-run --console=plain | tee "$RUNNER_TEMP/release-task-graph.txt"
+          grep -F ':app:verifyReleaseNativeInputs SKIPPED' "$RUNNER_TEMP/release-task-graph.txt"
+          grep -F ':app:verifyProotCandidate SKIPPED' "$RUNNER_TEMP/release-task-graph.txt"
       - name: Compile Kotlin without assembling an APK
         id: kotlin
+        if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}
         run: ./gradlew :app:compileDebugKotlin --console=plain --max-workers=2
       - name: Rust Workspace compiler check
         id: rust
@@ -72,13 +81,15 @@ jobs:
       - name: Report cloud verification result
         if: always()
         env:
+          ENUMERATION: ${{ steps.all-tasks.outcome }}
           CONFIG: ${{ steps.gradle-config.outcome }}
           KOTLIN: ${{ steps.kotlin.outcome }}
           RUST: ${{ steps.rust.outcome }}
           JOB_STATUS: ${{ job.status }}
         run: |
           state=failure
-          if [[ "$JOB_STATUS" == success && "$CONFIG" == success && "$KOTLIN" == success && "$RUST" == success ]]; then state=success; fi
-          desc="Gradle: $CONFIG; Kotlin: $KOTLIN; Rust: $RUST"
+          if [[ "$JOB_STATUS" == success && "$ENUMERATION" == success && "$CONFIG" == success && "$KOTLIN" == success && "$RUST" == success ]]; then state=success; fi
+          desc="All tasks: $ENUMERATION; Gradle: $CONFIG; Kotlin: $KOTLIN; Rust: $RUST"
           printf '%s\n' "$desc" >> "$GITHUB_STEP_SUMMARY"
           printf 'Result: %s\n' "$state" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$state" == success ]]
