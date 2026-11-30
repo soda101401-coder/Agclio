@@ -1,0 +1,66 @@
+package ai.antigem.data.local
+
+import ai.antigem.TerminalActivity
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Requires an isolated device with the packaged Rust runtime. Never run against user sessions. */
+@RunWith(AndroidJUnit4::class)
+class RuntimeHostPtyReconnectTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+
+    private fun awaitCondition(condition: () -> Boolean) {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
+        while (!condition()) {
+            assertTrue("Timed out waiting for PTY state", android.os.SystemClock.elapsedRealtime() < deadline)
+            Thread.sleep(100)
+        }
+    }
+
+    @Test fun nativePtyReattachesWithoutChangingExecution() {
+        assumeTrue(AndroidHostRuntime.rustAvailable(context))
+        ActivityScenario.launch(TerminalActivity::class.java).use { scenario ->
+            val before = LocalTerminalManager.sessions.value.map { it.id }.toSet()
+            scenario.onActivity { LocalTerminalManager.openAndroidTerminal(it) }
+            var selected: LocalPtySession? = null
+            awaitCondition {
+                selected = LocalTerminalManager.sessions.value.firstOrNull { it.serviceOwned && it.id !in before }
+                selected != null
+            }
+            val tab = checkNotNull(selected)
+            val request = tab.id.removePrefix("hosted-")
+            try {
+                awaitCondition { RuntimeHostClient.inspect(context, request)?.phase == RuntimeHostPhase.RUNNING }
+                val first = checkNotNull(RuntimeHostClient.inspect(context, request))
+                assertNotNull(first.executionId)
+                scenario.recreate()
+                RuntimeHostClient.disconnect()
+                awaitCondition { RuntimeHostClient.connect(context).sessions.any { it.requestId == request && it.phase.active } }
+                val after = checkNotNull(RuntimeHostClient.inspect(context, request))
+                assertEquals(first.generation, after.generation)
+                assertEquals(first.executionId, after.executionId)
+                assertEquals(first.servicePid, after.servicePid)
+                awaitCondition { tab.hostStatus.value == null }
+                instrumentation.runOnMainSync { tab.write("printf 'AGCLIO_PTY_%s\\n' 'RECONNECTED'\n") }
+                awaitCondition {
+                    var screen = ""
+                    instrumentation.runOnMainSync {
+                        screen = tab.terminalSession.emulator?.screen?.transcriptText.orEmpty()
+                    }
+                    "AGCLIO_PTY_RECONNECTED" in screen
+                }
+                instrumentation.runOnMainSync { tab.writeBytes(byteArrayOf(4)) }
+                awaitCondition { RuntimeHostClient.inspect(context, request)?.phase?.active == false }
+            } finally {
+                runCatching { RuntimeHostClient.stop(context, request) }
+                instrumentation.runOnMainSync { LocalTerminalManager.closeSession(tab.id) }
+            }
+        }
+    }
+}

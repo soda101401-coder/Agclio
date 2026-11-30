@@ -120,6 +120,8 @@ fun LocalTerminalContent(
     val context = LocalContext.current
 
     val sessions by LocalTerminalManager.sessions.collectAsState()
+    val restoreStatus by LocalTerminalManager.restoreStatus.collectAsState()
+    val restoreScope = rememberCoroutineScope()
     val activeSessionId by LocalTerminalManager.activeSessionId.collectAsState()
 
     val isSyncingTmux by LocalTerminalManager.isSyncingTmux.collectAsState()
@@ -155,9 +157,16 @@ fun LocalTerminalContent(
                 .background(backgroundColor),
             contentAlignment = Alignment.Center
         ) {
-            ai.antigem.ui.designsystem.DsLoadingRow(
-                label = stringResource(R.string.local_terminal_dialog_restoring_active_terminal_sessions)
-            )
+            if (restoreStatus == null) {
+                ai.antigem.ui.designsystem.DsLoadingRow(
+                    label = stringResource(R.string.local_terminal_dialog_restoring_active_terminal_sessions)
+                )
+            } else {
+                DsActionItem(
+                    text = { Text("${restoreStatus.orEmpty()} · 重试") },
+                    onClick = { restoreScope.launch { LocalTerminalManager.getOrCreateOrRestoreSessions(context) } }
+                )
+            }
         }
         return@DarkWorkspaceTheme
     }

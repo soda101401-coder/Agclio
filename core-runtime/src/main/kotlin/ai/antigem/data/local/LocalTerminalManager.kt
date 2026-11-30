@@ -1288,6 +1288,8 @@ object LocalTerminalManager {
 
     private val managerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val hostedCreation = Mutex()
+    private val _restoreStatus = MutableStateFlow<String?>(null)
+    val restoreStatus: StateFlow<String?> = _restoreStatus.asStateFlow()
 
     private fun hostedTab(app: Context, record: RuntimeHostSession, restored: Boolean): LocalPtySession {
         val distro = LinuxTerminalRuntime.entries.firstOrNull { it.container == record.environment }
@@ -1301,7 +1303,7 @@ object LocalTerminalManager {
             initialCols = record.cols, initialWidthPx = lastKnownWidthPx, initialHeightPx = lastKnownHeightPx)
     }
 
-    private suspend fun restoreHosted(app: Context): List<LocalPtySession> {
+    private suspend fun restoreHosted(app: Context): List<LocalPtySession>? {
         if (!RustProcessRuntime.packaged(app)) return emptyList()
         val records = withContext(Dispatchers.IO) {
             try {
@@ -1309,8 +1311,8 @@ object LocalTerminalManager {
                 snapshot.sessions.filter { it.generation == snapshot.generation && it.phase.active &&
                     it.kind in setOf(RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY) }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { emptyList() }
-        }
+            catch (_: Exception) { null }
+        } ?: return null
         return withContext(Dispatchers.Main.immediate) {
             records.filter { record -> _sessions.value.none { it.id == "hosted-${record.requestId}" } }
                 .map { hostedTab(app, it, true) }
@@ -1388,7 +1390,9 @@ object LocalTerminalManager {
             return _sessions.value
         }
 
-        val hosted = restoreHosted(context.applicationContext)
+        _restoreStatus.value = null
+        val hostedQuery = restoreHosted(context.applicationContext)
+        val hosted = hostedQuery.orEmpty()
         val ssh = SshPtyEnvironment.selected(context)
         if (ssh == null) {
             val app = context.applicationContext
@@ -1400,6 +1404,8 @@ object LocalTerminalManager {
                     if (hosted.isNotEmpty()) {
                         _sessions.value = hosted
                         _activeSessionId.value = hosted.first().id
+                    } else if (hostedQuery == null) {
+                        _restoreStatus.value = "无法确认原终端会话，请重新连接"
                     } else openHostTerminalNow(app, HostTerminalTarget.Android)
                     _sessions.value
                 }
@@ -1710,6 +1716,7 @@ object LocalTerminalManager {
                     _activeSessionId.value = session.id
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
+                    if (_sessions.value.isEmpty()) _restoreStatus.value = failure.message ?: "终端启动未确认"
                     android.widget.Toast.makeText(app, failure.message ?: "终端启动未确认",
                         android.widget.Toast.LENGTH_LONG).show()
                 }
