@@ -61,8 +61,11 @@ fn read_json(path: &Path, default: Value) -> io::Result<Value> {
     serde_json::from_slice(&bytes).map_err(|_| err("Invalid OpenCode JSON; existing data retained"))
 }
 fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
+    write_json_limit(path, value, LIMIT)
+}
+pub(crate) fn write_json_limit(path: &Path, value: &impl Serialize, limit: u64) -> io::Result<()> {
     let bytes = serde_json::to_vec_pretty(value).map_err(|_| err("Invalid OpenCode config"))?;
-    if bytes.len() as u64 > LIMIT { return Err(err("OpenCode config too large")); }
+    if bytes.len() as u64 > limit { return Err(err("OpenCode config too large")); }
     let parent = path.parent().ok_or_else(|| err("Invalid config path"))?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     let temp = parent.join(format!(".opencode-{}-{stamp}.tmp", std::process::id()));
@@ -228,10 +231,10 @@ fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
                     id.truncate(id.len().min(32));
                 }
                 if !valid_id(&id, 40, true) { return Err(err("Invalid provider ID")); }
-                if BUILTIN.contains(&id.as_str()) { id.push_str("-custom"); }
+                if BUILTIN.contains(&id.as_str()) || crate::opencode_models::reserved_provider(&dir, &id) { id.push_str("-custom"); }
                 let base = id.clone();
                 let mut n = 2;
-                while old_ids.contains(&id) || BUILTIN.contains(&id.as_str()) ||
+                while old_ids.contains(&id) || BUILTIN.contains(&id.as_str()) || crate::opencode_models::reserved_provider(&dir, &id) ||
                     s.config.get("providers").and_then(|v| v.get(&id)).is_some() {
                     id = format!("{base}-{n}"); n += 1;
                 }
@@ -265,8 +268,35 @@ fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
     save(&dir, &s)?;
     Ok(result)
 }
+fn model_request(state: &ConfigState, c: Command) -> io::Result<(PathBuf,String,String,bool)> {
+    let _guard=state.lock.lock().map_err(|_|err("OpenCode config lock unavailable"))?;
+    let dir=directory(&state.base,&c.distro)?;
+    let s=load(&dir)?;
+    let base=c.value["base_url"].as_str().unwrap_or("").trim().trim_end_matches('/').to_owned();
+    if !http_url(&base) {return Err(err("Invalid provider URL"));}
+    let kind=c.value["kind"].as_str().unwrap_or("openai");
+    if !matches!(kind,"openai"|"anthropic") {return Err(err("Invalid provider kind"));}
+    let mut key=c.value["api_key"].as_str().unwrap_or("").trim().to_owned();
+    if key=="-" {key.clear();}
+    else if key.is_empty() {
+        if let Some(id)=c.value["id"].as_str().filter(|s|!s.is_empty()) {
+            let p=s.providers.iter().find(|p|p["id"].as_str()==Some(id)).ok_or_else(||err("No such provider"))?;
+            // Never send a retained credential to a different endpoint or auth scheme.
+            if p["base_url"].as_str().unwrap_or("").trim_end_matches('/')==base && p["kind"].as_str().unwrap_or("openai")==kind {
+                key=p["api_key"].as_str().unwrap_or("").to_owned();
+            }
+        }
+    }
+    Ok((dir,base,key,kind=="anthropic"))
+}
 async fn command(State(state): State<ConfigState>, Json(command): Json<Command>) -> Response {
-    let result = tokio::task::spawn_blocking(move || run(&state, command)).await;
+    let result = if command.action=="models.fetch" {
+        match tokio::task::spawn_blocking(move || model_request(&state,command)).await {
+            Ok(Ok((dir,base,key,anthropic))) => Ok(crate::opencode_models::discover(dir,base,key,anthropic).await),
+            Ok(Err(e))=>Ok(Err(e)),
+            Err(e)=>Err(e),
+        }
+    } else {tokio::task::spawn_blocking(move || run(&state, command)).await};
     let (code, body) = match result {
         Ok(Ok(body)) => (StatusCode::OK, body),
         // Do not echo paths, provider credentials or raw JSON in diagnostics.
@@ -277,7 +307,7 @@ async fn command(State(state): State<ConfigState>, Json(command): Json<Command>)
 }
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home: PathBuf) -> Router<S> {
     Router::new().route("/api/local/opencode/config", post(command))
-        .with_state(ConfigState { base: home.join("linux-runtimes"), lock: Arc::new(Mutex::new(())) })
+        .with_state(ConfigState { base: home.canonicalize().unwrap_or(home).join("linux-runtimes"), lock: Arc::new(Mutex::new(())) })
 }
 
 #[cfg(test)]

@@ -31,8 +31,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Independent OpenCode process, supervised by the selected Rust runtime.
  * The shared host forwards the native HTTP/SSE protocol to a private endpoint.
- * The Rust host owns the local overlay; the legacy bridge remains a remote
- * compatibility path and temporarily supplies model capability discovery.
+ * The Rust host owns the local overlay and model discovery; the legacy bridge
+ * remains a remote and legacy-environment compatibility path.
  */
 object RustOpenCodeRuntime {
     private val lock = Mutex()
@@ -114,9 +114,22 @@ object RustOpenCodeRuntime {
         host: RustLocalBridge.Session, action: String, id: String = "", value: JSONObject? = null): JSONObject {
         check("opencode-config-v1" in host.capabilities) { "Rust host lacks OpenCode config support" }
         return LinuxEnvironmentLease.use(context, runtime.distro).use {
-            host.call("/api/local/opencode/config", JSONObject()
-                .put("distro", runtime.distro.container).put("action", action)
-                .put("id", id).put("value", value ?: JSONObject.NULL))
+            val body = JSONObject().put("distro", runtime.distro.container).put("action", action)
+                .put("id", id).put("value", value ?: JSONObject.NULL)
+            if (action != "models.fetch") host.call("/api/local/opencode/config", body)
+            else {
+                val request = Request.Builder().url(host.baseUrl + "/api/local/opencode/config")
+                    .header(host.authHeaderName, "1")
+                    .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+                healthClient.newBuilder().readTimeout(60, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS)
+                    .build().newCall(request).execute().use { response ->
+                        val result = JSONObject(response.body?.string().orEmpty())
+                        check(response.isSuccessful && result.optBoolean("success")) {
+                            result.optString("error").ifBlank { "OpenCode 模型探测失败" }
+                        }
+                        result
+                    }
+            }
         }
     }
 
@@ -126,7 +139,7 @@ object RustOpenCodeRuntime {
                 val runtime = selected(context)
                 val host = LocalServerManager.ensureRustHost(context)
                 val result = configLocked(context, runtime, host, action, id, value)
-                if (action !in setOf("providers.list", "mcp.list")) {
+                if (action !in setOf("providers.list", "mcp.list", "models.fetch")) {
                     val binding = active?.takeIf { it.runtime == runtime.identity && it.host == host &&
                         it.host.isAlive && it.handle.process.isAlive }
                     if (binding != null) {

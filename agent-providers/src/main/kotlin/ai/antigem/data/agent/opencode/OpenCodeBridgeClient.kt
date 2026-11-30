@@ -170,16 +170,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
     }
 
-    private suspend fun requireSettingsCompatibility() {
-        val request = Request.Builder().url(url("/status")).get().build()
-        readCall(client.newCall(request)) { response ->
-            val status = OpenCodeJson.parseToJsonElement(response.body?.string().orEmpty()).obj()
-            check(response.isSuccessful && status.bool("config_only") == true) {
-                "旧配置管理服务尚未切换到兼容模式，请重启本地 Bridge 后重试。"
-            }
-        }
-    }
-
     private suspend fun execute(
         request: Request, binding: RustOpenCodeRuntime.Connection? = null,
         nativeHttp: OkHttpClient = directClient
@@ -195,6 +185,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 relative == "/mcp" && request.method == "GET" -> "mcp.list"
                 segments.size == 2 && segments.first() == "mcp" && request.method == "PUT" -> "mcp.put"
                 segments.size == 2 && segments.first() == "mcp" && request.method == "DELETE" -> "mcp.delete"
+                relative == "/custom-providers/fetch-models" && request.method == "POST" -> "models.fetch"
                 relative == "/custom-providers" && request.method == "GET" -> "providers.list"
                 relative == "/custom-providers" && request.method == "POST" -> "providers.add"
                 segments.size == 2 && segments.first() == "custom-providers" && request.method == "PUT" -> "providers.update"
@@ -209,7 +200,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 }
                 return@withContext RustOpenCodeRuntime.config(nativeContext(), action, id, body).toString()
             }
-            if (relative == "/custom-providers/fetch-models") requireSettingsCompatibility()
         }
         val call = if (direct) nativeHttp.newCall(directRequest(request, binding ?: nativeSession()))
             else client.newCall(request)

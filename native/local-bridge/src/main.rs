@@ -16,6 +16,7 @@ mod legacy_ws;
 mod loopback_proxy;
 mod opencode_proxy;
 mod opencode_config;
+mod opencode_models;
 mod server_info;
 mod services;
 #[cfg(test)]
