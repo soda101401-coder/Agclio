@@ -78,7 +78,7 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
  * while legacy auto-injection and auto-sync are paused pending the new Memory Core.
  */
 @Composable
-fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
+fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (() -> Unit)? = null) {
     val storageScope = remember { MemoryBridgeClient.storageScope() }
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -136,6 +136,19 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                 DsSettingsRow(
                     title = stringResource(R.string.agent_memory_screen_saved_chats),
                     icon = DsRoundedIcons.History, showChevron = true, onClick = onOpenHistory
+                )
+            }
+        }
+
+        if (onOpenClaudeMemory != null) {
+            Spacer(Modifier.height(AntiGemDesign.spacing.md))
+            DsSettingsGroup(1) {
+                DsSettingsRow(
+                    title = "Claude Code 原生记忆",
+                    subtitle = "查看原生指令、自动记忆及复制到公共项目记忆",
+                    icon = DsRoundedIcons.Memory,
+                    showChevron = true,
+                    onClick = onOpenClaudeMemory
                 )
             }
         }

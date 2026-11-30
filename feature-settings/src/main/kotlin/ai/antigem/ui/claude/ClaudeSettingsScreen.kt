@@ -1142,6 +1142,8 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
     var text by remember { mutableStateOf("") }
     var openNote by remember { mutableStateOf<String?>(null) }
     var noteToDelete by remember { mutableStateOf<String?>(null) }
+    var noteToShare by remember(cwd) { mutableStateOf<ai.antigem.data.agent.claude.ClaudeAutoMemoryFile?>(null) }
+    val storageScope = remember(cwd, auto) { ai.antigem.data.memory.MemoryBridgeClient.storageScope() }
     LaunchedEffect(scope) { deps.config.loadMemory(scope, if (scope == "project") cwd else null) }
     LaunchedEffect(memory) { memory?.let { text = it.content } }
     LaunchedEffect(cwd) { deps.config.loadAutoMemory(cwd) }
@@ -1220,10 +1222,36 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                         Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), modifier = Modifier.fillMaxWidth()) {
                             Text(f.content, style = AntiGemDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(AntiGemDesign.spacing.sm))
                         }
+                        if (cwd != null && cwd.startsWith("/") && cwd != "/" && f.content.isNotBlank() &&
+                            !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                            DsButton(
+                                text = "复制到公共项目记忆",
+                                kind = DsButtonKind.TEXT,
+                                onClick = { noteToShare = f }
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    noteToShare?.let { note ->
+        DsConfirmDialog(
+            title = "共享原生记忆",
+            message = "将 ${note.name} 复制为当前项目的公共记忆，保留 Claude 原文。不自动发送给其他 Agent。",
+            confirmLabel = "复制",
+            dismissLabel = "取消",
+            onConfirm = {
+                val project = cwd
+                val source = auto
+                if (project != null && source != null) {
+                    deps.config.shareAutoMemory(project, source.dir, note, storageScope)
+                }
+                noteToShare = null
+            },
+            onDismiss = { noteToShare = null }
+        )
     }
 
     noteToDelete?.let { name ->

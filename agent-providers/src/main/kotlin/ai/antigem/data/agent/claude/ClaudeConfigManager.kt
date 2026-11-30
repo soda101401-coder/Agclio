@@ -213,6 +213,52 @@ class ClaudeConfigManager(
         }
     }
 
+    /** Explicitly copy one confirmed native note into the same local project's public memory.
+     *  Never edits the native memory and never enables the paused legacy auto-injection.
+     */
+    fun shareAutoMemory(cwd: String, sourceDir: String, note: ClaudeAutoMemoryFile, storageScope: String) {
+        scope.launch {
+            val result = runCatching {
+                val bridge = ai.antigem.data.memory.MemoryBridgeClient
+                fun verifyScope() {
+                    check(!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
+                        bridge.storageScope() == storageScope && cwd.startsWith("/") && cwd != "/") {
+                        "运行环境已改变或项目未明确，请重新打开记忆页面。"
+                    }
+                }
+                verifyScope()
+                val fresh = client.autoMemory(cwd).getOrThrow()
+                check(fresh.success && fresh.dir == sourceDir &&
+                    fresh.files.any { it.name == note.name && it.content == note.content }) {
+                    "原生记忆已改变，请刷新后重新确认。"
+                }
+                check(note.content.isNotBlank()) { "记忆内容为空。" }
+                verifyScope()
+                val existing = bridge.list(storageScope).getOrThrow().second
+                verifyScope()
+                if (existing.any { it.isProject && it.project == cwd && it.text.trim() == note.content.trim() }) {
+                    false
+                } else {
+                    bridge.save(
+                        id = null,
+                        file = "claude-" + java.util.UUID.randomUUID().toString() + ".md",
+                        scope = "project",
+                        project = cwd,
+                        mode = "passive",
+                        description = "Claude Code 原生记忆：${note.name}",
+                        text = note.content,
+                        storageScope = storageScope
+                    ).getOrThrow()
+                    ai.antigem.data.memory.AgentMemory.changed()
+                    true
+                }
+            }
+            result.onSuccess { created ->
+                _messages.tryEmit(if (created) "已复制到公共项目记忆" else "公共项目记忆中已有相同内容")
+            }.onFailure { _messages.tryEmit("共享失败：${it.message}") }
+        }
+    }
+
     // ---------------------------------------------------------------- MCP
 
     private val _mcpServers = MutableStateFlow<List<ClaudeMcpServer>>(emptyList())

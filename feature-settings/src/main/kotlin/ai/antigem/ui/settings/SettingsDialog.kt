@@ -483,7 +483,11 @@ fun SettingsDialog(
 
                         SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen()
                         SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(
-                            onOpenHistory = { currentSection = SettingsSection.AGENT_HISTORY }
+                            onOpenHistory = { currentSection = SettingsSection.AGENT_HISTORY },
+                            onOpenClaudeMemory = if (claude == null) null else ({
+                                claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
+                                currentSection = SettingsSection.CLAUDE_PAGE
+                            })
                         )
                         SettingsSection.AGENT_HISTORY -> AgentHistoryScreen()
                         SettingsSection.STEM_RENDERING -> StemRenderingScreen()

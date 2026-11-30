@@ -1041,6 +1041,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
         } else List(prepared.size) { null }
         require(text.isNotBlank() || prepared.isNotEmpty()) { "请输入消息或选择受支持的附件" }
+        // Keep slash commands byte-for-byte native. The transcript still stores the user's own text.
+        val contextKey = "acp:${current.runtimeId}:${current.provider.id}:$id:${current.conversation.sessionId}"
+        val context = if (text.isNotBlank() && !text.trimStart().startsWith("/")) {
+            ai.antigem.data.context.GlobalContext.prepare(
+                contextKey,
+                !current.continuationPending && current.messages.any { it.role == MessageRole.USER },
+                text
+            )
+        } else text to null
         val blocks = buildJsonArray {
             if (current.continuationPending && current.provider.id != "agy") {
                 val history = current.messages.take(current.previousMessageCount).takeLast(12)
@@ -1055,7 +1064,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     put("text", "$CONTINUATION_PREFIX$context\n")
                 })
             }
-            if (text.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", text) })
+            if (context.first.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", context.first) })
             val promptCapabilities = client.capabilities.obj("promptCapabilities")
             for ((index, attachment) in prepared.withIndex()) {
                 val mime = attachment.mimeType
@@ -1134,6 +1143,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         } else {
             change(id) { it.copy(canSteer = client.supportsSteeringExtension) }
             client.prompt(current.conversation.sessionId, blocks)
+        }
+        if (result.str("stopReason") == "end_turn") {
+            context.second?.let { ai.antigem.data.context.GlobalContext.markSent(contextKey, it) }
         }
         transcriptStore.append(id, buildJsonObject { put("method", "session/prompt"); put("result", result) })
         change(id, persist = true) {

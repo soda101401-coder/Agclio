@@ -888,8 +888,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 agentUiHooks.onErrorMessage("请先选择当前 Paseo 服务支持的模型。")
                 return SendMessageResult.REJECTED
             }
+            val hasEarlier = messages.value.any { it.role == MessageRole.USER }
             val dispatched = runCatching {
-                paseoBackend.sendMessage(content, paseoTurnBehavior, batchAttachments)
+                paseoBackend.sendMessage(content, paseoTurnBehavior, batchAttachments) { server, id ->
+                    val gc = ai.antigem.data.context.GlobalContext
+                    val (prompt, fp) = gc.prepare("paseo:$server:$id", hasEarlier, content, includeBuiltIn = false)
+                    prompt to { acceptedId: String ->
+                        fp?.let { gc.markSent("paseo:$server:$acceptedId", it) }
+                    }
+                }
             }.isSuccess
             if (!dispatched) return SendMessageResult.REJECTED
             val sentIds = batchAttachments.map { it.id }.toSet()
