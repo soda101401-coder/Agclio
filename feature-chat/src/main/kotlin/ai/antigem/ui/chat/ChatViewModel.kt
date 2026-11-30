@@ -78,7 +78,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     // ==================== AGENT ROUTING (Antigravity / Claude Code) ====================
 
     val claudePrefs = ai.antigem.data.agent.claude.ClaudePreferences(application)
-    private val claudeClient = ai.antigem.data.agent.claude.ClaudeBridgeClient()
+    private val claudeClient = ai.antigem.data.agent.claude.ClaudeBridgeClient(context = application)
     val claudeBackend = ai.antigem.data.agent.claude.ClaudeChatBackend(application, viewModelScope, store, claudePrefs, claudeClient, agentUiHooks)
     /** Claude account: sign-in state, plan usage, login / logout. */
     val claudeAccount = ai.antigem.data.agent.claude.ClaudeAccountManager(viewModelScope, claudeClient)

@@ -665,20 +665,8 @@ data class ClaudePluginAction(
     val name: String? = null
 )
 
-@Serializable
-data class ClaudeCliJob(
-    val kind: String = "",
-    val running: Boolean = false,
-    val exit_code: Int? = null,
-    val log: String = ""
-)
-
-@Serializable
-data class ClaudeCliJobResponse(
-    val success: Boolean = false,
-    val job: ClaudeCliJob? = null,
-    val error: String? = null
-)
+typealias ClaudeCliJob = ai.antigem.data.agent.AgentCliJob
+typealias ClaudeCliJobResponse = ai.antigem.data.agent.AgentCliJobResponse
 
 // ---------------------------------------------------------------- live control responses
 

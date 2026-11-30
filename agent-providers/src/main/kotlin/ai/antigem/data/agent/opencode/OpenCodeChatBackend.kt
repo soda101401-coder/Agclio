@@ -561,6 +561,8 @@ class OpenCodeChatBackend(
     fun stop() {
         loopJob?.cancel(); loopJob = null
         eventsJob?.cancel(); eventsJob = null
+        refreshJob?.cancel(); refreshJob = null
+        emitJob?.cancel(); emitJob = null
         watchdogJob?.cancel(); watchdogJob = null
         connected = false
         _state.value = OpenCodeState.DISABLED

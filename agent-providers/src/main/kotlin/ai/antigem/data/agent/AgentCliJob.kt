@@ -21,7 +21,7 @@ data class AgentCliJob(
 )
 
 @Serializable
-internal data class AgentCliJobResponse(val success: Boolean = false, val error: String? = null, val job: AgentCliJob? = null)
+data class AgentCliJobResponse(val success: Boolean = false, val job: AgentCliJob? = null, val error: String? = null)
 
 private fun LocalCliJobs.JobState.toAgentJob() =
     AgentCliJob(kind = kind, running = running, exit_code = exitCode, log = log)
@@ -40,6 +40,14 @@ internal fun readLocalAgentCliJob(context: Context?, agent: String): AgentCliJob
     check(LocalCliJobs.available(app)) { "本地组件管理器不可用，请检查运行环境。" }
     return LocalCliJobs.states.value[agent]?.toAgentJob()
 }
+
+/** Follow the authoritative local job until it ends or disappears. */
+internal suspend fun awaitLocalAgentCliJob(agent: String, state: MutableStateFlow<AgentCliJob?>): AgentCliJob? =
+    LocalCliJobs.states.first { jobs ->
+        val job = jobs[agent]?.toAgentJob()
+        state.value = job
+        job?.running != true
+    }[agent]?.toAgentJob()
 
 /** Observe a native or remote task without taking ownership of its execution. */
 internal suspend fun observeCliJob(
@@ -70,12 +78,9 @@ internal suspend fun observeCliJob(
     if (local) {
         // The app's existing task store is authoritative; no HTTP or timer polling.
         val key = agent.lowercase(java.util.Locale.ROOT)
-        val terminal = LocalCliJobs.states.first { jobs ->
-            val job = jobs[key]?.toAgentJob()
-            if (job != null) state.value = job
-            job != null && !job.running
-        }.getValue(key).toAgentJob()
-        finish(terminal)
+        val terminal = awaitLocalAgentCliJob(key, state)
+        if (terminal != null) finish(terminal)
+        else notify("CLI 任务已不可用，请刷新状态。")
         return
     }
     while (currentCoroutineContext().isActive) {

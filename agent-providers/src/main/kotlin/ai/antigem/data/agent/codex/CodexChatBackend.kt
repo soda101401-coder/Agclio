@@ -317,6 +317,8 @@ class CodexChatBackend(
     fun stop() {
         loopJob?.cancel(); loopJob = null
         eventsJob?.cancel(); eventsJob = null
+        refreshJob?.cancel(); refreshJob = null
+        emitJob?.cancel(); emitJob = null
         detach()
         _conversations.value = emptyList()
         _login.value = null

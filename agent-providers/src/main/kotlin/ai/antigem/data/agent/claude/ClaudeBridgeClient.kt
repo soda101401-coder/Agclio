@@ -1,6 +1,9 @@
 package ai.antigem.data.agent.claude
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.agent.startLocalAgentCliJob
+import ai.antigem.data.agent.readLocalAgentCliJob
+import android.content.Context
 import ai.antigem.data.local.RustClaudeRuntime
 import ai.antigem.data.local.RustClaudeSessionBinding
 import kotlinx.coroutines.CancellationException
@@ -34,7 +37,8 @@ import okhttp3.WebSocketListener
  * Claude's files or runs commands itself.
  */
 class ClaudeBridgeClient(
-    private val bridge: AgyBridgeService = AgyBridgeService.instance
+    private val bridge: AgyBridgeService = AgyBridgeService.instance,
+    private val context: Context? = null,
 ) {
     private val jsonType = "application/json".toMediaType()
 
@@ -50,11 +54,7 @@ class ClaudeBridgeClient(
 
     private suspend inline fun <reified T> call(request: Request, http: OkHttpClient = bridge.client): Result<T> = withContext(Dispatchers.IO) {
         runCatching {
-            val localCliJob = request.url.pathSegments.let { segments ->
-                segments.size == 4 && segments.take(3) == listOf("api", "claude", "cli") &&
-                    segments.last() in setOf("job", "install", "update", "cancel")
-            }
-            check(AuthPreferences.isRemoteEndpoint() || localCliJob) {
+            check(AuthPreferences.isRemoteEndpoint()) {
                 "Claude 本地 Rust 服务不可用，或旧会话所有权尚未释放。"
             }
             http.newCall(request).execute().use { resp ->
@@ -318,7 +318,9 @@ class ClaudeBridgeClient(
         nativeManage<ClaudeCommandOutput>("plugin", args = org.json.JSONObject().put("action", action).put("body", org.json.JSONObject(ClaudeJson.encodeToString(body))))
             ?: post("/plugins/$action", ClaudeJson.encodeToString(body))
 
-    suspend fun cliJob(): Result<ClaudeCliJobResponse> = get("/cli/job")
+    suspend fun cliJob(): Result<ClaudeCliJobResponse> =
+        if (AuthPreferences.isRemoteEndpoint()) get("/cli/job")
+        else runCatching { ClaudeCliJobResponse(success = true, job = readLocalAgentCliJob(context, "claude")) }
 
     /** Saves an attachment of chat [sessionId] on the bridge; Claude is given its path. */
     suspend fun saveAttachment(sessionId: String, name: String, mimeType: String, base64: String): Result<ClaudeSavedAttachment> =
@@ -328,7 +330,11 @@ class ClaudeBridgeClient(
         ?: call(Request.Builder().url(url("/sandbox")).get().build(), slowClient)
 
     /** action: install | update */
-    suspend fun startCliJob(action: String): Result<ClaudeCliJobResponse> = post("/cli/$action")
+    suspend fun startCliJob(action: String): Result<ClaudeCliJobResponse> {
+        if (action !in setOf("install", "update")) return Result.failure(IllegalArgumentException("Invalid CLI action"))
+        return if (AuthPreferences.isRemoteEndpoint()) post("/cli/$action")
+        else runCatching { ClaudeCliJobResponse(success = true, job = startLocalAgentCliJob(context, "claude", action)) }
+    }
 
     /**
      * Attaches to a session's WebSocket. Frames with `seq >= since` still in the bridge buffer are replayed first

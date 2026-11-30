@@ -1,5 +1,8 @@
 package ai.antigem.data.agent.claude
 
+import ai.antigem.data.agent.awaitLocalAgentCliJob
+import ai.antigem.data.preferences.AuthPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -456,17 +459,34 @@ class ClaudeConfigManager(
         }
     }
 
+    private fun finishCliJob(job: ClaudeCliJob) {
+        _messages.tryEmit(if (job.exit_code == 0) "Claude Code ${actionZh(job.kind)}完成" else "Claude Code ${actionZh(job.kind)}失败（退出码 ${job.exit_code}）")
+        onCliChanged()
+    }
+
     private suspend fun monitorCliJob() {
+        if (!AuthPreferences.isRemoteEndpoint()) {
+            val previous = _cliJob.value
+            val response = client.cliJob().getOrElse {
+                if (it is CancellationException) throw it
+                return
+            }
+            if (!response.success) return
+            val job = response.job
+            _cliJob.value = job
+            if (job?.running == true) awaitLocalAgentCliJob("claude", _cliJob)?.let(::finishCliJob)
+            else if (previous?.running == true && job != null) finishCliJob(job)
+            return
+        }
         while (true) {
             val previous = _cliJob.value
-            val response = client.cliJob().getOrNull()
+            val response = client.cliJob().onFailure { if (it is CancellationException) throw it }.getOrNull()
             if (response?.success == true) {
                 val job = response.job
                 _cliJob.value = job
                 if (job?.running != true) {
                     if (previous?.running == true && job != null) {
-                        _messages.tryEmit(if (job.exit_code == 0) "Claude Code ${actionZh(job.kind)}完成" else "Claude Code ${actionZh(job.kind)}失败（退出码 ${job.exit_code}）")
-                        onCliChanged()
+                        finishCliJob(job)
                     }
                     return
                 }
