@@ -709,11 +709,15 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
             })
     }
     shareSource?.let { original ->
+        val sourceText = original.summary.orEmpty()
+        val origin = remember(original) { ai.antigem.data.memory.NativeMemoryOrigin.capture(
+            "codex", "summary", original.threadId, sourceText, "") }
+        val review = ai.antigem.ui.settings.rememberNativeMemoryReview(origin, null, sourceText, original.storageScope)
         val valid = excerpt.trim().let { it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 32 * 1024 &&
             original.summary?.contains(it) == true }
         DsConfirmDialog(title = "提取 Codex 原生记忆",
             message = "原生摘要可能包含其他项目的信息。仅保存你审核的原文片段为全局被动公共记忆，不自动分配或发送；共享记忆不按 Codex 账户隔离。",
-            confirmLabel = "保存片段", dismissLabel = "取消", confirmEnabled = valid && !loading,
+            confirmLabel = "保存片段", dismissLabel = "取消", confirmEnabled = valid && review.ready && !loading,
             onDismiss = { shareSource = null },
             onConfirm = {
                 val text = excerpt
@@ -723,12 +727,13 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                 scope.launch {
                     try {
                         backend.shareNativeMemoryExcerpt(original, text).onSuccess {
-                            shareNotice = if (it) "已保存至公共记忆" else "公共记忆中已有相同内容"
+                            shareNotice = if (it) "已保存至公共记忆" else "已有相同内容或已编辑的原生副本，保留现有记忆"
                         }.onFailure { shareNotice = it.message ?: "无法提取原生记忆。" }
                     } finally { loading = false }
                 }
             },
             content = {
+                ai.antigem.ui.settings.NativeMemoryReviewContent(review)
                 ai.antigem.ui.designsystem.DsTextField(value = excerpt, onValueChange = { excerpt = it },
                     singleLine = false, minLines = 4, maxLines = 12, label = "粘贴已审核的原文片段")
                 if (excerpt.isNotBlank() && !valid) Text("必须是原摘要中的连续原文，最多 32 KiB。")

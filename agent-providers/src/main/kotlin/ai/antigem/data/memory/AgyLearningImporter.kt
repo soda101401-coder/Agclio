@@ -29,6 +29,15 @@ object AgyLearningExcerpt {
         return text
     }
 
+    fun origin(snapshot: AgyNativeConfigSnapshot, excerpt: String): NativeMemoryOrigin {
+        val kind = when (snapshot.kind) {
+            AgyNativeConfigKind.RULE -> "rule"
+            AgyNativeConfigKind.SKILL -> "skill"
+            else -> "instructions"
+        }
+        return NativeMemoryOrigin.capture("agy", kind, snapshot.path, snapshot.text, excerpt)
+    }
+
     fun fileName(path: String, text: String): String {
         val hash = MessageDigest.getInstance("SHA-256").digest((path + "\u0000" + text).toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -57,14 +66,8 @@ class AgyLearningImporter(context: Context) {
             verify()
             val existing = MemoryBridgeClient.list(storageScope).getOrThrow().second
             verify()
-            if (existing.any { it.isProject && it.project.trimEnd('/') == project && it.text.trim() == text })
-                return@withLock false
-            val kind = when (snapshot.kind) {
-                AgyNativeConfigKind.RULE -> "rule"
-                AgyNativeConfigKind.SKILL -> "skill"
-                else -> "instructions"
-            }
-            val origin = NativeMemoryOrigin.capture("agy", kind, snapshot.path, snapshot.text, text)
+            val origin = AgyLearningExcerpt.origin(snapshot, text)
+            if (origin.alreadyImported(existing, project)) return@withLock false
             val saved = MemoryBridgeClient.save(id = null, file = AgyLearningExcerpt.fileName(snapshot.path, text),
                 scope = "project", project = project, mode = "passive",
                 description = "AGY 原生知识 · ${snapshot.kind.title} · ${snapshot.target.name.orEmpty()}",

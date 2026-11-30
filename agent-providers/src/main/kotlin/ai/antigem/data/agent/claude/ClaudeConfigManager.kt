@@ -236,7 +236,9 @@ class ClaudeConfigManager(
                 verifyScope()
                 val existing = bridge.list(storageScope).getOrThrow().second
                 verifyScope()
-                if (existing.any { it.isProject && it.project == cwd && it.text.trim() == note.content.trim() }) {
+                val origin = ai.antigem.data.memory.NativeMemoryOrigin.capture(
+                    "claude", "auto-memory", sourceDir + "/" + note.name, note.content, note.content)
+                if (origin.alreadyImported(existing, cwd)) {
                     false
                 } else {
                     bridge.save(
@@ -248,15 +250,14 @@ class ClaudeConfigManager(
                         description = "Claude Code 原生记忆：${note.name}",
                         text = note.content,
                         storageScope = storageScope,
-                        origin = ai.antigem.data.memory.NativeMemoryOrigin.capture(
-                            "claude", "auto-memory", sourceDir + "/" + note.name, note.content, note.content)
+                        origin = origin
                     ).getOrThrow()
                     ai.antigem.data.memory.AgentMemory.changed()
                     true
                 }
             }
             result.onSuccess { created ->
-                _messages.tryEmit(if (created) "已复制到公共项目记忆" else "公共项目记忆中已有相同内容")
+                _messages.tryEmit(if (created) "已复制到公共项目记忆" else "已有相同内容或已编辑的原生副本，保留现有记忆")
             }.onFailure { _messages.tryEmit("共享失败：${it.message}") }
         }
     }

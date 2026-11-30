@@ -1919,7 +1919,7 @@ class CodexChatBackend(
     data class NativeMemorySummary(
         val threadId: String, val summary: String?,
         internal val generation: Long, internal val account: CodexAccount?,
-        internal val storageScope: String
+        val storageScope: String
     )
 
     data class NativeMemorySettings(
@@ -2013,15 +2013,16 @@ class CodexChatBackend(
         check(binding.generation == expected.generation && memory.storageScope() == expected.storageScope)
         verifyMemoryBinding(binding, expected.account)
         requireCurrentCodexThread(expected.threadId)
-        if (notes.any { !it.isProject && it.text.trim() == text }) return@runCatching false
+        val origin = ai.antigem.data.memory.NativeMemoryOrigin.capture(
+            "codex", "summary", expected.threadId, checkNotNull(expected.summary), text)
+        if (origin.alreadyImported(notes, null)) return@runCatching false
         val hash = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 255) }
         val saved = memory.save(id = null, file = "codex-memory-" + hash.take(24) + ".md",
             scope = "global", project = null, mode = "passive",
             description = "Codex 原生记忆摘要 · 已审核片段 · 会话 ${expected.threadId}",
             text = text, storageScope = expected.storageScope,
-            origin = ai.antigem.data.memory.NativeMemoryOrigin.capture(
-                "codex", "summary", expected.threadId, checkNotNull(expected.summary), text)).getOrThrow()
+            origin = origin).getOrThrow()
         check(!saved.isProject && !saved.isAlways && saved.text.trim() == text) { "公共记忆保存结果异常，请核对。" }
         ai.antigem.data.memory.AgentMemory.changed()
         true

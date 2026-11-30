@@ -223,13 +223,15 @@ internal fun AgyNativeConfigScreen(
             isFrontendTurnActive = false, onStopFrontendTurn = {},
             onDismissAndRefresh = { openNativeTerminal = false })
         importSnapshot?.let { original ->
+            val reviewOrigin = remember(original) { ai.antigem.data.memory.AgyLearningExcerpt.origin(original, "") }
+            val review = rememberNativeMemoryReview(reviewOrigin, original.target.workspace, original.text, importScope)
             val valid = remember(original, importExcerpt) {
                 runCatching { ai.antigem.data.memory.AgyLearningExcerpt.validate(original.text, importExcerpt) }.isSuccess
             }
             DsConfirmDialog(
                 title = "提取 AGY 原生知识",
                 message = "将已保存文件中的原文片段复制为项目被动记忆，不自动分发或执行规则。\n${original.path}",
-                confirmLabel = "保存知识", dismissLabel = "取消", confirmEnabled = valid && !busy,
+                confirmLabel = "保存知识", dismissLabel = "取消", confirmEnabled = valid && review.ready && !busy,
                 onDismiss = { importSnapshot = null },
                 onConfirm = {
                     val excerpt = importExcerpt
@@ -240,13 +242,14 @@ internal fun AgyNativeConfigScreen(
                     scope.launch {
                         try {
                             val created = importer.importExcerpt(original, excerpt, capturedScope)
-                            importNotice = if (created) "已复制到公共项目记忆" else "项目记忆中已有相同内容"
+                            importNotice = if (created) "已复制到公共项目记忆" else "已有相同内容或已编辑的原生副本，保留现有记忆"
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (failure: Exception) { error = failure.message ?: "原生知识导入失败。" }
                         finally { busy = false }
                     }
                 },
                 content = {
+                    NativeMemoryReviewContent(review)
                     DsTextField(value = importExcerpt, onValueChange = { importExcerpt = it },
                         singleLine = false, minLines = 4, maxLines = 12, label = "粘贴要保留的原文片段")
                     if (importExcerpt.isNotBlank() && !valid)

@@ -1142,7 +1142,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
     var text by remember { mutableStateOf("") }
     var openNote by remember { mutableStateOf<String?>(null) }
     var noteToDelete by remember { mutableStateOf<String?>(null) }
-    var noteToShare by remember(cwd) { mutableStateOf<ai.antigem.data.agent.claude.ClaudeAutoMemoryFile?>(null) }
+    var noteToShare by remember(cwd) { mutableStateOf<Triple<String, ai.antigem.data.agent.claude.ClaudeAutoMemoryFile, String>?>(null) }
     val storageScope = remember(cwd, auto) { ai.antigem.data.memory.MemoryBridgeClient.storageScope() }
     LaunchedEffect(scope) { deps.config.loadMemory(scope, if (scope == "project") cwd else null) }
     LaunchedEffect(memory) { memory?.let { text = it.content } }
@@ -1227,7 +1227,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                             DsButton(
                                 text = "复制到公共项目记忆",
                                 kind = DsButtonKind.TEXT,
-                                onClick = { noteToShare = f }
+                                onClick = { noteToShare = Triple(a.dir, f, storageScope) }
                             )
                         }
                     }
@@ -1236,21 +1236,25 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
         }
     }
 
-    noteToShare?.let { note ->
+    noteToShare?.let { (sourceDir, note, capturedScope) ->
+        val origin = remember(sourceDir, note) {
+            ai.antigem.data.memory.NativeMemoryOrigin.capture(
+                "claude", "auto-memory", sourceDir + "/" + note.name, note.content, note.content)
+        }
+        val review = ai.antigem.ui.settings.rememberNativeMemoryReview(origin, cwd, note.content, capturedScope)
         DsConfirmDialog(
             title = "共享原生记忆",
             message = "将 ${note.name} 复制为当前项目的公共记忆，保留 Claude 原文。不自动发送给其他 Agent。",
             confirmLabel = "复制",
             dismissLabel = "取消",
+            confirmEnabled = review.ready && cwd != null,
             onConfirm = {
                 val project = cwd
-                val source = auto
-                if (project != null && source != null) {
-                    deps.config.shareAutoMemory(project, source.dir, note, storageScope)
-                }
+                if (project != null) deps.config.shareAutoMemory(project, sourceDir, note, capturedScope)
                 noteToShare = null
             },
-            onDismiss = { noteToShare = null }
+            onDismiss = { noteToShare = null },
+            content = { ai.antigem.ui.settings.NativeMemoryReviewContent(review) }
         )
     }
 
