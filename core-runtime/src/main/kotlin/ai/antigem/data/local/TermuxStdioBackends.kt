@@ -3,7 +3,6 @@ package ai.antigem.data.local
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import java.io.File
-import java.io.IOException
 
 internal fun interface TermuxStdioBackend {
     fun start(
@@ -55,10 +54,10 @@ private object RustStdioBackend : TermuxStdioBackend {
     ): RuntimeStdioProcess {
         require(argv.isNotEmpty()) { "Missing executable" }
         val executable = TermuxProcessEnvironment.resolveStdioExecutable(context, argv.first(), workingDir, overrides)
-        if (TermuxProcessEnvironment.isGlibcExecutable(executable)) {
-            throw IOException("Rust stdio requires a Termux/Bionic CLI. Select Go for glibc.")
-        }
-        return RustProcessRuntime.start(context, listOf(executable.absolutePath) + argv.drop(1),
-            workingDir, TermuxProcessEnvironment.variables(context) + overrides, redirectErrorStream, ownedTree)
+        val glibc = TermuxProcessEnvironment.glibcStdioPlan(context, executable, argv.drop(1))
+        val arguments = glibc?.argv ?: (listOf(executable.absolutePath) + argv.drop(1))
+        val environment = (TermuxProcessEnvironment.variables(context) + overrides).toMutableMap()
+        glibc?.sanitize(environment)
+        return RustProcessRuntime.start(context, arguments, workingDir, environment, redirectErrorStream, ownedTree)
     }
 }

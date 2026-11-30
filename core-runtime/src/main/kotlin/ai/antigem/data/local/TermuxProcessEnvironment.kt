@@ -72,6 +72,48 @@ internal object TermuxProcessEnvironment {
         return executable.absoluteFile
     }
 
+    /**
+     * The bundled glibc loader is a launch detail, not a separate supervisor.
+     * Keep the same validated argv and libc-specific environment in both backends.
+     */
+    internal data class GlibcStdioPlan(val argv: List<String>, val audit: String?) {
+        fun sanitize(environment: MutableMap<String, String>) {
+            // Apply after caller overrides so Bionic termux-exec cannot leak back in.
+            environment.remove("LD_PRELOAD")
+            environment.remove("LD_AUDIT")
+            audit?.let { environment["LD_AUDIT"] = it }
+        }
+    }
+
+    internal fun glibcStdioPlan(context: Context, executable: File, arguments: List<String>): GlibcStdioPlan? {
+        val elf = runCatching { RuntimeElf.read(executable) }.getOrNull()
+        if (elf?.libc != RuntimeLibc.GLIBC) {
+            // Preserve the previous conservative rejection of ambiguous glibc launchers;
+            // never feed a shell script or malformed ELF directly to ld-linux.
+            if (isGlibcExecutable(executable)) throw java.io.IOException("Cannot validate glibc executable")
+            return null
+        }
+        check(elf.abi in android.os.Build.SUPPORTED_ABIS) { "glibc executable ABI is incompatible" }
+        val lib = File(getPrefixDir(context), "glibc/lib")
+        val loader = File(lib, GLIBC_LOADER)
+        check(loader.isFile && loader.canExecute() && loader.canonicalFile.parentFile == lib.canonicalFile) {
+            "Local glibc loader unavailable or redirected"
+        }
+        val loaderElf = RuntimeElf.read(loader)
+        check(loaderElf != null && loaderElf.abi == elf.abi && loaderElf.interpreter == null) {
+            "Local glibc loader ABI is incompatible"
+        }
+        val audit = GLIBC_SIGSYS_SHIM?.let { name ->
+            val shim = File(lib, name)
+            check(shim.isFile && shim.canonicalFile.parentFile == lib.canonicalFile &&
+                RuntimeElf.read(shim)?.abi == elf.abi) { "Local glibc syscall compatibility shim unavailable" }
+            shim.absolutePath
+        }
+        return GlibcStdioPlan(
+            listOf(loader.absolutePath, "--library-path", lib.absolutePath, executable.absolutePath) + arguments, audit
+        )
+    }
+
     /** Launch a protocol process with the local runtime environment and separate stdio streams. */
     fun startStdioProcess(
         context: Context,
@@ -91,29 +133,20 @@ internal object TermuxProcessEnvironment {
         val prefix = getPrefixDir(context).absolutePath
         val home = getHomeDir(context).absolutePath
         val bin = getBinDir(context).absolutePath
-        val resolvedArgs = listOf(executable.absolutePath) + argv.drop(1)
-        val glibc = isGlibcExecutable(executable)
-        val glibcLib = File(prefix, "glibc/lib")
-        val processArgs = if (glibc) {
-            val loader = File(glibcLib, GLIBC_LOADER)
-            check(loader.canExecute()) { "Local glibc loader unavailable: $loader" }
-            listOf(loader.absolutePath, "--library-path", glibcLib.absolutePath) + resolvedArgs
-        } else resolvedArgs
+        val glibc = glibcStdioPlan(context, executable, argv.drop(1))
+        val processArgs = glibc?.argv ?: (listOf(executable.absolutePath) + argv.drop(1))
         val groupFile = File.createTempFile("runtime-group-", null, context.cacheDir)
         val script = """printf '%s\n' "${'$'}$" > "${'$'}1" || exit 1; shift; exec "${'$'}@" """
         val builder = ProcessBuilder(listOf("/system/bin/setsid", "$bin/bash", "-c", script, "antigem-stdio", groupFile.absolutePath) + processArgs)
             .directory(workingDir)
             .redirectErrorStream(redirectErrorStream)
         builder.environment().apply {
-            if (glibc) {
-                remove("LD_PRELOAD")
-                GLIBC_SIGSYS_SHIM?.let { put("LD_AUDIT", File(glibcLib, it).absolutePath) }
-            }
             put("PREFIX", prefix)
             put("HOME", home)
             put("PATH", stdioPath(context))
             put("TMPDIR", getTmpDir(context).absolutePath)
             putAll(overrides)
+            glibc?.sanitize(this)
         }
         return try {
             TermuxStdioProcess(builder.start(), groupFile)

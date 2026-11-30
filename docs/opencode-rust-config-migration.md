@@ -107,3 +107,7 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 对照官方 session、permission、form、config 协议及社区 OC2 validate_openapi，将现有会话更新/删除/分叉、模型与 Agent 切换、命令、表单、配置读取和标题生成纳入原生能力检查。审批与表单依赖原生读取的服务代次，发送前重新核对待处理记录与当前会话，同一请求本地防重复提交，成功后才移除，失败重新同步而非自动重试。当前 config.get 返回从低到高优先级的配置文档列表，按官方 Config.latest 读取 compaction/warming，保留旧对象兼容；新版 config.update 仅支持 shell，不再发送旧 warming patch 或乐观报告成功。参考 https://github.com/anomalyco/opencode/blob/dev/packages/core/src/config.ts 与 https://github.com/anomalyco/opencode/blob/dev/packages/protocol/src/groups/config.ts 。仍无跨客户端原子 CAS；未构建、未运行测试。独立 glibc Linux 的 OpenCode 专属 Go manager 已退役，Termux、其他旧环境及远程仍保留旧路径；公共服务不在本专项删除范围。
 
 阶段二十静态复核：Permission 原本不是 data class，重新读取的审批对象不能按值匹配，改为结构相等；SSE 建立时捕获并校验实际原生连接代次，首轮新会话的审批/表单事件可直接建立来源绑定；切换会话清除旧绑定，响应后的历史恢复固定原来源。未执行构建或测试。
+
+## 阶段二十二：Termux 原生执行前置兼容
+
+核对公共服务 Termux 接管记录、原 Go OpenCode manager.command 与 TermuxProcessEnvironment、TermuxStdioBackends。独立 Linux 之外的真实阻塞是共享 Rust stdio 明确拒绝 glibc ELF；原 Go 已通过随 APK 提供的 glibc loader 执行官方 CLI。复用现有 RuntimeElf PT_INTERP/ABI 检查及随应用安装的 loader、x86_64 audit shim，将 legacy/Rust stdio 的 glibc argv 和环境处理统一；caller overrides 应用后清除 Bionic LD_PRELOAD 和不适用 LD_AUDIT，Rust 仍由原进程监管器执行、保持 ownedTree 语义。不下载或改写 CLI，不引入新的 supervisor。仅对选用现有 Rust stdio 的执行路径生效；OpenCode Termux manager、配置 HOME 绑定和 Go 所有权切换本轮未启用，避免同一 HOME 的并发写入。社区 https://github.com/termux/glibc-packages 与 https://github.com/anomalyco/opencode/issues/12515 记录 loader 兼容及 Bun /proc/self/exe 问题，不能据此保证官方 OpenCode 的 native serve、自执行及工具运行已通过验证。新增环境清理源码用例，未构建、未运行测试；需统一设备验收后再接管 Termux OpenCode 服务。
