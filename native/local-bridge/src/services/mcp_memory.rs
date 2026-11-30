@@ -298,7 +298,7 @@ pub async fn memory_dispatch(
     body: Option<Json<Value>>,
 ) -> Response {
     let route = route.trim_matches('/').to_owned();
-    if matches!((method.as_str(),route.as_str()),("POST","context"|"sync"|"undo")) {
+    if matches!((method.as_str(),route.as_str()),("POST","context"|"sync")) {
         return pending("memory",&route);
     }
     persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_memory_scope(&state, &headers, |state| legacy_persistence::locked(state, || {
@@ -306,7 +306,7 @@ pub async fn memory_dispatch(
             ("GET","list") => Ok(json!({"success":true,"memories":collect_memories(&state.memory_root())?,"root":state.memory_root()})),
             ("GET","history/export") => legacy_persistence::history_export(state,&query),
             ("GET","search"|"applied"|"history/list"|"history/get") => legacy_persistence::memory_read(state,&route,&query),
-            ("POST","save"|"delete"|"history/save"|"history/delete"|"history/clear"|"history/import") => {
+            ("POST","save"|"delete"|"history/save"|"history/delete"|"history/clear"|"history/import"|"undo/preview"|"undo") => {
                 let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
                 legacy_persistence::memory_write(state,&route,&value)
             }
