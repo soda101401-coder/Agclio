@@ -139,7 +139,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                 }
                 if (idle && inspected.state != "NOT_INSTALLED") {
                     actions.add(stringResource(R.string.linux_maintenance_repair) to { confirmation = selected to LinuxMaintenanceOperation.REPAIR })
-                    if (canInstall) add(stringResource(R.string.linux_maintenance_reset) to { confirmation = selected to LinuxMaintenanceOperation.RESET })
+                    if (canInstall) actions.add(stringResource(R.string.linux_maintenance_reset) to { confirmation = selected to LinuxMaintenanceOperation.RESET })
                     actions.add(stringResource(R.string.linux_maintenance_delete) to { confirmation = selected to LinuxMaintenanceOperation.DELETE })
                 }
             }
