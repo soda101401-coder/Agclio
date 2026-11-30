@@ -72,6 +72,14 @@ impl GitRuntime {
     }
 
     pub async fn bind(State(state): State<Self>, Json(plan): Json<GitPlan>) -> Response {
+        if plan.persistence.is_some(){return failure(StatusCode::BAD_REQUEST,"use checkpoint Git binding endpoint");}
+        Self::install(state,plan).await
+    }
+    pub async fn bind_checkpoint(State(state): State<Self>, Json(plan): Json<GitPlan>) -> Response {
+        if plan.persistence.is_none(){return failure(StatusCode::BAD_REQUEST,"missing checkpoint Git identity");}
+        Self::install(state,plan).await
+    }
+    async fn install(state:Self,plan:GitPlan)->Response{
         let Some(core) = state.core.as_ref() else {
             return failure(StatusCode::NOT_IMPLEMENTED, "Git runtime binding is unavailable");
         };

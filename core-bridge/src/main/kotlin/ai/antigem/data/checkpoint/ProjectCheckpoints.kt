@@ -192,6 +192,8 @@ object ProjectCheckpoints {
         runCatching {
             http.newCall(request).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
+                val storage = request.tag(RustPublicServices.CheckpointRequest::class.java)?.scope
+                if (storage != scope()) error("Checkpoint storage changed; reopen the page")
                 if (!text.trimStart().startsWith("{")) {
                     if (resp.code == 404) error("The bridge is too old for project checkpoints: update it (Settings → About).")
                     error("HTTP ${resp.code}")
@@ -205,13 +207,29 @@ object ProjectCheckpoints {
         }
     }
 
-    private fun request(path: String) = Request.Builder().url(baseUrl + path)
-        .tag(RustPublicServices.CheckpointRequest::class.java, RustPublicServices.CheckpointRequest(RustPublicServices.memoryScope()))
+    @Volatile private var cachedScope: String? = null
+
+    @Synchronized
+    private fun scope(): String {
+        val current = RustPublicServices.memoryScope()
+        if (cachedScope != current) {
+            cachedScope = current
+            _settings.value = null
+            _byKey.value = emptyMap()
+            settingsFailedAt = 0L
+            warmed.clear()
+            _changes.update { it + 1 }
+        }
+        return current
+    }
+
+    private fun request(path: String, storage: String = scope()) = Request.Builder().url(baseUrl + path)
+        .tag(RustPublicServices.CheckpointRequest::class.java, RustPublicServices.CheckpointRequest(storage))
 
     private suspend fun get(path: String, http: OkHttpClient = client) = call(request(path).get().build(), http)
 
-    private suspend fun post(path: String, body: Map<String, Any?>, http: OkHttpClient = client) =
-        call(request(path).post(encode(body).toRequestBody(jsonType)).build(), http)
+    private suspend fun post(path: String, body: Map<String, Any?>, http: OkHttpClient = client, storage: String = scope()) =
+        call(request(path, storage).post(encode(body).toRequestBody(jsonType)).build(), http)
 
     private fun encode(body: Map<String, Any?>): String = org.json.JSONObject().apply {
         body.forEach { (k, v) ->
@@ -238,11 +256,16 @@ object ProjectCheckpoints {
             .onFailure { settingsFailedAt = System.currentTimeMillis() }
 
     /** The settings, read once (a failed read is not retried for a minute, so sends never wait on a missing bridge). */
-    private suspend fun knownSettings(): CheckpointSettings? =
-        _settings.value ?: if (System.currentTimeMillis() - settingsFailedAt < 60_000) null else refreshSettings().getOrNull()
+    private suspend fun knownSettings(): CheckpointSettings? {
+        scope()
+        return _settings.value ?: if (System.currentTimeMillis() - settingsFailedAt < 60_000) null else refreshSettings().getOrNull()
+    }
 
     /** Whether a message in this project may get a checkpoint (false: skip the call entirely). */
-    fun mayCheckpoint(workspaceUri: String?): Boolean = pathOf(workspaceUri) != null && _settings.value?.isOn != false
+    fun mayCheckpoint(workspaceUri: String?): Boolean {
+        scope()
+        return pathOf(workspaceUri) != null && _settings.value?.isOn != false
+    }
 
     suspend fun updateSettings(
         mode: String? = null, retentionDays: Int? = null, maxPerChat: Int? = null, maxProjectMb: Int? = null, maxFileMb: Int? = null
@@ -264,11 +287,11 @@ object ProjectCheckpoints {
     suspend fun projects(): Result<List<CheckpointProjectInfo>> =
         get("/projects").mapCatching { o ->
             o.field<CheckpointSettings>("settings")?.let { _settings.value = it }
-            o.field<List<CheckpointProjectInfo>>("projects").orEmpty()
+            o.field<List<CheckpointProjectInfo>>("projects") ?: error("Missing checkpoint projects")
         }
 
     suspend fun history(path: String, limit: Int = 0): Result<List<CheckpointSummary>> =
-        get("/history?project=${enc(path)}&limit=$limit").mapCatching { it.field<List<CheckpointSummary>>("checkpoints").orEmpty() }
+        get("/history?project=${enc(path)}&limit=$limit").mapCatching { it.field<List<CheckpointSummary>>("checkpoints") ?: error("Missing checkpoint history") }
 
     // ------------------------------------------------------------------ turns
 
@@ -277,18 +300,21 @@ object ProjectCheckpoints {
      * answers at once). Never throws and never blocks longer than the deadline; null when no checkpoint was made.
      */
     suspend fun beforeTurn(
-        agent: AgentKind, chatId: String, workspaceUri: String?, key: String, title: String, midTurn: Boolean = false
+        agent: AgentKind, chatId: String, workspaceUri: String?, key: String, title: String, midTurn: Boolean = false,
+        storage: String = scope()
     ): CheckpointSummary? {
+        if (storage != scope()) return null
         val path = pathOf(workspaceUri) ?: return null
         val s = knownSettings() ?: return null
-        if (!s.isOn) return null
+        if (!s.isOn || storage != scope()) return null
         val started = System.currentTimeMillis()
         val r = post("/turn", mapOf(
             "project" to path, "agent" to agent.name.lowercase(), "chat_id" to chatId, "key" to key,
             "title" to ai.antigem.data.remote.PromptExpansion.collapse(title).lines().firstOrNull { it.isNotBlank() }.orEmpty(),
             "mid_turn" to midTurn, "deadline_ms" to TURN_DEADLINE_MS
-        ), turnClient).mapCatching { it.field<TurnResult>("result") }
+        ), turnClient, storage).mapCatching { it.field<TurnResult>("result") ?: error("Missing checkpoint turn result") }
         r.onFailure { Log.w(TAG, "checkpoint before the message failed after ${System.currentTimeMillis() - started} ms: ${it.message}") }
+        if (storage != scope()) return null
         val cp = r.getOrNull()?.checkpoint ?: return null
         if (key.isNotBlank()) _byKey.update { it + (key to cp) }
         _changes.update { it + 1 }
@@ -303,15 +329,17 @@ object ProjectCheckpoints {
      */
     fun beforeTurnInBackground(agent: AgentKind, chatId: String, workspaceUri: String?, key: String, title: String) {
         if (!mayCheckpoint(workspaceUri)) return
-        background.launch { beforeTurn(agent, chatId, workspaceUri, key, title, midTurn = true) }
+        val storage = scope()
+        background.launch { beforeTurn(agent, chatId, workspaceUri, key, title, midTurn = true, storage = storage) }
     }
 
     /** Another id of the same message (Codex's turn id, known once the turn started). */
     suspend fun bind(workspaceUri: String?, checkpoint: CheckpointSummary, key: String) {
         val path = pathOf(workspaceUri) ?: return
         if (key.isBlank()) return
-        _byKey.update { it + (key to checkpoint) }
-        post("/bind", mapOf("project" to path, "id" to checkpoint.id, "key" to key))
+        val storage = scope()
+        post("/bind", mapOf("project" to path, "id" to checkpoint.id, "key" to key), storage = storage)
+            .onSuccess { if (storage == scope()) _byKey.update { it + (key to checkpoint) } }
             .onFailure { Log.w(TAG, "bind failed: ${it.message}") }
     }
 
@@ -333,7 +361,7 @@ object ProjectCheckpoints {
         val s = knownSettings() ?: return
         if (!s.isOn || keys.isEmpty()) return
         post("/lookup", mapOf("project" to path, "keys" to keys.toList()))
-            .mapCatching { it.field<Map<String, CheckpointSummary>>("checkpoints").orEmpty() }
+            .mapCatching { it.field<Map<String, CheckpointSummary>>("checkpoints") ?: error("Missing checkpoint lookup") }
             .onSuccess { found -> _byKey.update { cur -> cur - keys.toSet() + found } }
     }
 
@@ -349,7 +377,7 @@ object ProjectCheckpoints {
 
     suspend fun diff(path: String, id: String, file: String): Result<String> =
         post("/diff", mapOf("project" to path, "id" to id, "path" to file), slowClient)
-            .mapCatching { it["diff"]?.jsonPrimitive?.contentOrNull.orEmpty() }
+            .mapCatching { it["diff"]?.jsonPrimitive?.contentOrNull ?: error("Missing checkpoint diff") }
 
     suspend fun delete(
         path: String, ids: List<String>? = null, olderThanDays: Int? = null, all: Boolean = false, forget: Boolean = false

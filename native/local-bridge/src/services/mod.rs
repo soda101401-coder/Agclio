@@ -126,7 +126,7 @@ impl PublicServices {
             .route_layer(axum::middleware::from_fn_with_state(checkpoint_runtime.clone(),git_runtime::GitRuntime::checkpoint_route))
             .with_state(shared_state.clone());
         let checkpoint_binding_router=Router::new()
-            .route("/api/local/checkpoint/git/bind",post(git_runtime::GitRuntime::bind)).with_state(checkpoint_runtime);
+            .route("/api/local/checkpoint/git/bind",post(git_runtime::GitRuntime::bind_checkpoint)).with_state(checkpoint_runtime);
         let shared_router = Router::new()
             .route("/api/mcp/config", any(mcp_memory::mcp_config))
             .route("/api/memory/{*route}", any(mcp_memory::memory_dispatch)

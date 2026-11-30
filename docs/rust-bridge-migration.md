@@ -54,7 +54,7 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 | /api/fs/{browse,mkdir,roots,stat,new,rename,chmod,transfer,delete,compress,extract,archive/list,search,raw,upload} | FileExplorerApi | 待迁移；需覆盖二进制流、权限、路径、符号链接、归档安全。 |
 | /api/tree, /api/file/{read,save,patch,create,delete,rename,copy}, /api/search, /api/upload, /artifacts/**, /attachments/** | IdeApiClient、文件及附件客户端 | 无 Go 的独立 Linux 已接通共享项目内 IDE 文件树、读写、行补丁、创建、删除、重命名、复制及目录浏览；全局搜索、上传、附件和完整文件管理器仍待迁移。保存支持哈希冲突及原子替换。 |
 | /api/git/{status,init,clone,config,branches,checkout,branch/create,stage,unstage,discard,commit,push,pull,stash,stash/pop,diff,log,commit/details,commit/diff,commit/content} | GitApiClient | 无 Go 的独立 Linux 已接通现有 GitApiClient 请求：通过宿主认证绑定执行计划，以绑定代次匹配请求，调用 Runtime Core 执行所选环境 Git；clone 和其他调用方未迁移，真实仓库、推拉及凭据未验收。 |
-| /api/checkpoints/{settings,project,projects,history,turn,bind,lookup,preview,restore,diff,delete} | ProjectCheckpoints | 待迁移存储和恢复；不重建既有历史。 |
+| /api/checkpoints/{settings,project,projects,history,turn,bind,lookup,preview,restore,diff,delete} | ProjectCheckpoints | Rust 已实现 standalone 全部主要操作；无 Go 独立 Linux 的共享项目接入除 restore 外的全部主要操作。Host 恢复、并发协调、构建/设备验收及所有权切换待完成。 |
 | /api/memory/{context,sync,applied,undo,list,save,delete,search,history/list,history/get,history/save,history/delete,history/clear} | MemoryBridgeClient | 待核对本地历史/记忆的现行产品策略及存储兼容性。 |
 | /api/mcp/config, /api/agent-skills/** | MCP 配置、AgentSkillsClient、各 Agent 配置页 | 待迁移共享配置、来源记录、下载、安装、更新、移除及 AGY 插件动作。 |
 | component-tool | SharedTools、LocalCliJobs、RustCodexRuntime | Android 宿主通过一次性 component-tool 执行库存、选择、清缓存、下载、版本查询与 CLI 安装，共用同一目录和文件锁；不再启动或连接公共服务。HTTP 安装任务由 Android 拦截，SharedTools 与 LocalCliJobs 复用 ComponentTasks 任务注册、取消及独立安装进程；进度、取消、更新和实际安装仍待验收。 |
@@ -202,3 +202,5 @@ restore 预检旧树与当前树的 literal blob、权限和文件类型，先�
 ### Checkpoint Android Host 接入（非恢复操作）
 
 独立 Linux 无 Go 模式下，ProjectCheckpoints 请求复用 Memory HOME identity/环境维护锁，并使用独立的 GitRuntime 绑定代次，运行时 `env` 内设置独立 GIT_DIR/WORK_TREE/INDEX，保留 guest project 原身份与 SHA-1。共享项目真实磁盘路径和 guest HOME 双向映射，拒绝任意 guest-private 项目写入。设置、history、lookup、bind 不需要 Git 进程；project/projects/turn/preview/diff/delete 经明确选择的 Git 运行计划。不允许 Host restore，须另行完成工作区写入并发协调和实际设备验收。旧 Go 环境与远程仍保留，尚未退出 Go 生产依赖。未构建或运行测试。
+
+Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、响应范围复核与必要返回字段检查；普通 Git 与 Checkpoint Git 绑定入口分别验证计划类型。没有移除 Go 启动/打包，现有 Go 环境继续兼容。未构建、未运行测试。
