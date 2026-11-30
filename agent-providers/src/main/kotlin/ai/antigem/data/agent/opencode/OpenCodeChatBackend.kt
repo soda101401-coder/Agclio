@@ -398,7 +398,13 @@ class OpenCodeChatBackend(
                     _cliJob.value = job
                     while (isActive) {
                         delay(1_500)
-                        val j = client.cliJob().getOrNull() ?: continue
+                        val polled = client.cliJob()
+                        val j = polled.getOrNull()
+                        if (j == null) {
+                            _cliJob.value = null
+                            _toasts.tryEmit(polled.exceptionOrNull()?.message ?: "CLI 任务已不可用，请刷新状态。")
+                            break
+                        }
                         _cliJob.value = j
                         if (!j.running) {
                             val ok = j.exit_code == 0

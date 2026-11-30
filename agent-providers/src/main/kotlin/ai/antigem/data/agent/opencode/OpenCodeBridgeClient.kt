@@ -2,6 +2,7 @@ package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustOpenCodeRuntime
+import ai.antigem.data.local.LocalCliJobs
 import android.content.Context
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -200,6 +201,10 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 }
                 return@withContext RustOpenCodeRuntime.config(nativeContext(), action, id, body).toString()
             }
+            // Local v2 must never silently fall through to a different backend.
+            // Install/update is handled explicitly by LocalCliJobs; only legacy
+            // runtimes and remote connections use the old HTTP management routes.
+            throw OpenCodeUnavailableException("当前原生 OpenCode 不支持此管理请求。")
         }
         val call = if (direct) nativeHttp.newCall(directRequest(request, binding ?: nativeSession()))
             else client.newCall(request)
@@ -361,16 +366,34 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         if (!r.success) error(r.error ?: "OpenCode 没有重启")
     }
 
-    /** Starts installing ("install") or updating ("update") OpenCode on the server. */
+    private fun LocalCliJobs.JobState.asOpenCodeJob() =
+        OpenCodeCliJob(kind = kind, running = running, exit_code = exitCode, log = log)
+
+    /** Local install/update is app-owned. Only a remote/legacy server owns its own job. */
     suspend fun startCliJob(action: String): Result<OpenCodeCliJob> = runCatching {
+        require(action in setOf("install", "update"))
+        val context = app
+        if (context != null && LocalCliJobs.available(context)) {
+            val job = LocalCliJobs.start(context, "opencode", action)
+                ?: error("已有 CLI 组件任务正在进行")
+            return@runCatching job.asOpenCodeJob()
+        }
+        if (usesRustRuntime()) error("本地组件管理器不可用，请检查运行环境。")
         val r = OpenCodeJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/$action")).post("{}".toRequestBody(jsonType)).build()))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: OpenCodeCliJob(kind = action, running = true)
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun cliJob(): Result<OpenCodeCliJob?> = runCatching {
-        OpenCodeJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build())).job
-    }
+        val context = app
+        if (context != null && LocalCliJobs.available(context)) {
+            return@runCatching LocalCliJobs.states.value["opencode"]?.asOpenCodeJob()
+        }
+        if (usesRustRuntime()) error("本地组件管理器不可用，请检查运行环境。")
+        val r = OpenCodeJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
+        if (!r.success) error(r.error ?: "无法读取 CLI 任务")
+        r.job
+    }.onFailure { if (it is CancellationException) throw it }
 
     // ---- provider sign-in
 
@@ -544,8 +567,10 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         if (!r.success) error(r.error ?: "无法移除提供商")
     }
 
-    /** Saves a file on the server (the bridge's `/api/upload`: `<project>/.gemini/attachments`); its path there. */
+    /** Legacy server compatibility only. Normal chat uses the shared FileExplorerApi
+     * streaming attachment path; never upload a native guest file to the old bridge. */
     suspend fun upload(fileName: String, base64: String, projectPath: String): Result<String> = runCatching {
+        check(!usesRustRuntime()) { "原生 OpenCode 附件请使用公共文件上传服务。" }
         val body = kotlinx.serialization.json.buildJsonObject {
             put("filename", kotlinx.serialization.json.JsonPrimitive(fileName))
             put("base64Data", kotlinx.serialization.json.JsonPrimitive(base64))

@@ -1,4 +1,4 @@
-# OpenCode Rust 配置迁移（阶段二）
+# OpenCode Rust 后端迁移覆盖
 
 基于 dfb2e5e。仅独立 glibc Linux 原生 OpenCode：Rust host 新增认证 `/api/local/opencode/config`，Android 通过现有宿主、运行环境锁及 Linux 租约调用。原环境 `/root/.antigem_bridge/opencode/{custom_providers.json,mcp_servers.json,opencode.json}` 格式保留，不导入至其他环境；未修改原生用户配置。Rust 串行读写，拒绝损坏 JSON、目录重定向与未管理 overlay 条目冲突，使用私有临时文件、fsync、原子替换及 redo 记录恢复三文件更新。启动先恢复记录和准备 overlay；设置保存后仅重载当前绑定，不启动新服务，不自动重发失败变更。旧远程 Go 原路由保留；本地 config-only 模式拒绝旧 CRUD，只保留状态和模型探测。MCP 仍由 OpenCode 原生 client 执行。
 
@@ -7,3 +7,9 @@
 ## 阶段三：模型发现迁移
 
 本地模型列表和能力探测由 Rust 接管：OpenAI/Anthropic `/models`、端点显式能力字段、Ollama 有界并发 `/api/show`、models.dev 缓存与模型 ID 归一化/多数决策/额度众数，保留原来的来源标记。旧目录及缓存文件继续读取；创建 provider 也避开缓存目录中的内置 ID。保留的 key 只允许用于原 base URL 与认证类型，禁用 HTTP 重定向，不回传密钥或远端错误正文。Android 复用同一配置接口，模型探测不重载服务。config-only Go 仅保留 status，远程和非独立 Linux 路径保留旧行为。HTTP 探测发生于 Rust 宿主网络，代理与 TLS 行为可能不同于旧 guest Go；未知能力按旧逻辑保留缺省值，未做真机对照。未构建、未运行测试、未合并 main。
+
+## 阶段四：本地 Go 管理入口收口
+
+基于 56be666：OpenCode 客户端直接调用既有 LocalCliJobs 和 SharedTools 公共组件管理，不再依赖 Go HTTP 路由或 HTTP interceptor 转换。保持本地任务所有权、日志及完成状态、共享组件仓库及其他 Agent 独立；远程与非原生环境保留原有兼容路径。独立 glibc Linux 的原生路由不再允许任何未知管理请求回落到 Go（包括旧 base64 /api/upload）；设置、模型发现、身份认证与 HTTP/SSE 均使用前述 Rust 或 CLI 路径。任务轮询在任务不可用时退出并提示，不无限等待。
+
+实际附件上传由 ChatViewModel.startCopy → FileExplorerApi.upload → AttachedFiles.UPLOADS_DIR（~/.antigem/uploads）完成；OpenCodeChatBackend 使用公共引用及图片 inline part。旧 OpenCodeBridgeClient.upload 不在该实际发送路径中，保留旧连接兼容。当前公共 RustPublicServices.explorerRoute/projectPath 只接受共享项目树，且仍受 hasServerScript 条件控制；HOME 附件目录映射、guest 可访问路径及清理需要公共文件服务分支完成，不能宣称附件无 Go 可用。这里不新建附件仓库或私有上传实现。未构建、未运行测试、未合并 main。
