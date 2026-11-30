@@ -25,7 +25,7 @@ object RustClaudeRuntime {
     private val gate = Mutex()
     private val bindings = ConcurrentHashMap<String, RustClaudeSessionBinding>()
     private val revisions = mutableMapOf<String, Pair<String, JSONObject>>()
-    private var nativeLogin: Pair<String, String>? = null
+    private var nativeLogin: Triple<String, String, String>? = null
 
     internal fun initialize(context: Context) { app = context.applicationContext }
 
@@ -249,6 +249,12 @@ object RustClaudeRuntime {
             if (context != null && LocalServerManager.rustHostConnection().generation != null) {
                 val host = LocalServerManager.ensureRustHost(context)
                 if ("claude-stream-preview" in host.capabilities) {
+                    nativeLogin?.takeIf { it.second == host.generation }?.let { login ->
+                        val path = "/api/local/claude/control/login/" + login.first
+                        if (host.call(path).optJSONObject("login")?.optString("state") == "pending")
+                            host.call(path + "/cancel", JSONObject())
+                    }
+                    nativeLogin = null
                     val entries = host.call("/api/local/claude/inventory").getJSONArray("sessions")
                     for (index in 0 until entries.length()) {
                         val row = entries.getJSONObject(index)
@@ -289,8 +295,6 @@ object RustClaudeRuntime {
             gate.withLock {
                 val runtime = selected(context) ?: return@withLock null
                 val linux = runtime as? RuntimeEnvironment.IndependentLinux
-                if (linux != null && operation in setOf("login-start", "login-state", "login-code", "login-cancel",
-                        "logout", "sandbox", "plugins", "plugin", "mcp-add", "mcp-remove")) return@withLock null
                 val use = linux?.let { LinuxEnvironmentLease.use(context, it.distro) }
                 try {
                 val host = LocalServerManager.ensureRustHost(context)
@@ -307,13 +311,21 @@ object RustClaudeRuntime {
                 }
                 fun plan(): JSONObject {
                     val dir = if (cwd.isNullOrBlank()) home else workspace()
-                    check(linux == null) { "Linux CLI management requires a native execution record." }
+                    if (linux != null) return RustClaudeLinux.launch(linux,
+                        guestPath(context, runtime, cwd?.takeIf { it.isNotBlank() } ?: runtime.homePath))
                     val env = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
                     val executable = TermuxProcessEnvironment.resolveStdioExecutable(context,
                         runtime.bridgeRuntime()?.executables?.claude.orEmpty().ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }, dir, env)
                     check(!TermuxProcessEnvironment.isGlibcExecutable(executable))
                     return JSONObject().put("argv_prefix", JSONArray(listOf(executable.absolutePath)))
                         .put("cwd", dir.absolutePath).put("env", JSONObject(env))
+                }
+                fun control(path: String, timeout: Long, wrap: (JSONObject) -> JSONObject = { it }): JSONObject {
+                    val launch = plan()
+                    return if (linux == null) host.call(path, wrap(launch), timeout)
+                    else RustClaudeLinux.management(context, linux, host, launch) { native ->
+                        host.call(path, wrap(native), timeout)
+                    }
                 }
                 fun remember(key: String, value: JSONObject): JSONObject =
                     value.also { revisions[runtime.identity.id + ":" + key] = host.generation to it }
@@ -346,16 +358,16 @@ object RustClaudeRuntime {
                     "login-start" -> {
                         val method = args.getString("method")
                         require(method in setOf("claudeai", "console"))
-                        host.call("/api/local/claude/control/login", JSONObject().put("method", method).put("plan", plan()), 110)
+                        control("/api/local/claude/control/login", 110) { JSONObject().put("method", method).put("plan", it) }
                             .also { result ->
                                 val id = result.getJSONObject("login").getString("login_id")
-                                nativeLogin = id to host.generation
+                                nativeLogin = Triple(id, host.generation, runtime.identity.id)
                             }
                     }
                     "login-state", "login-code", "login-cancel" -> {
                         val id = args.getString("id")
                         require(id.toLongOrNull()?.let { it > 0 } == true)
-                        check(nativeLogin == (id to host.generation)) { "Claude 登录会话已失效，请重新登录。" }
+                        check(nativeLogin == Triple(id, host.generation, runtime.identity.id)) { "Claude 登录会话已失效，请重新登录。" }
                         val path = "/api/local/claude/control/login/" + id
                         when (operation) {
                             "login-state" -> host.call(path)
@@ -363,8 +375,16 @@ object RustClaudeRuntime {
                             else -> host.call(path + "/cancel", JSONObject()).also { nativeLogin = null }
                         }
                     }
-                    "logout" -> host.call("/api/local/claude/control/logout", plan(), 40)
-                    "sandbox" -> {
+                    "logout" -> control("/api/local/claude/control/logout", 40)
+                    "sandbox" -> if (linux != null) {
+                        val settings = host.call("/api/local/claude/control/settings/read", configBody)
+                        val probe = linux.executeArgv(listOf("/bin/sh", "-c", RustClaudeLinux.SANDBOX_PROBE), timeoutSeconds = 25)
+                        val verified = probe.exitCode == 0 && probe.output.trim() == "agclio-boundary"
+                        JSONObject().put("success", true)
+                            .put("enabled", settings.optJSONObject("settings")?.optJSONObject("sandbox")?.optBoolean("enabled") == true)
+                            .put("available", verified).put("verified", verified)
+                            .apply { if (!verified) put("reason", "Guest bubblewrap/socat or namespace isolation probe failed.") }
+                    } else {
                         val env = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
                         fun executable(name: String): String? = runCatching {
                             TermuxProcessEnvironment.resolveStdioExecutable(context, name, home, env)
@@ -390,15 +410,20 @@ object RustClaudeRuntime {
                             remember("settings", JSONObject().put("revision", it.getString("revision")).put("settings", desired))
                         }
                     }
-                    "plugins" -> host.call("/api/local/claude/control/plugins", plan(), 200)
+                    "plugins" -> if (linux == null) control("/api/local/claude/control/plugins", 200)
+                    else {
+                        val plugins = control("/api/local/claude/control/catalog/plugins", 130)
+                        val marketplaces = control("/api/local/claude/control/catalog/marketplaces", 70)
+                        plugins.put("marketplaces", marketplaces.getJSONArray("marketplaces"))
+                    }
                     "plugin" -> {
                         val action = args.getString("action")
                         require(action in setOf("install", "uninstall", "enable", "disable", "update", "marketplace-add", "marketplace-remove", "marketplace-update"))
-                        host.call("/api/local/claude/control/plugins/$action", args.getJSONObject("body").put("plan", plan()), 320)
+                        control("/api/local/claude/control/plugins/$action", 320) { args.getJSONObject("body").put("plan", it) }
                     }
                     "mcp-add", "mcp-remove" -> {
                         val scope = args.optString("scope").ifBlank { if (operation == "mcp-add") "user" else "" }
-                        val body = JSONObject().put("plan", plan()).put("name", args.getString("name")).put("scope", scope)
+                        val body = JSONObject().put("name", args.getString("name")).put("scope", scope)
                         if (operation == "mcp-add") {
                             val transport = args.optString("transport", "stdio")
                             val value = JSONObject().put("type", transport)
@@ -408,7 +433,7 @@ object RustClaudeRuntime {
                             body.put("config", value)
                         }
                         val action = if (operation == "mcp-add") "add" else "remove"
-                        host.call("/api/local/claude/control/mcp/$action", body, 80)
+                        control("/api/local/claude/control/mcp/$action", 80) { body.put("plan", it) }
                     }
                     "memory", "save-memory" -> {
                         val scope = args.getString("scope")
@@ -535,7 +560,30 @@ object RustClaudeRuntime {
         gate.withLock {
             val runtime = selected(context) ?: return@withLock null
             if (runtime is RuntimeEnvironment.IndependentLinux) {
-                if (operation != "status") return@withLock null
+                if (operation != "status") {
+                    val use = LinuxEnvironmentLease.use(context, runtime.distro)
+                    try {
+                        val host = LocalServerManager.ensureRustHost(context)
+                        check("claude-stream-preview" in host.capabilities)
+                        val config = File(hostHome(context, runtime), ".claude")
+                        check(config.isDirectory || config.mkdirs())
+                        check(config.canonicalFile == config.absoluteFile)
+                        if (operation == "settings") return@withLock host.call("/api/local/claude/control/settings/read",
+                            JSONObject().put("config_dir", config.absolutePath)).toString()
+                        val guestCwd = guestPath(context, runtime, cwd?.takeIf { it.isNotBlank() } ?: runtime.homePath)
+                        val plan = RustClaudeLinux.launch(runtime, guestCwd)
+                        val result = RustClaudeLinux.management(context, runtime, host, plan) {
+                            host.call("/api/local/claude/control/query/$operation", it, 110)
+                        }
+                        if (operation == "info") {
+                            val settings = host.call("/api/local/claude/control/settings/read", JSONObject().put("config_dir", config.absolutePath))
+                            val mode = settings.optJSONObject("settings")?.optJSONObject("permissions")?.optString("defaultMode")
+                            result.put("default_mode", mode?.takeIf { it.isNotBlank() && it != "bypassPermissions" } ?: "auto")
+                        }
+                        check(selected(context)?.identity == runtime.identity && LocalServerManager.isCurrentRustHost(host))
+                        return@withLock result.toString()
+                    } finally { use.close() }
+                }
                 val executable = try { RustClaudeLinux.executable(runtime) } catch (_: java.io.IOException) {
                     return@withLock JSONObject().put("success", true).put("installed", false).toString()
                 }

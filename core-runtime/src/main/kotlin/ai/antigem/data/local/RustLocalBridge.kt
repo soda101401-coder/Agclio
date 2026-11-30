@@ -134,7 +134,7 @@ object RustLocalBridge {
             check(isAlive) { "Rust host is unavailable" }
             val request = Request.Builder().url(baseUrl + path).header(authHeaderName, "1")
             if (body != null) request.post(body.toString().toRequestBody("application/json".toMediaType()))
-            val client = timeoutSeconds?.let { hostClient.newBuilder().callTimeout(it, TimeUnit.SECONDS).build() } ?: hostClient
+            val client = timeoutSeconds?.let { hostClient.newBuilder().callTimeout(it, TimeUnit.SECONDS).readTimeout(it, TimeUnit.SECONDS).build() } ?: hostClient
             return client.newCall(request.build()).execute().use { response ->
                 val result = JSONObject(response.body?.string().orEmpty())
                 check(response.isSuccessful && result.optBoolean("success")) {

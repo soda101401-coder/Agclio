@@ -7,6 +7,31 @@ import org.json.JSONObject
 
 /** Reuse the existing Guest plan and durable Runtime Core stdio records. */
 internal object RustClaudeLinux {
+    // Same disposable read-only and namespace boundary as the legacy Go
+    // probe, but compare the namespaces within the selected guest.
+    val SANDBOX_PROBE = """set -eu
+command -v bwrap >/dev/null
+command -v socat >/dev/null
+d=${'$'}(mktemp -d /tmp/agclio-claude-sandbox.XXXXXX)
+trap 'rm -rf "${'$'}d"' EXIT
+printf original > "${'$'}d/canary"
+mnt=${'$'}(readlink /proc/self/ns/mnt)
+net=${'$'}(readlink /proc/self/ns/net)
+test -n "${'$'}mnt"
+test -n "${'$'}net"
+out=${'$'}(bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --unshare-net --ro-bind "${'$'}d" "${'$'}d" -- /bin/sh -c 'set -eu
+test "${'$'}(cat "${'$'}1")" = original
+if (printf changed > "${'$'}1") 2>/dev/null; then exit 11; fi
+mnt="${'$'}(readlink /proc/self/ns/mnt)"
+net="${'$'}(readlink /proc/self/ns/net)"
+test -n "${'$'}mnt" && test "${'$'}mnt" != "${'$'}2"
+test -n "${'$'}net" && test "${'$'}net" != "${'$'}3"
+printf agclio-boundary' agclio "${'$'}d/canary" "${'$'}mnt" "${'$'}net")
+test "${'$'}out" = agclio-boundary
+test "${'$'}(cat "${'$'}d/canary")" = original
+printf agclio-boundary
+""".trimIndent()
+
     fun root(context: Context, runtime: RuntimeEnvironment.IndependentLinux): File =
         LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
 
@@ -57,6 +82,60 @@ internal object RustClaudeLinux {
             .put("cwd", native.cwd).put("env", JSONObject(native.environment.associate {
                 it.substringBefore('=') to it.substringAfter('=')
             }))
+    }
+
+    /**
+     * Each independent CLI subprocess has its own runtime record. A successful
+     * login HTTP reply does not release its lease: observe native completion.
+     */
+    fun management(context: Context, runtime: RuntimeEnvironment.IndependentLinux,
+                   host: RustLocalBridge.Session, plan: JSONObject,
+                   invoke: (JSONObject) -> JSONObject): JSONObject {
+        val lease = LinuxEnvironmentLease.use(context, runtime.distro)
+        val id = RustTerminalRuntime.newId()
+        try {
+            val executor = checkNotNull(runtime.executorSelection().executor).id
+            RustTerminalRuntime.createStdioRecord(context, id, lease.supervisorUseLock())
+            lease.arm("stdio", id, executor)
+            plan.put("execution_id", id)
+        } catch (failure: Exception) {
+            lease.close()
+            throw failure
+        }
+        try {
+            return invoke(plan)
+        } finally {
+            // A transport failure may occur while Rust still owns the command.
+            // Do not close the ticket until native cleanup or a sealed
+            // non-launch is confirmed.
+            Thread({
+                try {
+                    var uncertain = 0
+                    while (true) {
+                        val status = runCatching { RustTerminalRuntime.inspectStdio(context, id) }.getOrNull()
+                        val code = status?.exitCode
+                        if (code != null && LinuxEnvironmentLease.confirmed(context, id, code, true)) {
+                            lease.complete(true)
+                            break
+                        }
+                        if (status == null && host.isAlive) {
+                            val sealed = runCatching {
+                                host.call("/api/local/claude/control/abandon-record", JSONObject().put("execution_id", id), 4)
+                                    .let { it.optBoolean("unstarted") && it.optString("execution_id") == id }
+                            }.getOrDefault(false)
+                            if (sealed) {
+                                lease.abandonClaudeBeforeLaunch(id)
+                                break
+                            }
+                        }
+                        if (!host.isAlive || status == null || status.phase.terminal) {
+                            if (++uncertain >= 15) { lease.close(); break }
+                        } else uncertain = 0
+                        Thread.sleep(2000)
+                    }
+                } catch (_: Exception) { lease.close() }
+            }, "claude-linux-control-lease").apply { isDaemon = true; start() }
+        }
     }
 
     /** The ticket outlives the socket and remains durable on ambiguous startup. */

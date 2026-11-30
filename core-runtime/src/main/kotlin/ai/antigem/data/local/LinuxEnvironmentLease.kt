@@ -127,6 +127,23 @@ internal object LinuxEnvironmentLease {
                 runCatching { Files.deleteIfExists(stage) }
             }
         }
+        /** The Claude control host sealed this exact unused record while holding
+         * its admission gate. No native supervisor was started or may start.
+         * This is distinct from a supervisor cleanup receipt. */
+        internal fun abandonClaudeBeforeLaunch(recordId: String) = synchronized(lock) {
+            check(!closed && armed)
+            val owned = liveTickets[File(directory, ticket).toPath()]
+            require(owned != null && owned.transport == "stdio" && owned.id == recordId)
+            val app = checkNotNull(directory.parentFile?.parentFile?.parentFile)
+            val record = File(app, "files/runtime-stdio/$recordId")
+            val seal = File(record, "claude-unstarted")
+            require(record.canonicalFile == record && Files.isRegularFile(seal.toPath(), NOFOLLOW_LINKS) &&
+                Files.size(seal.toPath()) == recordId.length.toLong() && seal.readText() == recordId &&
+                record.list()?.toSet() == setOf("environment-use", "claude-unstarted"))
+            Files.delete(File(directory, ticket).toPath())
+            close()
+        }
+
         /** Only call after the Rust supervisor has exited and its terminal
          * status matches. A 125 exit is reserved/ambiguous and not proof. */
         fun complete(confirmed: Boolean) = synchronized(lock) {

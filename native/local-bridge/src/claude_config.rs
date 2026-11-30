@@ -148,19 +148,38 @@ async fn plugin_action(host:ControlHost,action:String,req:Plugin)->io::Result<Va
 async fn plugin_route(State(host):State<ControlHost>,Path(action):Path<String>,Json(req):Json<Plugin>)->Response {
     outcome(tokio::spawn(plugin_action(host,action,req)).await)
 }
-async fn plugins(host:ControlHost,plan:Plan)->io::Result<Value> {
-    let _permit=permit(&host)?;
-    let (code,out)=cli(&host,&plan,&["plugin","list","--json","--available"],Duration::from_secs(120)).await?;
+async fn plugin_list(host:&ControlHost,plan:&Plan)->io::Result<Value> {
+    let (code,out)=cli(host,plan,&["plugin","list","--json","--available"],Duration::from_secs(120)).await?;
     if code!=0 {return Err(invalid("Native plugin list failed"));}
     let plugins:Value=serde_json::from_slice(&out)?;
     if !plugins["installed"].is_array()||!plugins["available"].is_array() {
         return Err(invalid("Unrecognized native plugin list schema"));
     }
-    let (code,out)=cli(&host,&plan,&["plugin","marketplace","list","--json"],Duration::from_secs(60)).await?;
+    Ok(plugins)
+}
+async fn marketplace_list(host:&ControlHost,plan:&Plan)->io::Result<Value>{
+    let (code,out)=cli(host,plan,&["plugin","marketplace","list","--json"],Duration::from_secs(60)).await?;
     if code!=0 {return Err(invalid("Native marketplace list failed"));}
     let markets:Value=serde_json::from_slice(&out)?;
     if !markets.is_array() {return Err(invalid("Unrecognized native marketplace schema"));}
+    Ok(markets)
+}
+async fn plugins(host:ControlHost,plan:Plan)->io::Result<Value>{
+    let _permit=permit(&host)?;
+    if plan.execution_id.is_some(){return Err(invalid("Linux catalogs need separate execution records"));}
+    let plugins=plugin_list(&host,&plan).await?;
+    let markets=marketplace_list(&host,&plan).await?;
     Ok(json!({"success":true,"plugins":plugins,"marketplaces":markets}))
+}
+async fn plugin_catalog(State(host):State<ControlHost>,Path(kind):Path<String>,Json(plan):Json<Plan>)->Response{
+    outcome(tokio::spawn(async move{
+        let _permit=permit(&host)?;
+        match kind.as_str(){
+            "plugins"=>Ok(json!({"success":true,"plugins":plugin_list(&host,&plan).await?})),
+            "marketplaces"=>Ok(json!({"success":true,"marketplaces":marketplace_list(&host,&plan).await?})),
+            _=>Err(invalid("Unknown plugin catalog")),
+        }
+    }).await)
 }
 async fn plugins_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Response {
     outcome(tokio::spawn(plugins(host,plan)).await)
@@ -343,6 +362,7 @@ pub(super) fn routes()->Router<ControlHost> {
     Router::new()
         .route("/api/local/claude/control/mcp/{action}",post(mcp_route))
         .route("/api/local/claude/control/plugins",post(plugins_route))
+        .route("/api/local/claude/control/catalog/{kind}",post(plugin_catalog))
         .route("/api/local/claude/control/plugins/{action}",post(plugin_route))
         .route("/api/local/claude/control/settings/read",post(settings_read))
         .route("/api/local/claude/control/settings/patch",post(settings_patch))
