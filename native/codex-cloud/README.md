@@ -75,3 +75,9 @@ legacy task API.
 ## Android management integration
 
 Settings > Codex > Cloud Codex now uses the native catalog (saved environments and latest cloud threads, plus paginated read-only history bound to the same account and runtime generation). Legacy tasks are a separate opt-in management page without browser redirects. The native helper may resolve the selected runtime's existing official account configuration through the upstream Codex config/login manager, without returning tokens to Android. The helper must be explicitly deployed by the component owner at the selected runtime's `~/.local/bin/agclio-codex-cloud`; Android packaging, live chat routing and authenticated device verification remain separate gates. No automatic fallback to legacy tasks or browser.
+
+## Native conversation entry and deployment
+
+The Codex workspace picker opens the same native cloud management page. Selecting a saved environment prepares a separate native Cloud Thread; existing threads support text submission, live Attach, interruption and paged history. No local thread is created. The client persists an account/thread-scoped pending message ID before admission, reconciles against native history and never retries automatically. Live events are not durable history. Unmapped requests are not auto-approved.
+
+An optional Android ARM64 helper may be staged in the existing `rustRuntimeJniDir/arm64-v8a/libagclio_codex_cloud.so` directory using `native/codex-cloud/build-android.sh` after generating and reviewing the Cargo lockfile. Android uses this signed package executable in the native runtime; independent Linux uses the matching guest helper at `~/.local/bin/agclio-codex-cloud`. These paths do not interchange Bionic and glibc binaries. No automatic installation or fallback to an incompatible runtime. The Android build has not been verified; no CI changes trigger a build.

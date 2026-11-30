@@ -2,6 +2,13 @@ package ai.antigem.data.agent.codex
 
 import android.content.Context
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.RuntimeEnvironmentType
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.collect
+import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -18,48 +25,166 @@ class CodexNativeCloudManager(context: Context) {
         val environments: List<Environment>, val threads: List<Thread>,
         internal val accountId: String, internal val generation: Long,
     )
-    data class HistoryItem(val kind: String, val text: String)
+    data class HistoryItem(val kind: String, val text: String, val clientId: String? = null)
     data class HistoryPage(val items: List<HistoryItem>, val nextCursor: String?)
 
+    class Session internal constructor(val thread: Thread, internal val catalog: Catalog, val prepared: Boolean)
+    data class Admission(val turnId: String?, val kind: String)
+    data class LiveEvent(val kind: String, val turnId: String? = null, val text: String? = null)
+    class PendingSubmission : IllegalStateException()
     class Unavailable : IllegalStateException()
     class RuntimeChanged : IllegalStateException()
 
-    private suspend fun request(operation: JsonObject, catalog: Catalog? = null): Pair<JsonObject, Long> =
+    private suspend fun client(catalog: Catalog?): Pair<NativeCodexCloudClient, Long> =
         withContext(Dispatchers.IO) {
             val binding = RustCodexRuntime.binding(app) ?: throw Unavailable()
             if (catalog != null && catalog.generation != binding.generation) throw RuntimeChanged()
             val runtime = binding.runtime
+            val packaged = File(app.applicationInfo.nativeLibraryDir, "libagclio_codex_cloud.so")
+            val candidate = if (runtime.identity.type == RuntimeEnvironmentType.ANDROID_NATIVE && packaged.canExecute())
+                packaged.absolutePath else "${runtime.homePath}/.local/bin/agclio-codex-cloud"
             val helper = try {
-                runtime.resolveExecutable("${runtime.homePath}/.local/bin/agclio-codex-cloud",
-                    runtime.homePath, binding.environment)
+                runtime.resolveExecutable(candidate, runtime.homePath, binding.environment)
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { throw Unavailable() }
-            val client = NativeCodexCloudClient(runtime, helper,
-                binding.environment + ("CODEX_HOME" to "${runtime.homePath}/.codex"))
-            val result = withTimeout(180_000L) {
-                client.call(operation, expectedAccountId = catalog?.accountId)
-            }
-            if (RustCodexRuntime.activeGeneration(app) != binding.generation) throw RuntimeChanged()
-            (result["data"] as? JsonObject ?: error("invalid_cloud_response")) to binding.generation
+            NativeCodexCloudClient(runtime, helper,
+                binding.environment + ("CODEX_HOME" to "${runtime.homePath}/.codex")) to binding.generation
         }
+
+    private fun checkGeneration(generation: Long) {
+        if (RustCodexRuntime.activeGeneration(app) != generation) throw RuntimeChanged()
+    }
+
+    private suspend fun request(operation: JsonObject, catalog: Catalog? = null): Pair<JsonObject, Long> {
+        val (client, generation) = client(catalog)
+        val result = withTimeout(180_000L) {
+            client.call(operation, expectedAccountId = catalog?.accountId)
+        }
+        checkGeneration(generation)
+        return (result["data"] as? JsonObject ?: error("invalid_cloud_response")) to generation
+    }
 
     suspend fun catalog(): Catalog {
         val (data, generation) = request(buildJsonObject { put("type", "catalog") })
         return parseCatalog(data, generation)
     }
 
-    suspend fun history(catalog: Catalog, threadId: String, cursor: String? = null): HistoryPage {
-        require(catalog.threads.any { it.id == threadId }) { "Unknown cloud conversation" }
+    fun open(catalog: Catalog, threadId: String): Session =
+        Session(catalog.threads.single { it.id == threadId }, catalog, false)
+
+    suspend fun start(catalog: Catalog, environmentId: String): Session {
+        require(catalog.environments.any { it.id == environmentId })
         val (data, _) = request(buildJsonObject {
-            put("type", "items"); put("thread_id", threadId)
-            cursor?.let { put("cursor", it) }
+            put("type", "start"); put("environment_id", environmentId)
         }, catalog)
-        return parseHistory(data, threadId)
+        val thread = parseThread(data["thread"] as? JsonObject ?: error("invalid_cloud_thread"))
+        return Session(thread, catalog, true)
+    }
+
+    suspend fun history(catalog: Catalog, threadId: String, cursor: String? = null): HistoryPage =
+        history(open(catalog, threadId), cursor)
+
+    suspend fun history(session: Session, cursor: String? = null): HistoryPage {
+        val (data, _) = request(buildJsonObject {
+            put("type", "items"); put("thread_id", session.thread.id)
+            cursor?.let { put("cursor", it) }
+        }, session.catalog)
+        val page = parseHistory(data, session.thread.id)
+        val pending = pendingId(session)
+        if (pending != null && page.items.any { it.clientId == pending }) clearPending(session, pending)
+        return page
+    }
+
+    // The durable journal records only an account/thread-scoped client message ID.
+    // It is written before submission; an unknown outcome is never blindly retried.
+    private val journal = app.getSharedPreferences("codex_cloud_pending", Context.MODE_PRIVATE)
+    private fun journalKey(session: Session): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest((session.catalog.accountId + "\u0000" + session.thread.id).toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    fun pendingId(session: Session): String? = journal.getString(journalKey(session), null)
+
+    private fun clearPending(session: Session, id: String) = synchronized(journalLock) {
+        val key = journalKey(session)
+        if (journal.getString(key, null) == id) {
+            check(journal.edit().remove(key).commit()) { "cloud_journal_write_failed" }
+        }
+    }
+
+    suspend fun send(session: Session, text: String): Admission = withContext(Dispatchers.IO) {
+        require(text.isNotBlank() && text.toByteArray().size <= 256 * 1024)
+        val id = synchronized(journalLock) {
+            val key = journalKey(session)
+            if (journal.getString(key, null) != null) throw PendingSubmission()
+            UUID.randomUUID().toString().also {
+                check(journal.edit().putString(key, it).commit()) { "cloud_journal_write_failed" }
+            }
+        }
+        // For existing threads activate only on an explicit send, not when opening history.
+        // Prewarm already returned the initial configuration for a new thread.
+        try {
+            if (!session.prepared) request(buildJsonObject {
+                put("type", "activate"); put("thread_id", session.thread.id)
+            }, session.catalog)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            // No user-message RPC was dispatched.
+            clearPending(session, id)
+            throw failure
+        }
+        val (data, _) = request(buildJsonObject {
+            put("type", "send"); put("thread_id", session.thread.id)
+            put("message_id", id); put("text", text)
+        }, session.catalog)
+        check(data.string("thread_id") == session.thread.id && data.string("message_id") == id) {
+            "invalid_admission_scope"
+        }
+        val outcome = data["outcome"] as? JsonObject ?: error("invalid_admission")
+        val kind = outcome.string("type") ?: error("invalid_admission_kind")
+        check(kind in setOf("started", "steered", "queued", "duplicate")) { "invalid_admission_kind" }
+        val turn = (outcome["turn"] as? JsonObject)?.string("id") ?: outcome.string("turn_id")
+        clearPending(session, id)
+        Admission(turn, kind)
+    }
+
+    suspend fun interrupt(session: Session, turnId: String) {
+        request(buildJsonObject {
+            put("type", "interrupt"); put("thread_id", session.thread.id); put("turn_id", turnId)
+        }, session.catalog)
+    }
+
+    fun live(session: Session): Flow<LiveEvent> = flow {
+        val (client, generation) = client(session.catalog)
+        client.exchange(buildJsonObject {
+            put("type", "attach"); put("thread_id", session.thread.id)
+        }, expectedAccountId = session.catalog.accountId).collect { frame ->
+            checkGeneration(generation)
+            val type = frame.string("type")
+            if (type == "error") throw NativeCodexCloudClient.CloudFailure(frame.string("code") ?: "unknown_error")
+            if (type == "attached") {
+                check(frame.string("thread_id") == session.thread.id)
+                emit(LiveEvent("attached"))
+            } else if (type == "event") {
+                val event = frame.string("event") ?: error("invalid_cloud_event")
+                if (frame.string("thread_id") != null) check(frame.string("thread_id") == session.thread.id)
+                val data = frame["data"] as? JsonObject
+                val turn = data?.string("turn_id") ?: data?.string("id")
+                emit(LiveEvent(event, turn, data?.string("delta")))
+            }
+        }
     }
 
     companion object {
+        private val journalLock = Any()
         private fun JsonObject.string(key: String): String? =
             (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.takeIf { it.isNotBlank() }
+
+        internal fun parseThread(thread: JsonObject): Thread {
+            val id = thread.string("id") ?: error("invalid_thread_id")
+            return Thread(id, thread.string("name") ?: thread.string("preview") ?: id,
+                thread.string("model"), (thread["status"] as? JsonObject)?.string("type"))
+        }
 
         internal fun parseCatalog(data: JsonObject, generation: Long): Catalog {
             val account = data.string("account_id") ?: error("invalid_cloud_account")
@@ -72,9 +197,7 @@ class CodexNativeCloudManager(context: Context) {
             val threadPage = data["threads"] as? JsonObject ?: error("invalid_threads")
             val threads = (threadPage["data"] as? JsonArray ?: error("invalid_thread_page")).map { value ->
                 val thread = value as? JsonObject ?: error("invalid_thread")
-                val id = thread.string("id") ?: error("invalid_thread_id")
-                Thread(id, thread.string("name") ?: thread.string("preview") ?: id,
-                    thread.string("model"), (thread["status"] as? JsonObject)?.string("type"))
+                parseThread(thread)
             }.distinctBy { it.id }
             return Catalog(environments, threads, account, generation)
         }
@@ -95,7 +218,7 @@ class CodexNativeCloudManager(context: Context) {
                         .mapNotNull { (it as? JsonObject)?.string("path") }.joinToString("\n")
                     else -> ""
                 }
-                HistoryItem(type, content.take(80_000))
+                HistoryItem(type, content.take(80_000), item?.string("client_id"))
             }
             return HistoryPage(items, data.string("next_cursor"))
         }

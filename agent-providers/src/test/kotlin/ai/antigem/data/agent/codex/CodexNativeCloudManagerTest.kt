@@ -32,4 +32,11 @@ class CodexNativeCloudManagerTest {
     fun rejectsHistoryFromAnotherThread() {
         CodexNativeCloudManager.parseHistory(Json.parseToJsonElement("""{"thread_id":"other","data":[]}""").jsonObject, "thread_1")
     }
+
+    @Test fun preservesClientMessageIdentityForReconciliation() {
+        val data = Json.parseToJsonElement("""{"thread_id":"thread_1","data":[{"summary":{"type":"user_message","client_id":"message_1","content":[{"type":"text","text":"hello"}]}}]}""").jsonObject
+        val history = CodexNativeCloudManager.parseHistory(data, "thread_1")
+        assertEquals("message_1", history.items.single().clientId)
+        assertEquals("hello", history.items.single().text)
+    }
 }

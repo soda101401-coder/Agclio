@@ -33,7 +33,7 @@
     <string name="codex_native_cloud_runtime_changed">Codex runtime changed; refresh the cloud list</string>
     <string name="codex_native_cloud_ready">Cloud connected</string>
     <string name="codex_native_cloud_pending">Not connected</string>
-    <string name="codex_native_cloud_readonly">Environment lists and conversation history are read-only. New conversations and live chat are not connected yet.</string>
+    <string name="codex_native_cloud_readonly">Choose a saved environment to start a cloud conversation. Cloud conversations remain separate from local Codex.</string>
     <string name="codex_native_cloud_failed">Cloud connection or request failed. Check the account and native component.</string>
     <string name="codex_native_cloud_history_order">Cloud history, newest first.</string>
     <string name="codex_native_cloud_no_history">No history items returned</string>
@@ -43,4 +43,13 @@
     <string name="codex_native_cloud_files">Files changed</string>
     <string name="codex_native_cloud_other_item">Other cloud event</string>
     <string name="codex_native_cloud_more_history">Load older history</string>
+    <string name="codex_native_cloud_workspace_entry">Open native cloud environments and conversations</string>
+    <string name="codex_native_cloud_start_unknown">Cloud conversation preparation failed or its outcome is unknown. Refresh before starting again.</string>
+    <string name="codex_native_cloud_live">Live connection</string>
+    <string name="codex_native_cloud_detached">Live connection detached</string>
+    <string name="codex_native_cloud_unsupported">A cloud event or request is not yet supported. Use the official client for approvals.</string>
+    <string name="codex_native_cloud_unknown">Message admission is uncertain. Refresh history to reconcile the original message; it will not be sent again automatically.</string>
+    <string name="codex_native_cloud_send">Send to cloud</string>
+    <string name="codex_native_cloud_interrupt">Interrupt cloud turn</string>
+    <string name="codex_native_cloud_interrupt_ack">Interrupt acknowledged. Wait for the server to report the turn status.</string>
 </resources>

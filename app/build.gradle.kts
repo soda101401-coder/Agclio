@@ -170,7 +170,7 @@ android {
       jniLibs {
         if (!isX86 || rustRuntimeJniDir != null) useLegacyPackaging = true
         keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libagclio_proot*.so")
-        if (rustRuntimeJniDir != null) keepDebugSymbols += setOf("**/libagclio_runtime_core.so", "**/libagclio_local_bridge.so")
+        if (rustRuntimeJniDir != null) keepDebugSymbols += setOf("**/libagclio_runtime_core.so", "**/libagclio_local_bridge.so", "**/libagclio_codex_cloud.so")
       }
       resources {
         excludes += "/META-INF/{AL2.0,LGPL2.1}"
