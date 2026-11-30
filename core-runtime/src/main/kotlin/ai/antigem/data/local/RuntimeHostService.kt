@@ -392,7 +392,8 @@ class RuntimeHostService : Service() {
                 else RuntimeEnvironments.independentLinux(this, distro, policy)
             val owned = runtime as RuntimeEnvironment.Owned
             val linux = owned as? RuntimeEnvironment.IndependentLinux
-            lease = linux?.let { LinuxEnvironmentLease.use(this, it.distro) }
+            lease = if (linux != null) LinuxEnvironmentLease.use(this, linux.distro)
+                else LinuxEnvironmentLease.useTermux(this)
             val plan = if (linux == null) AndroidHostRuntime.terminalLaunch(this, cwd)
                 else linux.plan(RuntimeLaunchRequest(linux.terminalArgv(),
                     cwd?.let { RuntimeEnvironments.projectPathForRuntime(this, linux, it) } ?: linux.homePath))
@@ -400,7 +401,7 @@ class RuntimeHostService : Service() {
             if (entry.stop || destroyed) { phase = RuntimeHostPhase.CANCELLED; return }
             val id = RustTerminalRuntime.newId()
             recordId = id
-            lease?.arm("pty", id, executor)
+            lease?.arm("pty", id, if (linux == null) "android" else executor)
             journal.write(entry.session.copy(executionId = id, executor = executor))
             val handle = RuntimeExecutions.start(id, runtime.id, RuntimeExecutionOwner(RuntimeExecutionRole.HOST_PTY)) {
                 RustProcessRuntime.start(this, listOf(plan.executable) + plan.args.drop(1), java.io.File(plan.cwd),
