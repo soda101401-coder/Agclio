@@ -19,14 +19,30 @@ internal object LinuxCompatibility {
         return Stamp(file.absolutePath, runCatching { file.canonicalPath }.getOrNull(),
             file.length(), file.lastModified(), stat?.st_dev, stat?.st_ino, stat?.st_ctime)
     }
-    private fun rootFiles(root: File) = arrayOf(root, File(root.parentFile, "image"),
-        File(root, "etc/os-release"), File(root, "usr/bin/env"), File(root, "bin/sh"),
-        File(root, "lib/ld-linux-aarch64.so.1"), File(root, "lib64/ld-linux-aarch64.so.1"),
-        File(root, "lib/ld-musl-aarch64.so.1"), File(root, "lib/aarch64-linux-gnu/libc.so.6"), File(root, "lib64/libc.so.6"))
+    private fun rootFiles(root: File) = LinuxRootfsIdentity.keyFiles(root).toTypedArray()
     private fun prootKey(root: File, executor: File, loader: File) = key(*rootFiles(root), executor, loader,
         File(executor.parentFile, "libagclio_proot_talloc.so"), File(executor.parentFile, "libagclio_proot_shmem.so"), File(executor.parentFile, "libagclio_runtime_core.so"))
     private val crestModes = ConcurrentHashMap<Key, LinuxExecutorMode>()
     internal class ProbeCleanupUncertain(message: String) : java.io.IOException(message)
+    internal class HostProbeFailed(message: String) : java.io.IOException(message)
+    private val hostChecks = ConcurrentHashMap<Key, Boolean>()
+
+    internal data class ProbeObservation(val output: String, val exitCode: Int?, val timedOut: Boolean = false) {
+        val passed get() = !timedOut && exitCode == 0
+        fun marker(value: String) = passed && output.lineSequence().any { it == value }
+        fun detail() = (if (timedOut) "timeout" else "exit=" + exitCode) + ": " + output.takeLast(384)
+    }
+
+    fun hostCheck(context: Context, executor: LinuxExecutor, files: List<File>, plan: LocalPtyLaunch) {
+        val key = key(*(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
+        hostChecks.computeIfAbsent(key) {
+            val result = probe(context, plan)
+            val ok = if (executor == LinuxExecutor.CREST)
+                result.marker("  filter RET_ERRNO    WORKS") else result.passed
+            if (!ok) throw HostProbeFailed("Host " + executor.id + " preflight: " + result.detail())
+            true
+        }
+    }
 
     enum class HardLinks { UNKNOWN, AVAILABLE, UNAVAILABLE }
     enum class Capability { UNKNOWN, AVAILABLE, UNAVAILABLE }
@@ -81,13 +97,19 @@ internal object LinuxCompatibility {
         files.map(::stamp)
     )
 
-    fun crestMode(context: Context, root: File, executor: File, plan: LocalPtyLaunch): LinuxExecutorMode =
+    fun crestMode(context: Context, root: File, executor: File,
+        plan: (Boolean) -> LocalPtyLaunch): LinuxExecutorMode =
         crestModes.computeIfAbsent(key(*rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))) {
-            val output = probe(context, plan) ?: error("Crest seccomp or rootfs mapping probe failed")
-            when {
-                output.lineSequence().any { it == "crest-mode=file-backed" } -> LinuxExecutorMode.CREST_FILE_BACKED
-                output.lineSequence().any { it == "crest-mode=normal" } -> LinuxExecutorMode.CREST_NORMAL
-                else -> error("Crest probe did not report a mapping mode")
+            val backed = probe(context, plan(true))
+            if (backed.marker("agclio-crest=ready")) LinuxExecutorMode.CREST_FILE_BACKED
+            else {
+                // Each mode is separately supervised. Uncertain cleanup throws
+                // before a second mode (or another executor) can be tried.
+                val normal = probe(context, plan(false))
+                check(normal.marker("agclio-crest=ready")) {
+                    "Crest rootfs preflight: file-backed " + backed.detail() + "; normal " + normal.detail()
+                }
+                LinuxExecutorMode.CREST_NORMAL
             }
         }
 
@@ -96,22 +118,25 @@ internal object LinuxCompatibility {
         val key = prootKey(root, executor, loader)
         return environmentModes.computeIfAbsent(key) {
             val argv = listOf("/bin/sh", "-ec", filesystemProbe)
-            fun complete(output: String?) = output?.takeIf { it.lineSequence().any { line -> line == "agclio-filesystem=ready" } }
-            val normal = complete(probe(context, plan(false, null, argv)))
-            val compatible = normal == null
-            val output = normal ?: complete(probe(context, plan(true, null, argv)))
-                ?: error("PRoot could not run the Linux file and child-process probe")
+            val normal = probe(context, plan(false, null, argv))
+            val compatible = !normal.marker("agclio-filesystem=ready")
+            val selected = if (compatible) probe(context, plan(true, null, argv)) else normal
+            check(selected.marker("agclio-filesystem=ready")) {
+                "PRoot rootfs preflight: normal " + normal.detail() + "; compatible " + selected.detail()
+            }
+            val output = selected.output
             val native = hardLinkResult(output)
             // The extension is global to a tracer tree. Do not expose shared
             // project files to simulated links or silently migrate the rootfs.
             val simulated = if (native == HardLinks.UNAVAILABLE) {
                 try {
                     val backing = LinuxSystemBindings.hardlinkProbeDirectory(root)
-                    val result = complete(probe(context, plan(compatible, backing, argv)))
-                    // Only remove an empty directory; never discard a residual
-                    // backing chain after a timeout or failed cleanup.
-                    if (result != null) backing.delete()
-                    result?.let(::hardLinkResult) ?: HardLinks.UNKNOWN
+                    val result = probe(context, plan(compatible, backing, argv))
+                    // Only remove an empty directory; never discard residual backing.
+                    if (result.marker("agclio-filesystem=ready")) {
+                        backing.delete()
+                        hardLinkResult(result.output)
+                    } else HardLinks.UNKNOWN
                 } catch (failure: ProbeCleanupUncertain) {
                     throw failure
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -148,10 +173,18 @@ internal object LinuxCompatibility {
     }
 
     private fun passes(context: Context, plan: LocalPtyLaunch): Boolean =
-        probe(context, plan)?.lineSequence()?.any { it == "agclio-node=ready" } == true
+        probe(context, plan).marker("agclio-node=ready")
 
-    private fun probe(context: Context, plan: LocalPtyLaunch): String? {
-        val handle = AndroidHostRuntime.startStdio(context, plan, true)
+    private fun probe(context: Context, plan: LocalPtyLaunch): ProbeObservation {
+        val handle = try {
+            AndroidHostRuntime.startStdio(context, plan, true)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // A failed supervisor handshake/start handoff has no returned handle.
+            // Do not assume the process tree has already been reaped.
+            throw ProbeCleanupUncertain("Preflight supervisor startup failed: " + failure.message)
+        }
         val process = handle.process
         val captured = java.io.ByteArrayOutputStream()
         val reader = Thread {
@@ -176,17 +209,19 @@ internal object LinuxCompatibility {
                 }
                 reader.join(500)
                 if (reader.isAlive) throw ProbeCleanupUncertain("Preflight output did not close")
+                val output = synchronized(captured) { captured.toByteArray().decodeToString() }
                 Log.w("LinuxCompatibility", "Executor preflight timed out")
-                return null
+                return ProbeObservation(output, null, true)
             }
             reader.join(500)
             val output = synchronized(captured) { captured.toByteArray().decodeToString() }
             if (reader.isAlive) throw ProbeCleanupUncertain("Preflight output did not close; refusing retry")
-            if (process.exitValue() != 0) {
-                Log.w("LinuxCompatibility", "Executor preflight failed: exit=" + process.exitValue() +
-                    " output=" + output.takeLast(1024))
-                null
-            } else output
+            val result = ProbeObservation(output, process.exitValue())
+            if (!result.passed) Log.w("LinuxCompatibility", "Executor preflight failed: " + result.detail())
+            result
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw ProbeCleanupUncertain("Preflight interrupted; process cleanup not confirmed")
         } finally {
             try {
                 if (process.isAlive) handle.terminateTree()

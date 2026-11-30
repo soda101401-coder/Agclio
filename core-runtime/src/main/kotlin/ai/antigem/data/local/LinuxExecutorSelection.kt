@@ -3,7 +3,8 @@ package ai.antigem.data.local
 enum class LinuxExecutorPreference { AUTO, CREST, PROOT }
 enum class LinuxExecutorMode { CREST_FILE_BACKED, CREST_NORMAL, PROOT_NORMAL, PROOT_COMPATIBLE }
 enum class LinuxExecutorFailure {
-    ROOTFS_MISSING, HOST_ABI, SUPERVISOR_MISSING, EXECUTOR_MISSING,
+    ROOTFS_MISSING, ROOTFS_INCOMPATIBLE, HOST_ABI, SUPERVISOR_MISSING, EXECUTOR_MISSING,
+    EXECUTOR_INCOMPATIBLE, HOST_PROBE_FAILED,
     HARDLINK_METADATA, READ_ONLY_MAPPING, NATIVE_HARDLINKS, COMPONENT_MAPPING, PROBE_FAILED, PROBE_CLEANUP_UNCERTAIN
 }
 
@@ -11,7 +12,9 @@ data class LinuxExecutorRequirements(val readOnlyMappings: Boolean = false, val 
     val sharedTools: Set<SharedTool> = emptySet(), val sharedSdk: Boolean = false)
 data class LinuxExecutorAttempt(val executor: LinuxExecutor, val mode: LinuxExecutorMode? = null,
     val failure: LinuxExecutorFailure? = null, val detail: String? = null,
-    val probedCapabilities: Map<String, String> = emptyMap())
+    val probedCapabilities: Map<String, String> = emptyMap(),
+    /** null = not observed; true does not guarantee guest readiness. */
+    val hostReady: Boolean? = null)
 data class LinuxExecutorArtifact(val name: String, val path: String, val size: Long, val modified: Long)
 data class LinuxExecutorAvailability(
     val rootfsInstalled: Boolean, val arm64: Boolean, val rustPackaged: Boolean,
@@ -73,7 +76,7 @@ internal object LinuxExecutorSelector {
             attempts += result
             if (result.failure == null && result.mode != null) break
             if (result.failure in setOf(LinuxExecutorFailure.ROOTFS_MISSING, LinuxExecutorFailure.HOST_ABI,
-                    LinuxExecutorFailure.SUPERVISOR_MISSING, LinuxExecutorFailure.HARDLINK_METADATA,
+                    LinuxExecutorFailure.SUPERVISOR_MISSING, LinuxExecutorFailure.HARDLINK_METADATA, LinuxExecutorFailure.ROOTFS_INCOMPATIBLE,
                     LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN)) break
         }
         return LinuxExecutorSelection(preference, requirements, availability, attempts.toList())

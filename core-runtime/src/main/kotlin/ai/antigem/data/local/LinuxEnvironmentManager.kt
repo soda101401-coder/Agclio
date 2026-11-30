@@ -359,23 +359,6 @@ object LinuxEnvironmentManager {
     ): RuntimeExecutionHandle = RuntimeEnvironments.independentLinux(context, distro, policy, workspace)
         .start(RuntimeLaunchRequest(argv, redirectErrorStream = redirectErrorStream))
 
-    // The probe runs only a fixed no-op. The requested argv is executed once.
-    internal val crestProbeScript = """
-        crest=${'$'}1
-        rootfs=${'$'}2
-        probe=${'$'}(timeout 5 "${'$'}crest" --probe 2>&1) || { printf '%s\n' "${'$'}probe" >&2; exit 125; }
-        printf '%s\n' "${'$'}probe" | grep -q 'filter RET_ERRNO    WORKS' ||
-            { printf '%s\n' 'Crest-Chroot seccomp probe failed' "${'$'}probe" >&2; exit 125; }
-        if timeout 5 "${'$'}crest" --file-backed "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
-            printf '%s\n' 'crest-mode=file-backed'
-        elif timeout 5 "${'$'}crest" "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
-            printf '%s\n' 'crest-mode=normal'
-        else
-            printf '%s\n' 'Neither Crest-Chroot mapping mode can start this Linux environment.' >&2
-            exit 125
-        fi
-    """.trimIndent()
-
     // Only the existing app project directory is shared, never the entire app
     // HOME, component store or provider credentials. A distinct reserved mount
     // leaves old guest /workspace data and explicit ACP mappings untouched.
@@ -463,6 +446,7 @@ object LinuxEnvironmentManager {
         val availability = executorAvailability(context, distro)
         val root = rootfs(context, distro)
         return LinuxExecutorSelector.select(availability, preference, requirements) { executor ->
+            var hostReady: Boolean? = null
             try {
                 if (LinuxSystemBindings.hardlinkMetadata(root) != LinuxSystemBindings.HardlinkMetadata.CLEAR)
                     return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.HARDLINK_METADATA)
@@ -470,17 +454,40 @@ object LinuxEnvironmentManager {
                     return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.COMPONENT_MAPPING, detail = it)
                 }
                 val binaries = executorFiles(context, executor)
-                require(binaries.all { RuntimeElf.read(it)?.abi == "arm64-v8a" }) { "Executor ELF ABI mismatch" }
+                if (!binaries.all { runCatching { RuntimeElf.read(it)?.abi == "arm64-v8a" }.getOrDefault(false) })
+                    return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.EXECUTOR_INCOMPATIBLE,
+                        detail = "Host executor ELF ABI mismatch")
                 val binary = binaries.first()
+                if (executor == LinuxExecutor.PROOT &&
+                    (RuntimeElf.read(binary)?.libc != RuntimeLibc.BIONIC || RuntimeElf.read(binaries[1])?.interpreter != null))
+                    return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.EXECUTOR_INCOMPATIBLE,
+                        detail = "PRoot host ELF role mismatch")
+                val hostEnv = AndroidHostRuntime.environment(context) +
+                    (if (executor == LinuxExecutor.PROOT) mapOf("PROOT_LOADER" to binaries[1].absolutePath,
+                        "LD_LIBRARY_PATH" to binary.parentFile!!.absolutePath) else emptyMap())
+                val hostPlan = LocalPtyLaunch(binary.absolutePath, context.filesDir.absolutePath,
+                    arrayOf(binary.absolutePath, if (executor == LinuxExecutor.CREST) "--probe" else "-V"),
+                    hostEnv.map { it.key + "=" + it.value }.toTypedArray())
+                LinuxCompatibility.hostCheck(context, executor, binaries, hostPlan)
+                hostReady = true
+                LinuxRootfsIdentity.incompatibility(root, distro.libc)?.let {
+                    return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.ROOTFS_INCOMPATIBLE,
+                        detail = it, hostReady = true)
+                }
                 var capabilities = emptyMap<String, String>()
                 val mode = if (executor == LinuxExecutor.CREST) {
-                    val plan = LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath,
-                        arrayOf("sh", "-c", crestProbeScript, "sh", binary.absolutePath, root.absolutePath),
-                        AndroidHostRuntime.environment(context).map { it.key + "=" + it.value }.toTypedArray())
-                    LinuxCompatibility.crestMode(context, root, binary, plan)
+                    LinuxCompatibility.crestMode(context, root, binary) { fileBacked ->
+                        val args = buildList {
+                            add(binary.absolutePath)
+                            if (fileBacked) add("--file-backed")
+                            add(root.absolutePath)
+                            addAll(listOf("/bin/sh", "-c", "printf '%s\\n' agclio-crest=ready"))
+                        }
+                        LocalPtyLaunch(binary.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),
+                            AndroidHostRuntime.environment(context).map { it.key + "=" + it.value }.toTypedArray())
+                    }
                 } else {
                     val loader = binaries[1]
-                    require(RuntimeElf.read(binary)?.libc == RuntimeLibc.BIONIC && RuntimeElf.read(loader)?.interpreter == null) { "PRoot host ELF role mismatch" }
                     LinuxSystemBindings.prepareGuestDevices(root)
                     val identity = LinuxSystemBindings.guestIdentity(root, mapOf("PATH" to GUEST_PATH, "TERM" to "xterm-256color"))
                     val compatible = LinuxCompatibility.prootMode(context, root, binary, loader) { mode, backing, probe ->
@@ -501,18 +508,22 @@ object LinuxEnvironmentManager {
                     val actualMode = if (compatible) LinuxExecutorMode.PROOT_COMPATIBLE else LinuxExecutorMode.PROOT_NORMAL
                     if (requirements.nativeHardlinks && hardlinks != LinuxCompatibility.HardlinkState.NATIVE) {
                         return@select LinuxExecutorAttempt(executor, actualMode, LinuxExecutorFailure.NATIVE_HARDLINKS,
-                            probedCapabilities = capabilities)
+                            probedCapabilities = capabilities, hostReady = true)
                     }
                     actualMode
                 }
-                LinuxExecutorAttempt(executor, mode, probedCapabilities = capabilities)
+                LinuxExecutorAttempt(executor, mode, probedCapabilities = capabilities, hostReady = true)
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (failure: LinuxCompatibility.HostProbeFailed) {
+                LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.HOST_PROBE_FAILED,
+                    detail = failure.message, hostReady = false)
             } catch (failure: LinuxCompatibility.ProbeCleanupUncertain) {
-                LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN, detail = failure.message)
+                LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.PROBE_CLEANUP_UNCERTAIN,
+                    detail = failure.message, hostReady = hostReady)
             } catch (failure: Exception) {
                 LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.PROBE_FAILED,
-                    detail = failure.message?.take(512))
+                    detail = failure.message?.take(1024), hostReady = hostReady)
             }
         }
     }
