@@ -70,12 +70,16 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
         preparing = true
         scope.launch {
             try {
-                for (uri in uris.take(SiwcInputLimits.MAX_ATTACHMENTS_PER_TURN)) {
-                    try { chat.addAttachment(withContext(Dispatchers.IO) { prepareSiwcAttachment(context, uri) }) }
+                var failureCode: String? = null
+                val remaining = (SiwcInputLimits.MAX_ATTACHMENTS_PER_TURN - chat.attachments.value.size).coerceAtLeast(0)
+                for (uri in uris.take(remaining)) {
+                    try { chat.addAttachment(withContext(Dispatchers.IO) { prepareSiwcAttachment(context, uri) })?.let { failureCode = it } }
                     catch (cancelled: CancellationException) { throw cancelled }
-                    catch (failure: SiwcException) { chat.attachmentError(failure.code) }
-                    catch (_: Exception) { chat.attachmentError("attachment_read_failed") }
+                    catch (failure: SiwcException) { failureCode = failure.code }
+                    catch (_: Exception) { failureCode = "attachment_read_failed" }
                 }
+                if (uris.size > remaining) failureCode = "attachment_count_limit"
+                failureCode?.let(chat::attachmentError)
             } finally { preparing = false }
         }
     }

@@ -181,6 +181,11 @@ fun codexQuotaWindows(limits: ai.antigem.data.agent.codex.CodexRateLimits?): Lis
 /** Codex's model picker, with the account's shared quota above the available models. */
 @Composable
 fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
+    var openSiwc by remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (openSiwc) {
+        SiwcAccountPage(onBack = { openSiwc = false }, openChatOnLoad = true)
+        return
+    }
     val models by backend.availableModels.collectAsState()
     val selected by backend.selectedModelId.collectAsState()
     val tierCatalog by backend.nativeServiceTiers.collectAsState()
@@ -235,6 +240,11 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                     enabled = !refreshing,
                     onSelect = { backend.selectNativeServiceTier(option.id.ifBlank { null }) },
                     warning = option.id.isNotBlank() && option.id != "default" && option.id != "flex")
+            }
+        }
+        if (query.isBlank()) item("siwc-chat") {
+            ModelChoiceAction(stringResource(R.string.siwc_direct_chat), DsRoundedIcons.Model) {
+                openSiwc = true
             }
         }
         item("account") {

@@ -91,20 +91,21 @@ class SiwcDirectChat(
         if (!_streaming.value && !_loading.value && (value == null || value in _efforts.value)) _effort.value = value
     }
 
-    fun addAttachment(attachment: ChatAttachment) {
-        if (_streaming.value) return
+    /** Return a safe error code for batch preparation; never silently drop a selected file. */
+    fun addAttachment(attachment: ChatAttachment): String? {
+        if (_streaming.value) return "inference_in_progress"
         val pending = store.attachments.value
         if (pending.size >= SiwcInputLimits.MAX_ATTACHMENTS_PER_TURN ||
             completed.sumOf { item -> item.attachments.sumOf { it.size } } +
             pending.sumOf { it.size } + attachment.size > SiwcInputLimits.MAX_HISTORY_ATTACHMENT_BYTES) {
-            _error.value = "attachment_history_limit"
-            return
+            return "attachment_history_limit"
         }
         if (attachment.isImage && _models.value.firstOrNull { it.id == _modelId.value }?.supportsImages == false) {
-            _error.value = "model_does_not_support_images"; return
+            return "model_does_not_support_images"
         }
         store.attachments.value = pending + attachment
         _error.value = null
+        return null
     }
 
     fun removeAttachment(id: String) { store.attachments.update { list -> list.filterNot { it.id == id } } }

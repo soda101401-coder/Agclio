@@ -24,11 +24,11 @@ internal fun SiwcAccountEntry() {
         DsSettingsRow(title = stringResource(R.string.siwc_title), icon = DsRoundedIcons.Account,
             showChevron = true, onClick = { expanded = true })
     }
-    if (expanded) SiwcAccountPage { expanded = false }
+    if (expanded) SiwcAccountPage(onBack = { expanded = false })
 }
 
 @Composable
-private fun SiwcAccountPage(onBack: () -> Unit) {
+internal fun SiwcAccountPage(onBack: () -> Unit, openChatOnLoad: Boolean = false) {
     val context = LocalContext.current
     val accounts = remember(context) { SiwcAccounts.get(context) }
     val scope = rememberCoroutineScope()
@@ -80,7 +80,15 @@ private fun SiwcAccountPage(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(accounts) { run { state = accounts.state() } }
+    LaunchedEffect(accounts) {
+        run {
+            val loaded = accounts.state()
+            state = loaded
+            if (openChatOnLoad) directAccount = loaded.accounts.firstOrNull {
+                it.id == loaded.activeId && it.connected && it.planUsage
+            }
+        }
+    }
 
     SettingsSubPage(title = stringResource(R.string.siwc_title), onBack = onBack) {
         val current = state
