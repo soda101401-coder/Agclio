@@ -502,6 +502,10 @@ object RuntimeEnvironments {
     fun requireRustStdio(runtime: RuntimeEnvironment): RuntimeEnvironment =
         if (runtime is RuntimeEnvironment.Termux) RuntimeEnvironment.Termux(runtime.context, rust = true) else runtime
 
+    /** Resolve a selected managed component in the bound guest; other runtimes retain native PATH lookup. */
+    fun resolveManagedCli(runtime: RuntimeEnvironment, id: String): String? =
+        (runtime as? RuntimeEnvironment.IndependentLinux)?.resolveManagedCli(id)
+
     /** Translate only the app-owned project tree; remote and guest-private paths stay unchanged. */
     fun projectPathForCurrent(context: Context, path: String): String {
         if (AuthPreferences.currentRemoteMode) return path
