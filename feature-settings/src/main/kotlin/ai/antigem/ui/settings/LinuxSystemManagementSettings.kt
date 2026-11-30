@@ -26,7 +26,7 @@ private enum class SystemSection(val label: Int) {
     PROCESSES(R.string.linux_system_processes), STORAGE(R.string.linux_system_storage),
     PATHS(R.string.linux_system_paths)
 }
-private data class PackageConfirmation(val action: LinuxSystemManagement.Action, val value: String, val preview: String?)
+private typealias PackageConfirmation = LinuxSystemManagement.PackagePlan
 
 @Composable
 internal fun LinuxSystemManagementSettings(cardBg: Color, distro: LinuxTerminalRuntime,
@@ -92,18 +92,12 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         result = LinuxSystemManagement.packages(context, distro, policy, query, value)
     }
     fun plan(action: LinuxSystemManagement.Action, value: String = "") = perform {
-        val preview = if (action in setOf(LinuxSystemManagement.Action.INSTALL, LinuxSystemManagement.Action.REMOVE,
-                LinuxSystemManagement.Action.UPGRADE_ONE, LinuxSystemManagement.Action.UPGRADE_SYSTEM)) {
-            val observed = LinuxSystemManagement.preview(context, distro, policy, action, value)
-            if (observed.exitCode != 0) {
-                currentQuery = null
-                result = observed
-                error = "APT simulation failed; no transaction started"
-                return@perform
-            }
-            observed.output
-        } else null
-        confirmation = PackageConfirmation(action, value, preview)
+        val prepared = LinuxSystemManagement.preparePackage(context, distro, policy, action, value)
+        if (prepared.preview != null && prepared.preview.exitCode != 0) {
+            currentQuery = null
+            result = prepared.preview
+            error = "APT simulation failed; no transaction started"
+        } else confirmation = prepared
     }
 
     LaunchedEffect(section) {
@@ -272,9 +266,9 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             confirmEnabled = !activePackage && !busy && requested == null,
             onDismiss = { confirmation = null }, onConfirm = {
                 confirmation = null
-                perform { requested = LinuxSystemManagement.startPackage(context, distro, policy, request.action, request.value) }
+                perform { requested = LinuxSystemManagement.startPackage(context, distro, policy, request) }
             }, content = {
-                request.preview?.let { Text(it.take(24000), style = AntiGemDesign.typography.rowSubtitle) }
+                request.preview?.let { Text(it.output.take(24000), style = AntiGemDesign.typography.rowSubtitle) }
             })
     }
 }

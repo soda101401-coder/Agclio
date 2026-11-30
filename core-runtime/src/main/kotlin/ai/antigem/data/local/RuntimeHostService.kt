@@ -144,11 +144,13 @@ class RuntimeHostService : Service() {
             val interactive = intent.getBooleanExtra("pty", false)
             val packageAction = intent.getStringExtra("packageAction")?.let(LinuxSystemManagement.Action::valueOf)
             val packageName = intent.getStringExtra("packageName").orEmpty()
+            val packageTargetIdentity = intent.getStringExtra("packageTargetIdentity")
             val command = intent.getStringExtra("command")
             if (!interactive) require(!command.isNullOrBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
             val distro = intent.getStringExtra("distro")?.let(LinuxTerminalRuntime::valueOf)
             if (packageAction != null) {
                 require(!interactive && distro != null && command == LinuxSystemManagement.packageCommand(distro, packageAction, packageName))
+                require(packageTargetIdentity != null && packageTargetIdentity.matches(Regex("-?[0-9]+:-?[0-9]+")))
                 require(jobs.values.none { it.active && it.distro == distro && it.session.packageAction != null }) {
                     "Another managed package transaction is active"
                 }
@@ -174,7 +176,7 @@ class RuntimeHostService : Service() {
             publish()
             scope.launch {
                 if (interactive) executePty(entry, checkNotNull(entry.pty), distro, policy, cwd, rows, cols)
-                else execute(entry, checkNotNull(command), distro, policy)
+                else execute(entry, checkNotNull(command), distro, policy, packageTargetIdentity)
             }
         } catch (failure: Exception) {
             val id = intent?.getStringExtra("requestId")
@@ -190,7 +192,8 @@ class RuntimeHostService : Service() {
         return START_NOT_STICKY
     }
 
-    private suspend fun execute(entry: Entry, command: String, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy) {
+    private suspend fun execute(entry: Entry, command: String, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy,
+        packageTargetIdentity: String? = null) {
         val tail = RuntimeHostTail()
         var handle: RuntimeExecutionHandle? = null
         var outcome = RuntimeHostPhase.FAILED
@@ -207,6 +210,9 @@ class RuntimeHostService : Service() {
                     owner = RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)),
                 recordNative = true, beforeLaunch = {
                     if (entry.stop || destroyed) throw CancellationException("Stopped before command launch")
+                    if (entry.session.packageAction != null) require(
+                        LinuxMaintenanceTransaction.environmentIdentity(this, checkNotNull(distro)) == packageTargetIdentity
+                    ) { "Environment changed after package confirmation" }
                 })
             handle = execution
             entry.execution = execution

@@ -12,6 +12,7 @@ object LinuxSystemManagement {
     enum class Action { UPDATE_INDEX, INSTALL, REMOVE, UPGRADE_ONE, UPGRADE_SYSTEM, CLEAN_CACHE }
     data class PackageRow(val name: String, val version: String, val status: String, val installedKiB: Long?, val protected: Boolean)
     data class Observation(val exitCode: Int, val output: String)
+    data class PackagePlan(val targetIdentity: String, val action: Action, val value: String, val preview: Observation?)
     data class Overview(val image: String?, val source: String?, val executor: String?, val mode: String?,
         val hostKernel: String?, val hostPageSize: Long?, val hostAbi: String?, val guest: Observation,
         val executorDetail: String, val artifacts: List<String>)
@@ -83,8 +84,26 @@ object LinuxSystemManagement {
         }
     }
 
-    internal fun packageCommand(distro: LinuxTerminalRuntime, action: Action, value: String): String =
-        "export LC_ALL=C DEBIAN_FRONTEND=noninteractive; exec " + mutationArgv(distro, action, value).joinToString(" ", transform = ::quote)
+    internal fun packageCommand(distro: LinuxTerminalRuntime, action: Action, value: String): String {
+        val argv = mutationArgv(distro, action, value)
+        val prefix = "export LC_ALL=C DEBIAN_FRONTEND=noninteractive; "
+        // APT's fallback pattern matching must not turn a missing exact name
+        // into a different package. Resolve a real binary package first.
+        val check = if (action in setOf(Action.INSTALL, Action.UPGRADE_ONE, Action.REMOVE)) {
+            val pkg = quote(packageName(value))
+            val candidate = "apt-cache show --no-all-versions -- $pkg | grep -Fx " + quote("Package: " + value.substringBefore(':')) + " >/dev/null || { echo 'Exact package not found in APT cache'; exit 2; }; "
+            if (action == Action.REMOVE || action == Action.UPGRADE_ONE) {
+                val format = quote("\${db:Status-Abbrev}\\t\${Essential}\\t\${Priority}\\n")
+                val installed = "status=\$(dpkg-query -W -f=$format -- $pkg) || exit; " +
+                    "printf '%s\\n' \"\$status\" | grep '^ii' >/dev/null || { echo 'Package is not fully installed; inspect dpkg audit'; exit 2; }; "
+                val protected = if (action == Action.REMOVE)
+                    "printf '%s\\n' \"\$status\" | grep -E '[[:space:]](yes|required)([[:space:]]|$)' >/dev/null && { echo 'Essential or required package; use native terminal'; exit 2; }; "
+                    else ""
+                installed + protected
+            } else candidate
+        } else ""
+        return prefix + check + "exec " + argv.joinToString(" ", transform = ::quote)
+    }
 
     /** Simulation is advisory, APT resolves again at execution time. */
     suspend fun preview(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
@@ -92,6 +111,17 @@ object LinuxSystemManagement {
         require(action in setOf(Action.INSTALL, Action.REMOVE, Action.UPGRADE_ONE, Action.UPGRADE_SYSTEM))
         val argv = mutationArgv(distro, action, value)
         return read(context, distro, policy, listOf(argv.first(), "-s") + argv.drop(1).filterNot { it == "-y" })
+    }
+
+    suspend fun preparePackage(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
+        action: Action, value: String): PackagePlan = withContext(Dispatchers.IO) {
+        mutationArgv(distro, action, value)
+        LinuxEnvironmentLease.use(context, distro).use {
+            val identity = requireNotNull(LinuxMaintenanceTransaction.environmentIdentity(context, distro))
+            val preview = if (action in setOf(Action.INSTALL, Action.REMOVE, Action.UPGRADE_ONE, Action.UPGRADE_SYSTEM))
+                preview(context, distro, policy, action, value) else null
+            PackagePlan(identity, action, value, preview)
+        }
     }
 
     fun parseInstalled(output: String): List<PackageRow> = output.lineSequence().mapNotNull { line ->
@@ -166,9 +196,13 @@ object LinuxSystemManagement {
         }, "/root/.config", "/opt/agclio")
 
     suspend fun startPackage(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
-        action: Action, value: String): String = withContext(Dispatchers.IO) {
-        mutationArgv(distro, action, value)
+        plan: PackagePlan): String = withContext(Dispatchers.IO) {
+        require(plan.preview == null || plan.preview.exitCode == 0)
+        mutationArgv(distro, plan.action, plan.value)
+        require(LinuxMaintenanceTransaction.environmentIdentity(context, distro) == plan.targetIdentity) {
+            "Environment changed after confirmation"
+        }
         RuntimeHostClient.connect(context)
-        RuntimeHostClient.startPackage(context, distro, policy, action, value)
+        RuntimeHostClient.startPackage(context, distro, policy, plan.action, plan.value, plan.targetIdentity)
     }
 }
