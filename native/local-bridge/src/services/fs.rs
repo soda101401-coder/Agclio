@@ -345,6 +345,7 @@ pub async fn file_save(State(state): State<FsState>, Json(req): Json<FileSaveReq
 }
 
 pub(super) fn file_save_under(root: &Path, path: &Path, displayed: &Path, req: FileSaveReq) -> Response {
+    if req.content.len()>16<<20 { return (StatusCode::PAYLOAD_TOO_LARGE,Json(json!({"success":false,"error":"file too large"}))).into_response(); }
     let _guard = FILE_WRITES.lock().unwrap_or_else(|e| e.into_inner());
     let expected = req.expected_hash.as_deref().filter(|value| !value.is_empty());
     match atomic_save_under(root, path, req.content.as_bytes(), expected, req.force) {

@@ -330,7 +330,8 @@ object RustPublicServices {
             target.removeAllQueryParameters("project")
         } else {
             val body = request.body ?: throw IOException("缺少请求参数。")
-            if (body.contentLength() > 2 * 1024 * 1024) throw IOException("请求内容过大。")
+            val maxBody = if (path in setOf("/api/file/save", "/api/file/patch")) 32L * 1024 * 1024 else 2L * 1024 * 1024
+            if (body.contentLength() > maxBody) throw IOException("请求内容过大。")
             val buffer = Buffer()
             body.writeTo(buffer)
             val payload = try { JSONObject(buffer.readUtf8()) } catch (e: Exception) {

@@ -11,7 +11,7 @@ import java.io.File
 object IdeFileLauncher {
 
     /** Text above this is too heavy for the editor. */
-    private const val MAX_TEXT_BYTES = 20L * 1024 * 1024
+    private const val MAX_TEXT_BYTES = 16L * 1024 * 1024
 
     /** Non-text files above this would only show megabytes of garbage. */
     private const val MAX_BINARY_BYTES = 2L * 1024 * 1024
@@ -41,7 +41,7 @@ object IdeFileLauncher {
         val res = IdeApiClient.readFileDetailed(path)
             ?: return Outcome.Failed("无法打开 $name。IDE 桥接离线，或文件无法读取。")
         if (res.category == "binary" && !force && kind != FileKind.IMAGE) return Outcome.NeedsConfirm(res.mimeType)
-        IdeDaemonManager.openOrSelectTab(path, name, res.content)
+        IdeDaemonManager.openOrSelectTab(path, name, res.content, homeMarker = res.homeMarker)
         return Outcome.Opened
     }
 

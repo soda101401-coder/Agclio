@@ -1236,11 +1236,12 @@ fun FileExplorer(
                 deleteTargets = null
                 val noun = if (targets.size == 1) "「${targets.first().name}」" else context.getString(R.string.workspace_file_items, targets.size)
                 runOp(context.getString(R.string.workspace_file_delete_progress, noun), { src().delete(targets.map { it.path }) }) { r ->
-                    // close editor tabs of deleted files, including files inside deleted folders
+                    // Do not discard tabs or clipboard entries for a failed deletion.
+                    val deleted = if (r.ok) targets else targets.filter { it.path in r.completedPaths }
                     val gone = IdeDaemonManager.openTabs.value.map { it.path }
-                        .filter { tab -> targets.any { t -> tab == t.path || (t.isDir && tab.startsWith(t.path.trimEnd('/') + "/")) } }
+                        .filter { tab -> deleted.any { t -> tab == t.path || (t.isDir && tab.startsWith(t.path.trimEnd('/') + "/")) } }
                     gone.forEach { IdeDaemonManager.closeTab(it) }
-                    ExplorerClipboard.entries.removeAll { c -> targets.any { c.path == it.path || c.path.startsWith(it.path + "/") } }
+                    ExplorerClipboard.entries.removeAll { c -> deleted.any { c.path == it.path || c.path.startsWith(it.path + "/") } }
                     if (r.ok) snack(context.getString(R.string.workspace_file_deleted, noun))
                     else if (r.count > 0) snack(context.getString(R.string.workspace_file_delete_partial, r.count, r.failed, r.error))
                 }

@@ -71,7 +71,7 @@ data class ExplorerStat(
 data class ArchiveEntry(val name: String, val size: Long, val isDir: Boolean)
 
 /** The result of an action: ok, with an optional path it produced and a message for the user when it failed. */
-data class FsResult(val ok: Boolean, val path: String? = null, val error: String? = null, val failed: Int = 0, val count: Int = 0)
+data class FsResult(val ok: Boolean, val path: String? = null, val error: String? = null, val failed: Int = 0, val count: Int = 0, val completedPaths: Set<String> = emptySet())
 
 data class FsTransferProgress(val processed: Int, val total: Int, val bytesCopied: Long)
 
@@ -262,7 +262,10 @@ object FileExplorerApi {
             .firstOrNull { it.optString("error").isNotBlank() }
             ?.let { "${File(it.optString("source")).name}: ${it.optString("error")}" }
         val failed = o.optInt("failed")
-        return FsResult(failed == 0, error = firstError, failed = failed, count = results.length() - failed)
+        val completed = (0 until results.length()).map { results.getJSONObject(it) }
+            .filter { it.optString("error").isBlank() && it.optBoolean("success", true) && !it.optBoolean("skipped") }
+            .mapNotNull { it.optString("source").takeIf(String::isNotBlank) }.toSet()
+        return FsResult(code in 200..299 && o.optBoolean("success", failed == 0) && failed == 0, error = firstError, failed = failed, count = results.length() - failed, completedPaths = completed)
     }
 
     suspend fun transfer(

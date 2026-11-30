@@ -77,7 +77,8 @@ data class FileNode(
 data class FileReadResult(
     val content: String,
     val category: String = "text", // "text", "image", "binary"
-    val mimeType: String = "text/plain"
+    val mimeType: String = "text/plain",
+    val homeMarker: String? = null
 )
 
 data class SearchMatch(
@@ -350,10 +351,14 @@ object IdeApiClient {
         return list
     }
 
-    suspend fun readFileDetailed(path: String): FileReadResult? = withContext(Dispatchers.IO) {
+    suspend fun readFileDetailed(path: String): FileReadResult? {
+        val marker = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }?.homeMarker ?: ideHomeMarker(listOf(path))
+        return withContext(Dispatchers.IO) {
         try {
             val url = "$baseUrl/api/file/read?path=${java.net.URLEncoder.encode(path, "UTF-8")}"
-            val request = Request.Builder().url(url).get().build()
+            val request = Request.Builder().url(url).apply {
+                if (marker != null) header("X-Agclio-Home-Mutation", marker)
+            }.get().build()
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     val bodyStr = response.body?.string() ?: ""
@@ -361,12 +366,13 @@ object IdeApiClient {
                         if (bodyStr.contains('\u0000')) "binary" else "text"
                     }
                     val mime = response.header("X-File-Mime") ?: response.header("Content-Type") ?: "text/plain"
-                    FileReadResult(content = bodyStr, category = category, mimeType = mime)
+                    FileReadResult(content = bodyStr, category = category, mimeType = mime, homeMarker = marker)
                 } else null
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error reading file: $path", e)
             null
+        }
         }
     }
 
@@ -381,7 +387,9 @@ object IdeApiClient {
         expectedHash: String? = null,
         force: Boolean = false
     ): FileSaveResult {
-        val marker = ideHomeMarker(listOf(path))
+        val tab = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }
+        if (tab?.isReadOnly == true) return FileSaveResult.Error("此文件为只读。")
+        val marker = tab?.homeMarker ?: ideHomeMarker(listOf(path))
         return withContext(Dispatchers.IO) {
         try {
             val payload = kotlinx.serialization.json.buildJsonObject {
@@ -434,7 +442,9 @@ object IdeApiClient {
     }
 
     suspend fun patchFile(path: String, startLine: Int, endLine: Int, replacement: String): Boolean {
-        val marker = ideHomeMarker(listOf(path))
+        val tab = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }
+        if (tab?.isReadOnly == true) return false
+        val marker = tab?.homeMarker ?: ideHomeMarker(listOf(path))
         return withContext(Dispatchers.IO) {
         ai.antigem.data.remote.HubMediaResolver.invalidateDocument(path)
         try {
