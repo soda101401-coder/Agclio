@@ -13,9 +13,11 @@ The Android app manages shared instructions and explicit memory sharing. The CLI
 
 - Public project memory can be explicitly published as a bounded reference-only managed block in the project's native AGENTS.md. Reuses the existing runtime-aware native configuration reader and compare-and-write path; no note body, global memory, model call, MCP server, automatic Git commit, or automatic distribution. The user selects references and previews the old and new block, including removal. Source records, local runtime HOME readability and destination revision are checked again at publication. Native discovery, permissions and refresh remain CLI-owned; Claude requires an explicit native import where applicable. Filenames may still be visible in Git, and published references are not an access-control boundary.
 
+- Project publication now reads existing managed references to restore the selection, exposes missing references for cleanup, and permits reopening the current project even if all notes were deleted. An additive AGY-specific GEMINI.md target reuses the same preview/CAS writer; duplicated managed references across AGENTS.md and GEMINI.md are rejected before writing. This is native instruction routing, not file access control. AGY loads both files; cross-file edits are not a single transaction.
+
 ## Further work
 
-Codex native memory controls and selective export, AGY rules/learning, OpenCode instruction management, Claude native import management, per-Agent distribution and automatic index refresh, account-level provenance, conflict-aware syncing, and a complete unified UI remain separate tasks. Do not turn on legacy auto-injection or sync to simulate these capabilities. Existing public memory storage is environment-scoped, not proof of native account ownership; no automatic cross-account copying.
+Codex native memory controls and selective export, AGY learning import, OpenCode instruction management, Claude native import management, remaining per-Agent distribution and automatic index refresh, account-level provenance, conflict-aware syncing, and a complete unified UI remain separate tasks. Do not turn on legacy auto-injection or sync to simulate these capabilities. Existing public memory storage is environment-scoped, not proof of native account ownership; no automatic cross-account copying.
 
 References: https://github.com/dyoshikawa/rulesync ; https://github.com/basicmachines-co/basic-memory ; https://code.claude.com/docs/en/memory ; https://github.com/openai/codex/tree/main/codex-rs/memories .
 

@@ -46,6 +46,11 @@ object ProjectMemoryIndex {
 
     fun managedBlock(original: String): String? = bounds(original)?.let { original.substring(it) }
 
+    fun references(original: String): Set<String> = managedBlock(original)?.lineSequence()
+        ?.filter { it.startsWith("- `") && it.endsWith("`") }
+        ?.map { it.removePrefix("- `").removeSuffix("`") }
+        ?.toSet().orEmpty()
+
     fun render(original: String, references: List<String>): String {
         val span = bounds(original)
         val refs = references.distinct().sorted()
@@ -67,6 +72,14 @@ object ProjectMemoryIndex {
         val separator = if (original.isEmpty() || original.endsWith("\n")) "" else newline
         return original + separator + block + newline
     }
+}
+
+/** Shared instructions and AGY-specific instructions are separate native targets.
+ *  AGY loads both; a dedicated target is additive, not an authorization boundary.
+ */
+enum class ProjectMemoryTarget(val label: String, internal val kind: AgyNativeConfigKind) {
+    SHARED("公共 · AGENTS.md", AgyNativeConfigKind.AGENTS_MD),
+    AGY("AGY · GEMINI.md", AgyNativeConfigKind.GEMINI_MD)
 }
 
 class ProjectMemoryDistributor(context: Context) {
@@ -92,14 +105,30 @@ class ProjectMemoryDistributor(context: Context) {
         }
     }
 
-    suspend fun preview(project: String, selected: List<MemoryBridgeClient.Memory>, storageScope: String): Preview =
+    suspend fun inspect(project: String, storageScope: String, destination: ProjectMemoryTarget): AgyNativeConfigSnapshot =
         withContext(Dispatchers.IO) {
             require(project.startsWith("/") && project != "/" &&
                 project.split('/').none { it == ".." } && project.none { it.isISOControl() }) { "请选择明确的本地项目。" }
             verify(storageScope)
-            val target = config.inspect(AgyNativeConfigTarget(AgyNativeConfigKind.AGENTS_MD, workspace = project))
+            val target = config.inspect(AgyNativeConfigTarget(destination.kind, workspace = project))
             verify(storageScope, target.runtimeId)
+            target
+        }
+
+    suspend fun preview(project: String, selected: List<MemoryBridgeClient.Memory>, storageScope: String,
+        destination: ProjectMemoryTarget = ProjectMemoryTarget.SHARED): Preview =
+        withContext(Dispatchers.IO) {
+            require(project.startsWith("/") && project != "/" &&
+                project.split('/').none { it == ".." } && project.none { it.isISOControl() }) { "请选择明确的本地项目。" }
+            verify(storageScope)
+            val target = inspect(project, storageScope, destination)
             val refs = selected.map { ProjectMemoryIndex.reference(it, project) }
+            if (destination == ProjectMemoryTarget.AGY && refs.isNotEmpty()) {
+                val shared = inspect(project, storageScope, ProjectMemoryTarget.SHARED)
+                check(refs.none { it in ProjectMemoryIndex.references(shared.text) }) {
+                    "所选记忆已在公共 AGENTS.md 中发布，AGY 会同时读取两份指令，请勿重复分配。"
+                }
+            }
             val text = ProjectMemoryIndex.render(target.text, refs)
             Preview(project, storageScope, selected.toList(), target, text)
         }
@@ -127,6 +156,18 @@ class ProjectMemoryDistributor(context: Context) {
             val script = "set -eu; home=\$(cd \"\$1\" && pwd -P); shift; for rel do p=\"\$home/\$rel\"; [ -f \"\$p\" ] && [ -r \"\$p\" ] && [ \"\$(readlink -f \"\$p\")\" = \"\$p\" ] || exit 41; done"
             val result = runtime.executeArgv(listOf(shell, "-c", script, "agclio-memory-index", runtime.homePath) + paths, timeoutSeconds = 15)
             check(result.exitCode == 0) { "所选记忆在当前 CLI 运行环境不可读，或存在符号链接；未写入项目指令。" }
+        }
+        verify(preview.storageScope, preview.target.runtimeId)
+        if (preview.target.kind == AgyNativeConfigKind.GEMINI_MD && preview.selected.isNotEmpty()) {
+            val shared = inspect(preview.project, preview.storageScope, ProjectMemoryTarget.SHARED)
+            check(preview.selected.none { ProjectMemoryIndex.reference(it, preview.project) in ProjectMemoryIndex.references(shared.text) }) {
+                "公共索引已改变，请重新预览，避免重复分配。"
+            }
+        } else if (preview.target.kind == AgyNativeConfigKind.AGENTS_MD && preview.selected.isNotEmpty()) {
+            val agy = inspect(preview.project, preview.storageScope, ProjectMemoryTarget.AGY)
+            check(preview.selected.none { ProjectMemoryIndex.reference(it, preview.project) in ProjectMemoryIndex.references(agy.text) }) {
+                "所选记忆已在 AGY 专属索引中发布，请先撤销该引用。"
+            }
         }
         verify(preview.storageScope, preview.target.runtimeId)
         config.save(preview.target, preview.text)

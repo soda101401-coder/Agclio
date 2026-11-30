@@ -16,6 +16,7 @@ class ProjectMemoryIndexTest {
         val published = ProjectMemoryIndex.render(original, listOf(ref, ref))
         assertTrue(published.startsWith(original))
         assertFalse(published.contains(note().text))
+        assertEquals(setOf(ref), ProjectMemoryIndex.references(published))
         assertEquals(published, ProjectMemoryIndex.render(published, listOf(ref)))
         assertNull(ProjectMemoryIndex.managedBlock(ProjectMemoryIndex.render(published, emptyList())))
         assertTrue(ProjectMemoryIndex.render(published, emptyList()).startsWith(original))
