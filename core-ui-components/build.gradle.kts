@@ -33,13 +33,8 @@ dependencies {
 
     implementation(project(":core-engine"))
     implementation(project(":core-prefs"))
-    implementation(project(":core-network"))
     implementation(project(":core-runtime"))
-    implementation(project(":core-device"))
-    implementation(project(":core-bridge-api"))
     implementation(project(":core-bridge"))
-    implementation(project(":core-agent-api"))
-    implementation(project(":agent-paseo"))
     implementation(project(":agent-providers"))
     implementation(project(":feature-web"))
     implementation(project(":protocol-agy-proto"))
