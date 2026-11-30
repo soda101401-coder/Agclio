@@ -1,0 +1,135 @@
+package ai.antigem.data.local
+
+import android.content.Context
+import android.os.SystemClock
+import android.system.Os
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.FileVisitResult
+import java.nio.file.attribute.BasicFileAttributes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+/** Advisory storage observation, never an authorization to delete a path.
+ * One pass across disjoint roots, with hardlink inode deduplication. */
+object LinuxSystemStorage {
+    enum class Category { ROOTFS, HOME, PACKAGE_DATABASE, PACKAGE_CACHE, PROJECTIONS, IMAGE_CACHE, SCRATCH, BACKUPS, SHARED_COMPONENTS, SHARED_PROJECTS }
+    data class Usage(val logicalBytes: Long = 0, val allocatedBytes: Long = 0, val entries: Int = 0)
+    data class Report(val usage: Map<Category, Usage>, val complete: Boolean, val warnings: List<String>, val availableBytes: Long, val scannedAt: Long)
+    private const val MAX_ENTRIES = 350_000
+    private const val MAX_SCAN_MS = 30_000L
+    private data class Inode(val device: Long, val inode: Long)
+    private class BudgetReached : RuntimeException()
+
+    private val projections = listOf("opt/agclio/kernel-cli", "opt/agclio/kernel-tools", "opt/agclio/managed-hub")
+    private val skipped = listOf("dev", "proc", "sys", "opt/agclio/cli", "opt/agclio/tools",
+        "opt/agclio/bridge", "opt/agclio/projects", "run/agclio-bridge")
+    private fun under(path: String, prefix: String) = path == prefix || path.startsWith("$prefix/")
+
+    internal fun category(relative: String): Category? = when {
+        skipped.any { under(relative, it) } -> null
+        projections.any { under(relative, it) } -> Category.PROJECTIONS
+        under(relative, "root") || under(relative, "home") -> Category.HOME
+        listOf("var/lib/dpkg", "var/lib/rpm", "usr/lib/sysimage/rpm", "lib/apk/db").any { under(relative, it) } -> Category.PACKAGE_DATABASE
+        listOf("var/cache/apt", "var/lib/apt/lists", "var/cache/apk", "var/cache/dnf", "var/cache/libdnf5").any { under(relative, it) } -> Category.PACKAGE_CACHE
+        else -> Category.ROOTFS
+    }
+
+    private fun mounts(): Set<String> = File("/proc/self/mountinfo").useLines { lines ->
+        lines.map { line ->
+            val fields = line.split(' ')
+            require(fields.size >= 6) { "Mount namespace unavailable" }
+            Regex("\\\\([0-7]{3})").replace(fields[4]) { it.groupValues[1].toInt(8).toChar().toString() }
+        }.toSet()
+    }
+
+    suspend fun scan(context: Context, distro: LinuxTerminalRuntime): Report = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val coroutine = currentCoroutineContext()
+        val started = SystemClock.elapsedRealtime()
+        val totals = linkedMapOf<Category, Usage>()
+        val warnings = mutableListOf<String>()
+        val seen = HashSet<Inode>()
+        var visited = 0
+        var complete = true
+        fun check() {
+            coroutine.ensureActive()
+            if (++visited > MAX_ENTRIES || SystemClock.elapsedRealtime() - started > MAX_SCAN_MS) throw BudgetReached()
+        }
+        fun warn(message: String) { complete = false; if (warnings.size < 12) warnings.add(message) }
+        val mountPoints = try { mounts() } catch (failure: Exception) {
+            return@withContext Report(emptyMap(), false, listOf("Cannot inspect real mount boundaries"), app.filesDir.usableSpace, System.currentTimeMillis())
+        }
+        fun walk(file: File, classify: (String) -> Category?) {
+            val root = file.absoluteFile.toPath()
+            if (Files.notExists(root, NOFOLLOW_LINKS)) return
+            if (file.canonicalFile != file.absoluteFile || !Files.isDirectory(root, NOFOLLOW_LINKS)) {
+                warn("Unsafe scan root: " + file.name); return
+            }
+            val device = Os.lstat(root.toString()).st_dev
+            fun count(path: Path, category: Category) {
+                val stat = Os.lstat(path.toString())
+                require(stat.st_dev == device)
+                if (!seen.add(Inode(stat.st_dev, stat.st_ino))) return
+                val old = totals[category] ?: Usage()
+                val regular = stat.st_mode and 61440 == 32768
+                totals[category] = Usage(old.logicalBytes + if (regular) stat.st_size.coerceAtLeast(0) else 0,
+                    old.allocatedBytes + stat.st_blocks.coerceAtLeast(0) * 512, old.entries + 1)
+            }
+            Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    check()
+                    val category = classify(root.relativize(dir).toString()) ?: return FileVisitResult.SKIP_SUBTREE
+                    if (dir.toString() in mountPoints || Os.lstat(dir.toString()).st_dev != device) {
+                        warn("Mounted directory excluded"); return FileVisitResult.SKIP_SUBTREE
+                    }
+                    count(dir, category)
+                    return FileVisitResult.CONTINUE
+                }
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    check()
+                    val category = classify(root.relativize(file).toString()) ?: return FileVisitResult.CONTINUE
+                    if (file.toString() in mountPoints || Os.lstat(file.toString()).st_dev != device) {
+                        warn("Mounted file excluded"); return FileVisitResult.CONTINUE
+                    }
+                    count(file, category)
+                    return FileVisitResult.CONTINUE
+                }
+                override fun visitFileFailed(file: Path, exc: java.io.IOException): FileVisitResult {
+                    check(); warn("Unreadable or changed entry"); return FileVisitResult.CONTINUE
+                }
+            })
+        }
+        fun guarded(block: () -> Unit) {
+            try { block() }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (budget: BudgetReached) { throw budget }
+            catch (error: Exception) { warn(error.message ?: "Storage observation failed") }
+        }
+        try {
+            guarded {
+                LinuxEnvironmentLease.use(app, distro).use {
+                    val root = LinuxEnvironmentManager.rootfs(app, distro)
+                    walk(root, ::category)
+                    walk(File(app.cacheDir.canonicalFile, "linux-image-cache-v1/" + distro.container)) { Category.IMAGE_CACHE }
+                    walk(File(app.cacheDir.canonicalFile, "lx/" + distro.container)) { Category.SCRATCH }
+                }
+            }
+            // Backup catalog supplies actual matching distro IDs, not all archives.
+            val backups = LinuxEnvironmentBackups.list(app).filter { it.distro == distro }.map { it.id + ".agclio-linux" }.toSet()
+            guarded {
+                walk(File(app.noBackupFilesDir.canonicalFile, "linux-backups-v1")) {
+                    when { it.isEmpty() -> Category.BACKUPS; it in backups -> Category.BACKUPS; else -> null }
+                }
+            }
+            guarded { walk(SharedTools.root(app).absoluteFile.let { File(it.parentFile!!.canonicalFile, it.name) }) { Category.SHARED_COMPONENTS } }
+            guarded { walk(File(app.filesDir.canonicalFile, "home/projects")) { Category.SHARED_PROJECTS } }
+        } catch (_: BudgetReached) { warn("Scan limit reached; values are partial") }
+        Report(totals.toMap(), complete, warnings.toList(), app.filesDir.usableSpace, System.currentTimeMillis())
+    }
+}
