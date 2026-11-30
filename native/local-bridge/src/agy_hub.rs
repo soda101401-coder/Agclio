@@ -1,7 +1,7 @@
-//! Staged native AGY Hub supervisor. Not yet exposed as a host route.
+//! Native AGY Hub supervisor, exposed only through the staged host adapter.
 //! Runtime Core owns the entire child tree; no Go process or second executor
 //! is involved. A launch frame is not proof of AGY readiness or identity.
-use crate::agy_hub_image::HubLease;
+use crate::agy_hub_image::{HubLease, PrivateHubImage};
 use crate::agy_hub_feedback::{self, Diagnostic, Feedback};
 use crate::agy_hub_owner::{Identity, owned_listeners};
 use serde::Deserialize;
@@ -111,6 +111,15 @@ impl HubManager {
         Ok(Self { core, active: Mutex::new(None), next: AtomicU64::new(1) })
     }
 
+    pub(crate) async fn shutdown(&self) -> io::Result<()> {
+        if let Some(status) = self.status().await {
+            if status.phase == HubPhase::Starting {
+                self.stop(status.generation).await?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) async fn status(&self) -> Option<HubStatus> {
         self.active.lock().await.as_ref().map(Instance::status)
     }
@@ -118,12 +127,15 @@ impl HubManager {
     /// Staged internal entry point. The eventual caller must first complete
     /// security-header preparation and acquire the exclusive Hub owner lease.
     /// Never adopt or kill an already listening external process.
-    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease) -> io::Result<HubStatus> {
+    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, image: PrivateHubImage) -> io::Result<HubStatus> {
         let mut active = self.active.lock().await;
         if let Some(previous) = active.as_ref() {
             if !matches!(*previous.done.borrow(), Some(HubPhase::Stopped | HubPhase::Exited(_))) {
                 return Err(io::Error::other("Previous AGY Hub has not been reaped"));
             }
+        }
+        if plan.argv.first().map(|arg| Path::new(arg)) != Some(image.path()) {
+            return Err(io::Error::other("Hub launch does not use the prepared image"));
         }
         let frame = plan.frame()?;
         // This is only an occupancy check, not proof that a later listener
@@ -181,6 +193,7 @@ impl HubManager {
         tokio::spawn(async move {
             // Hold the cross-host lease until the shared supervisor is reaped.
             let _lease = lease;
+            let _image = image;
             let phase = tokio::select! {
                 result = child.wait() => match result {
                     Ok(status) if status.code() == Some(125) || status.code().is_none() => HubPhase::Failed,
@@ -200,6 +213,9 @@ impl HubManager {
             out_task.abort();
             err_task.abort();
             final_feedback.lock().await.clear_login();
+            // Release the private image and lease before publishing a terminal state.
+            drop(_image);
+            drop(_lease);
             done_tx.send_replace(Some(phase));
         });
         let instance = Instance { generation, port: plan.port, owner, feedback, stop, done };

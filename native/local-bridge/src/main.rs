@@ -7,6 +7,7 @@ mod agy_hub;
 mod agy_hub_owner;
 mod agy_hub_image;
 mod agy_hub_feedback;
+mod agy_hub_host;
 mod codex_turn_meta;
 mod components;
 mod legacy_go;
@@ -236,6 +237,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let host_core = env::var_os("AGCLIO_RUNTIME_CORE");
+    // Explicit staging opt-in. The production Android host does not set this yet.
+    let agy_hub_preview = env::var_os("AGCLIO_AGY_HUB_PREVIEW_DIR").map(PathBuf::from);
+    if agy_hub_preview.is_some() && host_core.is_none() {
+        return Err("AGY Hub preview requires the authenticated Rust host".into());
+    }
     if host_core.is_some() && (auth.is_none() || legacy_go.is_some() || direct_codex.is_some()) {
         return Err("host mode requires authentication and cannot share legacy or sidecar routes".into());
     }
@@ -324,6 +330,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     if host_core.is_some() {
         capabilities.extend(["codex-stdio", "codex-dynamic-binding", "git-runtime-binding"]);
+        if agy_hub_preview.is_some() { capabilities.push("agy-hub-preview"); }
     }
     if opencode.is_some() {
         capabilities.push("opencode-proxy");
@@ -378,7 +385,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
         } else if let Some(core) = host_core {
-            protected = protected.merge(codex_host::routes(core.into(), shutdown_requested.subscribe())?);
+            let core = PathBuf::from(core);
+            protected = protected.merge(codex_host::routes(core.clone(), shutdown_requested.subscribe())?);
+            if let Some(directory) = agy_hub_preview {
+                protected = protected.merge(agy_hub_host::routes(core, directory, shutdown_requested.subscribe())?);
+            }
         }
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));
