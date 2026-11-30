@@ -58,6 +58,7 @@ pub(crate) struct Request {
 
 impl Request {
     pub(crate) fn replaces_live(&self) -> bool { matches!(self.action.as_str(), "switch" | "clear") }
+    pub(crate) fn target_email(&self) -> &str { self.email.trim() }
 }
 
 fn directory(path: &Path, create: bool) -> io::Result<fs::Metadata> {

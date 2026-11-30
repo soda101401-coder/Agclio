@@ -281,8 +281,13 @@ class AgyBridgeService(
         if (action !in setOf("switch", "clear")) return@withContext checkedState(value, before)
         AgyCsrfManager.instance.clearToken()
         val generation = response.getLong("generation")
-        check(generation != before.generation) { "远程 Hub 账户切换未确认" }
         val expected = if (action == "switch") digest(body.optString("email")) else null
+        if (generation == before.generation) {
+            val unchanged = checkNotNull(observeRemoteHub(remoteHubCall("status"))) { "远程 Hub 账户状态未确认" }
+            check(unchanged.generation == generation && (if (expected == null) !unchanged.auth.loggedIn
+                else unchanged.auth.loggedIn && unchanged.auth.accountIdentity == expected)) { "远程 Hub 账户切换未确认" }
+            return@withContext checkedState(value, unchanged)
+        }
         val verified = withTimeoutOrNull(30_000L) {
             while (true) {
                 verifySelection()

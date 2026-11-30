@@ -37,8 +37,8 @@ def start(binary, *args, env=None):
         process.stdout.close()
 
 
-def request(port, path, headers=None, method="GET", body=None):
-    connection = HTTPConnection("127.0.0.1", port, timeout=3)
+def request(port, path, headers=None, method="GET", body=None, timeout=3):
+    connection = HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         connection.request(method, path, body=body, headers=headers or {})
         response = connection.getresponse()
@@ -726,6 +726,102 @@ def remote_agy_rejects_invalid_deployment(binary, core):
     print("Native remote Hub invalid deployment rejected")
 
 
+def remote_agy_accounts(binary, core):
+    """Native ELF fixture tests the actual Hub supervisor and account store.
+    The fixture implements discovery, not Google's real account RPC."""
+    import hashlib
+    import time
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        token = root / "token"
+        token.write_text("abcd01234567")
+        token.chmod(0o600)
+        source = root / "fixture.rs"
+        cli = root / "agy"
+        source.write_text(r'''
+use std::{io::{Read,Write},net::TcpListener};
+fn main() {
+    let anchor=std::hint::black_box("x-codeium-csrf-token");
+    assert_eq!(anchor.len(),20);
+    let port:u16=std::env::args().find_map(|a|a.strip_prefix("--hub-port=").map(str::to_owned)).unwrap().parse().unwrap();
+    let listener=TcpListener::bind(("127.0.0.1",port)).unwrap();
+    for mut stream in listener.incoming().flatten() {
+        let mut buf=[0u8;8192];
+        let _=stream.read(&mut buf);
+        let body=format!(r#"{{"csrfToken":"fixture-{}"}}"#,std::process::id());
+        let _=write!(stream,"HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body);
+    }
+}
+''')
+        subprocess.run(["rustc", "--edition=2024", str(source), "-o", str(cli)], check=True, timeout=60)
+        original = hashlib.sha256(cli.read_bytes()).hexdigest()
+        account_dir = root / ".gemini"
+        account_dir.mkdir(mode=0o700)
+        live = account_dir / "jetski-standalone-oauth-token"
+        def login(email, secret):
+            return {"id_token_email":email,"auth_method":"oauth","token":{"refresh_token":secret}}
+        def write_live(value):
+            live.write_text(json.dumps(value))
+            live.chmod(0o600)
+        write_live(login("first@example.invalid", "first-secret"))
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            hub_port = str(sock.getsockname()[1])
+        auth = {"X-Agabcd01234567_9qx":"1","Content-Type":"application/json"}
+        with start(binary, "--server-managed", "--token-file", str(token),
+                   "--home-dir", directory, "--agy-hub", core, str(cli), hub_port,
+                   env=dict(os.environ, HOME=directory)) as (port, process):
+            def post(path, body):
+                code, _, raw = request(port, path, auth, "POST", json.dumps(body), timeout=20)
+                assert "first-secret" not in raw.decode() and "second-secret" not in raw.decode()
+                return code, json.loads(raw)
+            def binding():
+                for _ in range(50):
+                    status = json.loads(request(port, "/api/agy/hub/status", auth)[2])
+                    gen = status["generation"]
+                    code, probe = post("/api/agy/hub/probe", {"generation":gen})
+                    if code == 200 and probe["csrfCandidate"]:
+                        return gen, probe["csrfCandidate"]
+                    time.sleep(0.1)
+                raise AssertionError("Hub owned listener not ready")
+            def accounts(bind, action, observed_email=None, **kwargs):
+                gen, csrf = bind
+                req = {"generation":gen,"action":action,**kwargs}
+                if observed_email:
+                    req["expectedAccount"] = hashlib.sha256(observed_email.encode()).hexdigest()
+                    req["nativeSignedIn"] = True
+                return post("/api/agy/hub/accounts", {"csrf":csrf,"request":req})
+            assert request(port, "/api/agy/hub/status")[0] == 401
+            first = binding()
+            code, state = accounts(first, "state", "first@example.invalid")
+            assert code == 200 and state["result"]["current"]["email"] == "first@example.invalid"
+            assert accounts(first, "save", "wrong@example.invalid")[1]["result"]["error"] == "native_account_unconfirmed"
+            assert accounts((first[0], "wrong-csrf"), "save", "first@example.invalid")[0] == 409
+            assert accounts(first, "clear", "first@example.invalid")[1]["result"]["error"] == "current_not_saved"
+            assert binding() == first
+            assert accounts(first, "save", "first@example.invalid")[1]["result"]["current"]["saved"]
+            # Seed a second compatible saved account without returning credentials.
+            saved = account_dir / "antigem-accounts" / "second.json"
+            saved.write_text(json.dumps({"email":"second@example.invalid","name":"Second",
+                                        "token":login("second@example.invalid","second-secret")}))
+            saved.chmod(0o600)
+            code, switched = accounts(first, "switch", "first@example.invalid", email="second@example.invalid")
+            assert code == 200 and switched["result"]["current"]["email"] == "second@example.invalid"
+            second = binding()
+            assert second[0] == switched["generation"] and second[0] != first[0]
+            assert accounts(first, "clear", "first@example.invalid", force=True)[0] == 409
+            assert json.loads(live.read_text())["id_token_email"] == "second@example.invalid"
+            code, cleared = accounts(second, "clear", "second@example.invalid", force=True)
+            assert code == 200 and not cleared["result"]["current"]["signedIn"]
+            assert not live.exists()
+            assert binding()[0] != second[0]
+            assert request(port, "/api/shutdown", auth, "POST")[0] == 200
+            assert process.wait(timeout=8) == 0
+        assert hashlib.sha256(cli.read_bytes()).hexdigest() == original
+        assert not (root / ".antigem/rust-hub/agy-hub").exists()
+    print("Native remote AGY account lifecycle passed")
+
+
 if __name__ == "__main__":
     main(sys.argv[1])
     server_managed_lifecycle(sys.argv[1])
@@ -734,6 +830,7 @@ if __name__ == "__main__":
         remote_claude_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         remote_opencode_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         remote_agy_rejects_invalid_deployment(sys.argv[1], str(Path(sys.argv[2]).resolve()))
+        remote_agy_accounts(sys.argv[1], str(Path(sys.argv[2]).resolve()))
     if len(sys.argv) == 4:
         direct_codex(sys.argv[1], sys.argv[2], sys.argv[3])
         direct_codex_exit(sys.argv[1], sys.argv[2])

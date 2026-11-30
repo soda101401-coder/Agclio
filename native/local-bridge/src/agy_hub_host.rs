@@ -428,6 +428,13 @@ async fn remote_accounts(State(host):State<Host>,axum::Extension(deployment):axu
         if !request.replaces_live() || value["success"]!=true{
             return Ok(json!({"success":true,"generation":generation,"result":value}));
         }
+        let current=&value["current"];
+        if (request.action=="clear" && current["signedIn"]==false) ||
+            (request.action=="switch" && value["accounts"].as_array().is_some_and(|accounts|
+                accounts.iter().any(|account|account["active"]==true &&
+                    account["email"].as_str().is_some_and(|email|email.eq_ignore_ascii_case(request.target_email()))))) {
+            return Ok(json!({"success":true,"generation":generation,"result":value}));
+        }
         // No mutation until native cleanup is confirmed. Keep the fixed
         // deployment lease across the subsequent credential write and launch.
         host.manager.stop(generation).await?;
