@@ -52,6 +52,7 @@ impl HubLease {
 pub(crate) struct PrivateHubImage {
     path: PathBuf,
     remove_on_drop: bool,
+    owner_marker: Option<PathBuf>,
 }
 
 impl PrivateHubImage {
@@ -95,7 +96,34 @@ impl PrivateHubImage {
             let _ = fs::remove_file(&path);
             return Err(error);
         }
-        Ok(Self { path, remove_on_drop: true })
+        Ok(Self { path, remove_on_drop: true, owner_marker: None })
+    }
+
+    /// The guest binary is a distinct private copy inside its rootfs. The
+    /// same stable owner directory keeps a durable blocker for both backends.
+    pub(crate) fn prepare_guest(
+        source: &Path, digest: &str, destination: &Path, owner: &Path,
+        token: &str, execution_id: &str, lease: &HubLease,
+    ) -> io::Result<Self> {
+        private_directory(owner)?;
+        private_directory(destination)?;
+        let marker = owner.join("agy-hub");
+        let mut file = OpenOptions::new().write(true).create_new(true)
+            .mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&marker)?;
+        let result = (|| {
+            file.write_all(execution_id.as_bytes())?;
+            file.sync_all()?;
+            File::open(owner)?.sync_all()?;
+            let mut image = Self::prepare(source, digest, destination, token, lease)?;
+            image.owner_marker = Some(marker.clone());
+            Ok::<_, io::Error>(image)
+        })();
+        // No process was launched here. A pre-existing guest file remains a
+        // blocker; do not remove a marker if such a file was encountered.
+        if result.is_err() && !destination.join("agy-hub").try_exists().unwrap_or(true) {
+            let _ = fs::remove_file(&marker);
+        }
+        result
     }
 
     pub(crate) fn path(&self) -> &Path { &self.path }
@@ -107,7 +135,12 @@ impl PrivateHubImage {
 
 impl Drop for PrivateHubImage {
     fn drop(&mut self) {
-        if self.remove_on_drop { let _ = fs::remove_file(&self.path); }
+        if self.remove_on_drop {
+            // Only clear the shared owner marker after the image is removed.
+            if fs::remove_file(&self.path).is_ok() {
+                if let Some(marker) = &self.owner_marker { let _ = fs::remove_file(marker); }
+            }
+        }
     }
 }
 

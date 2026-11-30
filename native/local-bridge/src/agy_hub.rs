@@ -130,16 +130,24 @@ impl HubManager {
     /// Staged internal entry point. The eventual caller must first complete
     /// security-header preparation and acquire the exclusive Hub owner lease.
     /// Never adopt or kill an already listening external process.
-    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, image: PrivateHubImage) -> io::Result<HubStatus> {
+    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, mut image: PrivateHubImage, guest: Option<(&str, &Path)>) -> io::Result<HubStatus> {
         let mut active = self.active.lock().await;
         if let Some(previous) = active.as_ref() {
             if !matches!(*previous.done.borrow(), Some(HubPhase::Stopped | HubPhase::Exited(_))) {
                 return Err(io::Error::other("Previous AGY Hub has not been reaped"));
             }
         }
-        if plan.argv.first().map(|arg| Path::new(arg)) != Some(image.path()) {
-            return Err(io::Error::other("Hub launch does not use the prepared image"));
-        }
+        let record = if let Some((guest_path, record)) = guest {
+            if plan.argv.iter().filter(|arg| arg.as_str() == guest_path).count() != 1 {
+                return Err(io::Error::other("Hub guest launch does not use the prepared image"));
+            }
+            Some(record.to_owned())
+        } else {
+            if plan.argv.first().map(|arg| Path::new(arg)) != Some(image.path()) {
+                return Err(io::Error::other("Hub launch does not use the prepared image"));
+            }
+            None
+        };
         let frame = plan.frame()?;
         // This is only an occupancy check, not proof that a later listener
         // belongs to this child. Readiness/CSRF promotion needs owner evidence.
@@ -147,8 +155,10 @@ impl HubManager {
         let generation = self.next.fetch_add(1, Ordering::Relaxed);
         let parent = std::process::id();
         let nonce = format!("{parent:032x}");
-        let mut child = Command::new(&self.core)
-            .args(["stdio-v1", &nonce, &parent.to_string()])
+        let mut command = Command::new(&self.core);
+        command.args(["stdio-v1", &nonce, &parent.to_string()]);
+        if let Some(directory) = &record { command.arg(directory); }
+        let mut child = command
             .current_dir(&plan.cwd)
             .env_clear()
             .stdin(Stdio::piped())
@@ -162,6 +172,8 @@ impl HubManager {
             Err(error) => {
                 terminate(&mut child);
                 let _ = child.wait().await;
+                // A record may be armed already, and cleanup is not attested.
+                if record.is_some() { image.preserve_on_failure(); }
                 return Err(error);
             }
         };
@@ -183,6 +195,7 @@ impl HubManager {
             drop(input);
             terminate(&mut child);
             let _ = child.wait().await;
+            if record.is_some() { image.preserve_on_failure(); }
             return Err(io::Error::other("AGY Hub runtime startup failed"));
         }
         // Drain both native output streams without exposing raw credentials.
@@ -195,11 +208,12 @@ impl HubManager {
         let (done_tx, done) = watch::channel(None);
         let failed_owner = Arc::new(Mutex::new(None));
         let failure_guard = failed_owner.clone();
+        let core = self.core.clone();
         tokio::spawn(async move {
             // Hold the cross-host lease until the shared supervisor is reaped.
             let _lease = lease;
             let mut image = image;
-            let phase = tokio::select! {
+            let mut phase = tokio::select! {
                 result = child.wait() => match result {
                     Ok(status) if status.code() == Some(125) || status.code().is_none() => HubPhase::Failed,
                     Ok(status) => HubPhase::Exited(status.code().unwrap_or(-1)),
@@ -215,6 +229,18 @@ impl HubManager {
                     }
                 }
             };
+            // Linux environment tickets rely on the same native durable
+            // stdio cleanup record as other guest executions.
+            if let Some(directory) = &record {
+                let code = match phase {
+                    HubPhase::Stopped => Some(143),
+                    HubPhase::Exited(code) => Some(code),
+                    _ => None,
+                };
+                if !record_cleanup_confirmed(&core, directory, code).await {
+                    phase = HubPhase::Failed;
+                }
+            }
             out_task.abort();
             err_task.abort();
             final_feedback.lock().await.clear_login();
@@ -298,6 +324,22 @@ impl HubManager {
         }
         Ok(status)
     }
+}
+
+async fn record_cleanup_confirmed(core: &Path, directory: &Path, code: Option<i32>) -> bool {
+    let Some(code) = code.filter(|v| *v != 125) else { return false };
+    let mut command = Command::new(core);
+    command.arg("session-status-v1").arg(directory).env_clear().kill_on_drop(true);
+    let Ok(Ok(result)) = timeout(Duration::from_secs(2), command.output()).await else { return false };
+    if !result.status.success() || result.stdout.len() > 4096 { return false; }
+    let Ok(status) = serde_json::from_slice::<serde_json::Value>(&result.stdout) else { return false; };
+    status["id"].as_str() == directory.file_name().and_then(|v| v.to_str())
+        && status["transport"] == "stdio-v1"
+        && status["revision"].as_u64().is_some_and(|v| v >= 3)
+        && status["exit_code"].as_i64() == Some(i64::from(code))
+        && ((status["phase"] == "cancelled" && code == 143)
+            || (status["phase"] == "exited" && (0..=127).contains(&code)))
+        && status["cleanup_confirmed"] == true && status["lease_inactive"] == true
 }
 
 fn terminate(child: &mut Child) {

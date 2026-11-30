@@ -28,6 +28,56 @@ struct Bind {
     plan: HubLaunchPlan,
     source_sha256: String,
     framed_token: String,
+    #[serde(default)]
+    guest: Option<GuestBinding>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GuestBinding {
+    distro: String,
+    source: PathBuf,
+    execution_id: String,
+}
+
+const GUEST_IMAGE: &str = "/root/.antigem/agy-hub-preview/agy-hub";
+
+fn private_record(path: &std::path::Path) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_dir() || path.canonicalize()? != path || meta.mode() & 0o077 != 0 ||
+        meta.uid() != unsafe { libc::geteuid() } {
+        return Err(io::Error::other("Invalid Hub runtime record"));
+    }
+    if std::fs::read_dir(path)?.next().is_some() {
+        return Err(io::Error::other("Hub execution record already used"));
+    }
+    Ok(())
+}
+
+impl GuestBinding {
+    fn paths(&self, owner: &std::path::Path) -> io::Result<(PathBuf, PathBuf, PathBuf)> {
+        if !self.distro.starts_with("agclio-") || self.distro.len() > 80 ||
+            !self.distro.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') ||
+            self.execution_id.len() != 32 || !self.execution_id.bytes().all(|b|
+                b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+            return Err(io::Error::other("Invalid Hub guest identity"));
+        }
+        let base = owner.parent().ok_or_else(|| io::Error::other("Missing app directory"))?;
+        let root = base.join("linux-runtimes").join(&self.distro).join("rootfs");
+        if root.canonicalize()? != root || !root.is_dir() ||
+            !self.source.starts_with(&root) || self.source.canonicalize()? != self.source {
+            return Err(io::Error::other("Invalid Hub guest source"));
+        }
+        let destination = root.join("root/.antigem/agy-hub-preview");
+        if destination.canonicalize()? != destination || !destination.is_dir() ||
+            self.source.starts_with(&destination) {
+            return Err(io::Error::other("Invalid Hub guest staging path"));
+        }
+        let record = base.join("runtime-stdio").join(&self.execution_id);
+        private_record(&record)?;
+        Ok((self.source.clone(), destination, record))
+    }
 }
 
 #[derive(Deserialize)]
@@ -76,26 +126,41 @@ impl Host {
             return Err(io::Error::other("Previous Hub must stop and be reaped"));
         }
         let mut plan = request.plan;
-        let source = plan.argv.first().map(PathBuf::from)
-            .ok_or_else(|| io::Error::other("Missing direct AGY executable"))?;
+        let direct = plan.argv.first().map(PathBuf::from)
+            .ok_or_else(|| io::Error::other("Missing Hub executable"))?;
+        let guest_paths = request.guest.as_ref().map(|guest| guest.paths(&self.directory)).transpose()?;
+        if guest_paths.is_some() && plan.argv.iter().filter(|arg| arg.as_str() == GUEST_IMAGE).count() != 1 {
+            return Err(io::Error::other("Missing prepared guest image in runtime plan"));
+        }
         if plan.argv.iter().filter(|arg| arg.as_str() == "--hub").count() != 1
             || plan.argv.iter().filter(|arg| arg.starts_with("--hub-port=")).count() != 1
             || !plan.argv.contains(&format!("--hub-port={}", plan.port)) {
             return Err(io::Error::other("Invalid native Hub arguments"));
         }
         let directory = self.directory.clone();
-        let (lease, image) = tokio::task::spawn_blocking(move || {
+        let (lease, image, record) = tokio::task::spawn_blocking(move || {
             let lease = HubLease::acquire(&directory)?;
-            let image = PrivateHubImage::prepare(&source, &request.source_sha256,
-                &directory, &request.framed_token, &lease)?;
-            Ok::<_, io::Error>((lease, image))
+            let (image, record) = if let Some((source, destination, record)) = guest_paths {
+                let id = record.file_name().and_then(|v| v.to_str())
+                    .ok_or_else(|| io::Error::other("Invalid Hub record ID"))?;
+                (PrivateHubImage::prepare_guest(&source, &request.source_sha256, &destination,
+                    &directory, &request.framed_token, id, &lease)?, Some(record))
+            } else {
+                (PrivateHubImage::prepare(&direct, &request.source_sha256,
+                    &directory, &request.framed_token, &lease)?, None)
+            };
+            Ok::<_, io::Error>((lease, image, record))
         }).await.map_err(|_| io::Error::other("Hub image preparation stopped"))??;
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
         }
-        plan.argv[0] = image.path().to_str()
-            .ok_or_else(|| io::Error::other("Invalid Hub executable path"))?.to_owned();
-        self.manager.start(plan, lease, image).await
+        if let Some(record) = record.as_deref() {
+            self.manager.start(plan, lease, image, Some((GUEST_IMAGE, record))).await
+        } else {
+            plan.argv[0] = image.path().to_str()
+                .ok_or_else(|| io::Error::other("Invalid Hub executable path"))?.to_owned();
+            self.manager.start(plan, lease, image, None).await
+        }
     }
 }
 

@@ -163,3 +163,5 @@ APP Memory 请求已接入既有公共路由分发，页面从首次加载到编
 
 ### Git 旧功能契约补齐
 - `origin` 不存在时调用原生 `git remote add`，存在则 set-url；首次 push 使用原生 push.autoSetupRemote 默认行为（尊重显式用户配置，不修改持久配置）。未推送历史和无 upstream 的计数使用 rev-list，首次提交的 changedFiles 使用 --root/-z 并解析 rename/copy；新文件 diff、未出生分支的 unstage 接入 Git 原生命令。限定提交 hash 及字面路径匹配。push/pull 使用 600s Rust / 620s Android 超时，Android coroutine 取消对应 HTTP Call；服务端断开后的进程树回收仍需运行时验证。暂未实现流式 push/pull 日志及 discard untracked 完整兼容。参考 https://git-scm.com/docs/git-config 与 https://git-scm.com/docs/git-diff-tree 。未构建、未运行测试。
+
+- 独立 Linux Hub 预览宿主增加 guest 绑定契约：从应用已存在的发行版 rootfs 和 runtime-stdio 执行记录推导路径，独立核实 guest ELF 源、私有目录和代次；保持原 Crest/PRoot 外层启动参数，只使用固定 guest 私有 Hub 镜像路径，不再假设 argv[0] 是 AGY。复用 Runtime Core 原生 `stdio-v1` 持久记录，只有外层回收凭据、退出码与 inactive lease 一致才确认 guest 停止并清理共享 blocker。Android 仍需接入此 guest 契约、使用既有 LinuxEnvironmentLease 持久票据，暂未开放 Linux 生产切换。未构建、未测试。
