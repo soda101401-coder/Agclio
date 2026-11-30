@@ -60,6 +60,7 @@ object RustOpenCodeRuntime {
         Operation("/api/session/{sessionID}/interrupt", "post", "session.interrupt", true),
         Operation("/api/session/{sessionID}/message", "get", "session.message.list", true),
         Operation("/api/session/{sessionID}/permission", "get", "session.permission.list", true),
+        Operation("/api/session/{sessionID}/permission/{requestID}/reply", "post", "session.permission.reply", true),
         Operation("/api/session/{sessionID}/inbox", "get", "session.inbox.list"),
         Operation("/api/session/{sessionID}/inbox/{inboxID}", "delete", "session.inbox.cancel"),
         Operation("/api/session/{sessionID}/inbox/{inboxID}", "patch", "session.inbox.update"),
@@ -73,19 +74,82 @@ object RustOpenCodeRuntime {
         Operation("/api/integration/{integrationID}", "get", "integration.get")
     )
 
+    // Resolve only document-local JSON pointers. Unknown shapes are not proof
+    // of compatibility; in particular files=false must never be silently dropped.
+    private fun resolveSchema(document: JSONObject, schema: JSONObject?): JSONObject? {
+        var current = schema ?: return null
+        val seen = mutableSetOf<String>()
+        repeat(16) {
+            val ref = current.optString("\$ref")
+            if (ref.isEmpty()) return current
+            if (!ref.startsWith("#/") || !seen.add(ref)) return null
+            var target: JSONObject? = document
+            for (part in ref.removePrefix("#/").split('/')) {
+                target = target?.optJSONObject(part.replace("~1", "/").replace("~0", "~"))
+            }
+            current = target ?: return null
+        }
+        return null
+    }
+
+    private fun schemaAlternatives(document: JSONObject, schema: JSONObject?, depth: Int = 0): List<JSONObject> {
+        if (depth >= 16) return emptyList()
+        val resolved = resolveSchema(document, schema) ?: return emptyList()
+        val alternatives = resolved.optJSONArray("anyOf") ?: resolved.optJSONArray("oneOf")
+        if (alternatives == null) return listOf(resolved)
+        return (0 until alternatives.length()).flatMap {
+            schemaAlternatives(document, alternatives.optJSONObject(it), depth + 1)
+        }
+    }
+
+    private fun acceptsType(document: JSONObject, schema: JSONObject?, type: String): Boolean =
+        schemaAlternatives(document, schema).any { it.optString("type") == type }
+
+    private fun acceptsValues(document: JSONObject, schema: JSONObject?, values: Set<String>): Boolean {
+        val declared = schemaAlternatives(document, schema).flatMap { option ->
+            val choices = option.optJSONArray("enum")
+            if (choices != null) (0 until choices.length()).mapNotNull { choices.opt(it) as? String }
+            else listOfNotNull(option.opt("const") as? String)
+        }.toSet()
+        return declared.containsAll(values)
+    }
+
+    private fun supportsPayload(document: JSONObject, op: Operation, endpoint: JSONObject): Boolean {
+        if (op.id !in setOf("session.revert.stage", "session.inbox.update", "session.permission.reply")) return true
+        val request = resolveSchema(document, endpoint.optJSONObject("requestBody")) ?: return false
+        val body = resolveSchema(document,
+            request.optJSONObject("content")?.optJSONObject("application/json")?.optJSONObject("schema")) ?: return false
+        val properties = body.optJSONObject("properties") ?: return false
+        val required = body.optJSONArray("required") ?: return false
+        fun requires(name: String) = (0 until required.length()).any { required.optString(it) == name }
+        return when (op.id) {
+            "session.revert.stage" -> requires("messageID") &&
+                acceptsType(document, properties.optJSONObject("messageID"), "string") &&
+                acceptsType(document, properties.optJSONObject("files"), "boolean")
+            "session.inbox.update" -> requires("delivery") &&
+                acceptsValues(document, properties.optJSONObject("delivery"), setOf("steer", "queue"))
+            "session.permission.reply" -> requires("decision") &&
+                acceptsValues(document, properties.optJSONObject("decision"), setOf("once", "always", "reject")) &&
+                acceptsType(document, properties.optJSONObject("message"), "string")
+            else -> false
+        }
+    }
+
     private fun probeContract(url: String, password: String): Set<String> {
         val request = Request.Builder().url("$url/openapi.json")
             .header("Authorization", Credentials.basic("opencode", password)).build()
         val limit = 8L * 1024 * 1024
-        val paths = healthClient.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
+        val document = healthClient.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
             .newCall(request).execute().use { response ->
                 check(response.isSuccessful) { "OpenCode 未提供可验证的 v2 协议定义（HTTP ${response.code}）。" }
                 val bytes = response.peekBody(limit + 1).bytes()
                 check(bytes.size.toLong() <= limit) { "OpenCode 协议定义超出读取上限。" }
-                JSONObject(String(bytes, Charsets.UTF_8)).getJSONObject("paths")
+                JSONObject(String(bytes, Charsets.UTF_8))
             }
+        val paths = document.getJSONObject("paths")
         val supported = contract.filter { op ->
-            paths.optJSONObject(op.path)?.optJSONObject(op.method)?.optString("operationId") == op.id
+            val endpoint = paths.optJSONObject(op.path)?.optJSONObject(op.method)
+            endpoint != null && endpoint.optString("operationId") == op.id && supportsPayload(document, op, endpoint)
         }.map { it.id }.toSet()
         val missing = contract.filter { it.required && it.id !in supported }.map { it.id }
         check(missing.isEmpty()) { "OpenCode v2 协议不兼容：${missing.joinToString(", ")}。" }

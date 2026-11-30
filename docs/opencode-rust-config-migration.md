@@ -45,3 +45,7 @@
 ## 阶段十一：回退事务前置能力与审阅边界
 
 核对官方 SessionRevert.stage/clear/commit（7badd5f1）：stage 会变更文件，clear 可能覆盖后续编辑，commit 只提交原生边界。新的独立 Rust 运行环境回退必须预先具备 stage、commit、clear 三项能力；缺任一项不发起 stage。待确认面板的审阅标识绑定完整原生 revert 记录和服务代次，记录变化时旧确认失效，即使 messageID 不变。拒绝格式异常的已有回退记录；提交成功后再次读取原生会话，未确认回退清除时不继续重试/编辑消息。仍非跨客户端原子 CAS；不改官方快照实现，不额外生成文件预览。未构建、未运行测试。
+
+## 阶段十二：关键请求结构协商
+
+复核官方 [session 协议](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/session.ts)、[permission 协议](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/permission.ts)、社区 [OC2 driver](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/engine/phone/src/opencode2.rs)。在 Rust 原生运行环境现有 Android 启动握手中，除 operationId 外核对回退 messageID/files、Inbox delivery 枚举、审批 decision/message 结构；支持文档内 schema 引用及 anyOf/oneOf，无法证明的结构不开放能力。尤其不允许把未声明 files 布尔字段的 stage 作为仅历史回退。审批 reply 纳入核心契约；旧 reply 字段不猜测映射。此处仍由现有 Kotlin 启动协调层探测，Rust 维持认证转发职责；并非 Rust 内新增独立探测器。未覆盖全部 OpenAPI 请求响应、未构建或运行测试，真实发行版 schema 仍需核验。
