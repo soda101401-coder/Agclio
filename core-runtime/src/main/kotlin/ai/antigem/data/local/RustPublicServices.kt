@@ -139,7 +139,13 @@ object RustPublicServices {
 
     private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest, checkpoint: Boolean = false): Request? {
         if (tag.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
-        if (AuthPreferences.isRemoteEndpoint() || !managesPersistence(context)) return null
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        if (!managesPersistence(context)) {
+            // Memory must never fall through to the legacy local bridge. The shared
+            // persistence owner still controls admission until the handoff is complete.
+            if (checkpoint) return null
+            throw IOException("Rust 记忆存储尚未取得本地所有权，请完成运行环境交接后重试。")
+        }
         val runtime = RuntimeEnvironments.current(context)
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
