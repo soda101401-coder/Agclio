@@ -467,10 +467,11 @@ pub async fn file_delete(State(state): State<FsState>, Json(req): Json<FileDelet
     if let Some(path)=req.path { targets.push(path); }
     if targets.is_empty() { return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":"missing path"}))).into_response(); }
     if targets.len()>1000 { return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":"too many paths"}))).into_response(); }
+    let project = req.project.clone();
     let result=tokio::task::spawn_blocking(move || -> io::Result<()> {
         let mut budget=100_000usize;
         for target in targets {
-            let path=state.resolve_project_path(req.project.as_deref(),&target).map_err(|e|io::Error::new(io::ErrorKind::InvalidInput,e))?;
+            let path=state.resolve_project_path(project.as_deref(),&target).map_err(|e|io::Error::new(io::ErrorKind::InvalidInput,e))?;
             let (parent,_,name)=super::fs_stream::parent_and_name(&state.projects_dir,&path)?;
             super::fs_actions::remove_entry(&parent,OsStr::from_bytes(name.as_bytes()),0,&mut budget)?;
         }
@@ -521,6 +522,7 @@ pub async fn file_rename(State(state): State<FsState>, Json(req): Json<FileRenam
 pub async fn file_copy(State(state): State<FsState>, Json(req): Json<FileRenameReq>) -> Response {
     let from=match state.resolve_project_path(req.project.as_deref(),&req.old_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
     let to=match state.resolve_project_path(req.project.as_deref(),&req.new_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
+    let result_path = to.clone();
     let result=tokio::task::spawn_blocking(move || -> io::Result<()> {
         let (source_parent,_,source_name)=super::fs_stream::parent_and_name(&state.projects_dir,&from)?;
         let source=super::fs_stream::open_at(&source_parent,OsStr::from_bytes(source_name.as_bytes()),libc::O_RDONLY|libc::O_NONBLOCK,0)?;
@@ -537,7 +539,7 @@ pub async fn file_copy(State(state): State<FsState>, Json(req): Json<FileRenameR
         super::fs_actions::rename_entry(&stage.dir,&payload,&dest_parent,&dest_name,false)
     }).await;
     match result {
-        Ok(Ok(()))=>Json(json!({"success":true,"path":to.to_string_lossy()})).into_response(),
+        Ok(Ok(()))=>Json(json!({"success":true,"path":result_path.to_string_lossy()})).into_response(),
         Ok(Err(error))=>{
             let status=match error.kind(){io::ErrorKind::AlreadyExists=>StatusCode::CONFLICT,io::ErrorKind::NotFound=>StatusCode::NOT_FOUND,io::ErrorKind::InvalidInput=>StatusCode::BAD_REQUEST,io::ErrorKind::PermissionDenied=>StatusCode::FORBIDDEN,_=>StatusCode::INTERNAL_SERVER_ERROR};
             (status,Json(json!({"success":false,"error":error.to_string()}))).into_response()
