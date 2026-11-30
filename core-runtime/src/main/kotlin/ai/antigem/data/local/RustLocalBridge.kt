@@ -29,7 +29,6 @@ object RustLocalBridge {
     class Session internal constructor(
         val baseUrl: String,
         val authHeaderName: String,
-        val upstreamPid: Long?,
         private val handle: RuntimeExecutionHandle,
         val mode: String = "standalone",
         val capabilities: List<String> = emptyList(),
@@ -215,24 +214,16 @@ object RustLocalBridge {
         }
     }
 
-    class LegacyGoUpstream(val port: Int, val tokenFile: File) {
-        init {
-            require(port in 1..65535) { "Invalid Go Bridge port" }
-            require(tokenFile.isAbsolute && tokenFile.isFile) { "Missing Go Bridge token file" }
-        }
-    }
-
     fun start(
         context: Context,
         workspace: File? = null,
         opencode: OpenCodeUpstream? = null,
         opencodeEndpointFile: File? = null,
-        legacyGo: LegacyGoUpstream? = null,
         port: Int = 0,
         homeDir: File? = null,
         projectsDir: File? = null,
         componentsDir: File? = null
-    ): Session = startBridge(context, workspace, opencode, opencodeEndpointFile, legacyGo,
+    ): Session = startBridge(context, workspace, opencode, opencodeEndpointFile,
         port = port, homeDir = homeDir, projectsDir = projectsDir, componentsDir = componentsDir)
 
     internal fun startHost(context: Context): Session {
@@ -257,7 +248,6 @@ object RustLocalBridge {
         workspace: File? = null,
         opencode: OpenCodeUpstream? = null,
         opencodeEndpointFile: File? = null,
-        legacyGo: LegacyGoUpstream? = null,
         hostMode: Boolean = false,
         port: Int = 0,
         homeDir: File? = null,
@@ -266,7 +256,6 @@ object RustLocalBridge {
     ): Session {
         val app = context.applicationContext
         check(packaged(app)) { "Rust local bridge is unavailable in this APK" }
-        require(!hostMode || legacyGo == null) { "Host cannot use a legacy Go upstream" }
         require(workspace == null || (workspace.isAbsolute && workspace.isDirectory)) { "Invalid bridge workspace" }
         require(opencodeEndpointFile == null || (opencode == null && opencodeEndpointFile.isAbsolute)) {
             "OpenCode requires one upstream source and an absolute endpoint path"
@@ -307,9 +296,6 @@ object RustLocalBridge {
                 opencode?.let {
                     addAll(listOf("--opencode-port", it.port.toString(), "--opencode-password-file", it.passwordFile.absolutePath))
                 }
-                legacyGo?.let {
-                    addAll(listOf("--legacy-go-port", it.port.toString(), "--legacy-go-token-file", it.tokenFile.absolutePath))
-                }
             }
             val handle = RuntimeExecutions.start(runtimeId = "app:android",
                 owner = RuntimeExecutionOwner(RuntimeExecutionRole.SHARED_BRIDGE)) {
@@ -328,12 +314,9 @@ object RustLocalBridge {
             }, "rust-bridge-stderr").apply { isDaemon = true }.start()
             try {
                 val ready = readReady(handle.process, nonce, 5_000)
-                val upstreamPid = ready.optLong("upstreamPid").takeIf { it > 1 }
-                if (legacyGo != null && upstreamPid == null) {
-                    throw IOException("Rust local bridge did not confirm the Go process")
-                }
                 val header = AuthPreferences.buildFramedHeader(token)
-                val mode = ready.optString("mode").ifBlank { if (legacyGo == null) "standalone" else "relay" }
+                val mode = ready.optString("mode")
+                check(mode == "standalone") { "Rust local bridge must use standalone mode" }
                 val caps = ready.optJSONArray("capabilities")
                 val capabilities = buildList {
                     if (caps != null) for (i in 0 until caps.length()) {
@@ -343,7 +326,7 @@ object RustLocalBridge {
                 if (hostMode && "codex-dynamic-binding" !in capabilities) {
                     throw IOException("Rust host did not advertise dynamic Codex binding")
                 }
-                return Session("http://127.0.0.1:${ready.getInt("port")}", header, upstreamPid, handle, mode, capabilities,
+                return Session("http://127.0.0.1:${ready.getInt("port")}", header, handle, mode, capabilities,
                     ownedOpenCodeEndpoint = opencodeEndpointFile.takeIf { hostMode }, generation = nonce)
             } catch (failure: Exception) {
                 handle.terminateTree()
