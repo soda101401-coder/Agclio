@@ -170,6 +170,7 @@ impl<'a> Store<'a>{
         if store.git(None,None).run(&["rev-parse","--show-object-format"],b"")? != b"sha1\n"{
             return Err(invalid("unsupported checkpoint object format"));
         }
+        store.finish_delete()?;
         Ok(store)
     }
     fn git(&self,work:Option<PathBuf>,index:Option<PathBuf>)->Git<'_>{
@@ -263,6 +264,77 @@ impl<'a> Store<'a>{
         let relative=format!("{}/records.json",self.relative);
         commit(&self.state.home_dir,vec![change(&self.state.home_dir,relative,Some(encode(&json!(self.records))?))?])
     }
+
+    fn deletion_file(&self)->String{format!("{}/pending-delete.json",self.relative)}
+    fn valid_id(id:&str)->Result<&str>{
+        if id.is_empty()||id.len()>128||!id.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-'){
+            return Err(invalid("invalid checkpoint reference ID"));
+        }
+        Ok(id)
+    }
+    fn finish_delete(&self)->Result<()>{
+        let root=&self.state.home_dir;
+        let relative=self.deletion_file();
+        let Some(pending)=read_json(root,&relative)? else{return Ok(());};
+        let ids:Vec<String>=serde_json::from_value(pending).map_err(io::Error::other)?;
+        let mut seen=BTreeSet::new();
+        for id in &ids{
+            Self::valid_id(id)?;
+            if !seen.insert(id)||self.records.iter().any(|r|field(r,"id")==id){
+                return Err(invalid("pending deletion conflicts with live checkpoint"));
+            }
+        }
+        let git=self.git(None,None);
+        // Idempotent per-reference removal: a crash may leave refs but never
+        // remove a tree still named by a live record.
+        for id in &ids{
+            git.run(&["update-ref","-d",&format!("refs/antigem/cp/{id}")],b"")?;
+        }
+        // Only reclaim unreachable objects; existing last/index refs and
+        // every surviving checkpoint remain rooted. No user repository is used.
+        if !ids.is_empty(){git.run(&["-c","pack.threads=1","gc","--quiet","--prune=now"],b"")?;}
+        write(root,&relative,None)
+    }
+    fn delete(&mut self,body:&Value)->Result<Value>{
+        let all=body["all"].as_bool().unwrap_or(false);
+        let forget=body["forget"].as_bool().unwrap_or(false);
+        if forget&&!all{return Err(input("forget requires all checkpoints"));}
+        let age=body["older_than_days"].as_i64().unwrap_or(0);
+        if age<0{return Err(input("invalid checkpoint age"));}
+        let raw_ids:Vec<String>=if body["ids"].is_null(){Vec::new()}
+            else{serde_json::from_value(body["ids"].clone()).map_err(io::Error::other)?};
+        let requested:BTreeSet<_>=raw_ids.iter().map(|id|Self::valid_id(id)).collect::<Result<_>>()?;
+        if !all&&age==0&&requested.is_empty(){return Err(input("select checkpoints to delete"));}
+        let before=tree_size(&self.dir)?;
+        let threshold=now().saturating_sub(age.saturating_mul(86_400_000));
+        let mut kept=Vec::new();let mut dropped=Vec::new();
+        let mut seen=BTreeSet::new();
+        for r in &self.records{
+            let id=Self::valid_id(need(r,"id")?)?;
+            if !seen.insert(id){return Err(invalid("duplicate checkpoint ID"));}
+            if all||requested.contains(id)||(age>0&&r["time"].as_i64().unwrap_or(0)<threshold){
+                dropped.push(id.to_owned());
+            }else{kept.push(r.clone());}
+        }
+        drop(seen);
+        let root=&self.state.home_dir;
+        let mut changes=Vec::new();
+        if !dropped.is_empty(){
+            changes.push(change(root,format!("{}/records.json",self.relative),Some(encode(&json!(kept))?))?);
+            changes.push(change(root,self.deletion_file(),Some(encode(&json!(dropped))?))?);
+        }
+        if forget{
+            let mut settings=super::settings(self.state)?;
+            object_mut(&mut settings["projects"])?.remove(&self.project);
+            changes.push(change(root,SETTINGS.to_owned(),Some(encode(&settings)?))?);
+        }
+        if !changes.is_empty(){commit(root,changes)?;}
+        self.records=kept;
+        self.finish_delete()?;
+        let after=tree_size(&self.dir)?;
+        Ok(json!({"success":true,"result":{"deleted":dropped.len(),"size_before":before,"size_after":after}}))
+    }
+
     fn turn(&mut self,body:&Value,started:Instant,time:i64)->Result<Value>{
         let chat=field(body,"chat_id");
         let agent=field(body,"agent");
@@ -367,6 +439,23 @@ pub(super) fn dispatch(state:&SharedStoreState,route:&str,body:&Value)->Result<V
         if status["tracked"].as_bool()!=Some(true){return Ok(json!({"success":true,"result":{"tracked":false,"reason":status["reason"]}}));}
         return Store::open(state,project,settings,true)?.turn(body,started,time);
     }
+    if route=="delete"{
+        // A project with no store can still have a saved tracking decision.
+        let hash=hex::encode(Sha1::digest(project.as_bytes()));
+        let relative=format!(".antigem_bridge/checkpoints/projects/{}/project.json",&hash[..16]);
+        if read_json(&state.home_dir,&relative)?.is_none(){
+            let dir=state.home_dir.join(&relative).parent().unwrap().to_path_buf();
+            if fs::symlink_metadata(dir).is_ok(){return Err(invalid("checkpoint project metadata missing"));}
+            if body["forget"].as_bool()==Some(true){
+                if body["all"].as_bool()!=Some(true){return Err(input("forget requires all checkpoints"));}
+                let mut settings=settings;
+                object_mut(&mut settings["projects"])?.remove(&project);
+                commit(&state.home_dir,vec![change(&state.home_dir,SETTINGS.to_owned(),Some(encode(&settings)?))?])?;
+            }
+            return Ok(json!({"success":true,"result":{"deleted":0,"size_before":0,"size_after":0}}));
+        }
+        return Store::open(state,project,settings,false)?.delete(body);
+    }
     let store=Store::open(state,project,settings,false)?;
     let record=store.find(need(body,"id")?)?;
     let current=store.snapshot()?;
@@ -400,6 +489,13 @@ mod tests{
         assert_eq!(preview["preview"]["modified"],1);
         let diff=dispatch(&state,"diff",&json!({"project":project,"id":id,"path":"a.txt"})).unwrap();
         assert!(diff["diff"].as_str().unwrap().contains("+before"));
+        assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"after\n");
+        let second=dispatch(&state,"turn",&json!({"project":project,"agent":"codex","chat_id":"c","key":"k2"})).unwrap();
+        let second_id=second["result"]["checkpoint"]["id"].as_str().unwrap();
+        let deleted=dispatch(&state,"delete",&json!({"project":project,"ids":[id]})).unwrap();
+        assert_eq!(deleted["result"]["deleted"],1);
+        assert!(dispatch(&state,"preview",&json!({"project":project,"id":id})).is_err());
+        assert!(dispatch(&state,"preview",&json!({"project":project,"id":second_id})).is_ok());
         assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"after\n");
     }
 }

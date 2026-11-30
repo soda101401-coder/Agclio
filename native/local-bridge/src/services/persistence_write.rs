@@ -105,7 +105,7 @@ fn allowed(path: &str) -> bool {
     match parts.as_slice() {
         [".antigem","memory","global",f] => f.ends_with(".md"),
         [".antigem","memory","projects" | "history",_,f] => f.ends_with(".md"),
-        [".antigem_bridge","checkpoints","projects",key,"records.json"] =>
+        [".antigem_bridge","checkpoints","projects",key,"records.json" | "pending-delete.json"] =>
             key.len()==16 && key.bytes().all(|b| b.is_ascii_hexdigit()),
         _ => false
     }
@@ -486,7 +486,7 @@ pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,
             commit(root,vec![change(root,SETTINGS.into(),Some(encode(&s)?))?])?;
             Ok(json!({"success":true,"project":status}))
         }
-        "turn"|"preview"|"diff"=>checkpoint_git::dispatch(state,route,body),
+        "turn"|"preview"|"diff"|"delete"=>checkpoint_git::dispatch(state,route,body),
         "bind"=>{
             let project=project_path(state,need(body,"project")?)?;
             let id=need(body,"id")?;
