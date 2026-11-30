@@ -629,6 +629,95 @@ pub async fn file_search(State(state): State<FsState>, Query(q): Query<SearchQue
     }
 }
 
+
+#[derive(Deserialize)]
+pub struct ContentSearchQuery {
+    #[serde(alias = "q")]
+    query: String,
+    #[serde(default, alias = "dir")]
+    path: Option<String>,
+    #[serde(default = "default_search_limit")]
+    limit: usize,
+}
+
+pub async fn content_search(State(state): State<FsState>, Query(q): Query<ContentSearchQuery>) -> Response {
+    let project_root = match state.projects_dir.canonicalize() {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":error.to_string()}))).into_response(),
+    };
+    let root = q.path.as_deref().map(PathBuf::from).unwrap_or_else(||project_root.clone());
+    if let Err(error)=super::fs_actions::open_directory(&project_root,&root) {
+        return (StatusCode::BAD_REQUEST,Json(json!({"error":"invalid shared project directory","detail":error.to_string()}))).into_response();
+    }
+    if q.query.trim().is_empty() || q.query.len()>4096 {
+        return (StatusCode::BAD_REQUEST,Json(json!({"error":"invalid search pattern"}))).into_response();
+    }
+    let pattern=match regex::RegexBuilder::new(&q.query).size_limit(2<<20).build() {
+        Ok(pattern)=>pattern,
+        Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"error":error.to_string()}))).into_response(),
+    };
+    let limit=q.limit.clamp(1,500);
+    let result=tokio::task::spawn_blocking(move || {
+        let mut matches=Vec::new();
+        let mut pending=vec![root.clone()];
+        let mut visited=0usize;
+        let mut budget=64usize<<20;
+        let mut truncated=false;
+        'walk: while let Some(dir)=pending.pop() {
+            let fd=match super::fs_actions::open_directory(&project_root,&dir) {
+                Ok(fd)=>fd,
+                Err(_) if dir!=root=>continue,
+                Err(_)=>break,
+            };
+            let base=fd_path(&fd);
+            let Ok(entries)=fs::read_dir(&base) else {continue};
+            for entry in entries.flatten() {
+                if visited>=20_000 || budget==0 || matches.len()>=limit {
+                    truncated=true;
+                    break 'walk;
+                }
+                visited+=1;
+                let name=entry.file_name();
+                let Some(label)=name.to_str() else {continue};
+                if label.starts_with('.') || matches!(label,"node_modules"|"target"|"build") {continue;}
+                let entry_path=base.join(&name);
+                let Ok(meta)=fs::symlink_metadata(&entry_path) else {continue};
+                let display=dir.join(&name);
+                let is_dir=meta.is_dir() && !meta.file_type().is_symlink();
+                if is_dir {
+                    pending.push(display);
+                    continue;
+                }
+                if !meta.is_file() || meta.len()>1<<20 {continue;}
+                let Ok(file)=super::fs_stream::open_at(&fd,&name,libc::O_RDONLY|libc::O_NONBLOCK,0) else {continue};
+                if !file.metadata().map(|m|m.is_file()).unwrap_or(false){continue;}
+                let cap=budget.min((1<<20)+1);
+                let mut bytes=Vec::new();
+                if file.take(cap as u64).read_to_end(&mut bytes).is_err(){continue;}
+                budget=budget.saturating_sub(bytes.len());
+                if bytes.len()==cap {truncated=true;continue;}
+                if bytes.contains(&0){continue;}
+                let Ok(content)=std::str::from_utf8(&bytes) else {continue};
+                for (line_number,line) in content.lines().enumerate() {
+                    if pattern.is_match(line) {
+                        matches.push(json!({"path":display.to_string_lossy(),"lineNumber":line_number+1,"lineText":line.trim()}));
+                        if matches.len()>=limit {truncated=true;break 'walk;}
+                    }
+                }
+            }
+        }
+        (matches,truncated)
+    }).await;
+    match result {
+        Ok((matches,truncated))=>{
+            let mut response=Json(matches).into_response();
+            if truncated {response.headers_mut().insert("X-Search-Truncated",axum::http::HeaderValue::from_static("true"));}
+            response
+        }
+        Err(_)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":"search interrupted"}))).into_response(),
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadReq
