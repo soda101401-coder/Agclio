@@ -30,7 +30,12 @@ class AgyNativeFeedbackLease private constructor(
         val nativeSessionId: String get() = fields.optString("conversationId")
         val fullyIdle: Boolean? get() = fields.opt("fullyIdle") as? Boolean
         val terminationReason: String? get() = fields.opt("terminationReason") as? String
-        val error: String? get() = (fields.opt("error") as? String)?.takeIf { it.isNotBlank() }
+        val error: String? get() = when (val value = fields.opt("error")) {
+            is JSONObject, is org.json.JSONArray -> "原生错误 · " + value.toString()
+            // Older in-memory snapshots may still contain unsanitized text.
+            is String -> if (value.isNotBlank()) "原生错误（旧快照）" else null
+            else -> null
+        }
         val stepIdx: Long? get() = (fields.opt("stepIdx") as? Number)?.toLong()
     }
 

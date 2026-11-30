@@ -57,14 +57,20 @@ internal object AgyNativeOutcomeReader {
         return classify(error, observedAtMs) ?: AgyNativeOutcome(AgyFailureKind.UNKNOWN, code?.toString())
     }
     fun stop(reason: String?, error: JsonElement?, observedAtMs: Long): AgyNativeOutcome? {
-        if (reason == "cancelled" || reason in setOf("CANCELLED", "CANCELED", "USER_CANCELLED", "USER_CANCELED"))
+        val nativeReason = reason?.trim()
+        val normalized = nativeReason?.uppercase(java.util.Locale.ROOT)
+        if (normalized in setOf("CANCELLED", "CANCELED", "USER_CANCELLED", "USER_CANCELED"))
             return AgyNativeOutcome(AgyFailureKind.CANCELLED)
-        classify(error, observedAtMs)?.let { return it }
-        return when (reason) {
-            "max_tokens" -> AgyNativeOutcome(AgyFailureKind.TOKEN_LIMIT, "max_tokens")
-            "max_turn_requests", "refusal" -> AgyNativeOutcome(AgyFailureKind.INTERRUPTED, reason)
-            "ERROR", "FAILED", "TERMINAL_ERROR" -> AgyNativeOutcome(AgyFailureKind.UNKNOWN, reason)
-            else -> null
+        val reported = classify(error, observedAtMs)
+        if (reported != null && reported.kind != AgyFailureKind.UNKNOWN) return reported
+        // Native Hook enum names and older ACP/lowercase spellings are distinct
+        // from subscription quota and context-window exhaustion.
+        return when (normalized) {
+            "MAX_TOKENS", "MAX_TOKEN_BUDGET_EXCEEDED" -> AgyNativeOutcome(AgyFailureKind.TOKEN_LIMIT, nativeReason)
+            "MAX_TURN_REQUESTS", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "MAX_STEPS_EXCEEDED",
+            "REFUSAL" -> AgyNativeOutcome(AgyFailureKind.INTERRUPTED, nativeReason)
+            "ERROR", "FAILED", "TERMINAL_ERROR" -> reported ?: AgyNativeOutcome(AgyFailureKind.UNKNOWN, nativeReason)
+            else -> reported
         }
     }
     private fun classify(error: JsonElement?, observedAtMs: Long): AgyNativeOutcome? {
@@ -77,10 +83,12 @@ internal object AgyNativeOutcomeReader {
             if (depth > 6 || fragments.size > 64) return
             when (value) {
                 is JsonObject -> {
-                    value.string("reason")?.let { reasons += it }
-                    value.string("status")?.let { reasons += it }
+                    for (key in listOf("reason", "status", "type")) {
+                        value.string(key)?.let { reasons += it.trim().uppercase(java.util.Locale.ROOT) }
+                    }
                     (value["code"] as? JsonPrimitive)?.intOrNull?.let { codes += it }
                     (value["metadata"] as? JsonObject)?.let { metadata += it }
+                    metadata += value
                     for (key in listOf("message", "details", "error", "data", "status", "reason", "code")) value[key]?.let { visit(it, depth + 1) }
                 }
                 is JsonArray -> value.take(32).forEach { visit(it, depth + 1) }
@@ -97,7 +105,9 @@ internal object AgyNativeOutcomeReader {
         val reset = if (explicitQuota || resource) {
             (metadata.firstNotNullOfOrNull { it.string("quotaResetTimeStamp") } ?: resetStamp.find(text)?.groupValues?.get(1))
                 ?.let { runCatching { Instant.parse(it) }.getOrNull() }
-                ?: resetClause.find(text)?.groupValues?.get(1)?.let(::goSeconds)
+                ?: (metadata.firstNotNullOfOrNull { it.string("quotaResetDelay") }?.let(::goSeconds)
+                    ?: metadata.firstNotNullOfOrNull { it.string("retryDelay") }?.let(::goSeconds)
+                    ?: resetClause.find(text)?.groupValues?.get(1)?.let(::goSeconds))
                     ?.let { runCatching { Instant.ofEpochMilli(observedAtMs).plusSeconds(it) }.getOrNull() }
         } else null
         val kind = when {

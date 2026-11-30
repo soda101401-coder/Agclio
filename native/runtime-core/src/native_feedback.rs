@@ -88,6 +88,159 @@ fn collect_status(directory: &Path, input: impl Read) -> io::Result<()> {
 
 const HOOK_EVENTS: &[&str] = &["SessionStart", "PreInvocation", "PostInvocation", "PostToolUse", "Stop"];
 
+// Store only diagnostic enums, numeric codes and strictly shaped recovery
+// values. Free-text messages may contain prompts, credentials or tool args;
+// inspect for known native markers, never persist the message itself.
+const ERROR_ENUMS: &[&str] = &[
+    "QUOTA_EXHAUSTED", "RESOURCE_EXHAUSTED", "UNAUTHENTICATED", "PERMISSION_DENIED",
+    "MODEL_NOT_FOUND", "MODEL_UNAVAILABLE", "CONTEXT_LENGTH_EXCEEDED",
+    "CONTEXT_WINDOW_EXCEEDED", "INTERNAL", "UNAVAILABLE", "DEADLINE_EXCEEDED",
+    "INVALID_ARGUMENT", "NOT_FOUND", "FAILED_PRECONDITION", "ABORTED", "CANCELLED",
+    "RATE_LIMIT_EXCEEDED", "TOO_MANY_REQUESTS", "ERROR", "UNKNOWN",
+    "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "MAX_TOKEN_BUDGET_EXCEEDED",
+    "MAX_STEPS_EXCEEDED",
+];
+
+fn diagnostic_enum(text: &str) -> Option<&'static str> {
+    ERROR_ENUMS.iter().copied().find(|v| v.eq_ignore_ascii_case(text.trim()))
+}
+
+fn recovery_stamp(text: &str) -> bool {
+    let b = text.as_bytes();
+    if !(20..=35).contains(&b.len()) { return false; }
+    // RFC3339 lexical shape; the consumer verifies the calendar and offset.
+    let fixed = [4, 7, 10, 13, 16];
+    if b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' ||
+        !(0..19).all(|i| fixed.contains(&i) || b[i].is_ascii_digit()) { return false; }
+    let mut tail = &b[19..];
+    if tail.first() == Some(&b'.') {
+        tail = &tail[1..];
+        let n = tail.iter().take_while(|c| c.is_ascii_digit()).count();
+        if n == 0 || n > 9 { return false; }
+        tail = &tail[n..];
+    }
+    tail == b"Z" || (tail.len() == 6 && matches!(tail[0], b'+' | b'-') &&
+        tail[3] == b':' && [1, 2, 4, 5].iter().all(|i| tail[*i].is_ascii_digit()))
+}
+
+fn recovery_delay(text: &str) -> bool {
+    if text.is_empty() || text.len() > 80 { return false; }
+    let mut rest = text;
+    let mut parts = 0;
+    while !rest.is_empty() {
+        let n = rest.bytes().take_while(|c| c.is_ascii_digit()).count();
+        if n == 0 { return false; }
+        rest = &rest[n..];
+        if let Some(after) = rest.strip_prefix('.') {
+            let n = after.bytes().take_while(|c| c.is_ascii_digit()).count();
+            if n == 0 { return false; }
+            rest = &after[n..];
+        }
+        let Some(unit) = ["ns", "us", "µs", "μs", "ms", "h", "m", "s"].iter()
+            .find(|unit| rest.starts_with(**unit)) else { return false; };
+        rest = &rest[unit.len()..];
+        parts += 1;
+        if parts > 8 { return false; }
+    }
+    true
+}
+
+fn recovery_fields(source: &Map<String, Value>) -> Map<String, Value> {
+    let mut result = Map::new();
+    for key in ["quotaResetTimeStamp", "quotaResetDelay", "retryDelay"] {
+        if let Some(value) = source.get(key).and_then(Value::as_str) {
+            if if key == "quotaResetTimeStamp" { recovery_stamp(value) } else { recovery_delay(value) } {
+                result.insert(key.into(), Value::String(value.into()));
+            }
+        }
+    }
+    result
+}
+
+fn text_diagnostics(text: &str) -> Map<String, Value> {
+    let mut result = Map::new();
+    if let Some(reason) = diagnostic_enum(text) {
+        result.insert("reason".into(), json!(reason));
+    }
+    // Whole transport markers observed by RimZ / T3; do not combine
+    // arbitrary status words and numbers found in unrelated message text.
+    let resource = text.contains("(ResourceExhausted, HTTP 429)") ||
+        text.contains("RESOURCE_EXHAUSTED (code 429)") ||
+        text.contains("Error 429, Message:");
+    if resource { result.insert("code".into(), json!(429)); }
+    let reset = text.rsplit_once("Resets in ").and_then(|(_, tail)| tail.split_whitespace().next())
+        .map(|s| s.trim_end_matches(['.', ':'])).filter(|s| recovery_delay(s));
+    let quota = text.split_whitespace().any(|s| s.trim_matches(|c: char| !c.is_ascii_alphabetic()).eq_ignore_ascii_case("quota"));
+    let explicit = text.match_indices("reason:").any(|(i, _)| {
+        text[i + 7..].trim_start().split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next() == Some("QUOTA_EXHAUSTED")
+    });
+    if explicit || (resource && quota && reset.is_some()) {
+        result.insert("reason".into(), json!("QUOTA_EXHAUSTED"));
+    }
+    let mut metadata = Map::new();
+    for key in ["quotaResetTimeStamp", "quotaResetDelay", "retryDelay"] {
+        if let Some(value) = text.rsplit_once(&format!("{key}:")).and_then(|(_, tail)| tail.trim_start().split_whitespace().next())
+            .map(|s| s.trim_end_matches([']', ',', ';', '.'])) {
+            if if key == "quotaResetTimeStamp" { recovery_stamp(value) } else { recovery_delay(value) } {
+                metadata.insert(key.into(), json!(value));
+            }
+        }
+    }
+    if let Some(delay) = reset { metadata.entry("quotaResetDelay".to_owned()).or_insert_with(|| json!(delay)); }
+    if !metadata.is_empty() { result.insert("metadata".into(), Value::Object(metadata)); }
+    result
+}
+
+fn error_projection(value: &Value, depth: usize, budget: &mut usize) -> Option<Value> {
+    if depth > 5 || *budget == 0 { return None; }
+    *budget -= 1;
+    match value {
+        Value::Null | Value::Bool(false) => None,
+        Value::String(text) if text.trim().is_empty() => None,
+        Value::String(text) => {
+            let mut fields = text_diagnostics(text);
+            fields.insert("present".into(), json!(true));
+            Some(Value::Object(fields))
+        }
+        Value::Object(obj) if obj.is_empty() => None,
+        Value::Object(obj) => {
+            let mut fields = Map::new();
+            if let Some(code) = obj.get("code").and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse::<i64>().ok()))
+                .filter(|v| (-32768..=-32000).contains(v) || (100..=599).contains(v) || (0..=16).contains(v)) {
+                fields.insert("code".into(), json!(code));
+            }
+            for key in ["reason", "status", "type"] {
+                if let Some(reason) = obj.get(key).and_then(Value::as_str).and_then(diagnostic_enum) {
+                    fields.insert(key.into(), json!(reason));
+                }
+            }
+            let mut metadata = recovery_fields(obj);
+            if let Some(native) = obj.get("metadata").and_then(Value::as_object) {
+                metadata.extend(recovery_fields(native));
+            }
+            if !metadata.is_empty() { fields.insert("metadata".into(), Value::Object(metadata)); }
+            // Traverse only documented error-envelope containers, not arbitrary
+            // objects, headers, credentials, tool parameters, prompt or output.
+            for key in ["error", "data", "details", "message"] {
+                if let Some(projected) = obj.get(key).and_then(|v| error_projection(v, depth + 1, budget)) {
+                    // The message is represented by sanitized diagnostic fields,
+                    // never by its original content.
+                    fields.insert(key.into(), projected);
+                }
+            }
+            fields.insert("present".into(), json!(true));
+            Some(Value::Object(fields))
+        }
+        Value::Array(values) if values.is_empty() => None,
+        Value::Array(values) => {
+            let selected: Vec<Value> = values.iter().take(8)
+                .filter_map(|v| error_projection(v, depth + 1, budget)).collect();
+            Some(if selected.is_empty() { json!({"present":true}) } else { Value::Array(selected) })
+        }
+        _ => Some(json!({"present":true})),
+    }
+}
+
 fn hook_projection(event: &str, value: Value) -> io::Result<Value> {
     if !HOOK_EVENTS.contains(&event) { return Err(invalid()); }
     let obj = value.as_object().ok_or_else(invalid)?;
@@ -107,10 +260,12 @@ fn hook_projection(event: &str, value: Value) -> io::Result<Value> {
             }
         }
     }
-    // Do not persist the prompt, tool arguments, transcripts, or model output.
-    // Error is a native runtime field; bound its size.
-    if let Some(error) = obj.get("error").and_then(Value::as_str) {
-        fields.insert("error".into(), Value::String(error.chars().take(512).collect()));
+    // No arbitrary free-text diagnostics, including nested message strings.
+    // Bound both the traversal and serialized projection.
+    let mut budget = 32;
+    if let Some(error) = obj.get("error").and_then(|v| error_projection(v, 0, &mut budget)) {
+        let bounded = if serde_json::to_vec(&error)?.len() <= 8192 { error } else { json!({"present":true}) };
+        fields.insert("error".into(), bounded);
     }
     if let Some(tool) = obj.get("toolCall").and_then(Value::as_object) {
         let safe: Map<String, Value> = ["id", "name"].iter().filter_map(|key| {
@@ -258,7 +413,8 @@ mod tests {
             "error":"exit status 1", "lastUserInput":"private", "modelOutput":"private"
         })).unwrap();
         assert_eq!(value["fields"]["stepIdx"], 0);
-        assert_eq!(value["fields"]["error"], "exit status 1");
+        assert_eq!(value["fields"]["error"]["present"], true);
+        assert!(!value.to_string().contains("exit status 1"));
         assert!(value["fields"]["toolCall"].get("args").is_none());
         assert!(value["fields"].get("lastUserInput").is_none());
         assert_eq!(neutral_hook_reply("Stop"), r#"{"decision":""}"#);
@@ -266,6 +422,39 @@ mod tests {
         assert!(hook_projection("PreToolUse", json!({"conversationId":"c"})).is_err());
         assert_eq!(hook_projection("Stop", json!({"conversationId":"c","fullyIdle":false}))
             .unwrap()["fields"]["fullyIdle"], false);
+    }
+    #[test]
+    fn structured_hook_errors_keep_only_bounded_diagnostics() {
+        let value = hook_projection("Stop", json!({
+            "conversationId":"root", "terminationReason":"ERROR",
+            "error":{"code":429,"status":"RESOURCE_EXHAUSTED",
+                "message":"private prompt secret-token",
+                "details":[{"reason":"QUOTA_EXHAUSTED","metadata":{
+                    "quotaResetTimeStamp":"2026-11-30T12:00:00Z",
+                    "quotaResetDelay":"1h2.5s","apiKey":"secret-token"
+                },"args":{"prompt":"private prompt"}}],
+                "headers":{"Authorization":"secret-token"}}
+        })).unwrap();
+        let error = &value["fields"]["error"];
+        assert_eq!(error["code"], 429);
+        assert_eq!(error["details"][0]["reason"], "QUOTA_EXHAUSTED");
+        assert_eq!(error["details"][0]["metadata"]["quotaResetDelay"], "1h2.5s");
+        assert_eq!(error["details"][0]["metadata"]["quotaResetTimeStamp"], "2026-11-30T12:00:00Z");
+        assert!(!value.to_string().contains("secret-token"));
+        assert!(!value.to_string().contains("private prompt"));
+        let legacy = hook_projection("Stop", json!({"conversationId":"root",
+            "error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 121h44m54s. secret-token"})).unwrap();
+        assert_eq!(legacy["fields"]["error"]["reason"], "QUOTA_EXHAUSTED");
+        assert_eq!(legacy["fields"]["error"]["metadata"]["quotaResetDelay"], "121h44m54s");
+        assert!(!legacy.to_string().contains("secret-token"));
+        assert!(!recovery_delay("1s-secret-token"));
+        assert!(!recovery_stamp("2026-11-30T12:00:00Z-secret-token"));
+        let mut budget = 32;
+        let huge = json!({"details": vec![json!({"reason":"QUOTA_EXHAUSTED"}); 100]});
+        assert_eq!(error_projection(&huge, 0, &mut budget).unwrap()["details"].as_array().unwrap().len(), 8);
+        let mut budget = 32;
+        assert!(error_projection(&json!(""), 0, &mut budget).is_none());
+        assert!(error_projection(&json!(false), 0, &mut budget).is_none());
     }
     #[test]
     fn rejects_empty_and_conflicting_identity() {
