@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.SimpleDateFormat
 import java.util.*
 
 import exa.language_server_pb.CascadeConfig
@@ -39,10 +38,6 @@ class AgyConversationService {
     companion object {
         private const val TAG = "AgyConversationService"
         val instance by lazy { AgyConversationService() }
-
-        private val ISO_FORMAT = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
     }
 
     /**
