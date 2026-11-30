@@ -48,8 +48,10 @@ internal object RustProcessRuntime {
         ownedTree: Boolean,
         recordId: String? = null,
         terminalSize: Pair<Int, Int>? = null,
-        environmentLock: File? = null
+        environmentLock: File? = null,
+        beforeLaunch: (() -> Unit)? = null
     ): RuntimeStdioProcess {
+        require(beforeLaunch == null || (ownedTree && recordId != null && terminalSize == null))
         require(environmentLock == null || (ownedTree && recordId != null))
         require(argv.isNotEmpty() && File(argv.first()).isAbsolute) { "An absolute host executable is required" }
         require(workingDir.isAbsolute && workingDir.isDirectory) { "Missing host working directory" }
@@ -75,6 +77,8 @@ internal object RustProcessRuntime {
             if (terminalSize == null) "stdio-v1" else "pty-v1")
         val handle = RustStdioProcess(process)
         try {
+            // Admission happens after the supervisor handshake, before any CLI can launch.
+            beforeLaunch?.invoke()
             // The launch frame is consumed once; subsequent traffic follows the selected transport.
             DataOutputStream(process.outputStream).apply {
                 writeInt(request.size)
@@ -83,6 +87,10 @@ internal object RustProcessRuntime {
             }
             return handle
         } catch (failure: Exception) {
+            if (beforeLaunch != null) {
+                runCatching { process.outputStream.close() }
+                runCatching { process.waitFor(4, TimeUnit.SECONDS) }
+            }
             handle.terminateTree()
             throw failure
         }

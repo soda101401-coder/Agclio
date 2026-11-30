@@ -322,10 +322,13 @@ object RustOpenCodeRuntime {
 
     private class Binding(val runtime: RuntimeEnvironmentIdentity, val componentVersion: String?,
         val executable: String, val connection: Connection, val handle: RuntimeExecutionHandle,
-        val terminal: TerminalTarget, val serverVersion: String) {
+        val terminal: TerminalTarget, val serverVersion: String, val ownerRecord: String? = null) {
         val host get() = connection.host
     }
     private var active: Binding? = null
+    // Retain identity if startup fails after admission; never silently retry through Go.
+    private class PendingOwner(val runtime: RuntimeEnvironment.Termux, val host: RustLocalBridge.Session, val record: String)
+    private var pendingOwner: PendingOwner? = null
 
     /** Validate the authenticated v2 identity, not just an arbitrary HTTP 200.
      * Do not log response bodies, headers or the private endpoint credential. */
@@ -345,21 +348,46 @@ object RustOpenCodeRuntime {
         catch (_: JSONException) { null }
     }
 
-    fun managesLocal(context: Context): Boolean =
-        LocalServerManager.rustHostAvailable(context) &&
-            RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context))?.libc == RuntimeLibc.GLIBC
+    fun managesLocal(context: Context): Boolean {
+        if (!LocalServerManager.rustHostAvailable(context)) return false
+        val runtime = RuntimeEnvironments.current(context)
+        return RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC ||
+            (runtime is RuntimeEnvironment.Termux && TermuxStdioBackends.rustSelected(context) &&
+                TermuxStdioBackends.rustPackaged(context))
+    }
+
+    private fun requireTermuxHandoff(runtime: RuntimeEnvironment.Termux) {
+        val context = runtime.context
+        val base = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/').toHttpUrl()
+        check(base.host in setOf("127.0.0.1", "localhost", "::1") &&
+            base.username.isEmpty() && base.password.isEmpty()) { "OpenCode requires a local compatibility bridge." }
+        val request = Request.Builder().url(base.newBuilder().addPathSegments("api/opencode/ownership").build())
+            .header(ai.antigem.data.preferences.AuthPreferences.currentFramedHeader, "true").get().build()
+        val retired = try {
+            healthClient.newCall(request).execute().use { response ->
+                if (response.code != 410 || response.header("X-Agclio-OpenCode-Owner") != "rust-v1") false
+                else {
+                    val info = JSONObject(response.peekBody(4096).string())
+                    info.optBoolean("retired") && java.io.File(info.getString("home")).canonicalFile ==
+                        java.io.File(runtime.homePath).canonicalFile
+                }
+            }
+        } catch (_: Exception) { false }
+        check(retired) { "请重启已更新的本地 Bridge，确认旧 OpenCode 服务已停用后再使用 Rust。" }
+    }
 
     fun isAgentEnabled(context: Context): Boolean =
         !AgentPreferences.hasChosenSync(context) || AgentKind.OPENCODE in AgentPreferences.enabledSync(context)
 
-    private fun selected(context: Context): RuntimeEnvironment.IndependentLinux {
+    private fun selected(context: Context): RuntimeEnvironment {
         check(managesLocal(context)) { "Independent OpenCode is unavailable for this connection" }
         check(isAgentEnabled(context)) { "OpenCode is disabled in Agent settings" }
         val selected = RuntimeEnvironments.current(context)
-        val runtime = RuntimeEnvironments.openCodeExecution(context, selected) as RuntimeEnvironment.IndependentLinux
+        val runtime = RuntimeEnvironments.openCodeExecution(context, selected)
         check(runtime.isInstalled && runtime.supportsStdio) {
-            "OpenCode 需要当前独立 Linux 的 PRoot 执行器；请安装兼容的执行器及环境。"
+            "OpenCode 需要兼容的运行环境及 Rust 执行器。"
         }
+        check(runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux)
         return runtime
     }
 
@@ -380,7 +408,9 @@ object RustOpenCodeRuntime {
         return runCatching { runtime.resolveExecutable(candidate, runtime.homePath, environment(runtime)) }.getOrNull()
     }
 
-    private fun resolve(runtime: RuntimeEnvironment.IndependentLinux, managedVersion: String?): String? {
+    private fun resolve(runtime: RuntimeEnvironment, managedVersion: String?): String? {
+        if (runtime is RuntimeEnvironment.Termux) return resolveTermux(runtime, managedVersion)
+        check(runtime is RuntimeEnvironment.IndependentLinux)
         val managed = runtime.sharedCliPath("opencode")
         if (managed != null || managedVersion != null) return managed
         return try {
@@ -437,7 +467,12 @@ object RustOpenCodeRuntime {
             lock.withLock {
                 val runtime = selected(context)
                 val host = LocalServerManager.ensureRustHost(context)
-                val result = configLocked(context, runtime, host, action, id, value)
+                if (runtime is RuntimeEnvironment.Termux) {
+                    requireTermuxHandoff(runtime)
+                    recoverPendingOwner(context)
+                }
+                val record = active?.takeIf { it.runtime == runtime.identity && it.host == host }?.ownerRecord
+                val result = configLocked(context, runtime, host, action, id, value, record)
                 if (action !in setOf("providers.list", "mcp.list", "models.fetch")) {
                     val binding = active?.takeIf { it.runtime == runtime.identity && it.host == host &&
                         it.host.isAlive && it.handle.process.isAlive }
@@ -493,6 +528,18 @@ object RustOpenCodeRuntime {
         }
     }
 
+    private fun recoverPendingOwner(context: Context) {
+        val pending = pendingOwner ?: return
+        val receipt = RustTerminalRuntime.inspectStdio(context, pending.record)
+        check(receipt?.confirmsCleanup(pending.record, receipt.exitCode, stdio = true) == true) {
+            "OpenCode 上一次执行的清理尚未确认；请勿切换到旧服务。"
+        }
+        // If the host retired, the new host validates the same durable marker.
+        check(pending.host.isAlive) { "OpenCode 所有权恢复需要重启 Rust Host 后重新进入。" }
+        configLocked(context, pending.runtime, pending.host, "owner.release", ownerRecord = pending.record)
+        pendingOwner = null
+    }
+
     private fun stopLocked() {
         val binding = active ?: return
         active = null
@@ -500,6 +547,12 @@ object RustOpenCodeRuntime {
             binding.host.clearOpenCodeEndpoint()
         } finally {
             binding.handle.terminateTree()
+            if (binding.ownerRecord != null) {
+                val runtime = binding.terminal.runtime as RuntimeEnvironment.Termux
+                pendingOwner = PendingOwner(runtime, binding.host, binding.ownerRecord)
+                check(binding.handle.process.waitFor(6, TimeUnit.SECONDS)) { "OpenCode 尚未退出。" }
+                recoverPendingOwner(runtime.context)
+            }
         }
     }
 
@@ -509,7 +562,10 @@ object RustOpenCodeRuntime {
 
     internal suspend fun applyRuntimeSelection(apply: suspend () -> Unit) {
         lock.withLock {
-            withContext(Dispatchers.IO) { stopLocked() }
+            withContext(Dispatchers.IO) {
+                stopLocked()
+                pendingOwner?.let { recoverPendingOwner(it.runtime.context) }
+            }
             apply()
         }
     }
@@ -526,9 +582,15 @@ object RustOpenCodeRuntime {
                 checkNotNull(binding.terminal.environment["OPENCODE_PASSWORD"])) else null
             val healthy = running && reported != null && reported == binding?.serverVersion
             Status(binary != null, healthy, binary,
-                reported ?: version.takeIf { runtime.sharedCliPath("opencode") == binary },
+                reported ?: version.takeIf {
+                    binary != null && when (runtime) {
+                        is RuntimeEnvironment.IndependentLinux -> runtime.sharedCliPath("opencode") == binary
+                        is RuntimeEnvironment.Termux -> SharedTools.portableOpenCodeBinary(context)?.absolutePath == binary
+                        else -> false
+                    }
+                },
                 when {
-                    binary == null -> if (version != null) "已选 OpenCode 版本无法投影到 PRoot。" else "请先安装 OpenCode CLI。"
+                    binary == null -> if (version != null) "已选 OpenCode 版本与当前运行环境不兼容。" else "请先安装 OpenCode CLI。"
                     running && !healthy -> "OpenCode 进程仍在运行，但原生 v2 服务未通过认证健康检查。"
                     else -> null
                 })
@@ -559,9 +621,13 @@ object RustOpenCodeRuntime {
                 stopLocked()
             }
             val executable = resolve(runtime, version) ?: error(if (version != null)
-                "已选 OpenCode 版本无法投影到 PRoot；请检查组件和运行环境。" else "请先安装 OpenCode CLI。")
+                "已选 OpenCode 版本与当前运行环境不兼容；请检查组件和运行环境。" else "请先安装 OpenCode CLI。")
             val host = LocalServerManager.ensureRustHost(app)
-            configLocked(app, runtime, host, "prepare")
+            if (runtime is RuntimeEnvironment.Termux) {
+                requireTermuxHandoff(runtime)
+                recoverPendingOwner(app)
+                check("opencode-termux-owner-v2" in host.capabilities) { "Rust Host 需要更新 OpenCode 所有权协议。" }
+            } else configLocked(app, runtime, host, "prepare")
             val configPath = "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
             check("opencode-proxy" in host.capabilities) { "Rust host lacks OpenCode proxy support" }
             val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
@@ -574,11 +640,24 @@ object RustOpenCodeRuntime {
                 "OPENCODE_DISABLE_AUTOUPDATE" to "1",
                 "OPENCODE_CONFIG" to configPath
             )
-            val handle = runtime.start(RuntimeLaunchRequest(
-                listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", port.toString()),
-                runtime.homePath, env, redirectErrorStream = true,
-                owner = RuntimeExecutionOwner(RuntimeExecutionRole.OPENCODE_SERVER, RuntimeExecutionAgent.OPENCODE)
-            ))
+            val argv = listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", port.toString())
+            val owner = RuntimeExecutionOwner(RuntimeExecutionRole.OPENCODE_SERVER, RuntimeExecutionAgent.OPENCODE)
+            val record = if (runtime is RuntimeEnvironment.Termux) RustTerminalRuntime.newId() else null
+            val handle = if (runtime is RuntimeEnvironment.Termux && record != null) {
+                val file = java.io.File(executable)
+                val glibc = TermuxProcessEnvironment.glibcStdioPlan(app, file, argv.drop(1))
+                val launchEnv = (TermuxProcessEnvironment.variables(app) + runtime.processEnvironmentDefaults() + env).toMutableMap()
+                glibc?.sanitize(launchEnv)
+                val launchArgs = glibc?.argv ?: argv
+                RuntimeExecutions.start(recordId = record, runtimeId = runtime.id, owner = owner) {
+                    RustProcessRuntime.start(app, launchArgs, java.io.File(runtime.homePath), launchEnv,
+                        redirectErrorStream = true, ownedTree = true, recordId = record, beforeLaunch = {
+                            pendingOwner = PendingOwner(runtime, host, record)
+                            configLocked(app, runtime, host, "owner.acquire", ownerRecord = record)
+                        })
+                }
+            } else runtime.start(RuntimeLaunchRequest(argv, runtime.homePath, env,
+                redirectErrorStream = true, owner = owner))
             try {
                 handle.process.outputStream.close()
                 // CLI output can contain the listener password or provider data.
@@ -609,8 +688,9 @@ object RustOpenCodeRuntime {
                 host.publishOpenCodeEndpoint(port, password, connection.generation)
                 val terminal = TerminalTarget(runtime, executable, "http://127.0.0.1:$port",
                     mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))
-                val binding = Binding(runtime.identity, version, executable, connection, handle, terminal, checkNotNull(serverVersion))
+                val binding = Binding(runtime.identity, version, executable, connection, handle, terminal, checkNotNull(serverVersion), record)
                 active = binding
+                pendingOwner = null
                 scope.launch {
                     try {
                         while (handle.process.isAlive && host.isAlive && isAgentEnabled(app) &&
@@ -625,6 +705,11 @@ object RustOpenCodeRuntime {
             } catch (failure: Exception) {
                 runCatching { host.clearOpenCodeEndpoint() }
                 runCatching { handle.terminateTree() }
+                if (record != null && runtime is RuntimeEnvironment.Termux) {
+                    runCatching {
+                        if (handle.process.waitFor(6, TimeUnit.SECONDS)) recoverPendingOwner(app)
+                    }.onFailure { android.util.Log.w("RustOpenCodeRuntime", "OpenCode cleanup not confirmed") }
+                }
                 throw failure
             }
         }

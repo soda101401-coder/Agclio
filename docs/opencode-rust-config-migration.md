@@ -119,3 +119,7 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 ## 阶段二十四：Termux 服务级所有权前置与共享 CLI 绑定
 
 基于现有 runtime-stdio 的 session-status-v1/cleanup_confirmed/lease_inactive 记录，扩展原 OpenCode config 服务支持 owner.acquire/release。服务级 flock 由 Rust host 持有；操作必须提供对应 record ID，异步模型请求保留同一锁。原子持久化 owner marker，Go 即使在 host 死亡导致 flock 释放后也拒绝接管。释放及 host 重启后的再次认领需原生 stdio 清理证据（非 125、正确 transport/id、确认清理且 lease inactive）；无法确认则拒绝，未引入新的监管器。Android config 请求可传 owner record，新增共享 OpenCode CLI 版本解析，优先 app 组件库，显式自定义路径仍可用。不启用默认 Termux 服务路由：尚需将已有 Rust supervisor 的带记录启动、停止及同一所有权绑定接入 session/status，且必须核实旧 Go 是否已真正停用。启动尚未登记就中断可能留下需要显式恢复的 marker；本轮保守阻断而非自动清除。未构建、未运行测试。
+
+## 阶段二十五：Termux 原生启停链路
+
+沿用 Termux Rust stdio 既有选择（默认 Go 不变），受管 Go 由 --no-opencode 禁用并提供鉴权后的 410 ownership 证明；旧 Go、错误 HOME、未重启的 bridge 均拒绝接管。复用 RustProcessRuntime 的 stdio-v1 记录，先完成 supervisor 握手，再调用 owner.acquire（验证 launching + 活动 lease、准备原配置并持久化 marker），最后才提交启动 frame，避免未登记执行留下 marker。无 frame 的 EOF/取消产生无子进程清理证据；正常停止需原生 cleanup receipt 后释放。配置请求携带 active record，复用原生代理、OpenAPI、TUI target 与共享 CLI 解析。未经证实的中断保持所有权阻断，不自动退回 Go；当前要求更新且运行中的受管 Go 证明（纯 Rust 无 Go 环境尚未接入该预览），切换执行后端后需重启旧 Bridge。未构建、未运行测试，Termux 真机的 Bun/工具/退出行为仍待验证。

@@ -389,6 +389,7 @@ func main() {
 
 	// OpenCode: one `opencode serve` for all its chats, relayed under /api/opencode/x/; off with --no-opencode
 	var openCodeMgr *opencode.Manager
+	openCodeRetired := noOpenCode && os.Getenv("AGCLIO_OPENCODE_TERMUX_OWNER") == "1"
 	if !noOpenCode && os.Getenv("AGCLIO_OPENCODE_TERMUX_OWNER") == "1" {
 		owner, err := opencode.AcquireManagedOwner(cfg.HomeDir)
 		if err != nil {
@@ -401,6 +402,13 @@ func main() {
 	if noOpenCode {
 		mux.HandleFunc("/api/opencode/", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
+			if openCodeRetired && r.URL.Path == "/api/opencode/ownership" && r.Method == http.MethodGet {
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("X-Agclio-OpenCode-Owner", "rust-v1")
+				w.WriteHeader(http.StatusGone)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"home": cfg.HomeDir, "retired": true})
+				return
+			}
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte(`{"success":false,"disabled":true,"error":"OpenCode is turned off in the app"}`))
 		})

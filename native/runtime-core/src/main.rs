@@ -174,9 +174,9 @@ fn execute(
     }
     let request = match read_launch(parent) {
         Ok(Some(request)) => request,
-        Ok(None) => return session::complete(registration, Ok((Phase::Exited, 0))),
+        Ok(None) => return complete_unlaunched(registration, Phase::Exited, 0),
         Err(_) if stopped(parent) => {
-            return session::complete(registration, Ok((Phase::Cancelled, 143)));
+            return complete_unlaunched(registration, Phase::Cancelled, 143);
         }
         Err(error) => return session::complete(registration, Err(error)),
     };
@@ -195,6 +195,16 @@ fn execute(
     } else {
         run(parent)
     }
+}
+
+// No launch frame was accepted, so no CLI or descendant exists to reap.
+fn complete_unlaunched(registration: Option<&mut Registration>, phase: Phase, code: i32) -> io::Result<i32> {
+    let directory = registration.as_deref().map(|r| r.directory().to_owned());
+    let result = session::complete(registration, Ok((phase, code)))?;
+    if let Some(directory) = directory {
+        session::confirm_owned_cleanup(&directory, result)?;
+    }
+    Ok(result)
 }
 
 fn run_request(

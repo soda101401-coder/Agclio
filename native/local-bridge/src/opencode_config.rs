@@ -118,7 +118,7 @@ fn previous_owner(dir: &Path) -> io::Result<Option<String>> {
         .ok_or_else(|| err("Invalid OpenCode owner marker"))?;
     Ok(Some(id.to_owned()))
 }
-fn cleanup_proved(state: &ConfigState, id: &str) -> io::Result<()> {
+fn execution_snapshot(state: &ConfigState, id: &str) -> io::Result<Value> {
     if !record_id(id) { return Err(err("Invalid OpenCode execution record")); }
     let files = state.base.parent().ok_or_else(|| err("Missing host HOME"))?;
     let dir = files.join("runtime-stdio").join(id);
@@ -128,6 +128,13 @@ fn cleanup_proved(state: &ConfigState, id: &str) -> io::Result<()> {
         .arg("session-status-v1").arg(&dir).output()?;
     if !output.status.success() || output.stdout.len() > 4096 { return Err(err("OpenCode cleanup query failed")); }
     let v: Value = serde_json::from_slice(&output.stdout).map_err(|_| err("Invalid OpenCode cleanup record"))?;
+    if v["id"].as_str() != Some(id) || v["transport"] != "stdio-v1" {
+        return Err(err("OpenCode execution identity mismatch"));
+    }
+    Ok(v)
+}
+fn cleanup_proved(state: &ConfigState, id: &str) -> io::Result<()> {
+    let v = execution_snapshot(state, id)?;
     let code = v["exit_code"].as_i64();
     if v["id"].as_str() != Some(id) || v["transport"] != "stdio-v1" ||
         v["revision"].as_u64().unwrap_or(0) < 3 || v["cleanup_confirmed"] != true ||
@@ -154,15 +161,36 @@ fn termux_owner_command(state: &ConfigState, c: &Command) -> io::Result<Value> {
         if let Some(old) = previous_owner(&dir)? {
             cleanup_proved(state, &old)?;
         }
-        let record = state.base.parent().ok_or_else(|| err("Missing host HOME"))?
-            .join("runtime-stdio").join(&c.owner_record);
-        match fs::symlink_metadata(&record) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {},
-            _ => return Err(err("OpenCode execution ID already exists")),
+        // The supervisor has registered, but Android has not sent its launch frame.
+        // No ownership marker is created for a process that was never registered.
+        let snapshot = execution_snapshot(state, &c.owner_record)?;
+        if snapshot["phase"] != "launching" || snapshot["revision"] != 1 ||
+            snapshot["lease_inactive"] != false {
+            return Err(err("OpenCode supervisor is not awaiting admission"));
+        }
+        let mut config = load(&dir)?;
+        if !dir.join(CONFIG).is_file() {
+            let old_ids: Vec<String> = config.providers.iter().filter_map(|p| p["id"].as_str().map(str::to_owned)).collect();
+            let old_mcp: Vec<String> = config.mcp.keys().cloned().collect();
+            regenerate(&mut config, &old_ids, &old_mcp)?;
+            save(&dir, &config)?;
         }
         write_json(&owner_marker(&dir)?, &json!({"record":c.owner_record}))?;
         *current = Some(TermuxOwner { identity:c.home_identity.clone(), record:c.owner_record.clone(), dir, lease:Arc::new(lease) });
     } else {
+        // A host restart may have released flock, but never the durable marker.
+        if current.is_none() {
+            let (dir, _lease) = termux_directory(&state.base, &c.home_identity)?;
+            match previous_owner(&dir)? {
+                None => return Ok(json!({"success":true})),
+                Some(id) if id == c.owner_record => {
+                    cleanup_proved(state, &id)?;
+                    remove_owner_marker(&dir)?;
+                    return Ok(json!({"success":true}));
+                }
+                _ => return Err(err("OpenCode owner changed")),
+            }
+        }
         let owner = current.as_ref().ok_or_else(|| err("OpenCode service owner unavailable"))?;
         if owner.record != c.owner_record || owner.identity != c.home_identity ||
             Arc::strong_count(&owner.lease) != 1 {
@@ -172,12 +200,15 @@ fn termux_owner_command(state: &ConfigState, c: &Command) -> io::Result<Value> {
             return Err(err("OpenCode owner marker changed"));
         }
         cleanup_proved(state, &owner.record)?;
-        let marker = owner_marker(&owner.dir)?;
-        fs::remove_file(&marker)?;
-        File::open(marker.parent().ok_or_else(|| err("Missing owner directory"))?)?.sync_all()?;
+        remove_owner_marker(&owner.dir)?;
         *current = None;
     }
     Ok(json!({"success":true}))
+}
+fn remove_owner_marker(dir: &Path) -> io::Result<()> {
+    let marker = owner_marker(dir)?;
+    fs::remove_file(&marker)?;
+    File::open(marker.parent().ok_or_else(|| err("Missing owner directory"))?)?.sync_all()
 }
 fn command_directory(state: &ConfigState, c: &Command) -> io::Result<(PathBuf, Option<Arc<File>>)> {
     match c.runtime.as_str() {
@@ -200,7 +231,10 @@ fn command_directory(state: &ConfigState, c: &Command) -> io::Result<(PathBuf, O
             }
             if !c.owner_record.is_empty() { return Err(err("OpenCode service owner unavailable")); }
             let (dir, lease) = termux_directory(&state.base, &c.home_identity)?;
-            if previous_owner(&dir)?.is_some() { return Err(err("OpenCode service requires ownership recovery")); }
+            if let Some(id) = previous_owner(&dir)? {
+                cleanup_proved(state, &id)?;
+                remove_owner_marker(&dir)?;
+            }
             Ok((dir, Some(Arc::new(lease))))
         }
         _ => Err(err("Invalid OpenCode runtime scope")),
