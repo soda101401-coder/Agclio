@@ -4,8 +4,9 @@ use super::SharedStoreState;
 use axum::http::HeaderMap;
 use std::{fs, io, os::fd::AsRawFd, os::unix::fs::{MetadataExt,OpenOptionsExt}, path::{Path,PathBuf}, sync::Mutex};
 
-// POSIX locks are process-scoped. Serialize opening/closing the environment
-// lease file in this process so one request cannot release another's lock.
+// Keep persistence requests serialized across environments. The lease itself
+// uses an open-file-description lock, so unrelated host requests closing an
+// fd for the same inode cannot release this worker's ownership.
 static ENVIRONMENT_GATE: Mutex<()> = Mutex::new(());
 const HEADER: &str = "x-agclio-persistence-environment";
 const IDENTITY: &str = "x-agclio-persistence-home-identity";
@@ -38,12 +39,22 @@ fn guest_home(base:&Path,id:&str)->io::Result<PathBuf>{
 fn lock_file(directory:&Path,name:&str,exclusive:bool)->io::Result<fs::File>{
     let file=fs::OpenOptions::new().read(true).write(true).create(true).mode(0o600)
         .custom_flags(libc::O_NOFOLLOW).open(directory.join(name))?;
-    if !file.metadata()?.is_file(){return Err(invalid("invalid environment lease"));}
+    let meta=file.metadata()?;
+    if !meta.is_file() || meta.uid()!=unsafe{libc::geteuid()} || meta.nlink()!=1{
+        return Err(invalid("invalid environment lease"));
+    }
     let mut lock:libc::flock=unsafe{std::mem::zeroed()};
     lock.l_type=if exclusive{libc::F_WRLCK as _}else{libc::F_RDLCK as _};
     lock.l_whence=libc::SEEK_SET as _;
-    if unsafe{libc::fcntl(file.as_raw_fd(),libc::F_SETLK,&lock)}<0{
-        return Err(io::Error::new(io::ErrorKind::WouldBlock,"environment is in use; stop agents and terminals before restoring"));
+    // Match runtime-core session ownership: OFD locks conflict with the JVM's
+    // POSIX locks as well as other OFD locks, and survive unrelated fd closes.
+    // Never downgrade to a process-scoped lock on an unsupported kernel.
+    if unsafe{libc::fcntl(file.as_raw_fd(),libc::F_OFD_SETLK,&lock)}<0{
+        let error=io::Error::last_os_error();
+        if matches!(error.raw_os_error(),Some(libc::EACCES)|Some(libc::EAGAIN)){
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"environment is in use; stop agents and terminals before restoring"));
+        }
+        return Err(error);
     }
     Ok(file)
 }
@@ -147,6 +158,20 @@ pub(in crate::services) fn with_scope<T>(state:&SharedStoreState,headers:&Header
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn restore_lease_survives_unrelated_descriptor_close(){
+        let temp=tempfile::tempdir().unwrap();
+        let root=temp.path();
+        let restore=lock_file(root,"use.lock",true).unwrap();
+        let unrelated=fs::File::open(root.join("use.lock")).unwrap();
+        drop(unrelated);
+        assert_eq!(lock_file(root,"use.lock",false).unwrap_err().kind(),io::ErrorKind::WouldBlock);
+        drop(restore);
+        let reader=lock_file(root,"use.lock",false).unwrap();
+        assert_eq!(lock_file(root,"use.lock",true).unwrap_err().kind(),io::ErrorKind::WouldBlock);
+        drop(reader);
+        assert!(lock_file(root,"use.lock",true).is_ok());
+    }
     #[test]
     fn guest_mapping_never_uses_host_home_or_other_distro(){
         let temp=tempfile::tempdir().unwrap();
