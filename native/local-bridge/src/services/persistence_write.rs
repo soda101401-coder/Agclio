@@ -425,15 +425,35 @@ fn history_index(chats:&serde_json::Map<String,Value>,dir:&str)->Option<String>{
 }
 fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     let root=&state.home_dir;
+    let raw_before=read(root,STATE)?;
     let mut raw=raw_state(state)?;
+    if read(root,STATE)?!=raw_before{return Err(input("history state changed during operation"));}
     let mut unique_files=BTreeSet::new();
     for entry in object(&raw["chats"])?.values(){
         let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
         if !unique_files.insert(typed.file.clone()){return Err(invalid("multiple chat IDs share one history file"));}
         chat_file(state,&typed)?;
     }
-    let ids:Vec<String>=if route=="history/clear"{object(&raw["chats"])?.keys().cloned().collect()}
-        else{vec![need(body,"chat_id")?.to_owned()]};
+    let ids:Vec<String>=if route=="history/clear"{
+        let ids:Vec<String>=object(&raw["chats"])?.keys().cloned().collect();
+        if let Some(expected)=body.get("expected"){
+            let expected=object(expected)?;
+            let visible:Vec<_>=ids.iter().filter(|id|raw["excluded"].get(id.as_str()).is_none()).collect();
+            let conflict=||io::Error::new(io::ErrorKind::WouldBlock,"saved history changed; reload before clearing");
+            if expected.len()!=visible.len(){return Err(conflict());}
+            for id in &visible{
+                let revision=expected.get(id.as_str()).ok_or_else(conflict)?;
+                let entry=&raw["chats"][id.as_str()];
+                let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
+                let current=chat_value(state,id.as_str(),&typed)?;
+                if field(revision,"file")!=typed.file || revision["updated"].as_i64()!=Some(typed.updated) ||
+                    revision["size"].as_u64()!=current["size"].as_u64() || revision["size"].as_u64().is_none(){
+                    return Err(conflict());
+                }
+            }
+            visible.into_iter().cloned().collect()
+        }else{ids}
+    }else{vec![need(body,"chat_id")?.to_owned()]};
     let mut changes=Vec::new();
     let mut dirs=BTreeSet::new();
     let mut edited=None;
@@ -493,7 +513,9 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     for dir in dirs{
         changes.push(change(root,format!("{MEM}/history/{dir}/INDEX.md"),history_index(object(&raw["chats"])?,&dir))?);
     }
-    changes.push(change(root,STATE.to_owned(),Some(encode(&raw)?))?);
+    let mut state_change=change(root,STATE.to_owned(),Some(encode(&raw)?))?;
+    state_change.before=raw_before;
+    changes.push(state_change);
     commit(root,changes)?;
     if let Some((id,entry))=edited{
         let typed:ChatEntry=serde_json::from_value(entry).map_err(io::Error::other)?;
@@ -557,8 +579,10 @@ fn history_import(state:&SharedStoreState,body:&Value)->Result<Value>{
     if entries.len()>2048||serde_json::to_vec(archive).map_err(io::Error::other)?.len()>ARCHIVE_MAX{
         return Err(input("history archive exceeds size or count limit"));
     }
-    let mut raw=raw_state(state)?;
     let root=&state.home_dir;
+    let raw_before=read(root,STATE)?;
+    let mut raw=raw_state(state)?;
+    if read(root,STATE)?!=raw_before{return Err(input("history state changed during import"));}
     let mut occupied=BTreeMap::new();
     for (id,entry) in object(&raw["chats"])?{
         let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
@@ -614,7 +638,9 @@ fn history_import(state:&SharedStoreState,body:&Value)->Result<Value>{
         for dir in dirs{
             changes.push(change(root,format!("{MEM}/history/{dir}/INDEX.md"),history_index(object(&raw["chats"])?,&dir))?);
         }
-        changes.push(change(root,STATE.to_owned(),Some(encode(&raw)?))?);
+        let mut state_change=change(root,STATE.to_owned(),Some(encode(&raw)?))?;
+        state_change.before=raw_before;
+        changes.push(state_change);
         commit(root,changes)?;
     }
     Ok(json!({"success":true,"imported":imported,"unchanged":unchanged}))
@@ -865,6 +891,25 @@ mod tests{
         bad["archive"]["entries"][0]["text"]=json!("different");
         assert!(history_import(&state,&bad).is_err());
         assert_eq!(read(&state.home_dir,".antigem/memory/history/no-project/saved.md").unwrap().as_deref(),Some(text));
+    }
+
+    #[test]
+    fn history_clear_requires_the_reviewed_inventory_when_provided(){
+        let home=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:home.path().into()};
+        let row=|id:&str,file:&str|json!({"chat_id":id,"entry":{"file":file,"title":id,"agent":"codex",
+            "project":"","started":1,"updated":2,"turns":1},"text":"saved","sha1":hex::encode(Sha1::digest(b"saved"))});
+        let first="history/no-project/first.md";
+        let second="history/no-project/second.md";
+        history_import(&state,&json!({"archive":{"format":ARCHIVE_FORMAT,"entries":[row("first",first)]}})).unwrap();
+        let expected=json!({"first":{"file":first,"updated":2,"size":5}});
+        history_import(&state,&json!({"archive":{"format":ARCHIVE_FORMAT,"entries":[row("second",second)]}})).unwrap();
+        assert!(memory_write(&state,"history/clear",&json!({"expected":expected})).is_err());
+        assert_eq!(raw_state(&state).unwrap()["chats"].as_object().unwrap().len(),2);
+        assert_eq!(read(&state.home_dir,&format!("{MEM}/{first}")).unwrap().as_deref(),Some("saved"));
+        let updated=json!({"first":{"file":first,"updated":2,"size":5},"second":{"file":second,"updated":2,"size":5}});
+        assert_eq!(memory_write(&state,"history/clear",&json!({"expected":updated})).unwrap()["removed"],2);
+        assert_eq!(raw_state(&state).unwrap()["excluded"].as_object().unwrap().len(),2);
     }
 
     #[test]
