@@ -33,7 +33,11 @@ internal object LinuxEnvironmentLease {
         val channel = FileChannel.open(file.toPath(), setOf(CREATE, READ, WRITE, NOFOLLOW_LINKS))
         try {
             val obtained = channel.tryLock(0L, Long.MAX_VALUE, shared)
-                ?: throw IOException("Independent Linux environment is in use")
+                ?: throw IOException(when (file.name) {
+                    "owner.lock" -> "Independent Linux environment has another execution or maintenance owner"
+                    "dns.lock" -> "Independent Linux resolver writer is in use"
+                    else -> "Independent Linux environment is in use"
+                })
             if (shared && !obtained.isShared) {
                 obtained.release()
                 throw IOException("Filesystem does not support shared environment leases")
@@ -173,18 +177,31 @@ internal object LinuxEnvironmentLease {
     internal data class Admission(val state: String, val tickets: List<String>)
 
     fun admission(context: Context, distro: LinuxTerminalRuntime): Admission = synchronized(lock) {
-        val dir = directory(context, distro)
-        val tickets = outstanding(dir).sorted()
+        admissionDirectory(directory(context, distro))
+    }
+
+    internal fun admissionDirectory(dir: File): Admission = synchronized(lock) {
         val local = holders[dir]
         if (local != null) return@synchronized Admission(
-            if (local.exclusive) "MAINTENANCE" else "IN_USE", tickets.filterNot { it in local.tickets })
+            if (local.exclusive) "MAINTENANCE" else "IN_USE",
+            outstanding(dir).sorted().filterNot { it in local.tickets })
         // Never open a second fcntl descriptor for a lock held in this process.
+        // Contended listings are advisory; only a listing under both exclusive
+        // locks can prove that no unconfirmed ticket remains. A pre-lock
+        // listing could miss a ticket armed by a process that then exited.
         val owner = try { acquire(File(dir, "owner.lock"), false) }
-        catch (_: Exception) { return@synchronized Admission("IN_USE_OR_MAINTENANCE", tickets) }
+        catch (_: Exception) {
+            return@synchronized Admission("IN_USE_OR_MAINTENANCE", outstanding(dir).sorted())
+        }
         try {
             val use = try { acquire(File(dir, "use.lock"), false) }
-            catch (_: Exception) { return@synchronized Admission("IN_USE_OR_MAINTENANCE", tickets) }
-            use.use { Admission(if (tickets.isEmpty()) "IDLE" else "UNCONFIRMED", tickets) }
+            catch (_: Exception) {
+                return@synchronized Admission("IN_USE_OR_MAINTENANCE", outstanding(dir).sorted())
+            }
+            use.use {
+                val tickets = outstanding(dir).sorted()
+                Admission(if (tickets.isEmpty()) "IDLE" else "UNCONFIRMED", tickets)
+            }
         } finally { owner.close() }
     }
 

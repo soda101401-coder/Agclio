@@ -1,0 +1,41 @@
+package ai.antigem.data.local
+
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class LinuxEnvironmentAdmissionTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun localActiveTicketIsNotMistakenForUnconfirmedPriorExecution() {
+        val dir = temporary.newFolder("lease")
+        val lease = LinuxEnvironmentLease.useDirectory(dir)
+        try {
+            lease.arm("stdio", "1".repeat(32), "proot")
+            val active = LinuxEnvironmentLease.admissionDirectory(dir)
+            assertEquals("IN_USE", active.state)
+            assertTrue(active.tickets.isEmpty())
+        } finally {
+            lease.complete(false)
+        }
+        val remaining = LinuxEnvironmentLease.admissionDirectory(dir)
+        assertEquals("UNCONFIRMED", remaining.state)
+        assertEquals(1, remaining.tickets.size)
+        assertTrue(runCatching { LinuxEnvironmentLease.useDirectory(dir).close() }.isFailure)
+        assertTrue(runCatching { LinuxEnvironmentLease.maintenanceDirectory(dir).close() }.isFailure)
+    }
+
+    @Test fun confirmedCleanupAllowsNewOwnerAndMaintenance() {
+        val dir = temporary.newFolder("lease")
+        val lease = LinuxEnvironmentLease.useDirectory(dir)
+        try {
+            lease.arm("pty", "2".repeat(32), "proot")
+        } finally { lease.complete(true) }
+        assertEquals("IDLE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+        LinuxEnvironmentLease.maintenanceDirectory(dir).use {
+            assertEquals("MAINTENANCE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+        }
+        assertEquals("IDLE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+    }
+}
