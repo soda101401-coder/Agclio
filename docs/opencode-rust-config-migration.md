@@ -33,3 +33,7 @@
 ## 阶段八：原生 Inbox 恢复及控制
 
 参考 [官方 Inbox 定义](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/schema/src/session-inbox.ts) 与 [社区实际 ChatInboxViewModel](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/native/feature/chat/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/chat/inbox/presentation/ChatInboxViewModel.kt)。重连/打开历史及 inbox/execution 事件后从原生 GET /session/{id}/inbox 恢复真实待处理条目；在现有输入区显示独立的原生待处理列表，按服务代次和会话绑定用户消息的提前发送（PATCH delivery=steer）、取消（DELETE）及再读取。不复建社区设备离线队列，不代替 CLI 调度；读取失败保留已有状态并停止操作。分页保留 limit 参数，更新原本固定三次重试的测试断言。未构建、未运行测试、未合并 main；真实 Inbox 与旧 transcript 乐观消息的展示去重及跨客户端并发仍待设备验证。
+
+## 阶段九：原生协议能力协商
+
+对照 [社区实际 OC2 driver validate_openapi](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/engine/phone/src/opencode2.rs) 与官方 v2 协议源文件，独立 Linux 启动在原有 /api/info 身份检查之后，对同一私有认证端点读取 /openapi.json（8 MiB 上限），按精确路径、方法及 operationId 验证基本会话协议；不符合时拒绝发布连接。已验证的原生操作集合绑定服务代次；Inbox、回退、MCP 控制等可选能力在调用前检查，不按版本号推断，不回退 Go 或 v1。旧远程和非原生环境兼容路径保留。当前只校验核心 operationId，不声称已验证全部请求/响应 schema，也不将所有未声明功能从 UI 隐藏；CLI 版本及实际 schema 需真机核验。未构建、未运行测试、未合并 main。

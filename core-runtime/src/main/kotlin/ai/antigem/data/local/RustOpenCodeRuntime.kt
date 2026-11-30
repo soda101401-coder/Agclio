@@ -44,7 +44,53 @@ object RustOpenCodeRuntime {
     data class Status(val installed: Boolean, val running: Boolean, val binary: String? = null,
         val version: String? = null, val error: String? = null)
 
-    data class Connection(val host: RustLocalBridge.Session, val generation: String)
+    data class Connection(val host: RustLocalBridge.Session, val generation: String, val operations: Set<String>)
+
+    // Check route, method and operation identity, not just the presence of a
+    // similarly named operation elsewhere in a server's advertised schema.
+    private data class Operation(val path: String, val method: String, val id: String, val required: Boolean = false)
+    private val contract = listOf(
+        Operation("/api/info", "get", "server.info", true),
+        Operation("/api/event", "get", "event.subscribe", true),
+        Operation("/api/session", "get", "session.list", true),
+        Operation("/api/session", "post", "session.create", true),
+        Operation("/api/session/active", "get", "session.active", true),
+        Operation("/api/session/{sessionID}", "get", "session.get", true),
+        Operation("/api/session/{sessionID}/prompt", "post", "session.prompt", true),
+        Operation("/api/session/{sessionID}/interrupt", "post", "session.interrupt", true),
+        Operation("/api/session/{sessionID}/message", "get", "session.message.list", true),
+        Operation("/api/session/{sessionID}/permission", "get", "session.permission.list", true),
+        Operation("/api/session/{sessionID}/inbox", "get", "session.inbox.list"),
+        Operation("/api/session/{sessionID}/inbox/{inboxID}", "delete", "session.inbox.cancel"),
+        Operation("/api/session/{sessionID}/inbox/{inboxID}", "patch", "session.inbox.update"),
+        Operation("/api/session/{sessionID}/revert/stage", "post", "session.revert.stage"),
+        Operation("/api/session/{sessionID}/revert", "delete", "session.revert.clear"),
+        Operation("/api/session/{sessionID}/revert/commit", "post", "session.revert.commit"),
+        Operation("/api/mcp", "get", "mcp.list"),
+        Operation("/api/experimental/mcp/{server}/connect", "post", "experimental.mcp.connect"),
+        Operation("/api/experimental/mcp/{server}/disconnect", "post", "experimental.mcp.disconnect"),
+        Operation("/api/mcp/resource", "get", "mcp.resource.catalog"),
+        Operation("/api/integration/{integrationID}", "get", "integration.get")
+    )
+
+    private fun probeContract(url: String, password: String): Set<String> {
+        val request = Request.Builder().url("$url/openapi.json")
+            .header("Authorization", Credentials.basic("opencode", password)).build()
+        val limit = 8L * 1024 * 1024
+        val paths = healthClient.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
+            .newCall(request).execute().use { response ->
+                check(response.isSuccessful) { "OpenCode 未提供可验证的 v2 协议定义（HTTP ${response.code}）。" }
+                val bytes = response.peekBody(limit + 1).bytes()
+                check(bytes.size.toLong() <= limit) { "OpenCode 协议定义超出读取上限。" }
+                JSONObject(String(bytes, Charsets.UTF_8)).getJSONObject("paths")
+            }
+        val supported = contract.filter { op ->
+            paths.optJSONObject(op.path)?.optJSONObject(op.method)?.optString("operationId") == op.id
+        }.map { it.id }.toSet()
+        val missing = contract.filter { it.required && it.id !in supported }.map { it.id }
+        check(missing.isEmpty()) { "OpenCode v2 协议不兼容：${missing.joinToString(", ")}。" }
+        return supported
+    }
 
     // This is not a data class: the short-lived server secret must never
     // appear in a generated toString() or ordinary diagnostic log.
@@ -300,7 +346,12 @@ object RustOpenCodeRuntime {
                     managesLocal(app) && RuntimeEnvironments.current(app).identity == runtime.identity) {
                     "OpenCode 未能通过原生 v2 启动健康检查。"
                 }
-                val connection = Connection(host, java.util.UUID.randomUUID().toString())
+                val operations = probeContract("http://127.0.0.1:$port", password)
+                check(handle.process.isAlive && host.isAlive && isAgentEnabled(app) &&
+                    managesLocal(app) && RuntimeEnvironments.current(app).identity == runtime.identity) {
+                    "OpenCode 协议检查期间运行环境已变化。"
+                }
+                val connection = Connection(host, java.util.UUID.randomUUID().toString(), operations)
                 host.publishOpenCodeEndpoint(port, password, connection.generation)
                 val terminal = TerminalTarget(runtime, executable, "http://127.0.0.1:$port",
                     mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))

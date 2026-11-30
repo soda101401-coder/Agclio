@@ -325,6 +325,35 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     }
 
     /** One request to OpenCode's `/api{path}`; the JSON answer (JsonNull for an empty one). */
+    // Optional native operations are gated by the authenticated schema of the
+    // actual server generation. Older remote bridges keep their existing wire path.
+    private fun optionalOperation(method: String, path: String): String? {
+        val p = path.substringBefore('?').split('/').filter { it.isNotEmpty() }
+        if (p.size >= 3 && p[0] == "session") {
+            return when {
+                p.size == 3 && p[2] == "inbox" && method == "GET" -> "session.inbox.list"
+                p.size == 4 && p[2] == "inbox" && method == "DELETE" -> "session.inbox.cancel"
+                p.size == 4 && p[2] == "inbox" && method == "PATCH" -> "session.inbox.update"
+                p.size == 4 && p[2] == "revert" && p[3] == "stage" && method == "POST" -> "session.revert.stage"
+                p.size == 3 && p[2] == "revert" && method == "DELETE" -> "session.revert.clear"
+                p.size == 4 && p[2] == "revert" && p[3] == "commit" && method == "POST" -> "session.revert.commit"
+                else -> null
+            }
+        }
+        return when {
+            p == listOf("mcp") && method == "GET" -> "mcp.list"
+            p == listOf("mcp", "resource") && method == "GET" -> "mcp.resource.catalog"
+            p.size == 4 && p[0] == "experimental" && p[1] == "mcp" && method == "POST" ->
+                when (p[3]) {
+                    "connect" -> "experimental.mcp.connect"
+                    "disconnect" -> "experimental.mcp.disconnect"
+                    else -> null
+                }
+            p.size == 2 && p[0] == "integration" && method == "GET" -> "integration.get"
+            else -> null
+        }
+    }
+
     suspend fun api(method: String, path: String, body: JsonElement? = null,
         location: McpLocation? = null): Result<JsonElement> = runCatching {
         if (location != null) checkLocation(location, requireRunning = true)
@@ -335,8 +364,13 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
         val target = (location?.base?.let { "$it/api/opencode/x$path" } ?: url("/x$path")).toHttpUrl()
             .newBuilder().apply { location?.directory?.let { addQueryParameter("location[directory]", it) } }.build()
-        val text = execute(Request.Builder().url(target).method(method, rb).build(), location?.connection,
-            scopedNative = location?.native)
+        val native = location?.native ?: usesRustRuntime()
+        val binding = if (native) location?.connection ?: nativeSession() else null
+        val operation = optionalOperation(method, path)
+        if (binding != null && operation != null && operation !in binding.operations)
+            error("当前 OpenCode 版本未声明此能力：$operation。")
+        val text = execute(Request.Builder().url(target).method(method, rb).build(), binding,
+            scopedNative = native)
         if (location != null) checkLocation(location, requireRunning = true)
         if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
     }.onFailure { if (it is CancellationException) throw it }
