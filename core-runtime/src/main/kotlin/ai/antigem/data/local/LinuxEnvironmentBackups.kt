@@ -32,6 +32,8 @@ object LinuxEnvironmentBackups {
     private val MAGIC = "AGCLXB01".toByteArray(Charsets.US_ASCII)
     private val gate = Mutex()
     private const val SUFFIX = ".agclio-linux"
+    private val included = listOf("rootfs", "guest-home", "packages", "dns-metadata")
+    private val excluded = LinuxBackupTar.excluded + listOf("IPC", "runtime-state", "global-app-data", "external-mounts")
     private val idPattern = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
     data class Info(val id: String, val distro: LinuxTerminalRuntime, val image: String,
@@ -101,7 +103,11 @@ object LinuxEnvironmentBackups {
         require(bytes in 0..LinuxBackupTar.MAX_BYTES && entries in 1..LinuxBackupTar.MAX_ENTRIES &&
             archiveBytes == length - HEADER && checksum.matches(Regex("[0-9a-f]{64}")) &&
             createdAt > 0 && source in setOf("local-marker", "backup-unverified") && rootMode in 0..1023)
-        require(j.getString("compatibility") == "same-distro-arm64-clear-hardlinks-v1")
+        require(j.getString("compatibility") == "same-distro-arm64-clear-hardlinks-v1" &&
+            j.getJSONArray("included").toString() == JSONArray(included).toString() &&
+            j.getJSONArray("excluded").toString() == JSONArray(excluded).toString()) {
+            "Unsupported native backup scope"
+        }
         val dns = j.getJSONObject("dns")
         LinuxGuestDnsFiles.validateBackupMetadata(dns)
         return Manifest(Info(id, distro, image, createdAt, entries, bytes, archiveBytes, checksum, source),
@@ -265,8 +271,8 @@ object LinuxEnvironmentBackups {
                     .put("image", image).put("source", source).put("createdAt", System.currentTimeMillis())
                     .put("entries", count.entries).put("bytes", count.bytes).put("archiveBytes", archiveBytes)
                     .put("sha256", hex(hash.digest())).put("hardlinkMetadata", "CLEAR")
-                    .put("included", JSONArray(listOf("rootfs", "guest-home", "packages", "dns-metadata")))
-                    .put("excluded", JSONArray(LinuxBackupTar.excluded + listOf("IPC", "runtime-state", "global-app-data", "external-mounts")))
+                    .put("included", JSONArray(included))
+                    .put("excluded", JSONArray(excluded))
                     .put("compatibility", "same-distro-arm64-clear-hardlinks-v1")
                     .put("rootMode", rootStat.st_mode and 1023).put("rootTime", rootStat.st_mtime * 1000L)
                     .put("dns", dns)

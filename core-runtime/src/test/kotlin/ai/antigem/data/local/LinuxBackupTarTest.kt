@@ -35,7 +35,7 @@ class LinuxBackupTarTest {
         LinuxBackupTar.inspect(ByteArrayInputStream(data), LinuxBackupTar.Count(entries, bytes), {}, {})
 
     @Test fun validatesNativePaxAndHardlinkInventory() {
-        val name = "root/" + "文件".repeat(55)
+        val name = "root/" + "文件".repeat(35)
         val data = archive { tar ->
             tar.entry("root/", TarConstants.LF_DIR)
             tar.entry(name, TarConstants.LF_NORMAL, byteArrayOf(1, 2, 3))

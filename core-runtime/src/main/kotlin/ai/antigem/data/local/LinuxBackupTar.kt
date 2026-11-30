@@ -39,7 +39,9 @@ internal object LinuxBackupTar {
     internal fun name(raw: String): String {
         require(raw.toByteArray(Charsets.UTF_8).size in 1..MAX_PATH)
         val n = LinuxEnvironmentManager.archivePath(raw)
-        require(n.isNotEmpty() && n.split('/').size <= 128 && !link2symlink(n)) {
+        val parts = n.split('/')
+        require(n.isNotEmpty() && parts.size <= 128 &&
+            parts.all { it.toByteArray(Charsets.UTF_8).size in 1..255 } && !link2symlink(n)) {
             "Unsupported guest archive path or link2symlink metadata"
         }
         require(n == raw.trimEnd('/')) { "Noncanonical backup entry" }
@@ -306,6 +308,7 @@ internal object LinuxBackupTar {
                 val n = name(e.name)
                 require(n !in seen && seen.size < expected.entries)
                 require(e.isCheckSumOK && !e.isSparse && tar.canReadEntryData(e)) { "Unsupported or corrupt tar entry" }
+                require((e.linkFlag == TarConstants.LF_DIR) == e.name.endsWith('/')) { "Invalid tar directory type" }
                 val path = root?.resolve(n)
                 val parent = n.substringBeforeLast('/', "")
                 require(parent.isEmpty() || seen[parent] == 'd') { "Missing or non-directory parent: $n" }
@@ -313,7 +316,7 @@ internal object LinuxBackupTar {
                 val time = e.modTime.time
                 val mode = e.mode and 1023
                 when {
-                    e.isDirectory -> {
+                    e.linkFlag == TarConstants.LF_DIR -> {
                         require(e.size == 0L)
                         if (path != null) {
                             Files.createDirectory(path)
