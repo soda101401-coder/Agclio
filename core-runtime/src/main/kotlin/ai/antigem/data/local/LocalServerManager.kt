@@ -774,7 +774,23 @@ object LocalServerManager {
             return
         }
         scheduleLocalOperation {
-            stopServerInternal()
+            try {
+                stopNativeServicesLocked()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.e(TAG, "Local native services could not stop", failure)
+                _status.value = LocalServerStatus.Error(failure.message ?: "Native service shutdown failed")
+            }
+        }
+    }
+
+    /** Explicit full stop, not a Hub-only selection update. */
+    private suspend fun stopNativeServicesLocked() {
+        stopServerInternal()
+        rustHostLock.withLock {
+            rustHostPaused = true
+            stopRustHostLocked()
         }
     }
 
@@ -1105,11 +1121,7 @@ object LocalServerManager {
         hasInitialAutoStarted = true
         activeJob?.cancelAndJoin()
         operationLock.withLock {
-            stopServerInternal()
-            rustHostLock.withLock {
-                rustHostPaused = true
-                stopRustHostLocked()
-            }
+            stopNativeServicesLocked()
         }
     }
 
