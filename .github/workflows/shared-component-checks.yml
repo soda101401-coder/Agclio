@@ -44,7 +44,7 @@ jobs:
             native/local-bridge/target
             native/target
             target
-          key: core-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'native/Cargo.lock', 'native/runtime-core/Cargo.lock', 'native/local-bridge/Cargo.lock', '.cargo/**') }}-${{ github.sha }}
+          key: core-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'native/Cargo.lock', 'native/runtime-core/Cargo.lock', 'native/local-bridge/Cargo.lock', '.cargo/**') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
           restore-keys: |
             core-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'native/Cargo.lock', 'native/runtime-core/Cargo.lock', 'native/local-bridge/Cargo.lock', '.cargo/**') }}-
       - name: Verify Rust component workspace
