@@ -102,11 +102,16 @@ object FileExplorerApi {
             .readTimeout(10, TimeUnit.MINUTES)
             .writeTimeout(10, TimeUnit.MINUTES)
             .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .addInterceptor { chain ->
                 val request = chain.request().newBuilder().tag(
                     ai.antigem.data.local.RustPublicServices.ExplorerRequest::class.java,
                     ai.antigem.data.local.RustPublicServices.ExplorerRequest).build()
                 ai.antigem.data.local.RustPublicServices.route(request)?.let { return@addInterceptor chain.proceed(it) }
+                // Public media URLs may be external. Never send bridge credentials
+                // to an unrelated origin (or let an external redirect inherit them).
+                if (!AuthPreferences.isBridgeUrl(request.url.toString())) return@addInterceptor chain.proceed(request)
                 val b = request.newBuilder().header(AuthPreferences.currentFramedHeader, "true")
                 AuthPreferences.edgeHeader()?.let { (n, v) -> b.header(n, v) }
                 chain.proceed(b.build())

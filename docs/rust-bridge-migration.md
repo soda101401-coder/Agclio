@@ -169,3 +169,6 @@ APP Memory 请求已接入既有公共路由分发，页面从首次加载到编
 Checkpoint 手动删除已接通 standalone：按 ID/时间/全部选择，记录及待删引用列表通过同一持久化事务发布；引用删除和 Git GC 可在下一次打开对象库时续接，删除前核对不与现存记录冲突。全部删除清空公开快照记录但保留空仓库及旧 last/index 引用，实际剩余空间如实返回；未迁移自动保留策略和完整目录回收。恢复及 Host Git 绑定仍未开放。新增删除后保留后续快照 fixture，未构建或执行。
 
 - Android guest 预览接线复用 `IndependentLinux.plan`、`prepareManagedAgy`/`resolveManagedCli`、共享组件投影和 `LinuxEnvironmentLease`：固定 guest 私有 ELF 路径，保留 Crest/PRoot 真实 host argv，绑定前创建并 arm 原生 stdio 票据。终止须由 `inspectStdio` 核实外层回收、inactive lease、退出码及版本，未确认则保留票据。可在已确认 Go 的 Crest 环境进行交接；没有已启动 Go 的独立 Linux 只在旧 Bridge 不可达且 Hub 端口空闲时允许显式预览，恢复不强制启动旧 Go。仅支持 glibc 直接 guest ELF，仍未接入正式 UI/RPC；旧 Go 的 Linux guest 启动不使用 Termux 共享 flock，依赖现有 Linux 运行票据和 Android 串行交接，未实测。未构建、未测试。
+
+### 公共媒体流与 Range
+- `/api/fs/raw`、`/attachments/project/**`、`/artifacts/**` 共用单字节区间流式读取，支持 206/416、Content-Range/Accept-Ranges、suffix/open-ended range，If-Range 无校验器时回退完整内容，多区间回退 200；补音视频 MIME。Android 认证 HTTP 客户端识别现有逻辑桥的 raw 与 artifact 入口；远端 Go 模式保持原路由。文件传输客户端仅向已配置桥地址发送凭据，并关闭自动重定向。仍需处理原生播放器/Coil 独立客户端接入、历史 AGY Brain Artifact 路径及 Guest 私有路径，不将其映射至公共宿主目录。未构建、未运行测试。

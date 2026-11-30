@@ -16,7 +16,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 static TEMP: AtomicU64 = AtomicU64::new(0);
 const MAX_UPLOAD: u64 = 8 * 1024 * 1024 * 1024;
@@ -59,10 +59,30 @@ fn open_regular(root: &Path, path: &Path) -> io::Result<File> {
 
 #[derive(Deserialize)]
 pub struct StreamQuery { path: String }
-pub async fn download(State(state): State<FsState>, Query(q): Query<StreamQuery>) -> Response {
-    stream_under(&state.projects_dir, Path::new(&q.path)).await
+pub async fn download(State(state): State<FsState>, Query(q): Query<StreamQuery>, headers: HeaderMap) -> Response {
+    stream_under(&state.projects_dir, Path::new(&q.path), &headers).await
 }
-pub(super) async fn stream_under(root: &Path, path: &Path) -> Response {
+
+// A single inclusive byte range, as used by native media players.
+// Multiple ranges are ignored (200), not concatenated into a false response.
+fn single_range(value: &str, len: u64) -> Result<Option<(u64, u64)>, ()> {
+    let Some(spec) = value.strip_prefix("bytes=") else { return Ok(None); };
+    if spec.contains(',') { return Ok(None); }
+    let (start, end) = spec.trim().split_once('-').ok_or(())?;
+    if len == 0 { return Err(()); }
+    if start.is_empty() {
+        let suffix = end.parse::<u64>().map_err(|_| ())?;
+        if suffix == 0 { return Err(()); }
+        return Ok(Some((len.saturating_sub(suffix), len - 1)));
+    }
+    let start = start.parse::<u64>().map_err(|_| ())?;
+    if start >= len { return Err(()); }
+    let end = if end.is_empty() { len - 1 } else { end.parse::<u64>().map_err(|_| ())?.min(len - 1) };
+    if end < start { return Err(()); }
+    Ok(Some((start, end)))
+}
+
+pub(super) async fn stream_under(root: &Path, path: &Path, headers: &HeaderMap) -> Response {
     let file = match open_regular(root, path) {
         Ok(file) => file,
         Err(e) => return fail(StatusCode::NOT_FOUND, &e.to_string()),
@@ -71,7 +91,32 @@ pub(super) async fn stream_under(root: &Path, path: &Path) -> Response {
         Ok(meta) => meta.len(),
         Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     };
-    let chunks = stream::try_unfold((tokio::fs::File::from_std(file), len), |(mut file, remaining)| async move {
+    // No stable validator is issued for a mutable workspace file. If-Range
+    // therefore deliberately falls back to a full response.
+    let range = if headers.contains_key(header::IF_RANGE) {
+        None
+    } else if let Some(value) = headers.get(header::RANGE) {
+        match value.to_str().map_err(|_| ()).and_then(|value| single_range(value, len)) {
+            Ok(value) => value,
+            Err(()) => return Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(header::CONTENT_RANGE, format!("bytes */{len}"))
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::CONTENT_LENGTH, "0")
+                .body(Body::empty()).unwrap(),
+        }
+    } else { None };
+    let mut file = tokio::fs::File::from_std(file);
+    let (status, count) = match range {
+        Some((start, end)) => {
+            if let Err(e) = file.seek(std::io::SeekFrom::Start(start)).await {
+                return fail(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+            }
+            (StatusCode::PARTIAL_CONTENT, end - start + 1)
+        }
+        None => (StatusCode::OK, len),
+    };
+    let chunks = stream::try_unfold((file, count), |(mut file, remaining)| async move {
         if remaining == 0 { return Ok::<_, io::Error>(None); }
         let mut bytes = vec![0u8; remaining.min(64 * 1024) as usize];
         let n = file.read(&mut bytes).await?;
@@ -79,13 +124,34 @@ pub(super) async fn stream_under(root: &Path, path: &Path) -> Response {
         bytes.truncate(n);
         Ok(Some((bytes, (file, remaining - n as u64))))
     });
-    Response::builder()
+    let mut response = Response::builder().status(status)
         .header(header::CONTENT_TYPE, guess_mime(path))
-        .header(header::CONTENT_LENGTH, len.to_string())
+        .header(header::CONTENT_LENGTH, count.to_string())
+        .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CACHE_CONTROL, "no-store")
-        .header("X-Content-Type-Options", "nosniff")
-        .body(Body::from_stream(chunks))
+        .header("X-Content-Type-Options", "nosniff");
+    if let Some((start, end)) = range {
+        response = response.header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"));
+    }
+    response.body(Body::from_stream(chunks))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::single_range;
+    #[test]
+    fn byte_range_bounds() {
+        assert_eq!(single_range("bytes=0-0", 100), Ok(Some((0,0))));
+        assert_eq!(single_range("bytes=90-", 100), Ok(Some((90,99))));
+        assert_eq!(single_range("bytes=-10", 100), Ok(Some((90,99))));
+        assert_eq!(single_range("bytes=10-900", 100), Ok(Some((10,99))));
+        assert_eq!(single_range("bytes=-900", 100), Ok(Some((0,99))));
+        assert!(single_range("bytes=100-", 100).is_err());
+        assert!(single_range("bytes=0-", 0).is_err());
+        assert!(single_range("bytes=9-1", 100).is_err());
+        assert_eq!(single_range("bytes=1-2,4-5", 100), Ok(None));
+    }
 }
 
 fn fail(status: StatusCode, message: &str) -> Response {

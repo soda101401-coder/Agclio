@@ -122,9 +122,12 @@ object RustPublicServices {
         val git = request.tag(GitRequest::class.java) != null
         val explorer = request.tag(ExplorerRequest::class.java) != null
         val attachment = request.tag(AttachmentRequest::class.java) != null
-        val publicFile = request.method == "GET" && request.url.encodedPath.startsWith("/attachments/project/")
+        val fileRead = request.method == "GET" || request.method == "HEAD"
+        val publicFile = fileRead && (request.url.encodedPath.startsWith("/attachments/project/") ||
+            request.url.encodedPath.startsWith("/artifacts/"))
+        val rawFile = fileRead && request.url.encodedPath == "/api/fs/raw"
         val memory = request.tag(MemoryRequest::class.java)
-        if (!ide && !git && !explorer && !attachment && !publicFile && memory == null) return null
+        if (!ide && !git && !explorer && !attachment && !publicFile && !rawFile && memory == null) return null
         val context = app ?: if (memory != null) throw IOException("历史存储尚未初始化。") else return null
         if (memory != null) {
             if (memory.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
@@ -143,7 +146,7 @@ object RustPublicServices {
         val path = url.encodedPath
         if (attachment || publicFile) return attachmentRoute(context, request)
         if (git) return gitRoute(context, request)
-        if (explorer) return explorerRoute(context, request)
+        if (explorer || rawFile) return explorerRoute(context, request)
         val read = request.method == "GET" && path in reads
         val write = request.method == "POST" && path in writes
         if (!read && !write) return null
@@ -223,7 +226,8 @@ object RustPublicServices {
             val project = payload.optString("projectPath")
             if (project.isNotBlank()) payload.put("projectPath", projectPath(context, project, true))
             builder.post(payload.toString().toRequestBody("application/json".toMediaType()))
-        } else if (request.method != "GET" || !path.startsWith("/attachments/project/")) return null
+        } else if (request.method !in setOf("GET", "HEAD") ||
+            !(path.startsWith("/attachments/project/") || path.startsWith("/artifacts/"))) return null
         val session = host(context)
         val address = session.baseUrl.toHttpUrl()
         return builder.url(request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port).build())
@@ -237,7 +241,7 @@ object RustPublicServices {
         val reads = setOf("/api/fs/roots", "/api/fs/browse", "/api/fs/stat", "/api/fs/search", "/api/fs/raw", "/api/fs/archive/list")
         val writes = setOf("/api/fs/new", "/api/fs/rename", "/api/fs/chmod", "/api/fs/delete", "/api/fs/transfer", "/api/fs/compress", "/api/fs/extract")
         val jsonWrite = request.method == "POST" && path in writes
-        if (!(request.method == "GET" && path in reads || request.method == "POST" && path == "/api/fs/upload" || jsonWrite)) return null
+        if (!(request.method in setOf("GET", "HEAD") && path in reads || request.method == "POST" && path == "/api/fs/upload" || jsonWrite)) return null
         val target = request.url.newBuilder()
         val builder = request.newBuilder()
         val root = LocalEnvironmentManager.getProjectsDir(context).canonicalPath

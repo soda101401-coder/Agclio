@@ -1,7 +1,7 @@
 use axum::{
     body::Body,
     extract::{Path as AxumPath, Query, State},
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -954,7 +954,7 @@ pub async fn fs_chmod(Json(req): Json<ChmodReq>) -> Response {
     }
 }
 
-pub async fn serve_attachment(State(state): State<FsState>, AxumPath(rel): AxumPath<String>) -> Response {
+pub async fn serve_attachment(State(state): State<FsState>, AxumPath(rel): AxumPath<String>, headers: HeaderMap) -> Response {
     if let Some(relative) = rel.strip_prefix("project/") {
         let path = Path::new(relative);
         let parts: Vec<_> = path.components().collect();
@@ -962,18 +962,18 @@ pub async fn serve_attachment(State(state): State<FsState>, AxumPath(rel): AxumP
             && parts[parts.len() - 3].as_os_str() == ".agclio"
             && parts[parts.len() - 2].as_os_str() == "attachments";
         if !valid { return StatusCode::BAD_REQUEST.into_response(); }
-        return super::fs_stream::stream_under(&state.projects_dir, &state.projects_dir.join(path)).await;
+        return super::fs_stream::stream_under(&state.projects_dir, &state.projects_dir.join(path), &headers).await;
     }
-    serve_under(&state.attachments_dir(), &rel).await
+    serve_under(&state.attachments_dir(), &rel, &headers).await
 }
-pub async fn serve_artifact(State(state): State<FsState>, AxumPath(rel): AxumPath<String>) -> Response {
-    serve_under(&state.artifacts_dir(), &rel).await
+pub async fn serve_artifact(State(state): State<FsState>, AxumPath(rel): AxumPath<String>, headers: HeaderMap) -> Response {
+    serve_under(&state.artifacts_dir(), &rel, &headers).await
 }
-async fn serve_under(base: &Path, rel: &str) -> Response {
+async fn serve_under(base: &Path, rel: &str, headers: &HeaderMap) -> Response {
     if Path::new(rel).components().any(|c| !matches!(c, Component::Normal(_))) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    super::fs_stream::stream_under(base, &base.join(rel)).await
+    super::fs_stream::stream_under(base, &base.join(rel), headers).await
 }
 
 pub(super) fn guess_mime(path: &Path) -> &'static str {
@@ -995,6 +995,17 @@ pub(super) fn guess_mime(path: &Path) -> &'static str {
         "js" | "mjs" => "application/javascript; charset=utf-8",
         "txt" | "md" | "rs" | "kt" | "go" | "py" => "text/plain; charset=utf-8",
         "pdf" => "application/pdf",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "mov" => "video/quicktime",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "wav" => "audio/wav",
+        "ogg" | "opus" => "audio/ogg",
+        "flac" => "audio/flac",
+        "zip" => "application/zip",
+        "apk" => "application/vnd.android.package-archive",
         _ => "application/octet-stream",
     }
 }
