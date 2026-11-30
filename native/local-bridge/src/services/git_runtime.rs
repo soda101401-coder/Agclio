@@ -32,9 +32,17 @@ pub struct GitPlan {
     cwd: String,
     env: BTreeMap<String, String>,
     guest_root: String,
+    #[serde(default)]
+    persistence: Option<PersistencePlan>,
+}
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+struct PersistencePlan {
+    environment: String,
+    home_identity: String,
+    git: String,
 }
 
-struct Binding {
+pub(super) struct Binding {
     generation: u64,
     core: PathBuf,
     root: PathBuf,
@@ -71,7 +79,11 @@ impl GitRuntime {
             !plan.argv.first().is_some_and(|p| Path::new(p).is_absolute()) ||
             plan.guest_root != "/opt/agclio/projects" ||
             plan.argv.iter().any(|v| v.contains('\0')) ||
-            plan.env.iter().any(|(k,v)| k.is_empty() || k.contains('=') || k.contains('\0') || v.contains('\0')) {
+            plan.env.iter().any(|(k,v)| k.is_empty() || k.contains('=') || k.contains('\0') || v.contains('\0')) ||
+            plan.persistence.as_ref().is_some_and(|p| !p.environment.starts_with("agclio-") ||
+                p.environment.len()>80 || !p.environment.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-') ||
+                p.home_identity.split_once(':').is_none_or(|(d,i)| d.parse::<u64>().is_err()||i.parse::<u64>().is_err()) ||
+                !Path::new(&p.git).is_absolute() || p.git.contains('\0')) {
             return failure(StatusCode::BAD_REQUEST, "Invalid Git runtime plan");
         }
         let mut current = state.current.write().await;
@@ -100,6 +112,41 @@ impl GitRuntime {
     }
 }
 
+
+/// A request captures its binding before entering spawn_blocking. The
+/// checkpoint binding is independent from ordinary Git UI operations.
+pub(super) fn captured()->Option<Arc<Binding>>{BINDING.try_with(Arc::clone).ok()}
+impl Binding{
+    pub(super) fn persistence_matches(&self,environment:&str,home_identity:&str)->bool{
+        self.plan.persistence.as_ref().is_some_and(|p|p.environment==environment&&p.home_identity==home_identity)
+    }
+    pub(super) fn shared_root(&self)->&Path{&self.root}
+    pub(super) async fn checkpoint_raw(&self,dir:&str,args:&[&str],stdin:&[u8],env:&BTreeMap<String,String>)->io::Result<Vec<u8>>{
+        let p=self.plan.persistence.as_ref().ok_or_else(||io::Error::other("missing checkpoint Git binding"))?;
+        // For persistence the immutable argv prefix ends in the guest env
+        // executable, not git. Supply Git-specific variables INSIDE guest
+        // env, so PRoot/Crest cannot accidentally apply host GIT_DIR.
+        let mut argv=self.plan.argv.clone();
+        for key in ["GIT_DIR","GIT_WORK_TREE","GIT_INDEX_FILE","GIT_COMMON_DIR","GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES","GIT_CONFIG","GIT_CONFIG_COUNT","GIT_CONFIG_PARAMETERS",
+            "GIT_EXTERNAL_DIFF","GIT_DIFF_OPTS","GIT_NAMESPACE","GIT_REPLACE_REF_BASE","GIT_PREFIX"]{
+            argv.extend(["-u".to_owned(),key.to_owned()]);
+        }
+        for (key,value) in env{
+            if !matches!(key.as_str(),"GIT_DIR"|"GIT_WORK_TREE"|"GIT_INDEX_FILE"|"GIT_CONFIG_NOSYSTEM"|
+                "GIT_CONFIG_GLOBAL"|"GIT_TERMINAL_PROMPT"|"GIT_OPTIONAL_LOCKS"|"LC_ALL"|"GIT_ATTR_NOSYSTEM"|"GIT_NO_REPLACE_OBJECTS"){
+                return Err(io::Error::other("unsupported checkpoint Git environment variable"));
+            }
+            argv.push(format!("{key}={value}"));
+        }
+        argv.extend([p.git.clone(),"-C".to_owned(),dir.to_owned()]);
+        argv.extend(args.iter().map(|s|(*s).to_owned()));
+        let (ok,out,err)=run_raw(self,argv,stdin,120,32*1024*1024).await?;
+        if !ok{return Err(io::Error::other(format!("checkpoint Git failed: {}",String::from_utf8_lossy(&err[..err.len().min(600)]))));}
+        Ok(out)
+    }
+}
+
 fn failure(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"success": false, "error": message}))).into_response()
 }
@@ -109,11 +156,10 @@ pub async fn run_bound(dir: &str, args: &[&str]) -> Option<Result<(bool, String,
     Some(run_owned(binding, dir, args).await.map_err(|e| e.to_string()))
 }
 
-async fn read_bounded<R: AsyncRead + Unpin>(reader: R) -> io::Result<Vec<u8>> {
-    const LIMIT: u64 = 16 * 1024 * 1024;
+async fn read_bounded<R: AsyncRead + Unpin>(reader: R, limit: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    reader.take(LIMIT + 1).read_to_end(&mut bytes).await?;
-    if bytes.len() as u64 > LIMIT { return Err(io::Error::other("Git output exceeded limit")); }
+    reader.take(limit + 1).read_to_end(&mut bytes).await?;
+    if bytes.len() as u64 > limit { return Err(io::Error::other("Git output exceeded limit")); }
     Ok(bytes)
 }
 
@@ -125,6 +171,15 @@ async fn run_owned(binding: Arc<Binding>, dir: &str, args: &[&str]) -> io::Resul
     let mut argv = binding.plan.argv.clone();
     argv.extend(["-C".to_owned(), guest.to_string_lossy().into_owned()]);
     argv.extend(args.iter().map(|v| (*v).to_owned()));
+    let deadline = if args.iter().any(|arg| matches!(*arg, "push" | "pull" | "fetch")) { 600 } else { 90 };
+    let (ok,stdout,stderr)=run_raw(&binding,argv,b"",deadline,16*1024*1024).await?;
+    Ok((ok,String::from_utf8_lossy(&stdout).into_owned(),String::from_utf8_lossy(&stderr).into_owned()))
+}
+
+/// Reusable supervised stdio runner for Git plumbing (including NUL input
+/// and binary output). Only authenticated internal bindings can call it.
+async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u64, limit:u64)
+    -> io::Result<(bool,Vec<u8>,Vec<u8>)> {
     let launch = serde_json::to_vec(&json!({
         "argv": argv, "env": binding.plan.env, "owned_tree": true,
     }))?;
@@ -139,7 +194,6 @@ async fn run_owned(binding: Arc<Binding>, dir: &str, args: &[&str]) -> io::Resul
     let mut writer = child.stdin.take().ok_or_else(|| io::Error::other("Git startup pipe missing"))?;
     let mut reader = child.stdout.take().ok_or_else(|| io::Error::other("Git stdout pipe missing"))?;
     let stderr = child.stderr.take().ok_or_else(|| io::Error::other("Git stderr pipe missing"))?;
-    let deadline = if args.iter().any(|arg| matches!(*arg, "push" | "pull" | "fetch")) { 600 } else { 90 };
     let result = timeout(Duration::from_secs(deadline), async {
         let expected = format!("AGCLIO/1 {nonce} {parent}\n");
         let mut handshake = vec![0; expected.len()];
@@ -147,12 +201,16 @@ async fn run_owned(binding: Arc<Binding>, dir: &str, args: &[&str]) -> io::Resul
         if handshake != expected.as_bytes() { return Err(io::Error::other("Invalid Git runtime handshake")); }
         writer.write_all(&(launch.len() as u32).to_be_bytes()).await?;
         writer.write_all(&launch).await?;
-        drop(writer);
-        let (status, stdout, stderr) = tokio::try_join!(
-            child.wait(), read_bounded(reader), read_bounded(stderr)
+        // Write binary stdin while draining both streams. Waiting for the
+        // writer first deadlocks when the child produces output before EOF.
+        let send = async move {
+            if !stdin.is_empty() { writer.write_all(stdin).await?; }
+            writer.shutdown().await
+        };
+        let (_, status, stdout, stderr) = tokio::try_join!(
+            send, child.wait(), read_bounded(reader, limit), read_bounded(stderr, limit.min(1024 * 1024))
         )?;
-        Ok((status.success(), String::from_utf8_lossy(&stdout).into_owned(),
-            String::from_utf8_lossy(&stderr).into_owned()))
+        Ok((status.success(), stdout, stderr))
     }).await;
     match result {
         Ok(Ok(result)) => Ok(result),

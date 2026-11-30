@@ -191,3 +191,7 @@ restore 预检旧树与当前树的 literal blob、权限和文件类型，先�
 
 ### Guest HOME 公共只读入口
 - 复用 persistence_scope 发行版/HOME dev:ino 身份及 Linux maintenance/use.lock；新增 `/api/fs/guest/{operation}`（roots/browse/stat/search/raw），根列表展示 Linux HOME，只读虚拟路径 `/@agclio-guest/<distro>/<dev:ino>/root`，不暴露宿主 rootfs 路径，不允许旧发行版/重置前路径映射到新 HOME。目录浏览和文件打开复用描述符约束，搜索限时/限量；文件流复用 Range。租约保护打开及目录/搜索过程，下载继续读取已打开 fd（不阻塞整个环境维护）。选择器排除虚拟根，不把它用作 Agent/项目路径。暂不支持 Guest HOME 写入、IDE 编辑、跨目录移动或任意 Guest 根挂载；共享项目保持原路径及读写能力。未构建、未运行测试。
+
+### Checkpoint Host Git 接入准备
+
+复用现有 GitRuntime stdio-v1/owned_tree，将内部监督执行抽取为二进制 stdin/stdout 路径，普通 Git 继续保持文本返回；Checkpoint 独立 binding 携带环境 ID/HOME identity，使用 guest env 执行 Git 专用变量，保持输入输出与超时上限。该能力尚未挂载 Checkpoint 绑定/业务路由，Android 未切换，Go 仍保留。未构建测试。
