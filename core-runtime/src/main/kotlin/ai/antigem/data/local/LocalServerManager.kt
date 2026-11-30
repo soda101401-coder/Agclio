@@ -36,9 +36,6 @@ object LocalServerManager {
         _status.value = status
     }
 
-    private val _serverSession = MutableStateFlow<LocalPtySession?>(null)
-    val serverSession: StateFlow<LocalPtySession?> = _serverSession.asStateFlow()
-
     private val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var activeJob: Job? = null
     private val operationLock = Mutex()
@@ -602,19 +599,6 @@ object LocalServerManager {
     }
 
     /**
-     * Clear terminal transcript logs upon user request
-     */
-    fun clearLogs() {
-        val session = _serverSession.value ?: return
-        try {
-            session.terminalSession.emulator?.screen?.clearTranscript()
-            session.terminalSession.emulator?.reset()
-            session.notifyTextChanged()
-        } catch (_: Exception) {
-        }
-    }
-
-    /**
      * Cancel UI-owned local startup work; service-owned native commands have explicit stop actions.
      */
     fun forceKillAll() {
@@ -673,7 +657,7 @@ object LocalServerManager {
         if (AuthPreferences.currentRemoteMode) return
         initializeRustHost(context)
         // Wait for the first Agent choice before starting the selected local services.
-        if ((rustHostAvailable(context)) &&
+        if (rustHostAvailable(context) &&
             ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) {
             startServer(context, forceRestart = false)
         }
@@ -685,7 +669,7 @@ object LocalServerManager {
             RuntimeBridgeHooks.remoteStart(context, forceRestart)
             return
         }
-        if (rustHostAvailable(context) || hasServerScript(context)) {
+        if (rustHostAvailable(context)) {
             hasInitialAutoStarted = true
         }
         scheduleLocalOperation {
