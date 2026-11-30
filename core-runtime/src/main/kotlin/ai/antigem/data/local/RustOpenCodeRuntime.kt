@@ -71,8 +71,19 @@ object RustOpenCodeRuntime {
         Operation("/api/experimental/mcp/{server}/connect", "post", "experimental.mcp.connect"),
         Operation("/api/experimental/mcp/{server}/disconnect", "post", "experimental.mcp.disconnect"),
         Operation("/api/mcp/resource", "get", "mcp.resource.catalog"),
-        Operation("/api/integration/{integrationID}", "get", "integration.get")
+        Operation("/api/integration/{integrationID}", "get", "integration.get"),
+        Operation("/api/pty", "get", "pty.list"),
+        Operation("/api/pty", "post", "pty.create"),
+        Operation("/api/pty/{ptyID}", "get", "pty.get"),
+        Operation("/api/pty/{ptyID}", "put", "pty.update"),
+        Operation("/api/pty/{ptyID}", "delete", "pty.remove"),
+        Operation("/api/pty/{ptyID}/connect-token", "post", "pty.connect.token"),
+        Operation("/api/pty/{ptyID}/connect", "get", "pty.connect")
     )
+
+    /** The UI offers a complete lifecycle, not a partial create-only route. */
+    val nativePtyManagementOperations: Set<String> = setOf("pty.list", "pty.create", "pty.get", "pty.update", "pty.remove")
+    val nativePtySocketOperations: Set<String> = setOf("pty.connect.token", "pty.connect")
 
     // Resolve only document-local JSON pointers. Unknown shapes are not proof
     // of compatibility; in particular files=false must never be silently dropped.
@@ -115,19 +126,33 @@ object RustOpenCodeRuntime {
     }
 
     private fun supportsPayload(document: JSONObject, op: Operation, endpoint: JSONObject): Boolean {
-        if (op.id !in setOf("session.revert.stage", "session.inbox.update", "session.permission.reply")) return true
+        if (op.id == "pty.connect") return endpoint.opt("x-websocket") == true
+        if (op.id !in setOf("session.revert.stage", "session.inbox.update", "session.permission.reply",
+                "pty.create", "pty.update")) return true
         val request = resolveSchema(document, endpoint.optJSONObject("requestBody")) ?: return false
         val body = resolveSchema(document,
             request.optJSONObject("content")?.optJSONObject("application/json")?.optJSONObject("schema")) ?: return false
         val properties = body.optJSONObject("properties") ?: return false
-        val required = body.optJSONArray("required") ?: return false
-        fun requires(name: String) = (0 until required.length()).any { required.optString(it) == name }
+        val required = body.optJSONArray("required")
+        fun requires(name: String) = required != null &&
+            (0 until required.length()).any { required.optString(it) == name }
+        fun type(name: String, expected: String) = acceptsType(document, properties.optJSONObject(name), expected)
         return when (op.id) {
             "session.revert.stage" -> requires("messageID") &&
                 acceptsType(document, properties.optJSONObject("messageID"), "string") &&
                 acceptsType(document, properties.optJSONObject("files"), "boolean")
             "session.inbox.update" -> requires("delivery") &&
                 acceptsValues(document, properties.optJSONObject("delivery"), setOf("steer", "queue"))
+            "pty.create" -> type("title", "string") && type("command", "string") &&
+                type("args", "array") && !requires("command") && !requires("args")
+            "pty.update" -> type("title", "string") && schemaAlternatives(document,
+                properties.optJSONObject("size")).any { size ->
+                    val fields = size.optJSONObject("properties") ?: return@any false
+                    listOf("rows", "cols").all { field ->
+                        acceptsType(document, fields.optJSONObject(field), "integer") ||
+                            acceptsType(document, fields.optJSONObject(field), "number")
+                    }
+                }
             "session.permission.reply" -> requires("decision") &&
                 acceptsValues(document, properties.optJSONObject("decision"), setOf("once", "always", "reject")) &&
                 acceptsType(document, properties.optJSONObject("message"), "string")
@@ -289,6 +314,7 @@ object RustOpenCodeRuntime {
         require(id.matches(Regex("pty_[A-Za-z0-9_-]{1,124}")))
         require(directory.startsWith("/") && '\u0000' !in directory)
         require(ticket.isNotBlank() && ticket.length <= 4096 && ticket.none(Char::isISOControl))
+        check(connection.operations.containsAll(nativePtySocketOperations)) { "OpenCode native PTY socket unsupported" }
         lock.withLock {
             val binding = active ?: error("OpenCode server stopped")
             check(binding.connection == connection && binding.host.isAlive && binding.handle.process.isAlive &&

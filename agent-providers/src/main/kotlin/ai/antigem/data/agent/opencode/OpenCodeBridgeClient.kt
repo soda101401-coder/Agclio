@@ -235,6 +235,9 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val binding = requireNotNull(RustOpenCodeRuntime.activeConnection(nativeContext())) {
             "OpenCode server is not running"
         }
+        check(binding.operations.containsAll(setOf("pty.create", "pty.get", "pty.remove"))) {
+            "当前 OpenCode 未声明完整的原生 PTY 诊断能力。"
+        }
         val probeHttp = directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
         return OpenCodeNativePtyProbe.inspect(binding.generation, call = { method, path, body ->
             val rb = body?.let { OpenCodeJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
@@ -251,6 +254,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val binding = requireNotNull(RustOpenCodeRuntime.activeConnection(context)) {
             "OpenCode server is not running"
         }
+        check(binding.operations.containsAll(RustOpenCodeRuntime.nativePtyManagementOperations +
+            RustOpenCodeRuntime.nativePtySocketOperations)) { "当前 OpenCode 未声明完整的原生 PTY 交互能力。" }
         val probeHttp = directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
         suspend fun call(method: String, path: String, body: kotlinx.serialization.json.JsonObject?): JsonElement {
             val rb = body?.let { OpenCodeJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
@@ -272,6 +277,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     suspend fun nativePtyManager(directory: String? = null): OpenCodePtyManager {
         val location = mcpLocation(directory)
         check(location.native && location.connection != null) { "OpenCode native service is not running" }
+        check(location.connection.operations.containsAll(RustOpenCodeRuntime.nativePtyManagementOperations +
+            RustOpenCodeRuntime.nativePtySocketOperations)) { "当前 OpenCode 版本未声明完整的原生终端协议。" }
         val first = api("GET", "/pty", location = location).getOrThrow()
         val canonical = OpenCodePtyProtocol.directory(first)
         val pinned = McpLocation(canonical, location.base, location.native, location.runtimeId, location.connection)
@@ -354,6 +361,13 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             }
         }
         return when {
+            p == listOf("pty") && method == "GET" -> "pty.list"
+            p == listOf("pty") && method == "POST" -> "pty.create"
+            p.size == 2 && p[0] == "pty" && method == "GET" -> "pty.get"
+            p.size == 2 && p[0] == "pty" && method == "PUT" -> "pty.update"
+            p.size == 2 && p[0] == "pty" && method == "DELETE" -> "pty.remove"
+            p.size == 3 && p[0] == "pty" && p[2] == "connect-token" && method == "POST" -> "pty.connect.token"
+            p.size == 3 && p[0] == "pty" && p[2] == "connect" && method == "GET" -> "pty.connect"
             p == listOf("mcp") && method == "GET" -> "mcp.list"
             p == listOf("mcp", "resource") && method == "GET" -> "mcp.resource.catalog"
             p.size == 4 && p[0] == "experimental" && p[1] == "mcp" && method == "POST" ->
