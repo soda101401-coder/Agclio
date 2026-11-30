@@ -219,7 +219,7 @@ fun NativeCliTerminalDialog(
     if (stage == HandoffStage.CONFIRM_AGY_FEEDBACK) {
         DsConfirmDialog(
             title = "AGY 原生状态反馈",
-            message = "独立 AGY 终端，不接管当前聊天。可通过 /resume 选择原生历史，但请勿打开仍由其他客户端控制的会话。仅本次可选接收 Statusline，不发送额外模型请求、不修改全局配置；不支持时仍普通打开。",
+            message = "独立 AGY 终端，不接管当前聊天。可通过 /resume 选择原生历史，但请勿打开仍由其他客户端控制的会话。仅本次可选接收 Statusline，转发原有启用的状态栏命令，不修改全局配置；禁用或不支持时仍普通打开。",
             confirmLabel = "启用并打开",
             dismissLabel = "取消",
             onConfirm = { observeAgyStatusline = true; stage = HandoffStage.RUNNING_TERMINAL },

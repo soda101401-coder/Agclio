@@ -4,6 +4,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_PAYLOAD: u64 = 256 * 1024;
@@ -163,7 +165,56 @@ fn neutral_hook_reply(event: &str) -> &'static str {
     if event == "Stop" { r#"{"decision":""}"# } else { "{}" }
 }
 
+/// Forward the original native statusline command exactly once. Its input is
+/// streamed unchanged, even when too large or malformed to collect. No raw
+/// JSON file is written, no stdout/stderr from the collector, no persistent
+/// settings changes. Preserve original rendering and exit status.
+fn forward_status(directory: &Path, command: &str, mut input: impl Read) -> io::Result<i32> {
+    let mut child = match Command::new("sh").arg("-c").arg(command)
+        .stdin(Stdio::piped()).stdout(Stdio::inherit()).stderr(Stdio::inherit()).spawn() {
+        Ok(child) => child,
+        Err(_) => return Ok(127),
+    };
+    let mut child_input = child.stdin.take();
+    let mut captured = Vec::new();
+    let mut complete = true;
+    let mut collect = true;
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = match input.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => { complete = false; break; }
+        };
+        if collect {
+            if captured.len() + n <= MAX_PAYLOAD as usize {
+                captured.extend_from_slice(&buf[..n]);
+            } else {
+                collect = false;
+                captured.clear();
+            }
+        }
+        if let Some(writer) = child_input.as_mut() {
+            if writer.write_all(&buf[..n]).is_err() {
+                // The original command may deliberately stop reading early.
+                // Close its pipe but keep draining the original stdin.
+                child_input = None;
+            }
+        }
+    }
+    drop(child_input);
+    if collect && complete { let _ = collect_status(directory, captured.as_slice()); }
+    let status = child.wait()?;
+    Ok(status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(1)))
+}
+
 pub fn run(args: &[String]) -> io::Result<i32> {
+    if let [kind, directory, command] = args {
+        if kind == "statusline-forward" {
+            return forward_status(Path::new(directory), command, io::stdin().lock());
+        }
+    }
     if let [kind, directory] = args {
         if kind == "statusline" {
             // With stack_with_default, empty stdout retains the built-in bar.

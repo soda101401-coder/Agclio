@@ -54,14 +54,26 @@ class AgyStatuslineLease private constructor(
                     val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
                     if (runtime.identity.type != RuntimeEnvironmentType.TERMUX || !runtime.supportsStdio) return@withContext null
                     val home = runtime.homePath
-                    // Fail closed on unfamiliar config; do not displace even a disabled
-                    // user statusline. Existing user commands remain entirely untouched.
+                    // Only the default CLI profile, with the literal settings file.
+                    // Refuse symlinked configuration components and unknown rendering.
                     val settings = File(home, ".gemini/antigravity-cli/settings.json").toPath()
-                    if (Files.exists(settings, NOFOLLOW_LINKS)) {
+                    if (Files.isSymbolicLink(settings.parent) || Files.isSymbolicLink(settings.parent.parent))
+                        return@withContext null
+                    val original = if (Files.exists(settings, NOFOLLOW_LINKS)) {
                         if (!Files.isRegularFile(settings, NOFOLLOW_LINKS)) return@withContext null
                         val bytes = Files.newInputStream(settings, NOFOLLOW_LINKS).use { it.readNBytes(MAX + 1) }
-                        if (bytes.size > MAX || JSONObject(bytes.decodeToString()).has("statusLine")) return@withContext null
-                    } else if (!Files.notExists(settings, NOFOLLOW_LINKS)) return@withContext null
+                        if (bytes.size > MAX) return@withContext null
+                        val root = JSONObject(bytes.decodeToString())
+                        if (root.has("statusLine")) root.optJSONObject("statusLine") ?: return@withContext null
+                        else null
+                    } else if (Files.notExists(settings, NOFOLLOW_LINKS)) null else return@withContext null
+                    val originalCommand = if (original != null) {
+                        if (original.has("enabled") && original.opt("enabled") != true) return@withContext null
+                        if (original.has("type") && original.opt("type") != "command") return@withContext null
+                        (original.opt("command") as? String)?.takeIf {
+                            it.isNotBlank() && it.length <= 16_384 && !it.contains("native-feedback-v1")
+                        } ?: return@withContext null
+                    } else null
                     val cwd = workingDir ?: home
                     val executable = runtime.resolveExecutable(binaryOverride ?: "agy", cwd, emptyMap())
                     // No prompt, auth or model calls. Actual flag support must be
@@ -71,10 +83,18 @@ class AgyStatuslineLease private constructor(
                     if (RuntimeEnvironments.current(app).id != runtime.id || AuthPreferences.currentRemoteMode) return@withContext null
                     val lease = AgyNativeFeedbackLease.open(app, runtime) ?: return@withContext null
                     pending = lease
-                    val command = quote(lease.receiver) + " native-feedback-v1 statusline " + quote(lease.directory.absolutePath)
-                    val overlay = JSONObject().put("statusLine", JSONObject()
-                        .put("type", "command").put("command", command)
-                        .put("enabled", true).put("stack_with_default", true)).toString()
+                    val receiver = quote(lease.receiver)
+                    val directory = quote(lease.directory.absolutePath)
+                    val command = if (originalCommand == null) "$receiver native-feedback-v1 statusline $directory"
+                    else "if [ -x $receiver ]; then exec $receiver native-feedback-v1 statusline-forward $directory " +
+                        quote(originalCommand) + "; else exec sh -c " + quote(originalCommand) + "; fi"
+                    // Keep the original type, padding, stack_with_default and unknown
+                    // rendering options. Only this process gets the command overlay.
+                    // A disabled original is never re-enabled.
+                    val statusLine = original?.let { JSONObject(it.toString()) }
+                        ?: JSONObject().put("type", "command").put("enabled", true).put("stack_with_default", true)
+                    statusLine.put("command", command)
+                    val overlay = JSONObject().put("statusLine", statusLine).toString()
                     AgyStatuslineLease(runtime, executable, overlay, lease).also { pending = null }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
