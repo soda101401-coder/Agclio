@@ -47,12 +47,12 @@ object AgyHubPreviewVerification {
             val client = GrpcLanguageServerServiceClient(
                 GrpcClient.Builder().client(transport).baseUrl(hub.toString().trimEnd('/')).build()
             )
-            val auth = client.GetAuthStatus().execute(GetAuthStatusRequest()).auth_result ?: return null
+            val auth = client.GetAuthStatus().executeBlocking(GetAuthStatusRequest()).auth_result ?: return null
             val identity = if (auth.has_valid_auth) {
                 // Current account identity must come from the same native Hub,
                 // not an ambient login file or selected UI account.
                 runCatching {
-                    val email = client.GetUserStatus().execute(GetUserStatusRequest(metadata = Metadata()))
+                    val email = client.GetUserStatus().executeBlocking(GetUserStatusRequest(metadata = Metadata()))
                         .user_status?.email?.trim()?.lowercase(Locale.ROOT)
                         ?.takeIf { it.isNotBlank() && it != "null" }
                     email?.let { value ->
