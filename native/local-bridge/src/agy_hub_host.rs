@@ -453,6 +453,39 @@ async fn remote_accounts(State(host):State<Host>,axum::Extension(deployment):axu
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteArchiveExport { generation:u64, csrf:String, id:String }
+
+async fn remote_export(State(host):State<Host>,axum::Extension(deployment):axum::Extension<Arc<RemoteDeployment>>,
+    Json(input):Json<RemoteArchiveExport>)->Response {
+    let result=tokio::spawn(async move {
+        let _operation=host.operations.lock().await;
+        if *host.shutdown.borrow(){return Err(io::Error::other("Bridge stopping"));}
+        if input.id.is_empty() || input.id.len()>128 || !input.id.as_bytes()[0].is_ascii_alphanumeric() ||
+            !input.id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-'){
+            return Err(io::Error::other("Invalid conversation id"));
+        }
+        let candidate=host.manager.probe(input.generation).await?.ok_or_else(||io::Error::other("Hub not ready"))?;
+        if candidate.0!=input.csrf{return Err(io::Error::other("Hub credential changed"));}
+        host.manager.stop(input.generation).await?;
+        if *host.shutdown.borrow(){return Err(io::Error::other("Bridge stopping"));}
+        let (lease,image)=deployment.prepare().await?;
+        let home=deployment.plan.cwd.clone();
+        let id=input.id;
+        let archived=tokio::task::spawn_blocking(move||
+            crate::services::fs_archive::export_agy_chat(&home,&id)).await;
+        // Keep the owner lease until the archive is finished, even if the
+        // HTTP caller disconnects. Resume the same deployment exactly once.
+        deployment.start(&host,lease,image).await?;
+        archived.map_err(|_|io::Error::other("Archive worker interrupted"))?
+    }).await;
+    match result {
+        Ok(Ok(bytes))=>([(header::CONTENT_TYPE,"application/octet-stream")],bytes).into_response(),
+        _=>failure(StatusCode::CONFLICT,"Remote Hub archive or recovery not confirmed; refresh status before retrying"),
+    }
+}
+
 pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, source: PathBuf, home: PathBuf, projects: PathBuf,
     port: u16, token: String, shutdown: watch::Receiver<bool>,
@@ -529,6 +562,7 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
         .route("/api/agy/hub/begin-login",post(begin_login))
         .route("/api/agy/hub/login-url",post(login_url))
         .route("/api/agy/hub/accounts",post(remote_accounts))
+        .route("/api/agy/hub/archive/export",post(remote_export))
         .layer(axum::Extension(deployment))
         .layer(DefaultBodyLimit::max(256*1024)).with_state(host),cleanup))
 }

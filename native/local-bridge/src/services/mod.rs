@@ -1,7 +1,7 @@
 pub mod fs;
 mod fs_stream;
 mod fs_actions;
-mod fs_archive;
+pub(crate) mod fs_archive;
 pub(crate) mod project_backup;
 mod fs_guest;
 pub mod git;

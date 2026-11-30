@@ -10,7 +10,7 @@ use flate2::read::GzDecoder;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
-    collections::HashSet, ffi::{CString, OsStr}, fs::{self, File}, io::{self, Read},
+    collections::HashSet, ffi::{CString, OsStr}, fs::{self, File}, io::{self, Read, Seek, SeekFrom, Write},
     os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}}},
     path::{Component, Path, PathBuf},
 };
@@ -54,12 +54,13 @@ struct Budget<'a> {
     entries: usize,
     bytes: u64,
     files: usize,
+    strict: bool,
     sender: Option<&'a ProgressSender>,
     last: std::time::Instant,
 }
 impl<'a> Budget<'a> {
     fn new(sender: Option<&'a ProgressSender>) -> Self {
-        Self { entries: MAX_ENTRIES, bytes: MAX_BYTES, files: 0, sender, last: std::time::Instant::now() }
+        Self { entries: MAX_ENTRIES, bytes: MAX_BYTES, files: 0, strict: false, sender, last: std::time::Instant::now() }
     }
     fn checkpoint(&mut self, report: bool) -> io::Result<()> {
         check_connected(self.sender)?;
@@ -107,10 +108,10 @@ impl<'a> Budget<'a> {
 }
 
 fn zip_item(zip: &mut ZipWriter<File>, mut file: File, name: &str, depth: usize, budget: &mut Budget<'_>) -> io::Result<()> {
-    if depth > 128 { return Err(invalid("archive directory depth exceeded")); }
+    if depth > if budget.strict { 64 } else { 128 } || (budget.strict && name.len() > 4096) { return Err(invalid("archive path limit exceeded")); }
     budget.entry()?;
     let meta = file.metadata()?;
-    let opts = SimpleFileOptions::default().unix_permissions(meta.mode() & 0o777);
+    let opts = SimpleFileOptions::default().unix_permissions(if budget.strict { if meta.is_dir() { 0o700 } else { 0o600 } } else { meta.mode() & 0o777 });
     if meta.is_dir() {
         zip.add_directory(format!("{name}/"), opts).map_err(zip_error)?;
         for item in fs::read_dir(format!("/proc/self/fd/{}", file.as_raw_fd()))? {
@@ -120,18 +121,77 @@ fn zip_item(zip: &mut ZipWriter<File>, mut file: File, name: &str, depth: usize,
             if component.contains('\\') { return Err(invalid("invalid archive name")); }
             let child = match open_at(&file, &basename, libc::O_RDONLY | libc::O_NONBLOCK, 0) {
                 Ok(child) => child,
-                Err(e) if e.raw_os_error() == Some(libc::ELOOP) => continue,
+                Err(e) if !budget.strict && e.raw_os_error() == Some(libc::ELOOP) => continue,
                 Err(e) => return Err(e),
             };
             let m = child.metadata()?;
-            if m.is_file() || m.is_dir() { zip_item(zip, child, &format!("{name}/{component}"), depth + 1, budget)?; }
+            if m.is_file() || m.is_dir() || budget.strict { zip_item(zip, child, &format!("{name}/{component}"), depth + 1, budget)?; }
         }
     } else if meta.is_file() {
+        if budget.strict && meta.nlink() != 1 { return Err(invalid("hard-linked archive member")); }
         zip.start_file(name, opts.compression_method(CompressionMethod::Deflated).large_file(meta.len() >= u32::MAX as u64)).map_err(zip_error)?;
         budget.copy(&mut file, zip, Some(meta.len()))?;
         if file.metadata()?.modified()? != meta.modified()? { return Err(io::Error::other("source changed during compression")); }
     } else { return Err(invalid("unsupported archive source")); }
     Ok(())
+}
+
+/// Native AGY single-chat export, using the same descriptor-relative ZIP
+/// writer as project archives. The caller must hold the stopped Hub owner.
+pub(crate) fn export_agy_chat(home: &Path, id: &str) -> io::Result<Vec<u8>> {
+    if id.is_empty() || id.len() > 128 || !id.as_bytes()[0].is_ascii_alphanumeric() ||
+        !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return Err(invalid("invalid AGY conversation id"));
+    }
+    let root=home.join(".gemini/antigravity-cli");
+    let members=[
+        format!("conversations/{id}.db"), format!("conversations/{id}.db-wal"),
+        format!("conversations/{id}.db-shm"), format!("brain/{id}"), format!("annotations/{id}.pbtxt"),
+    ];
+    let mut sources=Vec::new();
+    let mut primary=false;
+    for (index,name) in members.iter().enumerate() {
+        let file=match open_source(home,&root.join(name)) {
+            Ok((file,_))=>file,
+            Err(e) if e.kind()==io::ErrorKind::NotFound=>continue,
+            Err(e)=>return Err(e),
+        };
+        let m=file.metadata()?;
+        if (index==3 && !m.is_dir()) || (index!=3 && (!m.is_file() || m.nlink()!=1)) {
+            return Err(invalid("invalid native AGY archive member"));
+        }
+        if index==0 || index==3 {primary=true;}
+        sources.push((file,name));
+    }
+    if !primary {return Err(io::Error::new(io::ErrorKind::NotFound,"AGY conversation not found"));}
+    let title=match open_source(home,&root.join(format!("brain/{id}/custom_title.txt"))) {
+        Ok((file,_))=>{
+            let m=file.metadata()?;
+            if !m.is_file() || m.nlink()!=1 {return Err(invalid("invalid AGY title file"));}
+            let mut bytes=Vec::new();
+            file.take(4096).read_to_end(&mut bytes)?;
+            String::from_utf8_lossy(&bytes).trim().chars().take(200).collect::<String>()
+        }
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>String::new(),
+        Err(e)=>return Err(e),
+    };
+    let title=if title.is_empty() {id.chars().take(8).collect::<String>()} else {title};
+    let mut zip=ZipWriter::new(tempfile::tempfile()?);
+    zip.start_file("manifest.json",SimpleFileOptions::default().unix_permissions(0o600)).map_err(zip_error)?;
+    zip.write_all(&serde_json::to_vec(&json!({"version":1,"format":"antigem_chat_archive","conversation_id":id,
+        "title":title,"exported_at":chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()}))?)?;
+    let mut budget=Budget::new(None);
+    budget.entries=19_999;
+    budget.bytes=512*1024*1024;
+    budget.strict=true;
+    for (file,name) in sources {zip_item(&mut zip,file,name,1,&mut budget)?;}
+    let mut output=zip.finish().map_err(zip_error)?;
+    if output.metadata()?.len()>128*1024*1024 {return Err(invalid("AGY archive size limit exceeded"));}
+    output.seek(SeekFrom::Start(0))?;
+    let mut bytes=Vec::new();
+    output.take(128*1024*1024+1).read_to_end(&mut bytes)?;
+    if bytes.len()>128*1024*1024 {return Err(invalid("AGY archive size limit exceeded"));}
+    Ok(bytes)
 }
 
 #[derive(Deserialize)]
@@ -433,5 +493,30 @@ mod tests {
         assert!(relative_name(Path::new("dir/../../escape")).is_err());
         assert!(relative_name(Path::new("dir\\escape")).is_err());
         assert_eq!(relative_name(Path::new("./folder/file")).unwrap(), PathBuf::from("folder/file"));
+    }
+}
+
+#[cfg(test)]
+mod agy_export_tests {
+    use super::*;
+    #[test]
+    fn native_export_contains_only_selected_chat_and_rejects_links() {
+        let home=tempfile::tempdir().unwrap();
+        let root=home.path().join(".gemini/antigravity-cli");
+        fs::create_dir_all(root.join("conversations")).unwrap();
+        fs::create_dir_all(root.join("brain/chat-1")).unwrap();
+        fs::write(root.join("conversations/chat-1.db"),b"db").unwrap();
+        fs::write(root.join("conversations/other.db"),b"other").unwrap();
+        fs::write(root.join("brain/chat-1/custom_title.txt"),"会话").unwrap();
+        let bytes=export_agy_chat(home.path(),"chat-1").unwrap();
+        let mut zip=ZipArchive::new(io::Cursor::new(bytes)).unwrap();
+        let manifest:Value=serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+        assert_eq!(manifest["title"],"会话");
+        assert_eq!(manifest["conversation_id"],"chat-1");
+        assert!(zip.by_name("conversations/chat-1.db").is_ok());
+        assert!(zip.by_name("conversations/other.db").is_err());
+        assert!(export_agy_chat(home.path(),"../other").is_err());
+        std::os::unix::fs::symlink(root.join("conversations/other.db"),root.join("brain/chat-1/link")).unwrap();
+        assert!(export_agy_chat(home.path(),"chat-1").is_err());
     }
 }
