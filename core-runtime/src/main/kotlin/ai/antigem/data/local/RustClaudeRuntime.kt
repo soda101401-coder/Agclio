@@ -255,14 +255,25 @@ object RustClaudeRuntime {
         }
     }
 
+    private fun managerRetiredLocked(context: Context): Boolean {
+        // A previously confirmed retirement does not require a live Go HTTP
+        // endpoint once its assets are gone. New admission still requires
+        // the existing standalone checks; imported data is not proof.
+        if (!LocalServerManager.hasServerScript(context)) {
+            if (!retired(context)) admitFreshGuestWithoutGo(context)
+        } else {
+            val probe = ownershipProbe(context)
+            if (probe == null && !retired(context)) admitFreshGuestWithoutGo(context)
+        }
+        return retired(context)
+    }
+
     suspend fun nativeManagerRetired(): Boolean = withContext(Dispatchers.IO) {
         val context = app ?: return@withContext false
         if (selected(context) == null) return@withContext false
         gate.withLock {
             if (selected(context) == null) return@withLock false
-            val probe = ownershipProbe(context)
-            if (probe == null && !retired(context)) admitFreshGuestWithoutGo(context)
-            retired(context)
+            managerRetiredLocked(context)
         }
     }
 
@@ -288,9 +299,7 @@ object RustClaudeRuntime {
     }
 
     private fun claimLocked(context: Context, host: RustLocalBridge.Session, id: String): Boolean {
-        val ownership = ownershipProbe(context)
-        if (ownership == null && !retired(context)) admitFreshGuestWithoutGo(context)
-        check(retired(context)) { "Claude 旧管理器尚未完成退役，不能启动本地会话。" }
+        check(managerRetiredLocked(context)) { "Claude 旧管理器尚未完成退役，不能启动本地会话。" }
         return claimRetired(context, host, id)
     }
 
@@ -437,6 +446,13 @@ object RustClaudeRuntime {
             if (selected(context) == null) return@withContext null
             gate.withLock {
                 val runtime = selected(context) ?: return@withLock null
+                // Fresh guest admission may require an exclusive maintenance
+                // lease; establish it before taking this operation's use lease.
+                if (operation in setOf("rename", "delete", "fork", "rewind", "archive") &&
+                    (!ownsChat(args.getString("id")) || operation == "fork")) {
+                    check(managerRetiredLocked(context)) { "Claude 旧管理器尚未完成退役，不能修改历史。" }
+                }
+                check(selected(context)?.identity == runtime.identity) { "Claude 运行环境已切换。" }
                 val linux = runtime as? RuntimeEnvironment.IndependentLinux
                 val use = linux?.let { LinuxEnvironmentLease.use(context, it.distro) }
                 try {
