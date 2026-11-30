@@ -225,11 +225,21 @@ fn upload_parent(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CStri
     Ok((dir, shown, c_name(name)?))
 }
 
-pub async fn upload(State(state): State<FsState>, Query(q): Query<UploadQuery>, headers: HeaderMap, body: Body) -> Response {
+pub async fn upload(State(state): State<FsState>, Query(mut q): Query<UploadQuery>, headers: HeaderMap, body: Body) -> Response {
     let _admission = match super::mcp_memory::persistence_scope::acquire_shared_project_use() {
         Ok(guard) => guard,
         Err(error) => return super::fs_actions::result_response(Err(error)),
     };
+    // The old remote Android picker sends this exact HOME-relative form.
+    // Map only its reserved upload namespace into the existing shared root,
+    // not arbitrary HOME paths. Return the actual native absolute path.
+    if let Some(suffix)=q.path.strip_prefix("~/.antigem/uploads/"){
+        let parts:Vec<_>=Path::new(suffix).components().collect();
+        if parts.len()!=2 || !parts.iter().all(|p|matches!(p,Component::Normal(_))) {
+            return fail(StatusCode::BAD_REQUEST,"Invalid chat upload path");
+        }
+        q.path=state.projects_dir.join(".antigem/uploads").join(suffix).to_string_lossy().into_owned();
+    }
     upload_under(&state.projects_dir, None, q, headers, body, |_| Ok(())).await
 }
 

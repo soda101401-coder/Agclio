@@ -7,6 +7,7 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 pub(super) struct Config {
     pub(super) binary: PathBuf,
     home: PathBuf,
+    uploads: PathBuf,
     pub(super) config_dir: PathBuf,
     pub(super) env: BTreeMap<String, String>,
 }
@@ -22,13 +23,15 @@ fn direct_dir(path: &FsPath) -> io::Result<PathBuf> {
 }
 
 impl Config {
-    fn new(binary: PathBuf, home: PathBuf) -> io::Result<Self> {
+    fn new(binary: PathBuf, home: PathBuf, projects:PathBuf) -> io::Result<Self> {
         if !binary.is_absolute() || !binary.is_file() ||
             std::fs::metadata(&binary)?.permissions().mode() & 0o111 == 0 || !home.is_absolute() {
             return Err(invalid("Invalid fixed Claude deployment"));
         }
         let home = home.canonicalize()?;
         let config_dir = direct_dir(&home.join(".claude"))?;
+        let projects=direct_dir(&projects)?;
+        let uploads=direct_dir(&direct_dir(&projects.join(".antigem"))?.join("uploads"))?;
         let mut env: BTreeMap<String,String> = std::env::vars_os()
             .filter_map(|(k,v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
         if env.get("CLAUDE_CONFIG_DIR").is_some_and(|p| FsPath::new(p) != config_dir.as_path()) {
@@ -36,7 +39,7 @@ impl Config {
         }
         env.insert("HOME".into(),home.to_str().ok_or_else(||invalid("Invalid HOME"))?.into());
         env.insert("CLAUDE_CONFIG_DIR".into(),config_dir.to_str().ok_or_else(||invalid("Invalid Claude config path"))?.into());
-        Ok(Self { binary, home, config_dir, env })
+        Ok(Self { binary, home, uploads, config_dir, env })
     }
 
     pub(super) fn directory(&self, cwd: Option<&FsPath>) -> io::Result<PathBuf> {
@@ -67,13 +70,17 @@ impl Config {
         let provider_config = serde_json::from_value(json!({
             "host_config":self.config_dir, "guest_config":self.config_dir
         }))?;
+        // Give Claude the existing shared upload mount and the legacy
+        // per-session directory, without introducing another upload service.
+        let legacy=direct_dir(&direct_dir(&direct_dir(&self.home.join(".antigem"))?.join("claude-attachments"))?.join(id))?;
+        let attachments=serde_json::from_value(json!({"host_dir":legacy,"guest_dir":legacy}))?;
         Ok(Launch {
             argv_prefix:vec![self.binary.to_str().ok_or_else(||invalid("Invalid Claude binary"))?.into()],
             cwd, env:self.env.clone(), resume:previous.is_some(),
             fork_from:options.fork_from, resume_session_at:options.resume_session_at,
             model, permission_mode:options.permission_mode,
             effort:options.effort.filter(|v| !v.is_empty() && v != "default"), thinking:options.thinking,
-            transcript_dir:Some(transcript_dir), attachments:None, shared_dirs:Vec::new(),
+            transcript_dir:Some(transcript_dir), attachments:Some(attachments), shared_dirs:vec![self.uploads.clone()],
             execution_id:None,host_execution_id:None,provider_config:Some(provider_config),
         })
     }
@@ -119,10 +126,10 @@ async fn prepare(State(host):State<Host>, axum::Extension(config):axum::Extensio
     }
 }
 
-pub(crate) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,binary:PathBuf,home:PathBuf,shutdown:watch::Receiver<bool>)
+pub(crate) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,binary:PathBuf,home:PathBuf,projects:PathBuf,shutdown:watch::Receiver<bool>)
     -> io::Result<(Router<S>,tokio::task::JoinHandle<io::Result<()>>)> {
     if !core.is_absolute() || !core.is_file() { return Err(invalid("Invalid Runtime Core")); }
-    let config=Config::new(binary,home)?;
+    let config=Config::new(binary,home,projects)?;
     let (controls,gate)=control::remote_routes(core.clone(),shutdown.clone(),config.clone());
     let host=Host::new(core,shutdown.clone());
     let owner=host.clone();
@@ -165,8 +172,7 @@ mod tests {
         let binary=tmp.path().join("claude");
         std::fs::write(&binary,b"fixture").unwrap();
         std::fs::set_permissions(&binary,std::fs::Permissions::from_mode(0o700)).unwrap();
-        let config=Config { binary:binary.clone(),home:tmp.path().to_owned(),
-            config_dir:direct_dir(&tmp.path().join(".claude")).unwrap(),env:BTreeMap::new() };
+        let config=Config::new(binary.clone(),tmp.path().to_owned(),tmp.path().join("projects")).unwrap();
         let plan=config.plan("12345678-1234-1234-1234-123456789abc",
             serde_json::from_value(json!({"model":"default","effort":"default"})).unwrap()).unwrap();
         assert_eq!(plan.argv_prefix,vec![binary.to_str().unwrap()]);

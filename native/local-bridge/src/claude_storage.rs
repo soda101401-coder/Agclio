@@ -350,6 +350,40 @@ async fn auto_delete(State(host):State<Host>,Json(req):Json<AutoDelete>)->Respon
 fn outcome(v:Result<io::Result<Value>,tokio::task::JoinError>)->Response{
     match v{Ok(Ok(v))=>response(StatusCode::OK,v),_=>fail(StatusCode::CONFLICT,"Claude native data operation failed; check mapping, revision or configuration")}
 }
+// Mirror the existing local native auto-memory mapping. Refuse custom
+// settings or Git worktree mappings rather than guessing another project's path.
+fn remote_auto_directory(config:&super::remote::Config,cwd:Option<&FsPath>)->io::Result<PathBuf>{
+    let dir=config.directory(cwd)?;
+    let repo=dir.ancestors().find(|p|p.join(".git").exists());
+    if repo.is_some_and(|p|!p.join(".git").is_dir()){return Err(invalid("Git worktree needs native Claude memory discovery"));}
+    let project=repo.unwrap_or(&dir);
+    if config.env.get("CLAUDE_CODE_PROJECT_DIR_NAME").is_some_and(|v|!v.is_empty()){
+        return Err(invalid("Custom Claude project mapping requires native memory discovery"));
+    }
+    for path in [config.config_dir.join("settings.json"),project.join(".claude/settings.json"),
+        project.join(".claude/settings.local.json"),dir.join(".claude/settings.json"),dir.join(".claude/settings.local.json")]{
+        if let Some(bytes)=file_bytes(&path)?{
+            let settings:Value=serde_json::from_slice(&bytes)?;
+            if settings.get("autoMemoryDirectory").is_some(){return Err(invalid("Custom Claude memory directory requires native discovery"));}
+        }
+    }
+    let encoded:String=project.to_str().ok_or_else(||invalid("Invalid Claude project"))?
+        .chars().map(|c|if c.is_ascii_alphanumeric(){c}else{'-'}).collect();
+    if encoded.len()>200{return Err(invalid("Long Claude project path needs native memory discovery"));}
+    let directory=config.config_dir.join("projects").join(encoded).join("memory");
+    // Check every existing ancestor (including the project directory) before
+    // handing it to the existing memory reader/deleter.
+    for part in directory.ancestors().take_while(|p|*p!=config.config_dir.as_path()){
+        match std::fs::symlink_metadata(part){
+            Ok(m) if m.is_dir() && part.canonicalize()?==part=>{},
+            Ok(_)=>return Err(invalid("Invalid native memory directory mapping")),
+            Err(e) if e.kind()==io::ErrorKind::NotFound=>{},
+            Err(e)=>return Err(e),
+        }
+    }
+    Ok(directory)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RemoteStorage { cwd:Option<PathBuf>, args:Value }
@@ -376,6 +410,18 @@ async fn remote_storage(State(host):State<Host>,
                 match text("content"){Some(v)=>Some(v),None=>return fail(StatusCode::BAD_REQUEST,"Memory content required")}
             }else{None};
             memory_route(State(host),Json(Memory{directory,scope,expected_revision:text("expected_revision"),content})).await
+        }
+        "auto-memory"|"delete-auto-memory"=>{
+            let directory=match remote_auto_directory(&config,req.cwd.as_deref()){
+                Ok(dir)=>dir,Err(e)=>return fail(StatusCode::CONFLICT,&e.to_string()),
+            };
+            if operation=="auto-memory"{auto_memory(State(host),Json(AutoMemory{directory})).await}
+            else{
+                let (Some(name),Some(expected_revision))=(text("name"),text("expected_revision")) else{
+                    return fail(StatusCode::BAD_REQUEST,"Memory file revision required");
+                };
+                auto_delete(State(host),Json(AutoDelete{directory,name,expected_revision})).await
+            }
         }
         _=>fail(StatusCode::NOT_FOUND,"Unsupported Claude storage operation"),
     }

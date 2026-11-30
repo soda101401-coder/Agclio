@@ -637,7 +637,7 @@ else:
                 "patch":{"model":"sonnet","permissions":{"defaultMode":"default"}}})[1]["success"]
             assert manage(config + "save-settings", {"expected_revision":"missing","patch":{"model":"opus"}})[0] == 409
             assert manage(config + "settings")[1]["settings"]["model"] == "sonnet"
-            assert post(config + "settings", {"args":{},"config_dir":"/etc"})[0] == 422
+            assert request(port, config + "settings", auth, "POST", json.dumps({"args":{},"config_dir":"/etc"}))[0] == 422
             assert manage(config + "mcp-add", {"name":"fixture","scope":"user","command":"/bin/true"})[1]["success"]
             assert manage(config + "mcp-remove", {"name":"fixture","scope":"user"})[1]["success"]
             assert manage(config + "plugins")[1]["marketplaces"] == []
@@ -655,6 +655,24 @@ else:
                 "expected_revision":memory["revision"]})[1]["success"]
             assert manage(storage + "memory", {"scope":"user"})[1]["content"] == "native fixture"
             assert manage(storage + "save-memory", {"scope":"user","content":"stale","expected_revision":memory["revision"]})[0] == 409
+            from urllib.parse import quote
+            upload_path = "~/.antigem/uploads/0123456789abcdef/note.txt"
+            status, _, payload = request(port, "/api/fs/upload?path=" + quote(upload_path) + "&conflict=fail",
+                {"X-AgABCD01234567_9QX":"1","Content-Type":"application/octet-stream"}, "POST", b"attachment fixture")
+            uploaded = Path(json.loads(payload)["path"])
+            assert status == 200 and uploaded == root / "projects/.antigem/uploads/0123456789abcdef/note.txt"
+            assert uploaded.read_bytes() == b"attachment fixture"
+            assert request(port, "/api/fs/raw?path=" + quote(str(uploaded)), auth)[2] == b"attachment fixture"
+            project_key = "".join(ch if ch.isascii() and ch.isalnum() else "-" for ch in directory)
+            auto_dir = root / ".claude/projects" / project_key / "memory"
+            auto_dir.mkdir(parents=True)
+            note = auto_dir / "test.md"
+            note.write_text("native memory")
+            auto = manage(storage + "auto-memory")[1]
+            assert auto["files"][0]["content"] == "native memory"
+            assert manage(storage + "delete-auto-memory", {"name":"test.md","expected_revision":"stale"})[0] == 409
+            assert manage(storage + "delete-auto-memory", {"name":"test.md","expected_revision":auto["files"][0]["revision"]})[1]["success"]
+            assert not note.exists()
             assert not get(session + "/binding")[1]["exists"]
             status, bound = post(session + "/prepare", {"model": "default"})
             assert status == 200 and bound["success"] and bound["newGeneration"]

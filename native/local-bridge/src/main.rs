@@ -351,6 +351,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let projects_dir = projects_dir_arg
         .or_else(|| env::var("AGCLIO_PROJECTS_DIR").ok().filter(|v| !v.is_empty()).map(PathBuf::from))
         .unwrap_or_else(|| home_dir.join("projects"));
+    if server_managed { std::fs::create_dir_all(&projects_dir)?; }
     let components_dir = components_dir_arg
         .or_else(|| env::var("AGCLIO_COMPONENTS_DIR").ok().filter(|v| !v.is_empty()).map(PathBuf::from))
         .unwrap_or_else(|| home_dir.join("components"));
@@ -435,7 +436,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
         if let Some((core, binary)) = claude_stdio_arg {
             let (routes, cleanup) = claude_stdio::remote_routes(
-                PathBuf::from(core), PathBuf::from(binary), home_dir, shutdown.clone(),
+                PathBuf::from(core), PathBuf::from(binary), home_dir, projects_dir.clone(), shutdown.clone(),
             )?;
             protected = protected.merge(routes);
             remote_claude_cleanup = Some(cleanup);

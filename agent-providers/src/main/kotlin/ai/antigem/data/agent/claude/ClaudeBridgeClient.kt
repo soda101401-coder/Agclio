@@ -317,6 +317,20 @@ class ClaudeBridgeClient(
                 else manage("storage", operation, JSONObject(args.toString()).put("expected_revision", prior(key).getString("revision")))
                     .also { remember(key, it) }
             }
+            "auto-memory", "delete-auto-memory" -> {
+                val key = "auto-memory:" + cwd.orEmpty()
+                if (operation == "auto-memory") remember(key, manage("storage", operation, args))
+                else {
+                    val files = prior(key).getJSONArray("files")
+                    val name = args.getString("name")
+                    val row = (0 until files.length()).map { files.getJSONObject(it) }
+                        .singleOrNull { it.optString("name") == name }
+                        ?: error("记忆文件已变化，请刷新。")
+                    check(!row.isNull("revision")) { "请使用 Claude 原生文件管理删除大文件。" }
+                    manage("storage", operation, JSONObject().put("name", name).put("expected_revision", row.getString("revision")))
+                        .also { remoteRevisions.remove(key) }
+                }
+            }
             "provider-fetch", "provider-test", "provider-restart", "provider-import" -> {
                 val data = request("models/" + operation.removePrefix("provider-"), args)
                 if (operation == "provider-import") {
