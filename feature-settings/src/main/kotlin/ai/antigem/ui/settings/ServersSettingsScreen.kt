@@ -202,13 +202,11 @@ internal fun ServersSubScreen(
     var bridgeText by remember { mutableStateOf(currentBridgeUrl.ifBlank { AuthPreferences.DEFAULT_BRIDGE_HTTP_URL }) }
 
     fun custom(value: String, default: String) = value.trim().takeIf { it != default.trim() }.orEmpty()
-    var bridgeBinPath by remember { mutableStateOf(custom(authPrefs.getAgyBridgeBinaryPathSync(), authPrefs.getDefaultBridgeBinaryPath())) }
     var agyBinPath by remember { mutableStateOf(custom(authPrefs.getAgyBinaryPathSync(), authPrefs.getDefaultAgyBinaryPath())) }
     var claudeBinPath by remember { mutableStateOf(custom(authPrefs.getClaudeBinaryPathSync(), authPrefs.getDefaultClaudeBinaryPath())) }
     var openCodeBinPath by remember { mutableStateOf(custom(authPrefs.getOpenCodeBinaryPathSync(), authPrefs.getDefaultOpenCodeBinaryPath())) }
     var codexBinPath by remember { mutableStateOf(custom(authPrefs.getCodexBinaryPathSync(), authPrefs.getDefaultCodexBinaryPath())) }
 
-    var chrootBridgeBin by remember { mutableStateOf(authPrefs.getChrootBridgeBinSync()) }
     var chrootAgyBin by remember { mutableStateOf(authPrefs.getChrootAgyBinSync()) }
     var chrootClaudeBin by remember { mutableStateOf(authPrefs.getChrootClaudeBinSync()) }
     var chrootOpenCodeBin by remember { mutableStateOf(authPrefs.getChrootOpenCodeBinSync()) }
@@ -266,8 +264,8 @@ internal fun ServersSubScreen(
     var profileTick by remember { mutableIntStateOf(0) }
 
     fun snapshot() = listOf(
-        remote, tunnel, phoneChroot, phoneLinux?.container, hubText.trim(), bridgeText.trim(), bridgeBinPath.trim(), agyBinPath.trim(), claudeBinPath.trim(), openCodeBinPath.trim(), codexBinPath.trim(),
-        chrootBridgeBin.trim(), chrootAgyBin.trim(), chrootClaudeBin.trim(), chrootOpenCodeBin.trim(), chrootCodexBin.trim(),
+        remote, tunnel, phoneChroot, phoneLinux?.container, hubText.trim(), bridgeText.trim(), agyBinPath.trim(), claudeBinPath.trim(), openCodeBinPath.trim(), codexBinPath.trim(),
+        chrootAgyBin.trim(), chrootClaudeBin.trim(), chrootOpenCodeBin.trim(), chrootCodexBin.trim(),
         securityToken.trim(), sshHost.trim(), sshPort.trim(), sshUser.trim(), sshPass, sshKey.trim(), sshPassphrase,
         remoteBridgeBin.trim(), remoteAgyBin.trim(), remoteClaudeBin.trim(), remoteOpenCodeBin.trim(), remoteCodexBin.trim(), remoteInstallDir.trim(),
         listenBridge.trim(), listenHub.trim(), listenBind.trim(), edgeName.trim(), edgeValue.trim()
@@ -288,9 +286,9 @@ internal fun ServersSubScreen(
         } else {
             put("phoneChroot", phoneChroot)
             put("phoneLinux", phoneLinux?.let(RuntimeEnvironments::independentSelection))
-            put("chrootBridgeBin", chrootBridgeBin.trim()); put("chrootAgyBin", chrootAgyBin.trim())
+            put("chrootAgyBin", chrootAgyBin.trim())
             put("chrootClaudeBin", chrootClaudeBin.trim()); put("chrootOpenCodeBin", chrootOpenCodeBin.trim()); put("chrootCodexBin", chrootCodexBin.trim())
-            put("bridgeBin", bridgeBinPath.trim()); put("agyBin", agyBinPath.trim()); put("claudeBin", claudeBinPath.trim())
+            put("agyBin", agyBinPath.trim()); put("claudeBin", claudeBinPath.trim())
             put("openCodeBin", openCodeBinPath.trim())
             put("codexBin", codexBinPath.trim())
         }
@@ -315,12 +313,10 @@ internal fun ServersSubScreen(
         } else {
             phoneChroot = o.optBoolean("phoneChroot", phoneChroot)
             phoneLinux = RuntimeEnvironments.independentDistro(o.optString("phoneLinux"))
-            chrootBridgeBin = o.optString("chrootBridgeBin", chrootBridgeBin)
             chrootAgyBin = o.optString("chrootAgyBin", chrootAgyBin)
             chrootClaudeBin = o.optString("chrootClaudeBin", chrootClaudeBin)
             chrootOpenCodeBin = o.optString("chrootOpenCodeBin", chrootOpenCodeBin)
             chrootCodexBin = o.optString("chrootCodexBin", chrootCodexBin)
-            bridgeBinPath = custom(o.optString("bridgeBin", bridgeBinPath), authPrefs.getDefaultBridgeBinaryPath())
             agyBinPath = custom(o.optString("agyBin", agyBinPath), authPrefs.getDefaultAgyBinaryPath())
             claudeBinPath = custom(o.optString("claudeBin", claudeBinPath), authPrefs.getDefaultClaudeBinaryPath())
             openCodeBinPath = custom(o.optString("openCodeBin", openCodeBinPath), authPrefs.getDefaultOpenCodeBinaryPath())
@@ -761,12 +757,11 @@ internal fun ServersSubScreen(
                         authPrefs.saveRemoteListenSync(listenBridge, listenHub, listenBind)
                         authPrefs.saveEdgeHeaderSync(edgeName, edgeValue)
                     } else {
-                        authPrefs.saveAgyBridgeBinaryPath(bridgeBinPath.trim().ifBlank { authPrefs.getDefaultBridgeBinaryPath() })
                         authPrefs.saveAgyBinaryPath(agyBinPath.trim().ifBlank { authPrefs.getDefaultAgyBinaryPath() })
                         authPrefs.saveClaudeBinaryPath(claudeBinPath.trim().ifBlank { authPrefs.getDefaultClaudeBinaryPath() })
                         authPrefs.saveOpenCodeBinaryPath(openCodeBinPath.trim().ifBlank { authPrefs.getDefaultOpenCodeBinaryPath() })
                         authPrefs.saveCodexBinaryPath(codexBinPath.trim().ifBlank { authPrefs.getDefaultCodexBinaryPath() })
-                        authPrefs.saveChrootBinariesSync(chrootBridgeBin, chrootAgyBin, chrootClaudeBin, chrootOpenCodeBin, chrootCodexBin)
+                        authPrefs.saveChrootBinariesSync(authPrefs.getChrootBridgeBinSync(), chrootAgyBin, chrootClaudeBin, chrootOpenCodeBin, chrootCodexBin)
                     }
                     }
                     if (switchingLocalRuntime) {
@@ -934,11 +929,11 @@ internal fun ServersSubScreen(
 
                 }
                 RuntimePage.PATHS -> {
-            DsSettingsGroup(5, containerColor = cardBg) { index ->
-                when (index) {
-                    0 -> RuntimePathField("IDE Bridge", if (remote) remoteBridgeBin else if (phoneChroot) chrootBridgeBin else bridgeBinPath,
-                        if (remote) RemoteServerManager.defaultBridgeBin(remoteInstallDir) else if (phoneChroot) ai.antigem.data.local.chroot.ChrootManager.BRIDGE_IN_CHROOT else authPrefs.getDefaultBridgeBinaryPath()) { value ->
-                        when { remote -> remoteBridgeBin = value; phoneChroot -> chrootBridgeBin = value; else -> bridgeBinPath = value }
+            // Local Bridge is the authenticated APK-owned Rust host, not a user-selected executable.
+            DsSettingsGroup(if (remote) 5 else 4, containerColor = cardBg) { index ->
+                when (if (remote) index else index + 1) {
+                    0 -> RuntimePathField("IDE Bridge", remoteBridgeBin, RemoteServerManager.defaultBridgeBin(remoteInstallDir)) { value ->
+                        remoteBridgeBin = value
                         saveFeedback = null
                     }
                     1 -> RuntimePathField("Antigravity", if (remote) remoteAgyBin else if (phoneChroot) chrootAgyBin else agyBinPath,
@@ -968,8 +963,8 @@ internal fun ServersSubScreen(
                 DsSettingsRow(title = "恢复默认路径", icon = DsRoundedIcons.Refresh, onClick = {
                     when {
                         remote -> { remoteBridgeBin = ""; remoteAgyBin = ""; remoteClaudeBin = ""; remoteOpenCodeBin = ""; remoteCodexBin = ""; remoteInstallDir = ".antigem" }
-                        phoneChroot -> { chrootBridgeBin = ""; chrootAgyBin = ""; chrootClaudeBin = ""; chrootOpenCodeBin = ""; chrootCodexBin = "" }
-                        else -> { bridgeBinPath = ""; agyBinPath = ""; claudeBinPath = ""; openCodeBinPath = ""; codexBinPath = "" }
+                        phoneChroot -> { chrootAgyBin = ""; chrootClaudeBin = ""; chrootOpenCodeBin = ""; chrootCodexBin = "" }
+                        else -> { agyBinPath = ""; claudeBinPath = ""; openCodeBinPath = ""; codexBinPath = "" }
                     }
                     saveFeedback = null
                 })
