@@ -19,3 +19,9 @@
 基于 335dc63，核对官方 OpenCode dev 7badd5f 的 [MCP protocol](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/mcp.ts)、[MCP schema](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/schema/src/mcp.ts) 与 [官方 Web 客户端](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/app/src/providers/connect/mcp.tsx)。使用 location[directory] 与原生 experimental connect/disconnect，不修改持久分配；MCP 认证通过服务返回 integrationID 获取原生 integration，复用既有 OAuth/表单登录页。原生操作绑定当前 Rust 代次，远程检查连接地址；禁止按名称猜 integrationID。不把 HTTP 成功当作 MCP 已连接，重新读取服务状态。复用现有 SSE 的 mcp.status/tools/resources.changed 事件及重连通知，页面显示工作区、未知状态及连接操作。旧无相关 API 的服务会显示错误，不回落 v1。未补资源目录详情、跨工作区持久启停、原生工具列表；远程地址相同的服务更换尚无代次证明。未构建、未运行测试、未合并 main。
 
 阶段五静态复核：跨模块 nullable integrationID 使用本地快照；运行态操作明确锁定所选传输，不因远程/本地切换而改走另一条路径；认证轮询识别位置代次失效并结束，运行态动作完成后刷新。未构建或运行测试。
+
+## 阶段六：退役独立 Linux 本地 OpenCode Go 管理器
+
+基于 4e7f149。LocalServerManager 原生 OpenCode 路径使用已存在且由 Go main.go 支持的 `--no-opencode`，不再传入 OpenCode CLI 路径或 `AGCLIO_OPENCODE_CONFIG_ONLY`。Agent 启用设置仍归 Android；启用 OpenCode 时仅停用 Go 内部 manager，不停用原生 Agent。旧远程、Termux/非原生环境、无 Rust APK 保持原管理器及原数据兼容，不删 Go 源码和历史配置。已运行的旧兼容桥须下次正常重启才能应用启动参数，不在迁移提交中强制停止用户任务。原生 status、配置、模型发现、MCP、认证、SSE、PTY 和 app-owned CLI 管理不依赖旧 OpenCode 路由。
+
+不宣称全 APK Go-free：公共 RustPublicServices 仍受无 Go bridge asset 门控，ChatViewModel 的 HOME 附件上传/清理及其他 Agent 兼容尚需各所有者收口。禁止在 OpenCode 专项中直接删除公共 Go bridge 或绕开公共服务门控。未构建、未运行测试、未合并 main；需在设备验收禁用旧 manager 后的原生服务、账户、会话、工具、MCP 与附件。

@@ -263,7 +263,8 @@ object LocalServerManager {
             ""
         }
 
-        val openCodeBinParam = if (executables.openCode.isNotBlank() && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
+        val rustOpenCode = RustOpenCodeRuntime.managesLocal(context)
+        val openCodeBinParam = if (!rustOpenCode && executables.openCode.isNotBlank() && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
             " --opencode-bin \"${executables.openCode}\""
         } else {
             ""
@@ -279,7 +280,10 @@ object LocalServerManager {
         // agents switched off in the app never run (no AGY hub / no Claude Code endpoints)
         val agentFlags = ai.antigem.data.agent.AgentPreferences.bridgeFlags(context) +
             (if (agyHubPreviewPort != null && ai.antigem.domain.model.AgentKind.AGY in enabledAgents) " --no-hub" else "") +
-            if (rustCodex && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) " --no-codex" else ""
+            (if (rustCodex && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) " --no-codex" else "") +
+            // The local v2 client owns execution and all settings. Do not instantiate
+            // a second OpenCode manager in the compatibility bridge at all.
+            (if (rustOpenCode && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) " --no-opencode" else "")
 
         return "${executables.bridge} -f --token $token -p $bridgePort --hub-port $hubPort --tz-offset $tzOffset$binParam$claudeBinParam$openCodeBinParam$codexBinParam$agentFlags"
     }
@@ -498,7 +502,6 @@ object LocalServerManager {
         val bridgeEnvironment = foreground.launchEnvironment +
             (if (retireSkills) mapOf("AGCLIO_DISABLE_AGENT_SKILLS" to "1") else emptyMap()) +
             (endpointPath?.let { mapOf("AGCLIO_OPENCODE_ENDPOINT_FILE" to it) } ?: emptyMap()) +
-            (if (nativeOpenCode) mapOf("AGCLIO_OPENCODE_CONFIG_ONLY" to "1") else emptyMap()) +
             (if (environment is RuntimeEnvironment.Termux) mapOf(
                 "AGCLIO_AGY_HUB_OWNER_DIR" to RustAgyHubRuntime.ownerDirectory(appContext).absolutePath
             ) else emptyMap())
