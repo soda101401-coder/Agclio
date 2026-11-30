@@ -23,8 +23,8 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.settings.GroupedSettingsSurface
 import ai.antigem.ui.settings.SettingsDesign
-import ai.antigem.ui.settings.SettingsRowGroup
-import ai.antigem.ui.settings.SettingsRowItem
+import ai.antigem.ui.designsystem.SettingsRowGroup
+import ai.antigem.ui.designsystem.SettingsRowItem
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

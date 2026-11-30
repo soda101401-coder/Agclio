@@ -1,4 +1,7 @@
 @file:OptIn(
+
+import ai.antigem.ui.designsystem.SettingsRowItem
+import ai.antigem.ui.designsystem.SettingsRowList
     androidx.compose.material3.ExperimentalMaterial3Api::class,
     androidx.compose.foundation.layout.ExperimentalLayoutApi::class
 )
@@ -402,7 +405,13 @@ internal fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsR
         stringResource(SettingsSection.GITHUB.titleRes),
         value,
         color,
-        brandMark = ai.antigem.ui.components.BrandMarks.forProvider("github", "GitHub")
+        leading = {
+            ai.antigem.ui.components.BrandLogo(
+                spec = ai.antigem.ui.components.BrandMarks.forProvider("github", "GitHub"),
+                size = 22.dp,
+                tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
+            )
+        }
     ) {
         onNavigate(SettingsSection.GITHUB)
     }

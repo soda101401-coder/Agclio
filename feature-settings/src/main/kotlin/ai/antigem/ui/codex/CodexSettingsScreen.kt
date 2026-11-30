@@ -16,8 +16,8 @@ import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.settings.SettingsRowItem
-import ai.antigem.ui.settings.SettingsRowList
+import ai.antigem.ui.designsystem.SettingsRowItem
+import ai.antigem.ui.designsystem.SettingsRowList
 
 
 
