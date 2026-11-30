@@ -288,6 +288,10 @@ fun OpenCodeSettingsScreen(
             }
         }
 
+        if (page == OpenCodeSettingsPage.SERVER) {
+            OpenCodeNativePtyPanel(backend.client)
+        }
+
         // ---- defaults
         if (page == OpenCodeSettingsPage.DEFAULTS) {
         SectionTitle(stringResource(R.string.codex_settings_screen_approvals))
