@@ -61,37 +61,37 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
                     if (shown.isNotEmpty()) DsSettingsGroup(shown.size) { index ->
                         val item = shown[index]
                         Column(Modifier.fillMaxWidth()) {
-                        DsSettingsRow(title = item.title, subtitle = item.description.take(160),
-                            icon = DsRoundedIcons.Mcp, expanded = expanded == item.id,
-                            onClick = { expanded = if (expanded == item.id) null else item.id })
-                        DsExpandableContent(expanded = expanded == item.id) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                SelectionContainer { Text(item.description, style = MaterialTheme.typography.bodySmall) }
-                                item.variants.forEach { variant ->
-                                    Text(variant.platform, style = MaterialTheme.typography.labelMedium)
-                                    // Exact arguments are separate: never generate a shell command by joining them.
-                                    SelectionContainer { Text("程序："+variant.executable, style = MaterialTheme.typography.bodySmall) }
-                                    variant.arguments.forEachIndexed { index, arg ->
-                                        SelectionContainer { Text("参数 "+(index+1)+"： "+arg, style = MaterialTheme.typography.bodySmall) }
+                            DsSettingsRow(title = item.title, subtitle = item.description.take(160),
+                                icon = DsRoundedIcons.Mcp, expanded = expanded == item.id,
+                                onClick = { expanded = if (expanded == item.id) null else item.id })
+                            DsExpandableContent(expanded = expanded == item.id) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    SelectionContainer { Text(item.description, style = MaterialTheme.typography.bodySmall) }
+                                    item.variants.forEach { variant ->
+                                        Text(variant.platform, style = MaterialTheme.typography.labelMedium)
+                                        // Exact arguments are separate: never generate a shell command by joining them.
+                                        SelectionContainer { Text("程序："+variant.executable, style = MaterialTheme.typography.bodySmall) }
+                                        variant.arguments.forEachIndexed { index, arg ->
+                                            SelectionContainer { Text("参数 "+(index+1)+"： "+arg, style = MaterialTheme.typography.bodySmall) }
+                                        }
+                                        if (variant.environmentKeys.isNotEmpty())
+                                            Text("环境变量名称："+variant.environmentKeys.joinToString(), style = MaterialTheme.typography.bodySmall)
+                                        variant.variables.forEach { variable ->
+                                            Text(variable.title.ifBlank { variable.name }+" · "+variable.description,
+                                                style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
-                                    if (variant.environmentKeys.isNotEmpty())
-                                        Text("环境变量名称："+variant.environmentKeys.joinToString(), style = MaterialTheme.typography.bodySmall)
-                                    variant.variables.forEach { variable ->
-                                        Text(variable.title.ifBlank { variable.name }+" · "+variable.description,
-                                            style = MaterialTheme.typography.bodySmall)
+                                    item.documentation?.let { link ->
+                                        Text(link, style = MaterialTheme.typography.bodySmall)
+                                        DsButton(text = "打开模板说明", kind = DsButtonKind.TEXT, onClick = {
+                                            browser.openUri(link)
+                                        })
                                     }
-                                }
-                                item.documentation?.let { link ->
-                                    Text(link, style = MaterialTheme.typography.bodySmall)
-                                    DsButton(text = "打开模板说明", kind = DsButtonKind.TEXT, onClick = {
-                                        browser.openUri(link)
-                                    })
                                 }
                             }
                         }
                     }
-                        }
                     if (result.omitted > 0) DsHintBanner(text = "另有 "+result.omitted+" 项超限或身份不明确。", tone = DsStatusTone.WARNING)
                 }
             }

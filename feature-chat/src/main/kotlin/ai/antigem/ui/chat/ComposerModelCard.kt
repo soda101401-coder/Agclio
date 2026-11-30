@@ -227,24 +227,24 @@ internal fun ComposerModelCardPopover(
                                 onToggle = { nativeConfigExpanded = !nativeConfigExpanded }, compact = true)
                             DsExpandableContent(expanded = nativeConfigExpanded) {
                                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            currentModel.nativeMaxTokens?.let {
-                                Text("模型报告最大 Token：$it", style = MaterialTheme.typography.bodySmall)
-                            }
-                            currentModel.nativeMaxOutputTokens?.let {
-                                Text("最大输出 Token：$it", style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (currentModel.nativeContextOptions.isNotEmpty()) {
-                                Text("可用上下文选项（只读）", style = MaterialTheme.typography.labelSmall)
-                                currentModel.nativeContextOptions.forEach { option ->
-                                    Text(option.name + if (option.expensive) " · 高消耗" else "",
-                                        style = MaterialTheme.typography.bodySmall)
-                                    if (option.description.isNotBlank())
-                                        Text(option.description, style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                            Text("模型配置不等于当前会话的实际上下文窗口。", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    currentModel.nativeMaxTokens?.let {
+                                        Text("模型报告最大 Token：$it", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    currentModel.nativeMaxOutputTokens?.let {
+                                        Text("最大输出 Token：$it", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (currentModel.nativeContextOptions.isNotEmpty()) {
+                                        Text("可用上下文选项（只读）", style = MaterialTheme.typography.labelSmall)
+                                        currentModel.nativeContextOptions.forEach { option ->
+                                            Text(option.name + if (option.expensive) " · 高消耗" else "",
+                                                style = MaterialTheme.typography.bodySmall)
+                                            if (option.description.isNotBlank())
+                                                Text(option.description, style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    Text("模型配置不等于当前会话的实际上下文窗口。", style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

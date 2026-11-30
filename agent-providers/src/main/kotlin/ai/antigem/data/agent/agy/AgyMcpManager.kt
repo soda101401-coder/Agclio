@@ -129,7 +129,6 @@ class AgyMcpManager(
             _mcpServers.value = emptyList()
             val origin = readOrigin()
             val hubUrl = origin.hub
-            val bridgeUrl = origin.bridge
             try {
 
                 // 1. Fetch live states from AGY daemon
