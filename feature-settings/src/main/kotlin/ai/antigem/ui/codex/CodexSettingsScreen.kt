@@ -583,6 +583,12 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
     var summary by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemorySummary?>(null) }
     var statusError by remember(backend) { mutableStateOf<String?>(null) }
     var summaryError by remember(backend) { mutableStateOf<String?>(null) }
+    var settings by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemorySettings?>(null) }
+    var settingsNotice by remember(backend) { mutableStateOf<String?>(null) }
+    var pendingSetting by remember(backend) { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
+    var shareSource by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemorySummary?>(null) }
+    var excerpt by remember(backend) { mutableStateOf("") }
+    var shareNotice by remember(backend) { mutableStateOf<String?>(null) }
     var loading by remember(backend) { mutableStateOf(false) }
     val account by backend.account.collectAsState()
     LaunchedEffect(account) {
@@ -590,12 +596,47 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
         summary = null
         statusError = null
         summaryError = null
+        settings = null
+        settingsNotice = null
+        pendingSetting = null
+        shareSource = null
+        excerpt = ""
+        shareNotice = null
     }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        DsHintBanner(text = "记忆由 Codex 自己生成。此处只查询官方原生接口，不修改记忆文件，不启动模型，也不自动共享。旧版 CLI 可能不支持。", tone = DsStatusTone.NEUTRAL)
+        DsHintBanner(text = "记忆由 Codex 自己生成。通过官方配置接口管理生成与使用，不启动额外模型、不改写原生记忆文件。旧版 CLI 可能不支持。", tone = DsStatusTone.NEUTRAL)
+        SettingsContentCard {
+            Text("原生记忆设置", style = AntiGemDesign.typography.rowTitle)
+            DsButton(text = "读取原生设置", kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
+                loading = true
+                settingsNotice = null
+                settings = null
+                scope.launch {
+                    try {
+                        backend.nativeMemorySettings().onSuccess { settings = it }
+                            .onFailure { settingsNotice = it.message ?: "无法读取原生记忆设置。" }
+                    } finally { loading = false }
+                }
+            })
+            settings?.let { state ->
+                Text("记忆功能：${when (state.featureEnabled) { true -> "已启用"; false -> "已停用"; null -> "服务未声明" }}")
+                Text("使用已有记忆：${when (state.useMemories) { true -> "开启"; false -> "关闭"; null -> "原生默认" }}")
+                DsButton(text = if (state.useMemories == true) "关闭记忆使用" else "开启记忆使用",
+                    kind = DsButtonKind.TEXT, enabled = !loading, onClick = { pendingSetting = false to (state.useMemories != true) })
+                if (state.useMemories == null) DsButton(text = "关闭记忆使用", kind = DsButtonKind.TEXT,
+                    enabled = !loading, onClick = { pendingSetting = false to false })
+                Text("新会话生成记忆：${when (state.generateMemories) { true -> "开启"; false -> "关闭"; null -> "原生默认" }}")
+                DsButton(text = if (state.generateMemories == true) "关闭记忆生成" else "开启记忆生成",
+                    kind = DsButtonKind.TEXT, enabled = !loading, onClick = { pendingSetting = true to (state.generateMemories != true) })
+                if (state.generateMemories == null) DsButton(text = "关闭记忆生成", kind = DsButtonKind.TEXT,
+                    enabled = !loading, onClick = { pendingSetting = true to false })
+                Text("配置为用户级设置；当前已加载会话的行为仍由 Codex 决定。", style = AntiGemDesign.typography.rowSubtitle)
+            }
+            settingsNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+        }
         SettingsContentCard {
             Text("原生记忆状态", style = AntiGemDesign.typography.rowTitle)
             DsButton(text = "查询状态", kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
@@ -635,7 +676,62 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                 SelectionContainer {
                     Text(it.summary ?: "未返回摘要：可能已关闭记忆，或摘要尚未生成。")
                 }
+                if (!it.summary.isNullOrBlank()) DsButton(text = "提取公共记忆片段",
+                    kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
+                        shareSource = it
+                        excerpt = ""
+                        shareNotice = null
+                    })
             }
+            shareNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
         }
+    }
+    pendingSetting?.let { (generate, enabled) ->
+        DsConfirmDialog(title = "修改 Codex 原生记忆设置",
+            message = "将${if (generate) "新会话记忆生成" else "记忆使用"}设为${if (enabled) "开启" else "关闭"}。仅修改这一个原生配置项，不清除已有记忆。",
+            confirmLabel = "确认", dismissLabel = "取消", confirmEnabled = !loading,
+            onDismiss = { pendingSetting = null },
+            onConfirm = {
+                val before = settings
+                pendingSetting = null
+                if (before != null) {
+                    loading = true
+                    settingsNotice = null
+                    scope.launch {
+                        try {
+                            backend.setNativeMemorySetting(before, generate, enabled).onSuccess {
+                                settings = it.settings
+                                settingsNotice = if (it.overridden) "配置已保存，但有效设置受到覆盖。" else "已保存并核对原生设置。"
+                            }.onFailure { settings = null; settingsNotice = it.message ?: "设置失败，请重新读取。" }
+                        } finally { loading = false }
+                    }
+                }
+            })
+    }
+    shareSource?.let { original ->
+        val valid = excerpt.trim().let { it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 32 * 1024 &&
+            original.summary?.contains(it) == true }
+        DsConfirmDialog(title = "提取 Codex 原生记忆",
+            message = "原生摘要可能包含其他项目的信息。仅保存你审核的原文片段为全局被动公共记忆，不自动分配或发送；共享记忆不按 Codex 账户隔离。",
+            confirmLabel = "保存片段", dismissLabel = "取消", confirmEnabled = valid && !loading,
+            onDismiss = { shareSource = null },
+            onConfirm = {
+                val text = excerpt
+                shareSource = null
+                excerpt = ""
+                loading = true
+                scope.launch {
+                    try {
+                        backend.shareNativeMemoryExcerpt(original, text).onSuccess {
+                            shareNotice = if (it) "已保存至公共记忆" else "公共记忆中已有相同内容"
+                        }.onFailure { shareNotice = it.message ?: "无法提取原生记忆。" }
+                    } finally { loading = false }
+                }
+            },
+            content = {
+                ai.antigem.ui.designsystem.DsTextField(value = excerpt, onValueChange = { excerpt = it },
+                    singleLine = false, minLines = 4, maxLines = 12, label = "粘贴已审核的原文片段")
+                if (excerpt.isNotBlank() && !valid) Text("必须是原摘要中的连续原文，最多 32 KiB。")
+            })
     }
 }
