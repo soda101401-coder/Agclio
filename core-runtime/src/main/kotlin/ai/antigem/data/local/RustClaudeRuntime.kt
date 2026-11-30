@@ -39,6 +39,10 @@ object RustClaudeRuntime {
     internal fun bindingSelected(context: Context, identity: RuntimeEnvironmentIdentity): Boolean =
         selected(context)?.identity == identity
 
+    private fun termuxClaudeExecutable(context: Context): String =
+        AuthPreferences.getInstance(context).getClaudeBinaryPathSync().trim()
+            .ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }
+
     private fun hostHome(context: Context, runtime: RuntimeEnvironment): File =
         if (runtime is RuntimeEnvironment.IndependentLinux) RustClaudeLinux.hostPath(context, runtime, runtime.homePath)
         else File(runtime.homePath).canonicalFile
@@ -352,7 +356,7 @@ object RustClaudeRuntime {
         check(matches.all { it == transcriptDir } && matches.size <= 1) { "Claude session belongs to another project." }
         check(!nativeFile.exists() || nativeFile.isFile && nativeFile.canonicalFile == nativeFile.absoluteFile)
         val plan = if (linux != null) RustClaudeLinux.launch(linux, cwd) else {
-            val configured = runtime.bridgeRuntime()?.executables?.claude.orEmpty().ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }
+            val configured = termuxClaudeExecutable(context)
             val environment = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
             val executable = TermuxProcessEnvironment.resolveStdioExecutable(context, configured, directory, environment)
             check(!TermuxProcessEnvironment.isGlibcExecutable(executable))
@@ -489,7 +493,7 @@ object RustClaudeRuntime {
                         guestPath(context, runtime, cwd?.takeIf { it.isNotBlank() } ?: runtime.homePath))
                     val env = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
                     val executable = TermuxProcessEnvironment.resolveStdioExecutable(context,
-                        runtime.bridgeRuntime()?.executables?.claude.orEmpty().ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }, dir, env)
+                        termuxClaudeExecutable(context), dir, env)
                     check(!TermuxProcessEnvironment.isGlibcExecutable(executable))
                     return JSONObject().put("argv_prefix", JSONArray(listOf(executable.absolutePath)))
                         .put("cwd", dir.absolutePath).put("env", JSONObject(env))
@@ -806,8 +810,7 @@ object RustClaudeRuntime {
                 }
                 path.canonicalFile
             }
-            val configured = runtime.bridgeRuntime()?.executables?.claude.orEmpty()
-                .ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }
+            val configured = termuxClaudeExecutable(context)
             val environment = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
             val executable = try {
                 TermuxProcessEnvironment.resolveStdioExecutable(context, configured, directory, environment)
