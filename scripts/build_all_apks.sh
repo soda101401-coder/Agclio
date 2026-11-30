@@ -51,7 +51,8 @@ if [[ "$MODE" == release ]]; then
 
     SDK_DIR=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
     APKSIGNER="$SDK_DIR/build-tools/36.0.0/apksigner"
-    if [[ -z "$SDK_DIR" || ! -x "$APKSIGNER" ]]; then
+    ZIPALIGN="$SDK_DIR/build-tools/36.0.0/zipalign"
+    if [[ -z "$SDK_DIR" || ! -x "$APKSIGNER" || ! -x "$ZIPALIGN" ]]; then
         echo "Release requires Android SDK Build Tools 36.0.0 for APK signature verification." >&2
         exit 1
     fi
@@ -186,6 +187,9 @@ verify_runtime_apk() {
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}" "$1"
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}" "$1"
     python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST" --apk "$1"
+    for entry in LICENSE NOTICE source.txt; do
+        unzip -p "$1" "assets/crest/$entry" | cmp - "$ROOT_DIR/app/build/crest/assets/crest/$entry"
+    done
     if [[ "$MODE" == release ]]; then
         python3 "$ROOT_DIR/native/runtime-core/verify_apk_native.py" "$1" > "$OUTPUT_DIR/native-inventory.json"
     fi
@@ -241,6 +245,7 @@ if [[ "${MODE}" == "release" ]]; then
     begin_stage release-verification
     RELEASE_APK="${APKS_SRC}/release/${ARCHIVE}-release.apk"
     verify_runtime_apk "$RELEASE_APK"
+    "$ZIPALIGN" -c -P 16 4 "$RELEASE_APK"
     CERT_INFO=$("$APKSIGNER" verify --print-certs "$RELEASE_APK")
     ACTUAL_CERT=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$CERT_INFO")
     if [[ "${ACTUAL_CERT,,}" != "$EXPECTED_CERT" ]]; then
