@@ -4,6 +4,8 @@ import hashlib
 import json
 import pathlib
 import sys
+import re
+import zipfile
 from proot_source_identity import verify_archive
 from importlib.util import spec_from_file_location, module_from_spec
 
@@ -29,19 +31,30 @@ def hash_file(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def verify(root, apk=None):
+def verify(root, apk=None, expected_profile=None, expected_provenance=None):
     assets = root / "assets/proot"
     source = root / "sources"
     jni = root / "jniLibs/arm64-v8a"
     for directory in (root, root / "assets", assets, source, root / "jniLibs", jni):
         check(directory.is_dir() and not directory.is_symlink(), "Unsafe bundle directory")
     provenance = assets / "provenance.json"
-    hash_file(provenance)
+    provenance_digest = hash_file(provenance)
+    if expected_provenance is not None:
+        check(re.fullmatch(r"[0-9a-f]{64}", expected_provenance) is not None and
+              provenance_digest == expected_provenance, "Explicit provenance digest mismatch")
     record = json.loads(provenance.read_text())
     check(record["schema"] == "agclio-proot-source-v1" and record["origin"] == "source"
           and record["acceptance"] == "not-run" and record["reproducibility"] == "not-compared",
           "Not an unaccepted source candidate")
     profile = record["profile"]
+    if expected_profile is not None:
+        check(profile == expected_profile, "Explicit candidate profile mismatch")
+        check(expected_provenance is not None, "Candidate preview requires an independently recorded provenance digest")
+        check(record["builder_sha256"] == hash_file(REPO / "scripts/build-proot-source.py") and
+              record["verifier_sha256"] == hash_file(REPO / "native/runtime-core/verify_elf.py"),
+              "Candidate builder/verifier does not match the current checkout")
+        check(set(p.name for p in (root / "jniLibs").iterdir()) == {"arm64-v8a"}, "Unexpected candidate ABI")
+        check(set(p.name for p in (root / "assets").iterdir()) == {"proot"}, "Unexpected candidate asset directory")
     lock_path = LOCK if profile in ("upstream", "enhanced", "socket-review", "hardlink-review", "enhanced-hardlink") else LEGACY_LOCK
     lock = json.loads(lock_path.read_text())
     check(record["source_lock_sha256"] == hash_file(lock_path), "Source lock mismatch")
@@ -91,8 +104,17 @@ def verify(root, apk=None):
     check(licenses == record["license_sha256"], "License material mismatch")
     check(all(any(name.startswith(s["id"] + "-") for name in licenses) for s in lock["sources"]),
           "Missing upstream license")
+    if apk:
+        with zipfile.ZipFile(apk) as archive:
+            expected_assets = {"assets/proot/" + p.name: p for p in assets.iterdir()}
+            actual_assets = [entry.filename for entry in archive.infolist()
+                             if entry.filename.startswith("assets/proot/") and not entry.is_dir()]
+            check(sorted(actual_assets) == sorted(expected_assets), "APK PRoot provenance/license file set mismatch")
+            for name, source_file in expected_assets.items():
+                check(hashlib.sha256(archive.read(name)).hexdigest() == hash_file(source_file),
+                      "APK PRoot asset differs from bundle: " + name)
     print(json.dumps({"status": "consistent-not-accepted", "origin": "source", "profile": profile,
-                      "patches": ids, "provenance_sha256": hash_file(provenance),
+                      "patches": ids, "provenance_sha256": provenance_digest,
                       "artifact_sha256": expected}, sort_keys=True))
 
 
@@ -100,5 +122,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=pathlib.Path)
     parser.add_argument("--apk", type=pathlib.Path)
+    parser.add_argument("--profile", choices=("upstream", "enhanced"), help="Explicit isolated preview profile")
+    parser.add_argument("--provenance-sha256", help="Independently recorded exact candidate provenance SHA-256")
     args = parser.parse_args()
-    verify(args.bundle, args.apk)
+    if bool(args.profile) != bool(args.provenance_sha256):
+        parser.error("--profile and --provenance-sha256 must be supplied together")
+    verify(args.bundle, args.apk, args.profile, args.provenance_sha256)
