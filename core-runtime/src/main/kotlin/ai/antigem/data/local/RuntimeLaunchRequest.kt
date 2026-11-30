@@ -8,7 +8,8 @@ data class RuntimeLaunchRequest(
     val workingDirectory: String? = null,
     val environment: Map<String, String> = emptyMap(),
     val workspace: File? = null,
-    val redirectErrorStream: Boolean = false
+    val redirectErrorStream: Boolean = false,
+    val owner: RuntimeExecutionOwner = RuntimeExecutionOwner()
 ) {
     init {
         require(argv.isNotEmpty() && argv.first().isNotBlank() && argv.none { '\u0000' in it })

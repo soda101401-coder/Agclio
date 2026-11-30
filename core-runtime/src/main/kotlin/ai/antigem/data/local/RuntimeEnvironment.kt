@@ -151,7 +151,7 @@ sealed class RuntimeEnvironment {
                 beforeLaunch()
                 if (lease != null) lease.arm("stdio", checkNotNull(recordId),
                     checkNotNull(linux).executorSelection().executor?.id ?: "unknown")
-                val execution = AndroidHostRuntime.startStdio(context, launch, request.redirectErrorStream, recordId, id)
+                val execution = AndroidHostRuntime.startStdio(context, launch, request.redirectErrorStream, recordId, id, request.owner)
                 if (lease != null) {
                     // A reader/collector can disconnect or cancel. Ownership is
                     // tied to the actual supervisor wait, not that caller.
@@ -371,8 +371,15 @@ sealed class RuntimeEnvironment {
 
         override fun startStdioProcess(
             argv: List<String>, workingDir: String, overrides: Map<String, String>, redirectErrorStream: Boolean
-        ): RuntimeExecutionHandle = RuntimeExecutions.start {
-            stdio.start(context, argv, File(workingDir), overrides, redirectErrorStream)
+        ): RuntimeExecutionHandle = start(RuntimeLaunchRequest(argv, workingDir, overrides,
+            redirectErrorStream = redirectErrorStream))
+
+        override fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle {
+            require(request.workspace == null) { "Termux uses host paths directly" }
+            return RuntimeExecutions.start(runtimeId = id, owner = request.owner) {
+                stdio.start(context, request.argv, File(request.workingDirectory ?: homePath),
+                    request.environment, request.redirectErrorStream)
+            }
         }
 
         override suspend fun executeCommand(
