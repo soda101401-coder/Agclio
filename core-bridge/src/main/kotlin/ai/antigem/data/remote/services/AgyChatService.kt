@@ -1,6 +1,5 @@
 package ai.antigem.data.remote.services
 
-import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient.AgyMediaItem
 import ai.antigem.data.remote.AgyHubClient.Companion.resolveModelEnum
@@ -16,7 +15,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -66,18 +64,10 @@ import okio.ByteString.Companion.decodeBase64
  */
 class AgyChatService {
     companion object {
-        private const val TAG = "AgyChatService"
         val instance by lazy { AgyChatService() }
 
         /** The tag a sent message carries in its user-input step / queued entry (same format as the hub web UI). */
         fun clientMsgTag(clientMessageId: String) = "client_msg:$clientMessageId"
-
-        private val jsonParser = Json {
-            ignoreUnknownKeys = true
-            isLenient = true
-            coerceInputValues = true
-            explicitNulls = false
-        }
     }
 
     private fun toModelProto(name: String?): Model? {
