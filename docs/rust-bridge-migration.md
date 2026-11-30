@@ -118,3 +118,7 @@ Rust standalone 路由现在直接读取既有 `.antigem_bridge/memory/state.jso
 - 批量移动复制删除、权限修改、归档及 Guest 私有目录仍待迁移，未开放其他路径。保留 Android PhoneSource 和 Go 兼容路由。未构建、未运行测试。
 
 - Android 预览绑定新增只读原生 `GetAuthStatus` 验证（复用 Wire 生成协议和原有请求头，独立无代理、无重试、无重定向连接），Rust 归属/CSRF 候选探测前后比对同一代次与 token；有明确 AuthResult 才标记 READY，已登录与未登录分开表达，失败不保留旧登录状态。新增独立预览状态流及按 1s/10s 轮询、三次未确认标记不可达、退出终止观察。此为 Android 侧预览判断，Rust HTTP 路由仍不宣称 RPC 就绪；不写入正式 Hub 状态或 CSRF 缓存，不自动重启或退回 Go。尚未实测 Android proc、真实 CLI 或认证，未构建。
+
+### 公共持久化：独占 standalone HOME 手动写入
+
+新增旧格式 Memory 手动保存/删除、历史编辑/删除/清空、Checkpoint 设置/项目决定/消息 key 绑定，保留原 JSON 未知字段和 history tombstone。Rust 使用同 HOME 下 advisory lock、同目录私有临时文件、fsync/rename、可恢复事务日志及外部变更冲突检查；旧 Go 不参与锁，部署前必须完成独占写入交接。Android host 在明确运行环境 HOME 绑定前拒绝公共持久化路由，避免读写错误目录；远程 Go 与现有生产路由保持原状。自动 context/sync 及旧 block undo 暂不开放，Git 快照/恢复/清理和跨账户身份、导入导出仍未完成。fixture 仅新增未运行，无构建。

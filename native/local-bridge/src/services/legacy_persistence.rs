@@ -1,6 +1,9 @@
 //! Read existing Go persistence without changing its storage or inferring session identity.
 //! Native snapshots/restores and mutating operations require separate ownership/runtime work.
 use super::{collect_memories, SharedStoreState};
+#[path = "persistence_write.rs"]
+mod persistence_write;
+pub(super) use persistence_write::{locked, memory_write, settings_read, checkpoint_project, checkpoint_write};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
@@ -148,7 +151,7 @@ pub(super) fn memory_read(state: &SharedStoreState, route: &str, query: &HashMap
             let project = query.get("project").filter(|s| !s.trim().is_empty())
                 .map(|p| project_path(state, p)).transpose()?;
             let matches_project = |p: &str| project.as_ref().is_none_or(|wanted| wanted.as_str() == p);
-            let mut memories: Vec<_> = collect_memories(&state.memory_root()).into_iter()
+            let mut memories: Vec<_> = collect_memories(&state.memory_root())?.into_iter()
                 .filter(|m| m.scope == "global" || matches_project(&m.project))
                 .filter_map(|m| {
                     let head = words(&format!("{} {}", m.file, m.description));

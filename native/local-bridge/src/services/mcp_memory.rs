@@ -178,36 +178,46 @@ struct MemoryItem {
     path: String,
 }
 
-fn is_directory(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
-}
-
-fn collect_memories(root: &Path) -> Vec<MemoryItem> {
+fn collect_memories(root: &Path) -> io::Result<Vec<MemoryItem>> {
     let mut items = Vec::new();
-    if !is_directory(root) { return items; }
+    match fs::symlink_metadata(root) {
+        Ok(meta) if meta.is_dir() => {},
+        Ok(_) => return Err(io::Error::other("invalid memory directory")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(items),
+        Err(e) => return Err(e),
+    }
     let mut dirs = vec![(root.join("global"), "global".to_owned(), String::new())];
     let projects = root.join("projects");
-    if is_directory(&projects) {
-        if let Ok(entries) = fs::read_dir(&projects) {
-            for entry in entries.flatten() {
-                if is_directory(&entry.path()) {
-                    if let Ok(name) = entry.file_name().into_string() {
-                        dirs.push((entry.path(), "project".to_owned(), name));
-                    }
+    match fs::symlink_metadata(&projects) {
+        Ok(meta) if meta.is_dir() => {
+            for entry in fs::read_dir(&projects)? {
+                let entry = entry?;
+                if entry.file_type()?.is_symlink() { return Err(io::Error::other("symlink in memory projects")); }
+                if entry.file_type()?.is_dir() {
+                    let name=entry.file_name().into_string().map_err(|_|io::Error::other("invalid project memory name"))?;
+                    dirs.push((entry.path(), "project".to_owned(), name));
                 }
             }
         }
+        Ok(_) => return Err(io::Error::other("invalid memory projects directory")),
+        Err(e) if e.kind()==io::ErrorKind::NotFound => {},
+        Err(e) => return Err(e),
     }
     for (dir, scope, project_dir) in dirs {
-        if !is_directory(&dir) { continue; }
-        let Ok(entries) = fs::read_dir(dir) else { continue; };
-        for entry in entries.flatten() {
+        match fs::symlink_metadata(&dir) {
+            Ok(meta) if meta.is_dir() => {},
+            Ok(_) => return Err(io::Error::other("invalid memory scope directory")),
+            Err(e) if e.kind()==io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        }
+        for entry in fs::read_dir(dir)? {
+            let entry=entry?;
             let p = entry.path();
-            let Ok(file) = entry.file_name().into_string() else { continue; };
-            if !file.ends_with(".md") || file.starts_with('.') { continue; }
-            let Ok(meta) = fs::symlink_metadata(&p) else { continue; };
-            if !meta.is_file() { continue; }
-            let Ok(content) = fs::read_to_string(&p) else { continue; };
+            let file = entry.file_name().into_string().map_err(|_|io::Error::other("invalid memory file name"))?;
+            if !file.ends_with(".md") || file.starts_with('.') || file.eq_ignore_ascii_case("INDEX.md") { continue; }
+            let meta = fs::symlink_metadata(&p)?;
+            if !meta.is_file() { return Err(io::Error::other("memory path is not a regular file")); }
+            let content = fs::read_to_string(&p)?;
             let content = content.replace("\r\n", "\n");
             let mut fields = std::collections::HashMap::new();
             let mut text = content.as_str();
@@ -244,7 +254,7 @@ fn collect_memories(root: &Path) -> Vec<MemoryItem> {
         }
     }
     items.sort_by(|a, b| b.updated.cmp(&a.updated));
-    items
+    Ok(items)
 }
 
 fn persistence_reply(result: io::Result<Value>) -> Response {
@@ -254,6 +264,7 @@ fn persistence_reply(result: io::Result<Value>) -> Response {
             let status = match e.kind() {
                 io::ErrorKind::InvalidInput => StatusCode::BAD_REQUEST,
                 io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
+                io::ErrorKind::Unsupported => StatusCode::NOT_IMPLEMENTED,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
             };
             (status, Json(json!({"success": false, "error": e.to_string()}))).into_response()
@@ -273,25 +284,27 @@ pub async fn memory_dispatch(
     method: Method,
     AxumPath(route): AxumPath<String>,
     Query(query): Query<HashMap<String, String>>,
+    body: Option<Json<Value>>,
 ) -> Response {
-    let root = state.memory_root();
     let route = route.trim_matches('/');
-    match (method.as_str(), route) {
-        ("GET", "list") => Json(json!({
-            "success": true, "memories": collect_memories(&root), "root": root.to_string_lossy()
-        })).into_response(),
-        // These operations require the original front matter, INDEX and applied/history
-        // state semantics. Never overwrite existing memory with the incomplete port.
-        ("POST", "save" | "delete" | "context" | "sync" | "undo" | "history/save" | "history/delete" | "history/clear")
-            => pending("memory", route),
-        ("GET", "search" | "applied" | "history/list" | "history/get") =>
-            persistence_reply(legacy_persistence::memory_read(&state, route, &query)),
-        _ => (StatusCode::NOT_FOUND, Json(json!({"success": false, "error": format!("unknown memory call: {route}")}))).into_response(),
+    if matches!((method.as_str(),route),("POST","context"|"sync"|"undo")) {
+        return pending("memory",route);
     }
+    persistence_reply(legacy_persistence::locked(&state, || {
+        match (method.as_str(),route) {
+            ("GET","list") => Ok(json!({"success":true,"memories":collect_memories(&state.memory_root())?,"root":state.memory_root()})),
+            ("GET","search"|"applied"|"history/list"|"history/get") => legacy_persistence::memory_read(&state,route,&query),
+            ("POST","save"|"delete"|"history/save"|"history/delete"|"history/clear") => {
+                let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
+                legacy_persistence::memory_write(&state,route,&value)
+            }
+            _ => Err(io::Error::new(io::ErrorKind::NotFound,"unknown memory operation")),
+        }
+    }))
 }
 
 // ============================================================================
-// Checkpoints — Go-compatible settings location; snapshot migration pending.
+// Checkpoints — metadata uses the legacy store; Git snapshots remain pending.
 // ============================================================================
 
 pub async fn checkpoints_dispatch(
@@ -301,41 +314,23 @@ pub async fn checkpoints_dispatch(
     Query(query): Query<HashMap<String, String>>,
     body: Option<Json<Value>>,
 ) -> Response {
-    let settings_file = state.checkpoints_root().join("settings.json");
-    let route = route.trim_matches('/');
-    match (method.as_str(), route) {
-        ("GET", "settings") => {
-            let mut settings = json!({
-                "mode": "off", "retention_days": 30, "max_per_chat": 100,
-                "max_project_mb": 500, "max_file_mb": 20, "projects": {}
-            });
-            match fs::read_to_string(&settings_file) {
-                Ok(raw) => match serde_json::from_str::<Value>(&raw) {
-                    Ok(Value::Object(stored)) => {
-                        if let Some(obj) = settings.as_object_mut() {
-                            for (key, value) in stored { obj.insert(key, value); }
-                        }
-                    }
-                    _ => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
-                        "success": false, "error": "invalid checkpoint settings"
-                    }))).into_response(),
-                },
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
-                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
-                    "success": false, "error": e.to_string()
-                }))).into_response(),
-            }
-            Json(json!({"success": true, "settings": settings})).into_response()
-        }
-        ("GET", "history") => persistence_reply(legacy_persistence::checkpoint_history(&state, &query)),
-        ("POST", "lookup") => match body {
-            Some(Json(body)) => persistence_reply(legacy_persistence::checkpoint_lookup(&state, &body)),
-            None => (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":"missing JSON body"}))).into_response(),
-        },
-        ("POST", "settings" | "project" | "turn" | "bind" | "preview" | "restore" | "diff" | "delete")
-        | ("GET", "project" | "projects") => pending("checkpoints", route),
-        _ => (StatusCode::NOT_FOUND, Json(json!({"success": false, "error": format!("unknown checkpoints call: {route}")}))).into_response(),
+    let route=route.trim_matches('/');
+    if matches!((method.as_str(),route),("POST","turn"|"preview"|"restore"|"diff"|"delete")|("GET","projects")) {
+        return pending("checkpoints",route);
     }
+    persistence_reply(legacy_persistence::locked(&state, || {
+        match (method.as_str(),route) {
+            ("GET","settings")=>legacy_persistence::settings_read(&state),
+            ("GET","project")=>legacy_persistence::checkpoint_project(&state,&query),
+            ("GET","history")=>legacy_persistence::checkpoint_history(&state,&query),
+            ("POST","lookup"|"settings"|"project"|"bind")=>{
+                let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
+                if route=="lookup"{legacy_persistence::checkpoint_lookup(&state,&value)}
+                else{legacy_persistence::checkpoint_write(&state,route,&value)}
+            }
+            _=>Err(io::Error::new(io::ErrorKind::NotFound,"unknown checkpoint operation")),
+        }
+    }))
 }
 
 // ============================================================================
