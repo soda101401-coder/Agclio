@@ -2,6 +2,11 @@ name: Publish Agclio ARM64 APK
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified APK as a public GitHub Release
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -12,7 +17,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || (!inputs.publish && github.ref == 'refs/heads/refactor/rust-local-backend')
     runs-on: ubuntu-latest
 
     steps:
@@ -108,6 +113,18 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Check Gradle configuration and run Release unit tests
+        run: |
+          ./gradlew :app:help
+          ./gradlew :app:testReleaseUnitTest -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256" -PrequireNativeCodexCloud=true
+
+      - name: Retain unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-unit-tests
+          path: '**/build/test-results/testReleaseUnitTest/'
+
       - name: Build and verify the signed ARM64 APK
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -166,7 +183,23 @@ jobs:
             ${{ env.AGCLIO_PROOT_DIR }}/assets/proot/
           if-no-files-found: error
 
+      - name: Record signed build provenance
+        env:
+          APK_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          printf 'commit=%s\nbranch=%s\nversionCode=%s\n' "$GITHUB_SHA" "$GITHUB_REF_NAME" "$APK_CODE" > output/build-info.txt
+          git status --porcelain >> output/build-info.txt
+          (cd output && sha256sum ./*.apk > SHA256SUMS)
+
+      - name: Upload verified signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: agclio-signed-arm64
+          path: output/
+          if-no-files-found: error
+
       - name: Publish APK release
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           APK_VERSION: ${{ steps.version.outputs.name }}

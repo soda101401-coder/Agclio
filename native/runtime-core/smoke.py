@@ -70,7 +70,7 @@ if __name__ == "__main__":
 
     process = start(binary)
     out, err = process.communicate(struct.pack(">I", 2**30), timeout=3)
-    assert process.returncode == 125 and not out and b"frame" in err
+    assert (process.returncode, out, err) == (143, b"", b"Agclio runtime launch rejected: invalid launch frame length\n")
 
     for stop in ("exit", "cancel"):
         process = start(binary)

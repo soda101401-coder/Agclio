@@ -16,25 +16,84 @@ permissions:
   contents: read
 
 jobs:
-  host-check:
+  resolve:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
     defaults:
       run:
         working-directory: native/codex-cloud
     steps:
       - uses: actions/checkout@v4
-      - name: Install upstream Rust toolchain
-        run: rustup toolchain install 1.99.1 --profile minimal
-      - name: Resolve and test provider
-        run: cargo test
-      - name: Build and verify offline private protocol
+      - name: Resolve standalone Cargo dependencies
         run: |
-          cargo build
-          printf '%s' '{"operation":{"type":"health"}}' | target/debug/agclio-codex-cloud | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["type"]=="result" and r["data"]["protocol"]==1'
+          rustup toolchain install 1.99.1 --profile minimal
+          if [[ ! -f Cargo.lock ]]; then
+            cargo generate-lockfile
+          fi
+          cargo metadata --locked --no-deps --format-version 1 > "$RUNNER_TEMP/codex-cloud-metadata.json"
       - uses: actions/upload-artifact@v4
         with:
-          name: native-codex-cloud-host-check
-          path: |
-            native/codex-cloud/Cargo.lock
-            native/codex-cloud/target/debug/agclio-codex-cloud
+          name: native-codex-cloud-lock
+          path: native/codex-cloud/Cargo.lock
+          if-no-files-found: error
+
+  host-check:
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: native/codex-cloud
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-codex-cloud-lock
+          path: native/codex-cloud
+      - name: Install upstream Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Test the locked provider
+        run: cargo test --locked
+      - name: Build and verify offline private protocol
+        run: |
+          cargo build --locked --release
+          printf '%s' '{"operation":{"type":"health"}}' | target/release/agclio-codex-cloud | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["type"]=="result" and r["data"]["protocol"]==1'
+          readelf -l -d target/release/agclio-codex-cloud
+          tar -czf "$RUNNER_TEMP/agclio-codex-cloud-linux-${{ matrix.arch }}-glibc.tar.gz" -C target/release agclio-codex-cloud
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-codex-cloud-linux-${{ matrix.arch }}-glibc
+          path: ${{ runner.temp }}/agclio-codex-cloud-linux-${{ matrix.arch }}-glibc.tar.gz
+          if-no-files-found: error
+
+  android-arm64:
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-codex-cloud-lock
+          path: native/codex-cloud
+      - name: Install the pinned Android cross toolchain
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal --target aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
+      - name: Build and inspect Android ARM64 helper
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/codex-cloud-jni"
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -l -d "$RUNNER_TEMP/codex-cloud-jni/arm64-v8a/libagclio_codex_cloud.so"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-codex-cloud-android-arm64
+          path: ${{ runner.temp }}/codex-cloud-jni/
+          if-no-files-found: error
