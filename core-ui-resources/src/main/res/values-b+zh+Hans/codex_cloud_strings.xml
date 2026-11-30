@@ -33,5 +33,14 @@
     <string name="codex_native_cloud_runtime_changed">Codex 运行环境已变更，请刷新</string>
     <string name="codex_native_cloud_ready">云端已连接</string>
     <string name="codex_native_cloud_pending">尚未连接</string>
-    <string name="codex_native_cloud_readonly">当前支持只读环境与会话列表，打开会话和实时聊天尚未接入。</string>
+    <string name="codex_native_cloud_readonly">当前支持只读环境列表与会话历史，新建会话和实时聊天尚未接入。</string>
+    <string name="codex_native_cloud_failed">云端连接或请求失败，请检查账户和原生组件。</string>
+    <string name="codex_native_cloud_history_order">云端历史，按时间倒序排列。</string>
+    <string name="codex_native_cloud_no_history">未返回会话历史</string>
+    <string name="codex_native_cloud_user">用户</string>
+    <string name="codex_native_cloud_assistant">Codex</string>
+    <string name="codex_native_cloud_command">命令</string>
+    <string name="codex_native_cloud_files">文件改动</string>
+    <string name="codex_native_cloud_other_item">其他云端事件</string>
+    <string name="codex_native_cloud_more_history">加载更早的历史</string>
 </resources>

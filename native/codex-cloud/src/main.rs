@@ -13,6 +13,7 @@ const MAX_INPUT: u64 = 1024 * 1024;
 #[serde(deny_unknown_fields)]
 struct Request {
     credentials: Option<Login>,
+    expected_account_id: Option<String>,
     operation: Operation,
 }
 #[derive(Deserialize)]
@@ -213,11 +214,11 @@ async fn run(request: Request) -> Result<Value> {
     if matches!(&request.operation, Operation::Health) {
         return Ok(json!({"protocol":1,"upstream":"8cae463a69aced7705440acaaa9c9cba2d36e056"}));
     }
-    let (credentials, factory) = match request.credentials {
+    let (credentials, factory, account_id) = match request.credentials {
         Some(login) => {
             let credentials = cloud::Credentials::new(&login.bearer_token,&login.account_id)
                 .map_err(|_|Failure("invalid_credentials"))?;
-            (credentials, HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault))
+            (credentials, HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault), login.account_id)
         }
         None => {
             // Resolve the same official configuration and account in the selected
@@ -240,11 +241,17 @@ async fn run(request: Request) -> Result<Value> {
             let account = auth.get_account_id().ok_or(Failure("cloud_account_required"))?;
             let credentials = cloud::Credentials::new(&token,&account)
                 .map_err(|_|Failure("invalid_credentials"))?;
-            (credentials, factory)
+            (credentials, factory, account)
         }
     };
+    if request.expected_account_id.as_deref().is_some_and(|expected| expected != account_id) {
+        return Err(Failure("cloud_account_changed"));
+    }
+    let catalog = matches!(&request.operation, Operation::Catalog);
     let client = cloud::Client::new(&factory,ORIGIN,credentials).map_err(|_|Failure("client_initialization_failed"))?;
-    dispatch(&client,request.operation).await
+    let mut result = dispatch(&client,request.operation).await?;
+    if catalog { result["account_id"] = json!(account_id); }
+    Ok(result)
 }
 
 #[tokio::main]

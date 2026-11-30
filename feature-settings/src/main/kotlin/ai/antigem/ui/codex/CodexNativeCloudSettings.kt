@@ -3,6 +3,10 @@ package ai.antigem.ui.codex
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexNativeCloudManager
+import ai.antigem.data.agent.codex.NativeCodexCloudClient
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Text
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.SettingsSubPage
@@ -29,9 +33,11 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     var legacy by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<CodexNativeCloudManager.Thread?>(null) }
 
     LaunchedEffect(enabled, account, refresh, legacy) {
         catalog = null
+        selected = null
         error = null
         loading = false
         if (!enabled || legacy) return@LaunchedEffect
@@ -50,14 +56,17 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
             error = R.string.codex_native_cloud_unavailable
         } catch (_: CodexNativeCloudManager.RuntimeChanged) {
             error = R.string.codex_native_cloud_runtime_changed
+        } catch (failure: NativeCodexCloudClient.CloudFailure) {
+            error = if (failure.code in setOf("login_required", "chatgpt_login_required", "cloud_account_required"))
+                R.string.codex_native_cloud_signin else R.string.codex_native_cloud_failed
         } catch (_: Exception) {
-            error = R.string.codex_native_cloud_pending
+            error = R.string.codex_native_cloud_failed
         } finally { loading = false }
     }
 
     if (legacy) {
         SettingsSubPage(title = stringResource(R.string.codex_native_cloud_legacy),
-            onBack = { legacy = false }) { LegacyCodexCloudSettings(backend) }
+            onBack = { legacy = false }, scrollContent = false) { LegacyCodexCloudSettings(backend) }
         return
     }
 
@@ -97,7 +106,8 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
                 else DsSettingsGroup(data.threads.size) { index ->
                     val thread = data.threads[index]
                     DsSettingsRow(title = thread.title,
-                        subtitle = listOfNotNull(thread.model, thread.status).joinToString(" · ").ifBlank { thread.id })
+                        subtitle = listOfNotNull(thread.model, thread.status).joinToString(" · ").ifBlank { thread.id },
+                        showChevron = true, onClick = { selected = thread })
                 }
                 DsHintBanner(text = stringResource(R.string.codex_native_cloud_readonly))
             }
@@ -106,5 +116,75 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
             DsSettingsRow(title = stringResource(R.string.codex_native_cloud_legacy),
                 showChevron = true, onClick = { legacy = true })
         }
+    }
+
+    val snapshot = catalog
+    val thread = selected
+    if (enabled && snapshot != null && thread != null) {
+        CodexCloudHistory(manager, snapshot, thread, onBack = { selected = null },
+            onScopeChanged = { selected = null; refresh++ })
+    }
+}
+
+@Composable
+private fun CodexCloudHistory(
+    manager: CodexNativeCloudManager,
+    catalog: CodexNativeCloudManager.Catalog,
+    thread: CodexNativeCloudManager.Thread,
+    onBack: () -> Unit,
+    onScopeChanged: () -> Unit,
+) {
+    var items by remember(catalog, thread) { mutableStateOf<List<CodexNativeCloudManager.HistoryItem>>(emptyList()) }
+    var next by remember(catalog, thread) { mutableStateOf<String?>(null) }
+    var requested by remember(catalog, thread) { mutableStateOf<String?>(null) }
+    var attempt by remember(catalog, thread) { mutableIntStateOf(0) }
+    var loading by remember(catalog, thread) { mutableStateOf(false) }
+    var failed by remember(catalog, thread) { mutableStateOf(false) }
+    LaunchedEffect(catalog, thread, attempt) {
+        loading = true
+        failed = false
+        try {
+            val page = manager.history(catalog, thread.id, requested)
+            items = if (requested == null) page.items else items + page.items
+            next = page.nextCursor?.takeUnless { it == requested }
+        } catch (_: TimeoutCancellationException) {
+            failed = true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: CodexNativeCloudManager.RuntimeChanged) {
+            onScopeChanged()
+        } catch (failure: NativeCodexCloudClient.CloudFailure) {
+            if (failure.code == "cloud_account_changed") onScopeChanged() else failed = true
+        } catch (_: Exception) { failed = true }
+        finally { loading = false }
+    }
+    SettingsSubPage(title = thread.title, onBack = onBack) {
+        DsHintBanner(text = stringResource(R.string.codex_native_cloud_history_order))
+        if (loading) DsLoadingRow(stringResource(R.string.shared_tools_working))
+        if (failed) {
+            DsHintBanner(text = stringResource(R.string.codex_native_cloud_failed), tone = DsStatusTone.DANGER)
+            DsButton(text = stringResource(R.string.codex_native_cloud_refresh), onClick = { attempt++ })
+        }
+        if (!loading && !failed && items.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Cloud,
+            title = stringResource(R.string.codex_native_cloud_no_history))
+        for (item in items) {
+            DsGroupedCard {
+                Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md)) {
+                    val label = when (item.kind) {
+                        "user_message" -> R.string.codex_native_cloud_user
+                        "agent_message" -> R.string.codex_native_cloud_assistant
+                        "command_execution" -> R.string.codex_native_cloud_command
+                        "file_change" -> R.string.codex_native_cloud_files
+                        else -> R.string.codex_native_cloud_other_item
+                    }
+                    Text(stringResource(label), style = AntiGemDesign.typography.rowTitle)
+                    if (item.text.isNotBlank()) SelectionContainer {
+                        Text(item.text, style = AntiGemDesign.typography.rowSubtitle)
+                    }
+                }
+            }
+        }
+        if (next != null && !failed) DsButton(text = stringResource(R.string.codex_native_cloud_more_history),
+            enabled = !loading, onClick = { requested = next; attempt++ })
     }
 }

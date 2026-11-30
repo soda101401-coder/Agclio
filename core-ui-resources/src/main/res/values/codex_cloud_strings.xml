@@ -33,5 +33,14 @@
     <string name="codex_native_cloud_runtime_changed">Codex runtime changed; refresh the cloud list</string>
     <string name="codex_native_cloud_ready">Cloud connected</string>
     <string name="codex_native_cloud_pending">Not connected</string>
-    <string name="codex_native_cloud_readonly">Environment and conversation lists are read-only. Opening conversations and live chat are not connected yet.</string>
+    <string name="codex_native_cloud_readonly">Environment lists and conversation history are read-only. New conversations and live chat are not connected yet.</string>
+    <string name="codex_native_cloud_failed">Cloud connection or request failed. Check the account and native component.</string>
+    <string name="codex_native_cloud_history_order">Cloud history, newest first.</string>
+    <string name="codex_native_cloud_no_history">No history items returned</string>
+    <string name="codex_native_cloud_user">User</string>
+    <string name="codex_native_cloud_assistant">Codex</string>
+    <string name="codex_native_cloud_command">Command</string>
+    <string name="codex_native_cloud_files">Files changed</string>
+    <string name="codex_native_cloud_other_item">Other cloud event</string>
+    <string name="codex_native_cloud_more_history">Load older history</string>
 </resources>
