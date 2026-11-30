@@ -378,7 +378,7 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
 
 /** A unified diff (now → checkpoint): green lines come back, red ones go away. */
 @Composable
-private fun DiffBlock(diff: String) {
+internal fun DiffBlock(diff: String) {
     val lines = remember(diff) {
         diff.lines().dropWhile { !it.startsWith("@@") }.let { if (it.isEmpty()) diff.lines() else it }
     }

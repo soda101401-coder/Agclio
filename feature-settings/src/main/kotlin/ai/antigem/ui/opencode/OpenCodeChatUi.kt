@@ -19,6 +19,10 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -118,5 +122,66 @@ fun OpenCodeInboxPanel(backend: OpenCodeChatBackend, sessionId: String?) {
                 }
             }
         }
+    }
+}
+
+
+/** A reversible boundary is already staged in OpenCode, possibly by another client.
+ * This is a review of the actual staged changes, never an instruction to stage files. */
+@Composable
+fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, running: Boolean) {
+    val observed by backend.nativeRevert.collectAsState()
+    val state = observed?.takeIf { it.sessionId == sessionId } ?: return
+    var review by remember(state.sessionId, state.messageId) { mutableStateOf(false) }
+    var confirmation by remember(state.sessionId, state.messageId) { mutableStateOf<Boolean?>(null) }
+    val enabled = !running && !state.unavailable && !state.busy
+    DsGroupedCard {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("OpenCode 待确认回退", style = MaterialTheme.typography.labelLarge)
+                Text(if (state.unavailable) "状态待同步" else if (state.files.isEmpty()) "会话回退边界待处理"
+                    else "${state.files.size} 个文件的回退变更待确认", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            DsButton(text = "查看", kind = DsButtonKind.TEXT, onClick = { review = true })
+        }
+    }
+    if (review) {
+        DsBottomSheet(onDismiss = { review = false }) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("原生回退状态", style = MaterialTheme.typography.titleMedium)
+                Text("文件回退可能已经应用到工作区。确认会保留回退并提交会话边界；撤销会尝试还原暂存回退前的文件。请先检查后续编辑。",
+                    style = MaterialTheme.typography.bodySmall)
+                state.files.forEach { file ->
+                    DsHairlineDivider()
+                    Text(file.path, style = MaterialTheme.typography.labelMedium)
+                    Text("+${file.additions?.toString() ?: "?"}  −${file.deletions?.toString() ?: "?"}",
+                        style = MaterialTheme.typography.labelSmall)
+                    if (file.patch.isNotBlank()) ai.antigem.ui.checkpoint.DiffBlock(file.patch)
+                }
+                if (state.files.isEmpty()) Text("服务未返回文件变更记录。", style = MaterialTheme.typography.bodySmall)
+                DsButton(text = "确认回退", kind = DsButtonKind.PRIMARY, enabled = enabled,
+                    onClick = { confirmation = true })
+                DsButton(text = "撤销暂存回退", kind = DsButtonKind.TEXT, enabled = enabled,
+                    onClick = { confirmation = false })
+            }
+        }
+    }
+    confirmation?.let { commit ->
+        DsConfirmDialog(
+            title = if (commit) "确认原生回退" else "撤销原生回退",
+            confirmLabel = if (commit) "确认" else "撤销回退",
+            dismissLabel = "取消",
+            message = if (commit) "提交会话回退边界，后续历史可能被移除。"
+                else "将尝试恢复暂存前的文件，可能覆盖回退后的编辑。",
+            destructive = true,
+            onDismiss = { confirmation = null },
+            onConfirm = {
+                confirmation = null
+                review = false
+                backend.settleNativeRevert(state.sessionId, state.messageId, commit)
+            }
+        )
     }
 }

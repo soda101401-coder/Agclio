@@ -37,3 +37,7 @@
 ## 阶段九：原生协议能力协商
 
 对照 [社区实际 OC2 driver validate_openapi](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/engine/phone/src/opencode2.rs) 与官方 v2 协议源文件，独立 Linux 启动在原有 /api/info 身份检查之后，对同一私有认证端点读取 /openapi.json（8 MiB 上限），按精确路径、方法及 operationId 验证基本会话协议；不符合时拒绝发布连接。已验证的原生操作集合绑定服务代次；Inbox、回退、MCP 控制等可选能力在调用前检查，不按版本号推断，不回退 Go 或 v1。旧远程和非原生环境兼容路径保留。当前只校验核心 operationId，不声称已验证全部请求/响应 schema，也不将所有未声明功能从 UI 隐藏；CLI 版本及实际 schema 需真机核验。未构建、未运行测试、未合并 main。
+
+## 阶段十：原生回退安全与恢复
+
+复核 [官方 SessionRevert.stage/clear/commit](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/core/src/session/revert.ts) 及 [官方 Web 回退实现](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/app/src/session/revert.ts)：files=true 的 stage 已执行可逆文件恢复，不是社区历史 beta 文档所描述的只读预览。因此保留公共 Checkpoint 的预览入口，不为预览调用 stage。原有编辑/重试回退先确认原生会话没有其他暂存边界，绑定代次、阶段响应与当前边界相符才 commit；失败不自动 DELETE，避免清除其他客户端的回退。恢复时读取服务端 revert，订阅回退事件并在现有输入区提供待确认状态、文件差异（复用 Checkpoint DiffBlock）、显式确认/撤销。清除可能覆盖后续编辑，必须明确确认；读失败不当作清除。原生接口无 CAS，跨客户端在最后读取与 mutation 之间仍存在竞争窗口；未宣称原子防护。文件预览仍是服务返回的已暂存变更，不宣称原生非破坏性预览。未构建、未运行测试、未合并 main。
