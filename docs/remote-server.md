@@ -213,8 +213,9 @@ The app starts a dedicated `agclio-rust-bridge` tmux session using the existing 
 
 ## 3. Get the bridge binary on the server
 
-The bridge (`agy_ide_bridge`) is a single static Go program. The app does **not** contain it and does **not** upload
-it: you build it once and copy it to the server.
+The legacy bridge (`agy_ide_bridge`) is a remote Linux server only. The app does **not** contain it and does **not** upload
+it: you build it once and copy it to the server. Android DNS adaptation and Termux package relocation are no longer
+part of the Go service. The source remains until the Rust remote deployment and Agent protocol parity are verified.
 
 ### 3.1 Build it (on your PC)
 

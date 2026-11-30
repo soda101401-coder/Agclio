@@ -42,7 +42,7 @@
 > 注意：手机端内置终端环境未安装 Android SDK，不可直接在手机本地出包，需在**外部构建机**或 **GitHub Actions** 中执行。
 
 1. **JDK**：Java 21（Temurin 21）
-2. **Go**：按 `agy_ide_bridge/go.mod` 指定版本自动编译 `agy_ide_bridge`
+2. **Rust / Android NDK**：使用仓库锁定的 Rust 工具链及 NDK 构建 ARM64 Runtime Core 和 Local Bridge。APK 不构建、打包或启动 Go Bridge；仅旧远程 Linux 服务仍需按 [远程服务部署指南](remote-server.md) 独立构建 Go。
 3. **Submodule**：必须拉取 `termux-am`（`git submodule update --init --depth 1 termux-am`）
 4. **Android SDK 组件**：
    - `platforms;android-36`

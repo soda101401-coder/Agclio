@@ -16,8 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	// DNS for Android (no /etc/resolv.conf there); a package so `go build main.go` includes it too
-	_ "gemini-server/pkg/androiddns"
 	"gemini-server/pkg/checkpoint"
 	"gemini-server/pkg/claude"
 	"gemini-server/pkg/codex"
@@ -29,7 +27,6 @@ import (
 	"gemini-server/pkg/persistenceowner"
 	"gemini-server/pkg/opencode"
 	"gemini-server/pkg/plugins"
-	"gemini-server/pkg/relocate"
 	"gemini-server/pkg/runlog"
 	"gemini-server/pkg/security"
 	"gemini-server/pkg/ws"
@@ -134,11 +131,6 @@ func formatHumanCrash(p interface{}, rawStack []byte) (reason string, location s
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "component-tool" {
 		os.Exit(components.ToolMain(os.Args[2:], os.Stdout, os.Stderr))
-	}
-	// `agy_ide_bridge relocate-debs …`: AntiGem's apt hook and dpkg wrapper rewrite Termux .debs with it (see
-	// pkg/relocate); nothing of the bridge itself starts
-	if len(os.Args) > 1 && os.Args[1] == "relocate-debs" {
-		os.Exit(relocate.Main(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 
 	cfg := config.LoadConfig()
