@@ -180,6 +180,42 @@ struct MemoryItem {
     path: String,
 }
 
+// Shared parser for inventory and transactional restoration of legacy raw files.
+fn parse_memory_item(p: &Path, file: String, scope: String, project_dir: String,
+    content: &str, fallback_updated: i64) -> MemoryItem {
+    let content = content.replace("\r\n", "\n");
+    let mut fields = std::collections::HashMap::new();
+    let mut text = content.as_str();
+    if let Some(rest) = content.strip_prefix("---\n") {
+        if let Some((header, body)) = rest.split_once("\n---\n") {
+            for line in header.lines() {
+                if let Some((key, value)) = line.split_once(':') {
+                    fields.insert(key.trim().to_ascii_lowercase(), value.trim());
+                }
+            }
+            text = body;
+        }
+    }
+    let field = |key: &str| fields.get(key).copied().unwrap_or("").to_owned();
+    let mut description = field("description");
+    if description.is_empty() {
+        description = text.lines().map(str::trim).find(|l| !l.is_empty())
+            .unwrap_or("").chars().take(120).collect();
+    }
+    let updated = chrono::DateTime::parse_from_rfc3339(&field("updated"))
+        .ok().map(|t| t.timestamp_millis()).unwrap_or(fallback_updated);
+    let mode = match field("mode").to_ascii_lowercase().as_str() {
+        "always" | "pinned" | "default" | "always-on" => "always",
+        _ => "passive",
+    };
+    let id = if scope == "project" { format!("projects/{project_dir}/{file}") }
+        else { format!("global/{file}") };
+    MemoryItem { id, file, scope, project: field("project"),
+        project_dir, mode: mode.to_owned(), description,
+        text: text.trim().to_owned(), updated, agent: field("agent"), source: field("source"),
+        path: p.to_string_lossy().into_owned() }
+}
+
 fn collect_memories(root: &Path) -> io::Result<Vec<MemoryItem>> {
     let mut items = Vec::new();
     match fs::symlink_metadata(root) {
@@ -220,39 +256,10 @@ fn collect_memories(root: &Path) -> io::Result<Vec<MemoryItem>> {
             let meta = fs::symlink_metadata(&p)?;
             if !meta.is_file() { return Err(io::Error::other("memory path is not a regular file")); }
             let content = fs::read_to_string(&p)?;
-            let content = content.replace("\r\n", "\n");
-            let mut fields = std::collections::HashMap::new();
-            let mut text = content.as_str();
-            if let Some(rest) = content.strip_prefix("---\n") {
-                if let Some((header, body)) = rest.split_once("\n---\n") {
-                    for line in header.lines() {
-                        if let Some((key, value)) = line.split_once(':') {
-                            fields.insert(key.trim().to_ascii_lowercase(), value.trim());
-                        }
-                    }
-                    text = body;
-                }
-            }
-            let field = |key: &str| fields.get(key).copied().unwrap_or("").to_owned();
-            let mut description = field("description");
-            if description.is_empty() {
-                description = text.lines().map(str::trim).find(|l| !l.is_empty())
-                    .unwrap_or("").chars().take(120).collect();
-            }
-            let updated = chrono::DateTime::parse_from_rfc3339(&field("updated"))
-                .ok().map(|t| t.timestamp_millis()).unwrap_or_else(|| meta.modified().ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map(|d| d.as_millis() as i64).unwrap_or(0));
-            let mode = match field("mode").to_ascii_lowercase().as_str() {
-                "always" | "pinned" | "default" | "always-on" => "always",
-                _ => "passive",
-            };
-            let id = if scope == "project" { format!("projects/{project_dir}/{file}") }
-                else { format!("global/{file}") };
-            items.push(MemoryItem { id, file, scope: scope.clone(), project: field("project"),
-                project_dir: project_dir.clone(), mode: mode.to_owned(), description,
-                text: text.trim().to_owned(), updated, agent: field("agent"), source: field("source"),
-                path: p.to_string_lossy().into_owned() });
+            let fallback_updated = meta.modified().ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64).unwrap_or(0);
+            items.push(parse_memory_item(&p, file, scope.clone(), project_dir.clone(), &content, fallback_updated));
         }
     }
     items.sort_by(|a, b| b.updated.cmp(&a.updated));
