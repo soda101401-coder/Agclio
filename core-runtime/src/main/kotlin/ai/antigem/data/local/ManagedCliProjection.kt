@@ -123,7 +123,7 @@ internal object ManagedCliProjection {
 
     /** A private executable may have been modified without changing its size
      * or mtime. Compare bounded chunks instead of loading the entire CLI. */
-    private fun samePayload(source: File, target: File): Boolean =
+    private fun samePayload(source: File, target: File): Boolean {
         source.inputStream().buffered().use { left ->
             target.inputStream().buffered().use { right ->
                 val first = ByteArray(64 * 1024)
@@ -135,10 +135,9 @@ internal object ManagedCliProjection {
                     if (count == 0) return true
                     for (i in 0 until count) if (first[i] != second[i]) return false
                 }
-                @Suppress("UNREACHABLE_CODE")
-                false
             }
         }
+    }
 
     internal fun materialize(root: File, source: File, target: File, fresh: Boolean) {
         val base = root.canonicalFile
