@@ -199,41 +199,47 @@ class SiwcAccounts private constructor(context: Context) {
         reasoning: SiwcReasoning? = null, toolNamespaces: List<JsonObject> = emptyList()): Flow<JsonObject> =
         callbackFlow {
             val streamId = UUID.randomUUID().toString()
-            val source = withContext(Dispatchers.IO) {
-                lock.withLock {
-                    val token = checkNotNull(valid(id).accessToken)
-                    val request = SiwcProtocol.responseRequest(token, model, history, instructions, reasoning, toolNamespaces)
-                    EventSources.createFactory(SiwcProtocol.http).newEventSource(request, object : EventSourceListener() {
-                        override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
-                            val event = runCatching { Json.parseToJsonElement(data) as? JsonObject }.getOrNull()
-                            if (event == null) {
-                                close(SiwcException("invalid_stream_event"))
-                                eventSource.cancel()
-                                return
-                            }
-                            when (event.string("type") ?: type) {
-                                "response.completed" -> {
-                                    trySendBlocking(event)
-                                    close()
+            try {
+                withContext(Dispatchers.IO) {
+                    lock.withLock {
+                        val token = checkNotNull(valid(id).accessToken)
+                        val request = SiwcProtocol.responseRequest(token, model, history, instructions, reasoning, toolNamespaces)
+                        EventSources.createFactory(SiwcProtocol.http).newEventSource(request, object : EventSourceListener() {
+                            override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
+                                val event = runCatching { Json.parseToJsonElement(data) as? JsonObject }.getOrNull()
+                                if (event == null) {
+                                    close(SiwcException("invalid_stream_event"))
                                     eventSource.cancel()
+                                    return
                                 }
-                                "response.failed", "response.incomplete", "error" -> {
-                                    val error = (event["response"] as? JsonObject)?.get("error") as? JsonObject
-                                    close(SiwcException(SiwcProtocol.errorCode(error?.string("code") ?: event.string("code")
-                                        ?: event.string("type") ?: type)))
-                                    eventSource.cancel()
+                                when (event.string("type") ?: type) {
+                                    "response.completed" -> {
+                                        trySendBlocking(event)
+                                        close()
+                                        eventSource.cancel()
+                                    }
+                                    "response.failed", "response.incomplete", "error" -> {
+                                        val error = (event["response"] as? JsonObject)?.get("error") as? JsonObject
+                                        close(SiwcException(SiwcProtocol.errorCode(error?.string("code") ?: event.string("code")
+                                            ?: event.string("type") ?: type)))
+                                        eventSource.cancel()
+                                    }
+                                    else -> if (trySendBlocking(event).isFailure) eventSource.cancel()
                                 }
-                                else -> if (trySendBlocking(event).isFailure) eventSource.cancel()
                             }
-                        }
-                        override fun onClosed(eventSource: EventSource) { close(SiwcException("stream_ended_without_completion")) }
-                        override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                            close(SiwcException(SiwcProtocol.streamError(response)))
-                        }
-                    }).also { running[streamId] = Running(id, it) { close(SiwcException("signed_out")) } }
+                            override fun onClosed(eventSource: EventSource) { close(SiwcException("stream_ended_without_completion")) }
+                            override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
+                                close(SiwcException(SiwcProtocol.streamError(response)))
+                            }
+                        }).also { running[streamId] = Running(id, it) { close(SiwcException("signed_out")) } }
                 }
+                }
+                awaitClose { running.remove(streamId)?.source?.cancel() }
+            } finally {
+                // Cancellation can occur while withContext returns the newly registered EventSource.
+                // Always release it, even before awaitClose is reached.
+                running.remove(streamId)?.source?.cancel()
             }
-            awaitClose { running.remove(streamId); source.cancel() }
         }
 
     /** Only a trusted, app-owned process launcher may consume this API. Never expose it on bridge RPC.
