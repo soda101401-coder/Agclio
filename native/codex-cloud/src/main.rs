@@ -26,6 +26,7 @@ struct Login {
 enum Operation {
     Health,
     Environments,
+    Catalog,
     Models { cursor: Option<String> },
     Threads { cursor: Option<String>, #[serde(default)] archived: bool },
     Start { environment_id: Option<String>, model: Option<String> },
@@ -126,6 +127,14 @@ fn event(e: cloud::Event) -> Value {
 async fn dispatch(client: &cloud::Client, operation: Operation) -> Result<Value> {
     match operation {
         Operation::Health => unreachable!(),
+        Operation::Catalog => {
+            let environments = client.list_saved_environments().await.map_err(read_error)?;
+            let threads = client.list_threads(&cloud::ThreadListQuery{
+                limit:Some(50), sort_key:cloud::ThreadSortKey::UpdatedAt, ..Default::default()
+            }).await.map_err(read_error)?;
+            Ok(json!({"environments":environments.into_iter().map(|e|json!({"id":e.id,"name":e.name,"workspace_shared":e.workspace_shared})).collect::<Vec<_>>(),
+                "threads":threads}))
+        }
         Operation::Environments => {
             let environments = client.list_saved_environments().await.map_err(read_error)?;
             Ok(json!(environments.into_iter().map(|e|json!({"id":e.id,"name":e.name,"workspace_shared":e.workspace_shared})).collect::<Vec<_>>()))
@@ -204,10 +213,36 @@ async fn run(request: Request) -> Result<Value> {
     if matches!(&request.operation, Operation::Health) {
         return Ok(json!({"protocol":1,"upstream":"8cae463a69aced7705440acaaa9c9cba2d36e056"}));
     }
-    let login = request.credentials.ok_or(Failure("login_required"))?;
-    let credentials = cloud::Credentials::new(&login.bearer_token,&login.account_id).map_err(|_|Failure("invalid_credentials"))?;
-    drop(login);
-    let factory = HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault);
+    let (credentials, factory) = match request.credentials {
+        Some(login) => {
+            let credentials = cloud::Credentials::new(&login.bearer_token,&login.account_id)
+                .map_err(|_|Failure("invalid_credentials"))?;
+            (credentials, HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault))
+        }
+        None => {
+            // Resolve the same official configuration and account in the selected
+            // Codex runtime. Never export access or refresh tokens to Android.
+            let config = codex_core::config::Config::load_with_cli_overrides(vec![]).await
+                .map_err(|_|Failure("cloud_auth_config_unavailable"))?;
+            let base = config.chatgpt_base_url.trim_end_matches('/');
+            if !matches!(base, "https://chatgpt.com/backend-api" | "https://chatgpt.com" |
+                "https://chat.openai.com/backend-api" | "https://chat.openai.com") {
+                return Err(Failure("unsupported_cloud_auth_origin"));
+            }
+            let manager = codex_login::AuthManager::shared_for_auxiliary_client(config.auth_config()).await
+                .map_err(|_|Failure("cloud_auth_unavailable"))?;
+            let (auth, factory) = manager.auth_with_http_client_factory().await
+                .ok_or(Failure("login_required"))?;
+            if !matches!(&auth, codex_login::CodexAuth::Chatgpt(_) | codex_login::CodexAuth::ChatgptAuthTokens(_)) {
+                return Err(Failure("chatgpt_login_required"));
+            }
+            let token = auth.get_token().map_err(|_|Failure("cloud_auth_unavailable"))?;
+            let account = auth.get_account_id().ok_or(Failure("cloud_account_required"))?;
+            let credentials = cloud::Credentials::new(&token,&account)
+                .map_err(|_|Failure("invalid_credentials"))?;
+            (credentials, factory)
+        }
+    };
     let client = cloud::Client::new(&factory,ORIGIN,credentials).map_err(|_|Failure("client_initialization_failed"))?;
     dispatch(&client,request.operation).await
 }

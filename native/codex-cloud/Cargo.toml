@@ -8,6 +8,8 @@ license = "Apache-2.0"
 # Keep the provider independent from native/runtime-core and the Android ABI.
 # Both crates come from the same exact official source revision.
 [dependencies]
+codex-core = { git = "https://github.com/openai/codex.git", rev = "8cae463a69aced7705440acaaa9c9cba2d36e056" }
+codex-login = { git = "https://github.com/openai/codex.git", rev = "8cae463a69aced7705440acaaa9c9cba2d36e056" }
 codex-cloud-client = { git = "https://github.com/openai/codex.git", rev = "8cae463a69aced7705440acaaa9c9cba2d36e056" }
 codex-http-client = { git = "https://github.com/openai/codex.git", rev = "8cae463a69aced7705440acaaa9c9cba2d36e056" }
 futures = "0.3"

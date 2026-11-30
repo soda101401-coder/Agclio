@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicReference
 class NativeCodexCloudClient(
     private val runtime: RuntimeEnvironment,
     private val executable: String,
+    private val environment: Map<String, String> = emptyMap(),
 ) {
     init {
         require(File(executable).isAbsolute) { "Cloud helper requires an absolute executable path" }
@@ -49,7 +50,7 @@ class NativeCodexCloudClient(
                 try {
                     require(request.size <= 1024 * 1024) { "Cloud request exceeds protocol limit" }
                     val execution = runtime.startStdioProcess(
-                        listOf(executable), runtime.homePath, redirectErrorStream = false
+                        listOf(executable), runtime.homePath, overrides = environment, redirectErrorStream = false
                     )
                     handle = execution
                     active.set(execution)
