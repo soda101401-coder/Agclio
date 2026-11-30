@@ -6,7 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** A session-directed message is not a human prompt. IDs are scoped to a transcript. */
-internal data class AcpSessionMessage(val messageId: String, val fields: JsonObject)
+data class AcpSessionMessage(val messageId: String, val fields: JsonObject)
 
 /** Ordered per-session message projection, shared by live and replay receivers. */
 internal class AcpSessionMessages(private val sessionId: String) {

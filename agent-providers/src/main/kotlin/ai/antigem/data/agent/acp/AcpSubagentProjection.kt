@@ -1,0 +1,132 @@
+package ai.antigem.data.agent.acp
+
+import ai.antigem.domain.model.ChatMessage
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/** Read-only native transcript; its IDs are not application conversation IDs. */
+data class AcpNativeChildSession(
+    val sessionId: String,
+    val parentId: String,
+    val metadata: JsonObject,
+    val entries: List<AcpNativeChildEntry>,
+    val historicalUpdates: Map<String, JsonObject>,
+    val currentUpdates: Map<String, JsonObject>,
+    val connected: Boolean,
+)
+
+sealed interface AcpNativeChildEntry {
+    data class Message(val message: ChatMessage) : AcpNativeChildEntry
+    data class Directed(val message: AcpSessionMessage) : AcpNativeChildEntry
+}
+
+/** Compose the existing connection registry and per-session message projection.
+ * The transport reader calls this on Main in notification order.
+ * No child event is passed to the root chat reducer.
+ */
+internal class AcpSubagentProjection(
+    private val rootId: String,
+    private var setup: AcpChildSetup,
+    private val reduce: (String, MutableList<ChatMessage>, JsonObject, Boolean) -> Unit,
+) {
+    val registry = AcpSubagentRegistry(rootId, setup)
+    private val rootMessages = AcpSessionMessages(rootId)
+    private class Transcript(id: String) {
+        val messages = mutableListOf<ChatMessage>()
+        val directed = AcpSessionMessages(id)
+        // Prefixes keep the locally generated chat IDs and protocol message IDs separate.
+        val order = mutableListOf<Pair<Boolean, String>>()
+        val historical = linkedMapOf<String, JsonObject>()
+        val current = linkedMapOf<String, JsonObject>()
+        var breakBeforeNext = false
+
+        fun entries(): List<AcpNativeChildEntry> {
+            val chatById = messages.associateBy { it.id }
+            val directedById = directed.snapshot().associateBy { it.messageId }
+            return order.mapNotNull { (isDirected, id) ->
+                if (isDirected) directedById[id]?.let { AcpNativeChildEntry.Directed(it) }
+                else chatById[id]?.let { AcpNativeChildEntry.Message(it) }
+            }
+        }
+    }
+    private val children = linkedMapOf<String, Transcript>()
+
+    fun completeSetup() {
+        registry.completeSetup()
+        setup = AcpChildSetup.LIVE
+    }
+
+    fun failSetup() {
+        registry.failSetup()
+        children.clear()
+    }
+
+    fun rootDirectedMessages(): List<AcpSessionMessage> = rootMessages.snapshot()
+
+    fun snapshot(): List<AcpNativeChildSession> = registry.snapshot().mapNotNull { child ->
+        val transcript = children[child.sessionId] ?: return@mapNotNull null
+        val live = setup == AcpChildSetup.LIVE
+        AcpNativeChildSession(
+            child.sessionId, child.parentId,
+            if (live) child.metadata else JsonObject(child.metadata - setOf("state", "capabilities")),
+            transcript.entries(), transcript.historical.toMap(),
+            if (live) transcript.current.toMap() else emptyMap(), live,
+        )
+    }
+
+    /** Returns true if this is a subagent/directed-message event owned by this projection.
+     * Unknown sessions and malformed announcements never grant identity.
+     */
+    fun accept(envelope: JsonObject): Boolean {
+        if (envelope["method"] != JsonPrimitive("session/update")) return false
+        val params = envelope["params"] as? JsonObject ?: return false
+        val id = params.string("sessionId") ?: return false
+        val event = params["update"] as? JsonObject ?: return false
+        val type = event.string("sessionUpdate") ?: return false
+        if (type == "subagent_update") {
+            if (registry.announce(envelope)) {
+                val child = event.string("sessionId") ?: return true
+                val transcript = children.getOrPut(child) { Transcript(child) }
+                if ((event["state"] as? JsonObject)?.string("state") == "idle") transcript.breakBeforeNext = true
+            }
+            return true
+        }
+        if (!registry.owns(id)) return false
+        if (id == rootId) {
+            if (type !in setOf("session_message", "session_message_chunk")) return false
+            rootMessages.accept(envelope)
+            return true
+        }
+        val transcript = children[id] ?: return true
+        when (type) {
+            "session_message", "session_message_chunk" -> {
+                if (transcript.directed.accept(envelope)) {
+                    val messageId = event.string("messageId") ?: return true
+                    val key = true to messageId
+                    if (key !in transcript.order) transcript.order += key
+                }
+            }
+            "config_option_update", "current_mode_update", "session_info_update", "usage_update" -> {
+                val updates = if (setup == AcpChildSetup.LOAD) transcript.historical else transcript.current
+                updates[type] = event
+            }
+            "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan" -> {
+                val count = transcript.messages.size
+                reduce(id, transcript.messages, event, transcript.breakBeforeNext || transcript.order.lastOrNull()?.first == true)
+                for (message in transcript.messages.drop(count)) {
+                    transcript.order += false to message.id
+                    transcript.breakBeforeNext = false
+                }
+            }
+        }
+        return true
+    }
+
+    private fun JsonObject.string(key: String): String? =
+        (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+}
+
+/** Connection loss invalidates live state and config without inventing a final outcome. */
+internal fun AcpNativeChildSession.disconnected(): AcpNativeChildSession =
+    copy(metadata = JsonObject(metadata - setOf("state", "capabilities")),
+        historicalUpdates = historicalUpdates + currentUpdates, currentUpdates = emptyMap(), connected = false)

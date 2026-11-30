@@ -94,6 +94,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val approvals: List<Approval> = emptyList(),
         val turnPhase: AgentRunPhase = AgentRunPhase.IDLE,
         val elicitations: List<Elicitation> = emptyList(),
+        val nativeChildren: List<AcpNativeChildSession> = emptyList(),
+        val nativeSessionMessages: List<AcpSessionMessage> = emptyList(),
     ) {
         val approval: Approval? get() = approvals.firstOrNull()
 
@@ -176,6 +178,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         var pendingSessionUpdates: List<JsonObject>? = null
         // Live events after the ordered setup response must not enter LOAD history.
         var pendingLiveSessionUpdates: MutableList<JsonObject>? = null
+        var subagents: AcpSubagentProjection? = null
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -1239,6 +1242,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun disconnect(id: String) {
         cancelApprovals(id)
         val executor = executors.remove(id) ?: return
+        executor.subagents = null
+        change(id) { it.copy(nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
         executor.idleClose?.cancel()
         executor.steering?.cancel()
         executor.turn?.cancel()
@@ -1347,6 +1352,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val conversation = record.conversation
         if (record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
         val revision = ++executor.connectionRevision
+        executor.subagents = null
+        change(id) { it.copy(nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
         val runtime = RuntimeEnvironments.current(app)
         val directory = resolveDirectory(selectedDirectory(conversation), runtime)
         val connection = withContext(NonCancellable + Dispatchers.IO) {
@@ -1367,7 +1374,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 onClosed = { scope.launch {
                     if (executors[id] === executor && executor.connectionRevision == revision) {
                         cancelApprovals(id)
-                        change(id) { it.copy(connected = false, canSteer = false) }
+                        executor.subagents = null
+                        change(id) { it.copy(connected = false, canSteer = false,
+                            nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
                     }
                 } },
             )
@@ -1414,8 +1423,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             // RESUME does not replay history. Keep its early events for the live reducer.
             // LOAD replays until its successful response, which is observed on the
             // transport reader before any following notification.
-            if (record.provider.id == "agy" && executor.restoring && !client.canLoadSession) {
-                executor.pendingLiveSessionUpdates = mutableListOf()
+            if (record.provider.id == "agy" && executor.restoring) {
+                executor.subagents = newSubagentProjection(conversation.sessionId,
+                    if (client.canLoadSession) AcpChildSetup.LOAD else AcpChildSetup.RESUME)
+                if (!client.canLoadSession) executor.pendingLiveSessionUpdates = mutableListOf()
             }
             val onSetupResponse: suspend (JsonObject) -> Unit = { response ->
                 withContext(Dispatchers.Main.immediate) {
@@ -1426,6 +1437,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     require(!returnedId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
                     check(record.provider.id != "agy" || !executor.restoring || returnedId == conversation.sessionId) {
                         "AGY 恢复返回了不同的原生会话标识"
+                    }
+                    if (record.provider.id == "agy") {
+                        val projection = executor.subagents ?: newSubagentProjection(returnedId, AcpChildSetup.NEW)
+                            .also { executor.subagents = it }
+                        projection.completeSetup()
                     }
                     if (executor.pendingLiveSessionUpdates == null) executor.pendingLiveSessionUpdates = mutableListOf()
                 }
@@ -1472,6 +1488,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.pendingLiveSessionUpdates = null
             executor.restoring = false
             executor.client = client
+            publishSubagents(id, executor)
             // Publish the native identity and reconcile history first. The live
             // queue then goes through the ordinary reducer in transport order.
             for (envelope in pendingUpdates + pendingLiveUpdates) {
@@ -1486,6 +1503,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     (failure is AcpRpcException && rpcCode(failure) == -32000)
                 if (needsLogin) publishAgyAccount(accountSnapshot(client, runtime.id, null, "unauthenticated"))
             }
+            executor.subagents?.failSetup()
+            executor.subagents = null
             client.close()
             throw failure
         } finally {
@@ -1599,6 +1618,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
         val params = envelope.obj("params")
         val update = params?.obj("update")
+        // Child identity and messages must be reduced on arrival, before the
+        // root setup buffer; announcements must precede later child requests.
+        if (executor.subagents?.accept(envelope) == true) {
+            if (executor.pendingLiveSessionUpdates == null && !executor.restoring) publishSubagents(id, executor)
+            return
+        }
         if (envelope.str("method") == "session/update" && executor.pendingLiveSessionUpdates != null) {
             executor.pendingLiveSessionUpdates?.add(envelope)
             return
@@ -1689,7 +1714,18 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
-    private fun replay(id: String, history: MutableList<ChatMessage>, update: JsonObject, routeNativeTools: Boolean) {
+    private fun newSubagentProjection(rootId: String, setup: AcpChildSetup) =
+        AcpSubagentProjection(rootId, setup) { sessionId, history, event, startNew ->
+            replay(sessionId, history, event, routeNativeTools = true, startNew = startNew)
+        }
+
+    private fun publishSubagents(id: String, executor: Executor) {
+        val projection = executor.subagents ?: return
+        change(id) { it.copy(nativeChildren = projection.snapshot(), nativeSessionMessages = projection.rootDirectedMessages()) }
+    }
+
+    private fun replay(id: String, history: MutableList<ChatMessage>, update: JsonObject, routeNativeTools: Boolean,
+        startNew: Boolean = false) {
         if (routeNativeTools) {
             val owner = acpToolUpdateOwnerIndex(history, update, 0)
             if (owner >= 0) {
@@ -1705,7 +1741,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan" -> MessageRole.ASSISTANT
             else -> return
         }
-        if (history.lastOrNull()?.role != role) {
+        if (startNew || history.lastOrNull()?.role != role) {
             history += ChatMessage(conversationId = id, role = role, content = "", isStreaming = role == MessageRole.ASSISTANT)
         }
         if (role == MessageRole.USER) {
