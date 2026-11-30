@@ -133,7 +133,8 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             } else if (idle && inspected?.state == "NOT_INSTALLED" && canInstall) {
                 actions.add(stringResource(R.string.linux_independent_install) to { LinuxEnvironmentManager.start(context, selected) })
             } else if (inspected != null && !interrupted) {
-                if (installed && supported && inspected.state in setOf("INSTALLED", "OLD_IMAGE", "IN_USE")) {
+                if (installed && supported && inspected.tickets.isEmpty() &&
+                    inspected.state in setOf("INSTALLED", "OLD_IMAGE", "IN_USE")) {
                     actions.add(stringResource(R.string.linux_independent_open) to {
                         LocalTerminalManager.openStandaloneLinuxTerminal(context, selected, checkNotNull(openPolicy))
                         onOpenTerminal()

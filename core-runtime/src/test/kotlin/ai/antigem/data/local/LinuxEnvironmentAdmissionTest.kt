@@ -45,6 +45,19 @@ class LinuxEnvironmentAdmissionTest {
         assertEquals("IDLE", LinuxEnvironmentLease.admissionDirectory(dir).state)
     }
 
+    @Test fun interruptedUnpublishedTicketDoesNotPoisonEnvironment() {
+        val dir = temporary.newFolder("lease")
+        val stage = java.io.File(dir, ".pending-execution-" + java.util.UUID.randomUUID())
+        stage.writeText("incomplete")
+        assertEquals("IDLE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+        LinuxEnvironmentLease.maintenanceDirectory(dir).use {
+            assertFalse(stage.exists())
+        }
+        val unknown = java.io.File(dir, ".pending-execution-not-a-ticket")
+        unknown.writeText("unknown")
+        assertEquals("UNCONFIRMED", LinuxEnvironmentLease.admissionDirectory(dir).state)
+    }
+
     @Test fun confirmedCleanupAllowsNewOwnerAndMaintenance() {
         val dir = temporary.newFolder("lease")
         val lease = LinuxEnvironmentLease.useDirectory(dir)

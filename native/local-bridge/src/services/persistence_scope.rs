@@ -62,6 +62,13 @@ fn check_maintenance(lease_root:&Path,id:&str)->io::Result<()>{
     }
     Ok(())
 }
+// Unpublished ticket stages cannot launch a runtime. Only the exact
+// Android-generated UUID name and a regular file are eligible for cleanup.
+fn unpublished_ticket(name:&str)->bool{
+    let Some(id)=name.strip_prefix(".pending-execution-") else{return false;};
+    id.len()==36 && id.bytes().enumerate().all(|(i,b)|
+        if matches!(i,8|13|18|23){b==b'-'}else{b.is_ascii_digit()||matches!(b,b'a'..=b'f')})
+}
 fn exclusive_leases(lease_root:&Path,selected:&str)->io::Result<Vec<fs::File>>{
     let mut ids=std::collections::BTreeSet::new();
     ids.insert(selected.to_owned());
@@ -80,6 +87,10 @@ fn exclusive_leases(lease_root:&Path,selected:&str)->io::Result<Vec<fs::File>>{
         for entry in fs::read_dir(&dir)?{
             let entry=entry?;
             let name=entry.file_name();
+            if name.to_str().is_some_and(unpublished_ticket) && entry.file_type()?.is_file(){
+                fs::remove_file(entry.path())?;
+                continue;
+            }
             if name!="use.lock"&&name!="owner.lock"&&name!="dns.lock"{
                 return Err(io::Error::new(io::ErrorKind::WouldBlock,"unconfirmed runtime execution; recover execution tickets before restoring"));
             }

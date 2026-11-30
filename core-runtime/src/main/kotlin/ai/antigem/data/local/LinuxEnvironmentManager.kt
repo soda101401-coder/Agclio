@@ -438,7 +438,7 @@ object LinuxEnvironmentManager {
                 "Restored backup: base image is declared by the archive, not independently verified OCI provenance"
             } else null
             EnvironmentReport(state, image, distro.image, admission.state, transaction ?: problem ?: sourceDetail,
-                if (admission.state == "UNCONFIRMED") LinuxEnvironmentLease.diagnoseTickets(app, distro) else emptyList(),
+                if (admission.tickets.isNotEmpty()) LinuxEnvironmentLease.diagnoseTickets(app, distro, admission.tickets) else emptyList(),
                 runCatching { LinuxMaintenanceTransaction.environmentIdentity(app, distro) }.getOrNull())
         }
 

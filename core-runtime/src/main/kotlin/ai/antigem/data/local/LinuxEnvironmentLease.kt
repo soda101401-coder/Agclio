@@ -70,9 +70,23 @@ internal object LinuxEnvironmentLease {
         directory(context, distro)
     }
 
+    private val stagedTicketName = Regex("\\.pending-execution-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+    // A staged file cannot authorize a launch: the owner must first publish
+    // its locked, fully written inode under the final execution name.
+    private fun isStagedTicket(directory: File, name: String): Boolean =
+        stagedTicketName.matches(name) && Files.isRegularFile(File(directory, name).toPath(), NOFOLLOW_LINKS)
+
     private fun outstanding(directory: File): Set<String> =
         checkNotNull(directory.list()) { "Cannot inspect environment leases" }
-            .filter { it != "use.lock" && it != "owner.lock" && it != "dns.lock" }.toSet()
+            .filter { it != "use.lock" && it != "owner.lock" && it != "dns.lock" && !isStagedTicket(directory, it) }.toSet()
+
+    /** Called only with both environment locks held exclusively. */
+    private fun discardUnpublishedTickets(directory: File) {
+        checkNotNull(directory.list()).filter { isStagedTicket(directory, it) }.forEach {
+            Files.deleteIfExists(File(directory, it).toPath())
+        }
+    }
 
     class Use internal constructor(private val directory: File, private val ticket: String) : Closeable {
         private var armed = false
@@ -90,20 +104,27 @@ internal object LinuxEnvironmentLease {
             require(executor in setOf("proot", "crest"))
             check(unconfirmed(directory).isEmpty()) { "Unconfirmed prior execution; recover before launch" }
             val path = File(directory, ticket).toPath()
-            val channel = FileChannel.open(path, setOf(CREATE_NEW, READ, WRITE, NOFOLLOW_LINKS))
+            val stage = File(directory, ".pending-$ticket").toPath()
+            val channel = FileChannel.open(stage, setOf(CREATE_NEW, READ, WRITE, NOFOLLOW_LINKS))
             try {
                 val held = channel.tryLock() ?: throw IOException("Cannot claim execution ticket")
                 ticketLock = HeldLock(channel, held)
                 val data = java.nio.ByteBuffer.wrap("$transport\n$recordId\n$executor\n".toByteArray())
                 while (data.hasRemaining()) channel.write(data)
                 channel.force(true)
+                // Link the completed locked inode atomically without replacing
+                // another ticket. POSIX locks belong to the inode, not its name.
+                Files.createLink(path, stage)
                 liveTickets[path] = Ticket(transport, recordId, executor)
                 armed = true
             } catch (failure: Exception) {
-                // Even a partial ticket is preserved and cannot be admitted as
-                // a live execution. Do not reopen or remove it on uncertainty.
+                // arm has not returned; no supervisor may have been launched.
+                // A published ticket, if any, stays protected conservatively.
                 try { ticketLock?.close() ?: channel.close() } finally { ticketLock = null }
                 throw failure
+            } finally {
+                // Crash leftovers are removed under exclusive maintenance.
+                runCatching { Files.deleteIfExists(stage) }
             }
         }
         /** Only call after the Rust supervisor has exited and its terminal
@@ -244,8 +265,7 @@ internal object LinuxEnvironmentLease {
     /** A valid foreign ticket is live only while its exact inode is locked
      * by another JVM. A released lock is never cleanup proof; native recovery
      * still needs an inactive session lease and outer-supervisor attestation.
-     * A concurrent creation may be rejected transiently before its write is
-     * complete, but must not be mistaken for a live valid ticket. */
+     * Publication exposes only the completely written, already locked inode. */
     private fun unconfirmed(directory: File): List<String> = outstanding(directory).sorted().filter { name ->
         val path = File(directory, name).toPath()
         if (path in liveTickets) return@filter false
@@ -288,7 +308,7 @@ internal object LinuxEnvironmentLease {
      * Unknown or malformed ticket files conservatively retain evidence. */
     fun hasExecutionTicket(context: Context, id: String): Boolean = synchronized(lock) {
         LinuxTerminalRuntime.entries.any { distro ->
-            val dir = File(context.noBackupFilesDir, "linux-environment-leases-v1/${distro.container}")
+            val dir = File(context.noBackupFilesDir.canonicalFile, "linux-environment-leases-v1/${distro.container}")
             if (Files.notExists(dir.toPath(), NOFOLLOW_LINKS)) false
             else runCatching {
                 require(dir.canonicalFile == dir.absoluteFile && Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS))
@@ -323,9 +343,11 @@ internal object LinuxEnvironmentLease {
 
     /** A worker's terminal record does not by itself prove that the outer Rust
      * subreaper completed its final descendant cleanup. */
-    fun diagnoseTickets(context: Context, distro: LinuxTerminalRuntime): List<String> = synchronized(lock) {
+    fun diagnoseTickets(context: Context, distro: LinuxTerminalRuntime,
+        names: List<String>? = null): List<String> = synchronized(lock) {
         val dir = directory(context, distro)
-        outstanding(dir).sorted().take(64).map { name ->
+        val present = outstanding(dir)
+        (names?.filter { it in present } ?: present.sorted()).take(64).map { name ->
             val path = File(dir, name).toPath()
             runCatching {
                 require(name.matches(Regex("execution-[0-9a-f-]{36}")) &&
@@ -347,6 +369,7 @@ internal object LinuxEnvironmentLease {
         var use: HeldLock? = null
         try {
             use = acquire(File(dir, "use.lock"), false)
+            discardUnpublishedTickets(dir)
             check(allowTickets || outstanding(dir).isEmpty()) { "Unconfirmed prior execution; maintenance refused" }
             val holder = Holder(use, owner, true)
             holders[dir] = holder
