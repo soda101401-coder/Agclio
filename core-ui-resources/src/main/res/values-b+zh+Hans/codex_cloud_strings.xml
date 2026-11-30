@@ -35,7 +35,7 @@
     <string name="codex_native_cloud_pending">尚未连接</string>
     <string name="codex_native_cloud_readonly">选择已保存的云端环境以新建会话。云端会话与本地 Codex 独立。</string>
     <string name="codex_native_cloud_failed">云端连接或请求失败，请检查账户和原生组件。</string>
-    <string name="codex_native_cloud_history_order">云端历史，按时间倒序排列。</string>
+    <string name="codex_native_cloud_history_order">云端历史，按时间正序排列。</string>
     <string name="codex_native_cloud_no_history">未返回会话历史</string>
     <string name="codex_native_cloud_user">用户</string>
     <string name="codex_native_cloud_assistant">Codex</string>
@@ -52,4 +52,5 @@
     <string name="codex_native_cloud_send">发送至云端</string>
     <string name="codex_native_cloud_interrupt">中断云端任务</string>
     <string name="codex_native_cloud_interrupt_ack">服务端已确认中断请求，等待实际任务状态。</string>
+    <string name="codex_native_cloud_queued">消息已由云端服务排队，等待任务开始。</string>
 </resources>

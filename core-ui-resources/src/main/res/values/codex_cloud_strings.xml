@@ -35,7 +35,7 @@
     <string name="codex_native_cloud_pending">Not connected</string>
     <string name="codex_native_cloud_readonly">Choose a saved environment to start a cloud conversation. Cloud conversations remain separate from local Codex.</string>
     <string name="codex_native_cloud_failed">Cloud connection or request failed. Check the account and native component.</string>
-    <string name="codex_native_cloud_history_order">Cloud history, newest first.</string>
+    <string name="codex_native_cloud_history_order">Cloud history, oldest to newest.</string>
     <string name="codex_native_cloud_no_history">No history items returned</string>
     <string name="codex_native_cloud_user">User</string>
     <string name="codex_native_cloud_assistant">Codex</string>
@@ -52,4 +52,5 @@
     <string name="codex_native_cloud_send">Send to cloud</string>
     <string name="codex_native_cloud_interrupt">Interrupt cloud turn</string>
     <string name="codex_native_cloud_interrupt_ack">Interrupt acknowledged. Wait for the server to report the turn status.</string>
+    <string name="codex_native_cloud_queued">Message queued by the cloud service; wait for the turn to start.</string>
 </resources>

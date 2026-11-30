@@ -58,9 +58,7 @@ Start prepares a thread, which may only become discoverable after first message 
 The native source exposes account environment selection, model listing, paginated thread and
 item history, prewarm, activation, text submissions, interruption and Attach events. This
 initial adapter projects selected typed events and item summaries; unrecognized notifications
-and server requests are explicit unsupported markers, not approvals or success. Image input,
-full tool/approval mapping, shared thread access and the app's unified chat routing are not
-implemented. Remote cwd and file paths are display data, not local file paths.
+and server requests are explicit unsupported markers, not approvals or success. Image input, full tool/approval mapping, shared thread access and the app's unified chat-store routing are not implemented. Remote cwd and file paths are display data, not local file paths.
 
 ## Build gate
 
@@ -74,7 +72,7 @@ legacy task API.
 
 ## Android management integration
 
-Settings > Codex > Cloud Codex now uses the native catalog (saved environments and latest cloud threads, plus paginated read-only history bound to the same account and runtime generation). Legacy tasks are a separate opt-in management page without browser redirects. The native helper may resolve the selected runtime's existing official account configuration through the upstream Codex config/login manager, without returning tokens to Android. The helper must be explicitly deployed by the component owner at the selected runtime's `~/.local/bin/agclio-codex-cloud`; Android packaging, live chat routing and authenticated device verification remain separate gates. No automatic fallback to legacy tasks or browser.
+Settings > Codex > Cloud Codex now uses the native catalog (saved environments and latest cloud threads, plus paginated read-only history bound to the same account and runtime generation). Legacy tasks are a separate opt-in management page without browser redirects. The native helper resolves the selected runtime's existing official account configuration through the upstream Codex config/login manager, without returning tokens to Android. The helper must be explicitly deployed by the component owner using the runtime-specific deployment below. Native workspace conversation UI is implemented; unified chat-store routing and authenticated device verification remain separate gates. No automatic fallback to legacy tasks or browser.
 
 ## Native conversation entry and deployment
 

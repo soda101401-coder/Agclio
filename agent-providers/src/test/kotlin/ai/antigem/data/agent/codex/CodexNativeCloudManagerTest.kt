@@ -39,4 +39,14 @@ class CodexNativeCloudManagerTest {
         assertEquals("message_1", history.items.single().clientId)
         assertEquals("hello", history.items.single().text)
     }
+
+    @Test fun reconcilesActiveTurnFromDurableHistory() {
+        val data = Json.parseToJsonElement("""{"thread_id":"thread_1","data":[{"id":"turn_2","status":"in_progress"},{"id":"turn_1","status":"completed"}]}""").jsonObject
+        assertEquals("turn_2", CodexNativeCloudManager.parseTurnState(data, "thread_1").activeTurnId)
+    }
+
+    @Test fun completedTurnDoesNotRemainActive() {
+        val data = Json.parseToJsonElement("""{"thread_id":"thread_1","data":[{"id":"turn_1","status":"completed"}]}""").jsonObject
+        assertNull(CodexNativeCloudManager.parseTurnState(data, "thread_1").activeTurnId)
+    }
 }

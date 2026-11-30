@@ -660,8 +660,9 @@ internal fun ChatWorkspacePicker(
     val cloudError by ai.antigem.data.agent.agy.AgyCloud.error.collectAsState()
     val chatCloudId = if (!isPaseoChat && isAgyChat) currentConv?.cloudProjectId ?: cloudSelectedId else null
     val cloudAvailable = !isPaseoChat && isAgyChat && cloudEnabled
+    val defaultAgent by viewModel.newChatAgent.collectAsState()
     val nativeCodex = !isPaseoChat && currentConv?.acpProvider == null &&
-        (currentConv?.agent ?: viewModel.newChatAgent.value) == ai.antigem.domain.model.AgentKind.CODEX
+        (currentConv?.agent ?: defaultAgent) == ai.antigem.domain.model.AgentKind.CODEX
     var showCodexCloud by remember { mutableStateOf(false) }
     val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = if (nativeCodex) {
         {

@@ -28,8 +28,11 @@ class CodexNativeCloudManager(context: Context) {
     data class HistoryItem(val kind: String, val text: String, val clientId: String? = null)
     data class HistoryPage(val items: List<HistoryItem>, val nextCursor: String?)
 
-    class Session internal constructor(val thread: Thread, internal val catalog: Catalog, val prepared: Boolean)
+    class Session internal constructor(val thread: Thread, internal val catalog: Catalog, val prepared: Boolean) {
+        @Volatile internal var needsActivation: Boolean = !prepared
+    }
     data class Admission(val turnId: String?, val kind: String)
+    data class TurnState(val activeTurnId: String?)
     data class LiveEvent(val kind: String, val turnId: String? = null, val text: String? = null)
     class PendingSubmission : IllegalStateException()
     class Unavailable : IllegalStateException()
@@ -57,7 +60,8 @@ class CodexNativeCloudManager(context: Context) {
 
     private suspend fun request(operation: JsonObject, catalog: Catalog? = null): Pair<JsonObject, Long> {
         val (client, generation) = client(catalog)
-        val result = withTimeout(180_000L) {
+        val timeout = if (operation.string("type") == "catalog") 330_000L else 180_000L
+        val result = withTimeout(timeout) {
             client.call(operation, expectedAccountId = catalog?.accountId)
         }
         checkGeneration(generation)
@@ -91,8 +95,17 @@ class CodexNativeCloudManager(context: Context) {
         }, session.catalog)
         val page = parseHistory(data, session.thread.id)
         val pending = pendingId(session)
-        if (pending != null && page.items.any { it.clientId == pending }) clearPending(session, pending)
+        if (pending != null && page.items.any { it.clientId == pending }) {
+            withContext(Dispatchers.IO) { clearPending(session, pending) }
+        }
         return page
+    }
+
+    suspend fun turnState(session: Session): TurnState {
+        val (data, _) = request(buildJsonObject {
+            put("type", "turns"); put("thread_id", session.thread.id)
+        }, session.catalog)
+        return parseTurnState(data, session.thread.id)
     }
 
     // The durable journal records only an account/thread-scoped client message ID.
@@ -124,15 +137,22 @@ class CodexNativeCloudManager(context: Context) {
         // For existing threads activate only on an explicit send, not when opening history.
         // Prewarm already returned the initial configuration for a new thread.
         try {
-            if (!session.prepared) request(buildJsonObject {
+            if (session.needsActivation) request(buildJsonObject {
                 put("type", "activate"); put("thread_id", session.thread.id)
             }, session.catalog)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (failure: Exception) {
+        } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+            clearPending(session, id)
+            throw timeout
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            // Cancellation during activation occurs before message dispatch.
+            clearPending(session, id)
+            throw cancelled
+        } catch (failure: Exception) {
             // No user-message RPC was dispatched.
             clearPending(session, id)
             throw failure
         }
+        session.needsActivation = true
         val (data, _) = request(buildJsonObject {
             put("type", "send"); put("thread_id", session.thread.id)
             put("message_id", id); put("text", text)
@@ -200,6 +220,15 @@ class CodexNativeCloudManager(context: Context) {
                 parseThread(thread)
             }.distinctBy { it.id }
             return Catalog(environments, threads, account, generation)
+        }
+
+        internal fun parseTurnState(data: JsonObject, threadId: String): TurnState {
+            check(data.string("thread_id") == threadId) { "invalid_turn_scope" }
+            val entries = data["data"] as? JsonArray ?: error("invalid_turns")
+            val active = entries.map { it as? JsonObject ?: error("invalid_turn") }.firstOrNull {
+                it.string("status") == "in_progress"
+            }
+            return TurnState(active?.let { it.string("id") ?: error("invalid_active_turn") })
         }
 
         internal fun parseHistory(data: JsonObject, threadId: String): HistoryPage {

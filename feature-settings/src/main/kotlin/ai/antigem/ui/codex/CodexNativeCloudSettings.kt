@@ -108,7 +108,10 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
                                 startBusy = true
                                 error = null
                                 scope.launch {
-                                    try { selected = manager.start(data, env.id) }
+                                    try {
+                                        val session = manager.start(data, env.id)
+                                        if (catalog === data && enabled && account != null) selected = session
+                                    } catch (_: TimeoutCancellationException) { error = R.string.codex_native_cloud_start_unknown }
                                     catch (cancelled: CancellationException) { throw cancelled }
                                     catch (_: Exception) { error = R.string.codex_native_cloud_start_unknown }
                                     finally { startBusy = false }
@@ -170,6 +173,9 @@ private fun CodexCloudConversation(
     var connected by remember(session) { mutableStateOf(false) }
     var attachRevision by remember(session) { mutableIntStateOf(0) }
     var activeTurn by remember(session) { mutableStateOf<String?>(null) }
+    var stateKnown by remember(session) { mutableStateOf(session.prepared) }
+    var eventRevision by remember(session) { mutableIntStateOf(0) }
+    var awaitingQueued by remember(session) { mutableStateOf(false) }
     var liveText by remember(session) { mutableStateOf("") }
     var unsupported by remember(session) { mutableStateOf(false) }
     var interrupted by remember(session) { mutableStateOf(false) }
@@ -189,7 +195,18 @@ private fun CodexCloudConversation(
             val page = manager.history(session, requested)
             items = if (requested == null) page.items else items + page.items
             next = page.nextCursor?.takeUnless { it == requested }
+            val wasPending = pending
             pending = manager.pendingId(session) != null
+            if (wasPending && !pending) draft = ""
+            if (requested == null) {
+                val before = eventRevision
+                val state = manager.turnState(session)
+                if (before == eventRevision) {
+                    activeTurn = state.activeTurnId
+                    stateKnown = true
+                    if (state.activeTurnId != null) awaitingQueued = false
+                }
+            }
         } catch (_: TimeoutCancellationException) { failed = true }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { if (!reconcileScope(failure)) failed = true }
@@ -202,19 +219,19 @@ private fun CodexCloudConversation(
             manager.live(session).collect { event ->
                 when (event.kind) {
                     "attached" -> { connected = true; refreshHistory() }
-                    "turn_started" -> { activeTurn = event.turnId; liveText = ""; unsupported = false }
+                    "turn_started" -> { eventRevision++; activeTurn = event.turnId; stateKnown = true; awaitingQueued = false; liveText = ""; unsupported = false; interrupted = false }
                     "agent_message_delta" -> { liveText = (liveText + event.text.orEmpty()).takeLast(80_000) }
                     "turn_completed" -> {
-                        if (activeTurn == event.turnId || activeTurn == null) activeTurn = null
+                        eventRevision++
+                        if (activeTurn == event.turnId || activeTurn == null) { activeTurn = null; stateKnown = true; awaitingQueued = false }
                         liveText = ""; refreshHistory()
                     }
                     "unsupported_server_request", "unmapped_notification" -> unsupported = true
-                    "item_completed" -> refreshHistory()
                 }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { if (!reconcileScope(failure)) failed = true }
-        finally { connected = false }
+        finally { connected = false; if (submitted) stateKnown = false }
     }
 
     SettingsSubPage(title = session.thread.title, onBack = onBack) {
@@ -227,6 +244,7 @@ private fun CodexCloudConversation(
                 })
         }
         if (unsupported) DsHintBanner(text = stringResource(R.string.codex_native_cloud_unsupported))
+        if (awaitingQueued) DsHintBanner(text = stringResource(R.string.codex_native_cloud_queued))
         if (pending) DsHintBanner(text = stringResource(R.string.codex_native_cloud_unknown), tone = DsStatusTone.DANGER)
         if (interrupted) DsHintBanner(text = stringResource(R.string.codex_native_cloud_interrupt_ack))
         if (loading) DsLoadingRow(stringResource(R.string.shared_tools_working))
@@ -257,25 +275,34 @@ private fun CodexCloudConversation(
         DsTextField(value = draft, onValueChange = { draft = it }, label = stringResource(R.string.codex_cloud_prompt),
             enabled = !sending && !pending, singleLine = false, minLines = 3)
         DsButton(text = stringResource(R.string.codex_native_cloud_send),
-            enabled = draft.isNotBlank() && !sending && !pending && activeTurn == null,
+            enabled = draft.isNotBlank() && !sending && !pending && stateKnown && !awaitingQueued && activeTurn == null,
             kind = DsButtonKind.PRIMARY, modifier = Modifier.fillMaxWidth(), onClick = {
-                if (!sending && !pending && draft.isNotBlank()) {
+                if (!sending && !pending && stateKnown && !awaitingQueued && activeTurn == null && draft.isNotBlank()) {
                     sending = true; failed = false; interrupted = false
                     val message = draft
+                    val before = eventRevision
                     scope.launch {
                         try {
                             val receipt = manager.send(session, message)
                             draft = ""
-                            activeTurn = receipt.turnId
+                            if (before == eventRevision) {
+                                activeTurn = receipt.turnId
+                                stateKnown = receipt.turnId != null
+                                awaitingQueued = receipt.kind == "queued"
+                            }
                             submitted = true
                             refreshHistory()
                             if (!connected) attachRevision++
+                        } catch (_: TimeoutCancellationException) {
+                            failed = true
+                            pending = manager.pendingId(session) != null
+                            if (pending) { submitted = true; stateKnown = false; refreshHistory() }
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (failure: Exception) {
                             if (!reconcileScope(failure)) {
                                 failed = true
                                 pending = manager.pendingId(session) != null
-                                if (pending) { submitted = true; refreshHistory() }
+                                if (pending) { submitted = true; stateKnown = false; refreshHistory() }
                             }
                         } finally { sending = false }
                     }
@@ -288,8 +315,9 @@ private fun CodexCloudConversation(
                     sending = true
                     scope.launch {
                         try { manager.interrupt(session, turn); interrupted = true; refreshHistory() }
+                        catch (_: TimeoutCancellationException) { failed = true; refreshHistory() }
                         catch (cancelled: CancellationException) { throw cancelled }
-                        catch (failure: Exception) { if (!reconcileScope(failure)) failed = true }
+                        catch (failure: Exception) { if (!reconcileScope(failure)) { failed = true; refreshHistory() } }
                         finally { sending = false }
                     }
                 }
