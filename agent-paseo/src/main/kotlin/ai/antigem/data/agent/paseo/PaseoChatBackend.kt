@@ -91,9 +91,6 @@ class PaseoChatBackend(
     val workspaces = _workspaces.asStateFlow()
     private val _hosts = MutableStateFlow<List<PaseoHost>>(emptyList())
     val hosts = _hosts.asStateFlow()
-    private val _runningAgentIds = MutableStateFlow<Set<String>>(emptySet())
-    val isStreaming = combine(store.currentConversation, _runningAgentIds) { conv, running -> conv?.id in running }
-        .stateIn(scope, SharingStarted.Eagerly, false)
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
     private val _submissions = MutableStateFlow<Map<String, PaseoSubmission>>(emptyMap())
@@ -131,6 +128,11 @@ class PaseoChatBackend(
     val permissions = _permissions.asStateFlow()
     private val submittedPermissions = java.util.concurrent.ConcurrentHashMap<String, Any>()
     private val turnPhases = MutableStateFlow<Map<String, AgentRunPhase>>(emptyMap())
+    val isStreaming = combine(store.currentConversation, conversations, turnPhases) { conv, listed, phases ->
+        conv?.takeIf { it.paseo }?.id?.let { id ->
+            listed.firstOrNull { it.id == id }?.isRunning ?: (phases[id]?.isActive == true)
+        } ?: false
+    }.stateIn(scope, SharingStarted.Eagerly, false)
     val runStates = combine(conversations, permissions, turnPhases, connected) { conversations, permissions, phases, connected ->
         val awaitingPermission = permissions.values.mapTo(HashSet()) { it.agentId }
         conversations.associate { conversation ->
@@ -371,8 +373,7 @@ class PaseoChatBackend(
             submittedPermissions.clear()
             turnPhases.value = emptyMap()
             _activities.value = emptyMap()
-            _runningAgentIds.value = emptySet()
-                timelineReplicas.clear()
+            timelineReplicas.clear()
             currentId = null
             if (store.currentConversation.value?.paseo == true) {
                 store.currentConversation.value = null
@@ -1301,7 +1302,11 @@ class PaseoChatBackend(
                 val loaded = if (hasMore) entries.values + _conversations.value.filterNot { it.id in entries }
                     else entries.values
                 _conversations.value = loaded.sortedByDescending { it.updatedAt }
-                _runningAgentIds.value = loaded.filter { it.isRunning }.mapTo(HashSet()) { it.id }
+                turnPhases.update { phases -> phases.filter { (id, phase) ->
+                    val listed = entries[id]
+                    if (listed != null) !listed.isRunning && !phase.isActive && listed.runStatus !in setOf("error", "closed")
+                    else hasMore
+                } }
             }
             _teamDirectoryReady.value = true
             val mapped = _conversations.value
@@ -1640,7 +1645,7 @@ class PaseoChatBackend(
                 replica.messages.clear()
                 replica.messages.addAll(messages)
                 replica.revision++
-                if (id in _runningAgentIds.value && replica.messages.lastOrNull()?.role == MessageRole.ASSISTANT) {
+                if (isAgentRunning(id) && replica.messages.lastOrNull()?.role == MessageRole.ASSISTANT) {
                     val last = replica.messages.lastIndex
                     replica.messages[last] = replica.messages[last].copy(isStreaming = true)
                 }
@@ -1650,7 +1655,7 @@ class PaseoChatBackend(
                 for (row in pending) {
                     when (replica.position?.classify(row.position)) {
                         TimelineDelivery.APPLY -> {
-                            applyTimelineRow(id, replica.messages, row, live = id in _runningAgentIds.value)
+                            applyTimelineRow(id, replica.messages, row, live = isAgentRunning(id))
                             replica.position = row.position
                         }
                         TimelineDelivery.RECOVER -> if (row.position.epoch == epoch) {
@@ -1697,7 +1702,6 @@ class PaseoChatBackend(
                 else -> phases
             }
         }
-        setAgentRunning(conv.id, conv.isRunning)
         val pending = agent.optJSONArray("pendingPermissions")
         val server = client.serverId
         if (pending != null && server != null) {
@@ -1743,8 +1747,18 @@ class PaseoChatBackend(
         }
     }
 
+    private fun isAgentRunning(id: String): Boolean =
+        _conversations.value.firstOrNull { it.id == id }?.isRunning ?: (turnPhases.value[id]?.isActive == true)
+
     private fun setAgentRunning(id: String, running: Boolean) {
-        _runningAgentIds.value = if (running) _runningAgentIds.value + id else _runningAgentIds.value - id
+        _conversations.update { list ->
+            if (list.none { it.id == id && it.isRunning != running }) list
+            else list.map { if (it.id == id) it.copy(isRunning = running) else it }
+        }
+        store.currentConversation.update { current ->
+            if (current?.paseo == true && current.id == id && current.isRunning != running)
+                current.copy(isRunning = running) else current
+        }
     }
 
     private fun descendants(root: String): List<String> {

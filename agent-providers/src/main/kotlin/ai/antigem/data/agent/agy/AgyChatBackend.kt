@@ -35,6 +35,7 @@ import java.util.UUID
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.domain.model.PendingToolApproval
 import kotlinx.coroutines.CoroutineScope
 
@@ -661,6 +662,17 @@ class AgyChatBackend(
     @Volatile private var currentAssistantMsgId: String? = null
     @Volatile private var currentTrajectoryId: String = ""
 
+    private fun clearHubRunningState() {
+        _conversations.update { chats ->
+            if (chats.none { it.isRunning }) chats
+            else chats.map { if (it.isRunning) it.copy(isRunning = false) else it }
+        }
+        _currentConversation.update { chat ->
+            if (chat?.agent == AgentKind.AGY && chat.acpProvider == null && !chat.paseo && chat.isRunning)
+                chat.copy(isRunning = false) else chat
+        }
+    }
+
     /** Starts hub monitoring, conversation sync and auth checks (formerly ChatViewModel.init). */
     fun start() {
         // 1. Hub status live monitoring via WebSocket
@@ -708,12 +720,7 @@ class AgyChatBackend(
                             "stopped" -> {
                                 _isServerOnline.value = false
                                 if (!native) _isBridgeOnline.value = true
-                                if (_conversations.value.any { it.isRunning }) {
-                                    _conversations.value = _conversations.value.map { if (it.isRunning) it.copy(isRunning = false) else it }
-                                }
-                                _currentConversation.value?.takeIf {
-                                    it.agent == AgentKind.AGY && it.acpProvider == null && !it.paseo && it.isRunning
-                                }?.let { _currentConversation.value = it.copy(isRunning = false) }
+                                clearHubRunningState()
                             }
                         }
                     }
@@ -1024,12 +1031,7 @@ class AgyChatBackend(
                     }
                     android.util.Log.e("ChatViewModel", "subscribeToSummaries failed: ${e.message}")
                     _isServerOnline.value = false
-                    if (_conversations.value.any { it.isRunning }) {
-                        _conversations.value = _conversations.value.map { if (it.isRunning) it.copy(isRunning = false) else it }
-                    }
-                    if (_currentConversation.value?.isRunning == true) {
-                        _currentConversation.value = _currentConversation.value?.copy(isRunning = false)
-                    }
+                    clearHubRunningState()
                     val rawErr = e.message ?: "Connection failed"
                     val helpfulMsg = if (rawErr.contains("Connect", ignoreCase = true) || rawErr.contains("Failed to connect", ignoreCase = true)) {
                         "Cannot connect to Antigravity Hub (${AuthPreferences.currentHubUrl}). Make sure 'agy --hub' is running."
@@ -1717,13 +1719,7 @@ class AgyChatBackend(
         }
 
         backendScope.launch {
-            val exists = _conversations.value.any { it.id == updatedConv.id }
-            val newConversations = if (exists) {
-                _conversations.value.map { if (it.id == updatedConv.id) updatedConv else it }
-            } else {
-                listOf(updatedConv) + _conversations.value
-            }
-            _conversations.value = newConversations.sortedByDescending { it.updatedAt }
+            _conversations.update { mergeAgentConversations(listOf(updatedConv), it) }
 
             // Prepare media payload for all attachments (images, audio, files)
             val mediaList = mutableListOf<ai.antigem.data.remote.AgyHubClient.AgyMediaItem>()
