@@ -66,24 +66,29 @@ object SharedTools {
         target.takeIf { it.canonicalFile == it.absoluteFile && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }
     }.getOrNull()
 
-    private fun verifiedRelease(target: File, tool: SharedTool, version: String): File? = runCatching {
+    private fun verifiedRelease(target: File, version: String, entryPath: String,
+        sdkData: Boolean = false): File? = runCatching {
         if (!segment.matches(version)) return@runCatching null
         val release = File(target, version)
-        val executable = File(release, tool.entryPath)
+        val entry = File(release, entryPath)
         val marker = File(release, ".agclio-source-sha256")
-        if (tool == SharedTool.CODEX_ACP && listOf("lib/index.mjs", "lib/codex-version").any { path ->
-                val file = File(release, path)
-                !Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) || file.length() == 0L ||
-                    file.canonicalFile != file.absoluteFile
-            }) return@runCatching null
         if (!Files.isDirectory(release.toPath(), NOFOLLOW_LINKS) ||
-            !Files.isRegularFile(executable.toPath(), NOFOLLOW_LINKS) ||
-            (if (tool.sdkData) executable.length() == 0L else !executable.canExecute()) ||
-            !Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() !in 64L..65L ||
-            !Regex("[a-f0-9]{64}").matches(marker.readText().trim()) ||
             release.canonicalFile != release.absoluteFile ||
-            executable.canonicalFile != executable.absoluteFile) null else release
+            !Files.isRegularFile(entry.toPath(), NOFOLLOW_LINKS) ||
+            entry.canonicalFile != entry.absoluteFile ||
+            (if (sdkData) entry.length() == 0L else !entry.canExecute()) ||
+            !Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() !in 64L..65L ||
+            !Regex("[a-f0-9]{64}").matches(marker.readText().trim())) null else release
     }.getOrNull()
+
+    private fun verifiedRelease(target: File, tool: SharedTool, version: String): File? =
+        verifiedRelease(target, version, tool.entryPath, tool.sdkData)?.takeIf { release ->
+            tool != SharedTool.CODEX_ACP || listOf("lib/index.mjs", "lib/codex-version").all { path ->
+                val file = File(release, path)
+                Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) && file.length() > 0L &&
+                    file.canonicalFile == file.absoluteFile
+            }
+        }
 
     private fun activeVersion(target: File): String? {
         val index = File(target, "active")
@@ -101,16 +106,10 @@ object SharedTools {
     private fun bindCli(root: File, id: String, libc: RuntimeLibc): Mount? = runCatching {
         val target = target(root, id) ?: return@runCatching null
         val version = activeVersion(target) ?: return@runCatching null
-        val release = File(target, version)
         val relative = if (id == "codex") "bin/codex" else id
+        val release = verifiedRelease(target, version, relative) ?: return@runCatching null
+        if (':' in release.path || '\n' in release.path) return@runCatching null
         val entry = File(release, relative)
-        val marker = File(release, ".agclio-source-sha256")
-        if (!Files.isDirectory(release.toPath(), NOFOLLOW_LINKS) ||
-            !Files.isRegularFile(entry.toPath(), NOFOLLOW_LINKS) || !entry.canExecute() ||
-            !Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() !in 64L..65L ||
-            !Regex("[a-f0-9]{64}").matches(marker.readText().trim()) ||
-            release.canonicalFile != release.absoluteFile || entry.canonicalFile != entry.absoluteFile ||
-            ':' in release.path || '\n' in release.path) return@runCatching null
         val elf = RuntimeElf.read(entry) ?: return@runCatching null
         if (elf.abi != "arm64-v8a" || (elf.interpreter != null && elf.libc != libc)) return@runCatching null
         val guest = "/opt/agclio/cli/$id"
