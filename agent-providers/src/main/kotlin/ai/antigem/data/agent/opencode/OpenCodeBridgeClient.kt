@@ -351,6 +351,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val p = path.substringBefore('?').split('/').filter { it.isNotEmpty() }
         if (p.size >= 3 && p[0] == "session") {
             return when {
+                p.size == 3 && p[2] == "context" && method == "GET" -> "session.context"
+                p.size == 3 && p[2] == "compact" && method == "POST" -> "session.compact"
                 p.size == 3 && p[2] == "inbox" && method == "GET" -> "session.inbox.list"
                 p.size == 4 && p[2] == "inbox" && method == "DELETE" -> "session.inbox.cancel"
                 p.size == 4 && p[2] == "inbox" && method == "PATCH" -> "session.inbox.update"

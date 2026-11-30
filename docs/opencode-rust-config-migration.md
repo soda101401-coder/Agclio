@@ -49,3 +49,7 @@
 ## 阶段十二：关键请求结构协商
 
 复核官方 [session 协议](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/session.ts)、[permission 协议](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/permission.ts)、社区 [OC2 driver](https://github.com/Eslamasabry/opencode-mobile-next/blob/4bb9832422b0788d5b8670f30cc8baab1a0aa9c1/engine/phone/src/opencode2.rs)。在 Rust 原生运行环境现有 Android 启动握手中，除 operationId 外核对回退 messageID/files、Inbox delivery 枚举、审批 decision/message 结构；支持文档内 schema 引用及 anyOf/oneOf，无法证明的结构不开放能力。尤其不允许把未声明 files 布尔字段的 stage 作为仅历史回退。审批 reply 纳入核心契约；旧 reply 字段不猜测映射。此处仍由现有 Kotlin 启动协调层探测，Rust 维持认证转发职责；并非 Rust 内新增独立探测器。未覆盖全部 OpenAPI 请求响应、未构建或运行测试，真实发行版 schema 仍需核验。
+
+## 阶段十三：原生上下文和主动压缩
+
+对照官方 session.context / session.compact 及 PublicSessionMessage 定义（7badd5f1）。共享上下文用量面板增加可刷新原生记录数量及最近 20 条简短预览，不将原生消息列表冒充最终模型输入，也不改写原有 token 统计。主动压缩仅在已协商能力的原生服务开放，绑定已读取快照的服务代次及会话；确认当前空闲、无待处理 inbox、无暂存回退后提交带唯一 ID 的 native compact 请求，验证 compaction 回应；由原生 Inbox 和事件呈现执行，不自动重试、不模拟提示词。尚无跨客户端原子锁；不保证队列执行成功，需实际服务和 UI 验证。未构建、未运行测试。

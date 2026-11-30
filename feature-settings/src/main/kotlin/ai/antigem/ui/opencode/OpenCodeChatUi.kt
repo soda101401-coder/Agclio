@@ -185,3 +185,68 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, 
         )
     }
 }
+
+
+/** Additional native controls inside the shared context/usage surface. */
+@Composable
+fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String) {
+    var snapshot by remember(sessionId) { mutableStateOf<OpenCodeChatBackend.NativeContextSnapshot?>(null) }
+    var failed by remember(sessionId) { mutableStateOf(false) }
+    var loading by remember(sessionId) { mutableStateOf(false) }
+    var refresh by remember(sessionId) { mutableStateOf(0) }
+    var expanded by remember(sessionId) { mutableStateOf(false) }
+    var confirmation by remember(sessionId) { mutableStateOf(false) }
+    val request by backend.nativeCompactionRequest.collectAsState()
+    val run by backend.isStreaming.collectAsState()
+    val busy = request != null
+    androidx.compose.runtime.LaunchedEffect(sessionId, refresh) {
+        loading = true
+        snapshot = null
+        failed = false
+        try {
+            backend.readNativeContext(sessionId).fold(
+                onSuccess = { snapshot = it },
+                onFailure = { failed = true }
+            )
+        } finally { loading = false }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("原生上下文", style = MaterialTheme.typography.labelMedium)
+            Text(when {
+                loading -> "正在读取…"
+                failed -> "当前不可读取"
+                else -> snapshot?.let { "${it.count} 条原生记录" } ?: "尚未读取"
+            }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DsButton(text = "刷新", kind = DsButtonKind.TEXT, enabled = !loading && !busy,
+            onClick = { confirmation = false; refresh++ })
+        if (snapshot != null) DsButton(text = if (expanded) "收起" else "查看", kind = DsButtonKind.TEXT,
+            onClick = { expanded = !expanded })
+    }
+    snapshot?.let { value ->
+        if (expanded) {
+            Text("最近 ${value.entries.size} 条记录 · 不含最终模型请求的全部系统指令与工具定义",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
+                value.entries.forEach { entry ->
+                    Text(entry.type + if (entry.preview.isBlank()) "" else " · ${entry.preview}",
+                        maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (value.canCompact) DsButton(text = "压缩上下文", kind = DsButtonKind.TEXT,
+            enabled = !busy && !run && !loading, loading = request == sessionId,
+            onClick = { confirmation = true })
+    }
+    if (confirmation) DsConfirmDialog(
+        title = "压缩原生上下文",
+        message = "由 OpenCode 生成会话摘要，可能消耗模型额度。不会由应用生成替代摘要。",
+        confirmLabel = "压缩", dismissLabel = "取消",
+        onDismiss = { confirmation = false },
+        onConfirm = {
+            confirmation = false
+            if (!busy && !run && !loading) snapshot?.let { backend.requestNativeCompaction(it) }
+        }
+    )
+}

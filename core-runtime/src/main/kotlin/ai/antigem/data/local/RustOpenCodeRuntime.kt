@@ -61,6 +61,8 @@ object RustOpenCodeRuntime {
         Operation("/api/session/{sessionID}/message", "get", "session.message.list", true),
         Operation("/api/session/{sessionID}/permission", "get", "session.permission.list", true),
         Operation("/api/session/{sessionID}/permission/{requestID}/reply", "post", "session.permission.reply", true),
+        Operation("/api/session/{sessionID}/context", "get", "session.context"),
+        Operation("/api/session/{sessionID}/compact", "post", "session.compact"),
         Operation("/api/session/{sessionID}/inbox", "get", "session.inbox.list"),
         Operation("/api/session/{sessionID}/inbox/{inboxID}", "delete", "session.inbox.cancel"),
         Operation("/api/session/{sessionID}/inbox/{inboxID}", "patch", "session.inbox.update"),
@@ -128,7 +130,7 @@ object RustOpenCodeRuntime {
     private fun supportsPayload(document: JSONObject, op: Operation, endpoint: JSONObject): Boolean {
         if (op.id == "pty.connect") return endpoint.opt("x-websocket") == true
         if (op.id !in setOf("session.revert.stage", "session.inbox.update", "session.permission.reply",
-                "pty.create", "pty.update")) return true
+                "pty.create", "pty.update", "session.compact")) return true
         val request = resolveSchema(document, endpoint.optJSONObject("requestBody")) ?: return false
         val body = resolveSchema(document,
             request.optJSONObject("content")?.optJSONObject("application/json")?.optJSONObject("schema")) ?: return false
@@ -141,6 +143,8 @@ object RustOpenCodeRuntime {
             "session.revert.stage" -> requires("messageID") &&
                 acceptsType(document, properties.optJSONObject("messageID"), "string") &&
                 acceptsType(document, properties.optJSONObject("files"), "boolean")
+            "session.compact" -> type("id", "string") &&
+                acceptsValues(document, properties.optJSONObject("delivery"), setOf("steer", "queue"))
             "session.inbox.update" -> requires("delivery") &&
                 acceptsValues(document, properties.optJSONObject("delivery"), setOf("steer", "queue"))
             "pty.create" -> type("title", "string") && type("command", "string") &&

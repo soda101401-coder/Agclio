@@ -250,6 +250,78 @@ class OpenCodeChatBackend(
         }
     }
 
+    data class NativeContextEntry(val type: String, val preview: String)
+    class NativeContextSnapshot internal constructor(
+        val sessionId: String, val count: Int, val entries: List<NativeContextEntry>,
+        val canCompact: Boolean, internal val location: OpenCodeBridgeClient.McpLocation
+    )
+    private val _nativeCompactionRequest = MutableStateFlow<String?>(null)
+    val nativeCompactionRequest = _nativeCompactionRequest.asStateFlow()
+
+    private fun isCurrentNativeSession(id: String): Boolean =
+        attachedId == id && store.currentConversation.value?.let { it.id == id && it.agent == AgentKind.OPENCODE } == true
+
+    /** Native active context, not the full history or the provider's final prompt. */
+    suspend fun readNativeContext(id: String): Result<NativeContextSnapshot> = withContext(worker) {
+        runCatching {
+            check(isCurrentNativeSession(id) && id in createdSnapshot()) { "当前会话尚未建立或已切换。" }
+            val location = client.mcpLocation(null)
+            val data = client.get("/session/$id/context", location).getOrThrow().obj().a("data")
+                ?: error("OpenCode 未返回原生上下文列表。")
+            client.verifyLocation(location)
+            check(isCurrentNativeSession(id)) { "会话已切换。" }
+            val entries = data.map { item ->
+                val record = item.obj() ?: error("原生上下文记录无效。")
+                val type = record.str("type") ?: error("原生上下文记录缺少类型。")
+                NativeContextEntry(type, (record.str("text") ?: record.str("summary")
+                    ?: record.str("description") ?: "").take(240))
+            }
+            NativeContextSnapshot(id, entries.size, entries.takeLast(20),
+                location.native && location.connection?.operations?.containsAll(
+                    setOf("session.compact", "session.inbox.list")) == true, location)
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    /** Let OpenCode queue and execute its own summary; do not synthesize a prompt. */
+    fun requestNativeCompaction(snapshot: NativeContextSnapshot) {
+        backendScope.launch(worker) {
+            val id = snapshot.sessionId
+            if (!snapshot.canCompact || !isCurrentNativeSession(id) || _nativeCompactionRequest.value != null) return@launch
+            _nativeCompactionRequest.value = id
+            try {
+                val location = snapshot.location
+                client.verifyLocation(location)
+                val active = client.get("/session/active", location).getOrThrow().obj().o("data")
+                    ?: error("无法确认原生任务状态。")
+                val inbox = client.get("/session/$id/inbox", location).getOrThrow().obj().a("data")
+                    ?: error("无法确认原生待处理任务。")
+                val session = client.get("/session/$id", location).getOrThrow().obj().o("data")
+                    ?: error("无法确认原生会话状态。")
+                check(session.str("id") == id && (session["revert"] == null || session["revert"] == JsonNull) &&
+                    isCurrentNativeSession(id) && !transcript.isTurnActive && !active.containsKey(id) &&
+                    inbox.isEmpty()) { "会话忙碌或有待处理回退/任务，请稍后再试。" }
+                val requestId = newId("msg", descending = false)
+                val response = client.post("/session/$id/compact", buildJsonObject {
+                    put("id", requestId)
+                    put("delivery", "steer")
+                }, location).getOrThrow().obj().o("data")
+                check(response.str("id") == requestId && response.str("type") == "compaction") {
+                    "压缩请求结果未确认，请检查原生待处理任务。"
+                }
+                _toasts.tryEmit("OpenCode 已接收压缩任务，等待原生执行。")
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                _toasts.tryEmit("压缩请求未确认：${failure.message}。请检查待处理任务，不会自动重试。")
+            } finally {
+                try {
+                    if (isCurrentNativeSession(id)) refreshNativeInbox(id, snapshot.location)
+                } finally {
+                    _nativeCompactionRequest.value = null
+                }
+            }
+        }
+    }
+
     data class NativeRevertFile(val path: String, val additions: Long?, val deletions: Long?, val patch: String)
     data class NativeRevertState(val sessionId: String, val messageId: String, val files: List<NativeRevertFile>,
         val reviewId: String, val unavailable: Boolean = false, val busy: Boolean = false)
