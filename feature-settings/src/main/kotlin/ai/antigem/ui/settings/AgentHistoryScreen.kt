@@ -86,7 +86,8 @@ fun AgentHistoryScreen() {
     var archiveNotice by remember { mutableStateOf<String?>(null) }
     val archiveFailure = stringResource(R.string.agclio_history_archive_failed)
     val archiveDone = stringResource(R.string.agclio_history_export_complete)
-    val archiveLocked = archiveBusy || archivePicking || pendingImport != null || clearing
+    val archiveLocked = archiveBusy || archivePicking || pendingImport != null || clearing || confirmClear || open != null
+    val historyReady = !loading && loadError == null
     val exportArchive = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         archivePicking = false
         val payload = archiveExportText
@@ -117,7 +118,12 @@ fun AgentHistoryScreen() {
         val r = MemoryBridgeClient.historyList(storageScope)
         ensureActive()
         r.onSuccess { chats = it; loadError = null }
-            .onFailure { loadError = it.message ?: "连不上桥接服务。" }
+            .onFailure {
+                // A stale inventory is not an authoritative deletion target.
+                chats = emptyList()
+                confirmClear = false
+                loadError = it.message ?: "连不上桥接服务。"
+            }
         loading = false
     }
 
@@ -149,7 +155,7 @@ fun AgentHistoryScreen() {
             DsButton(
                 text = stringResource(R.string.agclio_history_archive_import),
                 kind = DsButtonKind.OUTLINE,
-                enabled = !archiveLocked && !loading,
+                enabled = !archiveLocked && historyReady,
                 modifier = Modifier.weight(1f),
                 onClick = {
                     archiveError = null
@@ -165,7 +171,7 @@ fun AgentHistoryScreen() {
             DsButton(
                 text = stringResource(R.string.agclio_history_archive_export),
                 kind = DsButtonKind.OUTLINE,
-                enabled = !archiveLocked && !loading && loadError == null && chats.isNotEmpty(),
+                enabled = !archiveLocked && historyReady && chats.isNotEmpty(),
                 modifier = Modifier.weight(1f),
                 onClick = {
                     archiveError = null
@@ -236,7 +242,7 @@ fun AgentHistoryScreen() {
             )
             DsSettingsGroup(group.size) { index ->
                 val c = group[index]
-                HistoryRow(c, onClick = { if (!archiveLocked) open = c })
+                HistoryRow(c, onClick = { if (!archiveLocked && historyReady) open = c })
             }
         }
 
@@ -244,9 +250,9 @@ fun AgentHistoryScreen() {
             Spacer(Modifier.height(16.dp))
             DsButton(
                 text = if (clearing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.agent_history_screen_remove_all_saved_chats),
-                onClick = { clearError = null; confirmClear = true },
+                onClick = { if (!archiveLocked && historyReady) { clearError = null; confirmClear = true } },
                 kind = DsButtonKind.OUTLINE,
-                enabled = !archiveLocked,
+                enabled = !archiveLocked && historyReady,
                 loading = clearing,
                 contentColor = MaterialTheme.colorScheme.error
             )
@@ -311,6 +317,7 @@ fun AgentHistoryScreen() {
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
                 confirmClear = false
+                if (!historyReady || archiveBusy || archivePicking || pendingImport != null || open != null || clearing) return@DsConfirmDialog
                 clearing = true
                 clearError = null
                 scope.launch {
@@ -503,9 +510,9 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             Spacer(Modifier.height(8.dp))
             DsButton(
                 text = if (removing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.browser_screen_remove),
-                onClick = { confirmRemove = true },
+                onClick = { if (!busy && !loading && failed == null) confirmRemove = true },
                 kind = DsButtonKind.TEXT,
-                enabled = !busy,
+                enabled = !busy && !loading && failed == null,
                 contentColor = MaterialTheme.colorScheme.error,
                 minHeight = 36.dp
             )
@@ -520,6 +527,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
                 confirmRemove = false
+                if (busy || loading || failed != null) return@DsConfirmDialog
                 removing = true
                 error = null
                 scope.launch {
