@@ -34,7 +34,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 
 官方参考：https://antigravity.google/docs/plugins 、https://antigravity.google/docs/cli/reference 、https://antigravity.google/docs/ide/extensions/acp 。
 
-原生配置：本地 AGY ACP 的 MCP 与 Commands & Permissions 入口读取当前运行环境官方全局 `~/.gemini/config/mcp_config.json` 和 `~/.gemini/antigravity-cli/settings.json`。展示配置服务器、传输类型、启用配置（不冒充实时连接状态），以及官方权限/执行模式/沙箱/AI Credits/队列等键和权限规则数量。完整文件编辑经用户确认、语法校验、版本指纹检查、私有临时文件替换及重新读取验证；MCP 支持 JSONC，不重写注释或未知字段，不通过模型修改配置，不启动额外 MCP 客户端。保存后是否加载由 CLI 确认。当前支持全局与明确选择的当前工作区 MCP 配置、原生文件编辑与摘要；逐项结构化编辑和实时 MCP 状态仍待接入，保留官方 TUI；Hub 模式继续使用原页面。
+原生配置：本地 AGY ACP 的 MCP 与 Commands & Permissions 入口读取当前运行环境官方全局 `~/.gemini/config/mcp_config.json` 和 `~/.gemini/antigravity-cli/settings.json`。展示配置服务器、传输类型、启用配置（不冒充实时连接状态），以及官方权限/执行模式/沙箱/AI Credits/队列等键和权限规则数量。完整文件编辑经用户确认、语法校验、版本指纹检查、私有临时文件替换及重新读取验证；MCP 支持 JSONC，不重写注释或未知字段，不通过模型修改配置，不启动额外 MCP 客户端。保存后是否加载由 CLI 确认。当前支持全局与明确选择的当前工作区 MCP 配置、原生文件编辑与摘要；逐项原生字段编辑与工具缓存已接入；实时 MCP 连接/可调用未知，保留官方 TUI；Hub 模式继续使用原页面。
 
 原生工具定义：官方 headless stream-json 的 init.tools 是工具名称，不是完整参数 schema。删除 agy -p 'ping' 探测、静态工具名称及第三方 _meta.antigravity.disabledTools 注入。官方 MCP 的 disabled/disabledTools/enabledTools 与权限规则分别管理服务器工具可见性和执行授权，不能当成内置工具全局关闭接口。尚未找到官方 ACP 内置工具定义枚举；不构造替代目录。原生工具入口复用 settings.json 权限配置和官方文档；旧过滤存储及历史会话字段保留供核对，按运行环境明确确认迁移，未确认的旧限制阻止 ACP 执行。官方权限面板 /permissions 作为原生交互入口。
 
@@ -138,3 +138,5 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - SharedMcpManager 对官方 AGY ACP 使用 AgyNativeConfigManager 的原生配置快照/指纹/写后核对，支持显式选择全局和当前工作区。以 runtime + canonical config path 区分分配；旧 ACP 注入记录仅在全局显式分配/取消时迁移或清除。共享目录不向 session/new/load/resume 注入 MCP。冲突不覆盖；取消分配仅删除与目录投影完全一致的受管条目，外部定制须先人工核对。其他 Agent 与 Hub 路径未改。局部 JSONC 成员编辑保留其他字节及注释，拒绝重复键和删除目标内注释；保存沿用现有非原子 shell 路径检查和版本指纹。尚未构建或真机验证；独立启停复用 disabled 字段，不取消分配；缺失/旧分配可显式同步。已分配定义支持当前运行环境内全部 AGY 原生作用域修改同步，先检查全部目标与指纹，保留其他字段；多文件不是原子事务，失败尽力按写后指纹回滚，进程崩溃可能留下冲突，需手动核对。不自动改其他运行环境/Agent；换传输类型须先取消分配。
 
 - 原生 MCP 缓存：按官方默认 CLI 数据路径只读 instructions.md 及 name/description/parameters 工具 JSON；按配置指纹及运行环境前后核对，拒绝缓存目录组件和文件符号链接，限制总大小/文件数量，非原子路径检查。仅已配置服务器可手动读取；未发现不等于无工具，缓存发现不等于连接或当前可调用。RimZ 观察 initialize 失败时旧缓存可能保留。自定义 data dir 未接入。提供独立原生 /mcp、/permissions 终端查看入口，不自动发命令，不冒充当前 ACP 会话。未构建或真机验证。
+
+- 原生 MCP 字段与权限控件：全局/当前工作区 MCP 页按服务器编辑 disabled、enabledTools、disabledTools、timeoutSeconds、stdio command/args/env/cwd、HTTP url/headers/ADC/OAuth、tools.<name>.eager/background。结构化字段写入使用单成员 patch；数组/映射在字段级 JSON 编辑，OAuth 按子键编辑，摘要隐藏认证内容，默认不写 eager；未知字段保留。原生 settings 全局权限按 deny/ask/allow 列表编辑 action(target)，新规则只校验基本语法，不实现匹配与权限裁决；保留已有未知规则。支持执行模式、工具权限、沙箱、非工作区访问、Artifact 审阅、AI Credits 设置，显式确认写入；Project/Shared 权限实际合并及编辑留给 /permissions。未构建、未运行测试或真机验收。

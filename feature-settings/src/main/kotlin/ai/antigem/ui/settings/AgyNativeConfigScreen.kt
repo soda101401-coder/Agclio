@@ -49,6 +49,7 @@ internal fun AgyNativeConfigScreen(
         var confirmReload by remember { mutableStateOf(false) }
         var showEditor by remember { mutableStateOf(kind.markdown) }
         var openNativeTerminal by remember { mutableStateOf(false) }
+        var selectedField by remember(snapshot) { mutableStateOf<ai.antigem.data.agent.agy.AgyNativeField?>(null) }
         var expandedServer by remember(snapshot) { mutableStateOf<String?>(null) }
 
         fun perform(save: Boolean) {
@@ -102,12 +103,23 @@ internal fun AgyNativeConfigScreen(
                                     expandedServer = if (expandedServer == entry.name) null else entry.name
                                 })
                             DsExpandableContent(expanded = expandedServer == entry.name) {
+                                AgyNativeMcpFieldRows(state, entry.name, !busy && draft == state.text) { selectedField = it }
                                 AgyNativeMcpCachePanel(state, entry.name, !busy)
                             }
                         } else DsSettingsRow(title = entry.name, subtitle = entry.detail)
                     }
                 } else if (kind == AgyNativeConfigKind.MCP) {
                     DsHintBanner(text = "该作用域的配置中没有 MCP 服务器。其他来源不在此列表中。")
+                }
+                if (kind == AgyNativeConfigKind.SETTINGS && entries != null) {
+                    DsSectionHeader("原生权限与执行策略 · 全局")
+                    DsHintBanner(text = "Deny > Ask > Allow；实际匹配与 Project/Shared 规则合并由 AGY 执行。")
+                    val fields = remember(state) { runCatching {
+                        ai.antigem.data.agent.agy.nativeAgyPermissionFields(state.text)
+                    }.getOrDefault(emptyList()) }
+                    DsGroupedCard {
+                        AgyNativeFieldRows(fields, !busy && draft == state.text) { selectedField = it }
+                    }
                 }
                 DsGroupedCard {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -160,6 +172,23 @@ internal fun AgyNativeConfigScreen(
                         else -> "https://antigravity.google/docs/customization-discovery?tab=cli"
                     }) })
             }
+        }
+        selectedField?.let { field ->
+            AgyNativeFieldDialog(field, onDismiss = { selectedField = null }, onSave = { value ->
+                val before = snapshot
+                selectedField = null
+                if (!busy && before != null && draft == before.text) {
+                    busy = true; saved = false; error = null
+                    scope.launch {
+                        try {
+                            val after = manager.patch(before, field.path, value)
+                            snapshot = after; draft = after.text; saved = true
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (failure: Exception) { error = failure.message ?: "无法修改原生字段。" }
+                        finally { busy = false }
+                    }
+                }
+            })
         }
         if (openNativeTerminal) ai.antigem.ui.components.NativeCliTerminalDialog(
             agent = AgentKind.AGY, conversationId = null, workingDir = target.workspace,
