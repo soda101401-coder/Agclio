@@ -30,4 +30,23 @@
     <string name="linux_tool_probe_unknown">Unknown</string>
     <string name="linux_tool_probe_skipped">Not tested (prerequisite failed)</string>
     <string name="linux_tool_probe_boundary">Helper launch and a disposable read-only canary do not prove kernel isolation. This does not test a model turn or a real MCP server.</string>
+    <string name="linux_maintenance_verifying">Verifying image and guest files</string>
+    <string name="linux_maintenance_working">Maintenance in progress</string>
+    <string name="linux_maintenance_inspect">Inspect environment</string>
+    <string name="linux_maintenance_absent">Not installed</string>
+    <string name="linux_maintenance_installed">Installed · structural checks passed</string>
+    <string name="linux_maintenance_old">Installed · newer base image available</string>
+    <string name="linux_maintenance_damaged">Environment needs repair or manual recovery</string>
+    <string name="linux_maintenance_in_use">In use</string>
+    <string name="linux_maintenance_occupied">In use or maintained by another process</string>
+    <string name="linux_maintenance_unconfirmed">Unconfirmed execution records · protected</string>
+    <string name="linux_maintenance_interrupted">Interrupted maintenance · recovery required</string>
+    <string name="linux_maintenance_image">Installed: %1$s\nCatalog: %2$s</string>
+    <string name="linux_maintenance_cancel">Cancel maintenance</string>
+    <string name="linux_maintenance_recover">Recover interrupted transaction</string>
+    <string name="linux_maintenance_repair">Repair managed files</string>
+    <string name="linux_maintenance_reset">Reset environment</string>
+    <string name="linux_maintenance_delete">Delete environment</string>
+    <string name="linux_maintenance_confirm_destructive">%1$s: removes its Rootfs, guest HOME, packages, guest configuration, component projections and resolver files. Shared projects, shared components, other distributions and global accounts are retained. Reset prepares a verified new image first. Continue?</string>
+    <string name="linux_maintenance_confirm_safe">%1$s: only known managed paths and recorded transactions are handled. Unconfirmed executions or unsafe paths prevent maintenance.</string>
 </resources>

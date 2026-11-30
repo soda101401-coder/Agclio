@@ -30,4 +30,23 @@
     <string name="linux_tool_probe_unknown">未知</string>
     <string name="linux_tool_probe_skipped">未检测（前置条件失败）</string>
     <string name="linux_tool_probe_boundary">辅助程序启动与临时文件只读检测不等于真实内核隔离；本检测不验证模型调用或真实 MCP 服务。</string>
+    <string name="linux_maintenance_verifying">正在校验镜像及 Guest 文件</string>
+    <string name="linux_maintenance_working">正在维护</string>
+    <string name="linux_maintenance_inspect">检查环境</string>
+    <string name="linux_maintenance_absent">未安装</string>
+    <string name="linux_maintenance_installed">已安装 · 结构检查通过</string>
+    <string name="linux_maintenance_old">已安装 · 有新基础镜像</string>
+    <string name="linux_maintenance_damaged">环境需要修复或人工恢复</string>
+    <string name="linux_maintenance_in_use">正在使用</string>
+    <string name="linux_maintenance_occupied">其他进程正在使用或维护</string>
+    <string name="linux_maintenance_unconfirmed">存在未确认执行记录 · 已保护</string>
+    <string name="linux_maintenance_interrupted">维护中断 · 需要恢复</string>
+    <string name="linux_maintenance_image">实际镜像：%1$s\n当前可安装：%2$s</string>
+    <string name="linux_maintenance_cancel">取消维护</string>
+    <string name="linux_maintenance_recover">恢复中断事务</string>
+    <string name="linux_maintenance_repair">修复应用管理文件</string>
+    <string name="linux_maintenance_reset">重置环境</string>
+    <string name="linux_maintenance_delete">删除环境</string>
+    <string name="linux_maintenance_confirm_destructive">%1$s：将清除其 Rootfs、Guest HOME、已安装软件包、Guest 配置、组件投影及 resolver 文件。共享工程、公共组件、其他发行版及全局账户保留。重置会先准备并验证新镜像。是否继续？</string>
+    <string name="linux_maintenance_confirm_safe">%1$s：仅处理已确认的应用管理路径及事务记录。未确认执行或不安全路径将阻止维护。</string>
 </resources>
