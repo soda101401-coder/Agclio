@@ -67,7 +67,7 @@ private sealed interface SheetState {
     data class Failed(val message: String) : SheetState
     data class Ready(val preview: CheckpointPreview) : SheetState
     data object Working : SheetState
-    data class Done(val result: CheckpointPreview, val mode: RestoreMode) : SheetState
+    data class Done(val result: CheckpointPreview, val mode: RestoreMode, val undoError: String? = null) : SheetState
     data object Undone : SheetState
 }
 
@@ -184,7 +184,7 @@ fun CheckpointRestoreSheet(
                         onSecondary = onDismiss,
                         primaryEnabled = !agentBusy && (!mode.files || otherRunningChats == 0) && !nothingToRestore,
                         onPrimary = {
-                            val chosen = mode
+                            val chosen = if (latestChatRestore == null) RestoreMode.FILES else mode
                             if (boundStorage != ProjectCheckpoints.storageScope()) {
                                 state = SheetState.Failed("检查点所属环境已切换，请重新打开。")
                                 return@DsActionPair
@@ -198,9 +198,12 @@ fun CheckpointRestoreSheet(
                             scope.launch {
                                 ProjectCheckpoints.restore(projectPath, checkpoint.id, boundStorage).fold(
                                     onSuccess = { res ->
-                                        if (chosen.chat && res.errors.isEmpty() && boundStorage == ProjectCheckpoints.storageScope()) latestChatRestore?.invoke()
+                                        val chatRestore = latestChatRestore.takeIf {
+                                            chosen.chat && res.errors.isEmpty() && boundStorage == ProjectCheckpoints.storageScope()
+                                        }
+                                        chatRestore?.invoke()
                                         // Partial file restore never implies successful chat rollback.
-                                        state = SheetState.Done(res, if (res.errors.isNotEmpty() && chosen.chat) RestoreMode.FILES else chosen)
+                                        state = SheetState.Done(res, if (chatRestore == null) RestoreMode.FILES else chosen)
                                     },
                                     onFailure = { state = SheetState.Failed(it.message ?: "还原未确认完成，请刷新检查点历史确认状态。") }
                                 )
@@ -209,7 +212,7 @@ fun CheckpointRestoreSheet(
                     )
                 }
                 is SheetState.Done -> DoneBody(s, projectPath, boundStorage, scope, !agentBusy && otherRunningChats == 0, onDismiss, onUndone = { state = SheetState.Undone }, onUndoing = { state = SheetState.Working },
-                    onUndoFailed = { state = SheetState.Failed(it) })
+                    onUndoFailed = { state = s.copy(undoError = it) })
                 SheetState.Undone -> {
                     Notice(DsRoundedIcons.Success, AppColors.success, "已撤销还原：文件恢复到了还原前的样子。")
                     Spacer(Modifier.height(14.dp))
@@ -435,7 +438,8 @@ private fun DoneBody(
         Spacer(Modifier.height(10.dp))
         Text(if (r.errors.isEmpty()) stringResource(R.string.checkpoint_restore_sheet_files_restored) else stringResource(R.string.checkpoint_restore_sheet_files_restored_with_problems), fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Text(
-            if (parts.isEmpty()) stringResource(R.string.checkpoint_restore_sheet_nothing_had_to_change) else parts.joinToString(" · "),
+            if (r.errors.isNotEmpty()) "计划变更 ${r.files.size} 个文件，部分操作失败，请核对文件及撤销点。"
+            else if (parts.isEmpty()) stringResource(R.string.checkpoint_restore_sheet_nothing_had_to_change) else parts.joinToString(" · "),
             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (s.mode.chat) {
@@ -449,6 +453,10 @@ private fun DoneBody(
     }
     Spacer(Modifier.height(16.dp))
     val undo = r.undoId
+    s.undoError?.let {
+        Notice(DsRoundedIcons.Error, AppColors.danger, "撤销未确认完成：$it\n原撤销点仍可从检查点历史中查找；请先核对项目文件。")
+        Spacer(Modifier.height(10.dp))
+    }
     if (undo != null) {
         if (!canUndo) Notice(DsRoundedIcons.Warning, AppColors.warning, "项目仍有任务运行，请停止后撤销。")
         DsActionPair(
