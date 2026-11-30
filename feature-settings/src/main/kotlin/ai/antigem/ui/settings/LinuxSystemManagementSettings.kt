@@ -60,6 +60,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     var work by remember { mutableStateOf<Job?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<LinuxSystemManagement.Observation?>(null) }
+    var ports by remember { mutableStateOf<LinuxSystemManagement.PortReport?>(null) }
     var currentQuery by remember { mutableStateOf<LinuxSystemManagement.Query?>(null) }
     var overview by remember { mutableStateOf<LinuxSystemManagement.Overview?>(null) }
     var storage by remember { mutableStateOf<LinuxSystemStorage.Report?>(null) }
@@ -93,9 +94,10 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     }
     fun plan(action: LinuxSystemManagement.Action, value: String = "") = perform {
         val prepared = LinuxSystemManagement.preparePackage(context, distro, policy, action, value)
-        if (prepared.preview != null && prepared.preview.exitCode != 0) {
+        val preview = prepared.preview
+        if (preview != null && preview.exitCode != 0) {
             currentQuery = null
-            result = prepared.preview
+            result = preview
             error = "APT simulation failed; no transaction started"
         } else confirmation = prepared
     }
@@ -130,6 +132,9 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 error = "Package start unconfirmed: " + id + ". Inspect runtime tasks; do not retry automatically."
                 return@LaunchedEffect
             }
+        }
+        snapshot?.sessions?.firstOrNull { it.requestId == id }?.let { task ->
+            if (task.packageAction == null) error = task.detail ?: "Package request rejected; inspect runtime tasks"
         }
         requested = null
     }
@@ -169,7 +174,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy); onOpenTerminal()
             }
             requested?.let { Text(stringResource(R.string.runtime_host_pending, it), style = AntiGemDesign.typography.rowSubtitle) }
-            packageJobs.take(8).forEach { task ->
+            packageJobs.sortedByDescending { it.startedAt }.take(8).forEach { task ->
                 Text((task.packageAction ?: "") + " " + task.packageName.orEmpty() + " · " +
                     (if (!connected && task.phase.active) "UNKNOWN" else task.phase.name), style = AntiGemDesign.typography.rowTitle)
                 Text(task.requestId + " · " + DateFormat.getDateTimeInstance().format(Date(task.startedAt)) +
@@ -180,8 +185,20 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         }
         SystemSection.PROCESSES -> {
             DsHintBanner(text = stringResource(R.string.linux_system_observation_boundary), tone = DsStatusTone.WARNING)
-            action(stringResource(R.string.linux_system_guest_ps)) { perform { currentQuery = null; result = LinuxSystemManagement.processes(context, distro, policy) } }
-            action(stringResource(R.string.linux_system_ports)) { perform { currentQuery = null; result = LinuxSystemManagement.ports(context, distro, policy) } }
+            action(stringResource(R.string.linux_system_guest_ps)) { perform { ports = null; currentQuery = null; result = LinuxSystemManagement.processes(context, distro, policy) } }
+            action(stringResource(R.string.linux_system_ports)) { perform { result = null; currentQuery = null; ports = LinuxSystemManagement.ports(context, distro, policy) } }
+            ports?.let { report ->
+                Text(DateFormat.getDateTimeInstance().format(Date(report.observedAt)), style = AntiGemDesign.typography.rowSubtitle)
+                if (!report.complete) DsHintBanner(text = "Socket visibility incomplete or unavailable", tone = DsStatusTone.WARNING)
+                if (report.sockets.isEmpty()) Text("No visible socket rows; availability is not guaranteed", style = AntiGemDesign.typography.rowSubtitle)
+                report.sockets.take(150).forEach { socket ->
+                    Text(socket.protocol + " · " + (socket.family ?: "unknown") + " · " + socket.address + ":" + socket.port,
+                        style = AntiGemDesign.typography.rowTitle)
+                    Text(socket.binding.name + " · " + (socket.ownerObservation ?: "owner unknown"), style = AntiGemDesign.typography.rowSubtitle)
+                }
+                if (report.sockets.size > 150) Text("Showing first 150 of " + report.sockets.size, style = AntiGemDesign.typography.rowSubtitle)
+                if (report.diagnostics.isNotBlank()) Text(report.diagnostics, style = AntiGemDesign.typography.rowSubtitle)
+            }
             Text(stringResource(R.string.runtime_local_executions_title), style = AntiGemDesign.typography.rowTitle)
             local.take(24).forEach { entry ->
                 Text(entry.owner.role.name + " · " + entry.owner.agent?.name.orEmpty() + " · " + entry.phase.name +

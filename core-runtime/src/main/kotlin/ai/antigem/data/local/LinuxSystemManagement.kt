@@ -209,7 +209,7 @@ object LinuxSystemManagement {
             val parts = line.split(Regex("\\s+"), limit = 7)
             val proto = parts.firstOrNull()?.lowercase()
             if (source == null || proto !in setOf("tcp", "udp", "tcp6", "udp6") ||
-                parts.size < if (source == "ss") 6 else 5) {
+                parts.size < (if (source == "ss") 6 else 5)) {
                 diagnostics.add(line.take(512)); unknown = true; continue
             }
             val endpoint = parts[if (source == "ss") 4 else 3]
@@ -217,8 +217,9 @@ object LinuxSystemManagement {
             val addr = endpoint.substringBeforeLast(':', "").removePrefix("[").removeSuffix("]")
             if (port == null || addr.isEmpty()) { unknown = true; diagnostics.add(line.take(512)); continue }
             val ip = addr.substringBefore('%')
-            val protocol = checkNotNull(proto).removeSuffix("6").uppercase()
-            val version = family ?: if (proto.endsWith("6") || ip.contains(':')) "IPv6"
+            val token = checkNotNull(proto)
+            val protocol = token.removeSuffix("6").uppercase()
+            val version = family ?: if (token.endsWith("6") || ip.contains(':')) "IPv6"
                 else if (ip.matches(Regex("[0-9]+(\\.[0-9]+){3}"))) "IPv4" else null
             val binding = when {
                 ip in setOf("*", "0.0.0.0", "::") -> Binding.ALL_INTERFACES
