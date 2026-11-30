@@ -4,13 +4,11 @@ import android.content.Context
 import android.net.Uri
 import android.system.Os
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.file.Files
-import java.nio.file.Path
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.security.DigestOutputStream
@@ -162,14 +160,36 @@ object LinuxEnvironmentBackups {
         require(count == m.info.archiveBytes && hex(hash.digest()) == m.info.sha256) { "Backup payload SHA-256 mismatch" }
     }
 
+    private fun inspectTar(f: File, m: Manifest, check: () -> Unit, progress: (Progress) -> Unit) {
+        payload(f).use { input ->
+            LinuxBackupTar.inspect(input, LinuxBackupTar.Count(m.info.entries, m.info.bytes), check) {
+                progress(Progress("VERIFYING", it, m.info.bytes))
+            }
+        }
+    }
+
     private suspend fun <T> exclusive(context: Context, action: suspend (Context, () -> Unit) -> T): T =
         withContext(Dispatchers.IO) {
             val app = context.applicationContext
             require(!RuntimeHostService.isRuntimeProcess(app)) { "Backup must be managed by the application" }
             check(gate.tryLock()) { "Another backup operation is active" }
             try {
-                val coroutine = currentCoroutineContext()
-                action(app) { coroutine.ensureActive() }
+                val dir = directory(app)
+                java.nio.channels.FileChannel.open(File(dir, "backup.lock").toPath(),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE, NOFOLLOW_LINKS).use { channel ->
+                    val lease = checkNotNull(channel.tryLock()) { "Another backup process is active" }
+                    lease.use {
+                        // Only private files explicitly named by our unfinished
+                        // catalog transaction are eligible for orphan cleanup.
+                        checkNotNull(dir.listFiles()).filter {
+                            val id = it.name.removePrefix(".partial-").removeSuffix(".tmp")
+                            it.name == ".partial-$id.tmp" && idPattern.matches(id) &&
+                                Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS)
+                        }.forEach { Files.deleteIfExists(it.toPath()) }
+                        val coroutine = currentCoroutineContext()
+                        action(app) { coroutine.ensureActive() }
+                    }
+                }
             } finally { gate.unlock() }
         }
 
@@ -177,6 +197,9 @@ object LinuxEnvironmentBackups {
         val dest = File(directory(context), id + SUFFIX)
         require(Files.notExists(dest.toPath(), NOFOLLOW_LINKS))
         Files.move(temp.toPath(), dest.toPath(), ATOMIC_MOVE)
+        val fd = Os.open(dest.parentFile!!.path, android.system.OsConstants.O_RDONLY or
+            android.system.OsConstants.O_DIRECTORY or android.system.OsConstants.O_NOFOLLOW, 0)
+        try { Os.fsync(fd) } finally { Os.close(fd) }
         return dest
     }
 
@@ -210,7 +233,9 @@ object LinuxEnvironmentBackups {
             val dir = directory(app)
             require(dir.usableSpace >= HEADROOM + HEADER) { "Insufficient backup storage" }
             val id = UUID.randomUUID().toString()
-            val temp = Files.createTempFile(dir.toPath(), ".partial-", ".tmp").toFile()
+            val temp = Files.createFile(File(dir, ".partial-$id.tmp").toPath(),
+                java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))).toFile()
             try {
                 RandomAccessFile(temp, "rw").use { it.setLength(HEADER.toLong()) }
                 val hash = sha()
@@ -246,6 +271,7 @@ object LinuxEnvironmentBackups {
                 header(temp, j)
                 val m = parse(temp, id)
                 verify(temp, m, check, progress)
+                inspectTar(temp, m, check, progress)
                 check()
                 publish(app, temp, id)
                 m.info
@@ -258,7 +284,9 @@ object LinuxEnvironmentBackups {
             val dir = directory(app)
             require(dir.usableSpace >= HEADROOM)
             val id = UUID.randomUUID().toString()
-            val temp = Files.createTempFile(dir.toPath(), ".partial-", ".tmp").toFile()
+            val temp = Files.createFile(File(dir, ".partial-$id.tmp").toPath(),
+                java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))).toFile()
             try {
                 requireNotNull(app.contentResolver.openInputStream(uri)) { "Document provider returned no stream" }.use { input ->
                     FileOutputStream(temp).use { output ->
@@ -268,6 +296,7 @@ object LinuxEnvironmentBackups {
                 }
                 val m = parse(temp, id)
                 verify(temp, m, check, progress)
+                inspectTar(temp, m, check, progress)
                 check()
                 publish(app, temp, id)
                 m.info
