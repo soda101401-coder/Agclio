@@ -105,6 +105,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val nativeSessionMessages: List<AcpSessionMessage> = transcript.nativeDirectedHistory,
         val nativeHookEvents: List<AgyNativeFeedbackLease.HookEvent> = emptyList(),
         val nativeHooksLive: Boolean = false,
+        val nativeRootTools: Map<String, String> = emptyMap(),
+        val nativeActivityAtMs: Long = 0L,
     ) {
         val approval: Approval? get() = approvals.firstOrNull()
 
@@ -153,18 +155,55 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
         fun runSnapshot(): AgentRunSnapshot {
             val conversation = transcript.conversation
+            val agy = transcript.provider.id == "agy"
+            val live = agy && connected
+            val children = if (live) nativeChildren.filter { it.connected }.distinctBy { it.sessionId } else emptyList()
+            val activeChildren = children.count {
+                (it.metadata["state"] as? JsonObject)?.str("state") in setOf("running", "requires_action")
+            }
+            val rootHook = if (live && nativeHooksLive) nativeHookEvents.lastOrNull {
+                it.nativeSessionId == conversation.sessionId &&
+                    it.event in setOf("PreInvocation", "PostInvocation", "Stop")
+            }?.takeIf { it.observedAtMs >= nativeActivityAtMs } else null
+            val commands = if (live) nativeRootTools.values.count { it == "execute" } else 0
+            val nativeActive = live && (activeChildren > 0 || nativeRootTools.isNotEmpty() ||
+                rootHook?.event == "PreInvocation" ||
+                (rootHook?.event == "Stop" && rootHook.fullyIdle == false))
+            val allIdle = when {
+                !live -> null
+                generating || approvals.isNotEmpty() || elicitations.isNotEmpty() || nativeActive -> false
+                rootHook?.event == "Stop" && rootHook.fullyIdle == true -> true
+                else -> null
+            }
             val phase = when {
-                approval != null -> AgentRunPhase.WAITING_APPROVAL
-                elicitations.isNotEmpty() -> AgentRunPhase.WAITING_INPUT
+                approval != null && (!agy || connected || connecting) -> AgentRunPhase.WAITING_APPROVAL
+                elicitations.isNotEmpty() && (!agy || connected || connecting) -> AgentRunPhase.WAITING_INPUT
                 generating && connecting && !turnPhase.isTerminal -> AgentRunPhase.RECONNECTING
+                agy && generating && turnPhase.isActive -> turnPhase
+                live && activeChildren > 0 -> AgentRunPhase.DELEGATING
+                live && commands > 0 -> AgentRunPhase.RUNNING_COMMAND
+                nativeActive -> AgentRunPhase.GENERATING
+                agy && turnPhase.isActive -> if (connected) AgentRunPhase.IDLE else AgentRunPhase.INTERRUPTED
                 else -> turnPhase
+            }
+            val label = when {
+                agy && !generating && phase == AgentRunPhase.GENERATING && nativeActive -> "原生后台工作尚未全部空闲"
+                else -> ""
             }
             return AgentRunSnapshot(
                 conversationId = conversation.id,
                 agent = conversation.agent,
                 phase = phase,
-                updatedAtMs = conversation.updatedAt,
-                notice = error.takeIf { phase == AgentRunPhase.FAILED }
+                label = label,
+                updatedAtMs = maxOf(conversation.updatedAt, nativeActivityAtMs, rootHook?.observedAtMs ?: 0L),
+                notice = error.takeIf { phase == AgentRunPhase.FAILED },
+                activeSubagentCount = activeChildren,
+                activeSubagentCountKnown = if (agy) live && activeChildren > 0 else null,
+                foregroundActive = if (agy) generating && (connected || connecting) else null,
+                allTasksIdle = allIdle,
+                pendingApprovalCount = if (live) approvals.size else null,
+                pendingInputCount = if (live) elicitations.size else null,
+                nativeFeedbackAtMs = if (agy) nativeHookEvents.lastOrNull()?.observedAtMs else null,
             )
         }
     }
@@ -1303,7 +1342,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val executor = executors.remove(id) ?: return
         executor.feedbackJob?.cancel()
         executor.feedbackLease?.close()
-        change(id) { it.copy(nativeHooksLive = false) }
+        change(id) { it.copy(nativeHooksLive = false, nativeRootTools = emptyMap()) }
         executor.subagents = null
         executor.childCheckpoint?.cancel()
         change(id, persist = true) { it.copy(nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
@@ -1346,6 +1385,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             change(id) { it.copy(
                 busy = true, generating = generating, connecting = connecting, error = null,
                 turnPhase = if (generating) AgentRunPhase.WAITING_MODEL else it.turnPhase,
+                nativeActivityAtMs = if (generating && it.transcript.provider.id == "agy") System.currentTimeMillis() else it.nativeActivityAtMs,
             ) }
             executor.lastCheckpoint = android.os.SystemClock.elapsedRealtime()
             var completedNormally = false
@@ -1406,6 +1446,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             state.nativeChildren.map { it.sessionId }.toSet() else emptySet()
         state.copy(
             busy = false, generating = false, connecting = false, connected = connected, canSteer = false,
+            nativeRootTools = if (connected) state.nativeRootTools else emptyMap(),
+            nativeHooksLive = connected && state.nativeHooksLive,
             approvals = if (preserveNativeWork) state.approvals else state.approvals.filter { it.nativeSessionId?.let { nativeId -> nativeId in retainedChildren } == true },
             elicitations = if (preserveNativeWork) state.elicitations else state.elicitations.filter { it.nativeSessionId?.let { nativeId -> nativeId in retainedChildren } == true },
             turnPhase = if (!preserveNativeWork && state.turnPhase.isActive) AgentRunPhase.INTERRUPTED else state.turnPhase,
@@ -1423,7 +1465,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         executor.feedbackJob?.cancel()
         executor.feedbackLease?.close()
         executor.feedbackLease = null
-        change(id) { it.copy(nativeHooksLive = false, nativeHookEvents = emptyList()) }
+        change(id) { it.copy(nativeHooksLive = false, nativeHookEvents = emptyList(),
+            nativeRootTools = emptyMap(), nativeActivityAtMs = 0L) }
         executor.subagents = null
         executor.childCheckpoint?.cancel()
         executor.childCheckpoint = null
@@ -1466,7 +1509,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     if (executors[id] === executor && executor.connectionRevision == revision) {
                         executor.feedbackJob?.cancel()
                         executor.feedbackLease = null
-                        change(id) { it.copy(nativeHooksLive = false) }
+                        change(id) { it.copy(nativeHooksLive = false, nativeRootTools = emptyMap()) }
                         ++executor.connectionRevision
                         cancelApprovals(id)
                         executor.subagents = null
@@ -1844,7 +1887,27 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     else -> state.turnPhase
                 }
             } else state.turnPhase
-            state.copy(transcript = next, turnPhase = phase)
+            val liveRootUpdate = transcript.provider.id == "agy" && !executor.restoring &&
+                envelope.str("method") == "session/update"
+            val updateKind = update?.str("sessionUpdate")
+            val nativeTools = if (liveRootUpdate && updateKind in setOf("tool_call", "tool_call_update")) {
+                val toolId = update?.str("toolCallId")
+                if (toolId == null) state.nativeRootTools else when (update?.str("status")) {
+                    "in_progress" -> state.nativeRootTools + (toolId to
+                        (update.str("kind") ?: state.nativeRootTools[toolId]
+                            ?: messages.asReversed().firstNotNullOfOrNull { msg ->
+                                msg.toolCalls.firstOrNull { it.id == toolId }?.let {
+                                    if (it.toolType == ToolType.BASH) "execute" else "unknown"
+                                }
+                            } ?: "unknown"))
+                    "completed", "failed", "cancelled", "canceled" -> state.nativeRootTools - toolId
+                    else -> state.nativeRootTools
+                }
+            } else state.nativeRootTools
+            state.copy(transcript = next, turnPhase = phase, nativeRootTools = nativeTools,
+                nativeActivityAtMs = if (liveRootUpdate && updateKind in setOf(
+                    "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"))
+                    System.currentTimeMillis() else state.nativeActivityAtMs)
         }
     }
 
@@ -1868,13 +1931,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     val known = current.nativeChildren.filter { it.connected }.map { it.sessionId }.toSet() + root
                     val accepted = events.filter { it.nativeSessionId in known &&
                         (it.fields.opt("rootConversationId") as? String)?.let { value -> value == root } != false }
-                    if (accepted.isNotEmpty()) {
-                        val merged = (current.nativeHookEvents + accepted).distinctBy { it.sequence }
-                            .sortedBy { it.sequence }.takeLast(48)
-                        if (merged.map { it.sequence } != current.nativeHookEvents.map { it.sequence } ||
-                            !current.nativeHooksLive) {
-                            change(id) { it.copy(nativeHookEvents = merged, nativeHooksLive = true) }
-                        }
+                    val merged = (current.nativeHookEvents + accepted).distinctBy { it.sequence }
+                        .sortedBy { it.sequence }.takeLast(48)
+                    val fresh = accepted.lastOrNull()?.observedAtMs?.let {
+                        System.currentTimeMillis() - it in 0L..30_000L
+                    } == true
+                    if (merged.map { it.sequence } != current.nativeHookEvents.map { it.sequence } ||
+                        fresh != current.nativeHooksLive) {
+                        change(id) { it.copy(nativeHookEvents = merged, nativeHooksLive = fresh) }
                     }
                     delay(750)
                 }

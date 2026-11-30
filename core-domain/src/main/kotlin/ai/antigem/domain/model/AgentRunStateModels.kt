@@ -111,7 +111,15 @@ data class AgentRunSnapshot(
     val operationCounts: List<OperationSummaryCount> = emptyList(),
     val retryAttempt: Int = 0,
     val maxRetries: Int = 0,
-    val notice: String? = null
+    val notice: String? = null,
+    // Native observation dimensions are nullable: missing is not zero/idle.
+    val foregroundActive: Boolean? = null,
+    val allTasksIdle: Boolean? = null,
+    val backgroundTaskCount: Int? = null,
+    val activeSubagentCountKnown: Boolean? = null,
+    val pendingApprovalCount: Int? = null,
+    val pendingInputCount: Int? = null,
+    val nativeFeedbackAtMs: Long? = null,
 ) {
     val isActive: Boolean get() = phase.isActive
     val effectiveLabel: String get() = label.ifBlank { phase.defaultLabel() }
