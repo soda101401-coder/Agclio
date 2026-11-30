@@ -52,10 +52,12 @@ internal object LinuxEnvironmentLease {
         }
     }
 
-    private fun directory(context: Context, distro: LinuxTerminalRuntime): File {
+    private fun directory(context: Context, distro: LinuxTerminalRuntime): File = directory(context, distro.container)
+
+    private fun directory(context: Context, environment: String): File {
         val root = context.noBackupFilesDir.canonicalFile
         val base = File(root, "linux-environment-leases-v1")
-        val env = File(base, distro.container)
+        val env = File(base, environment)
         for (dir in listOf(base, env)) {
             if (!dir.mkdir() && !Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS))
                 throw IOException("Unsafe environment lease directory")
@@ -68,6 +70,28 @@ internal object LinuxEnvironmentLease {
      * The authenticated Rust host takes the same POSIX shared use.lock itself. */
     internal fun preparePersistenceLease(context: Context, distro: LinuxTerminalRuntime) = synchronized(lock) {
         directory(context, distro)
+    }
+
+    /** Termux shares the existing execution lease root and durable ticket protocol. */
+    internal fun prepareTermuxPersistenceLease(context: Context): File = synchronized(lock) {
+        directory(context, "termux")
+    }
+
+    internal fun useTermux(context: Context): Use = synchronized(lock) {
+        val dir = directory(context, "termux")
+        // Recover only completed, attested supervisors. Unknown records must
+        // remain as blockers, including after the Android process restarts.
+        if (dir !in holders && unconfirmed(dir).isNotEmpty()) {
+            recoverTermuxTickets(context)
+        }
+        useDirectory(dir)
+    }
+
+    internal fun recoverTermuxTickets(context: Context) {
+        val dir = directory(context, "termux")
+        acquireMaintenanceDirectory(dir, allowTickets = true).use {
+            recoverDirectoryTickets(context, dir)
+        }
     }
 
     private val stagedTicketName = Regex("\\.pending-execution-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -101,7 +125,7 @@ internal object LinuxEnvironmentLease {
             check(!closed && !armed)
             require(transport == "stdio" || transport == "pty")
             require(recordId.matches(Regex("[0-9a-f]{32}")))
-            require(executor in setOf("proot", "crest"))
+            require(executor in setOf("proot", "crest", "termux"))
             check(unconfirmed(directory).isEmpty()) { "Unconfirmed prior execution; recover before launch" }
             val path = File(directory, ticket).toPath()
             val stage = File(directory, ".pending-$ticket").toPath()
@@ -310,7 +334,7 @@ internal object LinuxEnvironmentLease {
         val lines = Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(513).decodeToString().lines() }
             .dropLastWhile { it.isEmpty() }
         require(lines.size == 3 && lines[0] in setOf("stdio", "pty") &&
-            lines[1].matches(Regex("[0-9a-f]{32}")) && lines[2] in setOf("proot", "crest"))
+            lines[1].matches(Regex("[0-9a-f]{32}")) && lines[2] in setOf("proot", "crest", "termux"))
         return Ticket(lines[0], lines[1], lines[2])
     }
 
@@ -324,8 +348,8 @@ internal object LinuxEnvironmentLease {
     /** Do not prune evidence while any distribution ticket references it.
      * Unknown or malformed ticket files conservatively retain evidence. */
     fun hasExecutionTicket(context: Context, id: String): Boolean = synchronized(lock) {
-        LinuxTerminalRuntime.entries.any { distro ->
-            val dir = File(context.noBackupFilesDir.canonicalFile, "linux-environment-leases-v1/${distro.container}")
+        (LinuxTerminalRuntime.entries.map { it.container } + "termux").any { environment ->
+            val dir = File(context.noBackupFilesDir.canonicalFile, "linux-environment-leases-v1/$environment")
             if (Files.notExists(dir.toPath(), NOFOLLOW_LINKS)) false
             else runCatching {
                 require(dir.canonicalFile == dir.absoluteFile && Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS))
@@ -343,19 +367,24 @@ internal object LinuxEnvironmentLease {
         val dir = directory(context, distro)
         acquireMaintenanceDirectory(dir, allowTickets = true).use {
             dnsWrite(context, distro).use {
-                val tickets = outstanding(dir).sorted()
-                require(tickets.size <= 64) { "Too many unknown tickets; manual inspection required" }
-                for (name in tickets) {
-                    val path = File(dir, name).toPath()
-                    runCatching {
-                        val ticket = readTicket(path)
-                        if (canRecover(ticket, inspectTicket(context, ticket)) && readTicket(path) == ticket)
-                            Files.delete(path)
-                    }
-                }
-                require(outstanding(dir).isEmpty()) { "Unconfirmed execution remains; maintenance refused" }
+                recoverDirectoryTickets(context, dir)
             }
         }
+    }
+
+    /** Called with exclusive owner/use locks held. */
+    private fun recoverDirectoryTickets(context: Context, dir: File) {
+        val tickets = outstanding(dir).sorted()
+        require(tickets.size <= 64) { "Too many unknown tickets; manual inspection required" }
+        for (name in tickets) {
+            val path = File(dir, name).toPath()
+            runCatching {
+                val ticket = readTicket(path)
+                if (canRecover(ticket, inspectTicket(context, ticket)) && readTicket(path) == ticket)
+                    Files.delete(path)
+            }
+        }
+        require(outstanding(dir).isEmpty()) { "Unconfirmed execution remains; maintenance refused" }
     }
 
     /** A worker's terminal record does not by itself prove that the outer Rust
