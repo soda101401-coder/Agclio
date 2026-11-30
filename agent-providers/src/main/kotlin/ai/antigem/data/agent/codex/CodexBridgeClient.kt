@@ -1,6 +1,5 @@
 package ai.antigem.data.agent.codex
 
-import ai.antigem.data.local.RustBridgeRelay
 import ai.antigem.data.local.RustCodexRuntime
 import android.content.Context
 
@@ -115,18 +114,18 @@ class CodexBridgeClient(
     }
 
     internal suspend fun usesRustRuntime(): Boolean = withContext(Dispatchers.IO) {
-        context?.let(RustCodexRuntime::managesLocal) == true
+        !AuthPreferences.isRemoteEndpoint()
     }
 
     private suspend fun direct(restart: Boolean = false) = withContext(Dispatchers.IO) {
-        context?.let {
-            if (RustCodexRuntime.managesLocal(it)) {
-                if (!RustCodexRuntime.isAgentEnabled(it)) {
-                    throw CodexUnavailableException("Codex 已在智能体设置中停用。", disabled = true)
-                }
-                check(RustCodexRuntime.canRun(it)) {
-                    "当前运行环境不可用，请先安装或选择支持 Codex 的运行环境。"
-                }
+        if (AuthPreferences.isRemoteEndpoint()) return@withContext null
+        checkNotNull(context) { "Codex local runtime is not initialized" }.let {
+            check(RustCodexRuntime.managesLocal(it)) { "Rust Codex 服务不可用，请检查本地运行环境。" }
+            if (!RustCodexRuntime.isAgentEnabled(it)) {
+                throw CodexUnavailableException("Codex 已在智能体设置中停用。", disabled = true)
+            }
+            check(RustCodexRuntime.canRun(it)) {
+                "当前运行环境不可用，请先安装或选择支持 Codex 的运行环境。"
             }
             RustCodexRuntime.binding(it, restart)
         }
@@ -213,10 +212,7 @@ class CodexBridgeClient(
         val request = post("/rpc", body)
         val account = method == "account/login/start" || method == "account/login/cancel" || method == "account/logout"
         val reply = if (account) {
-            val marked = request.newBuilder().tag(
-                RustBridgeRelay.CodexAccountRequest::class.java, RustBridgeRelay.CodexAccountRequest
-            ).build()
-            execute(marked, accountHttp, binding = binding)
+            execute(request, accountHttp, binding = binding)
         } else {
             // The local bridge accepts up to 600s RPCs. Its own deadline
             // must precede the HTTP read/call deadline, and mutations are not retried.
