@@ -53,7 +53,7 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
                 style = AntiGemDesign.typography.rowSubtitle)
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             inventory?.let { snapshot ->
-                if (snapshot.truncated) Text("达到规则文件查询上限。", style = AntiGemDesign.typography.rowSubtitle)
+                if (snapshot.truncated) Text("达到目录或规则文件查询上限，结果可能不完整。", style = AntiGemDesign.typography.rowSubtitle)
                 if (snapshot.files.isEmpty()) Text("未发现可查看的规则文件。", style = AntiGemDesign.typography.rowSubtitle)
                 snapshot.diagnostics.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
             }
@@ -80,7 +80,8 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
                 DsButton(text = "官方规则校验", kind = DsButtonKind.PRIMARY, enabled = !busy && content != null &&
                     arguments.lineSequence().any { it.isNotBlank() }, onClick = { operation {
                         result = null
-                        backend.evaluateNativeRule(file, arguments.lines().filter { it.isNotEmpty() })
+                        val snapshot = content ?: return@operation
+                        backend.evaluateNativeRule(file, snapshot, arguments.lines().filter { it.isNotEmpty() })
                             .onSuccess { result = it }.onFailure { error = it.message ?: "校验失败" }
                     } })
                 result?.let {
