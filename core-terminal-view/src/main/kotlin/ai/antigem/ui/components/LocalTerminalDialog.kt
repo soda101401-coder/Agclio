@@ -126,7 +126,7 @@ fun LocalTerminalContent(
 
     var hasEverHadSessions by remember { mutableStateOf(false) }
 
-    // Ensure sessions are restored from remote tmux or created
+    // Ensure service-owned and legacy terminal sessions are restored or created.
     LaunchedEffect(customSession) {
         if (customSession == null && sessions.isEmpty()) {
             LocalTerminalManager.getOrCreateOrRestoreSessions(context)
@@ -189,6 +189,7 @@ fun LocalTerminalContent(
 
     val isExited by activeSession.isExited.collectAsState()
     val title by activeSession.title.collectAsState()
+    val hostStatus by activeSession.hostStatus.collectAsState()
 
     var terminalTextSize by remember {
         mutableIntStateOf((initialFontSizeSp * density.density).roundToInt().coerceIn(16, 60))
@@ -613,7 +614,7 @@ fun LocalTerminalContent(
                                 setTerminalSizeListener { cols, rows, widthPx, heightPx ->
                                     activeSession.updateSize(cols, rows, widthPx, heightPx)
                                 }
-                                attachSession(activeSession.terminalSession)
+                                attachSession(activeSession.terminalSession, activeSession.serviceOwned)
                                 activeSession.terminalSession.emulator?.setCursorStyle()
                                 currentTerminalView = this
                                 if (showKeyboardOnOpen) post {
@@ -627,7 +628,8 @@ fun LocalTerminalContent(
                             tv.setTopPadding(if (customSession != null) 0 else statusBarHeightPx)
                             tv.setTextSize(terminalTextSize)
                             if (tv.currentSession != activeSession.terminalSession) {
-                                tv.attachSession(activeSession.terminalSession)
+                                tv.setTerminalSizeListener(null)
+                                tv.attachSession(activeSession.terminalSession, activeSession.serviceOwned)
                                 activeSession.terminalSession.emulator?.setCursorStyle()
                             }
                             tv.setTerminalInputListener(object : TerminalView.TerminalInputListener {
@@ -801,7 +803,9 @@ fun LocalTerminalContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = activeTitle,
+                            text = if (hostStatus == null) activeTitle else "$activeTitle · ${hostStatus.orEmpty()}",
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White

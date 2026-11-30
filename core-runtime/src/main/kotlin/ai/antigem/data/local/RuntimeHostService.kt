@@ -142,7 +142,7 @@ class RuntimeHostService : Service() {
             val rows = intent.getIntExtra("rows", 24)
             val cols = intent.getIntExtra("cols", 80)
             val cwd = intent.getStringExtra("cwd")
-            require(rows in 1..65535 && cols in 1..65535)
+            require(rows in 1..512 && cols in 1..512)
             require(cwd == null || cwd.length <= 4096 && '\u0000' !in cwd)
             val policy = LinuxExecPolicy.valueOf(checkNotNull(intent.getStringExtra("policy")))
             require(jobs.values.count { it.active } < RuntimeHostProtocol.MAX_ACTIVE) { "Active command limit reached" }
@@ -311,6 +311,7 @@ class RuntimeHostService : Service() {
                 check(entry.active && !entry.stop) { "PTY is not accepting resize" }
                 val rows = data.getInt("rows")
                 val cols = data.getInt("cols")
+                require(rows in 1..512 && cols in 1..512)
                 pty.resize(rows, cols)
                 entry.session = entry.session.copy(rows = rows, cols = cols)
                 respond(reply, data) {}

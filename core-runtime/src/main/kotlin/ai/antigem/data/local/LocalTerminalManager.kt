@@ -11,6 +11,9 @@ import com.jcraft.jsch.Session
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,6 +78,8 @@ class LocalPtySession(
     val hostTarget: HostTerminalTarget? = null,
     initialEnvironment: Map<String, String> = emptyMap(),
     val nativeFeedback: AgyStatuslineLease? = null,
+    private val hostedSession: RuntimeHostSession? = null,
+    private val restoredHosted: Boolean = false,
 ) : TerminalSessionClient {
     private val TAG = "AntiGemTerminal"
 
@@ -98,7 +103,8 @@ class LocalPtySession(
     }
         private set
 
-    val executionId: String? = if (RustProcessRuntime.packaged(context) && (this.runtime is RuntimeEnvironment.Owned ||
+    val serviceOwned: Boolean get() = hostedSession != null
+    val executionId: String? = if (hostedSession != null) hostedSession.executionId else if (RustProcessRuntime.packaged(context) && (this.runtime is RuntimeEnvironment.Owned ||
         (this.runtime is RuntimeEnvironment.Termux && !bridgeLog &&
             (superviseOwnedTerminal || (runtimeTerminal && TermuxStdioBackends.rustSelected(context)))))
     ) RustTerminalRuntime.newId() else null
@@ -121,6 +127,16 @@ class LocalPtySession(
         }
 
     private val sessionScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val _hostStatus = MutableStateFlow<String?>(null)
+    val hostStatus: StateFlow<String?> = _hostStatus.asStateFlow()
+    private sealed interface HostAction {
+        data class Input(val bytes: ByteArray) : HostAction
+        data class Resize(val rows: Int, val cols: Int) : HostAction
+    }
+    private val hostActions = Channel<HostAction>(32)
+    private var suppressHostReplies = restoredHosted
+    @Volatile private var hostAttached = false
+    private var historyMissing = false
     @Volatile private var environmentLease: LinuxEnvironmentLease.Use? = null
 
     private var jschSession: Session? = null
@@ -149,7 +165,28 @@ class LocalPtySession(
             TAG,
             "[$id] Initializing session: name=$name, isSsh=$isSsh, winIdx=$tmuxWindowIndex, paneId=$initialPaneId, dir=$workingDirectory"
         )
-        if (isSsh) {
+        if (hostedSession != null) {
+            require(!isSsh)
+            terminalSession = com.termux.terminal.ExternalTerminalSession.create(
+                context.filesDir.absolutePath, ptyCols, ptyRows, ptyWidthPx / ptyCols,
+                ptyHeightPx / ptyRows, LocalTerminalManager.currentBufferSize, this,
+                object : com.termux.terminal.TerminalOutput() {
+                    override fun write(data: ByteArray, offset: Int, count: Int) {
+                        if (!suppressHostReplies) writeBytes(data, offset, count)
+                    }
+                    override fun titleChanged(oldTitle: String?, newTitle: String?) {
+                        if (!newTitle.isNullOrBlank()) _title.value = newTitle
+                    }
+                    override fun onCopyTextToClipboard(text: String?) {
+                        if (text != null) copyHostedText(text)
+                    }
+                    override fun onPasteTextFromClipboard() {
+                        pasteHostedText()
+                    }
+                    override fun onBell() {}
+                    override fun onColorsChanged() { notifyTextChanged() }
+                })
+        } else if (isSsh) {
             val safeCwd = context.filesDir.absolutePath
             val dummyBinary = when {
                 File("/system/bin/cat").exists() -> "/system/bin/cat"
@@ -215,6 +252,120 @@ class LocalPtySession(
                 environmentLease?.close()
                 environmentLease = null
                 throw failure
+            }
+        }
+    }
+
+    private fun copyHostedText(text: String) = onCopyTextToClipboard(terminalSession, text)
+    private fun pasteHostedText() = onPasteTextFromClipboard(terminalSession)
+
+    private fun queueHost(action: HostAction) {
+        if (!hostAttached || hostActions.trySend(action).isFailure)
+            _hostStatus.value = "终端输入未发送：连接未确认或队列已满"
+    }
+
+    /** The read cursor is acknowledged only after the main-thread emulator consumes the bytes.
+     * Reads may reconnect; writes are never resent after an uncertain result. */
+    private fun attachHosted(session: RuntimeHostSession) {
+        sessionScope.launch {
+            for (action in hostActions) {
+                if (!hostAttached) {
+                    _hostStatus.value = "连接断开，未发送的终端输入已丢弃"
+                    continue
+                }
+                try {
+                    when (action) {
+                        is HostAction.Input -> RuntimeHostClient.writePty(context, session, action.bytes)
+                        is HostAction.Resize -> RuntimeHostClient.resizePty(context, session, action.rows, action.cols)
+                    }
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    _hostStatus.value = "终端操作未确认，未自动重试"
+                }
+            }
+        }
+        sessionScope.launch {
+            var offset = 0L
+            var replayUntil: Long? = if (restoredHosted) null else 0L
+            while (isActive) {
+                try {
+                    val result = RuntimeHostClient.readPty(context, session, offset)
+                    val observed = checkNotNull(result.getSerializable("session", RuntimeHostSession::class.java))
+                    check(observed.generation == session.generation && observed.requestId == session.requestId)
+                    val bytes = checkNotNull(result.getByteArray("bytes"))
+                    val next = result.getLong("next")
+                    val end = result.getLong("end")
+                    val gap = result.getBoolean("gap")
+                    if (replayUntil == null) replayUntil = end
+                    val wasAttached = hostAttached
+                    hostAttached = observed.phase.active
+                    withContext(Dispatchers.Main.immediate) {
+                        if (gap) {
+                            terminalSession.emulator?.reset()
+                            historyMissing = true
+                            suppressHostReplies = true
+                            _hostStatus.value = "部分历史已截断，终端画面未完整恢复；请在程序中重绘"
+                        }
+                        if (bytes.isNotEmpty()) {
+                            terminalSession.emulator?.append(bytes, bytes.size)
+                            notifyTextChanged()
+                        }
+                        if (next >= checkNotNull(replayUntil)) suppressHostReplies = false
+                        if (!wasAttached && hostAttached && !historyMissing) _hostStatus.value = null
+                        if (!observed.phase.active && next == end) {
+                            hostAttached = false
+                            _exitCode.value = observed.exitCode
+                            _hostStatus.value = observed.detail ?: observed.phase.name
+                            notifySessionClosed(if (observed.phase == RuntimeHostPhase.EXITED) null
+                                else observed.detail ?: "终端状态：${observed.phase.name}")
+                        }
+                    }
+                    offset = next
+                    if (!wasAttached && hostAttached &&
+                        (observed.rows != ptyRows || observed.cols != ptyCols))
+                        queueHost(HostAction.Resize(ptyRows, ptyCols))
+                    if (!observed.phase.active && next == end) break
+                    if (next == end) delay(100)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) {
+                    hostAttached = false
+                    _hostStatus.value = "终端连接中断，正在重新连接"
+                    val current = runCatching { RuntimeHostClient.connect(context) }.getOrNull()
+                    if (current != null && current.generation != session.generation) {
+                        withContext(Dispatchers.Main.immediate) {
+                            _hostStatus.value = "运行服务已更换，原终端状态无法继续恢复"
+                            notifySessionClosed("原运行服务已停止或重启；不会自动创建新进程")
+                        }
+                        break
+                    }
+                    if (current != null) {
+                        val observed = runCatching { RuntimeHostClient.inspect(context, session.requestId) }.getOrNull()
+                        if (observed != null && !observed.phase.active) {
+                            withContext(Dispatchers.Main.immediate) {
+                                _exitCode.value = observed.exitCode
+                                _hostStatus.value = "终端已结束，历史不可用"
+                                notifySessionClosed(observed.detail)
+                            }
+                            break
+                        }
+                    }
+                    delay(500)
+                }
+            }
+            hostActions.close()
+        }
+    }
+
+    internal suspend fun stopHosted(): Boolean {
+        val session = hostedSession ?: return false
+        return withContext(Dispatchers.IO) {
+            try {
+                RuntimeHostClient.stopPty(context, session)
+                true
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                _hostStatus.value = "停止请求未确认，请重新连接后核对状态"
+                false
             }
         }
     }
@@ -962,6 +1113,10 @@ class LocalPtySession(
 
     fun write(text: String) {
         if (_isExited.value) return
+        if (serviceOwned) {
+            writeBytes(text.toByteArray(Charsets.UTF_8))
+            return
+        }
         if (isSsh) {
             val bytes = text.toByteArray(Charsets.UTF_8)
             sendRawToSsh(bytes, 0, bytes.size)
@@ -972,7 +1127,7 @@ class LocalPtySession(
 
     fun writeCodePoint(prependEscape: Boolean, codePoint: Int) {
         if (_isExited.value) return
-        Log.d(TAG, "[$id] writeCodePoint: prependEscape=$prependEscape, codePoint=$codePoint")
+        if (!serviceOwned) Log.d(TAG, "[$id] writeCodePoint: prependEscape=$prependEscape, codePoint=$codePoint")
         val str = if (prependEscape) {
             "\u001B" + String(Character.toChars(codePoint))
         } else {
@@ -982,7 +1137,17 @@ class LocalPtySession(
     }
 
     fun writeBytes(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size) {
-        if (_isExited.value) return
+        if (_isExited.value || count <= 0) return
+        if (serviceOwned) {
+            // Preserve byte order, including split UTF-8 and control sequences. Reject
+            // an oversized paste instead of partially and silently enqueueing it.
+            if (count > RuntimeHostProtocol.MAX_PTY_INPUT) {
+                _hostStatus.value = "终端输入过长，请分段发送"
+                return
+            }
+            queueHost(HostAction.Input(bytes.copyOfRange(offset, offset + count)))
+            return
+        }
         if (isSsh) {
             sendRawToSsh(bytes, offset, count)
         } else {
@@ -1007,6 +1172,11 @@ class LocalPtySession(
         LocalTerminalManager.lastKnownRows = rows
         LocalTerminalManager.lastKnownWidthPx = widthPx
         LocalTerminalManager.lastKnownHeightPx = heightPx
+        if (serviceOwned) {
+            terminalSession.emulator?.resize(cols, rows, widthPx / cols, heightPx / rows)
+            queueHost(HostAction.Resize(rows, cols))
+            return
+        }
         try {
             terminalSession.updateSize(cols, rows, widthPx / cols, heightPx / rows)
         } catch (_: Exception) {
@@ -1037,6 +1207,8 @@ class LocalPtySession(
     fun close() {
         Log.d(TAG, "[$id] Closing session...")
         sessionScope.cancel()
+        hostActions.close()
+        if (serviceOwned) return // Detach only; explicit stop is a distinct service operation.
         nativeFeedback?.close()
         try {
             sshChannel?.disconnect()
@@ -1068,7 +1240,9 @@ class LocalPtySession(
     // failed at once (SSH host or user blank, connection refused) reached `finally` before the constructor had set
     // tmuxParser, and the NullPointerException there crashed the app.
     init {
-        if (isSsh) {
+        if (hostedSession != null) {
+            attachHosted(hostedSession)
+        } else if (isSsh) {
             sessionScope.launch {
                 connectSsh()
             }
@@ -1113,6 +1287,35 @@ object LocalTerminalManager {
     val isSyncingTmux: StateFlow<Boolean> = _isSyncingTmux.asStateFlow()
 
     private val managerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val hostedCreation = Mutex()
+
+    private fun hostedTab(app: Context, record: RuntimeHostSession, restored: Boolean): LocalPtySession {
+        val distro = LinuxTerminalRuntime.entries.firstOrNull { it.container == record.environment }
+        val native = record.kind == RuntimeHostKind.ANDROID_PTY
+        val target = if (native) HostTerminalTarget.Android else HostTerminalTarget.Linux(
+            checkNotNull(distro), policy = if (record.executor.equals("proot", true))
+                LinuxExecPolicy.KERNEL_EXEC else LinuxExecPolicy.DEFAULT)
+        val title = if (native) "Android · Shell" else "${checkNotNull(distro).title} · ${record.executor}"
+        return LocalPtySession("hosted-${record.requestId}", title, app, hostTarget = target,
+            hostedSession = record, restoredHosted = restored, initialRows = record.rows,
+            initialCols = record.cols, initialWidthPx = lastKnownWidthPx, initialHeightPx = lastKnownHeightPx)
+    }
+
+    private suspend fun restoreHosted(app: Context): List<LocalPtySession> {
+        if (!RustProcessRuntime.packaged(app)) return emptyList()
+        val records = withContext(Dispatchers.IO) {
+            try {
+                val snapshot = RuntimeHostClient.connect(app)
+                snapshot.sessions.filter { it.generation == snapshot.generation && it.phase.active &&
+                    it.kind in setOf(RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { emptyList() }
+        }
+        return withContext(Dispatchers.Main.immediate) {
+            records.filter { record -> _sessions.value.none { it.id == "hosted-${record.requestId}" } }
+                .map { hostedTab(app, it, true) }
+        }
+    }
 
     private const val PREFS_NAME = "anti_gem_terminal_prefs"
     private const val KEY_LAST_ACTIVE_TMUX_INDEX = "last_active_tmux_window_index"
@@ -1185,6 +1388,7 @@ object LocalTerminalManager {
             return _sessions.value
         }
 
+        val hosted = restoreHosted(context.applicationContext)
         val ssh = SshPtyEnvironment.selected(context)
         if (ssh == null) {
             val app = context.applicationContext
@@ -1193,7 +1397,10 @@ object LocalTerminalManager {
             if (runtime is RuntimeEnvironment.Termux && !runtime.isInstalled) {
                 return withContext(Dispatchers.Main.immediate) {
                     if (_sessions.value.isNotEmpty()) return@withContext _sessions.value
-                    openHostTerminalNow(app, HostTerminalTarget.Android)
+                    if (hosted.isNotEmpty()) {
+                        _sessions.value = hosted
+                        _activeSessionId.value = hosted.first().id
+                    } else openHostTerminalNow(app, HostTerminalTarget.Android)
                     _sessions.value
                 }
             }
@@ -1213,7 +1420,7 @@ object LocalTerminalManager {
             return withContext(Dispatchers.Main.immediate) {
                 if (_sessions.value.isNotEmpty()) return@withContext _sessions.value
                 val ids: List<String?> = recovered.orEmpty().ifEmpty {
-                    listOf(if (recovered != null && RustTerminalRuntime.persistentAvailable(runtime)) {
+                    if (hosted.isNotEmpty()) emptyList() else listOf(if (recovered != null && RustTerminalRuntime.persistentAvailable(runtime)) {
                         RustTerminalRuntime.newId()
                     } else null)
                 }
@@ -1232,9 +1439,10 @@ object LocalTerminalManager {
                         initialHeightPx = lastKnownHeightPx
                     )
                 }
-                _sessions.value = sessions
-                _activeSessionId.value = sessions.first().id
-                sessions
+                val combined = hosted + sessions
+                _sessions.value = combined
+                _activeSessionId.value = combined.first().id
+                combined
             }
         }
 
@@ -1280,14 +1488,19 @@ object LocalTerminalManager {
                 val matchingSession = if (savedIndex != null) restoredList.find { it.tmuxWindowIndex == savedIndex } else null
                 val targetSession = matchingSession ?: restoredList.firstOrNull()
 
-                _sessions.value = restoredList
-                _activeSessionId.value = targetSession?.id
+                _sessions.value = hosted + restoredList
+                _activeSessionId.value = targetSession?.id ?: hosted.firstOrNull()?.id
                 Log.d(
                     TAG,
                     "[Manager] Restored ${restoredList.size} sessions, active=${_activeSessionId.value} (savedIndex=$savedIndex, matched=${matchingSession != null})"
                 )
-                restoredList
+                _sessions.value
             } else {
+                if (hosted.isNotEmpty()) {
+                    _sessions.value = hosted
+                    _activeSessionId.value = hosted.first().id
+                    return@withContext hosted
+                }
                 Log.d(TAG, "[Manager] No remote windows found, creating initial tmux session & window")
                 val createdWin = withContext(Dispatchers.IO) {
                     createRemoteTmuxWindow(host, port, user, pass, null)
@@ -1460,6 +1673,37 @@ object LocalTerminalManager {
 
     /** Main-thread session creation, with one immutable host target per tab. */
     private suspend fun openHostTerminalNow(app: Context, target: HostTerminalTarget, workingDir: String? = null) {
+        if (RustProcessRuntime.packaged(app) && (target !is HostTerminalTarget.Linux || target.workspace == null)) {
+            hostedCreation.withLock {
+                try {
+                    val distro = (target as? HostTerminalTarget.Linux)?.distro
+                    val policy = (target as? HostTerminalTarget.Linux)?.policy ?: LinuxExecPolicy.DEFAULT
+                    val record = withContext(Dispatchers.IO) {
+                        val requestId = RuntimeHostClient.startPty(app, distro, policy, workingDir,
+                            lastKnownRows, lastKnownCols)
+                        withTimeoutOrNull(10_000) {
+                            var found: RuntimeHostSession? = null
+                            while (found == null) {
+                                found = RuntimeHostClient.inspect(app, requestId)
+                                if (found == null) delay(100)
+                            }
+                            found
+                        } ?: throw java.io.IOException("终端启动结果未确认；请重新打开终端查询，不会自动重试")
+                    }
+                    require(record.kind in setOf(RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY)) {
+                        record.detail ?: "终端启动被拒绝"
+                    }
+                    val session = hostedTab(app, record, false)
+                    _sessions.value = _sessions.value + session
+                    _activeSessionId.value = session.id
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) {
+                    android.widget.Toast.makeText(app, failure.message ?: "终端启动未确认",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+            return
+        }
         val (id, title) = when (target) {
             HostTerminalTarget.Android -> "android-shell" to "Android · Shell"
             is HostTerminalTarget.Linux -> {
@@ -1681,6 +1925,16 @@ object LocalTerminalManager {
         Log.d(TAG, "[Manager] closeSession requested for $id")
         val current = _sessions.value
         val toClose = current.find { it.id == id }
+        if (toClose?.serviceOwned == true && !toClose.isExited.value) {
+            managerScope.launch {
+                if (toClose.stopHosted()) {
+                    toClose.close()
+                    _sessions.value = _sessions.value.filterNot { it.id == id }
+                    if (_activeSessionId.value == id) _activeSessionId.value = _sessions.value.firstOrNull()?.id
+                }
+            }
+            return
+        }
         val remaining = current.filterNot { it.id == id }
 
         toClose?.close()

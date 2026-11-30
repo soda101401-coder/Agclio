@@ -417,8 +417,16 @@ public final class TerminalView extends View {
      *
      * @param session The {@link TerminalSession} this view will be displaying.
      */
+    private boolean mExternalSession;
+
     public boolean attachSession(TerminalSession session) {
-        if (session == mTermSession) return false;
+        return attachSession(session, false);
+    }
+
+    /** A service-owned emulator has no JNI PTY in this process. */
+    public boolean attachSession(TerminalSession session, boolean external) {
+        if (session == mTermSession && external == mExternalSession) return false;
+        mExternalSession = external;
         mTopRow = 0;
 
         mTermSession = session;
@@ -1177,7 +1185,12 @@ public final class TerminalView extends View {
         boolean gridChanged = mEmulator == null || newColumns != mEmulator.mColumns || newRows != mEmulator.mRows;
         if (gridChanged
             || cellWidth != mLastCellWidth || cellHeight != mLastCellHeight) {
-            mTermSession.updateSize(newColumns, newRows, cellWidth, cellHeight);
+            if (mExternalSession) {
+                // The LocalPtySession size listener owns the service resize request.
+                mTermSession.getEmulator().resize(newColumns, newRows, cellWidth, cellHeight);
+            } else {
+                mTermSession.updateSize(newColumns, newRows, cellWidth, cellHeight);
+            }
             mLastCellWidth = cellWidth;
             mLastCellHeight = cellHeight;
             mEmulator = mTermSession.getEmulator();
