@@ -39,6 +39,8 @@ import java.util.concurrent.TimeUnit
 /** OpenCode is turned off on the bridge, or the bridge has no OpenCode support yet. */
 class OpenCodeUnavailableException(message: String, val disabled: Boolean = false, val outdated: Boolean = false) : Exception(message)
 
+class OpenCodeLocationChangedException(message: String) : java.io.IOException(message)
+
 @Serializable
 data class OpenCodeStatus(
     val success: Boolean = false,
@@ -173,10 +175,11 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     private suspend fun execute(
         request: Request, binding: RustOpenCodeRuntime.Connection? = null,
-        nativeHttp: OkHttpClient = directClient
+        nativeHttp: OkHttpClient = directClient,
+        scopedNative: Boolean? = null
     ): String = withContext(Dispatchers.IO) {
         val path = request.url.encodedPath
-        val native = usesRustRuntime()
+        val native = scopedNative ?: usesRustRuntime()
         val direct = binding != null || (native && (path == "/api/opencode/x" || path.startsWith("/api/opencode/x/")))
         if (native && !direct) {
             val relative = path.removePrefix("/api/opencode")
@@ -285,17 +288,15 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     }
 
     private suspend fun checkLocation(location: McpLocation, requireRunning: Boolean) {
-        check(location.base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
-            location.native == usesRustRuntime()) { "OpenCode 连接已切换，请刷新。" }
+        if (location.base != AuthPreferences.currentBridgeHttpUrl.trimEnd('/') ||
+            location.native != usesRustRuntime()) throw OpenCodeLocationChangedException("OpenCode 连接已切换，请刷新。")
         if (location.native) {
             val context = nativeContext()
-            check(ai.antigem.data.local.RuntimeEnvironments.current(context).id == location.runtimeId) {
-                "OpenCode 运行环境已切换，请刷新。"
-            }
+            if (ai.antigem.data.local.RuntimeEnvironments.current(context).id != location.runtimeId)
+                throw OpenCodeLocationChangedException("OpenCode 运行环境已切换，请刷新。")
             val active = RustOpenCodeRuntime.activeConnection(context)
-            check(active == location.connection && (!requireRunning || active != null)) {
-                "OpenCode 服务已变化，请刷新后重试。"
-            }
+            if (active != location.connection || (requireRunning && active == null))
+                throw OpenCodeLocationChangedException("OpenCode 服务已变化，请刷新后重试。")
         }
     }
 
@@ -315,7 +316,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
         val target = (location?.base?.let { "$it/api/opencode/x$path" } ?: url("/x$path")).toHttpUrl()
             .newBuilder().apply { location?.directory?.let { addQueryParameter("location[directory]", it) } }.build()
-        val text = execute(Request.Builder().url(target).method(method, rb).build(), location?.connection)
+        val text = execute(Request.Builder().url(target).method(method, rb).build(), location?.connection,
+            scopedNative = location?.native)
         if (location != null) checkLocation(location, requireRunning = true)
         if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
     }.onFailure { if (it is CancellationException) throw it }
@@ -502,7 +504,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     /** Server mode: hands the 127.0.0.1 address a browser sign-in came back to over to the server (see the bridge). */
     suspend fun forwardOAuthCallback(callbackUrl: String, location: McpLocation? = null): Result<Unit> = runCatching {
         if (location != null) checkLocation(location, requireRunning = true)
-        if (usesRustRuntime()) {
+        if (location?.native ?: usesRustRuntime()) {
             withContext(Dispatchers.IO) {
                 checkNotNull(RustOpenCodeRuntime.activeConnection(nativeContext())) {
                     "OpenCode 服务已停止，请重新开始登录。"
@@ -531,7 +533,9 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val body = OpenCodeJson.encodeToString(JsonElement.serializer(), kotlinx.serialization.json.buildJsonObject {
             put("url", kotlinx.serialization.json.JsonPrimitive(callbackUrl))
         }).toRequestBody(jsonType)
-        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/oauth-callback")).post(body).build())).obj()
+        val callbackEndpoint = location?.base?.let { "$it/api/opencode/oauth-callback" } ?: url("/oauth-callback")
+        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(callbackEndpoint).post(body).build(),
+            scopedNative = location?.native)).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "The server could not finish the sign-in")
     }
 

@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.opencode.OpenCodeAuth
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
+import ai.antigem.data.agent.opencode.OpenCodeLocationChangedException
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.claude.ClaudeCard
@@ -449,7 +450,13 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
         while (attempt?.id == a.id) {
             delay(2_000)
             now = System.currentTimeMillis()
-            when (val st = backend.client.oauthStatus(integ.id, a.id, location).getOrNull()) {
+            val status = backend.client.oauthStatus(integ.id, a.id, location)
+            if (status.exceptionOrNull() is OpenCodeLocationChangedException) {
+                failed = status.exceptionOrNull()?.message
+                attempt = null
+                return@LaunchedEffect
+            }
+            when (val st = status.getOrNull()) {
                 is OpenCodeAuth.AttemptStatus.Complete -> { finish("${integ.name} 已连接"); return@LaunchedEffect }
                 is OpenCodeAuth.AttemptStatus.Failed -> { failed = st.message; attempt = null; return@LaunchedEffect }
                 else -> Unit

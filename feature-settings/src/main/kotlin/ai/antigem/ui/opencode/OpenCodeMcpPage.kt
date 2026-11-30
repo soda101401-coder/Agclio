@@ -141,7 +141,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
             loading = false
         }
     }
-    LaunchedEffect(directory, revision) {
+    LaunchedEffect(directory, revision, busyName) {
         delay(200)
         if (busyName == null) reload()
     }
@@ -149,16 +149,18 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
     suspend fun control(srv: OpenCodeBridgeClient.McpServer, current: OpenCodeBridgeClient.McpLocation) {
         busyName = srv.name
         try {
-            if (srv.status == "needs_auth" && srv.integrationId != null) {
-                signingIn = backend.client.mcpIntegration(srv.integrationId, current).getOrThrow() to current
+            val integrationId = srv.integrationId
+            if (srv.status == "needs_auth" && integrationId != null) {
+                signingIn = backend.client.mcpIntegration(integrationId, current).getOrThrow() to current
             } else {
                 val enable = srv.status != "connected"
                 backend.client.setMcpConnected(srv.name, enable, current).getOrThrow()
                 val after = backend.client.mcpList(current).getOrThrow()
                 servers = after
                 val actual = after.firstOrNull { it.name == srv.name }
-                if (enable && actual?.status == "needs_auth" && actual.integrationId != null) {
-                    signingIn = backend.client.mcpIntegration(actual.integrationId, current).getOrThrow() to current
+                val actualIntegrationId = actual?.integrationId
+                if (enable && actual?.status == "needs_auth" && actualIntegrationId != null) {
+                    signingIn = backend.client.mcpIntegration(actualIntegrationId, current).getOrThrow() to current
                 } else if (actual?.status == "failed") {
                     error = actual.error ?: "MCP 连接失败"
                 }
