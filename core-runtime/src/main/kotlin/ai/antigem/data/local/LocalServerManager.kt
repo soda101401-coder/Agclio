@@ -637,8 +637,8 @@ object LocalServerManager {
             Log.d(TAG, "[ServerManager] Bootstrap not installed yet, deferring auto-start until installation completes")
             return
         }
-        if (!localAgyEnabled(context) && !hasServerScript(context)) {
-            Log.d(TAG, "[ServerManager] No server executable found in home directory, skipping autoStartOnAppLaunch")
+        if (!rustHostAvailable(context) && !hasServerScript(context)) {
+            Log.d(TAG, "[ServerManager] No packaged Rust host or compatibility executable available")
             return
         }
         if (!ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) {
@@ -656,7 +656,8 @@ object LocalServerManager {
         initializeRustHost(context)
         // Only the compatibility bridge still requires a guest executable and
         // the first Agent choice. These conditions must not gate the Rust host.
-        if ((localAgyEnabled(context) || hasServerScript(context)) && ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) {
+        if ((rustHostAvailable(context) || hasServerScript(context)) &&
+            ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) {
             startServer(context, forceRestart = false)
         }
     }
@@ -667,7 +668,7 @@ object LocalServerManager {
             RuntimeBridgeHooks.remoteStart(context, forceRestart)
             return
         }
-        if (localAgyEnabled(context) || hasServerScript(context)) {
+        if (rustHostAvailable(context) || hasServerScript(context)) {
             hasInitialAutoStarted = true
         }
         scheduleLocalOperation {
@@ -677,6 +678,16 @@ object LocalServerManager {
 
     private suspend fun startServerSafely(context: Context, forceRestart: Boolean) {
         try {
+            // Native-only installations must start without a guest Bridge
+            // executable. Existing legacy callers remain on their own path
+            // until their retirement is complete.
+            val nativeAvailable = rustHostAvailable(context)
+            if (nativeAvailable) {
+                rustHostLock.withLock {
+                    rustHostPaused = false
+                    startRustHostLocked(context.applicationContext)
+                }
+            }
             if (localAgyEnabled(context)) {
                 if (forceRestart || agyHubPreviewBinding == null || agyHubPreviewStatus.value.phase in
                     setOf(AgyHubPreviewPhase.EXITED, AgyHubPreviewPhase.FAILED, AgyHubPreviewPhase.STOPPED)) {
@@ -691,7 +702,14 @@ object LocalServerManager {
                 return
             }
             if (agyHubPreviewPort != null) stopLocalAgyHubLocked()
-            startServerInternal(context, forceRestart)
+            if (hasServerScript(context)) {
+                startServerInternal(context, forceRestart)
+            } else {
+                check(nativeAvailable) { "Rust local bridge is unavailable in this APK" }
+                // Do not synthesize a legacy HTTP Running state for Rust.
+                // Native clients observe rustHostStatus and generation.
+                _status.value = LocalServerStatus.Stopped(exitCode = 0)
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
@@ -1382,14 +1400,20 @@ object LocalServerManager {
         hasInitialAutoStarted = true
         activeJob?.cancelAndJoin()
         operationLock.withLock {
+            val previousUrl = activeBridgeUrl
             stopServerInternal()
-            // let the bridge finish stopping its children (Claude processes, the AGY hub) before the session is closed
-            withTimeoutOrNull(5_000L) {
-                while (!RuntimeBridgeHooks.isBridgeOffline()) {
-                    delay(150)
-                }
+            check(_status.value is LocalServerStatus.Stopped) { "Compatibility bridge shutdown not confirmed" }
+            if (previousUrl != null) {
+                check(withTimeoutOrNull(5_000L) {
+                    while (bridgeStillUp("$previousUrl/api/health")) delay(250)
+                    true
+                } == true) { "Compatibility bridge is still listening" }
             }
             forceKillAll()
+            rustHostLock.withLock {
+                rustHostPaused = true
+                stopRustHostLocked()
+            }
         }
     }
 
