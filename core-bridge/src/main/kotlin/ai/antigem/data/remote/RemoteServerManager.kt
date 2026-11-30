@@ -480,6 +480,32 @@ object RemoteServerManager {
     private fun rustSelected(context: Context): Boolean =
         isRustBridgePath(effectiveBridgeBin(AuthPreferences.getInstance(context)))
 
+    fun usesManagedRustCodex(context: Context): Boolean =
+        AuthPreferences.isRemoteEndpoint() && isRemote && rustSelected(context)
+
+    /** Restart the fixed-plan Rust Codex service through its existing SSH owner. */
+    suspend fun restartManagedRustCodex(context: Context) = opLock.withLock {
+        withContext(Dispatchers.IO) {
+            check(usesManagedRustCodex(context)) { "当前未选择 SSH Rust Codex 服务。" }
+            appContext = context.applicationContext
+            ensureSupervisor(context)
+            LocalServerManager.publishRemoteStatus(LocalServerStatus.Starting)
+            try {
+                val s = session()
+                startRustServer(context, s, force = true)
+                syncTunnels(s)
+                LocalServerManager.publishRemoteStatus(LocalServerStatus.Running())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LocalServerManager.publishRemoteStatus(LocalServerStatus.Error(friendly(e)))
+                throw e
+            } finally {
+                _detail.value = ""
+            }
+        }
+    }
+
     private fun rustStatus(path: String = "/api/status"): org.json.JSONObject? = runCatching {
         val request = Request.Builder()
             .url(AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + path).get().build()
@@ -532,7 +558,7 @@ object RemoteServerManager {
             response.isSuccessful && response.body?.string()?.let { org.json.JSONObject(it).optBoolean("success") } == true
         }
         check(accepted) { "Rust 远程服务没有接受关闭请求。" }
-        repeat(20) {
+        repeat(30) {
             if (!rustSessionExists(s) && !serverLoopbackHealthy(s, plan(context).bridgePort)) return
             delay(500)
         }
@@ -556,8 +582,14 @@ object RemoteServerManager {
         val token = "$dir/bridge.token"
         val log = "$dir/bridge.log"
         val prefs = AuthPreferences.getInstance(context)
-        val codex = agentPathOrNull(s, expandHome(effectiveCodexBin(prefs), home))
-            ?: error("服务器上的 Codex CLI 尚未安装或不可执行。")
+        val configuredCodex = expandHome(effectiveCodexBin(prefs), home)
+        val codex = if (configuredCodex.startsWith('/')) {
+            configuredCodex.takeIf { exec(s, "test -x ${q(it)}").first == 0 }
+        } else if (!configuredCodex.contains('/')) {
+            val (code, resolved) = exec(s, "export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\"; command -v ${q(configuredCodex)}")
+            resolved.trim().takeIf { code == 0 && it.startsWith('/') && !it.contains('\n') && exec(s, "test -x ${q(it)}").first == 0 }
+        } else null
+        checkNotNull(codex) { "服务器上的 Codex CLI 尚未安装或不可执行。" }
         val checkFiles = "test -x ${q(core)} && test -f ${q(token)} && test ! -L ${q(token)}" +
             " && test \"\$(stat -c %a ${q(token)})\" = 600" +
             " && test \"\$(stat -c %u ${q(token)})\" = \"\$(id -u)\""

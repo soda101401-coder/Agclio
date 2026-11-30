@@ -13,6 +13,7 @@ import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
+import ai.antigem.data.remote.RemoteServerManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -429,6 +430,10 @@ class CodexBridgeClient(
 
     suspend fun restart(): Result<Unit> = runCatching {
         if (directOrRequireInstalled(restart = true) != null) return@runCatching
+        if (context?.let(RemoteServerManager::usesManagedRustCodex) == true) {
+            RemoteServerManager.restartManagedRustCodex(context)
+            return@runCatching
+        }
         val r = CodexJson.decodeFromString<SimpleResponse>(execute(post("/restart", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法重启 Codex")
     }
@@ -462,6 +467,14 @@ class CodexBridgeClient(
                     .toRequestBody("application/octet-stream".toMediaType())).build()
             val json = CodexJson.parseToJsonElement(execute(request, directClient, binding = local)).obj()
             return@runCatching json.str("path") ?: error(json.str("error") ?: "无法保存 Codex 附件")
+        }
+        if (context?.let(RemoteServerManager::usesManagedRustCodex) == true) {
+            val target = url("/attachment").toHttpUrl().newBuilder().addQueryParameter("filename", fileName).build()
+            val request = Request.Builder().url(target)
+                .post(android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                    .toRequestBody("application/octet-stream".toMediaType())).build()
+            val result = CodexJson.parseToJsonElement(execute(request)).obj()
+            return@runCatching result.str("path") ?: error(result.str("error") ?: "无法保存远程 Codex 附件")
         }
         val body = buildJsonObject {
             put("filename", JsonPrimitive(fileName))

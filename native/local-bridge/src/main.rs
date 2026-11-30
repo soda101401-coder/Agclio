@@ -343,6 +343,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let mut codex_error = None;
+    let mut direct_codex_cleanup = None;
     let mut agy_hub_cleanup = None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
@@ -370,6 +371,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             match started {
                 Ok(codex) => {
                     capabilities.push("codex-stdio");
+                    direct_codex_cleanup = Some(codex.clone());
                     protected = protected.merge(codex.routes());
                     let stop_bridge = shutdown_requested.clone();
                     let bridge_exited = shutdown.clone();
@@ -441,6 +443,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // HTTP stream teardown is independent of an owned Hub tree's cleanup.
     // A fast server exit must not abort the supervisor's stop task.
     shutdown_requested.send_replace(true);
+    if let Some(codex) = direct_codex_cleanup {
+        // The fixed-plan Linux service must wait for the Runtime supervisor,
+        // not just the HTTP listener, before reporting process exit.
+        codex.stop().await?;
+    }
     if let Some(cleanup) = agy_hub_cleanup {
         match tokio::time::timeout(Duration::from_secs(6), cleanup).await {
             Ok(Ok(Ok(()))) => {},
