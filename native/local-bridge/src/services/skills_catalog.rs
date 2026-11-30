@@ -348,6 +348,12 @@ fn operation(state: &Store, request: Request) -> io::Result<Value> {
         Layout::termux(&state.home)?
     } else { Layout::independent(&guest_home(&state.home, &request.container)?) };
     home.configure(&request.config_dirs)?;
+    // Resolve interrupted directory publications before exposing or mutating
+    // their inventory. The shared library can affect every native assignment.
+    if !matches!(request.operation.as_str(), "stage-plugin" | "cleanup-plugin") {
+        archive::recover(&home, "shared")?;
+        if request.agent != "shared" { archive::recover(&home, &request.agent)?; }
+    }
     match request.operation.as_str() {
         "source" => Ok(json!({"success": true, "source": archive::source_for_update(&home, &request.agent, &request.id)?})),
         "remove" => {

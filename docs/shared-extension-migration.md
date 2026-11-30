@@ -75,3 +75,7 @@ Rust 目录服务补齐与 Kotlin SharedMcpDefinition 一致的字段类型、�
 ## 自定义 Skills 目录兼容
 
 Go 的受管交接响应返回原配置目录环境变量、HOME 与原生 BridgeGeneration；Android 核对 HOME，下载完成后每次 Rust 调用前再校验同一 Go 代次和配置。Rust 只接受旧 Go 已支持的 CLAUDE_CONFIG_DIR、CODEX_HOME、XDG_CONFIG_HOME，映射到当前 runtime HOME 内路径，拒绝越界、重叠、共享库冲突及中间符号链接。无 Go 时只使用受管 runtime 明确提供的环境默认值，不读取或执行用户 shell 配置来猜测其他会话的环境；非受管 CLI 自行设置的环境和 HOME 外自定义目录需由原生 CLI 管理。没有改变远程或 root chroot。源码测试未运行。
+
+## Skills 安装事务恢复
+
+新安装使用独立 v2 暂存命名空间，发布前将每个目标及新目录的 inode/dev 写入同步落盘的计划，发布使用已有 renameat2，成功后持久化 commit marker，再转移到独立可清理命名空间。普通失败、进程退出后的下次查询/操作复用同一恢复逻辑：未提交按目录身份反向交换，已提交只清理已确认的旧备份；发现外部变更或无效计划时保留目录并报错。旧版无计划备份不会自动删除；AGY 原生安装进程是否已退出不能由 Skills 文件事务判断，异常退出的插件暂存保留待原生执行清理证据。无跨外部进程修改的原子保证，未构建或执行源码回归用例。

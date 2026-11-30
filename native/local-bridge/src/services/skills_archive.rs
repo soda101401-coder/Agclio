@@ -178,11 +178,159 @@ fn publish(from: &Path, to: &Path, exchange: bool) -> io::Result<()> {
     if result == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
+// The durable plan uses directory identities, not arbitrary paths or names from
+// the request. The filesystem exchange can be observed after process death.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InstallPlan {
+    id: String,
+    before: Option<(u64, u64)>,
+    after: (u64, u64),
+}
+
+const STAGE: &str = ".agclio-stage-v2-";
+const CLEAN: &str = ".agclio-clean-v2-";
+const PLAN: &str = ".plan.json";
+const COMMITTED: &str = ".committed";
+
+fn valid_token(token: &str) -> bool {
+    token.len() == 32 && token.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn identity(path: &Path) -> io::Result<Option<(u64, u64)>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => Ok(Some((meta.dev(), meta.ino()))),
+        Ok(_) => Err(invalid("Skill transaction directory changed")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn sync_dir(path: &Path) -> io::Result<()> { File::open(path)?.sync_all() }
+
+fn sync_tree(path: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        if ty.is_dir() { sync_tree(&entry.path())?; }
+        else if !ty.is_file() { return Err(invalid("Unexpected staged file type")); }
+    }
+    sync_dir(path)
+}
+
+fn write_plan(stage: &Path, plans: &[InstallPlan]) -> io::Result<()> {
+    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600)
+        .open(stage.join(".plan.tmp"))?;
+    file.write_all(&serde_json::to_vec(plans).map_err(io::Error::other)?)?;
+    file.sync_all()?;
+    fs::rename(stage.join(".plan.tmp"), stage.join(PLAN))?;
+    sync_dir(stage)?;
+    sync_dir(stage.parent().ok_or_else(|| invalid("Missing transaction parent"))?)
+}
+
+fn mark_committed(stage: &Path) -> io::Result<()> {
+    let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(stage.join(COMMITTED))?;
+    file.sync_all()?;
+    sync_dir(stage)
+}
+
+fn retire_stage(dest: &Path, stage: &Path, token: &str) -> io::Result<()> {
+    // Move a completely resolved transaction out of the recovery namespace
+    // before recursive cleanup. Interrupted cleanup cannot lose its journal
+    // while leaving the directory looking like a pending transaction.
+    let clean = dest.join(format!("{CLEAN}{token}"));
+    publish(stage, &clean, false)?;
+    sync_dir(dest)?;
+    fs::remove_dir_all(&clean)?;
+    sync_dir(dest)
+}
+
+fn recover_stage(dest: &Path, stage: &Path, token: &str) -> io::Result<()> {
+    if identity(stage)?.is_none() { return Ok(()); }
+    let text = match read_small(&stage.join(PLAN), 256 * 1024) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            // V2 never publishes before a durable plan. Never apply this
+            // rule to pre-V2 backups, which may already contain old skills.
+            if fs::symlink_metadata(stage.join(COMMITTED)).is_ok() {
+                return Err(invalid("Skill transaction lost its plan; backups retained"));
+            }
+            return retire_stage(dest, stage, token);
+        }
+        Err(e) => return Err(e),
+    };
+    let plans: Vec<InstallPlan> = serde_json::from_str(&text).map_err(io::Error::other)?;
+    if plans.is_empty() || plans.len() > 300 { return Err(invalid("Invalid skill transaction plan")); }
+    let committed = match fs::symlink_metadata(stage.join(COMMITTED)) {
+        Ok(meta) if meta.is_file() && meta.len() == 0 => true,
+        Ok(_) => return Err(invalid("Invalid skill commit marker")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e),
+    };
+    let mut ids = HashSet::new();
+    let mut rollback = Vec::new();
+    // Validate every plan entry before moving anything. On unexpected state
+    // keep all backups and require explicit inspection.
+    for plan in &plans {
+        if !valid_id(&plan.id) || !ids.insert(plan.id.to_ascii_lowercase()) ||
+            plan.before == Some(plan.after) {
+            return Err(invalid("Invalid skill transaction identity"));
+        }
+        let target = dest.join(&plan.id);
+        let incoming = stage.join(format!("new-{}", plan.id));
+        let (a, b) = (identity(&target)?, identity(&incoming)?);
+        if a == Some(plan.after) && b == plan.before {
+            if !committed { rollback.push((target, incoming, plan.before.is_some())); }
+        } else if !committed && a == plan.before && b == Some(plan.after) {
+            // Not yet published, or already rolled back.
+        } else {
+            return Err(invalid("Skill transaction changed externally; backups retained"));
+        }
+    }
+    for (target, incoming, exchange) in rollback.into_iter().rev() {
+        publish(&target, &incoming, exchange)?;
+        sync_dir(stage)?;
+        sync_dir(dest)?;
+    }
+    retire_stage(dest, stage, token)
+}
+
+pub(super) fn recover(home: &Layout, agent: &str) -> io::Result<()> {
+    let dest = dir(home, agent, false)?;
+    let entries = match fs::read_dir(&dest) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let mut pending = Vec::new();
+    let mut cleanup = Vec::new();
+    for (index, entry) in entries.enumerate() {
+        if index >= MAX_ENTRIES { return Err(invalid("Too many skill directory entries")); }
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Some(token) = name.strip_prefix(STAGE).filter(|t| valid_token(t)) {
+            pending.push((token.to_owned(), entry.path()));
+        } else if name.strip_prefix(CLEAN).is_some_and(valid_token) {
+            cleanup.push(entry.path());
+        }
+    }
+    for path in cleanup {
+        if identity(&path)?.is_some() { fs::remove_dir_all(&path)?; sync_dir(&dest)?; }
+    }
+    // One host lock serializes service operations; no new transaction starts
+    // before previous transactions are either resolved or reported.
+    for (token, path) in pending { recover_stage(&dest, &path, &token)?; }
+    Ok(())
+}
+
 fn install(snapshot: &mut Snapshot, home: &Layout, req: &Request, skills: Vec<Skill>) -> io::Result<Value> {
     if skills.is_empty() { return Err(invalid("No selected skills")); }
     let dest = dir(home, &req.agent, true)?;
-    let stage = dest.join(format!(".agclio-stage-{}", req.archive));
-    fs::create_dir(&stage)?;
+    recover(home, &req.agent)?;
+    if !valid_token(&req.archive) { return Err(invalid("Invalid transaction token")); }
+    let stage = dest.join(format!("{STAGE}{}", req.archive));
+    fs::DirBuilder::new().recursive(false).create(&stage)?;
+    sync_dir(&dest)?;
     let result = (|| -> io::Result<Value> {
         let mut plans = Vec::new();
         let mut remaining = TOTAL_LIMIT;
@@ -212,37 +360,35 @@ fn install(snapshot: &mut Snapshot, home: &Layout, req: &Request, skills: Vec<Sk
             let mut file = OpenOptions::new().write(true).create_new(true).open(incoming.join(SOURCE))?;
             file.write_all(&serde_json::to_vec_pretty(&meta).map_err(io::Error::other)?)?;
             file.sync_all()?;
-            plans.push((skill.id,target,incoming,existing));
+            sync_tree(&incoming)?;
+            let after = identity(&incoming)?.ok_or_else(|| invalid("Missing staged skill"))?;
+            plans.push(InstallPlan { id: skill.id, before: existing, after });
         }
-        let mut done: Vec<(PathBuf,PathBuf,bool)> = Vec::new();
+        write_plan(&stage, &plans)?;
         let mut installed = Vec::new();
         let mut replaced = Vec::new();
-        for (id,target,incoming,existing) in plans {
-            let current = match fs::symlink_metadata(&target) {
-                Ok(meta) if meta.is_dir() => Some((meta.dev(),meta.ino())),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-                _ => Some((0,0)),
-            };
-            let swap = existing.is_some();
-            let attempt = if current == existing { publish(&incoming,&target,swap) }
-                else { Err(invalid("Skill changed while staging")) };
-            if let Err(e) = attempt {
-                let mut rollback = true;
-                for (old_in,old_target,old_swap) in done.iter().rev() {
-                    if publish(old_target,old_in,*old_swap).is_err() { rollback = false; }
-                }
-                return if rollback { Err(e) } else { Err(io::Error::other("Skill rollback incomplete; backups retained")) };
+        for plan in &plans {
+            let target = dest.join(&plan.id);
+            let incoming = stage.join(format!("new-{}", plan.id));
+            if identity(&target)? != plan.before || identity(&incoming)? != Some(plan.after) {
+                return Err(invalid("Skill changed while staging"));
             }
-            done.push((incoming,target,swap));
-            if swap { replaced.push(id.clone()); }
-            installed.push(id);
+            let swap = plan.before.is_some();
+            publish(&incoming, &target, swap)?;
+            sync_dir(&stage)?;
+            sync_dir(&dest)?;
+            if swap { replaced.push(plan.id.clone()); }
+            installed.push(plan.id.clone());
         }
+        mark_committed(&stage)?;
         Ok(json!({"success":true,"installed":installed,"replaced":replaced}))
     })();
-    if !result.as_ref().err().is_some_and(|e| e.to_string().contains("backups retained")) {
-        fs::remove_dir_all(&stage)?;
+    // The same durable recovery logic handles ordinary failures and process
+    // death. A changed or ambiguous filesystem state never deletes backups.
+    match recover_stage(&dest, &stage, &req.archive) {
+        Ok(()) => result,
+        Err(error) => Err(io::Error::other(format!("Skill transaction recovery required; backups retained: {error}"))),
     }
-    result
 }
 
 fn plugin_stage(home: &Layout, token: &str, create: bool) -> io::Result<PathBuf> {
@@ -337,6 +483,45 @@ mod tests {
         assert!(!valid_path("skills/../one"));
         assert!(!valid_repo("owner/.."));
         assert_eq!(skill_id(" Test skill "), "Test-skill");
+    }
+    #[test]
+    fn pending_transaction_rolls_back_published_replacement() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let token = "0123456789abcdef0123456789abcdef";
+        let stage = root.join(format!("{STAGE}{token}"));
+        fs::create_dir(&stage).unwrap();
+        let target = root.join("one");
+        let incoming = stage.join("new-one");
+        fs::create_dir(&target).unwrap();
+        fs::create_dir(&incoming).unwrap();
+        fs::write(target.join("SKILL.md"), "old").unwrap();
+        fs::write(incoming.join("SKILL.md"), "new").unwrap();
+        let plan = InstallPlan { id:"one".into(), before:identity(&target).unwrap(), after:identity(&incoming).unwrap().unwrap() };
+        write_plan(&stage, &[plan]).unwrap();
+        publish(&incoming, &target, true).unwrap();
+        recover_stage(root, &stage, token).unwrap();
+        assert_eq!(fs::read_to_string(target.join("SKILL.md")).unwrap(), "old");
+        assert!(!stage.exists());
+    }
+    #[test]
+    fn committed_transaction_preserves_new_skill() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let token = "0123456789abcdef0123456789abcdef";
+        let stage = root.join(format!("{STAGE}{token}"));
+        fs::create_dir(&stage).unwrap();
+        let target = root.join("one");
+        let incoming = stage.join("new-one");
+        fs::create_dir(&incoming).unwrap();
+        fs::write(incoming.join("SKILL.md"), "new").unwrap();
+        let plan = InstallPlan { id:"one".into(), before:None, after:identity(&incoming).unwrap().unwrap() };
+        write_plan(&stage, &[plan]).unwrap();
+        publish(&incoming, &target, false).unwrap();
+        mark_committed(&stage).unwrap();
+        recover_stage(root, &stage, token).unwrap();
+        assert_eq!(fs::read_to_string(target.join("SKILL.md")).unwrap(), "new");
+        assert!(!stage.exists());
     }
     #[test]
     fn removal_preserves_assigned_library() {
