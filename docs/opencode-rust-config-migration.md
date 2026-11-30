@@ -53,3 +53,22 @@
 ## 阶段十三：原生上下文和主动压缩
 
 对照官方 session.context / session.compact 及 PublicSessionMessage 定义（7badd5f1）。共享上下文用量面板增加可刷新原生记录数量及最近 20 条简短预览，不将原生消息列表冒充最终模型输入，也不改写原有 token 统计。主动压缩仅在已协商能力的原生服务开放，绑定已读取快照的服务代次及会话；确认当前空闲、无待处理 inbox、无暂存回退后提交带唯一 ID 的 native compact 请求，验证 compaction 回应；由原生 Inbox 和事件呈现执行，不自动重试、不模拟提示词。尚无跨客户端原子锁；不保证队列执行成功，需实际服务和 UI 验证。未构建、未运行测试。
+
+
+## OpenCode 原生 MCP 资源目录与工具发现边界
+
+依据 OpenCode 当前官方 packages/protocol/src/groups/mcp.ts、packages/schema/src/mcp.ts：
+- GET /api/mcp 返回服务器连接状态。
+- GET /api/mcp/resource 返回资源目录；当前 schema 包含 resources 与 templates。
+- 当前公开 HTTP MCP 路由没有 tools/list 或资源内容读取路由。OpenCode 内部 McpResourceTools.Plugin 提供 list_mcp_resources / read_mcp_resource，由原生 Agent 工具系统调用，不应由 Android 另建 MCP Client 模拟。
+
+社区 OpenCode Mobile Next 的 OC2 Oc2Mcp 也只接入服务器状态、资源目录及 connect/disconnect；其协议矩阵确认 /api/mcp/resource 是资源目录映射，未提供独立工具目录或 OAuth 兼容接口。
+
+Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源目录按 MCP 事件版本变更刷新。工具清单明确标注 API 边界，不伪造工具数、Schema 或工具可用状态。能力协商同时检查 mcp.list 与 mcp.resource.catalog 的实际响应 envelope 和关键字段；旧版本缺少模板字段时按空列表兼容。资源内容读取继续由 OpenCode 原生 Agent 工具完成。
+
+参考：
+- https://github.com/anomalyco/opencode/blob/aae0bc81a85ce1bc09fe71e70dcd245b3440ab20/packages/protocol/src/groups/mcp.ts
+- https://github.com/anomalyco/opencode/blob/1da00e92a3ea947f5fdc2ad551b78c802f2cf94b/packages/schema/src/mcp.ts
+- https://github.com/anomalyco/opencode/blob/9cf20e4a1f1201d33a816c8c7913e605d5f332be/packages/core/src/tool/plugin/mcp-resource.ts
+- https://github.com/Eslamasabry/opencode-mobile-next/blob/e42a1425e14e3ea68c5cb3be73eef1c0db3ea085/native/protocol/oc2/src/commonMain/kotlin/io/github/eslamasabry/oc/protocol/oc2/live/Oc2Mcp.kt
+- https://github.com/Eslamasabry/opencode-mobile-next/blob/9aea530249b93798edb71cf8d08feb6c3f37643a/docs/opencode2-port-matrix.md

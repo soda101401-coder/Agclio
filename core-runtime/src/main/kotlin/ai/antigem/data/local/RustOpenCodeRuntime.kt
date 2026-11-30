@@ -164,6 +164,54 @@ object RustOpenCodeRuntime {
         }
     }
 
+    private fun schemaProperty(document: JSONObject, schema: JSONObject?, name: String): JSONObject? =
+        schemaAlternatives(document, schema).firstNotNullOfOrNull { it.optJSONObject("properties")?.optJSONObject(name) }
+
+    private fun schemaHasProperties(document: JSONObject, schema: JSONObject?, names: Set<String>): Boolean =
+        schemaAlternatives(document, schema).any { option ->
+            val properties = option.optJSONObject("properties") ?: return@any false
+            names.all { properties.has(it) }
+        }
+
+    private fun arrayItemSchema(document: JSONObject, schema: JSONObject?): JSONObject? =
+        schemaAlternatives(document, schema).firstNotNullOfOrNull { option ->
+            if (option.optString("type") == "array") resolveSchema(document, option.optJSONObject("items"))
+            else null
+        }
+
+    private fun responseBodySchema(document: JSONObject, endpoint: JSONObject): JSONObject? {
+        val responses = endpoint.optJSONObject("responses") ?: return null
+        val response = resolveSchema(document,
+            responses.optJSONObject("200") ?: responses.optJSONObject("201")) ?: return null
+        val content = response.optJSONObject("content") ?: return null
+        val media = content.optJSONObject("application/json") ?: return null
+        return resolveSchema(document, media.optJSONObject("schema"))
+    }
+
+    /** Validate the actual response envelope before advertising the MCP catalog operations. */
+    private fun supportsResponse(document: JSONObject, op: Operation, endpoint: JSONObject): Boolean {
+        if (op.id !in setOf("mcp.list", "mcp.resource.catalog")) return true
+        val root = responseBodySchema(document, endpoint) ?: return false
+        val data = schemaProperty(document, root, "data") ?: return false
+        if (op.id == "mcp.list") {
+            if (!acceptsType(document, data, "array")) return false
+            val item = arrayItemSchema(document, data) ?: return false
+            if (!schemaHasProperties(document, item, setOf("name", "status"))) return false
+            val status = schemaProperty(document, item, "status") ?: return false
+            return acceptsType(document, status, "object") || acceptsType(document, status, "string")
+        }
+        if (!acceptsType(document, data, "object")) return false
+        val resources = schemaProperty(document, data, "resources") ?: return false
+        if (!acceptsType(document, resources, "array")) return false
+        val resource = arrayItemSchema(document, resources) ?: return false
+        if (!schemaHasProperties(document, resource, setOf("name", "uri"))) return false
+        // Older supported servers may omit templates; when declared, validate their shape.
+        val templates = schemaProperty(document, data, "templates") ?: return true
+        if (!acceptsType(document, templates, "array")) return false
+        val template = arrayItemSchema(document, templates) ?: return false
+        return schemaHasProperties(document, template, setOf("name", "uriTemplate"))
+    }
+
     private fun probeContract(url: String, password: String): Set<String> {
         val request = Request.Builder().url("$url/openapi.json")
             .header("Authorization", Credentials.basic("opencode", password)).build()
@@ -178,7 +226,8 @@ object RustOpenCodeRuntime {
         val paths = document.getJSONObject("paths")
         val supported = contract.filter { op ->
             val endpoint = paths.optJSONObject(op.path)?.optJSONObject(op.method)
-            endpoint != null && endpoint.optString("operationId") == op.id && supportsPayload(document, op, endpoint)
+            endpoint != null && endpoint.optString("operationId") == op.id &&
+                supportsPayload(document, op, endpoint) && supportsResponse(document, op, endpoint)
         }.map { it.id }.toSet()
         val missing = contract.filter { it.required && it.id !in supported }.map { it.id }
         check(missing.isEmpty()) { "OpenCode v2 协议不兼容：${missing.joinToString(", ")}。" }
