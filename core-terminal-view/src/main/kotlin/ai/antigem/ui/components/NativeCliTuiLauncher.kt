@@ -162,7 +162,8 @@ object NativeCliTuiLauncher {
         agent: AgentKind,
         sessionId: String?,
         workingDir: String?,
-        binaryOverride: String? = null
+        binaryOverride: String? = null,
+        expectedCodexBindingId: String? = null
     ): LocalPtySession? {
         val capability = capabilityFor(agent)
         if (!capability.supported) return null
@@ -182,11 +183,8 @@ object NativeCliTuiLauncher {
                 ai.antigem.data.local.RustOpenCodeRuntime.terminalTarget(context) else null
             // Match the native backend's executable and runtime. If explicitly enabled,
             // join the same official server; otherwise preserve the resume handoff.
-            val codex = if (nativeCodex)
-                ai.antigem.data.local.RustCodexRuntime.binding(context)
-                    ?: error("Codex is not available in the selected runtime.")
-                else null
-            val codexDir = codex?.let {
+            suspend fun launch(codex: ai.antigem.data.local.RustCodexRuntime.Binding?): LocalPtySession {
+                val codexDir = codex?.let {
                 ai.antigem.data.local.RustCodexRuntime.workingDirectory(context, it.runtime, workingDir)
             }
             val launchCommand = buildLaunchCommand(
@@ -206,11 +204,23 @@ object NativeCliTuiLauncher {
                 localRuntime = codex?.runtime ?: target?.runtime,
                 environment = codex?.environment ?: target?.environment.orEmpty()
             )
+            }
+            if (expectedCodexBindingId != null) {
+                check(nativeCodex) { "Codex runtime has changed." }
+                ai.antigem.data.local.RustCodexRuntime.withExistingBinding(context) { binding ->
+                    check(binding.bindingId == expectedCodexBindingId) { "Codex service has restarted; repeat handoff." }
+                    launch(binding)
+                }
+            } else if (nativeCodex) {
+                val binding = ai.antigem.data.local.RustCodexRuntime.binding(context)
+                    ?: error("Codex is not available in the selected runtime.")
+                launch(binding)
+            } else launch(null)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (e: Exception) {
             // A native launch plan contains private process environment.
-            if (nativeOpenCode) Log.e(TAG, "Failed to attach OpenCode TUI: ${e.javaClass.simpleName}")
+            if (nativeOpenCode || nativeCodex) Log.e(TAG, "Failed to attach native TUI for $agent: ${e.javaClass.simpleName}")
             else Log.e(TAG, "Failed to open native CLI PTY session for $agent", e)
             null
         }

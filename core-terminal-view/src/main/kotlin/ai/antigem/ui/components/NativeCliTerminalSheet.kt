@@ -145,6 +145,18 @@ fun NativeCliTerminalDialog(
         }
 
         val targetSessionId = if (attachSameSession && canResumeSameSession) conversationId else null
+        val expectedCodexBindingId = if (targetSessionId != null &&
+            agent == AgentKind.CODEX && ai.antigem.data.local.RustCodexRuntime.managesLocal(context)) {
+            try {
+                ai.antigem.data.local.RustCodexRuntime.withExistingBinding(context) { it.bindingId }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                launchError = "Codex 服务实例已失效，请返回聊天重新连接后重试。"
+                launchFailed = true
+                return@LaunchedEffect
+            }
+        } else null
         if (targetSessionId != null && verifySameSessionHandoff != null) {
             val result = verifySameSessionHandoff(targetSessionId)
             if (result.isFailure) {
@@ -158,10 +170,11 @@ fun NativeCliTerminalDialog(
             agent = agent,
             sessionId = targetSessionId,
             workingDir = workingDir,
-            binaryOverride = binaryOverride
+            binaryOverride = binaryOverride,
+            expectedCodexBindingId = expectedCodexBindingId
         )
         if (created != null) {
-            ptySession = created
+            if (dismissed) created.close() else ptySession = created
         } else {
             launchFailed = true
         }

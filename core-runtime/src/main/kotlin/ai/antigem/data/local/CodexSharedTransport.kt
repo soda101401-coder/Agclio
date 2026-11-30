@@ -13,8 +13,18 @@ internal object CodexSharedTransport {
     fun socketPath(temp: String, id: String): String {
         require(temp.startsWith("/") && id.matches(Regex("[a-f0-9-]{36}")))
         val socket = temp.trimEnd('/') + "/agc-" + id.replace("-", "").take(16) + "/c.sock"
-        require(socket.toByteArray(Charsets.UTF_8).size < 108) { "Codex socket path is too long." }
+        requireSocketPath(socket)
         return socket
+    }
+
+    /** Linux sockaddr_un.sun_path has 108 bytes including the terminating NUL.
+     * PRoot may shorten a translated bind path using a process-private binding;
+     * that binding cannot be assumed visible to another independently launched TUI. */
+    fun requireSocketPath(path: String) {
+        require(path.startsWith("/") && '\u0000' !in path &&
+            path.toByteArray(Charsets.UTF_8).size < 108) {
+            "Codex Unix socket path exceeds the portable limit."
+        }
     }
 
     fun argv(shell: String, executable: String, socket: String): List<String> =

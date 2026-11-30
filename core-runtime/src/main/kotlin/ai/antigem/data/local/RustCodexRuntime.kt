@@ -178,7 +178,20 @@ object RustCodexRuntime {
                     check(CodexSharedTransport.supported(serverHelp, proxyHelp, tuiHelp)) {
                         "此 Codex 版本不支持共享 TUI；请关闭共享模式后重启。"
                     }
-                    CodexSharedTransport.socketPath(runtime.temporaryPath, java.util.UUID.randomUUID().toString())
+                    val socket = CodexSharedTransport.socketPath(runtime.temporaryPath, java.util.UUID.randomUUID().toString())
+                    // Check the path seen by the kernel as well as the guest path.
+                    // A PRoot-private shortened socket cannot be shared between independent executors.
+                    val hostSocket = when (runtime) {
+                        is RuntimeEnvironment.IndependentLinux -> {
+                            val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
+                            val tmp = java.io.File(root, runtime.temporaryPath.removePrefix("/"))
+                            check(tmp.canonicalFile == tmp.absoluteFile) { "Codex shared socket directory is not a direct guest path." }
+                            java.io.File(root, socket.removePrefix("/")).absolutePath
+                        }
+                        is RuntimeEnvironment.Native -> java.io.File(socket).canonicalPath
+                    }
+                    CodexSharedTransport.requireSocketPath(hostSocket)
+                    socket
                 } else null
                 val argv = if (sharedSocket == null) listOf(executable, "app-server")
                     else CodexSharedTransport.argv(

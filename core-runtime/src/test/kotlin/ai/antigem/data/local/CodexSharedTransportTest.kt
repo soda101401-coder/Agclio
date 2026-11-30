@@ -13,6 +13,15 @@ class CodexSharedTransportTest {
         assertTrue(args[2].contains("app-server proxy --sock"))
         assertTrue(args[2].contains("umask 077"))
     }
+    @Test fun socketLimitAppliesToTranslatedHostPathAndUtf8Bytes() {
+        CodexSharedTransport.requireSocketPath("/" + "x".repeat(106))
+        for (path in listOf("/" + "x".repeat(107), "/" + "界".repeat(36), "/tmp/a\u0000b")) {
+            try {
+                CodexSharedTransport.requireSocketPath(path)
+                fail("Expected rejection of invalid or overlong socket path")
+            } catch (_: IllegalArgumentException) { }
+        }
+    }
     @Test fun unsupportedVersionDoesNotSelectSharedMode() {
         val server = LocalCommandResult(0, "--listen unix://", 0)
         val proxy = LocalCommandResult(0, "--sock", 0)
