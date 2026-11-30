@@ -6,11 +6,11 @@ Android 保留现有 SharedMcpManager 和各 Agent 原生配置投影，Rust 宿
 
 ## 剩余服务依赖（待后续核对实际环境与调用）
 
-- Skills: AgentSkillsClient / AgentSkillsPanel / ChatViewModel -> /api/agent-skills/{inspect,install,update,remove,assign,agy-plugin} 及根列表；Go 使用 AGCLIO_COMPONENTS_DIR/skills 或 ~/.agclio/skills，按原生 Agent HOME 和配置环境变量投影，保留 .antigem-source.json。Rust 旧列表不等价，不切换生产调用。
+- Skills: AgentSkillsClient / AgentSkillsPanel / ChatViewModel -> /api/agent-skills/{inspect,install,update,remove,assign,agy-plugin} 及根列表；Go 使用 AGCLIO_COMPONENTS_DIR/skills 或 ~/.agclio/skills，按原生 Agent HOME 和配置环境变量投影，保留 .antigem-source.json。独立 Linux 与 Termux 无 Go 模式改走已认证 Rust 私有扩展路由；旧 `/api/agent-skills/` 保留兼容。
 - AGY Hub: AgyBridgeService 及原生 Hub 客户端 -> /api/status、/ws、账户、模型、额度、会话等。保留本地 Go 兼容及远程 Go；独立迁移任务负责原生 RPC。
 - RustBridgeRelay: 预览代理保留独立上游；其 /api/status、/api/server/info、/ws、Agent 专属路由尚未由统一连接管理替代。
 - 公共项目/文件/Git/Memory/Checkpoint 与其他 Agent 路由由各自并行任务收口。不得通过公共目录迁移宣称全部 Go 依赖已清除。
-- Android LocalServerManager 继续持有独立 Rust 宿主及 legacy 状态；后续需统一连接代次和环境绑定，保留真实健康结果，未完成前不清理 Go 打包或启动。
+- Android LocalServerManager 继续持有独立 Rust 宿主及 legacy 状态；已提供宿主代次和公共绑定，旧 Go/SSH 与 Agent 专属状态仍独立，保留真实健康结果，未完成前不清理 Go 打包或启动。
 - 禁止构建；本次仅增加源码及未执行的回归用例。
 
 ## 独立 Linux Skills 过渡
@@ -34,3 +34,24 @@ RustLocalBridge.Session 使用启动 nonce 作为本次宿主代次；认证 /ap
 ## AGY 原生插件安装
 
 Google 官方文档 https://antigravity.google/docs/plugins?app=antigravity 已列出 `agy plugin install https://github.com/<owner>/<repo>` 及 `agy plugin list --json`。本地仓库根链接走现有 AgyNativePluginManager 的串行管理、原生运行环境和安装后列表核验；不新增插件执行器，不通过 AI 提示词代替安装，失败后不自动重试 Go。远程和指定分支/子目录的链接暂保留旧 Go 接口，避免默认分支误装。无 Go 模式的指定分支/子目录仍待迁移。
+
+## Go 入口与 Android 调用方清单
+
+以本轮静态核查基准 `47599a5` 的 agy_ide_bridge/main.go、Rust services/mod.rs、RustPublicServices、RustBridgeRelay 以及客户端源码为准。下表覆盖 Go 主路由注册族；Agent 子路由的逐方法、动态路径和设备调用验收仍由对应任务补齐。Rust 存在同名路由不等于 Android 已切换。
+
+| Go 注册路径 | 已核查的调用方 / 路由所有者 | 剩余依赖及处置 |
+| --- | --- | --- |
+| /api/health, /api/status, /api/server/info, /api/shutdown, /ws, / | AgyBridgeService、BridgeInfo、RemoteServerManager、LocalServerManager、RustBridgeRelay | Rust 认证宿主状态独立；旧 Hub/SSH 状态、WS、代理和 Go 根页兼容保留；不把 Rust 空状态替换成 Hub 实际状态。 |
+| /api/auth/{login-url,start-login,forward-callback}, /api/agy/accounts/**, /api/agy/hub/diag | AgyBridgeService、RustBridgeRelay、AGY 账户及 Hub 管理 | 由 AGY 原生/Hub 迁移任务核对；远程与旧 Hub 继续兼容。 |
+| /api/agy/cli{,/install,/update} | BridgeInfo、LocalCliJobs | 本地组件任务独立管理；旧远程 CLI 管理入口仍保留。 |
+| /api/models{,/refresh}, /api/quotas{,/refresh}, /api/instances/**, /api/abort, /api/conversations/**, /api/system-prompt | AgyBridgeService、AGY Hub 客户端及会话设置 | AGY 特有协议，不归公共目录迁移；继续兼容，待原生路径验收。 |
+| /api/projects{,/add,/remove,/create}, /api/tree, /api/file/{read,save,patch,create,delete,rename,copy}, /api/search | IdeApiClient、RustPublicServices | 无 Go 独立 Linux 的共享项目路径由并行文件任务接入；未覆盖运行环境/调用继续兼容。 |
+| /api/fs/{browse,mkdir,roots,stat,new,rename,chmod,transfer,delete,compress,extract,archive/list,search,raw,upload} | FileExplorerApi、IdeApiClient、RustPublicServices | 文件任务负责真实路径权限、传输/归档契约及未迁移环境。 |
+| /api/upload, /attachments/**, /artifacts/** | AgyBridgeService、CodexBridgeClient、OpenCodeBridgeClient、附件和产物展示 | 公共文件任务负责剩余调用方与流式读取鉴权；存在旧路径。 |
+| /api/git/{status,init,clone,config,branches,checkout,branch/create,stage,unstage,discard,commit,push,pull,stash,stash/pop,diff,log,commit/details,commit/diff,commit/content} | GitApiClient、AgyBridgeService、RustPublicServices、本地克隆入口 | Git 任务负责剩余调用方、凭据、环境覆盖和兼容。 |
+| /api/checkpoints/**, /api/memory/** | ProjectCheckpoints、MemoryBridgeClient | 持久化任务负责真实 HOME、独占写入、历史/快照及调用切换。 |
+| /api/mcp/config | IdeApiClient、SharedMcpManager（旧 AGY 投影） | 公共目录已迁移；原生配置与旧 Hub 仍分开，不把宿主 HOME 当作 Agent HOME。 |
+| /api/agent-skills/** | AgentSkillsClient、AgentSkillsPanel、ChatViewModel | 无 Go 独立 Linux 和 Termux 的 list/inspect/install/update/remove/assign 已接入 Rust；AGY 仓库根插件走官方 CLI；旧 Go、root chroot、远端和指定 ref/子路径插件仍保留。 |
+| /api/claude/**, /api/codex/**, /api/opencode/** | ClaudeBridgeClient、CodexBridgeClient、OpenCodeBridgeClient、RustBridgeRelay | 各 Agent 任务负责原生协议和全部实际调用；保留兼容。 |
+
+保留 Go 注册与远程兼容，不执行旧产物删除。当前仅静态清点了注册族及核心客户端，不能据此认定所有动态调用已迁移或全部产品功能验收通过。

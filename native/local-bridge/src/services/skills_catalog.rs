@@ -132,7 +132,7 @@ impl Layout {
 fn dir(home: &Layout, agent: &str, create: bool) -> io::Result<PathBuf> {
     if agent == "shared" {
         // Check all intermediate components before creating or using the shared directory.
-        let (base, rel) = if home.shared.starts_with(&home.home) {
+        let (base, rel): (&Path, &Path) = if home.shared.starts_with(&home.home) {
             (&home.home, Path::new(SHARED))
         } else {
             (home.home.parent().ok_or_else(|| invalid("Invalid Termux home"))?, Path::new("components/skills"))
