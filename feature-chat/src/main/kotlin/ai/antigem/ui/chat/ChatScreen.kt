@@ -1561,7 +1561,10 @@ fun ChatScreen(
                     showNativeCliTerminal = false
                     viewModel.refreshCurrentConversation()
                 },
-                binaryOverride = detectedBinary
+                binaryOverride = detectedBinary,
+                verifySameSessionHandoff = if (activeAgent == ai.antigem.domain.model.AgentKind.CODEX) {
+                    { threadId -> viewModel.codexBackend.verifyNativeTuiHandoff(threadId) }
+                } else null
             )
         }
         ChatPaseoDialogsHost(

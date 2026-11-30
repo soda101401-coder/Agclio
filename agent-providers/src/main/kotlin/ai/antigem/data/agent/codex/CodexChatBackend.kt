@@ -246,6 +246,7 @@ class CodexChatBackend(
     private val directoryPreferences = application.getSharedPreferences("codex_working_directories", android.content.Context.MODE_PRIVATE)
     private val localConversations = LinkedHashMap<String, Conversation>()
     private val pendingAll = LinkedHashMap<String, CodexPending>()
+    private val answeringRequests = mutableSetOf<String>()
     private var lastServerList: List<Conversation> = emptyList()
     /** Last bridge event sequence number seen (-1: none yet). */
     private var lastSeq = -1L
@@ -1111,6 +1112,55 @@ class CodexChatBackend(
         publishConversations()
         emitNow()
     }
+
+    /** Verify the official server's state before launching another UI for this thread.
+     * This is a conservative preflight, not an exclusive ownership lease. */
+    suspend fun verifyNativeTuiHandoff(threadId: String): Result<Unit> = runCatching {
+        requireCurrentCodexThread(threadId)
+        check(threadId in createdSnapshot()) { "当前会话尚未创建。" }
+        fun requireIdle(raw: JsonElement) {
+            val thread = raw.obj().o("thread")
+            check(thread.str("id") == threadId) { "无法确认当前 Codex 会话身份。" }
+            check(thread.o("status").str("type") in setOf("idle", "notLoaded")) {
+                "官方服务尚未确认会话空闲，请等待任务结束或打开独立终端。"
+            }
+        }
+        suspend fun read(method: String, extra: JsonObject = buildJsonObject {}): JsonElement =
+            client.rpc(method, buildJsonObject {
+                put("threadId", threadId)
+                extra.forEach { (name, value) -> put(name, value) }
+            }, timeoutMs = 5_000).getOrThrow()
+        requireIdle(read("thread/read"))
+        val turns = read("thread/turns/list", buildJsonObject {
+            put("limit", 1); put("sortDirection", "desc")
+        }).obj().a("data") ?: error("无法确认任务历史。")
+        check(turns.isEmpty() || turns.first().obj().str("status") in setOf("completed", "interrupted", "failed")) {
+            "最近一轮任务尚未结束。"
+        }
+        suspend fun optional(method: String): JsonElement? {
+            val response = client.rpc(method, buildJsonObject { put("threadId", threadId) }, timeoutMs = 5_000)
+            return response.getOrElse {
+                if (it is CodexRpcException && it.code == -32601) null else throw it
+            }
+        }
+        optional("thread/queue/list")?.let { response ->
+            val queue = response.obj().a("data") ?: error("无法确认后台队列状态。")
+            check(queue.isEmpty()) { "仍有排队消息，请等待队列结束或清理后再接管。" }
+        }
+        optional("thread/goal/get")?.let { response ->
+            val goal = response.obj()?.get("goal") ?: error("无法确认持续目标状态。")
+            if (goal != JsonNull) check(goal.obj().str("status") in setOf("paused", "blocked", "usageLimited", "budgetLimited", "complete")) {
+                "持续目标仍在运行，请暂停目标后再接管。"
+            }
+        }
+        check(client.pendingRequests().getOrThrow().none { request ->
+            val params = request.o("params")
+            (params.str("threadId") ?: params.str("conversationId")) == threadId
+        }) { "当前会话还有待处理审批或问题。" }
+        requireIdle(read("thread/read"))
+        requireCurrentCodexThread(threadId)
+        Unit
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     /** Stops a chat's turn, open or not. */
     suspend fun interrupt(threadId: String): Result<Unit> {
@@ -2340,11 +2390,36 @@ class CodexChatBackend(
     }
 
     private suspend fun answer(p: CodexPending, result: JsonElement): Boolean {
-        pendingAll.remove(p.key)
-        emitNow()
-        val r = client.reply(p.key, result)
-        r.onFailure { _toasts.tryEmit("无法回复请求：${it.message}") }
-        return r.isSuccess
+        if (pendingAll[p.key] == null || !answeringRequests.add(p.key)) return false
+        try {
+            val r = client.reply(p.key, result)
+            if (r.isSuccess) {
+                pendingAll.remove(p.key)
+                emitNow()
+                return true
+            }
+            val failure = r.exceptionOrNull()
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            // Never resend an ambiguous approval: the other client or the server may have resolved it.
+            val seq = lastSeq
+            val generation = eventGeneration
+            val snapshot = client.pendingRequests()
+            if (seq == lastSeq && generation == eventGeneration && snapshot.isSuccess) {
+                pendingAll.clear()
+                snapshot.getOrThrow().forEach { request ->
+                    val key = request.str("key") ?: return@forEach
+                    pendingAll[key] = pendingOf(key, request.str("method").orEmpty(),
+                        request.o("params") ?: JsonObject(emptyMap()))
+                }
+                emitNow()
+            }
+            _toasts.tryEmit(if (snapshot.isSuccess && pendingAll[p.key] == null)
+                "请求已不在待处理列表，可能已由其他客户端处理。"
+                else "回复结果未确认，请检查请求状态后再操作：${failure?.message.orEmpty()}")
+            return false
+        } finally {
+            answeringRequests.remove(p.key)
+        }
     }
 
     fun approveTool(toolCall: ToolCall) = pendingForTool(toolCall.id) { approve(it) }
@@ -2517,7 +2592,10 @@ class CodexChatBackend(
             return
         }
         when (method) {
-            "serverRequest/resolved" -> if (key != null && pendingAll.remove(key) != null && tid == attachedId) emitNow()
+            "serverRequest/resolved" -> if (key != null) {
+                val resolved = pendingAll.remove(key)
+                if (resolved != null && (resolved.threadId == attachedId || tid == attachedId)) emitNow()
+            }
             "thread/status/changed" -> if (tid != null) {
                 val active = p.o("status").str("type") == "active"
                 if (if (active) running.add(tid) else running.remove(tid)) publishConversations()

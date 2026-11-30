@@ -232,6 +232,20 @@ class CodexBridgeClient(
         return o["result"] ?: JsonNull
     }
 
+    /** Authoritative pending-request snapshot from the current bridge, not replayed UI state. */
+    suspend fun pendingRequests(): Result<List<JsonObject>> = runCatching {
+        val body = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/requests")).get().build())).obj()
+            ?: error("Invalid Codex pending requests response")
+        check(body.bool("success") == true) { body.str("error") ?: "Unable to read Codex requests" }
+        val entries = body["requests"] as? kotlinx.serialization.json.JsonArray ?: error("Missing Codex requests")
+        entries.map { entry ->
+            val item = entry.obj() ?: error("Invalid pending request")
+            check(!item.str("key").isNullOrBlank() && !item.str("method").isNullOrBlank() &&
+                item.o("params") != null) { "Invalid pending request fields" }
+            item
+        }
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
     /** Answers a waiting request (approval, question) with [result]. */
     suspend fun reply(key: String, result: JsonElement): Result<Unit> = runCatching {
         val o = CodexJson.parseToJsonElement(execute(post("/requests/$key/reply", buildJsonObject { put("result", result) }))).obj()

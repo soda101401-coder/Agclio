@@ -85,7 +85,8 @@ fun NativeCliTerminalDialog(
     isFrontendTurnActive: Boolean,
     onStopFrontendTurn: () -> Unit,
     onDismissAndRefresh: () -> Unit,
-    binaryOverride: String? = null
+    binaryOverride: String? = null,
+    verifySameSessionHandoff: (suspend (String) -> Result<Unit>)? = null
 ) = ai.antigem.theme.DarkWorkspaceTheme {
     val context = LocalContext.current
     val capability = remember(agent) { NativeCliTuiLauncher.capabilityFor(agent) }
@@ -144,6 +145,14 @@ fun NativeCliTerminalDialog(
         }
 
         val targetSessionId = if (attachSameSession && canResumeSameSession) conversationId else null
+        if (targetSessionId != null && verifySameSessionHandoff != null) {
+            val result = verifySameSessionHandoff(targetSessionId)
+            if (result.isFailure) {
+                launchError = result.exceptionOrNull()?.message ?: "无法确认原生会话已停止。"
+                launchFailed = true
+                return@LaunchedEffect
+            }
+        }
         val created = NativeCliTuiLauncher.openSession(
             context = context,
             agent = agent,
@@ -358,6 +367,11 @@ fun NativeCliTerminalDialog(
                                     onClick = { launchAttempt++ },
                                     kind = DsButtonKind.PRIMARY,
                                     leadingIcon = DsRoundedIcons.Refresh
+                                )
+                                if (attachSameSession && canResumeSameSession) DsButton(
+                                    text = "独立终端",
+                                    onClick = { attachSameSession = false },
+                                    kind = DsButtonKind.OUTLINE
                                 )
                                 DsButton(
                                     text = "返回统一聊天",
