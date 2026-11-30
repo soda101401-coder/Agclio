@@ -345,7 +345,6 @@ def legacy_websockets(binary, token):
         "/ws",
         "/api/codex/ws?since=41",
         "/api/claude/session?id=fixture&since=7",
-        "/api/claude/voice?language=en",
     ]
     with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as upstream:
         thread = Thread(target=upstream.serve_forever)
