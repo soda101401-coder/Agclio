@@ -267,6 +267,28 @@ class OpenCodeChatBackend(
     private fun isCurrentNativeSession(id: String): Boolean =
         attachedId == id && store.currentConversation.value?.let { it.id == id && it.agent == AgentKind.OPENCODE } == true
 
+    /** Verify actual server state before resuming a session in its native TUI. */
+    suspend fun verifyNativeTuiHandoff(id: String): Result<Unit> = withContext(worker) {
+        runCatching {
+            check(isCurrentNativeSession(id) && id in createdSnapshot()) {
+                "OpenCode 会话尚未建立或已切换。"
+            }
+            val location = client.mcpLocation(null)
+            val active = client.get("/session/active", location).getOrThrow().obj().o("data")
+                ?: error("无法确认 OpenCode 原生运行状态。")
+            val inbox = client.get("/session/$id/inbox", location).getOrThrow().obj().a("data")
+                ?: error("无法确认 OpenCode 待处理任务。")
+            val session = client.get("/session/$id", location).getOrThrow().obj().o("data")
+                ?: error("无法确认 OpenCode 会话。")
+            client.verifyLocation(location)
+            check(isCurrentNativeSession(id) && session.str("id") == id &&
+                !transcript.isTurnActive && !active.containsKey(id) && inbox.isEmpty() &&
+                (session["revert"] == null || session["revert"] == JsonNull)) {
+                "OpenCode 会话仍在执行或存在待处理任务、暂存回退，不能确认交接。"
+            }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
     /** Native active context, not the full history or the provider's final prompt. */
     suspend fun readNativeContext(id: String): Result<NativeContextSnapshot> = withContext(worker) {
         runCatching {
