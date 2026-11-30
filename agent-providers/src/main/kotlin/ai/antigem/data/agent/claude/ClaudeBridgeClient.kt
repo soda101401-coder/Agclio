@@ -226,7 +226,13 @@ class ClaudeBridgeClient(
     // Rust login IDs are numeric; legacy Go uses UUIDs. Never dispatch a
     // callback to a different backend after runtime/host selection changes.
     private suspend inline fun <reified T> nativeLogin(operation: String, id: String, code: String? = null): Result<T>? {
-        if (AuthPreferences.isRemoteEndpoint()) return null
+        if (AuthPreferences.isRemoteEndpoint()) {
+            if (managedRemote() && id.toLongOrNull() == null)
+                return Result.failure(IllegalStateException("旧 Claude 登录事务已失效，请重新登录。"))
+            if (!managedRemote() && id.toLongOrNull() != null)
+                return Result.failure(IllegalStateException("Claude 登录运行环境已变化，请重新登录。"))
+            return null
+        }
         if (id.toLongOrNull() == null) return Result.failure(IllegalStateException("旧 Claude 登录事务已失效，请重新登录。"))
         return nativeManage<T>(operation, args = org.json.JSONObject().put("id", id).apply {
             if (code != null) put("code", code)
@@ -405,7 +411,10 @@ class ClaudeBridgeClient(
                 val header = AuthPreferences.currentFramedHeader
                 val binding = remoteBinding(remoteState(sessionId), base, header)
                 val previous = remoteBindings[sessionId]
-                check(previous == null || since < 0 || previous == binding) { "Claude 远程会话代际已切换，请重新加载历史。" }
+                check(previous == null || since < 0 ||
+                    (previous.base == binding.base && previous.header == binding.header && previous.generation == binding.generation)) {
+                    "Claude 远程会话代际已切换，请重新加载历史。"
+                }
                 remoteBindings[sessionId] = binding
                 current = { binding.isCurrent() && managedRemote() && remoteBindings[sessionId]?.generation == binding.generation }
                 val target = "$base/api/claude/sessions/$sessionId/socket".toHttpUrl().newBuilder()

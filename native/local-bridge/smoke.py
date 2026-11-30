@@ -577,11 +577,67 @@ def server_managed_lifecycle(binary):
     print("Native server-managed lifecycle passed")
 
 
+def remote_claude_lifecycle(binary, core):
+    """Exercise the fixed server deployment and native login/stop routes."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        token = root / "token"
+        token.write_text("Abcd01234567")
+        token.chmod(0o600)
+        cli = root / "claude"
+        cli.write_text("#!" + sys.executable + "\n" + '''import json, sys
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("fixture Claude")
+elif args == ["auth", "status"]:
+    print(json.dumps({"loggedIn": False}))
+elif args == ["auth", "logout"]:
+    sys.exit(0)
+else:
+    for line in sys.stdin:
+        frame = json.loads(line)
+        if frame.get("type") == "control_request":
+            print(json.dumps({"type": "control_response", "response": {
+                "subtype": "success", "request_id": frame["request_id"], "response": {}}}), flush=True)
+''')
+        cli.chmod(0o700)
+        auth = {"X-AgABCD01234567_9QX": "1", "Content-Type": "application/json"}
+        session = "/api/claude/sessions/12345678-1234-1234-1234-123456789abc"
+        with start(binary, "--server-managed", "--token-file", str(token),
+                   "--home-dir", directory, "--claude-stdio", core, str(cli),
+                   env=dict(os.environ, HOME=directory)) as (port, process):
+            def post(path, body):
+                status, _, raw = request(port, path, auth, "POST", json.dumps(body))
+                return status, json.loads(raw)
+            def get(path):
+                status, _, raw = request(port, path, auth)
+                return status, json.loads(raw)
+            assert request(port, "/api/claude/status")[0] == 401
+            assert "claude-remote-v1" in get("/api/status")[1]["capabilities"]
+            status, info = get("/api/claude/status")
+            assert status == 200 and info["installed"] and info["version"] == "fixture Claude"
+            assert post("/api/claude/auth/login", {"method": "invalid"})[0] == 409
+            assert post("/api/claude/auth/logout", {})[1]["success"]
+            assert not get(session + "/binding")[1]["exists"]
+            status, bound = post(session + "/prepare", {"model": "default"})
+            assert status == 200 and bound["success"] and bound["newGeneration"]
+            generation = bound["generation"]
+            status, bound = post(session + "/prepare", {"model": "default"})
+            assert status == 200 and not bound["newGeneration"] and bound["generation"] == generation
+            assert post(session + "/stop", {"generation": generation + 1})[0] == 409
+            assert post(session + "/stop", {"generation": generation})[1]["reaped"]
+            assert get(session + "/binding")[1]["reaped"]
+            assert post("/api/shutdown", {})[1]["success"]
+            assert process.wait(timeout=3) == 0
+    print("Native remote Claude lifecycle passed")
+
+
 if __name__ == "__main__":
     main(sys.argv[1])
     server_managed_lifecycle(sys.argv[1])
     if len(sys.argv) >= 3:
         host_codex_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
+        remote_claude_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
     if len(sys.argv) == 4:
         direct_codex(sys.argv[1], sys.argv[2], sys.argv[3])
         direct_codex_exit(sys.argv[1], sys.argv[2])
