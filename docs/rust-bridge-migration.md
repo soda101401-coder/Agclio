@@ -247,3 +247,6 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 
 ### 公共归档操作反馈收口
 - `/api/fs/compress`、`/api/fs/extract` 复用 `/api/fs/transfer` 已有的 NDJSON 进度响应、阻塞任务执行、连接关闭取消及 Android 文件操作浮层。保持非流式 JSON 合约、现有 ZIP/TAR/GZ 实现、路径/链接验证、8 GiB/100k 条目预算；按实际处理原始文件字节和完成文件数反馈，不预估百分比。压缩完成 finish/sync 后、解压全部验证后再发布；向既有目录逐项发布时取消可能保留已发布项，不是整个目录事务。归档解析及阻塞系统调用无法立即中断。未构建、未运行测试。
+
+### 跨挂载点移动收口
+- 同文件系统继续使用 renameat/renameat2；仅 EXDEV 时，普通单硬链接文件复用现有 Stage、64KiB 进度及取消，保留模式、所有权一致性及时间戳检查，拒绝无法保留的扩展属性/特殊权限。完整复制并同步、原子发布、目标目录同步后才尝试移除源；比较 dev/ino/size/mtime/ctime 等，先将源原子移入同文件系统私有暂存再核对、删除，失败尝试无覆盖恢复原名，若恢复冲突则保留并报告恢复路径。取消或源变化时已发布的副本可能保留。运行中的 Agent 持有打开 fd 时仍存在最后检查与删除间的并发修改窗口，不宣称事务保证。跨挂载目录、符号链接、硬链接及复杂元数据暂不自动删除源，保留明确错误和手动复制路径。参考 https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html 与 https://man7.org/linux/man-pages/man2/renameat2.2.html 。未构建、未运行测试。

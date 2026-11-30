@@ -171,6 +171,7 @@ pub(super) struct Stage {
     parent: File,
     name: CString,
     pub dir: File,
+    cleanup: bool,
 }
 impl Stage {
     pub fn new(parent: &File) -> io::Result<Self> {
@@ -190,14 +191,16 @@ impl Stage {
                     return Err(e);
                 }
             };
-            return Ok(Self { parent: parent.try_clone()?, name, dir });
+            return Ok(Self { parent: parent.try_clone()?, name, dir, cleanup: true });
         }
         Err(io::Error::other("could not reserve temporary directory"))
     }
 }
 impl Drop for Stage {
     fn drop(&mut self) {
-        let _ = remove_entry(&self.parent, OsStr::from_bytes(self.name.as_bytes()), 0, &mut 100_001);
+        if self.cleanup {
+            let _ = remove_entry(&self.parent, OsStr::from_bytes(self.name.as_bytes()), 0, &mut 100_001);
+        }
     }
 }
 
@@ -268,10 +271,85 @@ pub struct TransferReq {
 }
 fn rename_policy() -> String { "rename".into() }
 
+// EXDEV is not a normal rename. The fallback supports ordinary files only:
+// recursive removal of a live directory could remove files created by an
+// Agent after the copy. Likewise, avoid dropping hard-link or extra metadata.
+fn move_file_metadata(file: &File) -> io::Result<fs::Metadata> {
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 || meta.mode() & 0o7000 != 0 {
+        return Err(bad("cross-filesystem move requires an ordinary, single-link file; copy manually if needed"));
+    }
+    let size = unsafe { libc::flistxattr(file.as_raw_fd(), std::ptr::null_mut(), 0) };
+    if size < 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::ENOTSUP) { return Err(error); }
+    } else if size > 0 {
+        if size > 64 * 1024 { return Err(bad("file has unsupported extended attributes")); }
+        let mut names = vec![0u8; size as usize];
+        let n = unsafe { libc::flistxattr(file.as_raw_fd(), names.as_mut_ptr().cast(), names.len()) };
+        if n < 0 { return Err(io::Error::last_os_error()); }
+        // The Android SELinux label belongs to the destination filesystem.
+        if names[..n as usize].split(|b| *b == 0).any(|name| !name.is_empty() && name != b"security.selinux") {
+            return Err(bad("cross-filesystem move cannot preserve extended attributes; source retained"));
+        }
+    }
+    Ok(meta)
+}
+
+fn unchanged_file(before: &fs::Metadata, after: &fs::Metadata, check_ctime: bool) -> bool {
+    before.dev() == after.dev() && before.ino() == after.ino()
+        && before.len() == after.len() && before.nlink() == after.nlink()
+        && before.mode() == after.mode() && before.uid() == after.uid() && before.gid() == after.gid()
+        && before.mtime() == after.mtime() && before.mtime_nsec() == after.mtime_nsec()
+        && (!check_ctime || before.ctime() == after.ctime() && before.ctime_nsec() == after.ctime_nsec())
+}
+
+fn verify_source(parent: &File, name: &CString, before: &fs::Metadata, check_ctime: bool) -> io::Result<File> {
+    let file = open_at(parent, OsStr::from_bytes(name.as_bytes()), libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
+    if !unchanged_file(before, &move_file_metadata(&file)?, check_ctime) {
+        return Err(io::Error::other("source changed during move; source retained"));
+    }
+    Ok(file)
+}
+
+// After destination publication, claim the exact source into a private
+// directory on its own filesystem before unlinking. Never let Stage::drop
+// delete a claimed original if verification, cancellation or restoration fails.
+fn retire_source(parent: &File, shown: &Path, name: &CString, before: &fs::Metadata,
+    progress: &mut impl FnMut(u64) -> io::Result<()>) -> io::Result<()> {
+    progress(0)?;
+    verify_source(parent, name, before, true)?;
+    let mut recovery = Stage::new(parent)?;
+    recovery.cleanup = false;
+    if let Err(error) = rename_entry(parent, name, &recovery.dir, name, false) {
+        recovery.cleanup = true;
+        return Err(error);
+    }
+    let result = (|| -> io::Result<()> {
+        let claimed = verify_source(&recovery.dir, name, before, false)?;
+        progress(0)?;
+        // Confirm again after the cancellation checkpoint.
+        if !unchanged_file(before, &move_file_metadata(&claimed)?, false) {
+            return Err(io::Error::other("source changed during move"));
+        }
+        checked(unsafe { libc::unlinkat(recovery.dir.as_raw_fd(), name.as_ptr(), 0) })
+    })();
+    match result {
+        Ok(()) => { recovery.cleanup = true; Ok(()) }
+        Err(error) => match rename_entry(&recovery.dir, name, parent, name, false) {
+            Ok(()) => { recovery.cleanup = true; Err(error) }
+            Err(restore) => {
+                let path = shown.join(OsStr::from_bytes(recovery.name.as_bytes())).join(OsStr::from_bytes(name.as_bytes()));
+                Err(io::Error::other(format!("{error}; source preserved at {} (restore failed: {restore})", path.display())))
+            }
+        }
+    }
+}
+
 fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes: &mut usize, bytes: &mut u64,
     progress: &mut impl FnMut(u64) -> io::Result<()>) -> io::Result<serde_json::Value> {
     progress(0)?;
-    let (parent, _, name) = parent_and_name(root, Path::new(source))?;
+    let (parent, shown, name) = parent_and_name(root, Path::new(source))?;
     let original = OsStr::from_bytes(name.as_bytes());
     let input = open_at(&parent, original, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
     if !input.metadata()?.is_file() && !input.metadata()?.is_dir() { return Err(bad("unsupported file type")); }
@@ -281,19 +359,58 @@ fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes
         return Ok(json!({"source": source, "target": source, "skipped": true}));
     }
     let policy = if same_parent { "rename" } else { req.conflict.as_str() };
-    let stage = if req.moving { None } else {
-        let stage = Stage::new(dest)?;
-        copy_opened_with(input, &stage.dir, OsStr::new("payload"), 0, nodes, bytes, progress)?;
-        Some(stage)
-    };
+    let mut stage = None;
+    let mut snapshot = None;
     let payload = CString::new("payload").unwrap();
-    let (from, old) = if let Some(stage) = &stage { (&stage.dir, &payload) } else { (&parent, &name) };
+    if !req.moving {
+        let prepared = Stage::new(dest)?;
+        copy_opened_with(input.try_clone()?, &prepared.dir, OsStr::new("payload"), 0, nodes, bytes, progress)?;
+        stage = Some(prepared);
+    }
     for i in 1..=10_000 {
         progress(0)?;
         let candidate = unique_name(&name, i)?;
         let overwrite = policy == "overwrite";
-        match rename_entry(from, old, dest, &candidate, overwrite) {
-            Ok(()) => return Ok(json!({"source": source, "target": Path::new(&req.target_dir).join(OsStr::from_bytes(candidate.as_bytes())).to_string_lossy()})),
+        let target = Path::new(&req.target_dir).join(OsStr::from_bytes(candidate.as_bytes()));
+        let mut result = if let Some(prepared) = &stage {
+            rename_entry(&prepared.dir, &payload, dest, &candidate, overwrite)
+        } else {
+            rename_entry(&parent, &name, dest, &candidate, overwrite)
+        };
+        if req.moving && stage.is_none() && result.as_ref().err().and_then(io::Error::raw_os_error) == Some(libc::EXDEV) {
+            let before = move_file_metadata(&input)?;
+            verify_source(&parent, &name, &before, true)?;
+            let prepared = Stage::new(dest)?;
+            copy_opened_with(input.try_clone()?, &prepared.dir, OsStr::new("payload"), 0, nodes, bytes, progress)?;
+            let copied = open_at(&prepared.dir, OsStr::new("payload"), libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
+            let meta = copied.metadata()?;
+            if meta.uid() != before.uid() || meta.gid() != before.gid() || meta.mode() & 0o777 != before.mode() & 0o777 {
+                return Err(bad("destination cannot preserve file ownership or permissions; source retained"));
+            }
+            let times = [
+                libc::timespec { tv_sec: before.atime() as _, tv_nsec: before.atime_nsec() as _ },
+                libc::timespec { tv_sec: before.mtime() as _, tv_nsec: before.mtime_nsec() as _ },
+            ];
+            checked(unsafe { libc::futimens(copied.as_raw_fd(), times.as_ptr()) })?;
+            copied.sync_all()?;
+            verify_source(&parent, &name, &before, true)?;
+            progress(0)?;
+            result = rename_entry(&prepared.dir, &payload, dest, &candidate, overwrite);
+            snapshot = Some(before);
+            stage = Some(prepared);
+        }
+        match result {
+            Ok(()) => {
+                if let Some(before) = &snapshot {
+                    // Sync the published directory before removing the only
+                    // original. On failure, report both copies, never delete.
+                    let retired = dest.sync_all().and_then(|_| retire_source(&parent, &shown, &name, before, progress));
+                    if let Err(error) = retired {
+                        return Err(io::Error::other(format!("copied to {}; source not removed: {error}", target.display())));
+                    }
+                }
+                return Ok(json!({"source": source, "target": target.to_string_lossy()}));
+            }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && policy == "skip" =>
                 return Ok(json!({"source": source, "target": Path::new(&req.target_dir).join(original).to_string_lossy(), "skipped": true})),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && policy == "rename" => continue,
