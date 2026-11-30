@@ -37,7 +37,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     }
 
     private val guestService = PaseoGuestService(context)
-    private val runtime get() = RuntimeEnvironments.appRuntime(context)
+    private val runtime get() = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.appRuntime(context))
     private val androidHome get() = File(runtime.homePath)
     private val managedRoot get() = File(context.filesDir, "components/services/paseo")
     private val managedHome get() = File(context.filesDir, "service-data/paseo")
@@ -69,9 +69,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
                 prerequisitesReady = guest?.let(guestService::prerequisitesReady) == true)
         }
         val version = PaseoManagedInstallation.resolve(managedRoot)?.version
-        val prerequisites = runtime.isInstalled && listOf("node", "npm", "bash").all {
-            runCatching { runtime.resolveExecutable(it, runtime.homePath, emptyMap()) }.isSuccess
-        }
+        val prerequisites = PaseoManagedInstallation.prerequisitesReady(runtime)
         val legacy = version == null && findPaseoCli() != null
         val guest = guestInstallTarget(version != null || legacy)
         PaseoLocalServiceStatus(version = version, legacyInstalled = legacy,
@@ -88,31 +86,11 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
                 guestService.install(guest, onOutput)
                 return@withLock
             }
-            check(installationStatus().prerequisitesReady) { "Paseo requires working Node.js, npm and bash." }
             val dataHome = findConfiguredHome() ?: managedHome
-            val script = File.createTempFile("paseo-install-", ".sh", context.cacheDir)
-            try {
-                context.assets.open("bin/paseo-team").use { input ->
-                    script.outputStream().use { input.copyTo(it) }
-                }
-                val bash = runtime.resolveExecutable("bash", runtime.homePath, emptyMap())
-                val result = runtime.executeCommand(
-                    command = "${shellQuote(bash)} ${shellQuote(script.absolutePath)} install ${PaseoManagedInstallation.COMPATIBLE_VERSION}",
-                    timeoutSeconds = 1800,
-                    customEnv = mapOf(
-                        "PASEO_TEAM_ROOT" to managedRoot.absolutePath,
-                        "PASEO_TEAM_HOME" to dataHome.absolutePath,
-                        "npm_config_registry" to "https://registry.npmjs.org"
-                    ),
-                    onOutputLine = onOutput
-                )
-                check(result.exitCode == 0 && PaseoManagedInstallation.resolve(managedRoot)?.version ==
-                    PaseoManagedInstallation.COMPATIBLE_VERSION) {
-                    result.output.takeLast(1200).ifBlank { "Paseo installation failed." }
-                }
-            } finally {
-                script.delete()
-            }
+            PaseoManagedInstallation.install(
+                context, runtime, managedRoot, managedRoot.absolutePath, dataHome.absolutePath,
+                context.cacheDir, context.cacheDir.absolutePath, onOutput,
+            )
         }
     }
 
@@ -463,5 +441,4 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     }
 
     private fun normalizeTarget(value: String) = value.replace("localhost", "127.0.0.1")
-    private fun shellQuote(value: String) = "'${value.replace("'", "'\\''")}'"
 }

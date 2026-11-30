@@ -1,5 +1,9 @@
 package ai.antigem.data.agent.paseo
 
+import android.content.Context
+import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.RuntimeEnvironments
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.nio.file.Files
 
@@ -17,6 +21,62 @@ data class PaseoLocalServiceStatus(
 internal object PaseoManagedInstallation {
     const val COMPATIBLE_VERSION = "0.17.0-beta.1"
     data class Release(val version: String, val cli: File)
+
+    /**
+     * Android selects the service environment and maps the bundled installer;
+     * the existing Rust stdio supervisor owns every installation subprocess.
+     * Host and guest share the same invocation and result contract.
+     */
+    fun prerequisitesReady(runtime: RuntimeEnvironment): Boolean {
+        val owned = RuntimeEnvironments.requireRustStdio(runtime)
+        return owned.isInstalled && owned.supportsStdio && listOf("node", "npm", "bash").all {
+            runCatching { owned.resolveExecutable(it, owned.homePath) }.isSuccess
+        }
+    }
+
+    suspend fun install(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        root: File,
+        runtimeRoot: String,
+        runtimeHome: String,
+        scriptDirectory: File,
+        runtimeScriptDirectory: String,
+        onOutput: (String) -> Unit,
+    ) {
+        val owned = RuntimeEnvironments.requireRustStdio(runtime)
+        check(prerequisitesReady(owned)) { "Paseo requires working Node.js, npm, bash and Rust runtime." }
+        require(listOf(runtimeRoot, runtimeHome, runtimeScriptDirectory).all { it.startsWith("/") })
+        for (tool in listOf("node", "npm", "bash")) {
+            val executable = owned.resolveExecutable(tool, owned.homePath)
+            val probe = owned.executeArgv(listOf(executable, "--version"), timeoutSeconds = 30)
+            check(probe.exitCode == 0) { "$tool is unavailable: " + probe.output.takeLast(600) }
+        }
+        val script = File.createTempFile(".paseo-install-", ".sh", scriptDirectory)
+        try {
+            context.assets.open("bin/paseo-team").use { input ->
+                script.outputStream().use { input.copyTo(it) }
+            }
+            val bash = owned.resolveExecutable("bash", owned.homePath)
+            val scriptPath = runtimeScriptDirectory.trimEnd('/') + "/" + script.name
+            val result = withTimeoutOrNull(1_800_000L) {
+                owned.executeArgvLive(
+                    listOf(bash, scriptPath, "install", COMPATIBLE_VERSION),
+                    environment = mapOf(
+                        "PASEO_TEAM_ROOT" to runtimeRoot,
+                        "PASEO_TEAM_HOME" to runtimeHome,
+                        "npm_config_registry" to "https://registry.npmjs.org",
+                    ),
+                    onLine = { onOutput(it) },
+                )
+            } ?: error("Paseo installation timed out.")
+            check(result.exitCode == 0 && resolve(root)?.version == COMPATIBLE_VERSION) {
+                result.output.takeLast(1200).ifBlank { "Paseo installation failed." }
+            }
+        } finally {
+            script.delete()
+        }
+    }
 
     fun resolve(root: File): Release? = runCatching {
         val current = File(root, "current")

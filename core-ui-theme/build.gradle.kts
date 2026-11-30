@@ -33,11 +33,11 @@ kotlin {
 }
 
 dependencies {
-    api(project(":core-prefs"))
+    implementation(project(":core-prefs"))
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)
     api(libs.androidx.compose.ui)
-    api(libs.androidx.compose.ui.tooling.preview)
+    debugImplementation(libs.androidx.compose.ui.tooling.preview)
     api(libs.androidx.compose.material3)
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.core.ktx)

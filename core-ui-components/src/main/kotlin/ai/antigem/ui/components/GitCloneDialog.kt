@@ -56,8 +56,8 @@ private fun repoNameOf(url: String): String =
     url.trim().trimEnd('/').substringAfterLast('/').removeSuffix(".git")
 
 /**
- * Clones a public git repository into the home folder with the bundled `git_clone` script, showing its output
- * like the backup and restore dialogs. On success [onCloned] gets the new project, shortly after the log shows it.
+ * Clones a repository using the selected local Rust-backed Git runtime or the remote Bridge,
+ * showing live output. On success [onCloned] receives the new project.
  */
 @Composable
 fun GitCloneDialog(

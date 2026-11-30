@@ -185,8 +185,10 @@ it: you build it once and copy it to the server.
 You need Go. Use the version in `agy_ide_bridge/go.mod` (the `go` line) or newer: <https://go.dev/dl/>.
 
 ```bash
-git clone <this repository>
-cd antiGem/agy_ide_bridge
+git clone https://github.com/Soda14615/Agclio.git
+cd Agclio/agy_ide_bridge
+# The legacy remote-only Go build embeds this file; the APK build no longer prepares it.
+cp ../version.json pkg/buildinfo/version.json
 
 # 64-bit Intel/AMD server (x86_64), the usual VPS:
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o agy_ide_bridge_linux_amd64 .
@@ -201,7 +203,7 @@ directly on the server (`go build -o agy_ide_bridge .`) if Go is installed there
 > Do not use the Android/Termux build of the bridge on a server. It is a different binary.
 
 **Version.** The bridge reports the **same version as the app**: it is built from the `version.json` of the source tree
-(the app's Gradle build copies it into `agy_ide_bridge/pkg/buildinfo/` on every build, so nobody has to set it). Build
+(copy the root `version.json` into `agy_ide_bridge/pkg/buildinfo/` before building, as shown above). Build
 the bridge from the **same source version as your app**. On every launch the app reads the bridge's version; if it
 differs, a dialog asks you to update the bridge, and **Settings > Servers** always shows the version of the connected
 bridge ("matches the app" in green).
