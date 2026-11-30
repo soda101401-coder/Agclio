@@ -47,6 +47,13 @@ class ClaudeBridgeClient(
 
     private suspend inline fun <reified T> call(request: Request, http: OkHttpClient = bridge.client): Result<T> = withContext(Dispatchers.IO) {
         runCatching {
+            val localCliJob = request.url.pathSegments.let { segments ->
+                segments.size == 4 && segments.take(3) == listOf("api", "claude", "cli") &&
+                    segments.last() in setOf("job", "install", "update", "cancel")
+            }
+            check(AuthPreferences.isRemoteEndpoint() || localCliJob) {
+                "Claude 本地 Rust 服务不可用，或旧会话所有权尚未释放。"
+            }
             http.newCall(request).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
                 val isJson = text.trimStart().startsWith("{")
@@ -91,18 +98,7 @@ class ClaudeBridgeClient(
 
     suspend fun listSessions(): Result<ClaudeSessionListResponse> {
         val native = nativeManage<ClaudeSessionListResponse>("history-list") ?: return get("/sessions")
-        val retired = try { RustClaudeRuntime.nativeManagerRetired() } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { return Result.failure(failure) }
-        if (retired) return native
-        // Older Go binaries still own unclaimed live sessions.
-        val legacy = get<ClaudeSessionListResponse>("/sessions")
-        return native.map { result ->
-            val old = legacy.getOrNull()?.sessions.orEmpty().associateBy { it.id }
-            val ids = result.sessions.map { it.id }.toSet()
-            result.copy(sessions = result.sessions.map { row ->
-                if (RustClaudeRuntime.ownsChat(row.id)) row else old[row.id] ?: row
-            } + old.values.filter { it.id !in ids && !RustClaudeRuntime.ownsChat(it.id) })
-        }
+        return native
     }
 
     /**
@@ -187,7 +183,8 @@ class ClaudeBridgeClient(
     // Rust login IDs are numeric; legacy Go uses UUIDs. Never dispatch a
     // callback to a different backend after runtime/host selection changes.
     private suspend inline fun <reified T> nativeLogin(operation: String, id: String, code: String? = null): Result<T>? {
-        if (id.toLongOrNull() == null) return null
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        if (id.toLongOrNull() == null) return Result.failure(IllegalStateException("旧 Claude 登录事务已失效，请重新登录。"))
         return nativeManage<T>(operation, args = org.json.JSONObject().put("id", id).apply {
             if (code != null) put("code", code)
         }) ?: Result.failure(IllegalStateException("Claude 登录运行环境已变化，请重新登录。"))
@@ -335,6 +332,7 @@ class ClaudeBridgeClient(
 
     /** Dictation relay: send 16 kHz mono s16le PCM as binary frames; transcript frames come back as text. */
     fun openVoice(language: String, listener: WebSocketListener): WebSocket {
+        check(AuthPreferences.isRemoteEndpoint()) { "Claude 本地语音转录尚未接入 Rust，请使用系统语音输入。" }
         val httpUrl = url("/voice").toHttpUrl().newBuilder().addQueryParameter("language", language).build()
         val request = Request.Builder().url(httpUrl.toString().replaceFirst("http", "ws")).build()
         return bridge.wsClient.newWebSocket(request, listener)
@@ -345,7 +343,7 @@ class ClaudeBridgeClient(
      * (`since = -1`: no replay). Spawn options apply when the bridge starts the process for the first message.
      */
     fun connect(sessionId: String, since: Long, spawn: BridgeConfigFrame): Flow<ClaudeSocketEvent> =
-        if (RustClaudeRuntime.routesNativeChat(sessionId)) connectRust(sessionId, since) else connectLegacy(sessionId, since, spawn)
+        if (AuthPreferences.isRemoteEndpoint()) connectLegacy(sessionId, since, spawn) else connectRust(sessionId, since)
 
     private fun connectRust(sessionId: String, since: Long): Flow<ClaudeSocketEvent> = callbackFlow {
         val binding = try {
