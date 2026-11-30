@@ -52,41 +52,19 @@ internal class PaseoGuestService(private val context: Context) {
     fun release(location: Location): PaseoManagedInstallation.Release? =
         PaseoManagedInstallation.resolve(location.directory)
 
-    fun prerequisitesReady(location: Location): Boolean {
-        val runtime = location.runtime(context)
-        return runtime.isInstalled && runtime.supportsStdio && listOf("node", "npm", "bash").all {
-            runCatching { runtime.resolveExecutable(it, runtime.homePath) }.isSuccess
-        }
-    }
+    fun prerequisitesReady(location: Location): Boolean =
+        PaseoManagedInstallation.prerequisitesReady(location.runtime(context))
 
     suspend fun install(location: Location, onOutput: (String) -> Unit) {
-        val runtime = location.runtime(context)
-        check(runtime.isInstalled && runtime.supportsStdio) { "Independent Linux PRoot executor unavailable." }
-        val prerequisites = runtime.executeCommand("node --version && npm --version && bash --version", timeoutSeconds = 30)
-        check(prerequisites.exitCode == 0) { "Linux Paseo needs working Node.js, npm and bash: " + prerequisites.output.takeLast(600) }
         prepareDirectory(location.directory)
         prepareDirectory(location.home)
-        val script = File.createTempFile(".paseo-install-", ".sh", location.directory)
-        try {
-            context.assets.open("bin/paseo-team").use { input -> script.outputStream().use { input.copyTo(it) } }
-            val result = runtime.executeCommand(
-                command = "bash '${location.guestRoot}/${script.name}' install ${PaseoManagedInstallation.COMPATIBLE_VERSION}",
-                timeoutSeconds = 1800,
-                customEnv = mapOf(
-                    "PASEO_TEAM_ROOT" to location.guestRoot,
-                    "PASEO_TEAM_HOME" to location.guestHome,
-                    "npm_config_registry" to "https://registry.npmjs.org"
-                ),
-                onOutputLine = onOutput
-            )
-            check(result.exitCode == 0 && release(location)?.version == PaseoManagedInstallation.COMPATIBLE_VERSION) {
-                result.output.takeLast(1200).ifBlank { "Linux Paseo installation failed." }
-            }
-            check(preferences.edit().putString("linux", RuntimeEnvironments.independentSelection(location.distro)).commit()) {
-                "Unable to save the Paseo service environment."
-            }
-        } finally {
-            script.delete()
+        PaseoManagedInstallation.install(
+            context, location.runtime(context), location.directory,
+            location.guestRoot, location.guestHome,
+            location.directory, location.guestRoot, onOutput,
+        )
+        check(preferences.edit().putString("linux", RuntimeEnvironments.independentSelection(location.distro)).commit()) {
+            "Unable to save the Paseo service environment."
         }
     }
 
