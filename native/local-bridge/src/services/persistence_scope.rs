@@ -331,6 +331,14 @@ pub(in crate::services) fn with_scope<T>(state:&SharedStoreState,headers:&Header
 mod tests{
     use super::*;
     #[test]
+    fn proc_executable_fallback_recognizes_android_runtime() {
+        assert!(app_process_executable(Some(Path::new("/system/bin/app_process64"))));
+        assert!(app_process_executable(Some(Path::new("/system/bin/app_process32"))));
+        assert!(!app_process_executable(Some(Path::new("/data/local/tmp/agent"))));
+        assert!(executable_matches(Some(Path::new("/bin/sh")), Path::new("/bin/sh")));
+        assert!(!executable_matches(Some(Path::new("/bin/sh")), Path::new("/bin/false")));
+    }
+    #[test]
     fn process_stat_distinguishes_zombies_and_preserves_identity(){
         // fields 5 through 21 are seventeen values.
         let suffix=std::iter::repeat_n("0",17).collect::<Vec<_>>().join(" ");

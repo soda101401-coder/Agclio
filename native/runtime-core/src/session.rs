@@ -482,6 +482,15 @@ mod tests {
     }
 
     #[test]
+    fn proc_executable_fallback_recognizes_android_and_tmux_binaries() {
+        assert!(app_process_executable(Some(Path::new("/system/bin/app_process64"))));
+        assert!(app_process_executable(Some(Path::new("/system/bin/app_process32"))));
+        assert!(!app_process_executable(Some(Path::new("/data/local/tmp/agent"))));
+        assert!(tmux_executable(Some(Path::new("/data/data/app/files/usr/bin/tmux"))));
+        assert!(!tmux_executable(Some(Path::new("/system/bin/sh"))));
+    }
+
+    #[test]
     fn socket_probe_distinguishes_listener_and_stale_inode() {
         let f = Fixture::new();
         let socket = f.base.join("tmux.sock");
@@ -499,6 +508,17 @@ mod tests {
         assert!(receipt.cleanup_confirmed && receipt.lease_inactive);
         assert!(receipt.phase == Phase::Cancelled && receipt.exit_code == Some(143));
         assert!(Registration::claim(&f.record, "stdio-v1").is_err());
+    }
+
+    #[test]
+    fn seal_accepts_a_valid_app_private_parent_path_alias() {
+        let f = Fixture::new();
+        let alias = f.base.join("runtime-stdio-alias");
+        std::os::unix::fs::symlink(f.record.parent().unwrap(), &alias).unwrap();
+        let aliased_record = alias.join(f.record.file_name().unwrap());
+        seal_unstarted(&aliased_record, "stdio-v1").unwrap();
+        let receipt = query(&f.record).unwrap();
+        assert!(receipt.cleanup_confirmed && receipt.lease_inactive);
     }
 
     #[test]
