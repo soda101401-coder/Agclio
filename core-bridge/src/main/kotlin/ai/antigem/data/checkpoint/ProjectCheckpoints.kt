@@ -6,6 +6,8 @@ import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -172,6 +174,10 @@ object ProjectCheckpoints {
     /** Checkpoints of messages, by the agent's id of the message (see AgentChatBackend.checkpointKey). */
     val byKey: StateFlow<Map<String, CheckpointSummary>> = _byKey.asStateFlow()
 
+    data class TurnFailure(val chatId: String, val storage: String, val message: String)
+    private val _turnFailures = MutableSharedFlow<TurnFailure>(extraBufferCapacity = 16)
+    val turnFailures = _turnFailures.asSharedFlow()
+
     private val _changes = MutableStateFlow(0)
     /** Bumps when checkpoints were made, restored or deleted (lists reload). */
     val changes: StateFlow<Int> = _changes.asStateFlow()
@@ -321,7 +327,10 @@ object ProjectCheckpoints {
             "title" to ai.antigem.data.remote.PromptExpansion.collapse(title).lines().firstOrNull { it.isNotBlank() }.orEmpty(),
             "mid_turn" to midTurn, "deadline_ms" to TURN_DEADLINE_MS
         ), turnClient, storage).mapCatching { it.field<TurnResult>("result") ?: error("Missing checkpoint turn result") }
-        r.onFailure { Log.w(TAG, "checkpoint before the message failed after ${System.currentTimeMillis() - started} ms: ${it.message}") }
+        r.onFailure {
+            Log.w(TAG, "checkpoint before the message failed after ${System.currentTimeMillis() - started} ms: ${it.message}")
+            if (storage == scope()) _turnFailures.tryEmit(TurnFailure(chatId, storage, it.message ?: "检查点创建失败"))
+        }
         if (storage != scope()) return null
         val cp = r.getOrNull()?.checkpoint?.copy(storageScope = storage) ?: return null
         if (key.isNotBlank()) _byKey.update { it + (key to cp) }
@@ -335,9 +344,8 @@ object ProjectCheckpoints {
      * [beforeTurn] without waiting for it: for a message sent while the agent is still working (its reply keeps
      * streaming meanwhile; such a checkpoint is marked mid-turn).
      */
-    fun beforeTurnInBackground(agent: AgentKind, chatId: String, workspaceUri: String?, key: String, title: String) {
-        if (!mayCheckpoint(workspaceUri)) return
-        val storage = scope()
+    fun beforeTurnInBackground(agent: AgentKind, chatId: String, workspaceUri: String?, key: String, title: String, storage: String = scope()) {
+        if (storage != scope() || !mayCheckpoint(workspaceUri)) return
         background.launch { beforeTurn(agent, chatId, workspaceUri, key, title, midTurn = true, storage = storage) }
     }
 
