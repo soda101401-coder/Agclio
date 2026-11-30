@@ -55,16 +55,25 @@ object RustPublicServices {
         }
     }
 
-    // Persistence selection is independent of the public file service. A
-    // legacy bridge still owns its store until an explicit verified handoff.
+    // Selection identifies the intended native store. Admission is checked
+    // separately at dispatch, never inferred from an executable or a timeout.
     private fun managesPersistence(context: Context): Boolean =
-        LocalServerManager.rustHostAvailable(context) && !LocalServerManager.hasServerScript(context) &&
+        LocalServerManager.rustHostAvailable(context) &&
             when (val runtime = RuntimeEnvironments.current(context)) {
                 is RuntimeEnvironment.IndependentLinux -> runtime.isInstalled
-                is RuntimeEnvironment.Termux -> runtime.isInstalled && TermuxStdioBackends.rustSelected(context) &&
-                    TermuxStdioBackends.rustPackaged(context)
+                is RuntimeEnvironment.Termux -> runtime.isInstalled && TermuxStdioBackends.rustPackaged(context)
                 else -> false
             }
+
+    private fun requirePersistenceHandoff(context: Context, runtime: RuntimeEnvironment) {
+        val port = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()?.port ?: -1
+        val retired = when (runtime) {
+            is RuntimeEnvironment.Termux -> LocalServerManager.standaloneTermuxWithoutLegacy(context, port)
+            is RuntimeEnvironment.IndependentLinux -> LocalServerManager.standaloneLinuxWithoutLegacy(context, port)
+            else -> false
+        }
+        if (!retired) throw IOException("尚未确认旧本地 Bridge 退出，请完成运行服务交接后重试。")
+    }
 
     fun active(): Boolean = app?.let(::managesLocal) == true
 
@@ -140,16 +149,13 @@ object RustPublicServices {
     private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest, checkpoint: Boolean = false): Request? {
         if (tag.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
         if (AuthPreferences.isRemoteEndpoint()) return null
-        if (!managesPersistence(context)) {
-            // Memory must never fall through to the legacy local bridge. The shared
-            // persistence owner still controls admission until the handoff is complete.
-            if (checkpoint) return null
-            throw IOException("Rust 记忆存储尚未取得本地所有权，请完成运行环境交接后重试。")
-        }
+        if (!managesPersistence(context))
+            throw IOException("当前运行环境或 Rust 持久化服务不可用，请检查本地运行服务。")
         val runtime = RuntimeEnvironments.current(context)
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
         if (!termux && distro == null) throw IOException("当前环境不支持 Rust 历史存储。")
+        requirePersistenceHandoff(context, runtime)
         val operation = request.url.encodedPath.removePrefix(if (checkpoint) "/api/checkpoints/" else "/api/memory/")
         val reads = if (checkpoint) setOf("settings", "project", "projects", "history") else setOf("list", "search", "applied", "history/list", "history/get", "history/export")
         val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete", "restore") else setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import", "undo/preview", "undo")
@@ -173,7 +179,6 @@ object RustPublicServices {
             throw IOException("历史存储环境已切换，请重试。")
         if (termux && "termux-persistence-scope-v1" !in session.capabilities) throw IOException("Rust 宿主缺少 Termux 存储能力。")
         if (checkpoint && operation == "restore") {
-            if (termux) throw IOException("Termux 的 Rust 文件恢复尚未开放；请在支持恢复的运行环境中操作，或使用现有兼容 Bridge。")
             if ("checkpoint-restore-idle-v1" !in session.capabilities)
                 throw IOException("Rust 宿主缺少安全恢复能力。")
             // Prepare all known lease directories before Rust takes exclusive
@@ -236,6 +241,7 @@ object RustPublicServices {
             }
         }
         if (tag.scope != memoryScope()) throw IOException("存储环境已切换，请重新打开页面。")
+        requirePersistenceHandoff(context, runtime)
         return builder.url(target.build())
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization").removeHeader("Cookie")
