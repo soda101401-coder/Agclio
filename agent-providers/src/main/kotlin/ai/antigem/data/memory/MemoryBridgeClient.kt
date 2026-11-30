@@ -150,8 +150,8 @@ object MemoryBridgeClient {
     }
 
     /** Removes a chat's history file; that chat is not saved again (new chats are). */
-    suspend fun deleteHistory(chatId: String, scope: String = storageScope()): Result<Unit> =
-        post("/history/delete", JSONObject().put("chat_id", chatId), scope = scope).map { }
+    suspend fun deleteHistory(chatId: String, scope: String = storageScope(), expected: Pair<HistoryChat, String>? = null): Result<Unit> =
+        post("/history/delete", historyMutation(chatId, expected), scope = scope).map { }
 
     // ------------------------------------------------------------------ the history page
 
@@ -174,20 +174,43 @@ object MemoryBridgeClient {
         val projectName get() = project.trimEnd('/').substringAfterLast('/')
     }
 
+    private fun historyMutation(chatId: String, expected: Pair<HistoryChat, String>?): JSONObject =
+        JSONObject().put("chat_id", chatId).apply {
+            if (expected != null) {
+                val (record, original) = expected
+                require(record.chatId == chatId && chatId.isNotBlank() && record.file.isNotBlank())
+                put("expected", JSONObject().put("file", record.file).put("updated", record.updated)
+                    .put("text_sha256", MessageDigest.getInstance("SHA-256").digest(original.toByteArray(Charsets.UTF_8))
+                        .joinToString("") { "%02x".format(it.toInt() and 255) }))
+            }
+        }
+
     /** Every saved chat, newest first. */
     suspend fun historyList(scope: String = storageScope()): Result<List<HistoryChat>> =
-        get("/history/list", scope).mapCatching { it.field<List<HistoryChat>>("chats") ?: error("Missing history list") }
+        get("/history/list", scope).mapCatching {
+            val chats = it.field<List<HistoryChat>>("chats") ?: error("Missing history list")
+            require(chats.all { chat -> chat.chatId.isNotBlank() } && chats.map { chat -> chat.chatId }.toSet().size == chats.size) {
+                "Invalid or duplicate history identity"
+            }
+            chats
+        }
 
     /** A saved chat and its file's text. */
     suspend fun historyGet(chatId: String, scope: String = storageScope()): Result<Pair<HistoryChat, String>> =
         get("/history/get?chat_id=${enc(chatId)}", scope).mapCatching {
-            (it.field<HistoryChat>("chat") ?: error("Missing history record")) to (it["text"]?.jsonPrimitive?.contentOrNull ?: error("Missing history text"))
+            val record = it.field<HistoryChat>("chat") ?: error("Missing history record")
+            require(chatId.isNotBlank() && record.chatId == chatId) { "History identity mismatch" }
+            record to (it["text"]?.jsonPrimitive?.takeIf { value -> value.isString }?.contentOrNull ?: error("Missing history text"))
         }
 
     /** The user's edit of a saved chat (kept from now on). */
-    suspend fun historySave(chatId: String, text: String, scope: String = storageScope()): Result<HistoryChat> =
-        post("/history/save", JSONObject().put("chat_id", chatId).put("text", text), syncClient, scope)
-            .mapCatching { it.field<HistoryChat>("chat") ?: error("Missing saved history record") }
+    suspend fun historySave(chatId: String, text: String, scope: String = storageScope(), expected: Pair<HistoryChat, String>? = null): Result<HistoryChat> =
+        post("/history/save", historyMutation(chatId, expected).put("text", text), syncClient, scope)
+            .mapCatching {
+                val record = it.field<HistoryChat>("chat") ?: error("Missing saved history record")
+                require(record.chatId == chatId) { "Saved history identity mismatch" }
+                record
+            }
 
     /** Removes every saved chat (they are not saved again; new chats are). Returns how many. */
     suspend fun historyClear(scope: String = storageScope()): Result<Int> =
