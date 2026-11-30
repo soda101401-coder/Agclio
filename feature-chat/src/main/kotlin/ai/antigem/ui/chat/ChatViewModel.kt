@@ -1360,8 +1360,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return
         }
         val id = newAttachmentId()
-        val folder = "${ai.antigem.data.files.AttachedFiles.UPLOADS_DIR}/${UUID.randomUUID().toString().replace("-", "").take(16)}"
-        val safeName = fileName.replace('/', '_').replace('\u0000', '_').trim().ifBlank { "attachment" }.take(200)
+        val folder = ai.antigem.data.files.AttachedFiles.newUploadFolder(UUID.randomUUID().toString().replace("-", "").take(16))
+        val sharedUpload = folder.startsWith("/opt/agclio/projects/.antigem/uploads/")
+        val safeName = fileName.map { c -> if (c == '/' || c == '\\' || c == '\u0060' || c.isISOControl()) '_' else c }
+            .joinToString("").trim().take(80).let { if (it.isBlank() || it == "." || it == "..") "attachment" else it }
         _attachments.value = _attachments.value + ChatAttachment(
             id = id,
             name = fileName,
@@ -1379,7 +1381,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val result = ai.antigem.data.files.FileExplorerApi.upload(
                 input = { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("无法读取该文件") },
                 length = -1,
-                targetPath = "$folder/$safeName"
+                targetPath = "$folder/$safeName",
+                conflict = if (sharedUpload) "fail" else "rename"
             ) { sent ->
                 sentTotal = sent
                 if (fileSize > 0) {
@@ -1390,9 +1393,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     }
                 }
             }
-            val path = result.path
+            // Rust returns its host path; the prompt must contain the
+            // actual Guest path. The reserved upload uses conflict=fail.
+            val path = result.path?.let { if (sharedUpload) "$folder/$safeName" else it }
             if (result.ok && !path.isNullOrBlank()) {
-                val size = if (fileSize > 0) fileSize else sentTotal
+                val size = sentTotal
                 _attachments.update { list -> list.map { if (it.id == id) it.copy(path = path, size = size) else it } }
             } else if (isActive) {
                 _attachments.update { list -> list.filter { it.id != id } }

@@ -194,13 +194,44 @@ pub struct UploadQuery {
 }
 fn default_conflict() -> String { "rename".into() }
 
+// Only app-owned chat upload folders may be implicitly created. General
+// explorer uploads must still name an existing parent directory.
+fn upload_parent(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CString)> {
+    let canonical = root.canonicalize()?;
+    let rel = target.strip_prefix(root).or_else(|_| target.strip_prefix(&canonical))
+        .map_err(|_| invalid("path outside shared projects"))?;
+    let parts: Vec<_> = rel.components().collect();
+    if parts.len() != 4 || parts[0].as_os_str() != ".antigem" || parts[1].as_os_str() != "uploads" {
+        return parent_and_name(root, target);
+    }
+    let id = parts[2].as_os_str().to_str().ok_or_else(|| invalid("invalid upload folder"))?;
+    if id.len() != 16 || !id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return Err(invalid("invalid upload folder"));
+    }
+    let Component::Normal(name) = parts[3] else { return Err(invalid("invalid upload filename")); };
+    let mut dir = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(&canonical)?;
+    let mut shown = canonical;
+    for component in &parts[..3] {
+        let Component::Normal(part) = component else { return Err(invalid("invalid upload folder")); };
+        let name = c_name(part)?;
+        let rc = unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) };
+        if rc != 0 {
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::AlreadyExists { return Err(e); }
+        }
+        dir = open_at(&dir, part, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
+        shown.push(part);
+    }
+    Ok((dir, shown, c_name(name)?))
+}
+
 pub async fn upload(State(state): State<FsState>, Query(q): Query<UploadQuery>, headers: HeaderMap, body: Body) -> Response {
     if !matches!(q.conflict.as_str(), "rename" | "overwrite" | "fail") {
         return fail(StatusCode::BAD_REQUEST, "invalid conflict policy");
     }
     let expected = headers.get(header::CONTENT_LENGTH).and_then(|h| h.to_str().ok()).and_then(|h| h.parse::<u64>().ok());
     if expected.is_some_and(|n| n > MAX_UPLOAD) { return fail(StatusCode::PAYLOAD_TOO_LARGE, "upload exceeds limit"); }
-    let (dir, shown, name) = match parent_and_name(&state.projects_dir, Path::new(&q.path)) {
+    let (dir, shown, name) = match upload_parent(&state.projects_dir, Path::new(&q.path)) {
         Ok(v) => v,
         Err(e) => return fail(StatusCode::BAD_REQUEST, &e.to_string()),
     };

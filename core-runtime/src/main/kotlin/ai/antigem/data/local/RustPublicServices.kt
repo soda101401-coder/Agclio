@@ -35,6 +35,15 @@ object RustPublicServices {
 
     fun active(): Boolean = app?.let(::managesLocal) == true
 
+    /** Stable Guest-visible location for a new app-owned attachment. The
+     * shared project mount exists in every independent Linux environment. */
+    fun chatUploadFolder(id: String): String? {
+        val context = app ?: return null
+        if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
+        require(id.matches(Regex("[0-9a-f]{16}")))
+        return LinuxEnvironmentManager.GUEST_PROJECTS + "/.antigem/uploads/" + id
+    }
+
     private val reads = setOf("/api/health", "/api/projects", "/api/tree", "/api/file/read", "/api/fs/browse", "/api/search")
     private val writes = setOf("/api/projects/add", "/api/projects/remove", "/api/projects/create",
         "/api/file/save", "/api/file/patch", "/api/file/create", "/api/file/delete", "/api/file/rename", "/api/file/copy", "/api/fs/mkdir")
