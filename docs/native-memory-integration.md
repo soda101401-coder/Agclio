@@ -9,9 +9,11 @@ The Android app manages shared instructions and explicit memory sharing. The CLI
 - Paseo ordinary prompts receive explicit global user instructions only, not Android runtime/file facts. Delivery state is scoped by server and formal conversation ID; rejected or queued sends do not mark delivery.
 - The public memory screen links to Claude Code's existing native memory page. A user can explicitly copy a visible native note to the same local project's public memory store. The source is fetched again, checked for changes and scope, kept unchanged, and the copy is passive. Identical existing project text is skipped. No automatic private memory transfer or extra model invocation is enabled.
 
+- Codex memory settings now expose explicit local native `memory/status` and `thread/memory/read` queries using the existing App Server binding. Older CLI RPC errors remain visible; missing summaries are not treated as disabled with certainty. No memory reset, generation, file rewriting, or automatic summary sharing. The summary may include knowledge beyond the active project and is not automatically classified as project memory.
+
 ## Further work
 
-Native Codex memory RPCs, AGY rules/learning, OpenCode instruction management, public knowledge distribution via native rules/files, account-level provenance, conflict-aware syncing, and a complete unified UI remain separate tasks. Do not turn on legacy auto-injection or sync to simulate these capabilities. Existing public memory storage is environment-scoped, not proof of native account ownership; no automatic cross-account copying.
+Codex native memory controls and selective export, AGY rules/learning, OpenCode instruction management, public knowledge distribution via native rules/files, account-level provenance, conflict-aware syncing, and a complete unified UI remain separate tasks. Do not turn on legacy auto-injection or sync to simulate these capabilities. Existing public memory storage is environment-scoped, not proof of native account ownership; no automatic cross-account copying.
 
 References: https://github.com/dyoshikawa/rulesync ; https://github.com/basicmachines-co/basic-memory ; https://code.claude.com/docs/en/memory ; https://github.com/openai/codex/tree/main/codex-rs/memories .
 

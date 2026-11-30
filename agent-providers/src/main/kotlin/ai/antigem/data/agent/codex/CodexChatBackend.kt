@@ -1915,6 +1915,43 @@ class CodexChatBackend(
         }
     }
 
+    data class NativeMemoryStatus(val consolidatedThreads: Int, val ready: Boolean)
+    data class NativeMemorySummary(val threadId: String, val summary: String?)
+
+    /** Read the official experimental API only. Never create or resume a thread just to inspect memory. */
+    suspend fun nativeMemoryStatus(): Result<NativeMemoryStatus> = runCatching {
+        val binding = requireNotNull(client.captureLocalBinding()) { "原生记忆查询需要本地 Codex 服务。" }
+        val accountBefore = account.value
+        val response = client.rpc("memory/status", buildJsonObject {}, timeoutMs = 10_000, binding = binding).getOrThrow()
+        check(account.value == accountBefore && client.captureLocalBinding()?.generation == binding.generation) {
+            "Codex 账号或服务已切换，请重新查询。"
+        }
+        val raw = response.obj() ?: error("Invalid memory status response")
+        val count = raw.long("v2ConsolidatedThreads")?.takeIf { it in 0..Int.MAX_VALUE.toLong() }
+            ?: error("Invalid consolidated thread count")
+        val ready = raw.str("v2Ready")?.toBooleanStrictOrNull() ?: error("Invalid memory readiness")
+        NativeMemoryStatus(count.toInt(), ready)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    suspend fun nativeMemorySummary(): Result<NativeMemorySummary> = runCatching {
+        val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo }?.id
+            ?: error("请先打开一个本地 Codex 会话。")
+        requireCurrentCodexThread(id)
+        check(attachedId == id && id in createdSnapshot()) { "请先连接当前原生会话。" }
+        val binding = requireNotNull(client.captureLocalBinding()) { "原生记忆查询需要本地 Codex 服务。" }
+        val accountBefore = account.value
+        val response = client.rpc("thread/memory/read", buildJsonObject { put("threadId", id) },
+            timeoutMs = 10_000, binding = binding).getOrThrow()
+        requireCurrentCodexThread(id)
+        check(attachedId == id && account.value == accountBefore &&
+            client.captureLocalBinding()?.generation == binding.generation) { "Codex 账号或服务已切换，请重新查询。" }
+        val raw = response.obj() ?: error("Invalid memory summary response")
+        val value = raw["summary"] ?: error("Missing memory summary")
+        val summary = if (value == JsonNull) null else (value as? JsonPrimitive)
+            ?.takeIf { it.isString }?.content ?: error("Invalid memory summary")
+        NativeMemorySummary(id, summary)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
     /** Native thread-owned background sessions only; do not resume stored history merely to list processes. */
     suspend fun nativeBackgroundTerminals(threadId: String, binding: RustCodexRuntime.Binding? = null): Result<List<NativeBackgroundTerminal>> = runCatching {
         val pinned = binding ?: client.captureLocalBinding()

@@ -93,6 +93,7 @@ enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     SKILLS(R.string.agent_settings_skills, R.string.agent_settings_add_skills_from_github_update_or_remove_them),
     HOOKS(R.string.codex_hooks_title, R.string.codex_hooks_subtitle),
     FEATURES(R.string.codex_features_title, R.string.codex_features_subtitle),
+    MEMORY(R.string.agent_settings_memory, R.string.agent_settings_memory),
     REMOTE_CONTROL(R.string.codex_remote_control_title, R.string.codex_remote_control_subtitle),
     RULES(R.string.codex_rules_title, R.string.codex_rules_subtitle),
     SERVER(R.string.codex_settings_screen_server_install, R.string.agent_settings_install_update_and_restart_codex)
@@ -132,6 +133,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                 row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills),
                 row(CodexSettingsPage.HOOKS, DsRoundedIcons.Security),
                 row(CodexSettingsPage.FEATURES, DsRoundedIcons.Extensions),
+                row(CodexSettingsPage.MEMORY, DsRoundedIcons.Memory),
                 row(CodexSettingsPage.RULES, DsRoundedIcons.Security)
             ),
             listOf(
@@ -167,6 +169,10 @@ fun CodexSettingsScreen(
     }
     if (page == CodexSettingsPage.RULES) {
         CodexRulesPage(backend)
+        return
+    }
+    if (page == CodexSettingsPage.MEMORY) {
+        CodexNativeMemoryPage(backend)
         return
     }
     if (page == CodexSettingsPage.FEATURES) {
@@ -563,6 +569,72 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
                             }
                         }
                     })
+            }
+        }
+    }
+}
+
+
+/** Explicit inspection of native memory; content stays in this page and is not imported or sent. */
+@Composable
+private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
+    val scope = rememberCoroutineScope()
+    var status by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemoryStatus?>(null) }
+    var summary by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemorySummary?>(null) }
+    var statusError by remember(backend) { mutableStateOf<String?>(null) }
+    var summaryError by remember(backend) { mutableStateOf<String?>(null) }
+    var loading by remember(backend) { mutableStateOf(false) }
+    val account by backend.account.collectAsState()
+    LaunchedEffect(account) {
+        status = null
+        summary = null
+        statusError = null
+        summaryError = null
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+    ) {
+        DsHintBanner(text = "记忆由 Codex 自己生成。此处只查询官方原生接口，不修改记忆文件，不启动模型，也不自动共享。旧版 CLI 可能不支持。", tone = DsStatusTone.NEUTRAL)
+        SettingsContentCard {
+            Text("原生记忆状态", style = AntiGemDesign.typography.rowTitle)
+            DsButton(text = "查询状态", kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
+                loading = true
+                status = null
+                statusError = null
+                scope.launch {
+                    try {
+                        backend.nativeMemoryStatus().onSuccess { status = it }
+                            .onFailure { statusError = it.message ?: "原生记忆状态不可用。" }
+                    } finally { loading = false }
+                }
+            })
+            status?.let {
+                Text("已归纳会话：${it.consolidatedThreads}")
+                Text(if (it.ready) "V2 记忆已就绪" else "V2 尚未达到就绪条件")
+            }
+            statusError?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+        }
+        SettingsContentCard {
+            Text("当前会话记忆摘要", style = AntiGemDesign.typography.rowTitle)
+            Text("仅查询已连接会话；不会为查看记忆而创建或恢复会话。", style = AntiGemDesign.typography.rowSubtitle)
+            DsButton(text = "读取原生摘要", kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
+                loading = true
+                summary = null
+                summaryError = null
+                scope.launch {
+                    try {
+                        backend.nativeMemorySummary().onSuccess { summary = it }
+                            .onFailure { summaryError = it.message ?: "原生记忆摘要不可用。" }
+                    } finally { loading = false }
+                }
+            })
+            summaryError?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+            summary?.let {
+                Text("会话：${it.threadId}", style = AntiGemDesign.typography.rowSubtitle)
+                SelectionContainer {
+                    Text(it.summary ?: "未返回摘要：可能已关闭记忆，或摘要尚未生成。")
+                }
             }
         }
     }

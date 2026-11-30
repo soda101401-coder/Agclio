@@ -487,6 +487,10 @@ fun SettingsDialog(
                             onOpenClaudeMemory = if (claude == null) null else ({
                                 claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
                                 currentSection = SettingsSection.CLAUDE_PAGE
+                            }),
+                            onOpenCodexMemory = if (codex == null) null else ({
+                                codexPage = ai.antigem.ui.codex.CodexSettingsPage.MEMORY
+                                currentSection = SettingsSection.CODEX_PAGE
                             })
                         )
                         SettingsSection.AGENT_HISTORY -> AgentHistoryScreen()

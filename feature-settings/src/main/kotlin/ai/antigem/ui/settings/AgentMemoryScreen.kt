@@ -78,7 +78,7 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
  * while legacy auto-injection and auto-sync are paused pending the new Memory Core.
  */
 @Composable
-fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (() -> Unit)? = null) {
+fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (() -> Unit)? = null, onOpenCodexMemory: (() -> Unit)? = null) {
     val storageScope = remember { MemoryBridgeClient.storageScope() }
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -149,6 +149,19 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (
                     icon = DsRoundedIcons.Memory,
                     showChevron = true,
                     onClick = onOpenClaudeMemory
+                )
+            }
+        }
+
+        if (onOpenCodexMemory != null) {
+            Spacer(Modifier.height(AntiGemDesign.spacing.md))
+            DsSettingsGroup(1) {
+                DsSettingsRow(
+                    title = "Codex 原生记忆",
+                    subtitle = "原生记忆状态与当前会话摘要",
+                    icon = DsRoundedIcons.Memory,
+                    showChevron = true,
+                    onClick = onOpenCodexMemory
                 )
             }
         }
