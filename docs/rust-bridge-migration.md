@@ -178,3 +178,7 @@ Checkpoint 手动删除已接通 standalone：按 ID/时间/全部选择，记�
 restore 预检旧树与当前树的 literal blob、权限和文件类型，先持久化 pre-restore 撤销快照再执行修改。普通文件经同目录临时文件、fsync 和原子替换，重建采用不覆盖现有文件的硬链接发布；仅删除已核对的文件，忽略未捕获项、目录冲突和 Git 元数据。逐文件复核当前内容，失败通过原 errors/undo_id 合约返回，保留撤销入口。尚未实现跨文件工作区原子回滚，外部 Agent 并发写入需 APP 停止/协调；单次预检上限 128 MiB（单个 Git 输出 32 MiB），超限明确失败。新增 restore/undo fixture 未运行。Android Host Git 绑定仍待完成，未构建。
 
 - ArtifactDownloadHelper 改为 HubMediaResolver.copySourceTo 的二进制流、唯一缓存暂存文件及 MediaStore IS_PENDING 发布，取消/失败清理未发布条目；旧 Android 下载不覆盖同名文件。共享 Guest 项目路径通过 RustPublicServices 的既有边界验证映射为宿主可读文件，原生视频可直接读共享文件；HTTP 下载隔离普通网站与认证桥，校验长度且原子缓存发布。旧 Agent 专属 data URI 仍允许内存解码，Guest 私有路径与独立播放器直连 Rust HTTP 尚未完成；未构建、未运行测试。
+
+### Checkpoint 自动保留收口
+
+快照 durable record/ref 发布后按年龄、Agent+chat 的数量及项目实际占用执行清理，保留本次最新快照和 24h 内 pre-restore，较老 undo 按原 20 条/保留天数策略清理；容量不足最多四轮按旧到新删除，先尝试回收不可达对象。手动/自动清理复用同一事务与 pending-delete 恢复，并在 GC 前验证每个存活记录与 holder ref 一致。清理失败不冒充新快照失败，通过 cleanup_error/存储超限字段报告。不同于旧 Go 周期全库扫描，本轮只在成功 turn 后执行，不主动清理从未打开的项目；Android 仍未读取新增清理反馈，未构建或运行 fixture。

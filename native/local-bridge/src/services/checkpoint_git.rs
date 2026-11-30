@@ -265,6 +265,105 @@ impl<'a> Store<'a>{
         commit(&self.state.home_dir,vec![change(&self.state.home_dir,relative,Some(encode(&json!(self.records))?))?])
     }
 
+
+    /// Verify every surviving record's reachability before any pruning.
+    /// The holder tree contains the root and all nested Git unit trees.
+    fn validate_live_refs(&self)->Result<()>{
+        let git=self.git(None,None);
+        let mut seen=BTreeSet::new();
+        for record in &self.records{
+            let id=Self::valid_id(need(record,"id")?)?;
+            if !seen.insert(id){return Err(invalid("duplicate checkpoint ID"));}
+            let units=self.record_units(record)?;
+            let mut holder=Vec::new();
+            for (i,u) in units.iter().enumerate(){
+                holder.extend_from_slice(format!("040000 tree {}\tu{i:03}\0",oid(&u.tree)?).as_bytes());
+            }
+            let expected=git.tree(&["mktree","-z"],&holder)?;
+            let actual=git.tree(&["rev-parse","--verify",&format!("refs/antigem/cp/{id}")],b"")?;
+            if expected!=actual{return Err(invalid("checkpoint reference does not match its recorded trees"));}
+        }
+        Ok(())
+    }
+    fn drop_records(&mut self,ids:&BTreeSet<String>,forget:bool)->Result<usize>{
+        self.validate_live_refs()?;
+        let mut kept=Vec::new();
+        let mut dropped=Vec::new();
+        for r in &self.records{
+            let id=Self::valid_id(need(r,"id")?)?;
+            if ids.contains(id){dropped.push(id.to_owned());}
+            else{kept.push(r.clone());}
+        }
+        let root=&self.state.home_dir;
+        let mut changes=Vec::new();
+        if !dropped.is_empty(){
+            changes.push(change(root,format!("{}/records.json",self.relative),Some(encode(&json!(kept))?))?);
+            changes.push(change(root,self.deletion_file(),Some(encode(&json!(dropped))?))?);
+        }
+        if forget{
+            let mut settings=settings(self.state)?;
+            object_mut(&mut settings["projects"])?.remove(&self.project);
+            changes.push(change(root,SETTINGS.to_owned(),Some(encode(&settings)?))?);
+        }
+        if !changes.is_empty(){commit(root,changes)?;}
+        self.records=kept;
+        self.finish_delete()?;
+        Ok(dropped.len())
+    }
+    /// Retention runs only after the new checkpoint has a durable record/ref.
+    /// Preserve the newest checkpoint and all undo copies younger than a day,
+    /// including under storage pressure. Never delete a user's repository.
+    fn retain_after_turn(&mut self,newest:&str)->Result<usize>{
+        let at=now();
+        let retention=self.settings["retention_days"].as_u64().unwrap_or(0);
+        let per_chat=self.settings["max_per_chat"].as_u64().unwrap_or(0);
+        let max_size=self.settings["max_project_mb"].as_u64().unwrap_or(0).saturating_mul(1024*1024);
+        let age_ms=retention.saturating_mul(86_400_000);
+        let mut ordered:Vec<&Value>=self.records.iter().collect();
+        ordered.sort_by_key(|r|std::cmp::Reverse(r["time"].as_i64().unwrap_or(0)));
+        let mut counts:BTreeMap<(&str,&str),u64>=BTreeMap::new();
+        let mut pre=0u64;
+        let mut drop_ids=BTreeSet::new();
+        for r in ordered{
+            let id=Self::valid_id(need(r,"id")?)?;
+            let age=at.saturating_sub(r["time"].as_i64().unwrap_or(0)).max(0) as u64;
+            let old=retention>0&&age>age_ms;
+            if field(r,"kind")=="pre-restore"{
+                pre+=1;
+                if id!=newest&&age>86_400_000&&(old||pre>20){drop_ids.insert(id.to_owned());}
+                continue;
+            }
+            if field(r,"kind")!="turn"{continue;}
+            if id!=newest&&old{drop_ids.insert(id.to_owned());continue;}
+            let n=counts.entry((field(r,"agent"),field(r,"chat_id"))).or_default();
+            *n+=1;
+            if id!=newest&&per_chat>0&&*n>per_chat{drop_ids.insert(id.to_owned());}
+        }
+        let mut removed=if drop_ids.is_empty(){0}else{self.drop_records(&drop_ids,false)?};
+        // Reclaim dangling preview/snapshot objects before sacrificing any
+        // retained records for a storage quota.
+        if max_size>0&&tree_size(&self.dir)?>max_size{
+            self.validate_live_refs()?;
+            self.git(None,None).run(&["-c","pack.threads=1","gc","--quiet","--prune=now"],b"")?;
+        }
+        for _ in 0..4{
+            if max_size==0||tree_size(&self.dir)?<=max_size{break;}
+            let mut candidates:Vec<_>=self.records.iter().filter(|r|{
+                field(r,"id")!=newest&&match field(r,"kind"){
+                    "turn"=>true,
+                    "pre-restore"=>at.saturating_sub(r["time"].as_i64().unwrap_or(0))>86_400_000,
+                    _=>false
+                }
+            }).collect();
+            candidates.sort_by_key(|r|r["time"].as_i64().unwrap_or(0));
+            let n=(self.records.len()/4).max(1);
+            let ids:BTreeSet<String>=candidates.into_iter().take(n).map(|r|field(r,"id").to_owned()).collect();
+            if ids.is_empty(){break;}
+            removed+=self.drop_records(&ids,false)?;
+        }
+        Ok(removed)
+    }
+
     fn deletion_file(&self)->String{format!("{}/pending-delete.json",self.relative)}
     fn valid_id(id:&str)->Result<&str>{
         if id.is_empty()||id.len()>128||!id.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-'){
@@ -284,6 +383,7 @@ impl<'a> Store<'a>{
                 return Err(invalid("pending deletion conflicts with live checkpoint"));
             }
         }
+        self.validate_live_refs()?;
         let git=self.git(None,None);
         // Idempotent per-reference removal: a crash may leave refs but never
         // remove a tree still named by a live record.
@@ -307,45 +407,22 @@ impl<'a> Store<'a>{
         if !all&&age==0&&requested.is_empty(){return Err(input("select checkpoints to delete"));}
         let before=tree_size(&self.dir)?;
         let threshold=now().saturating_sub(age.saturating_mul(86_400_000));
-        let mut kept=Vec::new();let mut dropped=Vec::new();
-        let mut seen=BTreeSet::new();
+        let mut ids=BTreeSet::new();
         for r in &self.records{
             let id=Self::valid_id(need(r,"id")?)?;
-            if !seen.insert(id){return Err(invalid("duplicate checkpoint ID"));}
             if all||requested.contains(id)||(age>0&&r["time"].as_i64().unwrap_or(0)<threshold){
-                dropped.push(id.to_owned());
-            }else{kept.push(r.clone());}
+                ids.insert(id.to_owned());
+            }
         }
-        drop(seen);
-        let root=&self.state.home_dir;
-        let mut changes=Vec::new();
-        if !dropped.is_empty(){
-            changes.push(change(root,format!("{}/records.json",self.relative),Some(encode(&json!(kept))?))?);
-            changes.push(change(root,self.deletion_file(),Some(encode(&json!(dropped))?))?);
-        }
-        if forget{
-            let mut settings=super::settings(self.state)?;
-            object_mut(&mut settings["projects"])?.remove(&self.project);
-            changes.push(change(root,SETTINGS.to_owned(),Some(encode(&settings)?))?);
-        }
-        if !changes.is_empty(){commit(root,changes)?;}
-        self.records=kept;
-        self.finish_delete()?;
+        let dropped=self.drop_records(&ids,forget)?;
         let after=tree_size(&self.dir)?;
-        Ok(json!({"success":true,"result":{"deleted":dropped.len(),"size_before":before,"size_after":after}}))
+        Ok(json!({"success":true,"result":{"deleted":dropped,"size_before":before,"size_after":after}}))
     }
 
     fn turn(&mut self,body:&Value,started:Instant,time:i64)->Result<Value>{
         let chat=field(body,"chat_id");
         let agent=field(body,"agent");
-        let per_chat=self.settings["max_per_chat"].as_u64().unwrap_or(0);
-        if per_chat>0 && self.records.iter().filter(|r|field(r,"kind")=="turn"&&field(r,"chat_id")==chat&&field(r,"agent")==agent).count() as u64>=per_chat{
-            return Err(io::Error::other("checkpoint retention limit reached; automatic pruning not yet migrated"));
-        }
-        let max=self.settings["max_project_mb"].as_u64().unwrap_or(0).saturating_mul(1024*1024);
-        if max>0 && tree_size(&self.dir)?>=max{return Err(io::Error::other("checkpoint storage limit reached"));}
         let units=self.snapshot()?;
-        if max>0 && tree_size(&self.dir)?>max{return Err(io::Error::other("checkpoint storage limit exceeded; no checkpoint published"));}
         let elapsed=started.elapsed().as_millis().min(i64::MAX as u128) as i64;
         let deadline=body["deadline_ms"].as_i64().unwrap_or(0);
         let keys:Vec<_>=std::iter::once(field(body,"key")).filter(|s|!s.is_empty()).collect();
@@ -355,8 +432,24 @@ impl<'a> Store<'a>{
             "took_ms":elapsed,"units":units});
         let summary=Self::summary(&record)?;
         let skipped:Vec<String>=units.iter().flat_map(|u|u.skipped.iter().map(|s|shown(&u.path,s))).collect();
+        let newest=need(&record,"id")?.to_owned();
         self.append(record,&units)?;
-        Ok(json!({"success":true,"result":{"tracked":true,"checkpoint":summary,"skipped":skipped}}))
+        // The checkpoint is already committed. Cleanup failure is not a
+        // failed snapshot and must never lead the caller to retry creation.
+        let mut result=json!({"tracked":true,"checkpoint":summary,"skipped":skipped});
+        match self.retain_after_turn(&newest){
+            Ok(count)=>{result["pruned"]=json!(count);}
+            Err(e)=>{result["cleanup_error"]=json!(e.to_string());}
+        }
+        let limit=self.settings["max_project_mb"].as_u64().unwrap_or(0).saturating_mul(1024*1024);
+        if limit>0{
+            match tree_size(&self.dir){
+                Ok(size) if size>limit=>{result["storage_limit_exceeded"]=json!(true);}
+                Err(e)=>{result["cleanup_error"]=json!(e.to_string());}
+                _=>{}
+            }
+        }
+        Ok(json!({"success":true,"result":result}))
     }
     fn preview(&self,record:&Value,current:&[Unit])->Result<Value>{
         let old=self.record_units(record)?;
@@ -662,5 +755,11 @@ mod tests{
         assert!(dispatch(&state,"preview",&json!({"project":project,"id":id})).is_err());
         assert!(dispatch(&state,"preview",&json!({"project":project,"id":second_id})).is_ok());
         assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"after\n");
+        // The per-chat cap keeps the new checkpoint without rejecting turns.
+        write(&state.home_dir,SETTINGS,Some(r#"{"mode":"all","max_per_chat":1}"#)).unwrap();
+        let latest=dispatch(&state,"turn",&json!({"project":project,"agent":"codex","chat_id":"c","key":"k3"})).unwrap();
+        assert_eq!(latest["result"]["pruned"],1);
+        assert!(dispatch(&state,"preview",&json!({"project":project,"id":second_id})).is_err());
+        assert!(dispatch(&state,"preview",&json!({"project":project,"id":undo})).is_ok());
     }
 }
