@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -117,6 +120,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     var error by remember(key) { mutableStateOf<String?>(null) }
     var expanded by remember(key) { mutableStateOf(false) }
     var confirmUndo by remember(key) { mutableStateOf(false) }
+    var undoPreview by remember(key, storageScope) { mutableStateOf<MemoryBridgeClient.UndoPreview?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(key, storageScope, complete, enabled, changes) {
@@ -149,8 +153,9 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     }
     val description = s?.description?.takeIf { it.isNotBlank() } ?: info.description
     val summary = listOf(info.file, description).filter { it.isNotBlank() }.joinToString(" — ")
-    val canUndo = complete && enabled && MemoryBridgeClient.canUndoLegacyBlock(storageScope) &&
-        s?.found == true && !s.undone && s.action != "error"
+    val localRecord = storageScope.startsWith("local:")
+    val canUndo = complete && (localRecord || enabled) && MemoryBridgeClient.canUndoLegacyBlock(storageScope) &&
+        s?.found == true && !s.undone && s.action in setOf("saved", "updated", "deleted")
 
     DsGroupedCard(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)
@@ -166,7 +171,23 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                     if (busy || canUndo) {
                         DsButton(
                             text = stringResource(R.string.browser_screen_undo),
-                            onClick = { confirmUndo = true },
+                            onClick = {
+                                undoPreview = null
+                                if (localRecord) {
+                                    busy = true
+                                    scope.launch {
+                                        try {
+                                            MemoryBridgeClient.previewUndo(key, storageScope)
+                                                .onSuccess { preview ->
+                                                    undoPreview = preview
+                                                    error = null
+                                                    confirmUndo = true
+                                                }
+                                                .onFailure { error = it.message ?: "无法预览记忆撤销" }
+                                        } finally { busy = false }
+                                    }
+                                } else confirmUndo = true
+                            },
                             kind = DsButtonKind.TEXT,
                             leadingIcon = DsRoundedIcons.Undo,
                             enabled = !busy,
@@ -229,16 +250,32 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         }
         DsConfirmDialog(
             title = stringResource(R.string.memory_chip_undo_this_memory_change),
-            message = "$what 此操作无法撤销：若要重新保存，请让智能体添加，或在" +
-                "“设置 → 智能体 → 智能体记忆与历史”中添加。",
+            message = if (localRecord)
+                "旧记录只保留修改前的内容。请核对当前文件及恢复内容；确认后会按以下预览恢复，可能覆盖后续编辑。"
+            else "$what 此操作无法撤销：若要重新保存，请让智能体添加，或在“设置 → 智能体 → 智能体记忆与历史”中添加。",
+            confirmEnabled = !localRecord || undoPreview != null,
+            content = {
+                undoPreview?.let { preview ->
+                    Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+                        for (file in preview.changes) {
+                            Text(file.id, style = MaterialTheme.typography.titleSmall)
+                            MemoryField("当前内容", file.current ?: "（文件不存在）")
+                            MemoryField("恢复后内容", file.previous ?: "（删除文件）")
+                            DsHairlineDivider()
+                        }
+                    }
+                }
+            },
             confirmLabel = stringResource(R.string.browser_screen_undo),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
+                val token = undoPreview?.token
                 confirmUndo = false
+                undoPreview = null
                 busy = true
                 scope.launch {
-                    MemoryBridgeClient.undo(key, storageScope)
+                    MemoryBridgeClient.undo(key, storageScope, token)
                         .onSuccess {
                             status = it
                             error = null
@@ -250,7 +287,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                     busy = false
                 }
             },
-            onDismiss = { confirmUndo = false }
+            onDismiss = { confirmUndo = false; undoPreview = null }
         )
     }
 }
