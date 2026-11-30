@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Agent memory: the ```antigem-memory blocks agents write in their replies (the bridge saves them, the chat shows a chip). */
@@ -111,6 +110,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     val key = remember(body) { MemoryBridgeClient.blockKey(body) }
     val enabled by AgentMemory.enabled.collectAsState()
     val changes by AgentMemory.changes.collectAsState()
+    val storageScope = remember(key) { MemoryBridgeClient.storageScope() }
     var status by remember(key) { mutableStateOf<MemoryBridgeClient.Applied?>(null) }
     var asked by remember(key) { mutableStateOf(false) }
     var busy by remember(key) { mutableStateOf(false) }
@@ -119,35 +119,35 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     var confirmUndo by remember(key) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(key, complete, enabled, changes) {
-        if (!complete || !enabled) return@LaunchedEffect
-        // the app sends the chat to the bridge shortly after the turn: ask a few times until it has it
-        for (attempt in 0 until 5) {
-            val r = MemoryBridgeClient.applied(key).getOrNull()
-            if (r != null) status = r
-            if (r?.found == true) break
-            delay(2_000L + attempt * 1_000L)
-        }
+    LaunchedEffect(key, storageScope, complete, changes) {
+        if (!complete) return@LaunchedEffect
+        status = null
+        error = null
+        asked = false
+        // Automatic legacy sync is paused. Read existing records once;
+        // never report a pending write or retry a write that will not occur.
+        MemoryBridgeClient.applied(key, storageScope)
+            .onSuccess { status = it }
+            .onFailure { error = it.message ?: "无法读取旧版记忆记录" }
         asked = true
     }
 
     val s = status
     val title = when {
-        !complete -> "正在保存到记忆…"
-        !enabled -> "智能体记忆已关闭：未保存"
+        !complete -> "旧版记忆请求"
         error != null -> error!!
         s?.found == true && s.undone -> "已撤销"
         s?.found == true && s.action == "error" -> "未保存：${s.error}"
         s?.found == true && s.action == "deleted" -> "已从记忆中删除"
         s?.found == true && s.action == "updated" -> "记忆已更新"
         s?.found == true -> "已保存到记忆"
-        asked -> "尚未保存"
-        info.delete -> "正在从记忆中删除…"
-        else -> "正在保存到记忆…"
+        asked -> "未保存：旧版自动记忆已停用"
+        else -> "正在读取旧版记忆记录…"
     }
     val description = s?.description?.takeIf { it.isNotBlank() } ?: info.description
     val summary = listOf(info.file, description).filter { it.isNotBlank() }.joinToString(" — ")
-    val canUndo = complete && enabled && s?.found == true && !s.undone && s.action != "error"
+    val canUndo = complete && enabled && MemoryBridgeClient.canUndoLegacyBlock(storageScope) &&
+        s?.found == true && !s.undone && s.action != "error"
 
     DsGroupedCard(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)
@@ -217,7 +217,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         }
     }
 
-    if (confirmUndo) {
+    if (confirmUndo && canUndo) {
         val name = info.file.ifBlank { "此记忆" }
         val what = when (s?.action) {
             "deleted" -> "记忆“$name”将恢复到原来的样子。"
@@ -235,7 +235,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                 confirmUndo = false
                 busy = true
                 scope.launch {
-                    MemoryBridgeClient.undo(key)
+                    MemoryBridgeClient.undo(key, storageScope)
                         .onSuccess {
                             status = it
                             error = null
