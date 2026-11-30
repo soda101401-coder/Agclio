@@ -1,6 +1,7 @@
 //! Staged native AGY Hub supervisor. Not yet exposed as a host route.
 //! Runtime Core owns the entire child tree; no Go process or second executor
 //! is involved. A launch frame is not proof of AGY readiness or identity.
+use crate::agy_hub_owner::{Identity, owned_listeners};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -75,6 +76,7 @@ pub(crate) struct HubStatus {
 struct Instance {
     generation: u64,
     port: u16,
+    owner: Identity,
     stop: watch::Sender<bool>,
     done: watch::Receiver<Option<HubPhase>>,
 }
@@ -136,6 +138,15 @@ impl HubManager {
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()?;
+        let owner = match child.id().ok_or_else(|| io::Error::other("Hub supervisor missing"))
+            .and_then(Identity::capture) {
+            Ok(owner) => owner,
+            Err(error) => {
+                terminate(&mut child);
+                let _ = child.wait().await;
+                return Err(error);
+            }
+        };
         let mut input = child.stdin.take().expect("piped runtime input");
         let mut output = child.stdout.take().expect("piped runtime output");
         let mut errors = child.stderr.take().expect("piped runtime errors");
@@ -185,10 +196,35 @@ impl HubManager {
             err_task.abort();
             done_tx.send_replace(Some(phase));
         });
-        let instance = Instance { generation, port: plan.port, stop, done };
+        let instance = Instance { generation, port: plan.port, owner, stop, done };
         let status = instance.status();
         *active = Some(instance);
         Ok(status)
+    }
+
+    /// A fresh credential candidate for this exact generation only. A TCP
+    /// port alone is never accepted. Proc snapshots are best-effort and
+    /// cannot prove atomic ownership of the HTTP connection on every kernel.
+    /// Do not publish this candidate to production RPC until the caller
+    /// also validates the native framed-header RPC contract.
+    pub(crate) async fn probe(&self, generation: u64) -> io::Result<Option<String>> {
+        let active = self.active.lock().await;
+        let instance = active.as_ref().filter(|v| v.generation == generation)
+            .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
+        if instance.done.borrow().is_some() || *instance.stop.borrow() {
+            return Ok(None);
+        }
+        let owner = instance.owner;
+        let port = instance.port;
+        let before = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
+            .await.map_err(|_| io::Error::other("Hub ownership check stopped"))??;
+        let candidate = fetch_csrf_candidate(port).await?;
+        let after = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
+            .await.map_err(|_| io::Error::other("Hub ownership check stopped"))??;
+        if before != after || instance.done.borrow().is_some() || *instance.stop.borrow() {
+            return Ok(None);
+        }
+        Ok(candidate)
     }
 
     /// Retain ownership until the shared supervisor confirms exit. Timeout
