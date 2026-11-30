@@ -559,8 +559,20 @@ class AgyChatBackend(
     val queuedMessages: StateFlow<List<ai.antigem.domain.model.QueuedMessage>> = _queuedMessages.asStateFlow()
     // queued sends from this app the daemon's queue does not list yet: chat id → (client tag → entry)
     private val localQueued = java.util.concurrent.ConcurrentHashMap<String, LinkedHashMap<String, ai.antigem.domain.model.QueuedMessage>>()
-    // server queue entries removed here, hidden until the daemon's queue drops them
-    private val hiddenQueuedIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    // Never hide a native queued entry just because an operation was sent.
+    // An ambiguous promotion is not retried: the first send may already have been accepted.
+    private data class QueueOrigin(val hub: String, val bridge: String, val host: String?,
+        val generation: Long?, val account: Long, val execution: Long)
+    private data class QueueKey(val origin: QueueOrigin, val conversation: String, val message: String)
+    private val queueActions = java.util.concurrent.ConcurrentHashMap.newKeySet<QueueKey>()
+    private val promotedOrUncertain = java.util.concurrent.ConcurrentHashMap.newKeySet<QueueKey>()
+
+    private fun queueOrigin(): QueueOrigin {
+        val status = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value
+        return QueueOrigin(AuthPreferences.currentHubUrl, AuthPreferences.currentBridgeHttpUrl,
+            status.hostGeneration, status.generation, status.accountRevision,
+            ai.antigem.data.remote.AgyAccounts.executionGeneration)
+    }
 
     val connectionState: StateFlow<ai.antigem.data.remote.BridgeConnectionState> = combine(_isServerOnline, isCurrentChatActivelyRunning) { online, streaming ->
         when {
@@ -1393,9 +1405,8 @@ class AgyChatBackend(
     /** The open chat's queue: the daemon's queued messages plus sends from this app it does not list yet. */
     private fun refreshQueuedMessages(conversationId: String) {
         if (_currentConversation.value?.id != conversationId) return
-        val server = trajectoryEngine.queuedMessages()
-        val serverIds = server.map { it.id }.toSet()
-        synchronized(hiddenQueuedIds) { hiddenQueuedIds.retainAll(serverIds) }
+        val server = if (trajectoryEngine.conversationId == conversationId) trajectoryEngine.queuedMessages() else emptyList()
+        val origin = queueOrigin()
         val serverTags = server.flatMap { it.tags }.toSet()
         val local = localQueued[conversationId]
         val pending = if (local == null) emptyList() else synchronized(local) {
@@ -1403,14 +1414,17 @@ class AgyChatBackend(
             local.keys.removeAll { it in serverTags || trajectoryEngine.hasSeenClientTag(it) }
             local.values.toList()
         }
-        _queuedMessages.value = server.filter { it.id !in hiddenQueuedIds }.map { e ->
+        _queuedMessages.value = server.map { e ->
+            val key = QueueKey(origin, conversationId, e.id)
+            val operating = key in queueActions
             ai.antigem.domain.model.QueuedMessage(
                 id = e.id,
                 text = e.text,
                 attachmentCount = e.media.size,
-                // NEXT_INVOCATION ones are being delivered right now
-                canSendNow = e.deliveryStrategy != exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
-                canDelete = true
+                canSendNow = !operating && key !in promotedOrUncertain &&
+                    e.deliveryStrategy == exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE,
+                canDelete = !operating,
+                isPending = operating
             )
         } + pending
     }
@@ -1709,53 +1723,87 @@ class AgyChatBackend(
     }
 
     /**
-     * "Send now" on a queued message: it is sent again to run right away (interrupting the current work), then
-     * removed from the queue (the hub web UI does the same).
+     * Legacy single-entry promotion is a send followed by delete, NOT an atomic
+     * native reprioritize operation. Never retry an ambiguous send or hide the
+     * original entry if the following delete fails.
+     * NEXT_INVOCATION is step-boundary steering, not interruption.
      */
     fun sendQueuedNow(id: String) {
         val conv = _currentConversation.value ?: return
-        val entry = trajectoryEngine.queuedMessages().find { it.id == id } ?: return
+        if (trajectoryEngine.conversationId != conv.id) return
+        val entry = trajectoryEngine.queuedMessages().singleOrNull { it.id == id } ?: return
+        if (entry.deliveryStrategy != exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE) return
+        val origin = queueOrigin()
+        val key = QueueKey(origin, conv.id, id)
+        if (key in promotedOrUncertain || !queueActions.add(key)) return
+        if (promotedOrUncertain.size >= 512) {
+            queueActions.remove(key)
+            return
+        }
         val clientMessageId = UUID.randomUUID().toString()
-        startOptimisticSend(conv.id, ai.antigem.data.remote.services.AgyChatService.clientMsgTag(clientMessageId))
-        hiddenQueuedIds.add(id)
+        val tag = ai.antigem.data.remote.services.AgyChatService.clientMsgTag(clientMessageId)
         refreshQueuedMessages(conv.id)
         backendScope.launch(Dispatchers.IO) {
-            val (modelEnum, thinkingBudget, policy) = promptSettings()
-            val res = agyHubClient.sendUserPrompt(
-                cascadeId = conv.id,
-                text = entry.text,
-                modelEnum = modelEnum,
-                thinkingBudget = thinkingBudget,
-                autoExecutionPolicy = policy,
-                deliveryStrategy = exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
-                clientMessageId = clientMessageId,
-                rawMedia = entry.media,
-                cloud = conv.isCloud
-            )
-            if (res.isSuccess) {
-                agyHubClient.deleteAgentMessage(conv.id, id).onFailure { Log.w("ChatViewModel", "deleteAgentMessage: ${it.message}") }
-            } else {
+            var notice: String? = null
+            try {
+                val (modelEnum, thinkingBudget, policy) = promptSettings()
+                check(queueOrigin() == origin && _currentConversation.value?.id == conv.id &&
+                    trajectoryEngine.conversationId == conv.id &&
+                    trajectoryEngine.queuedMessages().singleOrNull { it.id == id } == entry) { "队列已变化" }
+                promotedOrUncertain.add(key)
                 withContext(Dispatchers.Main) {
-                    clearOptimisticSend()
-                    hiddenQueuedIds.remove(id)
+                    startOptimisticSend(conv.id, tag)
+                }
+                agyHubClient.sendUserPrompt(
+                    cascadeId = conv.id, text = entry.text, modelEnum = modelEnum,
+                    thinkingBudget = thinkingBudget, autoExecutionPolicy = policy,
+                    hubUrl = origin.hub,
+                    deliveryStrategy = exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
+                    clientMessageId = clientMessageId, rawMedia = entry.media, cloud = conv.isCloud,
+                    boundQueueAction = true
+                ).getOrThrow()
+                if (queueOrigin() != origin) {
+                    notice = "发送已获确认，但账户或连接已变化；未删除旧队列项。"
+                } else {
+                    val deleted = agyHubClient.deleteAgentMessage(conv.id, id, origin.hub)
+                    if (deleted.isFailure) notice = "新消息已提交，但原队列项删除未获确认；请核对，勿重复发送。"
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                notice = if (key in promotedOrUncertain) "插入结果未获确认，原队列保留，请核对后处理。"
+                    else "队列或连接已变化，未执行插入。"
+            } finally {
+                queueActions.remove(key)
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    if (_optimisticSend.value?.tag == tag && notice != null) clearOptimisticSend()
                     refreshQueuedMessages(conv.id)
-                    android.widget.Toast.makeText(application, application.getString(R.string.native_agy_toast_queued_send_failed, res.exceptionOrNull()?.message), android.widget.Toast.LENGTH_SHORT).show()
+                    notice?.let { android.widget.Toast.makeText(application, it, android.widget.Toast.LENGTH_LONG).show() }
                 }
             }
         }
     }
 
-    /** "Delete" on a queued message: removes it from the daemon's queue. */
+    /** Native deletion; leave the row visible until a real queue update removes it. */
     fun deleteQueued(id: String) {
         val conv = _currentConversation.value ?: return
-        hiddenQueuedIds.add(id)
+        if (trajectoryEngine.conversationId != conv.id ||
+            trajectoryEngine.queuedMessages().count { it.id == id } != 1) return
+        val origin = queueOrigin()
+        val key = QueueKey(origin, conv.id, id)
+        if (!queueActions.add(key)) return
         refreshQueuedMessages(conv.id)
         backendScope.launch(Dispatchers.IO) {
-            agyHubClient.deleteAgentMessage(conv.id, id).onFailure { e ->
-                withContext(Dispatchers.Main) {
-                    hiddenQueuedIds.remove(id)
+            var notice: String? = null
+            try {
+                check(queueOrigin() == origin && _currentConversation.value?.id == conv.id)
+                agyHubClient.deleteAgentMessage(conv.id, id, origin.hub).getOrThrow()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { notice = "队列删除未获确认，请等待原生状态更新。" }
+            finally {
+                queueActions.remove(key)
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
                     refreshQueuedMessages(conv.id)
-                    android.widget.Toast.makeText(application, application.getString(R.string.native_agy_toast_queued_delete_failed, e.message), android.widget.Toast.LENGTH_SHORT).show()
+                    notice?.let { android.widget.Toast.makeText(application, it, android.widget.Toast.LENGTH_LONG).show() }
                 }
             }
         }

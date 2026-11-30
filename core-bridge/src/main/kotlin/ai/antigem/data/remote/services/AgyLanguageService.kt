@@ -55,7 +55,10 @@ private fun boundHubEndpoint(value: String) =
  * Bind URL, bridge status token and headers per operation; the shared legacy language service retains its original base URL after endpoint switches.
  */
 internal suspend fun <T> withAgyHub(hubUrl: String, block: (LanguageServerServiceClient) -> T): Result<T> =
-    withAgyHubTimeout(hubUrl, 25, block)
+    withAgyHubTimeout(hubUrl, 25, block = block)
+
+internal suspend fun <T> withAgyHubAccount(hubUrl: String, block: (LanguageServerServiceClient) -> T): Result<T> =
+    withAgyHubTimeout(hubUrl, 25, strictAccount = true, block = block)
 
 private class BoundAgyHub(
     val client: LanguageServerServiceClient,
@@ -114,9 +117,10 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
 }
 
 internal suspend fun <T> withAgyHubTimeout(hubUrl: String, seconds: Long,
+    strictAccount: Boolean = false,
     block: (LanguageServerServiceClient) -> T): Result<T> = withContext(Dispatchers.IO) {
     try {
-        val bound = openBoundAgyHub(hubUrl, seconds, strictAccount = false)
+        val bound = openBoundAgyHub(hubUrl, seconds, strictAccount)
         try {
             val result = block(bound.client)
             bound.verify()

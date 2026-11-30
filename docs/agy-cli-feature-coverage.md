@@ -210,3 +210,5 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 - Hub 原生会话变更：依据官方 `/diff`（https://antigravity.google/docs/slash-commands/）及 Wire `GetTrajectoryFileDiffs` 的 conversation_id、original/modified 内容、unavailable_uris，现有会话统计面板增加只读审阅入口，复用 FileDiffCard/IDE 差异查看；仅已知本机/远程 Hub 非云会话，按实例与账户版本核验。采用有限单替换 hunk 前后预览（非最小编辑脚本），不推断新增/删除、行数统计或工作区干净，不执行回退；空列表与不可用内容明确展示，超限/重复 URI 拒绝。空 file_uris 是否返回完整会话差异仍需真实 CLI 验证。未构建、未测试。
 
 - 原生模型配置：依据官方 Context windows and tokens 文档及仓库 `GetAvailableModels`/`GetCascadeModelConfigs` 定义，现有模型请求接入实例绑定 RPC，读取真实 default_agent_model_id、正数模型/输出 token 上限，按精确 model_id 关联原生 context_window_options、description 与 expensive 标记。现有模型面板显示原生可用选项（仅只读，不猜测设置接口），不把模型上限当会话有效窗口。原生配置查询失败保持已有模型数据，不凭标签/别名匹配；额度读取同样验证账户与宿主代次、拒绝无响应和非法比例。未构建、未测试；实际配置 RPC 支持、字段含义与当前上下文选择能力待设备验收。
+
+- Hub 队列管理依据官方 settings `queuedMessages` 与官方仓库 issue #1260 社区实测：NEXT_INVOCATION 是下次模型调用边界插入，而非取消正在执行的工具。修复旧单项提升的隐藏状态、跨会话/实例/账户作用域与重复点击；保留原生队列行直到原生更新，提交不明确或后续删除失败不自动重发，明确提示可能存在旧队列项。原有单项重送再删除并非原子协议，仍无法保证在旧消息并发交付时绝无重复；`SendAllQueuedMessages` 仅有协议定义及社区方法清单，未确认实际请求/配置语义，暂不添加用户入口。删除和队列提升使用账户绑定 RPC。未构建、未测试。

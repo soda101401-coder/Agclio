@@ -137,14 +137,16 @@ class AgyChatService {
         autoExecutionPolicy: String = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
         media: List<AgyMediaItem> = emptyList(),
         hubUrl: String = AuthPreferences.currentHubUrl,
-        // NEXT_INVOCATION runs it now (idle chat, or "Send now"); WHEN_IDLE queues it after the current work
+        // NEXT_INVOCATION delivers at the next model invocation; it does not cancel the running tool.
+        // WHEN_IDLE queues until the current turn ends.
         deliveryStrategy: MessageDeliveryStrategy = MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE,
         // tagged `client_msg:<id>` (as the hub web UI does), so the echoed step / queued entry can be recognised
         clientMessageId: String? = null,
         // media already in daemon form (a queued message sent again with "Send now")
         rawMedia: List<Media> = emptyList(),
         // a cloud chat (Remote Agents) ignores requested_model after its start; it switches models by plan_model
-        cloud: Boolean = false
+        cloud: Boolean = false,
+        boundQueueAction: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val resolvedModelStr = resolveModelEnum(modelEnum)
         val modelProto = toModelProto(resolvedModelStr)
@@ -208,7 +210,8 @@ class AgyChatService {
             client_message_id = clientMessageId.orEmpty()
         )
 
-        AgyLanguageService.SendUserCascadeMessage().executeSafely(req).map { }
+        if (boundQueueAction) withAgyHubAccount(hubUrl) { it.SendUserCascadeMessage().execute(req); Unit }
+        else AgyLanguageService.SendUserCascadeMessage().executeSafely(req).map { }
     }
 
     /**
@@ -243,11 +246,12 @@ class AgyChatService {
     /** Removes a queued (pending) message from a conversation's queue (the hub web UI's "Delete"). */
     suspend fun deleteAgentMessage(
         cascadeId: String,
-        messageId: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.DeleteAgentMessage().executeSafely(
-            DeleteAgentMessageRequest(message_id = messageId, recipient = cascadeId)
-        ).map { }
+        messageId: String,
+        hubUrl: String = AuthPreferences.currentHubUrl
+    ): Result<Unit> = withAgyHubAccount(hubUrl) { client ->
+        require(cascadeId.isNotBlank() && messageId.isNotBlank())
+        client.DeleteAgentMessage().execute(DeleteAgentMessageRequest(message_id = messageId, recipient = cascadeId))
+        Unit
     }
 
     suspend fun cancelCascadeInvocation(
