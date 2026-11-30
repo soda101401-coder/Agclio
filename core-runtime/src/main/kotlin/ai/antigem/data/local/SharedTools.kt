@@ -148,7 +148,7 @@ object SharedTools {
         return result.output
     }
 
-    suspend fun inventory(context: Context): Map<SharedTool, SharedToolInventory> = withContext(Dispatchers.IO) {
+    private suspend fun componentInventory(context: Context): Map<String, SharedToolInventory> = withContext(Dispatchers.IO) {
         val payload = JSONObject(componentCommand(context, "--inventory"))
         check(payload.optBoolean("success")) { payload.optString("error", "Component inventory failed") }
         val items = payload.getJSONArray("components")
@@ -156,8 +156,7 @@ object SharedTools {
             val item = items.getJSONObject(i)
             item.getString("tool") to item
         }
-        SharedTool.entries.associateWith { tool ->
-            val item = checkNotNull(components[tool.id]) { "Missing component ${tool.id}" }
+        components.mapValues { (_, item) ->
             val releases = item.getJSONArray("releases")
             SharedToolInventory(
                 item.optString("active").takeUnless { item.isNull("active") || it.isBlank() },
@@ -168,6 +167,22 @@ object SharedTools {
                 item.getLong("cacheBytes")
             )
         }
+    }
+
+    suspend fun inventory(context: Context): Map<SharedTool, SharedToolInventory> {
+        val components = componentInventory(context)
+        return SharedTool.entries.associateWith { tool ->
+            checkNotNull(components[tool.id]) { "Missing component ${tool.id}" }
+        }
+    }
+
+    internal suspend fun cliInventory(context: Context, agent: String): SharedToolInventory =
+        checkNotNull(componentInventory(context)[agent]) { "Missing CLI inventory: $agent" }
+
+    internal suspend fun selectPortableCli(context: Context, agent: String, version: String) {
+        require(agent in setOf("agy", "codex", "claude", "opencode") && segment.matches(version))
+        componentCommand(context, agent, "--select=$version")
+        check(portableCliVersion(context, agent) == version) { "Selected CLI release is incompatible with this runtime" }
     }
 
     private fun update(tool: SharedTool, state: SharedToolState) = synchronized(lock) {

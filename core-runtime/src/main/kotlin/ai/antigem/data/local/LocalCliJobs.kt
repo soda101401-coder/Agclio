@@ -4,6 +4,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -46,6 +47,36 @@ object LocalCliJobs {
 
     fun installedVersion(context: Context, agent: String): String? =
         if (agent in supportedAgents && available(context)) SharedTools.portableCliVersion(context, agent) else null
+
+    /** Only locally retained, publisher-verified releases are listed. No guessed download URLs. */
+    suspend fun installedReleases(context: Context, agent: String): SharedToolInventory {
+        require(agent in supportedAgents && available(context))
+        return SharedTools.cliInventory(context.applicationContext, agent)
+    }
+
+    /** Caller owns the Agent's idle-session gate. Serialize with install/update jobs. */
+    suspend fun selectInstalledVersion(context: Context, agent: String, version: String) {
+        val app = context.applicationContext
+        require(agent in supportedAgents && available(app))
+        val done = CompletableDeferred<Unit>()
+        var operationFailure: Exception? = null
+        check(ComponentTasks.start(
+            id = agent, exclusiveGroup = "agent-cli", onStart = {},
+            onComplete = { failure ->
+                val error = failure ?: operationFailure
+                if (error == null) done.complete(Unit) else done.completeExceptionally(error)
+            }
+        ) {
+            try {
+                SharedTools.selectPortableCli(app, agent, version)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                operationFailure = failure
+            }
+        }) { "已有 CLI 组件任务正在进行" }
+        done.await()
+    }
 
     private fun canRebind(context: Context, runtime: RuntimeEnvironment, agent: String): Boolean {
         if (!runtime.isInstalled) return false

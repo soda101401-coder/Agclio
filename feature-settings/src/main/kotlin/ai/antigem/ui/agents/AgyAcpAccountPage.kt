@@ -4,6 +4,7 @@ import android.app.Application
 import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalCliJobs
+import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.local.RuntimeLibc
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
@@ -59,6 +60,8 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     var terminalOperation by remember { mutableStateOf<String?>(null) }
     val loginUrl by backend.agyLoginUrl.collectAsState()
     var confirmLogout by remember { mutableStateOf(false) }
+    var releases by remember(runtime.id) { mutableStateOf<SharedToolInventory?>(null) }
+    var confirmVersion by remember(runtime.id) { mutableStateOf<String?>(null) }
     var showQuotaTerminal by remember { mutableStateOf(false) }
 
     fun run(login: Boolean = false, action: suspend () -> Unit) {
@@ -110,6 +113,8 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     }
 
     LaunchedEffect(runtime.id, runtime.isInstalled, installing, installJob?.exitCode) {
+        releases = null
+        confirmVersion = null
         operation?.cancel()
         operation?.join()
         terminal?.close()
@@ -154,6 +159,25 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                         else if (LocalCliJobs.start(context, "agy", "install", refreshLegacyBinding = false) == null)
                             failure = "已有组件任务正在进行，请稍后重试。"
                     })
+            }
+        }
+        if (managedInstall && !installing) {
+            DsSettingsGroup(1) {
+                DsSettingsRow(title = "管理已安装 CLI 版本", subtitle = "切换已校验的本地版本，不清除账户或历史",
+                    icon = DsRoundedIcons.Settings, enabled = !busy && terminal == null && !showQuotaTerminal,
+                    showChevron = true, onClick = {
+                        run { releases = LocalCliJobs.installedReleases(context, "agy") }
+                    })
+            }
+            releases?.let { inventory ->
+                if (inventory.releases.isEmpty()) DsHintBanner(text = "组件仓库没有可切换的 AGY 版本。")
+                else DsSettingsGroup(inventory.releases.size) { index ->
+                    val release = inventory.releases[index]
+                    val selected = release.version == inventory.active
+                    DsSettingsRow(title = release.version, subtitle = if (selected) "当前选中" else "${release.bytes / (1024 * 1024)} MB",
+                        icon = DsRoundedIcons.Download, enabled = !selected && !busy && terminal == null && !showQuotaTerminal,
+                        showChevron = !selected, onClick = { confirmVersion = release.version })
+                }
             }
         }
         if (installing) {
@@ -254,6 +278,25 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     if (showQuotaTerminal) ai.antigem.ui.components.NativeCliTerminalDialog(
         agent = ai.antigem.domain.model.AgentKind.AGY, conversationId = null, workingDir = null,
         isFrontendTurnActive = false, onStopFrontendTurn = {}, onDismissAndRefresh = { showQuotaTerminal = false })
+    confirmVersion?.let { version ->
+        DsConfirmDialog(title = "切换 AGY CLI", message = "切换到已安装的 $version。请先结束 AGY 任务并关闭外部终端；空闲 ACP 会话将重新连接。不会清除登录或历史。",
+            confirmLabel = "切换", dismissLabel = "取消", onConfirm = {
+                confirmVersion = null
+                run {
+                    try {
+                        backend.selectInstalledAgyVersion(version)
+                        releases = LocalCliJobs.installedReleases(context, "agy")
+                        account = backend.probeAgyAccount(verifySession = false)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        releases = null
+                        account = null
+                        failure = e.message ?: "版本切换失败，请重新检查。"
+                    }
+                }
+            }, onDismiss = { confirmVersion = null })
+    }
     if (confirmLogout) {
         DsConfirmDialog(title = "退出 AGY 登录", message = "退出当前运行环境中的 AGY 账户。",
             confirmLabel = "退出登录", dismissLabel = "取消", destructive = true, onConfirm = {

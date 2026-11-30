@@ -5,6 +5,7 @@ import android.app.Application
 import android.net.Uri
 import android.util.Base64
 import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.AgyNativeFeedbackLease
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironmentType
@@ -749,6 +750,23 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         quotaJob?.cancel()
         mutableQuota.value = QuotaState()
         return id
+    }
+
+    /** Reuse the existing AGY exclusivity gate: no active turn is interrupted, idle
+     * ACP bindings are closed, and new turns wait until the atomic store selection ends. */
+    suspend fun selectInstalledAgyVersion(version: String) = withContext(Dispatchers.Main.immediate) {
+        check(!AuthPreferences.currentRemoteMode && LocalCliJobs.available(app))
+        val runtime = RuntimeEnvironments.current(app)
+        check(runtime.isInstalled && RuntimeEnvironments.independentDistro(runtime) != null)
+        val operation = beginAgyAuthentication()
+        try {
+            // The app-owned component operation may have committed even if the settings
+            // page is dismissed. Hold the gate until its actual completion.
+            withContext(NonCancellable) { LocalCliJobs.selectInstalledVersion(app, "agy", version) }
+            check(RuntimeEnvironments.current(app).id == runtime.id) { "运行环境已切换，请重新检查" }
+        } finally {
+            finishAgyTerminalLogin(operation)
+        }
     }
 
     fun finishAgyTerminalLogin(id: String) {
