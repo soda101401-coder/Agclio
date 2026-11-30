@@ -28,6 +28,7 @@ use tokio::{
 
 const MAX_LINE: usize = 16 * 1024 * 1024;
 const EVENT_BYTES: usize = 4 * 1024 * 1024;
+const EVENT_SEND_TIMEOUT: Duration = Duration::from_secs(10);
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 fn next_generation() -> u64 {
@@ -68,6 +69,14 @@ struct Session {
 }
 
 impl Session {
+    fn buffer_start(&self) -> u64 {
+        self.events.front().map_or(self.next_seq, |entry| entry.0)
+    }
+
+    fn can_replay(&self, since: u64) -> bool {
+        (self.buffer_start()..=self.next_seq).contains(&since)
+    }
+
     fn pending_snapshot(&self) -> Vec<&Value> {
         let mut pending: Vec<&Value> = self.pending.values().map(|(_, value)| value).collect();
         pending.sort_by_key(|value| value["seq"].as_u64().unwrap_or(0));
@@ -478,7 +487,7 @@ impl Codex {
     fn state_frame(&self, state: &Session, event: &str, error: Option<&str>) -> Arc<str> {
         json!({"type": "bridge_state", "event": event, "error": error, "state": {
             "running": state.running, "generation": self.generation, "next_seq": state.next_seq,
-            "buffer_start": state.events.front().map_or(state.next_seq, |entry| entry.0),
+            "buffer_start": state.buffer_start(),
             "pending": state.pending_snapshot(),
         }})
         .to_string()
@@ -650,13 +659,15 @@ async fn websocket(
             let session = codex.inner.lock().await;
             let live = codex.events.subscribe();
             let mut frames = vec![codex.state_frame(&session, "attached", None)];
-            if let Some(since) = since {
+            // An expired or future cursor cannot be repaired by replaying a suffix.
+            // The attached snapshot exposes the gap so the client reloads history.
+            if let Some(since) = since.filter(|since| session.can_replay(*since)) {
                 frames.extend(session.events.iter().filter(|(seq, _)| *seq >= since).map(|(_, frame)| frame.clone()));
             }
             (live, frames)
         };
         for frame in frames {
-            if socket.send(Message::Text(frame.as_ref().into())).await.is_err() { return; }
+            if !matches!(timeout(EVENT_SEND_TIMEOUT, socket.send(Message::Text(frame.as_ref().into()))).await, Ok(Ok(()))) { return; }
         }
         if !codex.inner.lock().await.running { return; }
         loop {
@@ -667,7 +678,7 @@ async fn websocket(
                 },
                 frame = live.recv() => {
                     let Ok(frame) = frame else { return; };
-                    if socket.send(Message::Text(frame.as_ref().into())).await.is_err() { return; }
+                    if !matches!(timeout(EVENT_SEND_TIMEOUT, socket.send(Message::Text(frame.as_ref().into()))).await, Ok(Ok(()))) { return; }
                     if !codex.inner.lock().await.running { return; }
                 }
             }
@@ -678,6 +689,21 @@ async fn websocket(
 #[cfg(test)]
 mod subscription_tests {
     use super::*;
+
+    #[test]
+    fn replay_requires_a_cursor_in_the_retained_sequence_range() {
+        let mut state = Session::default();
+        assert!(state.can_replay(0));
+        state.next_seq = 5;
+        assert!(!state.can_replay(4));
+        assert!(state.can_replay(5));
+        state.events.push_back((3, Arc::<str>::from("three")));
+        state.events.push_back((4, Arc::<str>::from("four")));
+        assert!(!state.can_replay(2));
+        assert!(state.can_replay(3));
+        assert!(state.can_replay(5));
+        assert!(!state.can_replay(6));
+    }
 
     #[test]
     fn pending_requests_follow_native_sequence_and_replies_remain_correlated() {

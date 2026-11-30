@@ -13,7 +13,6 @@ import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
@@ -279,7 +278,12 @@ class CodexBridgeClient(
                     webSocket.cancel()
                     return
                 }
-                trySend(CodexSocketEvent.Frame(frame))
+                if (trySend(CodexSocketEvent.Frame(frame)).isFailure) {
+                    // Reconnect from the last applied sequence instead of silently
+                    // dropping a completion or retaining an unbounded backlog.
+                    close()
+                    webSocket.cancel()
+                }
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -316,8 +320,8 @@ class CodexBridgeClient(
         val ws = if (local == null) bridge.wsClient.newWebSocket(request, listener)
         else directClient.newWebSocket(directRequest(request, local), listener)
         awaitClose { ws.cancel() }
-        // never drop a frame: a lost turn/completed would leave the chat running forever
-    }.buffer(Channel.UNLIMITED)
+        // The server's sequence/replay contract repairs overflow on reconnect.
+    }.buffer(64)
 
     /** Each turn's model, effort, token use and duration (read by the bridge from the thread's record on disk). */
     suspend fun turnsMeta(threadId: String): Result<Map<String, CodexTurnMeta>> = runCatching {

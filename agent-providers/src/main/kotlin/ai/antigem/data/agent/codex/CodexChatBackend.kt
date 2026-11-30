@@ -260,6 +260,8 @@ class CodexChatBackend(
     /** Last bridge event sequence number seen (-1: none yet). */
     private var lastSeq = -1L
     private var eventGeneration: Long? = null
+    // The attached snapshot already incorporates every request event before this boundary.
+    private var pendingSnapshotNextSeq = 0L
     private var turnStartedAt = 0L
     private var loopJob: Job? = null
     private var eventsJob: Job? = null
@@ -330,6 +332,7 @@ class CodexChatBackend(
                 synchronized(created) { created.clear() }
                 lastSeq = -1L
                 eventGeneration = null
+                pendingSnapshotNextSeq = 0L
                 runCatching { RustCodexRuntime.stopIfDisabled(application) }
             }
         }
@@ -2606,6 +2609,7 @@ class CodexChatBackend(
                     pendingAll[key] = pendingOf(key, r.str("method").orEmpty(), r.o("params") ?: JsonObject(emptyMap()))
                 }
                 val next = st.long("next_seq") ?: 0L
+                pendingSnapshotNextSeq = next
                 val bufStart = st.long("buffer_start") ?: 0L
                 when (f.str("event")) {
                     "attached" -> {
@@ -2661,6 +2665,11 @@ class CodexChatBackend(
                 val method = d.str("method") ?: return
                 val params = d.o("params") ?: JsonObject(emptyMap())
                 val key = f.str("key")
+                // Older approval events are represented by the authoritative
+                // attached snapshot. Replaying them would transiently resurrect
+                // a resolved request or overwrite a newer approval state.
+                if (seq != null && seq < pendingSnapshotNextSeq &&
+                    (d.containsKey("id") || method == "serverRequest/resolved")) return
                 if (d.containsKey("id") && key != null) {
                     val p = pendingOf(key, method, params)
                     pendingAll[key] = p
