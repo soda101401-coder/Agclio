@@ -69,6 +69,10 @@ class ClaudeVoiceTranscriber(
         onError: (String) -> Unit
     ) {
         if (recording.get()) cancelTranscriptionSession()
+        if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+            onError("Claude 本地语音转录尚未接入 Rust，请使用系统语音输入。")
+            return
+        }
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val record = try {
             AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, CHUNK * 4))
