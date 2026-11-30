@@ -1,0 +1,99 @@
+package ai.antigem.ui.codex
+
+import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.*
+import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsDesign
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun CodexRulesPage(backend: CodexChatBackend) {
+    val scope = rememberCoroutineScope()
+    var inventory by remember { mutableStateOf<CodexChatBackend.NativeRuleInventory?>(null) }
+    var selected by remember { mutableStateOf<CodexChatBackend.NativeRuleFile?>(null) }
+    var content by remember { mutableStateOf<String?>(null) }
+    var arguments by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<CodexChatBackend.NativeRuleEvaluation?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun operation(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try { error = null; action() } finally { busy = false }
+        }
+    }
+    suspend fun refresh() {
+        selected = null
+        content = null
+        result = null
+        backend.nativeRuleFiles().onSuccess { inventory = it }
+            .onFailure { inventory = null; error = it.message ?: "规则发现失败" }
+    }
+    LaunchedEffect(backend) { operation { refresh() } }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+        SettingsContentCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("原生执行规则", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
+                    onClick = { operation { refresh() } })
+            }
+            Text("当前本地 Codex 的用户及受信任项目规则文件。只读检查，不修改文件、不执行待检查命令。单文件结果不代表完整沙箱或组织策略。",
+                style = AntiGemDesign.typography.rowSubtitle)
+            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            inventory?.let { snapshot ->
+                if (snapshot.truncated) Text("达到规则文件查询上限。", style = AntiGemDesign.typography.rowSubtitle)
+                if (snapshot.files.isEmpty()) Text("未发现可查看的规则文件。", style = AntiGemDesign.typography.rowSubtitle)
+                snapshot.diagnostics.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+            }
+        }
+        inventory?.files.orEmpty().forEach { file ->
+            SettingsContentCard {
+                Text(file.path.substringAfterLast('/'), style = AntiGemDesign.typography.rowTitle)
+                Text(file.layer + " · " + file.path, style = AntiGemDesign.typography.rowSubtitle)
+                DsButton(text = "查看规则", kind = DsButtonKind.OUTLINE, enabled = !busy,
+                    onClick = { operation {
+                        selected = file; content = null; result = null
+                        backend.nativeRuleText(file).onSuccess { content = it }
+                            .onFailure { error = it.message ?: "无法读取规则文件" }
+                    } })
+            }
+        }
+        selected?.let { file ->
+            SettingsContentCard {
+                Text(file.path, style = AntiGemDesign.typography.rowTitle)
+                content?.let { value -> SelectionContainer { Text(value) } }
+                DsTextField(value = arguments, onValueChange = { arguments = it; result = null },
+                    label = "命令参数（每行一个参数）", placeholder = "git\nstatus",
+                    singleLine = false, minLines = 3, enabled = !busy)
+                DsButton(text = "官方规则校验", kind = DsButtonKind.PRIMARY, enabled = !busy && content != null &&
+                    arguments.lineSequence().any { it.isNotBlank() }, onClick = { operation {
+                        result = null
+                        backend.evaluateNativeRule(file, arguments.lines().filter { it.isNotEmpty() })
+                            .onSuccess { result = it }.onFailure { error = it.message ?: "校验失败" }
+                    } })
+                result?.let {
+                    Text(when (it.decision) {
+                        "allow" -> "规则匹配：允许"
+                        "prompt" -> "规则匹配：需审批"
+                        "forbidden" -> "规则匹配：禁止"
+                        null -> "没有匹配规则"
+                        else -> it.decision.orEmpty()
+                    }, style = AntiGemDesign.typography.rowTitle)
+                    SelectionContainer { Text(it.matches, style = AntiGemDesign.typography.rowSubtitle) }
+                }
+            }
+        }
+    }
+}

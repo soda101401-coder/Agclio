@@ -66,4 +66,6 @@
     <string name="codex_features_subtitle">Experimental features and effective policy</string>
     <string name="codex_remote_control_title">Remote control</string>
     <string name="codex_remote_control_subtitle">Official host pairing and connected devices</string>
+    <string name="codex_rules_title">Execution rules</string>
+    <string name="codex_rules_subtitle">Inspect and check native policy files</string>
 </resources>

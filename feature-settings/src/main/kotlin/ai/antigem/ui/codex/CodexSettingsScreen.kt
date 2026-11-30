@@ -94,6 +94,7 @@ enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     HOOKS(R.string.codex_hooks_title, R.string.codex_hooks_subtitle),
     FEATURES(R.string.codex_features_title, R.string.codex_features_subtitle),
     REMOTE_CONTROL(R.string.codex_remote_control_title, R.string.codex_remote_control_subtitle),
+    RULES(R.string.codex_rules_title, R.string.codex_rules_subtitle),
     SERVER(R.string.codex_settings_screen_server_install, R.string.agent_settings_install_update_and_restart_codex)
 }
 
@@ -130,7 +131,8 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                 row(CodexSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills),
                 row(CodexSettingsPage.HOOKS, DsRoundedIcons.Security),
-                row(CodexSettingsPage.FEATURES, DsRoundedIcons.Extensions)
+                row(CodexSettingsPage.FEATURES, DsRoundedIcons.Extensions),
+                row(CodexSettingsPage.RULES, DsRoundedIcons.Security)
             ),
             listOf(
                 row(CodexSettingsPage.SERVER, DsRoundedIcons.Server,
@@ -161,6 +163,10 @@ fun CodexSettingsScreen(
     }
     if (page == CodexSettingsPage.PLUGINS) {
         CodexPluginsPage(backend)
+        return
+    }
+    if (page == CodexSettingsPage.RULES) {
+        CodexRulesPage(backend)
         return
     }
     if (page == CodexSettingsPage.FEATURES) {

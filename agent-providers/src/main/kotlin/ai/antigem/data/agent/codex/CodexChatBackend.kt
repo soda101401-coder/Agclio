@@ -1859,6 +1859,95 @@ class CodexChatBackend(
         NativeChildHistory(transcript.toChatMessages(childId, emptySet(), null), truncated)
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
+    data class NativeRuleFile(val path: String, val layer: String)
+    data class NativeRuleInventory(val files: List<NativeRuleFile>, val diagnostics: List<String>, val truncated: Boolean)
+    data class NativeRuleEvaluation(val decision: String?, val matches: String)
+
+    /**
+     * Inspect user/project rule files in the exact local Codex runtime.
+     * This is a file inventory, not a claim to enumerate every managed policy.
+     */
+    suspend fun nativeRuleFiles(): Result<NativeRuleInventory> = runCatching {
+        check(RustCodexRuntime.managesLocal(application)) { "规则检查目前仅支持本地 Rust Codex 运行环境。" }
+        val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
+        val layers = client.rpc("config/read", buildJsonObject {
+            put("includeLayers", true)
+            cwd?.let { put("cwd", it) }
+        }, timeoutMs = 10_000).getOrThrow().obj().a("layers") ?: error("当前服务未返回配置层。")
+        val dirs = linkedMapOf<String, String>()
+        for (layer in layers.mapNotNull { it.obj() }) {
+            val name = layer.o("name")
+            val type = name.str("type") ?: continue
+            val folder = when (type) {
+                "user" -> name.str("file")?.substringBeforeLast('/')
+                "project" -> name.str("dotCodexFolder")
+                else -> null
+            }?.takeIf { it.startsWith("/") && it.isNotBlank() } ?: continue
+            if (!layer.str("disabledReason").isNullOrBlank()) continue
+            dirs[folder.trimEnd('/') + "/rules"] = type
+        }
+        val found = linkedMapOf<String, NativeRuleFile>()
+        val diagnostics = mutableListOf<String>()
+        var truncated = false
+        for ((dir, type) in dirs) {
+            val response = client.rpc("fs/readDirectory", buildJsonObject { put("path", dir) }, timeoutMs = 8_000)
+            if (response.isFailure) {
+                val error = response.exceptionOrNull()
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                diagnostics.add("$dir：${error?.message ?: "无法读取目录"}")
+                continue
+            }
+            val entries = response.getOrThrow().obj().a("entries") ?: error("Invalid rule directory response")
+            for (entry in entries.mapNotNull { it.obj() }) {
+                val fileName = entry.str("fileName") ?: continue
+                if (!fileName.endsWith(".rules") || fileName.contains('/') || fileName.contains('\\') ||
+                    fileName.contains('\u0000') || entry.str("isFile") != "true") continue
+                if (found.size >= 64) { truncated = true; break }
+                val path = "$dir/$fileName"
+                found[path] = NativeRuleFile(path, type)
+            }
+            if (truncated) break
+        }
+        NativeRuleInventory(found.values.toList(), diagnostics, truncated)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    private suspend fun checkRuleFile(file: NativeRuleFile) {
+        check(nativeRuleFiles().getOrThrow().files.any { it == file }) { "规则文件不再属于当前配置层，请刷新。" }
+        val meta = client.rpc("fs/getMetadata", buildJsonObject { put("path", file.path) },
+            timeoutMs = 8_000).getOrThrow().obj()
+        check(meta.str("isFile") == "true" && meta.str("isSymlink") == "false") { "不读取非普通文件或符号链接。" }
+        val size = meta.long("sizeBytes") ?: error("服务未返回文件大小，无法安全读取。")
+        check(size in 0..262144) { "规则文件超过 256 KiB 的检查上限。" }
+    }
+
+    suspend fun nativeRuleText(file: NativeRuleFile): Result<String> = runCatching {
+        checkRuleFile(file)
+        val encoded = client.rpc("fs/readFile", buildJsonObject { put("path", file.path) },
+            timeoutMs = 10_000).getOrThrow().obj().str("dataBase64") ?: error("Invalid rule file response")
+        check(encoded.length <= 350000) { "规则文件过大。" }
+        val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+        check(bytes.size <= 262144)
+        bytes.toString(Charsets.UTF_8)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    /** The CLI parses and matches tokens; the inspected command is never executed. */
+    suspend fun evaluateNativeRule(file: NativeRuleFile, tokens: List<String>): Result<NativeRuleEvaluation> = runCatching {
+        check(tokens.isNotEmpty() && tokens.size <= 64 && tokens.all { it.isNotEmpty() && it.length <= 4096 && '\u0000' !in it })
+        check(RustCodexRuntime.managesLocal(application))
+        val binding = RustCodexRuntime.binding(application) ?: error("Codex 运行环境不可用")
+        checkRuleFile(file)
+        check(RustCodexRuntime.binding(application) === binding) { "运行环境已切换，请刷新。" }
+        val result = binding.runtime.executeArgv(
+            listOf(binding.executable, "execpolicy", "check", "--rules", file.path, "--") + tokens,
+            timeoutSeconds = 15, workingDir = binding.runtime.homePath, environment = binding.environment
+        )
+        check(RustCodexRuntime.binding(application) === binding) { "运行环境已切换，请刷新。" }
+        check(result.exitCode == 0) { result.output.take(4096).ifBlank { "官方规则校验失败（${result.exitCode}）" } }
+        val raw = kotlinx.serialization.json.Json.parseToJsonElement(result.output).obj() ?: error("Invalid execpolicy result")
+        val matches = raw.a("matchedRules") ?: error("Missing matchedRules")
+        NativeRuleEvaluation(raw.str("decision"), matches.toString())
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
     private var skillsJob: Job? = null
 
     data class NativeSkill(
