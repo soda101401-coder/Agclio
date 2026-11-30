@@ -70,6 +70,16 @@ jobs:
         id: kotlin
         if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}
         run: ./gradlew :app:compileDebugKotlin --console=plain --max-workers=2
+      - name: Cache Rust workspace compiler inputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: ${{ runner.os }}-${{ runner.arch }}-incremental-check-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-incremental-check-
       - name: Rust Workspace compiler check
         id: rust
         if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}
