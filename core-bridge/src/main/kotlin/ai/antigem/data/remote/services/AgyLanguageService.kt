@@ -1,6 +1,11 @@
 package ai.antigem.data.remote.services
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AgyBridgeService
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Protocol
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.withContext
 import ai.antigem.data.remote.core.AgyCsrfManager
 import ai.antigem.data.remote.core.AgyOkHttpClient
 import com.squareup.wire.GrpcClient
@@ -39,6 +44,56 @@ val AgyLanguageService: LanguageServerServiceClient by lazy {
             .build()
     )
 }
+
+private fun boundHubEndpoint(value: String) =
+    (if (value.contains("://")) value else "http://$value").trimEnd('/').toHttpUrl()
+
+/** Bound unary RPCs target the selected Hub only, never an ACP process.
+ * Bind URL, bridge status token and headers per operation; the shared legacy language service retains its original base URL after endpoint switches.
+ */
+internal suspend fun <T> withAgyHub(hubUrl: String, block: (LanguageServerServiceClient) -> T): Result<T> =
+    withContext(Dispatchers.IO) {
+        try {
+            val hub = boundHubEndpoint(hubUrl)
+            require(hub.username.isEmpty() && hub.password.isEmpty() && hub.query == null && hub.fragment == null)
+            val bridge = AuthPreferences.currentBridgeHttpUrl
+            val framed = AuthPreferences.currentFramedHeader
+            val edge = AuthPreferences.edgeHeader()
+            fun verify() {
+                check(boundHubEndpoint(AuthPreferences.currentHubUrl) == hub &&
+                    AuthPreferences.currentBridgeHttpUrl == bridge &&
+                    AuthPreferences.currentFramedHeader == framed &&
+                    AuthPreferences.edgeHeader() == edge) { "Hub 连接已改变，请重新读取。" }
+            }
+            verify()
+            val status = AgyBridgeService.instance.fetchServerStatus(bridge)
+            verify()
+            val token = status?.csrfToken?.takeIf { it.isNotBlank() }
+                ?: error("无法确认当前 Hub 的认证状态。")
+            val builder = AgyOkHttpClient.client.newBuilder()
+                .protocols(if (hub.isHttps) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1)
+                    else listOf(Protocol.H2_PRIOR_KNOWLEDGE))
+                .followRedirects(false).followSslRedirects(false)
+                .retryOnConnectionFailure(false).callTimeout(25, TimeUnit.SECONDS)
+            builder.interceptors().clear()
+            builder.addInterceptor { chain ->
+                verify()
+                val request = chain.request()
+                check(request.url.scheme == hub.scheme && request.url.host == hub.host &&
+                    request.url.port == hub.port) { "Hub RPC 目标不一致。" }
+                val bound = request.newBuilder().header("User-Agent", "antiGem-Android-Native")
+                    .header("X-Grpc-Web", "1").header(framed, token)
+                edge?.let { (name, value) -> bound.header(name, value) }
+                chain.proceed(bound.build())
+            }
+            val client = GrpcLanguageServerServiceClient(GrpcClient.Builder().client(builder.build())
+                .baseUrl(hub.toString().trimEnd('/')).build())
+            val result = block(client)
+            verify()
+            Result.success(result)
+        } catch (cancelled: CancellationException) { throw cancelled }
+          catch (failure: Exception) { Result.failure(IllegalStateException("Hub 请求未获确认。", failure)) }
+    }
 
 /**
  * Domain error model for AGY Language Server gRPC calls.

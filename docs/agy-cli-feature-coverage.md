@@ -23,6 +23,10 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 - https://antigravity.google/docs/learn/context-and-tokens/
 - https://github.com/google-antigravity/antigravity-cli/issues/1890
 
+## Hub 稳定性整改
+
+- 公共 `withAgyHub` 从原 MCP 实例绑定实现提取，复用共享 OkHttp 连接池，按请求固定 Hub URL、Bridge URL、CSRF 及认证头，校验请求目标和配置变化，禁止自动重试及重定向。MCP 三个已有一元 RPC 继续使用该入口；其他旧 RPC、长流、账户切换和缓存隔离尚未迁移或验收。未构建、未执行测试。
+
 ## 官方管理接口优先级
 
 1. 优先使用 ACP 的能力声明、结构化事件和标准会话操作。
