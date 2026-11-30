@@ -1413,6 +1413,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 onElicitation = if (record.provider.id == "agy") { request ->
                     requestElicitation(id, executor, revision, request)
                 } else null,
+                onOrderedInteraction = { request, registered ->
+                    if (request.str("method") == "elicitation/create")
+                        requestElicitation(id, executor, revision, request, registered)
+                    else requestApproval(id, executor, revision, request, registered)
+                },
                 // Diagnostics are not protocol events and can contain credentials.
                 onDiagnostic = {},
                 terminateTree = launch::terminateTree,
@@ -1592,23 +1597,25 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         else nativeSessionId == state.transcript.conversation.sessionId
     }
 
-    private suspend fun requestApproval(id: String, executor: Executor, revision: Long, request: JsonObject): JsonObject {
+    private suspend fun requestApproval(id: String, executor: Executor, revision: Long, request: JsonObject,
+        registered: () -> Unit = {}): JsonObject {
         val reply = CompletableDeferred<JsonObject>()
         val approval = Approval(request, reply)
-        val accepted = withContext(Dispatchers.Main.immediate) {
-            val current = stateOrNull(id)
-            if (executors[id] !== executor || executor.connectionRevision != revision || current == null ||
+        return try {
+            val accepted = withContext(Dispatchers.Main.immediate) {
+                val current = stateOrNull(id)
+                val accepted = if (executors[id] !== executor || executor.connectionRevision != revision || current == null ||
                 !ownsInteraction(executor, current, approval.nativeSessionId) ||
                 (current.transcript.provider.id == "agy" && (executionUnavailable(id) != null || agyAuthOperation != null))
-            ) false
-            else {
-                change(id) { it.copy(approvals = it.approvals + approval) }
-                true
+                ) false
+                else {
+                    change(id) { it.copy(approvals = it.approvals + approval) }
+                    true
+                }
+                registered()
+                accepted
             }
-        }
-        if (!accepted) return permissionResult(null)
-        return try {
-            reply.await()
+            if (!accepted) permissionResult(null) else reply.await()
         } finally {
             withContext(Dispatchers.Main.immediate + kotlinx.coroutines.NonCancellable) {
                 change(id) { it.copy(approvals = it.approvals.filterNot { pending -> pending === approval }) }
@@ -1616,26 +1623,28 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
-    private suspend fun requestElicitation(id: String, executor: Executor, revision: Long, request: JsonObject): JsonObject {
+    private suspend fun requestElicitation(id: String, executor: Executor, revision: Long, request: JsonObject,
+        registered: () -> Unit = {}): JsonObject {
         val params = request.obj("params") ?: return elicitationResult("cancel")
         val form = AcpElicitationForm.parse(params) ?: return elicitationResult("decline")
         val pending = Elicitation(form, CompletableDeferred(), nativeSessionId =
             (params["sessionId"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
-        val accepted = withContext(Dispatchers.Main.immediate) {
-            val current = stateOrNull(id)
-            if (executors[id] !== executor || executor.connectionRevision != revision ||
-                current == null || current.transcript.provider.id != "agy" ||
+        return try {
+            val accepted = withContext(Dispatchers.Main.immediate) {
+                val current = stateOrNull(id)
+                val accepted = if (executors[id] !== executor || executor.connectionRevision != revision ||
+                    current == null || current.transcript.provider.id != "agy" ||
                 !ownsInteraction(executor, current, pending.nativeSessionId) ||
                 executionUnavailable(id) != null || agyAuthOperation != null ||
-                current.elicitations.size >= 16) false
-            else {
-                change(id) { it.copy(elicitations = it.elicitations + pending) }
-                true
+                    current.elicitations.size >= 16) false
+                else {
+                    change(id) { it.copy(elicitations = it.elicitations + pending) }
+                    true
+                }
+                registered()
+                accepted
             }
-        }
-        if (!accepted) return elicitationResult("cancel")
-        return try {
-            pending.reply.await()
+            if (!accepted) elicitationResult("cancel") else pending.reply.await()
         } finally {
             withContext(Dispatchers.Main.immediate + NonCancellable) {
                 change(id) { it.copy(elicitations = it.elicitations.filterNot { item -> item === pending }) }

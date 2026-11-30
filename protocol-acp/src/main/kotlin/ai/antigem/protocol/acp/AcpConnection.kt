@@ -39,6 +39,9 @@ class AcpConnection(
     private val terminateTree: () -> Unit = { if (process.isAlive) process.destroyForcibly() },
     private val onClosed: () -> Unit = {},
     private val onElicitation: (suspend (JsonObject) -> JsonObject)? = null,
+    // Optional ordered admission: signal registered immediately after recording
+    // or rejecting a request; never wait for user input before signalling.
+    private val onOrderedInteraction: (suspend (JsonObject, () -> Unit) -> JsonObject)? = null,
 ) : Closeable {
     val supportsFormElicitation: Boolean get() = onElicitation != null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -171,10 +174,21 @@ class AcpConnection(
             }
             method != null && id == null -> onNotification(message)
             method != null && id != null -> {
-                val job = scope.launch(start = CoroutineStart.LAZY) { answer(method, id, message) }
+                val ordered = onOrderedInteraction != null &&
+                    (method == "session/request_permission" || method == "elicitation/create" && supportsFormElicitation)
+                val registered = if (ordered) CompletableDeferred<Unit>() else null
+                val job = scope.launch(start = CoroutineStart.LAZY) {
+                    answer(method, id, message, registered)
+                }
                 if (incoming.putIfAbsent(id, job) == null) {
-                    job.invokeOnCompletion { incoming.remove(id, job) }
+                    job.invokeOnCompletion {
+                        incoming.remove(id, job)
+                        registered?.complete(Unit)
+                    }
                     job.start()
+                    // Only admission is ordered; the actual response remains
+                    // concurrent so notifications and cancellation never wait on UI.
+                    if (registered != null) withTimeout(5_000) { registered.await() }
                 } else job.cancel()
             }
             else -> {
@@ -208,7 +222,8 @@ class AcpConnection(
         }
     }
 
-    private suspend fun answer(method: String, id: JsonElement, message: JsonObject) {
+    private suspend fun answer(method: String, id: JsonElement, message: JsonObject,
+        registered: CompletableDeferred<Unit>? = null) {
         val response = buildJsonObject {
             put("jsonrpc", "2.0")
             put("id", id)
@@ -230,7 +245,11 @@ class AcpConnection(
                 })
             } else {
                 try {
-                    put("result", handler(message))
+                    val ordered = onOrderedInteraction
+                    val result = if (registered != null && ordered != null) {
+                        ordered(message) { registered.complete(Unit) }
+                    } else handler(message)
+                    put("result", result)
                 } catch (failure: CancellationException) {
                     throw failure
                 } catch (failure: Exception) {
