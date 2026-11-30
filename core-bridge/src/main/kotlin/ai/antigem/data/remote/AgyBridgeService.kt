@@ -1,6 +1,7 @@
 package ai.antigem.data.remote
 
 import ai.antigem.data.local.RustBridgeRelay
+import ai.antigem.data.local.LocalServerManager
 
 import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
@@ -215,7 +216,8 @@ class AgyBridgeService(
             _systemConnectionState.value = SystemConnectionState.Offline
             return
         }
-        val hasCsrf = AgyCsrfManager.instance.token.isNotBlank()
+        val hasCsrf = if (LocalServerManager.ownsAgyHub()) LocalServerManager.currentAgyHubRpcBinding() != null
+            else AgyCsrfManager.instance.token.isNotBlank()
         _systemConnectionState.value = SystemConnectionState.Connected(
             hubStatus = currentHubStatus,
             error = currentHubError,
@@ -240,11 +242,33 @@ class AgyBridgeService(
         _connectionState.value = newState
     }
 
+    private fun rustHubStatus(): AgyHubStatus? {
+        if (!LocalServerManager.ownsAgyHub()) return null
+        val state = LocalServerManager.agyHubPreviewStatus.value
+        val rpc = LocalServerManager.currentAgyHubRpcBinding()
+        val phase = when (state.phase) {
+            LocalServerManager.AgyHubPreviewPhase.READY -> if (rpc != null) "online" else "starting"
+            LocalServerManager.AgyHubPreviewPhase.STARTING -> "starting"
+            LocalServerManager.AgyHubPreviewPhase.UNREACHABLE, LocalServerManager.AgyHubPreviewPhase.FAILED -> "error"
+            else -> "stopped"
+        }
+        return AgyHubStatus(phase, state.port?.toString() ?: ai.antigem.data.preferences.AppBuildConfig.hubPort.toString(),
+            rpc?.csrf, if (phase == "error") "Rust Hub unavailable" else null)
+    }
+
     fun updateHubStatus(newStatus: AgyHubStatus) {
+        applyHubStatus(rustHubStatus() ?: newStatus)
+    }
+
+    private fun applyHubStatus(newStatus: AgyHubStatus) {
         _hubStatus.value = newStatus
         currentHubStatus = newStatus.status
         currentHubError = newStatus.error
-        if (!newStatus.csrfToken.isNullOrBlank()) {
+        if (LocalServerManager.ownsAgyHub()) {
+            // Rust credentials are scoped to a live host and generation, never
+            // stored in the legacy global credential cache.
+            AgyCsrfManager.instance.clearToken()
+        } else if (!newStatus.csrfToken.isNullOrBlank()) {
             AgyCsrfManager.instance.setCachedToken(AuthPreferences.currentHubUrl, newStatus.csrfToken)
         } else if (newStatus.status == "stopped" || newStatus.status == "error") {
             AgyCsrfManager.instance.clearToken()
@@ -419,6 +443,9 @@ class AgyBridgeService(
 
     suspend fun fetchServerStatus(httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl): AgyHubStatus? =
         withContext(Dispatchers.IO) {
+            if (httpBaseUrl.trimEnd('/') == AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) {
+                rustHubStatus()?.let { return@withContext it }
+            }
             try {
                 val request = Request.Builder()
                     .url("$httpBaseUrl/api/status")
@@ -444,6 +471,9 @@ class AgyBridgeService(
                         }
                     }
                     val hubUrl = AuthPreferences.currentHubUrl
+                    // A Go status request started before handoff must not
+                    // publish its token after Rust became the owner.
+                    if (LocalServerManager.ownsAgyHub()) return@withContext rustHubStatus()
                     if (!csrf.isNullOrBlank()) {
                         AgyCsrfManager.instance.setCachedToken(hubUrl, csrf)
                     } else if (st == "stopped" || st == "error") {
@@ -470,6 +500,14 @@ class AgyBridgeService(
         }
 
     fun monitorHubStatus(wsUrl: String = AuthPreferences.currentBridgeWsUrl): Flow<AgyHubStatus> = callbackFlow {
+        val rustObserver = launch {
+            LocalServerManager.agyHubPreviewStatus.collect { state ->
+                if (!state.selected || !LocalServerManager.ownsAgyHub()) return@collect
+                val current = rustHubStatus() ?: return@collect
+                applyHubStatus(current)
+                trySend(current)
+            }
+        }
         val request = Request.Builder().url(wsUrl).build()
         val wsListener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -506,8 +544,10 @@ class AgyBridgeService(
                             }
 
                             val statusObj = AgyHubStatus(status = st, port = p, csrfToken = csrf, error = err, logs = logsList)
-                            updateHubStatus(statusObj)
-                            trySend(statusObj)
+                            if (!LocalServerManager.ownsAgyHub()) {
+                                updateHubStatus(statusObj)
+                                trySend(statusObj)
+                            }
                         }
                     }
                 } catch (_: Exception) {}
@@ -534,6 +574,7 @@ class AgyBridgeService(
 
         val ws = wsClient.newWebSocket(request, wsListener)
         awaitClose {
+            rustObserver.cancel()
             ws.cancel()
             isBridgeConnected = false
             _connectionState.value = BridgeConnectionState.OFFLINE_ERROR

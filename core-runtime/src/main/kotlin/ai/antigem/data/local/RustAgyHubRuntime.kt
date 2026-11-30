@@ -86,7 +86,7 @@ internal object RustAgyHubRuntime {
         }
 
         /** Never populate the legacy/global CSRF cache from a preview. */
-        fun verifyRpc(): Boolean? {
+        fun verifyRpc(): LocalServerManager.AgyHubRpcBinding? {
             if (AuthPreferences.isRemoteEndpoint() ||
                 AuthPreferences.currentFramedHeader != AuthPreferences.buildFramedHeader(plan.framedToken)) return null
             val before = status()
@@ -99,7 +99,8 @@ internal object RustAgyHubRuntime {
                 status().optString("phase") != "starting" ||
                 AuthPreferences.isRemoteEndpoint() ||
                 AuthPreferences.currentFramedHeader != AuthPreferences.buildFramedHeader(plan.framedToken)) return null
-            return loggedIn
+            return LocalServerManager.AgyHubRpcBinding(session.generation, generation,
+                plan.port, AuthPreferences.buildFramedHeader(plan.framedToken), candidate, loggedIn)
         }
 
         fun status(): JSONObject = session.agyHubStatus().also {

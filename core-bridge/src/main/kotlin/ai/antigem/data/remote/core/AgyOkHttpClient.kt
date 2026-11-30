@@ -1,6 +1,7 @@
 package ai.antigem.data.remote.core
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.LocalServerManager
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -44,6 +45,23 @@ object AgyOkHttpClient {
 
         builder.addInterceptor { chain ->
                 val hubUrl = AuthPreferences.currentHubUrl
+                if (LocalServerManager.ownsAgyHub()) {
+                    val rpc = LocalServerManager.currentAgyHubRpcBinding()
+                        ?: throw java.io.IOException("Rust Hub RPC not verified")
+                    val request = chain.request()
+                    if (request.url.scheme != "http" || request.url.host !in setOf("127.0.0.1", "localhost") ||
+                        request.url.port != rpc.port || !LocalServerManager.isCurrentAgyHubRpcBinding(rpc)) {
+                        throw java.io.IOException("Rust Hub binding changed")
+                    }
+                    val response = chain.proceed(request.newBuilder()
+                        .header("User-Agent", "antiGem-Android-Native").header("X-Grpc-Web", "1")
+                        .header(rpc.framedHeader, rpc.csrf).build())
+                    if (!LocalServerManager.isCurrentAgyHubRpcBinding(rpc)) {
+                        response.close()
+                        throw java.io.IOException("Rust Hub binding changed")
+                    }
+                    return@addInterceptor response
+                }
                 var token = AgyCsrfManager.instance.token
                 if (token.isBlank()) {
                     try {

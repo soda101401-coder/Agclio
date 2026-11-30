@@ -1,6 +1,7 @@
 package ai.antigem.data.remote.services
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.remote.AgyBridgeService
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Protocol
@@ -59,17 +60,21 @@ internal suspend fun <T> withAgyHub(hubUrl: String, block: (LanguageServerServic
             val bridge = AuthPreferences.currentBridgeHttpUrl
             val framed = AuthPreferences.currentFramedHeader
             val edge = AuthPreferences.edgeHeader()
+            val rustOwned = LocalServerManager.ownsAgyHub()
+            val rust = if (rustOwned) LocalServerManager.currentAgyHubRpcBinding()
+                ?: error("Rust Hub RPC not verified") else null
             fun verify() {
+                check(LocalServerManager.ownsAgyHub() == rustOwned &&
+                    (rust == null || LocalServerManager.isCurrentAgyHubRpcBinding(rust))) { "Hub ownership changed" }
                 check(boundHubEndpoint(AuthPreferences.currentHubUrl) == hub &&
                     AuthPreferences.currentBridgeHttpUrl == bridge &&
                     AuthPreferences.currentFramedHeader == framed &&
                     AuthPreferences.edgeHeader() == edge) { "Hub 连接已改变，请重新读取。" }
             }
             verify()
-            val status = AgyBridgeService.instance.fetchServerStatus(bridge)
+            val token = rust?.csrf ?: AgyBridgeService.instance.fetchServerStatus(bridge)
+                ?.csrfToken?.takeIf { it.isNotBlank() } ?: error("无法确认当前 Hub 的认证状态。")
             verify()
-            val token = status?.csrfToken?.takeIf { it.isNotBlank() }
-                ?: error("无法确认当前 Hub 的认证状态。")
             val builder = AgyOkHttpClient.client.newBuilder()
                 .protocols(if (hub.isHttps) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1)
                     else listOf(Protocol.H2_PRIOR_KNOWLEDGE))
