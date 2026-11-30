@@ -309,6 +309,8 @@ fn operation(state: &Store, request: Request) -> io::Result<Value> {
             Ok(json!({"success": true}))
         }
         "inspect" | "install" | "update" => archive::operate(&state.home, &home, &request),
+        "stage-plugin" => archive::stage_plugin(&state.home, &home, &request),
+        "cleanup-plugin" => archive::cleanup_plugin(&home, &request),
         "list" => Ok(json!({"success": true, "dir": guest_path(&home, &request.agent)?, "skills": list(&home, &request.agent)?})),
         "assign" => {
             assign(&home, &request.agent, &request.id, request.enabled)?;

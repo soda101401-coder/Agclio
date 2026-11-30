@@ -144,7 +144,7 @@ impl Snapshot {
         if has("plugin.json") { result.push("agy-plugin"); }
         result
     }
-    fn extract(&mut self, prefix: &str, dest: &Path, remaining: &mut u64) -> io::Result<()> {
+    fn extract(&mut self, prefix: &str, dest: &Path, remaining: &mut u64, skill: bool) -> io::Result<()> {
         let mut count = 0;
         for (path, &(index,size)) in &self.files {
             if !under(path, prefix) { continue; }
@@ -161,7 +161,8 @@ impl Snapshot {
             if written != size { return Err(invalid("Invalid archive entry size")); }
             out.sync_all()?;
         }
-        if !fs::symlink_metadata(dest.join("SKILL.md"))?.is_file() { return Err(invalid("Missing SKILL.md")); }
+        if count == 0 { return Err(invalid("Selected repository folder is empty")); }
+        if skill && !fs::symlink_metadata(dest.join("SKILL.md"))?.is_file() { return Err(invalid("Missing SKILL.md")); }
         Ok(())
     }
 }
@@ -206,7 +207,7 @@ fn install(snapshot: &mut Snapshot, home: &Layout, req: &Request, skills: Vec<Sk
             };
             let incoming = stage.join(format!("new-{}", skill.id));
             fs::create_dir(&incoming)?;
-            snapshot.extract(&skill.path, &incoming, &mut remaining)?;
+            snapshot.extract(&skill.path, &incoming, &mut remaining, true)?;
             let meta = json!({"repo":req.repo,"ref":req.reference,"path":skill.path,"installed_at":crate::timestamp()});
             let mut file = OpenOptions::new().write(true).create_new(true).open(incoming.join(SOURCE))?;
             file.write_all(&serde_json::to_vec_pretty(&meta).map_err(io::Error::other)?)?;
@@ -242,6 +243,49 @@ fn install(snapshot: &mut Snapshot, home: &Layout, req: &Request, skills: Vec<Sk
         fs::remove_dir_all(&stage)?;
     }
     result
+}
+
+fn plugin_stage(home: &Layout, token: &str, create: bool) -> io::Result<PathBuf> {
+    if token.len() != 32 || !token.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return Err(invalid("Invalid plugin staging token"));
+    }
+    let root = checked_dir(&home.home, Path::new(".agclio/plugin-staging"), create)?;
+    Ok(root.join(token))
+}
+
+pub(super) fn stage_plugin(host: &Path, home: &Layout, req: &Request) -> io::Result<Value> {
+    use std::os::unix::fs::DirBuilderExt;
+    if req.agent != "agy" || !valid_repo(&req.repo) || !valid_path(&req.reference) || !valid_path(&req.subpath) {
+        return Err(invalid("Invalid plugin source"));
+    }
+    let mut snapshot = Snapshot::open(host, &req.archive)?;
+    let stage = plugin_stage(home, &req.archive, true)?;
+    fs::DirBuilder::new().mode(0o700).create(&stage)?;
+    let result = (|| {
+        // Preserve the original Go folder naming for plugins without a manifest name.
+        let name = skill_id(if req.subpath.is_empty() {
+            req.repo.rsplit('/').next().unwrap_or("plugin")
+        } else { req.subpath.rsplit('/').next().unwrap_or("plugin") });
+        let dest = stage.join(&name);
+        fs::create_dir(&dest)?;
+        let mut remaining = TOTAL_LIMIT;
+        snapshot.extract(&req.subpath, &dest, &mut remaining, false)?;
+        Ok(json!({"success":true,"path":home.visible_home.join(".agclio/plugin-staging").join(&req.archive).join(name)}))
+    })();
+    if result.is_err() { let _ = fs::remove_dir_all(&stage); }
+    result
+}
+
+pub(super) fn cleanup_plugin(home: &Layout, req: &Request) -> io::Result<Value> {
+    if req.agent != "agy" { return Err(invalid("Invalid plugin Agent")); }
+    let stage = plugin_stage(home, &req.archive, false)?;
+    match fs::symlink_metadata(&stage) {
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(stage)?,
+        Ok(_) => return Err(invalid("Invalid staged plugin directory")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+        Err(e) => return Err(e),
+    }
+    Ok(json!({"success":true}))
 }
 
 pub(super) fn operate(host: &Path, home: &Layout, req: &Request) -> io::Result<Value> {

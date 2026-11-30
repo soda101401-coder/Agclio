@@ -428,7 +428,7 @@ internal fun AgentSkillsSubPage(agent: AgentKind?, accent: Color, title: String,
 
 /**
  * Install through the documented AGY CLI repository interface for local root URLs.
- * Preserve legacy remote and branch/subfolder installation semantics.
+ * Local branch/subfolder installs stage the exact selection for the same native CLI.
  */
 @Composable
 fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () -> Unit) {
@@ -445,10 +445,9 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
         output = null
         scope.launch {
             val input = source.trim()
-            val result = if (AuthPreferences.isRemoteEndpoint() ||
-                AgyNativePluginManager.repositoryUrl(input) == null) {
-                // Legacy remote or explicit branch/subdirectory source. Never
-                // retry a native request on another backend after dispatch.
+            val result = if (AuthPreferences.isRemoteEndpoint()) {
+                // Remote Go remains compatible. Never retry a native request
+                // through another backend after dispatch.
                 AgentSkillsClient.installAgyPlugin(input)
             } else {
                 runCatching { manager.installRepository(input) }.onSuccess {

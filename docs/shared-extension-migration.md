@@ -33,7 +33,7 @@ RustLocalBridge.Session 使用启动 nonce 作为本次宿主代次；认证 /ap
 
 ## AGY 原生插件安装
 
-Google 官方文档 https://antigravity.google/docs/plugins?app=antigravity 已列出 `agy plugin install https://github.com/<owner>/<repo>` 及 `agy plugin list --json`。本地仓库根链接走现有 AgyNativePluginManager 的串行管理、原生运行环境和安装后列表核验；不新增插件执行器，不通过 AI 提示词代替安装，失败后不自动重试 Go。远程和指定分支/子目录的链接暂保留旧 Go 接口，避免默认分支误装。无 Go 模式的指定分支/子目录仍待迁移。
+Google 官方文档 https://antigravity.google/docs/plugins?app=antigravity 已列出 `agy plugin install https://github.com/<owner>/<repo>` 及 `agy plugin list --json`。本地仓库根链接走现有 AgyNativePluginManager 的串行管理、原生运行环境和安装后列表核验；不新增插件执行器，不通过 AI 提示词代替安装，失败后不自动重试 Go。远程保留旧 Go 接口。本地指定分支/子目录使用现有 Android 下载、Rust 有界归档解包暂存及 AGY 官方本地目录安装，保留原 ref 和路径语义。
 
 ## Go 入口与 Android 调用方清单
 
@@ -51,7 +51,11 @@ Google 官方文档 https://antigravity.google/docs/plugins?app=antigravity 已�
 | /api/git/{status,init,clone,config,branches,checkout,branch/create,stage,unstage,discard,commit,push,pull,stash,stash/pop,diff,log,commit/details,commit/diff,commit/content} | GitApiClient、AgyBridgeService、RustPublicServices、本地克隆入口 | Git 任务负责剩余调用方、凭据、环境覆盖和兼容。 |
 | /api/checkpoints/**, /api/memory/** | ProjectCheckpoints、MemoryBridgeClient | 持久化任务负责真实 HOME、独占写入、历史/快照及调用切换。 |
 | /api/mcp/config | IdeApiClient、SharedMcpManager（旧 AGY 投影） | 公共目录已迁移；原生配置与旧 Hub 仍分开，不把宿主 HOME 当作 Agent HOME。 |
-| /api/agent-skills/** | AgentSkillsClient、AgentSkillsPanel、ChatViewModel | 无 Go 独立 Linux 和 Termux 的 list/inspect/install/update/remove/assign 已接入 Rust；AGY 仓库根插件走官方 CLI；旧 Go、root chroot、远端和指定 ref/子路径插件仍保留。 |
+| /api/agent-skills/** | AgentSkillsClient、AgentSkillsPanel、ChatViewModel | 无 Go 独立 Linux 和 Termux 的 list/inspect/install/update/remove/assign 已接入 Rust；AGY 仓库根插件走官方 CLI；旧 Go、root chroot、远端仍保留兼容；本地 Termux/独立 Linux 指定 ref/子路径插件接入官方本地目录安装。 |
 | /api/claude/**, /api/codex/**, /api/opencode/** | ClaudeBridgeClient、CodexBridgeClient、OpenCodeBridgeClient、RustBridgeRelay | 各 Agent 任务负责原生协议和全部实际调用；保留兼容。 |
 
 保留 Go 注册与远程兼容，不执行旧产物删除。当前仅静态清点了注册族及核心客户端，不能据此认定所有动态调用已迁移或全部产品功能验收通过。
+
+## AGY 指定来源安装
+
+参考 https://antigravity.google/docs/marketplace 及原 Go installAgyPlugin。指定 ref/子目录沿用 Skills 归档下载与解析，在选定 Agent HOME 的私有 .agclio/plugin-staging/<token>/<原目录名> 暂存，保持环境租约及宿主绑定直至原生 `agy plugin install <local-path>` 和列表核验完成；通过同一认证宿主清理临时目录。直接 argv 使用既有 Rust stdio 进程监管，不再走 shell 拼接。异常退出/宿主更换时可能留下隔离暂存目录，未自动跨代次删除；root chroot 的非根链接暂不支持新暂存路径。未构建、未运行测试或 CLI 实测。

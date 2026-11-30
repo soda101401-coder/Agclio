@@ -4,6 +4,7 @@ import android.content.Context
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.AgyNativeFeedbackLease
+import ai.antigem.data.local.LocalSkillsService
 import java.nio.file.Files
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +32,6 @@ enum class AgyPluginMarketplace(val source: String) {
 /** Official CLI administration only. No prompt, custom agent or injected MCP. */
 class AgyNativePluginManager(context: Context) {
     private val app = context.applicationContext
-    private fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
     private fun runtime() = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app)).also {
         check(!AuthPreferences.currentRemoteMode && it.isInstalled && it.supportsStdio) { "本地 AGY CLI 运行环境不可用。" }
     }
@@ -39,7 +39,7 @@ class AgyNativePluginManager(context: Context) {
         val runtime = runtime()
         check(expectedRuntime == null || expectedRuntime == runtime.id) { "运行环境已变化，请刷新后重试。" }
         val binary = runtime.resolveExecutable("agy", runtime.homePath, emptyMap())
-        val result = runtime.executeCommand((listOf(binary) + args).joinToString(" ", transform = ::quote),
+        val result = runtime.executeArgv(listOf(binary) + args,
             timeoutSeconds = timeoutSeconds, workingDir = runtime.homePath)
         check(RuntimeEnvironments.current(app).id == runtime.id && !AuthPreferences.currentRemoteMode) {
             "运行环境已变化，请重新刷新。"
@@ -142,15 +142,20 @@ class AgyNativePluginManager(context: Context) {
      * a plugin in the app, and never replay a failed native install through Go. */
     suspend fun installRepository(source: String): String = withContext(Dispatchers.IO) {
         gate.withLock {
-            val url = requireNotNull(repositoryUrl(source)) { "Use a GitHub repository root URL" }
+            val url = repositoryUrl(source)
             val before = list()
-            val (_, output) = run(listOf("plugin", "install", url), before.runtimeId, timeoutSeconds = 180)
-            val after = list(before.runtimeId)
-            check(after.plugins.isNotEmpty() &&
-                (after.plugins != before.plugins || after.plugins.any {
-                    it.source?.trimEnd('/')?.removeSuffix(".git")?.equals(url, ignoreCase = true) == true
-                })) { "CLI 未确认插件安装或更新，请在官方插件列表核对。" }
-            output
+            suspend fun install(input: String): String {
+                val (_, output) = run(listOf("plugin", "install", input), before.runtimeId, timeoutSeconds = 180)
+                val after = list(before.runtimeId)
+                check(after.plugins.isNotEmpty() &&
+                    (after.plugins.associateBy { it.name } != before.plugins.associateBy { it.name } ||
+                        (url != null && after.plugins.any {
+                            it.source?.trimEnd('/')?.removeSuffix(".git")?.equals(url, ignoreCase = true) == true
+                        }))) { "CLI 未确认插件安装或更新，请在官方插件列表核对。" }
+                return output
+            }
+            if (url != null) install(url)
+            else LocalSkillsService.withAgyPluginStage(app, before.runtimeId, source, ::install)
         }
     }
 
