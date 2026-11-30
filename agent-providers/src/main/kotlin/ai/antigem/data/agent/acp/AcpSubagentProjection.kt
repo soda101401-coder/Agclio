@@ -35,6 +35,7 @@ internal class AcpSubagentProjection(
     private class Transcript(id: String) {
         val messages = mutableListOf<ChatMessage>()
         val directed = AcpSessionMessages(id)
+        val nativeMessageIds = linkedMapOf<String, String>()
         // Prefixes keep the locally generated chat IDs and protocol message IDs separate.
         val order = mutableListOf<Pair<Boolean, String>>()
         val historical = linkedMapOf<String, JsonObject>()
@@ -116,11 +117,28 @@ internal class AcpSubagentProjection(
                 updates[type] = event
             }
             "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan" -> {
-                val count = transcript.messages.size
-                reduce(id, transcript.messages, event, transcript.breakBeforeNext || transcript.order.lastOrNull()?.first == true)
-                for (message in transcript.messages.drop(count)) {
-                    transcript.order += false to message.id
-                    transcript.breakBeforeNext = false
+                val nativeMessageId = if (type in setOf("user_message_chunk", "agent_message_chunk", "agent_thought_chunk"))
+                    event.string("messageId") else null
+                val previousId = nativeMessageId?.let { transcript.nativeMessageIds[it] }
+                if (previousId != null) {
+                    val index = transcript.messages.indexOfFirst { it.id == previousId }
+                    if (index >= 0) {
+                        val previous = transcript.messages[index]
+                        val isolated = mutableListOf(previous)
+                        reduce(id, isolated, event, false)
+                        if (isolated.size == 1 && isolated.single().id == previousId) {
+                            transcript.messages[index] = isolated.single()
+                        }
+                    }
+                } else {
+                    val count = transcript.messages.size
+                    reduce(id, transcript.messages, event, nativeMessageId != null ||
+                        transcript.breakBeforeNext || transcript.order.lastOrNull()?.first == true)
+                    for (message in transcript.messages.drop(count)) {
+                        transcript.order += false to message.id
+                        if (nativeMessageId != null) transcript.nativeMessageIds[nativeMessageId] = message.id
+                        transcript.breakBeforeNext = false
+                    }
                 }
             }
         }

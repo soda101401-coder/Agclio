@@ -1135,7 +1135,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     /** The current native capability grants cancel only; never prompt/load/resume a child. */
-    suspend fun cancelNativeChild(id: String, childId: String) = withContext(Dispatchers.Main.immediate) {
+    suspend fun cancelNativeChild(id: String, childId: String): Unit = withContext(Dispatchers.Main.immediate) {
         val current = stateOrNull(id) ?: error("ACP 会话已关闭")
         check(current.transcript.provider.id == "agy" && current.connected) { "请先连接 AGY 原生会话" }
         val executor = executors[id] ?: error("ACP 会话已关闭")
@@ -1383,8 +1383,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             state.nativeChildren.map { it.sessionId }.toSet() else emptySet()
         state.copy(
             busy = false, generating = false, connecting = false, connected = connected, canSteer = false,
-            approvals = if (preserveNativeWork) state.approvals else state.approvals.filter { it.nativeSessionId in retainedChildren },
-            elicitations = if (preserveNativeWork) state.elicitations else state.elicitations.filter { it.nativeSessionId in retainedChildren },
+            approvals = if (preserveNativeWork) state.approvals else state.approvals.filter { it.nativeSessionId?.let { nativeId -> nativeId in retainedChildren } == true },
+            elicitations = if (preserveNativeWork) state.elicitations else state.elicitations.filter { it.nativeSessionId?.let { nativeId -> nativeId in retainedChildren } == true },
             turnPhase = if (!preserveNativeWork && state.turnPhase.isActive) AgentRunPhase.INTERRUPTED else state.turnPhase,
             transcript = state.transcript.copy(messages = state.transcript.messages.replaceLast { message ->
                 if (message.isStreaming) finishAcpMessage(message, terminateUnfinishedWork = !preserveNativeWork) else message

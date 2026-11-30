@@ -45,6 +45,21 @@ class AcpSubagentProjectionTest {
         }
     }
 
+    @Test fun nativeMessageIdsAreScopedAndLateChunksUpdateTheirOwnEntry() {
+        val p = projection(AcpChildSetup.LIVE)
+        p.accept(update("root", """{"sessionUpdate":"subagent_update","sessionId":"a"}"""))
+        p.accept(update("root", """{"sessionUpdate":"subagent_update","sessionId":"b"}"""))
+        for (id in listOf("a", "b")) {
+            p.accept(update(id, """{"sessionUpdate":"agent_message_chunk","messageId":"same","content":{"type":"text","text":"$id"}}"""))
+            p.accept(update(id, """{"sessionUpdate":"agent_message_chunk","messageId":"other","content":{"type":"text","text":"other"}}"""))
+            p.accept(update(id, """{"sessionUpdate":"agent_message_chunk","messageId":"same","content":{"type":"text","text":" late"}}"""))
+        }
+        for (child in p.snapshot()) {
+            val messages = child.entries.filterIsInstance<AcpNativeChildEntry.Message>()
+            assertEquals(listOf("${child.sessionId} late", "other"), messages.map { it.message.content })
+        }
+    }
+
     @Test fun loadConfigurationAndStateDoNotBecomeCurrentAtResponse() {
         val p = projection(AcpChildSetup.LOAD)
         p.accept(update("root", """{"sessionUpdate":"subagent_update","sessionId":"child","state":{"state":"running"},"capabilities":{"cancel":{}}}"""))
