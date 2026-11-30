@@ -116,17 +116,33 @@ internal const val LEGACY_MODE = "session/set_mode"
 private fun JsonObject.obj(key: String) = get(key) as? JsonObject
 private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
 
-internal fun AcpChatBackend.QuotaState.toChatQuota() = ai.antigem.data.agent.AgentQuotaStatus(
-    loading = loading,
-    error = error,
-    groups = (data?.get("groups") as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map { group ->
-        ai.antigem.data.agent.AgentQuotaGroup(
-            group.text("name").orEmpty(),
-            (group["buckets"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull { bucket ->
-                val remaining = bucket.text("remaining_fraction")?.toFloatOrNull()
-                    ?.takeIf { it.isFinite() && it in 0f..1f } ?: return@mapNotNull null
-                ai.antigem.data.agent.AgentQuotaWindow(bucket.text("name").orEmpty(), remaining, bucket.text("reset_time"))
-            },
-        )
-    },
-)
+internal fun AcpChatBackend.QuotaState.toChatQuota(): ai.antigem.data.agent.AgentQuotaStatus {
+    val groups = (data?.get("groups") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    fun groupName(group: JsonObject) = group.text("name") ?: group.text("id") ?: "未命名原生额度组"
+    val buckets = groups.flatMap { group ->
+        (group["buckets"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map { bucket ->
+            val id = bucket.text("id").orEmpty()
+            val name = bucket.text("name") ?: id.ifBlank { "未命名额度窗口" }
+            val label = when {
+                id.endsWith("-5h") -> name + " · 5h"
+                id.endsWith("-weekly") -> name + " · 7d"
+                else -> name
+            }
+            ai.antigem.data.agent.AgentNativeQuotaBucket(groupName(group), id, label,
+                bucket.text("remaining_fraction")?.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..1f },
+                bucket.text("remaining_amount")?.takeIf { it.toDoubleOrNull()?.let { n -> n.isFinite() && n >= 0 } == true },
+                bucket.text("reset_time"),
+                bucket.text("reset_in_seconds")?.toLongOrNull()?.takeIf { it >= 0 },
+                (bucket["disabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull)
+        }
+    }
+    return ai.antigem.data.agent.AgentQuotaStatus(loading = loading, error = error,
+        groups = buckets.groupBy { it.group }.map { (name, windows) ->
+            ai.antigem.data.agent.AgentQuotaGroup(name, windows.mapNotNull { window ->
+                val remaining = window.remainingFraction ?: return@mapNotNull null
+                if (window.disabled == true || window.isExpired(observedAtMs)) return@mapNotNull null
+                ai.antigem.data.agent.AgentQuotaWindow(window.label, remaining, window.resetIso)
+            })
+        }, nativeBuckets = buckets, observedAtMs = observedAtMs, nativeGroupNames = groups.map(::groupName),
+        creditsEnabled = creditsEnabled, nativeSource = "AGY CLI /usage")
+}

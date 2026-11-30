@@ -674,6 +674,27 @@ internal fun ChatComposerArea(
                                 }
                                 windows.takeIf { it.isNotEmpty() }?.let { group.label to it }
                             }
+                            if (state.showModelQuota && currentConv?.acpProvider == "agy") {
+                                val report = chatControlQuota
+                                details = buildList {
+                                    report?.observedAtMs?.let { observed ->
+                                        add(ComposerDetail("额度采集时间", java.time.Instant.ofEpochMilli(observed).toString()))
+                                        add(ComposerDetail("额度来源", report.nativeSource ?: "CLI 历史快照"))
+                                    }
+                                    report?.nativeBuckets.orEmpty().forEach { bucket ->
+                                        add(ComposerDetail(bucket.group + " · " + bucket.label, bucket.detail(report?.observedAtMs)))
+                                    }
+                                    report?.nativeGroupNames.orEmpty().filter { group ->
+                                        report?.nativeBuckets.orEmpty().none { it.group == group }
+                                    }.forEach { add(ComposerDetail(it, "未返回额度窗口")) }
+                                    add(ComposerDetail("AI Credits 配置", when (report?.creditsEnabled) {
+                                        true -> "允许使用"
+                                        false -> "不允许使用"
+                                        null -> "未知"
+                                    }))
+                                    add(ComposerDetail("官方额度", "独立原生终端 /usage、/credits"))
+                                }
+                            }
                             val effortControl = controls.options.firstOrNull { opt ->
                                 val id = opt.id.lowercase()
                                 val lbl = opt.label.lowercase()

@@ -147,3 +147,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - 上阶段 f118db7 反馈边界：接收器当前仅适配 Termux；独立 Linux 等运行环境适配。已有 Statusline（含 disabled）跳过采集，原命令转发待参考 RimZ owned_statusline.rs / cli/statusline.rs 实现；会话级 --settings 与 ACP Hooks 触发仍需安装版本真机验证，不重复开发接收器。
 
 - 额度与上下文统计静态修复：现有独立 headless /usage 查询要求已知 authenticated CLI 账号及相同 runtime，读取原生 settings 并在 disableSlashCommands 非 false/缺省时拒绝，避免将 /usage 当 prompt；结果按已观测账号/runtime 绑定，切换或历史归属不符不展示，保留原生 JSON，百分比映射拒绝非有限或越界值。尚无独立命令返回的账号身份证明，配置检查与 CLI 启动之间非原子；外部并发改配置/账号不能完全排除。AGY prompt usage 缺任何非空统计字段不构造默认零值 TokenUsage，原始结果仍保留供核验。尚未完成全量额度窗口 UI、原生错误映射与同会话 TUI 安全交接；不增加模型探测，不构建或运行测试。依据 https://antigravity.google/docs/settings?tab=cli 及 https://antigravity.google/docs/cli/headless/ 。
+
+## AGY 收尾：额度与原生统计（2026-11-30）
+
+- 原生额度投影保留所有 group/bucket ID、名称、比例、绝对剩余量、reset_time/reset_in_seconds、disabled、采集时间及 AI Credits 显式配置；缺失/异常比例不绘制假进度，停用/已到重置时间不画实时比例。公共模型卡展示所有组，包括第三方及无比例额度；不由 token 推算。使用官方独立 /usage、/credits 入口。Headless 命令按官方 headless/settings 契约，额外检查实际 --version（保守仅允许 RimZ b73036e 有 /usage 运行记录的 1.5.12、1.5.14）、默认 HOME、非 GEMINI_HOME/API key/ADC、自定义 provider 与 disableSlashCommands；只接受 SUCCESS command usage 响应。其他安装版本暂走 TUI，非真机通过证明；配置与执行之间仍非原子。未构建或运行测试。

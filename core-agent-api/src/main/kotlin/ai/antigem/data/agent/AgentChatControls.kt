@@ -29,7 +29,37 @@ data class AgentApproval(
 
 data class AgentQuotaWindow(val label: String, val remaining: Float, val resetIso: String?)
 data class AgentQuotaGroup(val label: String, val windows: List<AgentQuotaWindow>)
-data class AgentQuotaStatus(val loading: Boolean = false, val error: String? = null, val groups: List<AgentQuotaGroup> = emptyList())
+/** Provider-native buckets include amounts and disabled/unknown windows, not just percentage meters. */
+data class AgentNativeQuotaBucket(
+    val group: String, val id: String, val label: String,
+    val remainingFraction: Float?, val remainingAmount: String?,
+    val resetIso: String?, val resetInSeconds: Long?, val disabled: Boolean?
+) {
+    fun isExpired(observedAtMs: Long?, now: Long = System.currentTimeMillis()): Boolean {
+        val reset = resetIso?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+        return if (reset != null) reset <= now
+        else if (observedAtMs != null && resetInSeconds != null) now - observedAtMs >= resetInSeconds.coerceAtMost(Long.MAX_VALUE / 1000) * 1000
+        else false
+    }
+    fun detail(observedAtMs: Long?, now: Long = System.currentTimeMillis()): String = buildList {
+        add(when {
+            disabled == true -> "已停用"
+            isExpired(observedAtMs, now) -> "已到重置时间 · 待刷新"
+            remainingFraction != null -> String.format(java.util.Locale.ROOT, "%.2f%%", remainingFraction * 100)
+            remainingAmount != null -> "剩余 " + remainingAmount
+            else -> "剩余未知"
+        })
+        resetIso?.let { add("重置 " + it) }
+        resetInSeconds?.let { add("采集时剩余 " + it + " 秒") }
+        if (disabled == null) add("启停未知")
+    }.joinToString(" · ")
+}
+data class AgentQuotaStatus(val loading: Boolean = false, val error: String? = null,
+    val groups: List<AgentQuotaGroup> = emptyList(),
+    val nativeBuckets: List<AgentNativeQuotaBucket> = emptyList(),
+    val observedAtMs: Long? = null, val nativeGroupNames: List<String> = emptyList(),
+    val creditsEnabled: Boolean? = null, val nativeSource: String? = null
+)
 
 data class AgentChatControls(
     val conversationId: String,

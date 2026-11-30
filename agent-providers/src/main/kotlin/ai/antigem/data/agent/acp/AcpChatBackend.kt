@@ -246,7 +246,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     // All credential mutations are serialized on Main, including the interactive PTY.
     @Volatile private var agyAuthOperation: String? = null
     data class QuotaState(val loading: Boolean = false, val data: JsonObject? = null, val error: String? = null,
-        val runtimeId: String? = null, val accountIdentity: String? = null, val observedAtMs: Long? = null)
+        val runtimeId: String? = null, val accountIdentity: String? = null, val observedAtMs: Long? = null,
+        val creditsEnabled: Boolean? = null)
 
     private val mutableQuota = MutableStateFlow(QuotaState())
     private var quotaJob: Job? = null
@@ -281,16 +282,32 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 check(disabled == null || disabled == JsonPrimitive(false)) {
                     "CLI 已禁用 headless Slash 命令或设置值未知，请在原生终端查看 /usage。"
                 }
-                val result = runtime.executeArgv(listOf("agy", "-p", "/usage", "--output-format", "json"),
+                val executable = runtime.resolveExecutable("agy", runtime.homePath)
+                val version = runtime.executeArgv(listOf(executable, "--version"), timeoutSeconds = 5,
+                    workingDir = runtime.homePath)
+                // Only versions with community captures of this local command are
+                // accepted until the installed Android CLI is device-verified.
+                check(version.exitCode == 0 && version.output.trim() in setOf("1.5.12", "1.5.14")) {
+                    "当前 CLI 版本的无模型额度查询尚未验收，请使用原生终端 /usage。"
+                }
+                check(stillBound() && native["modelProvider"]?.let { it == JsonPrimitive("") } != false) {
+                    "原生账号或模型提供方无法确认，请使用原生终端 /usage。"
+                }
+                val profile = runtime.executeArgv(listOf(runtime.resolveExecutable("sh", runtime.homePath), "-c",
+                    "test -z \"\$GEMINI_HOME\$GEMINI_API_KEY\$AGY_ADC_AUTH\" && test \"\$HOME\" = \"\$1\"",
+                    "agy-usage-profile", runtime.homePath), timeoutSeconds = 5, workingDir = runtime.homePath)
+                check(profile.exitCode == 0 && stillBound()) { "非默认账号或数据目录，请使用原生终端 /usage。" }
+                val result = runtime.executeArgv(listOf(executable, "-p", "/usage", "--output-format", "json"),
                     timeoutSeconds = 20, workingDir = runtime.homePath)
                 val response = result.output.lineSequence().mapNotNull { line ->
                     runCatching { Json.parseToJsonElement(line) as? JsonObject }.getOrNull()
-                }.firstOrNull { it.obj("command")?.str("name") == "usage" }
+                }.firstOrNull { it.str("status") == "SUCCESS" && it.obj("command")?.str("name") == "usage" }
                 val data = response?.obj("command")?.obj("data")
                 require(result.exitCode == 0 && data != null) { "未收到 AGY 结构化额度数据，请使用原生 /usage 核对。" }
                 currentCoroutineContext().ensureActive()
                 if (stillBound()) mutableQuota.value = binding.copy(loading = false, data = data,
-                    observedAtMs = System.currentTimeMillis())
+                    observedAtMs = System.currentTimeMillis(),
+                    creditsEnabled = (native["useG1Credits"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull)
                 else if (mutableQuota.value == binding) mutableQuota.value = QuotaState()
             } catch (cancelled: CancellationException) {
                 throw cancelled

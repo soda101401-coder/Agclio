@@ -59,6 +59,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     var terminalOperation by remember { mutableStateOf<String?>(null) }
     val loginUrl by backend.agyLoginUrl.collectAsState()
     var confirmLogout by remember { mutableStateOf(false) }
+    var showQuotaTerminal by remember { mutableStateOf(false) }
 
     fun run(login: Boolean = false, action: suspend () -> Unit) {
         if (busy || terminal != null || installing) return
@@ -219,6 +220,11 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         }
         if (cliAvailable == true && account?.state == "authenticated") {
             DsSettingsGroup(1) {
+                DsSettingsRow(title = "官方额度与 AI Credits", subtitle = "独立原生终端 · /usage、/credits",
+                    icon = DsRoundedIcons.Terminal, enabled = !busy && terminal == null && !installing,
+                    onClick = { showQuotaTerminal = true })
+            }
+            DsSettingsGroup(1) {
                 DsSettingsRow(title = "同步 CLI 历史会话",
                     enabled = !busy && !installing && terminal == null,
                     showChevron = true, onClick = {
@@ -245,6 +251,9 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         }
         DsHintBanner(text = "使用官方 AGY CLI 认证，凭据由 AGY 管理。连接验证仅建立空会话，不发送模型请求。")
     }
+    if (showQuotaTerminal) ai.antigem.ui.components.NativeCliTerminalDialog(
+        agent = ai.antigem.domain.model.AgentKind.AGY, conversationId = null, workingDir = null,
+        isFrontendTurnActive = false, onStopFrontendTurn = {}, onDismissAndRefresh = { showQuotaTerminal = false })
     if (confirmLogout) {
         DsConfirmDialog(title = "退出 AGY 登录", message = "退出当前运行环境中的 AGY 账户。",
             confirmLabel = "退出登录", dismissLabel = "取消", destructive = true, onConfirm = {
