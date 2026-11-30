@@ -1,0 +1,179 @@
+//! Shared host file streams. Resolve every parent through a directory descriptor;
+//! a guest-private path is never interpreted as an Android host path.
+use super::fs::{guess_mime, FsState};
+use axum::{
+    body::Body, extract::{Query, State}, http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response}, Json,
+};
+use futures_util::{stream, StreamExt};
+use serde::Deserialize;
+use serde_json::json;
+use std::{
+    ffi::{CString, OsStr},
+    fs::{self, File, OpenOptions},
+    io,
+    os::{fd::{AsRawFd, FromRawFd}, unix::{ffi::OsStrExt, fs::OpenOptionsExt}},
+    path::{Component, Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+static TEMP: AtomicU64 = AtomicU64::new(0);
+const MAX_UPLOAD: u64 = 8 * 1024 * 1024 * 1024;
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+fn c_name(name: &OsStr) -> io::Result<CString> {
+    CString::new(name.as_bytes()).map_err(|_| invalid("invalid path"))
+}
+fn open_at(dir: &File, name: &OsStr, flags: i32, mode: libc::mode_t) -> io::Result<File> {
+    let name = c_name(name)?;
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags | libc::O_CLOEXEC | libc::O_NOFOLLOW, mode) };
+    if fd < 0 { Err(io::Error::last_os_error()) } else { Ok(unsafe { File::from_raw_fd(fd) }) }
+}
+
+// The configured shared root is trusted; every component below it is opened
+// without following symlinks, including components replaced concurrently.
+fn parent_and_name(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CString)> {
+    let canonical = root.canonicalize()?;
+    let relative = target.strip_prefix(root).or_else(|_| target.strip_prefix(&canonical))
+        .map_err(|_| invalid("path outside shared projects"))?;
+    let mut parts = relative.components().peekable();
+    let mut dir = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(&canonical)?;
+    let mut shown = canonical;
+    while let Some(component) = parts.next() {
+        let Component::Normal(name) = component else { return Err(invalid("invalid path component")); };
+        if parts.peek().is_none() { return Ok((dir, shown, c_name(name)?)); }
+        dir = open_at(&dir, name, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
+        shown.push(name);
+    }
+    Err(invalid("file path required"))
+}
+fn open_regular(root: &Path, path: &Path) -> io::Result<File> {
+    let (dir, _, name) = parent_and_name(root, path)?;
+    let file = open_at(&dir, OsStr::from_bytes(name.as_bytes()), libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
+    if !file.metadata()?.is_file() { return Err(invalid("not a regular file")); }
+    Ok(file)
+}
+
+#[derive(Deserialize)]
+pub struct StreamQuery { path: String }
+pub async fn download(State(state): State<FsState>, Query(q): Query<StreamQuery>) -> Response {
+    stream_under(&state.projects_dir, Path::new(&q.path)).await
+}
+pub(super) async fn stream_under(root: &Path, path: &Path) -> Response {
+    let file = match open_regular(root, path) {
+        Ok(file) => file,
+        Err(e) => return fail(StatusCode::NOT_FOUND, &e.to_string()),
+    };
+    let len = match file.metadata() {
+        Ok(meta) => meta.len(),
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    let chunks = stream::try_unfold((tokio::fs::File::from_std(file), len), |(mut file, remaining)| async move {
+        if remaining == 0 { return Ok::<_, io::Error>(None); }
+        let mut bytes = vec![0u8; remaining.min(64 * 1024) as usize];
+        let n = file.read(&mut bytes).await?;
+        if n == 0 { return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "file changed during download")); }
+        bytes.truncate(n);
+        Ok(Some((bytes, (file, remaining - n as u64))))
+    });
+    Response::builder()
+        .header(header::CONTENT_TYPE, guess_mime(path))
+        .header(header::CONTENT_LENGTH, len.to_string())
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(Body::from_stream(chunks))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+fn fail(status: StatusCode, message: &str) -> Response {
+    (status, Json(json!({"success": false, "error": message}))).into_response()
+}
+
+// Drop removes an unpublished upload on error, request cancellation or disconnect.
+struct Pending {
+    dir: File,
+    name: CString,
+}
+impl Drop for Pending {
+    fn drop(&mut self) {
+        unsafe { libc::unlinkat(self.dir.as_raw_fd(), self.name.as_ptr(), 0); }
+    }
+}
+impl Pending {
+    fn link(&self, target: &CString) -> io::Result<()> {
+        let fd = self.dir.as_raw_fd();
+        let rc = unsafe { libc::linkat(fd, self.name.as_ptr(), fd, target.as_ptr(), 0) };
+        if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    }
+    fn replace(&self, target: &CString) -> io::Result<()> {
+        let fd = self.dir.as_raw_fd();
+        // renameat replaces a directory entry; it never writes through a symlink.
+        let rc = unsafe { libc::renameat(fd, self.name.as_ptr(), fd, target.as_ptr()) };
+        if rc == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct UploadQuery {
+    path: String,
+    #[serde(default = "default_conflict")]
+    conflict: String,
+}
+fn default_conflict() -> String { "rename".into() }
+
+pub async fn upload(State(state): State<FsState>, Query(q): Query<UploadQuery>, headers: HeaderMap, body: Body) -> Response {
+    if !matches!(q.conflict.as_str(), "rename" | "overwrite" | "fail") {
+        return fail(StatusCode::BAD_REQUEST, "invalid conflict policy");
+    }
+    let expected = headers.get(header::CONTENT_LENGTH).and_then(|h| h.to_str().ok()).and_then(|h| h.parse::<u64>().ok());
+    if expected.is_some_and(|n| n > MAX_UPLOAD) { return fail(StatusCode::PAYLOAD_TOO_LARGE, "upload exceeds limit"); }
+    let (dir, shown, name) = match parent_and_name(&state.projects_dir, Path::new(&q.path)) {
+        Ok(v) => v,
+        Err(e) => return fail(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    let temporary = format!(".agclio-upload-{}-{}", std::process::id(), TEMP.fetch_add(1, Ordering::Relaxed));
+    let temp_name = CString::new(temporary.as_str()).unwrap();
+    let file = match open_at(&dir, OsStr::new(&temporary), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600) {
+        Ok(file) => file,
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    let pending = Pending { dir, name: temp_name };
+    let mut file = tokio::fs::File::from_std(file);
+    let mut chunks = body.into_data_stream();
+    let mut total = 0u64;
+    while let Some(chunk) = chunks.next().await {
+        let chunk = match chunk { Ok(chunk) => chunk, Err(_) => return fail(StatusCode::BAD_REQUEST, "upload interrupted") };
+        total = total.saturating_add(chunk.len() as u64);
+        if total > MAX_UPLOAD { return fail(StatusCode::PAYLOAD_TOO_LARGE, "upload exceeds limit"); }
+        if let Err(e) = file.write_all(&chunk).await { return fail(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()); }
+    }
+    if expected.is_some_and(|n| n != total) { return fail(StatusCode::BAD_REQUEST, "incomplete upload"); }
+    if let Err(e) = file.sync_all().await { return fail(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()); }
+    drop(file);
+    let mut published = name;
+    let result = match q.conflict.as_str() {
+        "overwrite" => pending.replace(&published),
+        "fail" => pending.link(&published),
+        _ => {
+            let original = Path::new(OsStr::from_bytes(published.as_bytes()));
+            let stem = original.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let extension = original.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
+            let mut result = pending.link(&published);
+            for i in 2..=10_000 {
+                if !matches!(&result, Err(e) if e.kind() == io::ErrorKind::AlreadyExists) { break; }
+                published = CString::new(format!("{stem} ({i}){extension}")).unwrap();
+                result = pending.link(&published);
+            }
+            result
+        }
+    };
+    if let Err(e) = result {
+        let status = if e.kind() == io::ErrorKind::AlreadyExists { StatusCode::CONFLICT } else { StatusCode::INTERNAL_SERVER_ERROR };
+        return fail(status, &e.to_string());
+    }
+    let path = shown.join(OsStr::from_bytes(published.as_bytes()));
+    Json(json!({"success": true, "path": path.to_string_lossy(), "size": total})).into_response()
+}

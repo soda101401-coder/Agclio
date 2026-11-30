@@ -1,4 +1,5 @@
 pub mod fs;
+mod fs_stream;
 pub mod git;
 mod git_runtime;
 pub mod mcp_memory;
@@ -78,8 +79,8 @@ impl PublicServices {
             .route("/api/fs/extract", post(fs::fs_extract))
             .route("/api/fs/archive/list", get(fs::fs_archive_list))
             .route("/api/fs/search", get(fs::file_search))
-            .route("/api/fs/raw", get(fs::fs_raw))
-            .route("/api/fs/upload", post(fs::upload_base64))
+            .route("/api/fs/raw", get(fs_stream::download))
+            .route("/api/fs/upload", post(fs_stream::upload))
             .route("/attachments/{*path}", get(fs::serve_attachment))
             .route("/artifacts/{*path}", get(fs::serve_artifact))
             .with_state(fs_state);

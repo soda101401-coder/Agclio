@@ -85,7 +85,15 @@ object FileExplorerApi {
     private val OCTET = "application/octet-stream".toMediaType()
 
     private val base: String get() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-    private val client: OkHttpClient get() = ai.antigem.data.daemon.IdeApiClient.okHttpClient
+    private val client: OkHttpClient by lazy {
+        ai.antigem.data.daemon.IdeApiClient.okHttpClient.newBuilder().apply {
+            interceptors().add(0, okhttp3.Interceptor { chain ->
+                chain.proceed(chain.request().newBuilder().tag(
+                    ai.antigem.data.local.RustPublicServices.ExplorerRequest::class.java,
+                    ai.antigem.data.local.RustPublicServices.ExplorerRequest).build())
+            })
+        }.build()
+    }
 
     /** For big uploads / downloads: auth header only, nothing that reads bodies into memory. */
     val transferClient: OkHttpClient by lazy {
@@ -93,8 +101,13 @@ object FileExplorerApi {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.MINUTES)
             .writeTimeout(10, TimeUnit.MINUTES)
+            .retryOnConnectionFailure(false)
             .addInterceptor { chain ->
-                val b = chain.request().newBuilder().header(AuthPreferences.currentFramedHeader, "true")
+                val request = chain.request().newBuilder().tag(
+                    ai.antigem.data.local.RustPublicServices.ExplorerRequest::class.java,
+                    ai.antigem.data.local.RustPublicServices.ExplorerRequest).build()
+                ai.antigem.data.local.RustPublicServices.route(request)?.let { return@addInterceptor chain.proceed(it) }
+                val b = request.newBuilder().header(AuthPreferences.currentFramedHeader, "true")
                 AuthPreferences.edgeHeader()?.let { (n, v) -> b.header(n, v) }
                 chain.proceed(b.build())
             }
@@ -337,32 +350,43 @@ object FileExplorerApi {
 
     /** Downloads a bridge file into [dest] (used to hand files to other apps when the bridge is not on this phone). */
     suspend fun download(path: String, dest: File, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult = withContext(Dispatchers.IO) {
+        var temporary: File? = null
         try {
             transferClient.newCall(Request.Builder().url(rawUrl(path)).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext FsResult(false, error = errorOf(resp.code, resp.body?.string()))
                 val body = resp.body ?: return@withContext FsResult(false, error = "响应为空")
                 val total = body.contentLength()
                 dest.parentFile?.mkdirs()
-                val tmp = File(dest.path + ".part")
+                val tmp = File.createTempFile(".agclio-download-", ".part", dest.absoluteFile.parentFile)
+                temporary = tmp
                 body.byteStream().use { input ->
                     tmp.outputStream().use { out ->
                         val buf = ByteArray(64 * 1024)
                         var done = 0L
                         while (true) {
+                            if (coroutineContext[kotlinx.coroutines.Job]?.isActive == false)
+                                throw kotlinx.coroutines.CancellationException("下载已取消")
                             val n = input.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
                             done += n
                             onProgress(done, total)
                         }
+                        if (total >= 0 && done != total) throw java.io.IOException("下载不完整")
+                        out.fd.sync()
                     }
                 }
-                if (dest.exists()) dest.delete()
-                if (!tmp.renameTo(dest)) return@withContext FsResult(false, error = "无法保存下载内容")
+                if (coroutineContext[kotlinx.coroutines.Job]?.isActive == false)
+                    throw kotlinx.coroutines.CancellationException("下载已取消")
+                android.system.Os.rename(tmp.absolutePath, dest.absolutePath)
                 FsResult(true, dest.absolutePath)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             FsResult(false, error = e.message ?: "下载失败")
+        } finally {
+            temporary?.delete()
         }
     }
 }

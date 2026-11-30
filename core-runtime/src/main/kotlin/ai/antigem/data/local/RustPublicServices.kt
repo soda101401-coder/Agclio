@@ -22,6 +22,7 @@ import java.io.IOException
 object RustPublicServices {
     object IdeRequest
     object GitRequest
+    object ExplorerRequest
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
 
@@ -65,14 +66,16 @@ object RustPublicServices {
     fun route(request: Request): Request? {
         val ide = request.tag(IdeRequest::class.java) != null
         val git = request.tag(GitRequest::class.java) != null
-        if (!ide && !git) return null
+        val explorer = request.tag(ExplorerRequest::class.java) != null
+        if (!ide && !git && !explorer) return null
         val context = app ?: return null
-        if (!managesLocal(context)) return null
+        if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
         val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull() ?: return null
         val url = request.url
         if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port) return null
         val path = url.encodedPath
         if (git) return gitRoute(context, request)
+        if (explorer) return explorerRoute(context, request)
         val read = request.method == "GET" && path in reads
         val write = request.method == "POST" && path in writes
         if (!read && !write) return null
@@ -133,6 +136,28 @@ object RustPublicServices {
         val session = host(context)
         val host = session.baseUrl.toHttpUrl()
         return builder.url(target.scheme(host.scheme).host(host.host).port(host.port).build())
+            .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
+            .removeHeader("Authorization").removeHeader("Cookie")
+            .header(session.authHeaderName, "1").build()
+    }
+
+    private fun explorerRoute(context: Context, request: Request): Request? {
+        val path = request.url.encodedPath
+        val reads = setOf("/api/fs/roots", "/api/fs/browse", "/api/fs/stat", "/api/fs/search", "/api/fs/raw")
+        if (!(request.method == "GET" && path in reads || request.method == "POST" && path == "/api/fs/upload")) return null
+        val target = request.url.newBuilder()
+        val root = LocalEnvironmentManager.getProjectsDir(context).canonicalPath
+        if (path != "/api/fs/roots") {
+            val isDirectory = path in setOf("/api/fs/browse", "/api/fs/search")
+            val input = request.url.queryParameter("dir") ?: request.url.queryParameter("path")
+            val value = if (isDirectory && (input.isNullOrBlank() || input == "~")) root else input
+                ?: throw IOException("缺少文件路径。")
+            target.removeAllQueryParameters("dir").setQueryParameter("path", projectPath(context, value, isDirectory))
+        }
+        val session = host(context)
+        val address = session.baseUrl.toHttpUrl()
+        // Do not buffer or rebuild the binary RequestBody.
+        return request.newBuilder().url(target.scheme(address.scheme).host(address.host).port(address.port).build())
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization").removeHeader("Cookie")
             .header(session.authHeaderName, "1").build()

@@ -65,6 +65,9 @@ struct FsItemNode {
     is_dir: bool,
     size: u64,
     mod_time: i64,
+    hidden: bool,
+    symlink: bool,
+    ext: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     mode: Option<String>,
 }
@@ -75,14 +78,19 @@ fn node_from_path(path: &Path) -> Option<FsItemNode> {
         .modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
+        .map(|d| d.as_millis().min(i64::MAX as u128) as i64)
         .unwrap_or(0);
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.to_string_lossy().into_owned());
+    let hidden = name.starts_with('.');
+    let ext = if meta.is_dir() { String::new() } else { path.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())).unwrap_or_default() };
     Some(FsItemNode {
         name,
+        hidden,
+        symlink: meta.file_type().is_symlink(),
+        ext,
         path: path.to_string_lossy().into_owned(),
         is_dir: meta.is_dir(),
         size: meta.len(),
@@ -693,75 +701,68 @@ pub async fn content_search(State(state): State<FsState>, Query(q): Query<Conten
 
 #[derive(Deserialize)]
 pub struct SearchQuery {
-    #[serde(default)]
-    pub project: Option<String>,
-    #[serde(default)]
+    #[serde(default, alias = "dir")]
     pub path: Option<String>,
     #[serde(alias = "q")]
     pub query: String,
-    #[serde(default = "default_search_limit")]
+    #[serde(default = "explorer_search_limit")]
     pub limit: usize,
+    #[serde(default)]
+    pub hidden: Option<u8>,
+    #[serde(default)]
+    pub files: Option<u8>,
 }
-
-fn default_search_limit() -> usize {
-    100
-}
+fn explorer_search_limit() -> usize { 300 }
+fn default_search_limit() -> usize { 100 }
 
 pub async fn file_search(State(state): State<FsState>, Query(q): Query<SearchQuery>) -> Response {
-    let root = match state.resolve_project_path(q.project.as_deref(), q.path.as_deref().unwrap_or("")) {
-        Ok(p) => p,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": e})),
-            )
-                .into_response()
-        }
+    let root = match shared_project_path(&state.projects_dir, q.path.as_deref().map(Path::new).unwrap_or(&state.projects_dir)) {
+        Ok(p) if p.is_dir() => p,
+        _ => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid shared project directory"}))).into_response(),
     };
-    let needle = q.query.to_ascii_lowercase();
-    let max_results = q.limit.clamp(1, 500);
-    let mut results = Vec::new();
-    let mut stack = vec![root];
-
-    while let Some(dir) = stack.pop() {
-        if results.len() >= max_results {
-            break;
-        }
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            if results.len() >= max_results {
-                break;
-            }
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if matches!(name.as_str(), ".git" | "node_modules" | "target") {
-                continue;
-            }
-            let Ok(meta) = fs::symlink_metadata(&path) else {
-                continue;
-            };
-            if meta.is_dir() {
-                if name.to_ascii_lowercase().contains(&needle) {
-                    if let Some(node) = node_from_path(&path) {
-                        results.push(node);
+    let needle = q.query.trim().to_lowercase();
+    let max_results = q.limit.clamp(1, 2000);
+    let include_hidden = q.hidden == Some(1);
+    let files_only = q.files == Some(1);
+    let result = tokio::task::spawn_blocking(move || {
+        let mut results = Vec::new();
+        let mut stack = vec![root.clone()];
+        let mut visited = 0usize;
+        let mut truncated = false;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        if !needle.is_empty() {
+            'walk: while let Some(dir) = stack.pop() {
+                if shared_project_path(&root, &dir).is_err() { continue; }
+                let Ok(entries) = fs::read_dir(&dir) else { continue };
+                for entry in entries.flatten() {
+                    visited += 1;
+                    if visited > 100_000 || std::time::Instant::now() >= deadline || results.len() >= max_results {
+                        truncated = true;
+                        break 'walk;
+                    }
+                    let path = entry.path();
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if !include_hidden && name.starts_with('.') { continue; }
+                    let Ok(meta) = fs::symlink_metadata(&path) else { continue; };
+                    if meta.is_dir() && !matches!(name.as_str(), ".git" | ".gradle" | "node_modules" | "target" | "build") {
+                        stack.push(path.clone());
+                    }
+                    let matched = if needle.contains('/') {
+                        path.strip_prefix(&root).map(|p| p.to_string_lossy().to_lowercase().contains(&needle)).unwrap_or(false)
+                    } else { name.to_lowercase().contains(&needle) };
+                    if matched && (!files_only || !meta.is_dir()) {
+                        if let Some(node) = node_from_path(&path) { results.push(node); }
                     }
                 }
-                stack.push(path);
-            } else if name.to_ascii_lowercase().contains(&needle) {
-                if let Some(node) = node_from_path(&path) {
-                    results.push(node);
-                }
             }
         }
+        results.sort_by(|a,b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        (results, truncated)
+    }).await;
+    match result {
+        Ok((items, truncated)) => Json(json!({"success": true, "items": items, "truncated": truncated})).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"success": false, "error": "search interrupted"}))).into_response(),
     }
-
-    Json(json!({
-        "success": true,
-        "results": results,
-    }))
-    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -838,19 +839,8 @@ pub async fn upload_base64(State(state): State<FsState>, Json(req): Json<UploadR
 // ============================================================================
 
 pub async fn fs_roots(State(state): State<FsState>) -> impl IntoResponse {
-    let mut roots = vec![
-        json!({"name": "Home", "path": state.home_dir.to_string_lossy()}),
-        json!({"name": "Projects", "path": state.projects_dir.to_string_lossy()}),
-        json!({"name": "Workspace", "path": state.workspace_dir.to_string_lossy()}),
-    ];
-    if Path::new("/storage/emulated/0").is_dir() {
-        roots.push(json!({"name": "Storage", "path": "/storage/emulated/0"}));
-    }
-    roots.push(json!({"name": "Root", "path": "/"}));
-    Json(json!({
-        "success": true,
-        "roots": roots,
-    }))
+    Json(json!({"success": true, "home": state.projects_dir.to_string_lossy(),
+        "roots": [{"name": "Projects", "path": state.projects_dir.to_string_lossy(), "kind": "projects"}]}))
 }
 
 #[derive(Deserialize)]
@@ -866,7 +856,11 @@ pub async fn fs_browse(State(state): State<FsState>, Query(q): Query<PathQuery>)
         .path
         .filter(|s| !s.trim().is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| state.home_dir.clone());
+        .unwrap_or_else(|| state.projects_dir.clone());
+    let dir = match shared_project_path(&state.projects_dir, &dir) {
+        Ok(dir) if dir.is_dir() => dir,
+        _ => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid shared project directory"}))).into_response(),
+    };
     let entries = match fs::read_dir(&dir) {
         Ok(e) => e,
         Err(e) => {
@@ -882,9 +876,9 @@ pub async fn fs_browse(State(state): State<FsState>, Query(q): Query<PathQuery>)
         .filter_map(|e| node_from_path(&e.path()))
         .collect();
     items.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
-    let parent = dir.parent().filter(|p| !q.android_compat || p.starts_with(&state.projects_dir))
+    let parent = dir.parent().filter(|p| p.starts_with(&state.projects_dir))
         .map(|p| p.to_string_lossy().into_owned());
-    let home = if q.android_compat { &state.projects_dir } else { &state.home_dir };
+    let home = &state.projects_dir;
     Json(json!({
         "success": true,
         "path": dir.to_string_lossy(),
@@ -898,22 +892,29 @@ pub async fn fs_browse(State(state): State<FsState>, Query(q): Query<PathQuery>)
     .into_response()
 }
 
-pub async fn fs_stat(Query(q): Query<PathQuery>) -> Response {
-    let Some(p) = q.path.filter(|s| !s.trim().is_empty()) else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"success": false, "error": "missing path"})),
-        )
-            .into_response();
+pub async fn fs_stat(State(state): State<FsState>, Query(q): Query<PathQuery>) -> Response {
+    let Some(p) = q.path else { return StatusCode::BAD_REQUEST.into_response(); };
+    let path = match shared_project_path(&state.projects_dir, Path::new(&p)) {
+        Ok(path) => path,
+        Err(e) => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": e.to_string()}))).into_response(),
     };
-    match node_from_path(Path::new(&p)) {
-        Some(node) => Json(json!({"success": true, "item": node})).into_response(),
-        None => (
-            StatusCode::NOT_FOUND,
-            Json(json!({"success": false, "error": "not found"})),
-        )
-            .into_response(),
+    let Some(node) = node_from_path(&path) else { return StatusCode::NOT_FOUND.into_response(); };
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let mode = meta.permissions().mode() & 0o777;
+    let mut result = serde_json::to_value(&node).unwrap_or_else(|_| json!({}));
+    if let Some(obj) = result.as_object_mut() {
+        obj.insert("success".into(), json!(true));
+        obj.insert("modeOctal".into(), json!(format!("{mode:04o}")));
+        obj.insert("mime".into(), json!(if meta.is_dir() { "inode/directory" } else { guess_mime(&path) }));
+        obj.insert("readable".into(), json!(mode & 0o400 != 0));
+        obj.insert("writable".into(), json!(mode & 0o200 != 0));
+        obj.insert("executable".into(), json!(!meta.is_dir() && mode & 0o100 != 0));
+        obj.insert("partial".into(), json!(meta.is_dir()));
     }
+    Json(result).into_response()
 }
 
 #[derive(Deserialize)]
@@ -1153,61 +1154,20 @@ pub async fn fs_archive_list(Query(q): Query<PathQuery>) -> Response {
     }
 }
 
-pub async fn fs_raw(Query(q): Query<PathQuery>) -> Response {
-    let Some(p) = q.path else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    let path = Path::new(&p);
-    let mut file = match File::open(path) {
-        Ok(f) => f,
-        Err(_) => return StatusCode::NOT_FOUND.into_response(),
-    };
-    let mut bytes = Vec::new();
-    if std::io::Read::by_ref(&mut file)
-        .take(32 << 20)
-        .read_to_end(&mut bytes)
-        .is_err()
-    {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    }
-    let content_type = guess_mime(path);
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
-        .body(Body::from(bytes))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+pub async fn serve_attachment(State(state): State<FsState>, AxumPath(rel): AxumPath<String>) -> Response {
+    serve_under(&state.attachments_dir(), &rel).await
 }
-
-pub async fn serve_attachment(
-    State(state): State<FsState>,
-    AxumPath(rel): AxumPath<String>,
-) -> Response {
-    serve_under(&state.attachments_dir(), &rel)
+pub async fn serve_artifact(State(state): State<FsState>, AxumPath(rel): AxumPath<String>) -> Response {
+    serve_under(&state.artifacts_dir(), &rel).await
 }
-
-pub async fn serve_artifact(
-    State(state): State<FsState>,
-    AxumPath(rel): AxumPath<String>,
-) -> Response {
-    serve_under(&state.artifacts_dir(), &rel)
-}
-
-fn serve_under(base: &Path, rel: &str) -> Response {
-    if rel.contains("..") || rel.starts_with('/') || rel.contains('\\') {
+async fn serve_under(base: &Path, rel: &str) -> Response {
+    if Path::new(rel).components().any(|c| !matches!(c, Component::Normal(_))) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let target = base.join(rel);
-    match fs::read(&target) {
-        Ok(bytes) => Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, guess_mime(&target))
-            .body(Body::from(bytes))
-            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
-    }
+    super::fs_stream::stream_under(base, &base.join(rel)).await
 }
 
-fn guess_mime(path: &Path) -> &'static str {
+pub(super) fn guess_mime(path: &Path) -> &'static str {
     match path
         .extension()
         .and_then(|e| e.to_str())
