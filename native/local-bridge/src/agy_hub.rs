@@ -1,0 +1,287 @@
+//! Staged native AGY Hub supervisor. Not yet exposed as a host route.
+//! Runtime Core owns the entire child tree; no Go process or second executor
+//! is involved. A launch frame is not proof of AGY readiness or identity.
+use serde::Deserialize;
+use serde_json::json;
+use std::{
+    collections::BTreeMap,
+    io,
+    net::{Ipv4Addr, TcpListener},
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::{Child, Command},
+    sync::{watch, Mutex},
+    time::timeout,
+};
+
+const MAX_FRAME: usize = 256 * 1024;
+const MAX_CSRF_BODY: usize = 128 * 1024;
+const START_TIMEOUT: Duration = Duration::from_secs(3);
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A future Android binding supplies the existing RuntimeEnvironment's
+/// complete launch prefix and environment, not a host PATH lookup.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HubLaunchPlan {
+    pub argv: Vec<String>,
+    pub cwd: PathBuf,
+    pub env: BTreeMap<String, String>,
+    pub port: u16,
+}
+
+impl HubLaunchPlan {
+    fn frame(&self) -> io::Result<Vec<u8>> {
+        if self.port == 0
+            || !self.cwd.is_absolute()
+            || !self.argv.first().is_some_and(|s| Path::new(s).is_absolute())
+            || self.argv.iter().any(|v| v.contains('\0'))
+            || self.env.iter().any(|(k, v)| {
+                k.is_empty() || k.contains('=') || k.contains('\0') || v.contains('\0')
+            })
+        {
+            return Err(io::Error::other("Invalid AGY Hub runtime plan"));
+        }
+        let bytes = serde_json::to_vec(&json!({
+            "argv": self.argv, "env": self.env, "owned_tree": true
+        }))?;
+        if bytes.len() > MAX_FRAME {
+            return Err(io::Error::other("AGY Hub launch frame exceeds limit"));
+        }
+        Ok(bytes)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum HubPhase {
+    Starting,
+    Stopped,
+    Exited(i32),
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HubStatus {
+    pub generation: u64,
+    pub port: u16,
+    pub phase: HubPhase,
+}
+
+struct Instance {
+    generation: u64,
+    port: u16,
+    stop: watch::Sender<bool>,
+    done: watch::Receiver<Option<HubPhase>>,
+}
+
+impl Instance {
+    fn status(&self) -> HubStatus {
+        let phase = self.done.borrow().clone().unwrap_or_else(|| {
+            if self.done.has_changed().is_err() {
+                HubPhase::Failed
+            } else {
+                HubPhase::Starting
+            }
+        });
+        HubStatus { generation: self.generation, port: self.port, phase }
+    }
+}
+
+pub(crate) struct HubManager {
+    core: PathBuf,
+    active: Mutex<Option<Instance>>,
+    next: AtomicU64,
+}
+
+impl HubManager {
+    pub(crate) fn new(core: PathBuf) -> io::Result<Self> {
+        if !core.is_absolute() || !core.is_file() {
+            return Err(io::Error::other("Invalid runtime core path"));
+        }
+        Ok(Self { core, active: Mutex::new(None), next: AtomicU64::new(1) })
+    }
+
+    pub(crate) async fn status(&self) -> Option<HubStatus> {
+        self.active.lock().await.as_ref().map(Instance::status)
+    }
+
+    /// Staged internal entry point. The eventual caller must first complete
+    /// security-header preparation and acquire the exclusive Hub owner lease.
+    /// Never adopt or kill an already listening external process.
+    pub(crate) async fn start(&self, plan: HubLaunchPlan) -> io::Result<HubStatus> {
+        let mut active = self.active.lock().await;
+        if let Some(previous) = active.as_ref() {
+            if previous.done.borrow().is_none() {
+                return Err(io::Error::other("Previous AGY Hub has not been reaped"));
+            }
+        }
+        let frame = plan.frame()?;
+        // This is only an occupancy check, not proof that a later listener
+        // belongs to this child. Readiness/CSRF promotion needs owner evidence.
+        drop(TcpListener::bind((Ipv4Addr::LOCALHOST, plan.port))?);
+        let generation = self.next.fetch_add(1, Ordering::Relaxed);
+        let parent = std::process::id();
+        let nonce = format!("{parent:032x}");
+        let mut child = Command::new(&self.core)
+            .args(["stdio-v1", &nonce, &parent.to_string()])
+            .current_dir(&plan.cwd)
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()?;
+        let mut input = child.stdin.take().expect("piped runtime input");
+        let mut output = child.stdout.take().expect("piped runtime output");
+        let mut errors = child.stderr.take().expect("piped runtime errors");
+        let startup = timeout(START_TIMEOUT, async {
+            let expected = format!("AGCLIO/1 {nonce} {parent}\n");
+            let mut received = vec![0; expected.len()];
+            output.read_exact(&mut received).await?;
+            if received != expected.as_bytes() {
+                return Err(io::Error::other("Invalid AGY Hub runtime handshake"));
+            }
+            input.write_all(&(frame.len() as u32).to_be_bytes()).await?;
+            input.write_all(&frame).await?;
+            Ok(())
+        }).await;
+        if !matches!(startup, Ok(Ok(()))) {
+            drop(input);
+            terminate(&mut child);
+            let _ = child.wait().await;
+            return Err(io::Error::other("AGY Hub runtime startup failed"));
+        }
+        // The legacy Hub starts without interactive stdin. Drain both streams
+        // in bounded memory and do not persist tokens, prompts or OAuth URLs.
+        drop(input);
+        let out_task = tokio::spawn(async move {
+            let _ = tokio::io::copy(&mut output, &mut tokio::io::sink()).await;
+        });
+        let err_task = tokio::spawn(async move {
+            let _ = tokio::io::copy(&mut errors, &mut tokio::io::sink()).await;
+        });
+        let (stop, stop_rx) = watch::channel(false);
+        let (done_tx, done) = watch::channel(None);
+        tokio::spawn(async move {
+            let phase = tokio::select! {
+                result = child.wait() => match result {
+                    Ok(status) => HubPhase::Exited(status.code().unwrap_or(-1)),
+                    Err(_) => HubPhase::Failed,
+                },
+                _ = crate::wait_for_shutdown(stop_rx) => {
+                    terminate(&mut child);
+                    match child.wait().await {
+                        Ok(_) => HubPhase::Stopped,
+                        Err(_) => HubPhase::Failed,
+                    }
+                }
+            };
+            out_task.abort();
+            err_task.abort();
+            done_tx.send_replace(Some(phase));
+        });
+        let instance = Instance { generation, port: plan.port, stop, done };
+        let status = instance.status();
+        *active = Some(instance);
+        Ok(status)
+    }
+
+    /// Retain ownership until the shared supervisor confirms exit. Timeout
+    /// is not success; do not admit another launch over an unreaped instance.
+    pub(crate) async fn stop(&self, generation: u64) -> io::Result<HubStatus> {
+        let active = self.active.lock().await;
+        let instance = active.as_ref().filter(|v| v.generation == generation)
+            .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
+        instance.stop.send_replace(true);
+        let mut done = instance.done.clone();
+        timeout(STOP_TIMEOUT, done.wait_for(|value| value.is_some())).await
+            .map_err(|_| io::Error::other("AGY Hub stop timed out"))?
+            .map_err(|_| io::Error::other("AGY Hub supervisor lost"))?;
+        Ok(instance.status())
+    }
+}
+
+fn terminate(child: &mut Child) {
+    if let Some(pid) = child.id() {
+        // Signal the owned Runtime Core supervisor, not a guessed Hub PID.
+        // It reaps its own process tree and descendants.
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM); }
+    }
+}
+
+/// Match the existing Go discovery formats without trusting arbitrary
+/// redirects, unbounded bodies, or unrelated listener identities.
+fn csrf_from_body(body: &[u8]) -> Option<String> {
+    if body.len() > MAX_CSRF_BODY { return None; }
+    let text = std::str::from_utf8(body).ok()?;
+    let json = regex::Regex::new(r#""csrfToken":\s*"([^"]+)""#).ok()?;
+    let html = regex::Regex::new(r#"(?i)(?:csrf[_-]?token|csrfToken)["']?\s*[:=]\s*["']([^"']+)["']"#).ok()?;
+    for pattern in [json, html] {
+        if let Some(token) = pattern.captures(text).and_then(|c| c.get(1))
+            .and_then(|m| valid_csrf(m.as_str())) {
+            return Some(token);
+        }
+    }
+    None
+}
+
+fn valid_csrf(value: &str) -> Option<String> {
+    let token = value.trim();
+    (!token.is_empty() && token.len() <= 4096 && !token.chars().any(char::is_control))
+        .then(|| token.to_owned())
+}
+
+/// Candidate only. Before any publication to Kotlin, the future host route
+/// must verify the listener's generation/ownership and framed-header contract.
+pub(crate) async fn fetch_csrf_candidate(port: u16) -> io::Result<Option<String>> {
+    if port == 0 { return Err(io::Error::other("Invalid Hub port")); }
+    let client = reqwest::Client::builder().no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(1)).build()
+        .map_err(|_| io::Error::other("Hub CSRF client initialization failed"))?;
+    let mut response = client.get(format!("http://127.0.0.1:{port}/"))
+        .header("User-Agent", "antiGem-Go-Supervisor").send().await
+        .map_err(|_| io::Error::other("Hub CSRF discovery failed"))?;
+    if !response.status().is_success() { return Ok(None); }
+    if let Some(token) = response.headers().get("x-codeium-csrf-token")
+        .and_then(|v| v.to_str().ok()).and_then(valid_csrf) {
+        return Ok(Some(token));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await
+        .map_err(|_| io::Error::other("Hub CSRF response failed"))? {
+        if body.len() + chunk.len() > MAX_CSRF_BODY { return Ok(None); }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(csrf_from_body(&body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_legacy_discovery_formats() {
+        assert_eq!(csrf_from_body(br#"{"csrfToken": "sample"}"#).as_deref(), Some("sample"));
+        assert_eq!(csrf_from_body(b"csrf_token = 'sample'").as_deref(), Some("sample"));
+        assert!(csrf_from_body(br#"{"csrfToken": ""}"#).is_none());
+        assert!(csrf_from_body(&vec![b'x'; MAX_CSRF_BODY + 1]).is_none());
+        assert!(valid_csrf("bad\nvalue").is_none());
+    }
+
+    #[test]
+    fn rejects_invalid_launch_before_spawn() {
+        let mut plan = HubLaunchPlan { argv: vec!["agy".into()], cwd: "/tmp".into(),
+            env: BTreeMap::new(), port: 1235 };
+        assert!(plan.frame().is_err());
+        plan.argv = vec!["/tmp/agy".into(), "--hub".into()];
+        assert!(plan.frame().is_ok());
+        plan.port = 0;
+        assert!(plan.frame().is_err());
+    }
+}

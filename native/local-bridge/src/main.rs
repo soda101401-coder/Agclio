@@ -3,6 +3,7 @@ mod codex_account;
 mod codex_attachment;
 mod codex_stdio;
 mod codex_host;
+mod agy_hub;
 mod codex_turn_meta;
 mod components;
 mod legacy_go;
