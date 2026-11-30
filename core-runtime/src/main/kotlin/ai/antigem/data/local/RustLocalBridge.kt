@@ -38,6 +38,7 @@ object RustLocalBridge {
     ) : AutoCloseable {
         private val closing = AtomicBoolean()
         val isAlive: Boolean get() = !closing.get() && handle.process.isAlive
+        internal val processExited: Boolean get() = !handle.process.isAlive
 
         // A public /health alone cannot identify the process that owns the
         // current port. The per-launch credential and status contract can.
@@ -165,8 +166,9 @@ object RustLocalBridge {
             }
         }
 
+        @Synchronized
         override fun close() {
-            if (!closing.compareAndSet(false, true)) return
+            if (!closing.compareAndSet(false, true) && processExited) return
             try {
                 handle.process.outputStream.close()
                 // Rust Hub shutdown may wait for owned-tree reaping after HTTP closes.
@@ -174,7 +176,10 @@ object RustLocalBridge {
                 if (handle.process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) return
             } finally {
                 try {
-                    if (handle.process.isAlive) handle.terminateTree()
+                    if (handle.process.isAlive) {
+                        handle.terminateTree()
+                        check(handle.process.waitFor(5, TimeUnit.SECONDS)) { "Rust bridge process exit is not confirmed" }
+                    }
                 } finally {
                     clearOpenCodeEndpoint()
                     ownedOpenCodeEndpoint?.parentFile?.delete()

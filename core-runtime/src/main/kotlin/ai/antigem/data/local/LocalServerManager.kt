@@ -334,19 +334,27 @@ object LocalServerManager {
         if (!rustHostAvailable(app)) return
         managerScope.launch {
             operationLock.withLock {
-                // The Hub has its own start/stop controls.
-                // Do not retire its host during a credential transaction.
-                if (agyHubPreviewPort != null && (restart || rustHost?.isAlive != true)) {
-                    Log.w(TAG, "Stop AGY Hub before restarting the host")
-                    return@withLock
-                }
-                rustHostLock.withLock {
-                    rustHostPaused = false
-                    try {
-                        if (restart) stopRustHostLocked()
+                try {
+                    val rebindHub = agyHubPreviewPort != null &&
+                        (restart || rustHost?.isAlive != true)
+                    // The Hub owns a child of this host. Confirm its retirement
+                    // before closing the host; never clear an uncertain owner.
+                    if (rebindHub) stopLocalAgyHubLocked()
+                    rustHostLock.withLock {
+                        if (restart || rustHost?.let { !it.isAlive && !it.processExited } == true) {
+                            rustHostPaused = true
+                            stopRustHostLocked()
+                        }
+                        rustHostPaused = false
                         startRustHostLocked(app)
-                    } catch (failure: Exception) {
-                        Log.e(TAG, "Rust host could not start", failure)
+                    }
+                    if (rebindHub && localAgyEnabled(app)) beginAgyHubLocked(app)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.e(TAG, "Rust host could not start", failure)
+                    if (_rustHostStatus.value !is LocalServerStatus.Running || agyHubPreviewPort == null) {
+                        _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host startup failed")
                     }
                 }
             }
@@ -356,13 +364,17 @@ object LocalServerManager {
     fun stopRustHost() {
         managerScope.launch {
             operationLock.withLock {
-                if (agyHubPreviewPort != null) {
-                    Log.w(TAG, "Stop AGY Hub before stopping the host")
-                    return@withLock
-                }
-                rustHostLock.withLock {
-                    rustHostPaused = true
-                    stopRustHostLocked()
+                try {
+                    stopLocalAgyHubLocked()
+                    rustHostLock.withLock {
+                        rustHostPaused = true
+                        stopRustHostLocked()
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.e(TAG, "Rust host could not stop", failure)
+                    _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host shutdown failed")
                 }
             }
         }
@@ -375,19 +387,23 @@ object LocalServerManager {
             return
         }
         _rustHostStatus.value = LocalServerStatus.Stopping
-        rustHost = null
         try {
             runCatching { RustClaudeRuntime.confirmHostRetirement(session) }
                 .onFailure { Log.w(TAG, "Claude cleanup receipt unavailable", it) }
             session.close()
+            check(session.processExited) { "Rust host process exit is not confirmed" }
+            rustHost = null
             _rustHostStatus.value = LocalServerStatus.Stopped()
         } catch (failure: Exception) {
+            // Retain the exact session so a retry cannot launch another owner.
             _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host shutdown failed")
+            throw failure
         }
     }
 
     private fun startRustHostLocked(context: Context): RustLocalBridge.Session {
         check(rustHostAvailable(context)) { "Rust host is unavailable for this connection" }
+        check(rustHost?.let { !it.isAlive && !it.processExited } != true) { "Previous Rust host has not exited; explicitly retry stop" }
         rustHost?.takeIf { it.isAlive }?.let { existing ->
             if (_rustHostStatus.value is LocalServerStatus.Running) return existing
             // A temporarily unresponsive live host may own active Agent trees.
@@ -431,7 +447,7 @@ object LocalServerManager {
                     }
                 }
                 rustHostLock.withLock {
-                    if (rustHost === session) {
+                    if (rustHost === session && session.processExited) {
                         rustHost = null
                         _rustHostStatus.value = LocalServerStatus.Error("Rust host exited unexpectedly")
                     }
@@ -440,7 +456,8 @@ object LocalServerManager {
             return session
         } catch (failure: Exception) {
             runCatching { rustHost?.close() }
-            rustHost = null
+                .onFailure { failure.addSuppressed(it) }
+            if (rustHost?.processExited != false) rustHost = null
             _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host startup failed")
             throw failure
         }

@@ -1510,7 +1510,6 @@ private fun AgyHubOwnerControls() {
 private fun RustHostControls() {
     val context = LocalContext.current
     val status by LocalServerManager.rustHostStatus.collectAsState()
-    val hubOwner by LocalServerManager.agyHubPreviewStatus.collectAsState()
     val label = when (status) {
         is LocalServerStatus.Running -> R.string.rust_host_running
         is LocalServerStatus.Starting -> R.string.rust_host_starting
@@ -1529,9 +1528,9 @@ private fun RustHostControls() {
         }
         DsActionGroup(actions = listOf(
             DsAction(stringResource(if (running) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
-                onClick = { LocalServerManager.startRustHost(context, restart = running) }, enabled = !busy && !hubOwner.selected),
+                onClick = { LocalServerManager.startRustHost(context, restart = running) }, enabled = !busy),
             DsAction(stringResource(R.string.chat_input_bar_stop),
-                onClick = LocalServerManager::stopRustHost, enabled = running && !hubOwner.selected)
+                onClick = LocalServerManager::stopRustHost, enabled = !busy && (running || status is LocalServerStatus.Error))
         ))
     }
 }
