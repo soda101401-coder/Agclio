@@ -1647,10 +1647,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val executor = executors.remove(id) ?: return
         executor.feedbackJob?.cancel()
         executor.feedbackLease?.close()
-        change(id) { it.copy(nativeHooksLive = false, nativeRootTools = emptyMap()) }
         executor.subagents = null
         executor.childCheckpoint?.cancel()
-        change(id, persist = true) { it.copy(nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
+        // finishTurn below flushes the current transcript, including pending child history.
+        change(id) { it.copy(nativeHooksLive = false, nativeRootTools = emptyMap(),
+            nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
         executor.idleClose?.cancel()
         executor.steering?.cancel()
         executor.turn?.cancel()
@@ -1816,13 +1817,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     if (executors[id] === executor && executor.connectionRevision == revision) {
                         executor.feedbackJob?.cancel()
                         executor.feedbackLease = null
-                        change(id) { it.copy(nativeHooksLive = false, nativeRootTools = emptyMap()) }
                         ++executor.connectionRevision
                         cancelApprovals(id)
                         executor.subagents = null
                         executor.childCheckpoint?.cancel()
                         executor.childCheckpoint = null
                         change(id, persist = true) { it.copy(connected = false, canSteer = false,
+                            nativeHooksLive = false, nativeRootTools = emptyMap(),
                             nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
                     }
                 } },
@@ -2103,6 +2104,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val update = params?.obj("update")
         val nativeSession = params?.str("sessionId")
         if (envelope.str("method") == "session/update" && update != null && nativeSession != null &&
+            (update.str("sessionUpdate") == "tool_call" || update.str("sessionUpdate") == "tool_call_update") &&
             executor.client?.isOpen == true && !executor.restoring &&
             executor.pendingLiveSessionUpdates == null && executor.pendingSessionUpdates == null) {
             change(id) { state ->
@@ -2493,11 +2495,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun change(id: String, persist: Boolean = false, transform: (SessionState) -> SessionState) {
         val current = stateOrNull(id) ?: return
         val next = transform(current)
-        mutableSessions.value += id to next
-        if (persist) {
-            val transcript = next.transcript
-            transcriptStore.save(transcript)
-        }
+        if (next != current) mutableSessions.value += id to next
+        // Persist requests may flush earlier coalesced changes even if this transform is a no-op.
+        if (persist) transcriptStore.save(next.transcript)
     }
 
     private fun permissionResult(option: String?) = buildJsonObject {

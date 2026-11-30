@@ -31,7 +31,7 @@ internal class AcpTranscriptStore(
         scope.launch(Dispatchers.IO) {
             val restored = load()
             kotlinx.coroutines.withContext(Dispatchers.Main.immediate) { onLoad(restored) }
-            for (signal in wake) {
+            for (ignored in wake) {
                 val (records, traceEvents) = synchronized(lock) {
                     (snapshots.toMap() to events.toList()).also { snapshots.clear(); events.clear() }
                 }
@@ -52,7 +52,11 @@ internal class AcpTranscriptStore(
     }
 
     fun save(record: AcpChatBackend.Transcript) {
-        synchronized(lock) { snapshots[record.conversation.id] = record }
+        synchronized(lock) {
+            val id = record.conversation.id
+            if (snapshots[id] == record) return
+            snapshots[id] = record
+        }
         wake.trySend(Unit)
     }
 
