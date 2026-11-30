@@ -213,14 +213,42 @@ async fn standalone_bridge_end_to_end_lifecycle_and_public_services() {
     assert_eq!(mem["success"], true);
     assert_eq!(mem["memories"][0]["text"], "hello memory");
     assert_eq!(mem["memories"][0]["mode"], "always");
-    for route in ["memory/save", "memory/sync", "memory/history/save", "checkpoints/restore"] {
+    // Native persistence routes validate inputs instead of returning the old
+    // migration placeholder. Keep a positive save/read regression as well.
+    let saved = client.post(format!("{base}/api/memory/save"))
+        .header(&auth_header, "1")
+        .json(&serde_json::json!({"file":"native-note.md","scope":"global","text":"native rust memory","mode":"always"}))
+        .send().await.unwrap();
+    assert_eq!(saved.status(), reqwest::StatusCode::OK);
+    let saved: serde_json::Value = saved.json().await.unwrap();
+    assert_eq!(saved["success"], true);
+    assert_eq!(saved["memory"]["text"], "native rust memory");
+    let listed: serde_json::Value = client.get(format!("{base}/api/memory/list"))
+        .header(&auth_header, "1").send().await.unwrap().json().await.unwrap();
+    assert!(listed["memories"].as_array().unwrap().iter().any(|item|
+        item["id"] == saved["memory"]["id"] && item["text"] == "native rust memory"));
+    for (route, missing) in [
+        ("memory/save", "missing text"),
+        ("memory/history/save", "missing chat_id"),
+        ("checkpoints/restore", "missing project"),
+    ] {
         let response = client.post(format!("{base}/api/{route}"))
             .header(&auth_header, "1").json(&serde_json::json!({}))
             .send().await.unwrap();
-        assert_eq!(response.status(), reqwest::StatusCode::NOT_IMPLEMENTED);
+        assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST, "{route}");
         let value: serde_json::Value = response.json().await.unwrap();
-        assert_eq!(value["success"], false);
+        assert_eq!(value["success"], false, "{route}");
+        assert_eq!(value["error"], missing, "{route}");
     }
+    // Sync still has an explicit migration placeholder. Do not silently
+    // represent that route as working; its ownership is with persistence.
+    let sync = client.post(format!("{base}/api/memory/sync"))
+        .header(&auth_header, "1").json(&serde_json::json!({}))
+        .send().await.unwrap();
+    assert_eq!(sync.status(), reqwest::StatusCode::NOT_IMPLEMENTED);
+    let sync: serde_json::Value = sync.json().await.unwrap();
+    assert_eq!(sync["success"], false);
+    assert_eq!(sync["code"], "migration_incomplete");
 
     let cp: serde_json::Value = client
         .get(format!("{base}/api/checkpoints/settings"))

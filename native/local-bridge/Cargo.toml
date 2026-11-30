@@ -1,31 +1,31 @@
 [package]
 name = "agclio-local-bridge"
-version = "0.1.0"
-edition = "2021"
-rust-version = "1.92"
-publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "multipart", "query", "tokio", "ws"] }
-base64 = "0.22"
-chrono = { version = "0.4", default-features = false, features = ["now"] }
-flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-futures-util = "0.3"
-hex = "0.4"
-hyper = "1"
-hyper-util = { version = "0.1", features = ["tokio"] }
-libc = "0.2"
-quick-xml = "0.37"
-regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "stream"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-sha1 = "0.10"
-sha2 = "0.10"
-tar = "0.4"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "time"] }
-url = "2"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+libc.workspace = true
+quick-xml.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tokio.workspace = true
+url.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
