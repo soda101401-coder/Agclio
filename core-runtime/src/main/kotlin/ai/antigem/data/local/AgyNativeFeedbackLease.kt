@@ -37,6 +37,15 @@ class AgyNativeFeedbackLease private constructor(
             else -> null
         }
         val stepIdx: Long? get() = (fields.opt("stepIdx") as? Number)?.toLong()
+        val toolId: String? get() = fields.optJSONObject("toolCall")?.optString("id")?.takeIf { it.isNotBlank() }
+        val toolName: String? get() = fields.optJSONObject("toolCall")?.optString("name")?.takeIf { it.isNotBlank() }
+        val taskAction: String? get() = fields.optJSONObject("taskOperation")?.optString("action")
+            ?.takeIf { it in setOf("list", "status", "kill", "send_input") }
+        val taskId: String? get() = fields.optJSONObject("taskOperation")?.optString("taskId")
+            ?.takeIf { it.startsWith("$nativeSessionId/task-") &&
+                it.substringAfterLast("/task-").let { n -> n.isNotEmpty() && n.length <= 19 && n.all { c -> c in '0'..'9' } } }
+        val mcpServer: String? get() = fields.optJSONObject("mcpIdentity")?.optString("server")?.takeIf { it.isNotBlank() }
+        val mcpTool: String? get() = fields.optJSONObject("mcpIdentity")?.optString("tool")?.takeIf { it.isNotBlank() }
     }
 
     suspend fun readStatus(): JSONObject? = readEnvelope("statusline.json")

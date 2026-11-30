@@ -275,6 +275,31 @@ fn hook_projection(event: &str, value: Value) -> io::Result<Value> {
             Some(((*key).to_owned(), value.clone()))
         }).collect();
         fields.insert("toolCall".into(), Value::Object(safe));
+        if event == "PostToolUse" {
+            let name = tool.get("name").and_then(Value::as_str).unwrap_or_default();
+            let args = tool.get("args").and_then(Value::as_object);
+            let identifier = |key: &str| args.and_then(|a| a.get(key)).and_then(Value::as_str)
+                .filter(|s| !s.is_empty() && s.len() <= 256 &&
+                    s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.')));
+            if name == "manage_task" {
+                if let Some(action) = args.and_then(|a| a.get("Action")).and_then(Value::as_str)
+                    .filter(|a| matches!(*a, "list" | "status" | "kill" | "send_input")) {
+                    let mut task = json!({"action":action});
+                    let prefix = format!("{id}/task-");
+                    if let Some(task_id) = args.and_then(|a| a.get("TaskId")).and_then(Value::as_str)
+                        .filter(|s| s.len() <= 280 && s.strip_prefix(prefix.as_str())
+                            .is_some_and(|n| !n.is_empty() && n.len() <= 19 && n.bytes().all(|b| b.is_ascii_digit()))) {
+                        task["taskId"] = json!(task_id);
+                    }
+                    fields.insert("taskOperation".into(), task);
+                }
+            } else if name == "call_mcp_tool" {
+                if let (Some(server), Some(tool_name)) = (identifier("ServerName"), identifier("ToolName")) {
+                    fields.insert("mcpIdentity".into(), json!({"server":server, "tool":tool_name}));
+                }
+            }
+            // Never copy args, Input, CommandLine, Arguments or output.
+        }
     }
     Ok(json!({"event":event, "fields":fields}))
 }
@@ -423,6 +448,24 @@ mod tests {
         assert!(hook_projection("PreToolUse", json!({"conversationId":"c"})).is_err());
         assert_eq!(hook_projection("Stop", json!({"conversationId":"c","fullyIdle":false}))
             .unwrap()["fields"]["fullyIdle"], false);
+    }
+    #[test]
+    fn native_task_and_mcp_identifiers_are_projected_without_arguments() {
+        let root = "12345678-1234-1234-1234-123456789abc";
+        let id = format!("{root}/task-7");
+        let task = hook_projection("PostToolUse", json!({"conversationId":root,"stepIdx":8,
+            "toolCall":{"id":"call","name":"manage_task","args":{"Action":"send_input","TaskId":id,"Input":"secret"}}})).unwrap();
+        assert_eq!(task["fields"]["taskOperation"]["taskId"], id);
+        assert_eq!(task["fields"]["taskOperation"]["action"], "send_input");
+        assert!(!task.to_string().contains("secret"));
+        let foreign = hook_projection("PostToolUse", json!({"conversationId":root,
+            "toolCall":{"name":"manage_task","args":{"Action":"kill","TaskId":"other/task-7"}}})).unwrap();
+        assert!(foreign["fields"]["taskOperation"].get("taskId").is_none());
+        let mcp = hook_projection("PostToolUse", json!({"conversationId":root,
+            "toolCall":{"name":"call_mcp_tool","args":{"ServerName":"s_1","ToolName":"lookup","Arguments":{"token":"secret"}}}})).unwrap();
+        assert_eq!(mcp["fields"]["mcpIdentity"]["server"], "s_1");
+        assert_eq!(mcp["fields"]["mcpIdentity"]["tool"], "lookup");
+        assert!(!mcp.to_string().contains("secret"));
     }
     #[test]
     fn structured_hook_errors_keep_only_bounded_diagnostics() {
