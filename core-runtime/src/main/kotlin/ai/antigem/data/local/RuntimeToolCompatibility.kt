@@ -37,7 +37,7 @@ object RuntimeToolCompatibility {
             throw cancelled
         } catch (failure: Exception) {
             RuntimeToolReport(runtime.identity, checkNames.associateWith { ToolProbeState.UNKNOWN },
-                false, null, failure.javaClass.simpleName)
+                false, null, LinuxCompatibility.failureDetail("Guest tool probe", failure).take(1024))
         }
     }
 

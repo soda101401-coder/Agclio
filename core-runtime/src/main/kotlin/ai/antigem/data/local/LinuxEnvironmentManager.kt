@@ -745,14 +745,19 @@ object LinuxEnvironmentManager {
         val process = handle.process
         try {
             process.outputStream.close()
-            if (process.waitFor(15, TimeUnit.SECONDS) && process.exitValue() == 0) {
+            val completed = process.waitFor(15, TimeUnit.SECONDS)
+            if (completed && process.exitValue() == 0) {
                 val result = process.inputStream.readNBytes(4096).decodeToString().trim()
                 if ('\n' !in result) {
                     if (result.startsWith("/")) return result
                     if ('/' in result) return "$cwd/$result"
                 }
             }
-            throw IOException("Linux executable is unavailable: $name")
+            val observation = if (completed) {
+                val stderr = process.errorStream.readNBytes(4096).decodeToString()
+                LinuxCompatibility.ProbeObservation(stderr, process.exitValue()).detail()
+            } else "timeout; no exit status"
+            throw IOException("Guest executable lookup failed: $name ($observation)")
         } finally {
             try {
                 if (process.isAlive) handle.terminateTree()
@@ -814,9 +819,16 @@ object LinuxEnvironmentManager {
                     return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.COMPONENT_MAPPING, detail = it)
                 }
                 val binaries = executorFiles(context, executor)
-                if (!binaries.all { runCatching { RuntimeElf.read(it)?.abi == "arm64-v8a" }.getOrDefault(false) })
-                    return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.EXECUTOR_INCOMPATIBLE,
-                        detail = "Host executor ELF ABI mismatch")
+                for (artifact in binaries) {
+                    val elf = try { RuntimeElf.read(artifact) }
+                    catch (failure: Exception) {
+                        return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.EXECUTOR_INCOMPATIBLE,
+                            detail = LinuxCompatibility.failureDetail("Host ELF read: " + artifact.name, failure).take(1024))
+                    }
+                    if (elf?.abi != "arm64-v8a")
+                        return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.EXECUTOR_INCOMPATIBLE,
+                            detail = "Host executor ELF ABI/format mismatch: " + artifact.name)
+                }
                 val binary = binaries.first()
                 if (executor == LinuxExecutor.PROOT &&
                     (RuntimeElf.read(binary)?.libc != RuntimeLibc.BIONIC || RuntimeElf.read(binaries[1])?.interpreter != null))
@@ -883,7 +895,7 @@ object LinuxEnvironmentManager {
                     detail = failure.message, hostReady = hostReady)
             } catch (failure: Exception) {
                 LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.PROBE_FAILED,
-                    detail = failure.message?.take(1024), hostReady = hostReady)
+                    detail = LinuxCompatibility.failureDetail(if (hostReady == true) "Guest preflight" else "Host preflight", failure).take(1024), hostReady = hostReady)
             }
         }
             }

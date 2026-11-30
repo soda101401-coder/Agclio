@@ -161,8 +161,7 @@ object LinuxSystemManagement {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    Observation(-1, "Guest query failed (${failure.javaClass.simpleName}): " +
-                        failure.message.orEmpty().take(512))
+                    Observation(-1, LinuxCompatibility.failureDetail("Guest overview query", failure).take(1024))
                 }
                 val native = File(context.applicationInfo.nativeLibraryDir)
                 val artifacts = (listOf(File(native, "libagclio_runtime_core.so")) +

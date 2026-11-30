@@ -35,10 +35,56 @@ internal object LinuxCompatibility {
         }?.take(256)
     }
 
+    // Only classify observed errno, typed failures or explicit linker diagnostics.
+    // In particular, ENOENT and exit 126/127 do not identify a missing loader.
+    internal fun observedError(text: String): String? {
+        val err = Regex("""(?:\berrno\s*[=:]\s*|\bos error\s+|\berror=)(-?\d+)\b""", RegexOption.IGNORE_CASE)
+            .findAll(text).mapNotNull { it.groupValues[1].toIntOrNull() }.map { kotlin.math.abs(it) }.toSet()
+        val codes = buildList {
+            if (13 in err || Regex("""\bEACCES\b""").containsMatchIn(text)) add("EACCES")
+            if (1 in err || Regex("""\bEPERM\b""").containsMatchIn(text)) add("EPERM")
+            if (8 in err || Regex("""\bENOEXEC\b""").containsMatchIn(text)) add("ENOEXEC")
+            if (2 in err || Regex("""\bENOENT\b""").containsMatchIn(text)) add("ENOENT")
+            if (text.lineSequence().any { line ->
+                    (line.contains("CANNOT LINK EXECUTABLE") || line.contains("dlopen failed:")) &&
+                        line.contains("library") && line.contains("not found")
+                } || text.contains("error while loading shared libraries:")) add("dynamic dependency reported unavailable")
+            if (text.lineSequence().any { line ->
+                    (line.contains("CANNOT LINK EXECUTABLE") || line.contains("dlopen failed:")) &&
+                        line.contains("cannot locate symbol")
+                } || text.contains("undefined symbol:")) add("dynamic symbol reported unresolved")
+            if (text.contains("is not accessible for the namespace")) add("linker namespace refusal reported")
+        }
+        return codes.takeIf { it.isNotEmpty() }?.joinToString(", ")
+    }
+
+    internal fun failureDetail(stage: String, failure: Throwable): String {
+        val chain = generateSequence(failure) { it.cause?.takeIf { next -> next !== it } }.take(8).toList()
+        val errno = chain.filterIsInstance<android.system.ErrnoException>().firstOrNull()?.errno
+        val typed = when {
+            errno != null -> "errno=$errno"
+            chain.any { it is java.nio.file.AccessDeniedException } -> "access denied"
+            chain.any { it is java.nio.file.NoSuchFileException } -> "path not found"
+            chain.any { it is SecurityException } -> "security exception"
+            else -> null
+        }
+        val raw = chain.map { it.javaClass.simpleName + ": " + it.message.orEmpty() }.distinct().joinToString("; ")
+        val evidence = observedError(listOfNotNull(typed, raw).joinToString(" "))
+        return "$stage" + listOfNotNull(typed, evidence).distinct().takeIf { it.isNotEmpty() }
+            ?.joinToString(", ", prefix = " [", postfix = "]").orEmpty() + ": " + raw
+    }
+
     internal data class ProbeObservation(val output: String, val exitCode: Int?, val timedOut: Boolean = false) {
         val passed get() = !timedOut && exitCode == 0
         fun marker(value: String) = passed && output.lineSequence().any { it == value }
-        fun detail() = (if (timedOut) "timeout" else "exit=" + exitCode) + ": " + output.takeLast(384)
+        fun detail(): String {
+            val evidence = observedError(output)?.let { " [$it]" }.orEmpty()
+            // Preserve a relevant linker/errno line even if later output filled the tail.
+            val first = output.lineSequence().firstOrNull { observedError(it) != null }
+                ?.take(256)?.takeUnless { output.takeLast(384).contains(it) }
+            return (if (timedOut) "timeout" else "exit=" + exitCode) + evidence + ": " +
+                listOfNotNull(first, output.takeLast(384)).joinToString("\n")
+        }
     }
 
     fun hostCheck(context: Context, executor: LinuxExecutor, files: List<File>, plan: LocalPtyLaunch) {
@@ -271,7 +317,7 @@ internal object LinuxCompatibility {
             lease?.close()
             // A failed supervisor handshake/start handoff has no returned handle.
             // Do not assume the process tree has already been reaped.
-            throw ProbeCleanupUncertain("Preflight supervisor startup failed: " + failure.message)
+            throw ProbeCleanupUncertain(failureDetail(if (distro == null) "Host supervisor startup" else "Guest supervisor startup", failure))
         }
         val process = handle.process
         val captured = java.io.ByteArrayOutputStream()

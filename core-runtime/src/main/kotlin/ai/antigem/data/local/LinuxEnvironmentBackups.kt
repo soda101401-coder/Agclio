@@ -287,6 +287,17 @@ object LinuxEnvironmentBackups {
         }
     }
 
+    /** Scope to the provider open call, not local archive parsing or disk writes. */
+    private fun <T : java.io.Closeable> documentStream(stage: String, open: () -> T?): T = try {
+        open() ?: throw IOException("Document provider returned no stream")
+    } catch (failure: SecurityException) {
+        throw IOException(LinuxCompatibility.failureDetail("SAF $stage authorization rejected", failure), failure)
+    } catch (failure: java.io.FileNotFoundException) {
+        throw IOException(LinuxCompatibility.failureDetail("SAF $stage document open failed", failure), failure)
+    } catch (failure: IOException) {
+        throw IOException(LinuxCompatibility.failureDetail("SAF $stage document open failed", failure), failure)
+    }
+
     suspend fun importBackup(context: Context, uri: Uri, progress: (Progress) -> Unit): Info =
         exclusive(context) { app, check ->
             val dir = directory(app)
@@ -296,7 +307,7 @@ object LinuxEnvironmentBackups {
                 java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
                     java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))).toFile()
             try {
-                requireNotNull(app.contentResolver.openInputStream(uri)) { "Document provider returned no stream" }.use { input ->
+                documentStream("import") { app.contentResolver.openInputStream(uri) }.use { input ->
                     FileOutputStream(temp).use { output ->
                         copy(input, output, MAX_FILE, check, { progress(Progress("IMPORTING", it)) })
                         output.fd.sync()
@@ -316,7 +327,7 @@ object LinuxEnvironmentBackups {
             val f = file(app, id)
             val m = parse(f, id)
             verify(f, m, check, progress)
-            requireNotNull(app.contentResolver.openOutputStream(uri, "wt")) { "Document provider returned no output" }.use { output ->
+            documentStream("export") { app.contentResolver.openOutputStream(uri, "wt") }.use { output ->
                 Files.newInputStream(f.toPath(), NOFOLLOW_LINKS).use { input ->
                     require(copy(input, output, f.length(), check, { progress(Progress("EXPORTING", it, f.length())) }) == f.length())
                 }
@@ -327,7 +338,7 @@ object LinuxEnvironmentBackups {
             val localHash = sha()
             Files.newInputStream(f.toPath(), NOFOLLOW_LINKS).use { copy(it, null, f.length(), check, {}, localHash) }
             val remoteHash = sha()
-            requireNotNull(app.contentResolver.openInputStream(uri)) { "Cannot verify exported document" }.use {
+            documentStream("export readback") { app.contentResolver.openInputStream(uri) }.use {
                 val n = copy(it, null, f.length(), check, { progress(Progress("VERIFYING_EXPORT", it, f.length())) }, remoteHash)
                 require(n == f.length() && MessageDigest.isEqual(localHash.digest(), remoteHash.digest())) {
                     "Export verification failed; provider may have left an incomplete document"

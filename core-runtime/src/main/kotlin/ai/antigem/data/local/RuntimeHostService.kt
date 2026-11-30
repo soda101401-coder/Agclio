@@ -279,10 +279,14 @@ class RuntimeHostService : Service() {
                 else -> RuntimeHostPhase.NONZERO
             }
             if (outcome == RuntimeHostPhase.LOST) detail = "Supervisor completion not confirmed"
-            else if (code != null && code >= 128 && outcome == RuntimeHostPhase.NONZERO)
-                detail = "Exit code alone cannot distinguish signal from explicit exit"
+            else if (outcome == RuntimeHostPhase.NONZERO) {
+                val evidence = LinuxCompatibility.observedError(tail.toString())
+                detail = listOfNotNull(evidence?.let { "Command output reported: $it" },
+                    if (code != null && code >= 128) "Exit code alone cannot distinguish signal from explicit exit" else null)
+                    .joinToString("; ").ifBlank { null }
+            }
         } catch (failure: Exception) {
-            detail = failure.message.orEmpty().take(512)
+            detail = LinuxCompatibility.failureDetail(if (handle == null) "Command launch" else "Command supervision", failure).take(512)
             outcome = if (handle != null) RuntimeHostPhase.LOST else
                 if (entry.stop && failure is CancellationException) RuntimeHostPhase.CANCELLED else RuntimeHostPhase.FAILED
         } finally {
@@ -419,7 +423,7 @@ class RuntimeHostService : Service() {
             if (phase == RuntimeHostPhase.LOST) detail = "PTY supervisor completion not confirmed"
         } catch (failure: Exception) {
             phase = if (recordId != null) RuntimeHostPhase.LOST else RuntimeHostPhase.FAILED
-            detail = failure.message.orEmpty().take(512)
+            detail = LinuxCompatibility.failureDetail("PTY launch/supervision", failure).take(512)
         } finally {
             pty.finish()
             execution?.let { handle ->

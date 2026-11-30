@@ -2,42 +2,59 @@ package ai.antigem.data.local
 
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
+import java.io.IOException
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.ArrayDeque
 
 /** Resolve absolute symlinks within the guest, never the Android host. */
 internal object LinuxRootfsIdentity {
-    fun resolve(root: File, guest: String): File? = runCatching {
-        if (!guest.startsWith("/") || '\u0000' in guest ||
-            !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) return@runCatching null
+    fun resolve(root: File, guest: String): File? = runCatching { resolveChecked(root, guest) }.getOrNull()
+
+    private fun resolveChecked(root: File, guest: String): File {
+        require(guest.startsWith("/") && '\u0000' !in guest) { "Invalid absolute Guest path" }
+        require(Files.readAttributes(root.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS).isDirectory) {
+            "Guest root is not a direct directory"
+        }
         val base = root.canonicalFile.toPath()
         val pending = ArrayDeque(guest.split('/'))
         var current = base
         var links = 0
         var steps = 0
         while (pending.isNotEmpty()) {
-            if (++steps > 1024) return@runCatching null
+            if (++steps > 1024) throw IOException("Guest path traversal limit: $guest")
             when (val part = pending.removeFirst()) {
                 "", "." -> Unit
                 ".." -> if (current != base) current = current.parent
                 else -> {
                     val candidate = current.resolve(part)
-                    if (Files.isSymbolicLink(candidate)) {
-                        if (++links > 40) return@runCatching null
+                    val attributes = Files.readAttributes(candidate, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                    if (attributes.isSymbolicLink) {
+                        if (++links > 40) throw IOException("Guest symlink traversal limit: $guest")
                         val target = Files.readSymbolicLink(candidate)
                         if (target.isAbsolute) current = base
                         target.toString().split('/').asReversed().forEach(pending::addFirst)
                     } else {
-                        if (!Files.exists(candidate, NOFOLLOW_LINKS)) return@runCatching null
                         current = candidate
-                        if (pending.isNotEmpty() && !Files.isDirectory(current, NOFOLLOW_LINKS))
-                            return@runCatching null
+                        if (pending.isNotEmpty() && !attributes.isDirectory)
+                            throw IOException("Guest path component is not a directory: $guest")
                     }
                 }
             }
         }
-        current.toFile().takeIf { it.canonicalFile.toPath() == current && current.startsWith(base) }
-    }.getOrNull()
+        require(current.toFile().canonicalFile.toPath() == current && current.startsWith(base)) {
+            "Guest path identity mismatch: $guest"
+        }
+        return current.toFile()
+    }
+
+    private fun readable(root: File, path: String): File {
+        val file = resolveChecked(root, path)
+        require(file.isFile) { "Guest path is not a regular file: $path" }
+        // Opening the file yields actual access errors rather than canRead=false.
+        java.io.FileInputStream(file).use { }
+        return file
+    }
 
     private val guestPaths = listOf("/etc/os-release", "/etc/passwd", "/usr/bin/env", "/bin/sh",
         "/lib/ld-linux-aarch64.so.1", "/lib64/ld-linux-aarch64.so.1", "/lib/ld-musl-aarch64.so.1",
@@ -56,16 +73,27 @@ internal object LinuxRootfsIdentity {
      * allowed; no host execute-access check on potentially noexec storage. */
     fun incompatibility(root: File, libc: RuntimeLibc): String? {
         for (path in listOf("/bin/sh", "/usr/bin/env")) {
-            val file = resolve(root, path)?.takeIf { it.isFile && it.canRead() }
-                ?: return "Missing guest entrypoint: " + path
-            val elf = runCatching { RuntimeElf.read(file) }.getOrNull()
-                ?: return "Invalid guest ELF: " + path
+            val file = try { readable(root, path) }
+                catch (failure: Exception) {
+                    return LinuxCompatibility.failureDetail("Guest entrypoint unreachable: $path", failure)
+                }
+            val elf = try { RuntimeElf.read(file) }
+                catch (failure: Exception) {
+                    return LinuxCompatibility.failureDetail("Guest entrypoint ELF: $path", failure)
+                } ?: return "Invalid guest ELF: " + path
             if (elf.abi != "arm64-v8a") return "Guest ABI mismatch: " + path + " (" + elf.abi + ")"
             val interpreter = elf.interpreter ?: continue
             if (elf.libc != libc) return "Guest libc mismatch: " + path + " (" + elf.libc + ")"
-            val loader = resolve(root, interpreter)?.takeIf { it.isFile && it.canRead() }
-                ?: return "Missing guest loader: " + interpreter
-            val loaderElf = runCatching { RuntimeElf.read(loader) }.getOrNull()
+            val loader = try { readable(root, interpreter) }
+                catch (missing: java.nio.file.NoSuchFileException) {
+                    return LinuxCompatibility.failureDetail("Missing guest loader: $interpreter", missing)
+                } catch (failure: Exception) {
+                    return LinuxCompatibility.failureDetail("Guest loader unreachable: $interpreter", failure)
+                }
+            val loaderElf = try { RuntimeElf.read(loader) }
+                catch (failure: Exception) {
+                    return LinuxCompatibility.failureDetail("Guest loader ELF: $interpreter", failure)
+                }
             if (loaderElf == null || loaderElf.abi != elf.abi || loaderElf.interpreter != null)
                 return "Invalid guest loader: " + interpreter
         }
