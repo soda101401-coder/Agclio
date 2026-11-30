@@ -74,8 +74,58 @@ internal object RustTerminalRuntime {
     private fun tmux(runtime: RuntimeEnvironment.Termux): File? =
         File(LocalEnvironmentManager.getBinDir(runtime.context), "tmux").takeIf(File::canExecute)
 
+    private fun tmuxSocket(runtime: RuntimeEnvironment.Termux): File =
+        File(runtime.temporaryPath, "agclio-pty.sock")
+
     private fun tmuxArgs(runtime: RuntimeEnvironment.Termux): List<String>? = tmux(runtime)?.let {
-        listOf(it.absolutePath, "-f", "/dev/null", "-S", File(runtime.temporaryPath, "agclio-pty.sock").absolutePath)
+        // A client may reconnect to an old server, but may never spawn a new
+        // detached server outside Runtime Core's process-tree ownership.
+        listOf(it.absolutePath, "-N", "-f", "/dev/null", "-S", tmuxSocket(runtime).absolutePath)
+    }
+
+    internal fun foregroundServerPlan(runtime: RuntimeEnvironment.Termux): LocalPtyLaunch {
+        val binary = tmux(runtime) ?: throw IOException("Persistent terminal requires tmux")
+        val socket = tmuxSocket(runtime)
+        check(Files.notExists(socket.toPath(), NOFOLLOW_LINKS)) {
+            "Existing tmux socket must be reconnected or explicitly recovered"
+        }
+        val shell = File(LocalEnvironmentManager.getBinDir(runtime.context), "bash").takeIf(File::canExecute)
+            ?.absolutePath ?: "/system/bin/sh"
+        val env = TermuxProcessEnvironment.variables(runtime.context) + runtime.processEnvironmentDefaults() +
+            mapOf("SHELL" to shell)
+        return LocalPtyLaunch(binary.absolutePath, runtime.homePath,
+            arrayOf(binary.absolutePath, "-D", "-f", "/dev/null", "-S", socket.absolutePath),
+            env.map { "${it.key}=${it.value}" }.toTypedArray())
+    }
+
+    /** Called by the visible terminal creation path while its creation mutex is held.
+     * Reconnect old sessions without starting a replacement daemon. */
+    suspend fun ensurePersistentServer(runtime: RuntimeEnvironment.Termux) {
+        val args = tmuxArgs(runtime) ?: throw IOException("Persistent terminal requires tmux")
+        val socket = tmuxSocket(runtime)
+        suspend fun responds(): Boolean {
+            val handle = runtime.startStdioProcess(args + listOf("show-options", "-s", "-v", "exit-empty"),
+                runtime.homePath, redirectErrorStream = true)
+            val result = collectRuntimeCommand(handle, System.nanoTime(), timeoutSeconds = 2, trimOutput = true) {}
+            return result.exitCode == 0 && result.output.trim() in setOf("on", "off")
+        }
+        if (!Files.notExists(socket.toPath(), NOFOLLOW_LINKS)) {
+            check(responds()) { "Existing persistent terminal server could not be confirmed" }
+            return
+        }
+        val request = RuntimeHostClient.startTermuxTmux(runtime.context)
+        val ready = kotlinx.coroutines.withTimeoutOrNull(10_000) {
+            while (true) {
+                val state = RuntimeHostClient.inspect(runtime.context, request)
+                if (state != null && !state.phase.active) error(state.detail ?: "tmux server failed to start")
+                if (state?.phase == RuntimeHostPhase.RUNNING && Files.exists(socket.toPath(), NOFOLLOW_LINKS)
+                    && responds()) return@withTimeoutOrNull true
+                kotlinx.coroutines.delay(100)
+            }
+            @Suppress("UNREACHABLE_CODE")
+            false
+        }
+        check(ready == true) { "tmux startup is unconfirmed; inspect the runtime task before retrying" }
     }
 
     fun persistentAvailable(runtime: RuntimeEnvironment): Boolean =
@@ -124,7 +174,9 @@ internal object RustTerminalRuntime {
             val programArgs = if (restoring) {
                 listOf("attach-session", "-t", "=$target")
             } else {
-                listOf("new-session", "-s", target, "-c", base.cwd)
+                listOf("new-session", "-d", "-s", target, "-c", base.cwd,
+                    ";", "set-option", "-s", "exit-empty", "on",
+                    ";", "attach-session", "-t", "=$target")
             }
             listOf(tmux.first(), "tmux") + tmux.drop(1) + programArgs
         }
