@@ -602,7 +602,7 @@ class CodexChatBackend(
                         syncEfforts()
                     }
                     .onFailure {
-                        _nativeServiceTiers.value = emptyMap()
+                        publishNativeServiceTiers(emptyMap())
                         _modelsError.value = it.message
                     }
             } finally {
@@ -878,8 +878,11 @@ class CodexChatBackend(
         if (active) running.add(id) else running.remove(id)
         publishConversations()
         refreshQueue(id)
-        readGoal(id)
         emitNow()
+        // Optional feature discovery must not block chat history or mark it as failed.
+        backendScope.launch(worker) {
+            if (attachedId == id && wantedId == id && !_goalBusy.value) readGoal(id)
+        }
     }
 
     override fun sendMessage(content: String) {
@@ -981,7 +984,12 @@ class CodexChatBackend(
                 _effort.value.takeIf { it.isNotBlank() }?.let { put("effort", it) }
                 // the model's thinking comes as a summary only when asked for: the chat shows it as the thinking block
                 put("summary", "detailed")
-                requestedTier?.let { put("serviceTierForTurn", it.tierId) }
+                requestedTier?.takeIf { choice ->
+                    choice.modelId == _selectedModelId.value &&
+                        _nativeServiceTiers.value[choice.modelId]?.let { tiers ->
+                            choice.tierId == "default" || tiers.any { it.id == choice.tierId }
+                        } == true
+                }?.let { put("serviceTierForTurn", it.tierId) }
                 CodexPreferences.putPermissionParams(this, mode, forTurn = true)
                 collaborationMode()?.let { put("collaborationMode", it) }
             })
@@ -1001,7 +1009,12 @@ class CodexChatBackend(
      */
     private fun switchTo(id: String?) {
         val left = attachedId
-        if (left != id) { _goal.value = null; _goalError.value = null }
+        if (left != id) {
+            goalRevision.incrementAndGet()
+            _goal.value = null
+            _goalError.value = null
+            _goalLoaded.value = false
+        }
         if (left != null && left != id && transcript.isTurnActive && !left.startsWith("codex-new-")) shadows[left] = transcript
         transcript = id?.let { shadows.remove(it) } ?: CodexTranscript(id.orEmpty())
         transcript.threadId = id.orEmpty()
@@ -1173,16 +1186,26 @@ class CodexChatBackend(
     }
 
     /** Match official TUI catalog/feature/managed-policy constraints; no automatic paid-tier selection. */
+    private fun publishNativeServiceTiers(catalog: Map<String, List<NativeServiceTier>>) {
+        _nativeServiceTiers.value = catalog
+        val choice = _nativeServiceTierChoice.value ?: return
+        val options = catalog[choice.modelId]
+        if (options == null || (choice.tierId != "default" && options.none { it.id == choice.tierId })) {
+            if (_nativeServiceTierChoice.compareAndSet(choice, null))
+                _toasts.tryEmit("原服务档位已不可用，后续轮次跟随会话设置。")
+        }
+    }
+
     private suspend fun refreshNativeServiceTiers(models: List<JsonObject>) {
         val advertised = models.filter { it.a("serviceTiers") != null }
         if (advertised.isEmpty()) {
-            _nativeServiceTiers.value = emptyMap()
+            publishNativeServiceTiers(emptyMap())
             return
         }
         val flags = nativeFeatures().getOrNull()?.associate { it.name to it.enabled }
         val policy = client.rpc("configRequirements/read")
         if (policy.isFailure || flags == null) {
-            _nativeServiceTiers.value = emptyMap()
+            publishNativeServiceTiers(emptyMap())
             return
         }
         val response = policy.getOrThrow().obj()
@@ -1190,7 +1213,7 @@ class CodexChatBackend(
         val fast = flags["fast_mode"] == true && required.str("fast_mode") != "false"
         val ultra = flags["ultrafast_mode"] == true && required.str("ultrafast_mode") != "false" &&
             (response.str("supportsIndependentSpeedModes") == "true" || required.str("fast_mode") != "false")
-        _nativeServiceTiers.value = advertised.mapNotNull { model ->
+        publishNativeServiceTiers(advertised.mapNotNull { model ->
             val id = model.str("id") ?: return@mapNotNull null
             val tiers = model.a("serviceTiers").orEmpty().mapNotNull { item ->
                 val raw = item.obj()
@@ -1200,7 +1223,7 @@ class CodexChatBackend(
                     raw.str("name") ?: tier, raw.str("description").orEmpty())
             }.distinctBy { it.id }
             id to tiers
-        }.toMap()
+        }.toMap())
     }
 
     /** One explicit manual turn, scoped to this conversation and model. Null follows server defaults. */
@@ -1288,6 +1311,9 @@ class CodexChatBackend(
 
     private val _goal = MutableStateFlow<NativeGoal?>(null)
     val goal: StateFlow<NativeGoal?> = _goal.asStateFlow()
+    private val goalRevision = java.util.concurrent.atomic.AtomicLong()
+    private val _goalLoaded = MutableStateFlow(false)
+    val goalLoaded: StateFlow<Boolean> = _goalLoaded.asStateFlow()
     private val _goalBusy = MutableStateFlow(false)
     val goalBusy: StateFlow<Boolean> = _goalBusy.asStateFlow()
     private val _goalError = MutableStateFlow<String?>(null)
@@ -1302,15 +1328,30 @@ class CodexChatBackend(
     }
 
     private fun publishGoal(id: String, value: NativeGoal?) {
-        if (attachedId == id && wantedId == id) _goal.value = value?.takeIf { it.threadId == id }
+        if (attachedId == id && wantedId == id && (value == null || value.threadId == id)) {
+            goalRevision.incrementAndGet()
+            _goal.value = value
+            _goalLoaded.value = true
+        }
     }
 
-    private suspend fun readGoal(id: String): Result<NativeGoal?> =
-        client.rpc("thread/goal/get", buildJsonObject { put("threadId", id) }).mapCatching { response ->
-            val envelope = response.obj() ?: error("Invalid Codex goal response")
-            val raw = envelope["goal"] ?: error("Missing Codex goal")
-            if (raw == JsonNull) null else parseGoal(raw.obj()) ?: error("Invalid Codex goal")
-        }.onSuccess { publishGoal(id, it) }
+    private suspend fun readGoal(id: String): Result<NativeGoal?> {
+        val revision = goalRevision.get()
+        return client.rpc("thread/goal/get", buildJsonObject { put("threadId", id) }, timeoutMs = 8_000)
+            .mapCatching { response ->
+                val envelope = response.obj() ?: error("Invalid Codex goal response")
+                val raw = envelope["goal"] ?: error("Missing Codex goal")
+                if (raw == JsonNull) null else parseGoal(raw.obj())?.takeIf { it.threadId == id }
+                    ?: error("Invalid Codex goal")
+            }.onSuccess {
+                if (goalRevision.get() == revision) publishGoal(id, it)
+            }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                if (attachedId == id && wantedId == id && goalRevision.get() == revision) {
+                    _goalLoaded.value = false
+                }
+            }
+    }
 
     /** UI and slash commands share native goal operations. No synthetic prompts or retry loop. */
     fun goalAction(argument: String, objective: Boolean = false, tokenBudget: Long? = null, quiet: Boolean = false) {
@@ -1351,12 +1392,14 @@ class CodexChatBackend(
                 if (isObjective && arg.isBlank()) { fail("请输入目标"); return@launch }
                 if (id !in createdSnapshot()) {
                     if (!isObjective) {
+                        if (isStatus) publishGoal(id, null)
                         if (!quiet) _toasts.tryEmit("当前聊天没有目标。使用 /goal 目标 创建。")
                         return@launch
                     }
                     if (attachedId != id) switchTo(id)
                     id = createThread(conv) ?: return@launch
                 }
+                if (wantedId != id || store.currentConversation.value?.id != id) return@launch
                 if (isStatus) {
                     readGoal(id).onSuccess { goal ->
                         if (!quiet) _toasts.tryEmit(if (goal == null) "当前聊天没有目标" else
@@ -1365,12 +1408,20 @@ class CodexChatBackend(
                     return@launch
                 }
                 if (isClear) {
+                    val revision = goalRevision.get()
                     client.rpc("thread/goal/clear", buildJsonObject { put("threadId", id); put("origin", "user") })
-                        .onSuccess { publishGoal(id, null); _toasts.tryEmit("目标已清除") }
-                        .onFailure { fail("无法清除目标：${it.message}") }
+                        .mapCatching { it.obj().str("cleared")?.toBooleanStrictOrNull() ?: error("Invalid clear response") }
+                        .onSuccess { cleared ->
+                            if (cleared && goalRevision.get() == revision) publishGoal(id, null)
+                            readGoal(id).onSuccess { remaining ->
+                                if (remaining == null) _toasts.tryEmit(if (cleared) "目标已清除" else "当前没有可清除的目标")
+                                else fail("目标仍存在，请检查当前状态。")
+                            }.onFailure { fail("清除结果尚未确认，请刷新：${it.message}") }
+                        }.onFailure { fail("无法清除目标：${it.message}") }
                     return@launch
                 }
                 if (isObjective || isResume) sentTo.add(id)
+                val revision = goalRevision.get()
                 client.rpc("thread/goal/set", buildJsonObject {
                     put("threadId", id)
                     put("origin", "user")
@@ -1379,9 +1430,9 @@ class CodexChatBackend(
                     if (isPause) put("status", "paused")
                     if (budget != null) put("tokenBudget", budget)
                 }).mapCatching { result ->
-                    parseGoal(result.obj().o("goal")) ?: error("Invalid Codex goal response")
+                    parseGoal(result.obj().o("goal"))?.takeIf { it.threadId == id } ?: error("Invalid Codex goal response")
                 }.onSuccess {
-                    publishGoal(id, it)
+                    if (goalRevision.get() == revision) publishGoal(id, it)
                     _toasts.tryEmit("Goal · ${it.status} · ${it.tokensUsed}/${it.tokenBudget ?: "不限"} Token")
                 }.onFailure { fail("无法更新目标：${it.message}") }
             } finally { _goalBusy.value = false }
@@ -1518,6 +1569,10 @@ class CodexChatBackend(
         val status = response.obj().str("status")
         check(status == "ok" || status == "okOverridden") { "Unknown config write outcome; refresh before retrying." }
         val features = nativeFeatures().getOrThrow()
+        if (name in setOf("fast_mode", "ultrafast_mode")) {
+            publishNativeServiceTiers(emptyMap())
+            refreshModels()
+        }
         NativeFeatureWrite(features, status == "okOverridden" ||
             features.none { it.name == name && it.enabled == enabled })
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
@@ -2325,7 +2380,7 @@ class CodexChatBackend(
             }
             "thread/started", "thread/archived", "thread/unarchived", "thread/deleted" -> scheduleRefresh()
             "skills/changed" -> refreshSkills(force = false)
-            "thread/goal/updated" -> if (tid != null) publishGoal(tid, parseGoal(p.o("goal")))
+            "thread/goal/updated" -> if (tid != null) parseGoal(p.o("goal"))?.let { publishGoal(tid, it) }
             "thread/goal/cleared" -> if (tid != null) publishGoal(tid, null)
             "thread/name/updated" -> if (tid != null) p.str("threadName")?.let { applyTitle(tid, it) }
             "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { _rateLimits.value = it }

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, onDismiss: () -> Unit) {
     val snapshot by backend.goal.collectAsState()
     val busy by backend.goalBusy.collectAsState()
+    val loaded by backend.goalLoaded.collectAsState()
     val error by backend.goalError.collectAsState()
     val goal = snapshot?.takeIf { it.threadId == conversationId }
     var objective by remember(conversationId, goal?.objective) { mutableStateOf(goal?.objective.orEmpty()) }
@@ -52,28 +53,30 @@ internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, o
                 Text("${goal.tokensUsed} / ${goal.tokenBudget ?: "不限"} Token · ${goal.timeUsedSeconds} 秒",
                     style = AntiGemDesign.typography.rowSubtitle)
             }
+            if (!loaded && !busy && error == null)
+                Text("目标状态尚未确认，请刷新。", style = AntiGemDesign.typography.rowSubtitle)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = AntiGemDesign.typography.rowSubtitle) }
             DsTextField(value = objective, onValueChange = { objective = it }, label = "目标",
                 placeholder = "输入可验证的完成条件", singleLine = false, minLines = 3, maxLines = 6, enabled = !busy)
             DsTextField(value = budget, onValueChange = { budget = it }, label = "Token 预算",
                 placeholder = "留空表示沿用默认或当前预算", isError = !validBudget, enabled = !busy)
             DsButton(text = if (goal == null) "创建并执行" else "更新并执行",
-                kind = DsButtonKind.PRIMARY, enabled = !busy && objective.isNotBlank() && validBudget,
+                kind = DsButtonKind.PRIMARY, enabled = loaded && !busy && objective.isNotBlank() && validBudget,
                 modifier = Modifier.fillMaxWidth(), onClick = {
                     backend.goalAction(objective, objective = true, tokenBudget = parsedBudget)
                 })
             if (goal != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DsButton(text = if (goal.status == "active") "暂停" else "恢复",
-                        kind = DsButtonKind.OUTLINE, enabled = !busy && goal.status != "complete",
+                        kind = DsButtonKind.OUTLINE, enabled = loaded && !busy && goal.status != "complete",
                         modifier = Modifier.weight(1f), onClick = {
                             backend.goalAction(if (goal.status == "active") "pause" else "resume")
                         })
                     DsButton(text = "更新预算", kind = DsButtonKind.OUTLINE,
-                        enabled = !busy && parsedBudget != null && parsedBudget > 0,
+                        enabled = loaded && !busy && parsedBudget != null && parsedBudget > 0,
                         modifier = Modifier.weight(1f), onClick = { backend.goalAction("budget $parsedBudget") })
                 }
-                DsButton(text = "清除目标", kind = DsButtonKind.OUTLINE, enabled = !busy,
+                DsButton(text = "清除目标", kind = DsButtonKind.OUTLINE, enabled = loaded && !busy,
                     modifier = Modifier.fillMaxWidth(), onClick = { confirmClear = true })
             }
             DsButton(text = "刷新", kind = DsButtonKind.OUTLINE, enabled = !busy,
@@ -82,5 +85,6 @@ internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, o
     }
     if (confirmClear) DsConfirmDialog(title = "清除持续目标", message = "移除当前目标；不会删除聊天记录。",
         confirmLabel = "清除", dismissLabel = "取消", destructive = true,
+        confirmEnabled = loaded && !busy,
         onConfirm = { confirmClear = false; backend.goalAction("clear") }, onDismiss = { confirmClear = false })
 }
