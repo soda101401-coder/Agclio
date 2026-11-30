@@ -797,14 +797,31 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     fun selectModel(modelId: String) = backendRegistry.selectModel(store.currentConversation.value, modelId)
+    private var nativeTerminalOpen = false
+    private var terminalBoundary = 0L
+
+    /** Invalidate deferred sends when the interactive terminal takes or releases the UI. */
+    fun setNativeTerminalOpen(open: Boolean) {
+        if (nativeTerminalOpen != open) {
+            nativeTerminalOpen = open
+            terminalBoundary++
+        }
+    }
+
     private data class SendOrigin(
         val conversationId: String?,
         val agent: AgentKind?,
         val acpProvider: String?,
         val paseo: Boolean,
         val hostKey: String,
+        val workspaceUri: String?,
+        val cloud: Boolean,
+        val terminalBoundary: Long,
         val attachmentIds: Set<String>
-    )
+    ) {
+        fun snapshot() = SendOriginSnapshot(conversationId, agent?.name, paseo, hostKey,
+            workspaceUri, acpProvider, cloud, terminalBoundary, attachmentIds)
+    }
 
     private fun currentSendOrigin(): SendOrigin {
         val conv = store.currentConversation.value
@@ -813,7 +830,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val cfg = paseoBackend.connectionConfig.value
             "${cfg.mode}:${cfg.endpoint}:${cfg.selection.hostId.orEmpty()}"
         } else {
-            "${ai.antigem.data.preferences.AuthPreferences.currentRemoteMode}:${ai.antigem.data.preferences.AuthPreferences.currentHubUrl}"
+            val runtimeKey = if (!AuthPreferences.isRemoteEndpoint() && conv?.isCloud != true) {
+                RuntimeEnvironments.current(getApplication<Application>()).identity.toString()
+            } else "external"
+            "${AuthPreferences.currentRemoteMode}:${AuthPreferences.currentHubUrl}:${AuthPreferences.currentBridgeHttpUrl}:$runtimeKey"
         }
         return SendOrigin(
             conversationId = conv?.id,
@@ -821,6 +841,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             acpProvider = conv?.acpProvider,
             paseo = paseo,
             hostKey = hostKey,
+            workspaceUri = conv?.workspaceUri,
+            cloud = conv?.isCloud == true,
+            terminalBoundary = terminalBoundary,
             attachmentIds = _attachments.value.map { it.id }.toSet()
         )
     }
@@ -837,6 +860,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         paseoTurnBehavior: String? = null,
         onOutcome: ((SendMessageResult) -> Unit)? = null
     ): SendMessageResult {
+        if (nativeTerminalOpen) {
+            agentUiHooks.onErrorMessage("请先结束原生终端交接，再发送消息。")
+            return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
+        }
         val origin = currentSendOrigin()
         val pending = uploadJobs.values.toList()
         if (pending.isEmpty() && !_isUploadingAttachment.value) {
@@ -848,21 +875,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             for (job in pending) job.join()
             _isUploadingAttachment.first { !it }
             val now = currentSendOrigin()
-            val originSnapshot = SendOriginSnapshot(
-                conversationId = origin.conversationId,
-                agentName = origin.agent?.name,
-                paseo = origin.paseo,
-                hostKey = origin.hostKey
-            )
-            val nowSnapshot = SendOriginSnapshot(
-                conversationId = now.conversationId,
-                agentName = now.agent?.name,
-                paseo = now.paseo,
-                hostKey = now.hostKey
-            )
-            if (!originSnapshot.matchesDestination(nowSnapshot)) {
+            if (nativeTerminalOpen || !origin.snapshot().matchesDestination(now.snapshot())) {
                 ai.antigem.ui.components.AppToastHelper.showToast(
-                    "已切换会话或主机，已取消自动发送以避免发错目标。",
+                    "会话、运行环境、附件或终端状态已变化，已取消自动发送，请确认后重新发送。",
                     ai.antigem.ui.components.ChatToastType.INFO
                 )
                 onOutcome?.invoke(SendMessageResult.CANCELLED_ORIGIN_CHANGED)
@@ -879,11 +894,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         paseoTurnBehavior: String? = null,
         origin: SendOrigin = currentSendOrigin()
     ): SendMessageResult {
-        val batchAttachments = if (origin.attachmentIds.isEmpty()) {
-            _attachments.value
-        } else {
-            _attachments.value.filter { it.id in origin.attachmentIds }
+        if (nativeTerminalOpen || !origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) {
+            return SendMessageResult.CANCELLED_ORIGIN_CHANGED
         }
+        val batchAttachments = _attachments.value.filter { it.id in origin.attachmentIds }
         if (content.isBlank() && batchAttachments.isEmpty()) {
             return SendMessageResult.REJECTED
         }
@@ -958,7 +972,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         origin: SendOrigin = currentSendOrigin()
     ) {
         // sent: these copies now belong to the chat, not to chips that could still be removed
-        uploadFolders.keys.removeAll(origin.attachmentIds.ifEmpty { _attachments.value.map { it.id }.toSet() })
+        uploadFolders.keys.removeAll(origin.attachmentIds)
         if (refs.none { ai.antigem.data.files.AttachedFiles.isUploadCopy(it.path) }) return
         val app = getApplication<Application>()
         if (!chatId.isNullOrBlank()) {
