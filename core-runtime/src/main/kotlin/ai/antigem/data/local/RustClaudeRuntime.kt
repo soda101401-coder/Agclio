@@ -197,6 +197,9 @@ object RustClaudeRuntime {
             .put("provider_config", JSONObject().put("host_config", config.absolutePath).put("guest_config", config.absolutePath))
         val attachmentDir = directDir(File(home, ".antigem/claude-attachments/$id"))
         plan.put("attachments", JSONObject().put("host_dir", attachmentDir.absolutePath).put("guest_dir", attachmentDir.absolutePath))
+        val shared = listOf(File(runtime.projectsPath).canonicalFile, File(home, ".antigem/uploads"), File(home, ".antigem/memory"))
+            .map { directDir(it).absolutePath }.distinct()
+        plan.put("shared_dirs", JSONArray(shared))
         for (key in listOf("model", "permission_mode", "effort", "thinking")) {
             options.optString(key).takeIf { it.isNotBlank() && !(key in setOf("model", "effort") && it == "default") }
                 ?.let { plan.put(key, it) }
@@ -330,6 +333,22 @@ object RustClaudeRuntime {
                         }
                     }
                     "logout" -> host.call("/api/local/claude/control/logout", plan(), 40)
+                    "sandbox" -> {
+                        val env = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
+                        fun executable(name: String): String? = runCatching {
+                            TermuxProcessEnvironment.resolveStdioExecutable(context, name, home, env)
+                                .takeUnless { TermuxProcessEnvironment.isGlibcExecutable(it) }?.absolutePath
+                        }.getOrNull()
+                        val temp = File(context.cacheDir, "claude-sandbox")
+                        check(temp.isDirectory || temp.mkdirs())
+                        val body = configBody.put("plan", JSONObject().put("argv_prefix", JSONArray(listOf("/system/bin/sh")))
+                            .put("cwd", home.absolutePath).put("env", JSONObject(env)))
+                            .put("temp_dir", temp.absolutePath)
+                            .put("bwrap", executable("bwrap") ?: JSONObject.NULL)
+                            .put("socat", executable("socat") ?: JSONObject.NULL)
+                            .put("shell", executable("sh") ?: JSONObject.NULL)
+                        host.call("/api/local/claude/control/sandbox", body, 25)
+                    }
                     "settings" -> remember("settings", host.call("/api/local/claude/control/settings/read", configBody))
                     "save-settings" -> {
                         val old = prior("settings")
@@ -347,7 +366,7 @@ object RustClaudeRuntime {
                         host.call("/api/local/claude/control/plugins/$action", args.getJSONObject("body").put("plan", plan()), 320)
                     }
                     "mcp-add", "mcp-remove" -> {
-                        val scope = args.optString("scope").ifBlank { "user" }
+                        val scope = args.optString("scope").ifBlank { if (operation == "mcp-add") "user" else "" }
                         val body = JSONObject().put("plan", plan()).put("name", args.getString("name")).put("scope", scope)
                         if (operation == "mcp-add") {
                             val transport = args.optString("transport", "stdio")

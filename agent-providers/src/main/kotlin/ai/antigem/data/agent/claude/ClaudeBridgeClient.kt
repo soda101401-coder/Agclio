@@ -301,7 +301,7 @@ class ClaudeBridgeClient(
         nativeManage<ClaudeCommandOutput>("mcp-add", req.cwd, org.json.JSONObject(ClaudeJson.encodeToString(req))) ?: post("/mcp", ClaudeJson.encodeToString(req))
 
     suspend fun removeMcpServer(name: String, scope: String?, cwd: String?): Result<ClaudeCommandOutput> {
-        if (!scope.isNullOrBlank()) nativeManage<ClaudeCommandOutput>("mcp-remove", cwd, org.json.JSONObject().put("name", name).put("scope", scope))?.let { return it }
+        nativeManage<ClaudeCommandOutput>("mcp-remove", cwd, org.json.JSONObject().put("name", name).put("scope", scope.orEmpty()))?.let { return it }
         val q = buildString {
             append("/mcp?name=").append(java.net.URLEncoder.encode(name, "UTF-8"))
             scope?.let { append("&scope=").append(it) }
@@ -323,7 +323,8 @@ class ClaudeBridgeClient(
     suspend fun saveAttachment(sessionId: String, name: String, mimeType: String, base64: String): Result<ClaudeSavedAttachment> =
         call(Request.Builder().url(url("/attachments")).post(ClaudeJson.encodeToString(ClaudeAttachmentSave(sessionId, name, mimeType, base64)).toRequestBody(jsonType)).build(), slowClient)
 
-    suspend fun sandbox(): Result<ClaudeSandboxInfo> = call(Request.Builder().url(url("/sandbox")).get().build(), slowClient)
+    suspend fun sandbox(): Result<ClaudeSandboxInfo> = nativeManage<ClaudeSandboxInfo>("sandbox")
+        ?: call(Request.Builder().url(url("/sandbox")).get().build(), slowClient)
 
     /** action: install | update */
     suspend fun startCliJob(action: String): Result<ClaudeCliJobResponse> = post("/cli/$action")

@@ -72,6 +72,7 @@ struct Launch {
     // Host mapping of the native project transcript directory, never inferred from guest cwd.
     transcript_dir: Option<PathBuf>,
     attachments: Option<feedback::AttachmentMapping>,
+    #[serde(default)] shared_dirs: Vec<PathBuf>,
     provider_config: Option<native_storage::ProviderMapping>,
 }
 
@@ -86,7 +87,7 @@ impl Launch {
         let mut argv = self.argv_prefix.clone();
         argv.extend(["-p", "--input-format", "stream-json", "--output-format", "stream-json",
             "--verbose", "--permission-prompt-tool", "stdio", "--include-partial-messages",
-            "--replay-user-messages", "--setting-sources=user,project,local"]
+            "--replay-user-messages", "--setting-sources=user,project,local","--thinking-display","summarized"]
             .into_iter().map(str::to_owned));
         if let Some(source)=&self.fork_from {
             if self.resume || !valid_session(source) || source.eq_ignore_ascii_case(id) {
@@ -105,6 +106,11 @@ impl Launch {
         }
         if let Some(mapping)=&self.attachments {
             argv.extend(["--add-dir".into(),mapping.guest_path(id)?]);
+        }
+        if self.shared_dirs.len()>8{return Err(invalid("Too many Claude shared directories"));}
+        for dir in &self.shared_dirs {
+            if !dir.is_absolute()||dir.components().any(|c|matches!(c,std::path::Component::ParentDir))||!dir.is_dir(){return Err(invalid("Invalid Claude shared directory mapping"));}
+            argv.extend(["--add-dir".into(),dir.to_str().ok_or_else(||invalid("Invalid Claude shared directory"))?.to_owned()]);
         }
         if let Some(settings)=settings { argv.extend(["--settings".into(),settings.into()]); }
         if let Some(model) = &self.model {

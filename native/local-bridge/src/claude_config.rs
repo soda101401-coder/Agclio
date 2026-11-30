@@ -70,9 +70,9 @@ fn mcp_config(value:&Value)->io::Result<()> {
 async fn mcp_action(host:ControlHost,action:String,req:Mcp)->io::Result<Value> {
     let _permit=permit(&host)?;
     if !name(&req.name) {return Err(invalid("Invalid MCP server name"));}
-    let scope=scope(&req.scope)?;
     match action.as_str() {
         "add"=>{
+            let scope=scope(if req.scope.is_empty(){"user"}else{&req.scope})?;
             let config=req.config.as_ref().ok_or_else(||invalid("MCP config required"))?;
             mcp_config(config)?;
             let input=serde_json::to_vec(config)?;
@@ -84,7 +84,10 @@ async fn mcp_action(host:ControlHost,action:String,req:Mcp)->io::Result<Value> {
         }
         "remove"=>{
             if req.config.is_some() {return Err(invalid("Unexpected MCP configuration"));}
-            let (code,_)=cli(&host,&req.plan,&["mcp","remove",&req.name,"--scope",scope],Duration::from_secs(60)).await?;
+            let mut args=vec!["mcp","remove"];
+            if !req.scope.is_empty(){args.extend(["--scope",scope(&req.scope)?]);}
+            args.extend(["--",&req.name]);
+            let (code,_)=cli(&host,&req.plan,&args,Duration::from_secs(60)).await?;
             if code!=0 {return Err(invalid("Native MCP removal failed"));}
         }
         _=>return Err(invalid("Unsupported MCP action")),
@@ -253,16 +256,79 @@ async fn settings_patch(State(host):State<ControlHost>,Json(req):Json<SettingsPa
         tokio::task::spawn_blocking(move || settings_write(req)).await.map_err(|_|invalid("Settings write stopped"))?
     }).await)
 }
-async fn sandbox(State(host):State<ControlHost>,Json(req):Json<SettingsLocation>)->Response {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SandboxProbe {
+    config_dir:PathBuf,
+    plan:Plan,
+    bwrap:Option<PathBuf>,
+    socat:Option<PathBuf>,
+    shell:Option<PathBuf>,
+    temp_dir:PathBuf,
+}
+struct ProbeDir(PathBuf);
+impl Drop for ProbeDir {
+    fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}
+}
+async fn sandbox(State(host):State<ControlHost>,Json(req):Json<SandboxProbe>)->Response {
     outcome(tokio::spawn(async move {
         let _permit=permit(&host)?;
-        tokio::task::spawn_blocking(move || {
-            let path=settings_path(&req.config_dir)?;
-            let (settings,_)=read_settings(&path)?;
-            Ok(json!({"success":true,"enabled":settings["sandbox"]["enabled"].as_bool().unwrap_or(false),
-                "available":false,"verified":false,
-                "reason":"User configuration only; runtime namespace and filesystem isolation not verified"}))
-        }).await.map_err(|_|invalid("Sandbox configuration read stopped"))?
+        let path=settings_path(&req.config_dir)?;
+        let (settings,_)=read_settings(&path)?;
+        let enabled=settings["sandbox"]["enabled"].as_bool().unwrap_or(false);
+        let mut result=json!({"success":true,"enabled":enabled,"available":false,"verified":false});
+        let evidence=async {
+            let executable=|p:Option<&PathBuf>,reason:&'static str|->io::Result<PathBuf>{
+                let p=p.ok_or_else(||invalid(reason))?;
+                if !p.is_absolute()||!p.is_file(){return Err(invalid(reason));}
+                Ok(p.clone())
+            };
+            let bwrap=executable(req.bwrap.as_ref(),"bubblewrap (bwrap) is not installed")?;
+            executable(req.socat.as_ref(),"socat is not installed")?;
+            let shell=executable(req.shell.as_ref(),"Runtime shell is unavailable")?;
+            let temp=std::fs::canonicalize(&req.temp_dir)?;
+            if !temp.is_dir(){return Err(invalid("Sandbox diagnostic directory unavailable"));}
+            let dir=temp.join(format!("agclio-claude-sandbox-{}",generation()));
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+            let fixture=ProbeDir(dir);
+            let canary=fixture.0.join("canary");
+            let mut file=std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&canary)?;
+            file.write_all(b"original")?;drop(file);
+            let mount=std::fs::read_link("/proc/self/ns/mnt")?;
+            let net=std::fs::read_link("/proc/self/ns/net")?;
+            let str_path=|p:&FsPath|p.to_str().map(str::to_owned).ok_or_else(||invalid("Invalid sandbox diagnostic path"));
+            let dir=str_path(&fixture.0)?;
+            let canary_str=str_path(&canary)?;
+            let shell=str_path(&shell)?;
+            let mount=str_path(&mount)?;
+            let net=str_path(&net)?;
+            let mut plan=req.plan;
+            plan.argv_prefix=vec![str_path(&bwrap)?];
+            // Identical disposable boundary test to legacy Go; use the
+            // actual runtime shell instead of assuming /bin/sh on Android.
+            let script=r#"set -eu
+test "$(cat "$1")" = original
+if (printf changed > "$1") 2>/dev/null; then exit 11; fi
+mnt="$(readlink /proc/self/ns/mnt)"
+net="$(readlink /proc/self/ns/net)"
+test -n "$mnt"
+test "$mnt" != "$2"
+test -n "$net"
+test "$net" != "$3"
+printf agclio-boundary"#;
+            let (code,out)=cli(&host,&plan,&["--die-with-parent","--ro-bind","/","/","--dev","/dev","--proc","/proc",
+                "--unshare-net","--ro-bind",&dir,&dir,"--",&shell,"-c",script,"agclio",&canary_str,&mount,&net],Duration::from_secs(15)).await?;
+            if code!=0||out.as_slice()!=b"agclio-boundary"||std::fs::read(&canary)?!=b"original"{
+                return Err(invalid("bubblewrap read-only or namespace behavior could not be verified"));
+            }
+            Ok::<_,io::Error>(())
+        }.await;
+        match evidence{
+            Ok(())=>{result["available"]=json!(true);result["verified"]=json!(true);},
+            Err(e)=>result["reason"]=json!(e.to_string()),
+        }
+        Ok(result)
     }).await)
 }
 fn outcome(result:Result<io::Result<Value>,tokio::task::JoinError>)->Response {
