@@ -294,3 +294,53 @@ pub fn query(directory: &Path) -> io::Result<Snapshot> {
     snapshot.cleanup_confirmed = snapshot.cleanup_confirmed && inactive;
     Ok(snapshot)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::DirBuilderExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    struct Fixture { base: PathBuf, record: PathBuf }
+    impl Fixture {
+        fn new() -> Self {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+            let base = std::env::temp_dir().join(format!("agclio-seal-{}-{now}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            let base = {
+                fs::DirBuilder::new().mode(0o700).create(&base).unwrap();
+                base.canonicalize().unwrap()
+            };
+            let root = base.join("files/runtime-stdio");
+            fs::DirBuilder::new().recursive(true).mode(0o700).create(&root).unwrap();
+            let record = root.join("0123456789abcdef0123456789abcdef");
+            fs::DirBuilder::new().mode(0o700).create(&record).unwrap();
+            fs::write(record.join("environment-use"), b"fixture").unwrap();
+            Self { base, record }
+        }
+    }
+    impl Drop for Fixture { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.base); } }
+
+    #[test]
+    fn sealed_execution_cannot_be_claimed() {
+        let f = Fixture::new();
+        seal_unstarted(&f.record, "stdio-v1").unwrap();
+        let receipt = query(&f.record).unwrap();
+        assert!(receipt.cleanup_confirmed && receipt.lease_inactive);
+        assert!(receipt.phase == Phase::Cancelled && receipt.exit_code == Some(143));
+        assert!(Registration::claim(&f.record, "stdio-v1").is_err());
+    }
+
+    #[test]
+    fn seal_never_overwrites_active_or_partial_registration() {
+        let f = Fixture::new();
+        let lease = OpenOptions::new().read(true).write(true).create_new(true)
+            .mode(0o600).open(f.record.join("lease")).unwrap();
+        assert!(lock(&lease, libc::LOCK_EX).unwrap());
+        assert!(seal_unstarted(&f.record, "stdio-v1").is_err());
+        drop(lease);
+        fs::write(f.record.join("status.tmp"), b"partial").unwrap();
+        assert!(seal_unstarted(&f.record, "stdio-v1").is_err());
+        assert!(!f.record.join("status.json").exists());
+    }
+}
