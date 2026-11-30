@@ -41,6 +41,18 @@ class NativeInventoryTests(unittest.TestCase):
                              for e in result["static_failures"]))
         self.assertTrue(any("libagclio_codex_cloud.so" in e for e in result["static_failures"]))
 
+    def test_formal_inventory_rejects_raw_retired_bridge_assets(self):
+        paths = ("assets/bin/agy_ide_bridge", "assets/bin/agy_ide_bridge_linux")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as out:
+            for path in paths:
+                out.writestr(path, b"old")
+            out.writestr("assets/bin/go", b"user tool")
+        with zipfile.ZipFile(buf) as apk:
+            result = audit(apk)
+        retired = [e for e in result["static_failures"] if "Retired local Go Bridge asset" in e]
+        self.assertEqual(sorted(retired), sorted("Retired local Go Bridge asset in APK: " + path for path in paths))
+
     def test_stored_executable_is_not_extracted_packaging_contract(self):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as out:

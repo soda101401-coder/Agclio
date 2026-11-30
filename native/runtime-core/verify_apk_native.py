@@ -34,7 +34,11 @@ GO = {
     "assets/bin/agy_ide_bridge.xz": "android-go",
     "assets/bin/agy_ide_bridge_linux.xz": "guest-go",
 }
-RETIRED_BRIDGE_ASSETS = set(GO) | {"assets/bin/agy_ide_bridge.sha256"}
+RETIRED_BRIDGE_ASSETS = set(GO) | {
+    "assets/bin/agy_ide_bridge",
+    "assets/bin/agy_ide_bridge_linux",
+    "assets/bin/agy_ide_bridge.sha256",
+}
 # Historical APKs can still be inspected explicitly; formal ARM64 APKs must not contain the retired bridge.
 MAX_ELF = 128 * 1024 * 1024
 GUEST_ARCHIVE = "assets/glibc-min-arm64.tar.xz"
