@@ -471,13 +471,20 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
      * OpenCode's live events (every session), reconnecting until the collector stops. [onConnected] runs after each
      * (re)connection so the caller can resync what it may have missed.
      */
-    fun events(onConnected: suspend () -> Unit, onDisconnected: suspend (Throwable?) -> Unit): Flow<JsonObject> = flow {
+    fun events(onConnected: suspend (McpLocation) -> Unit, onDisconnected: suspend (Throwable?) -> Unit): Flow<JsonObject> = flow {
         var backoff = 1_000L
         while (currentCoroutineContext().isActive) {
             var failure: Throwable? = null
             try {
-                val req = Request.Builder().url(url("/x/event")).header("Accept", "text/event-stream").get().build()
-                val call = if (usesRustRuntime()) directStreamClient.newCall(directRequest(req, nativeSession()))
+                // Capture the exact generation that owns the stream, including cold starts.
+                val native = usesRustRuntime()
+                val binding = if (native) nativeSession() else null
+                val location = mcpLocation(null)
+                check(location.native == native && location.connection == binding) { "OpenCode 事件连接已变化。" }
+                checkLocation(location, requireRunning = true)
+                val req = Request.Builder().url("${location.base}/api/opencode/x/event")
+                    .header("Accept", "text/event-stream").get().build()
+                val call = if (binding != null) directStreamClient.newCall(directRequest(req, binding))
                     else streamClient.newCall(req)
                 readCall(call) { resp ->
                     if (resp.code == 503 && resp.peekBody(4096).string().contains("\"disabled\":true")) {
@@ -486,7 +493,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
                     val source = resp.body?.source() ?: error("响应为空")
                     backoff = 1_000L
-                    onConnected()
+                    checkLocation(location, requireRunning = true)
+                    onConnected(location)
                     val data = StringBuilder()
                     while (currentCoroutineContext().isActive) {
                         val line = source.readUtf8Line() ?: break

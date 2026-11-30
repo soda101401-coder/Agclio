@@ -193,6 +193,7 @@ class OpenCodeChatBackend(
         val unavailable: Boolean = false, val busyId: String? = null)
     private val _nativeInbox = MutableStateFlow(NativeInboxState())
     val nativeInbox = _nativeInbox.asStateFlow()
+    private var eventScope: OpenCodeBridgeClient.McpLocation? = null
     private var permissionScope: OpenCodeBridgeClient.McpLocation? = null
     private var formScope: OpenCodeBridgeClient.McpLocation? = null
     private val pendingInteractionRequests = HashSet<Pair<String, String>>()
@@ -500,10 +501,12 @@ class OpenCodeChatBackend(
         }
         eventsJob = backendScope.launch(worker) {
             client.events(
-                onConnected = {
+                onConnected = { scope ->
                     withContext(worker) {
                         connected = true
+                        eventScope = scope
                         _mcpRevision.value += 1
+                        _nativePluginRevision.value += 1
                         if (_state.value != OpenCodeState.READY) refreshStatus()
                         resync()
                     }
@@ -511,6 +514,7 @@ class OpenCodeChatBackend(
                 onDisconnected = { e ->
                     withContext(worker) {
                         connected = false
+                        eventScope = null
                         permissionScope = null
                         formScope = null
                         _mcpRevision.value += 1
@@ -562,6 +566,8 @@ class OpenCodeChatBackend(
         _sessionUsage.value = SessionUsageSummary.EMPTY
         backendScope.launch(worker) {
             attachedId = null
+            permissionScope = null
+            formScope = null
             transcript.reset("")
             _messages.value = emptyList()
         }
@@ -945,6 +951,8 @@ class OpenCodeChatBackend(
         _sessionUsage.value = SessionUsageSummary.EMPTY
         backendScope.launch(worker) {
             attachedId = id
+            permissionScope = null
+            formScope = null
             transcript.reset(id)
             emitNow()
         }
@@ -975,6 +983,8 @@ class OpenCodeChatBackend(
         _messages.value = emptyList()
         backendScope.launch(worker) {
             attachedId = id
+            permissionScope = null
+            formScope = null
             transcript.reset(id)
             synchronized(created) { created.add(id) }
             reload(id)
@@ -983,9 +993,9 @@ class OpenCodeChatBackend(
     }
 
     /** Loads the chat's messages, pending approvals and questions from OpenCode (on [worker]). */
-    private suspend fun reload(id: String) {
+    private suspend fun reload(id: String, capturedScope: OpenCodeBridgeClient.McpLocation? = null) {
         val reloadStartedAt = System.nanoTime()
-        val scope = client.mcpLocation(null)
+        val scope = capturedScope ?: client.mcpLocation(null)
         val history = client.readCursorPages("/session/$id/message?limit=200&order=desc", scope, 10)
             .getOrElse { e ->
                 if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
@@ -1088,6 +1098,8 @@ class OpenCodeChatBackend(
         backendScope.launch(worker) {
             if (attachedId != conv.id) {
                 attachedId = conv.id
+                permissionScope = null
+                formScope = null
                 transcript.reset(conv.id)
             }
             // OpenCode was still replying in this chat: the message waits in its queue (its checkpoint is mid-turn)
@@ -1555,6 +1567,7 @@ class OpenCodeChatBackend(
             val scope = permissionScope
             if (scope == null || !isCurrentNativeSession(sid) || decision !in setOf("once", "always", "reject")) {
                 _toasts.tryEmit("审批状态尚未同步，请刷新后再操作。")
+                if (isCurrentNativeSession(sid)) reload(sid)
                 return@launch
             }
             val key = sid to requestId
@@ -1578,7 +1591,7 @@ class OpenCodeChatBackend(
                 _toasts.tryEmit("审批结果未确认：${e.message}。请检查状态，不会自动重试。")
             } finally {
                 pendingInteractionRequests.remove(key)
-                if (isCurrentNativeSession(sid) && permissionScope == scope) reload(sid)
+                if (isCurrentNativeSession(sid) && permissionScope == scope) reload(sid, scope)
             }
         }
     }
@@ -1638,6 +1651,7 @@ class OpenCodeChatBackend(
         val scope = formScope
         if (scope == null || !isCurrentNativeSession(sid)) {
             _toasts.tryEmit("表单状态尚未同步，请刷新后再操作。")
+            if (isCurrentNativeSession(sid)) reload(sid)
             return
         }
         val key = sid to form.id
@@ -1664,7 +1678,7 @@ class OpenCodeChatBackend(
             _toasts.tryEmit("表单操作未确认：${e.message}。请检查状态，不会自动重试。")
         } finally {
             pendingInteractionRequests.remove(key)
-            if (isCurrentNativeSession(sid) && formScope == scope) reload(sid)
+            if (isCurrentNativeSession(sid) && formScope == scope) reload(sid, scope)
         }
     }
 
@@ -1852,6 +1866,10 @@ class OpenCodeChatBackend(
             startWatchdog()
         }
         val changed = transcript.apply(type, d)
+        // First-turn interactions may arrive before any history reload.
+        // The event stream's actual binding, not the currently selected server, owns them.
+        if (changed && type == "permission.asked") permissionScope = eventScope
+        if (changed && type == "form.created") formScope = eventScope
         when (type) {
             "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted" -> {
                 emitNow()

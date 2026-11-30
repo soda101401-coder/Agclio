@@ -105,3 +105,5 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 ## 阶段二十：协议收口与交互确认
 
 对照官方 session、permission、form、config 协议及社区 OC2 validate_openapi，将现有会话更新/删除/分叉、模型与 Agent 切换、命令、表单、配置读取和标题生成纳入原生能力检查。审批与表单依赖原生读取的服务代次，发送前重新核对待处理记录与当前会话，同一请求本地防重复提交，成功后才移除，失败重新同步而非自动重试。当前 config.get 返回从低到高优先级的配置文档列表，按官方 Config.latest 读取 compaction/warming，保留旧对象兼容；新版 config.update 仅支持 shell，不再发送旧 warming patch 或乐观报告成功。参考 https://github.com/anomalyco/opencode/blob/dev/packages/core/src/config.ts 与 https://github.com/anomalyco/opencode/blob/dev/packages/protocol/src/groups/config.ts 。仍无跨客户端原子 CAS；未构建、未运行测试。独立 glibc Linux 的 OpenCode 专属 Go manager 已退役，Termux、其他旧环境及远程仍保留旧路径；公共服务不在本专项删除范围。
+
+阶段二十静态复核：Permission 原本不是 data class，重新读取的审批对象不能按值匹配，改为结构相等；SSE 建立时捕获并校验实际原生连接代次，首轮新会话的审批/表单事件可直接建立来源绑定；切换会话清除旧绑定，响应后的历史恢复固定原来源。未执行构建或测试。

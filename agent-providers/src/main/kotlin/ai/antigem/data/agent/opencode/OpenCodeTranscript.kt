@@ -125,7 +125,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
         var local = false
     }
 
-    class Permission(
+    data class Permission(
         val id: String,
         val sessionId: String,
         val action: String,
