@@ -42,8 +42,8 @@ object RustPublicServices {
         }
     }
 
-    // The persistence owner/lease contract is still Linux-specific. Never
-    // infer persistence ownership from public file service availability.
+    // Persistence selection is independent of the public file service. A
+    // legacy bridge still owns its store until an explicit verified handoff.
     private fun managesPersistence(context: Context): Boolean =
         LocalServerManager.rustHostAvailable(context) && !LocalServerManager.hasServerScript(context) &&
             when (val runtime = RuntimeEnvironments.current(context)) {
@@ -152,7 +152,7 @@ object RustPublicServices {
             throw IOException("历史存储环境已切换，请重试。")
         if (termux && "termux-persistence-scope-v1" !in session.capabilities) throw IOException("Rust 宿主缺少 Termux 存储能力。")
         if (checkpoint && operation == "restore") {
-            if (termux) throw IOException("Termux 文件恢复仍需要运行时所有权协调，请使用兼容服务。")
+            if (termux) throw IOException("Termux 的 Rust 文件恢复尚未开放；请在支持恢复的运行环境中操作，或使用现有兼容 Bridge。")
             if ("checkpoint-restore-idle-v1" !in session.capabilities)
                 throw IOException("Rust 宿主缺少安全恢复能力。")
             // Prepare all known lease directories before Rust takes exclusive

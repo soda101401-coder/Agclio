@@ -260,3 +260,5 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 ### Termux 公共持久化兼容路径
 
 Rust Host 支持固定 app-private home、HOME inode/dev 核对和 Termux 原生 env/Git 监督执行，保留 native 项目路径/hash；无 Go 且显式选择 Rust Termux 后端时可路由 Memory/历史及 Checkpoint 非恢复操作。Termux 不参与独立 Linux 排他执行租约，故不虚构安全恢复能力：Termux 有 Go 的生产路径继续保留旧恢复服务，未开启 Go 禁用开关。无 Go Termux restore 明确拒绝，待实际统一执行所有权验收。原生 Memory 并行开发的 provenance/revision 校验保留。未构建、未运行测试。
+
+构建前收口：Termux 存储不依赖独立 Linux lease 目录存在；未开放的 Termux restore 明确返回 501，保留旧 Go 环境完整兼容路径。此处不将 Go 产物删除或无条件开启禁用开关，避免构建后丢失现有恢复功能。新增固定 Termux HOME fixture（未执行）。

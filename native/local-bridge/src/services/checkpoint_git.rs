@@ -1,5 +1,5 @@
-//! Go-compatible shadow Git checkpoints. Standalone execution only: the
-//! Android host must first bind Git's guest HOME, project and binary.
+//! Go-compatible shadow Git checkpoints. Android host execution uses an
+//! explicitly bound runtime Git, HOME and shared project tree.
 use super::*;
 use std::{io::Read, process::{Command, Stdio}, os::unix::process::CommandExt, time::{Duration,Instant}};
 

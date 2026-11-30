@@ -112,9 +112,6 @@ pub(in crate::services) fn with_scope<T>(state:&SharedStoreState,headers:&Header
     let id=headers.get(HEADER).and_then(|v|v.to_str().ok())
         .filter(|v|*v=="termux"||distro(v)).ok_or_else(||invalid("explicit persistence environment required"))?;
     let _guard=ENVIRONMENT_GATE.lock().map_err(|_|io::Error::other("environment gate poisoned"))?;
-    let lease_root=PathBuf::from(std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
-        .ok_or_else(||io::Error::other("persistence lease root not configured"))?);
-    direct_directory(&lease_root)?;
     if id=="termux" {
         // Termux has no independent Linux execution lease. Never advertise
         // exclusive restore safety for its uncoordinated external processes.
@@ -127,6 +124,9 @@ pub(in crate::services) fn with_scope<T>(state:&SharedStoreState,headers:&Header
         }
         return action(&SharedStoreState{home_dir:home});
     }
+    let lease_root=PathBuf::from(std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
+        .ok_or_else(||io::Error::other("persistence lease root not configured"))?);
+    direct_directory(&lease_root)?;
     let lease_dir=lease_root.join(id);
     direct_directory(&lease_dir)?;
     // Shared reads/writes exclude maintenance. Restore excludes all known
@@ -151,6 +151,9 @@ mod tests{
     fn guest_mapping_never_uses_host_home_or_other_distro(){
         let temp=tempfile::tempdir().unwrap();
         let root=temp.path().canonicalize().unwrap();
+        let termux=root.join("home");
+        fs::create_dir(&termux).unwrap();
+        assert_eq!(guest_home(&root,"termux").unwrap(),termux);
         let home=root.join("linux-runtimes/agclio-test/rootfs/root");
         fs::create_dir_all(&home).unwrap();
         assert_eq!(guest_home(&root,"agclio-test").unwrap(),home);
