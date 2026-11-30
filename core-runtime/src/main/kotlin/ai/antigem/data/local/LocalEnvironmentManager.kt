@@ -318,6 +318,23 @@ object LocalEnvironmentManager {
         return moveDirectory(backupDir, prefixDir)
     }
 
+    /** Directory publication and rollback must not race a live Rust/PTY
+     * owner. Reuse the existing cross-process maintenance contract. */
+    private fun withTermuxPrefixMaintenance(context: Context, operation: () -> Boolean): Boolean {
+        return try {
+            LinuxEnvironmentLease.recoverTermuxTickets(context)
+            LinuxEnvironmentLease.maintenanceDirectory(
+                LinuxEnvironmentLease.prepareTermuxPersistenceLease(context)
+            ).use { operation() }
+        } catch (failure: Exception) {
+            Log.w(TAG, "Termux prefix maintenance refused: ${failure.message}", failure)
+            false
+        }
+    }
+
+    private fun rollbackInstalledPrefix(context: Context, prefix: File, backup: File): Boolean =
+        withTermuxPrefixMaintenance(context) { rollbackPrefixSwap(prefix, backup) }
+
     private const val NOTIFICATION_CHANNEL_ID = "antigem_bootstrap_install"
     private const val NOTIFICATION_ID = 4096
     @Volatile
@@ -1799,8 +1816,10 @@ $builtInCase            |    *)
                     return@withContext false
                 }
                 log("Staged environment verified ($stagedSizeStr); swapping into usr/ with rollback backup...")
-                if (!swapStagedPrefixIntoPlace(prefixDir, stagingDir, backupDir)) {
-                    val errorMsg = "无法切换新运行环境，已保留原有运行环境与用户数据。"
+                if (!withTermuxPrefixMaintenance(appContext) {
+                        swapStagedPrefixIntoPlace(prefixDir, stagingDir, backupDir)
+                    }) {
+                    val errorMsg = "无法切换运行环境。请停止正在运行的 Termux 任务或确认旧进程已退出后重试；保留现有数据。"
                     log("❌ $errorMsg")
                     stagingDir.deleteRecursively()
                     updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_failed), errorMsg, -2, ongoing = false, force = true)
@@ -1836,7 +1855,7 @@ $builtInCase            |    *)
             if (installedSize < 5 * 1024 * 1024L) {
                 val errorMsg = appContext.getString(R.string.notification_rootfs_verify_size, installedSizeStr)
                 log("❌ $errorMsg")
-                if (swappedFromBackup && rollbackPrefixSwap(prefixDir, backupDir)) {
+                if (swappedFromBackup && rollbackInstalledPrefix(appContext, prefixDir, backupDir)) {
                     log("↩ Rolled back to previous working usr/ after size check failure")
                 } else if (!hadExistingInstall) {
                     cleanupFailedInstall(appContext, authPreferences)
@@ -1859,7 +1878,7 @@ $builtInCase            |    *)
             if (testRes.exitCode != 0 || !testRes.output.lineSequence().any { it.trim() == "GEMINI_LOCAL_TOOLS_OK" }) {
                 val errorMsg = appContext.getString(R.string.notification_rootfs_verify_shell_failed, testRes.output)
                 log("❌ $errorMsg")
-                if (swappedFromBackup && rollbackPrefixSwap(prefixDir, backupDir)) {
+                if (swappedFromBackup && rollbackInstalledPrefix(appContext, prefixDir, backupDir)) {
                     log("↩ Rolled back to previous working usr/ after shell verification failure")
                 } else if (!hadExistingInstall) {
                     cleanupFailedInstall(appContext, authPreferences)
@@ -1912,7 +1931,7 @@ $builtInCase            |    *)
             if (stagingDir.exists()) {
                 stagingDir.deleteRecursively()
             }
-            if (swappedFromBackup && rollbackPrefixSwap(prefixDir, backupDir)) {
+            if (swappedFromBackup && rollbackInstalledPrefix(appContext, prefixDir, backupDir)) {
                 log("↩ Rolled back to previous working usr/ after unexpected installation error")
             } else if (!hadExistingInstall) {
                 cleanupFailedInstall(appContext, authPreferences)

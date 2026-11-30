@@ -141,6 +141,25 @@ class RuntimeManifestAndInstallModeTest {
     }
 
     @Test
+    fun stagedSwapRefusesToOverwritePendingRollback() {
+        val root = Files.createTempDirectory("agclio-pending-rollback").toFile()
+        try {
+            val prefix = File(root, "usr").apply { mkdir() }
+            val staging = File(root, "usr.staging").apply { mkdir() }
+            val rollback = File(root, "usr.rollback").apply { mkdir() }
+            File(prefix, "current").writeText("current")
+            File(staging, "candidate").writeText("candidate")
+            File(rollback, "previous").writeText("previous")
+            assertFalse(LocalEnvironmentManager.swapStagedPrefixIntoPlace(prefix, staging, rollback))
+            assertEquals("current", File(prefix, "current").readText())
+            assertEquals("candidate", File(staging, "candidate").readText())
+            assertEquals("previous", File(rollback, "previous").readText())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun verifiesFileSha256() {
         val tempFile = Files.createTempFile("antigem-sha-test", ".bin").toFile()
         try {
