@@ -33,7 +33,7 @@ impl Plan {
     async fn control(&self,core:&FsPath)->io::Result<Instance> {
         let frame=self.frame(&["-p","--input-format","stream-json","--output-format","stream-json",
             "--verbose","--no-session-persistence","--setting-sources=user,project,local"])?;
-        Instance::spawn(core,self.cwd.clone(),frame,None,None).await
+        Instance::spawn(core,self.cwd.clone(),frame,None,None,None).await
     }
 }
 

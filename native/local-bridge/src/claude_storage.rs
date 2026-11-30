@@ -1,0 +1,309 @@
+//! Claude-specific native files. Preserve legacy provider metadata and native
+//! CLAUDE.md/auto-memory; shared application memory is a different service.
+use super::*;
+use sha2::{Digest,Sha256};
+use std::io::{Read,Write};
+use std::os::unix::fs::OpenOptionsExt;
+
+const LIMIT:u64=2*1024*1024;
+fn root(path:&FsPath)->io::Result<PathBuf>{
+    if !path.is_absolute(){return Err(invalid("Absolute native directory mapping required"));}
+    let p=std::fs::canonicalize(path)?;
+    if !p.is_dir(){return Err(invalid("Native directory missing"));}
+    Ok(p)
+}
+fn file_bytes(path:&FsPath)->io::Result<Option<Vec<u8>>>{
+    let f=match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(path){
+        Ok(f)=>f,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(None),Err(e)=>return Err(e)
+    };
+    if !f.metadata()?.is_file(){return Err(invalid("Native data is not a regular file"));}
+    let mut bytes=Vec::new();f.take(LIMIT+1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64>LIMIT{return Err(invalid("Native data exceeds limit"));}
+    Ok(Some(bytes))
+}
+fn revision(bytes:Option<&[u8]>)->String{
+    bytes.map(|v|hex::encode(Sha256::digest(v))).unwrap_or_else(||"missing".into())
+}
+fn write_revision(path:&FsPath,expected:&str,bytes:&[u8])->io::Result<String>{
+    if bytes.len() as u64>LIMIT{return Err(invalid("Native data exceeds limit"));}
+    if revision(file_bytes(path)?.as_deref())!=expected{return Err(invalid("Native file revision changed"));}
+    let dir=path.parent().ok_or_else(||invalid("Native parent missing"))?;
+    let temp=dir.join(format!(".agclio-native-{}-{}.tmp",std::process::id(),generation()));
+    let mut f=std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&temp)?;
+    let result=(||{
+        f.write_all(bytes)?;f.sync_all()?;drop(f);
+        if revision(file_bytes(path)?.as_deref())!=expected{return Err(invalid("Native file changed during save"));}
+        std::fs::rename(&temp,path)?;
+        std::fs::File::open(dir)?.sync_all()?;
+        Ok(revision(Some(bytes)))
+    })();
+    if result.is_err(){let _=std::fs::remove_file(&temp);}
+    result
+}
+fn catalog(dir:&FsPath)->io::Result<(Value,String)>{
+    let bytes=file_bytes(&dir.join("agy_providers.json"))?;
+    let mut value:Value=match &bytes{
+        Some(b)=>serde_json::from_slice(b)?,
+        None=>json!({"providers":[],"sessions":{}})
+    };
+    if !value.is_object(){return Err(invalid("Invalid legacy Claude provider catalog"));}
+    if value["providers"].is_null(){value["providers"]=json!([]);}
+    if value["sessions"].is_null(){value["sessions"]=json!({});}
+    if !value["providers"].is_array()||!value["sessions"].is_object(){return Err(invalid("Invalid legacy Claude provider catalog"));}
+    let mut ids=BTreeSet::new();
+    for p in value["providers"].as_array().unwrap(){
+        let id=p["id"].as_str().filter(|s|provider_id(s)).ok_or_else(||invalid("Invalid legacy provider identity"))?;
+        if !ids.insert(id){return Err(invalid("Duplicate legacy provider identity"));}
+    }
+    Ok((value,revision(bytes.as_deref())))
+}
+fn provider_id(s:&str)->bool{
+    !s.is_empty()&&s.len()<=40&&s.bytes().next().is_some_and(|b|b.is_ascii_lowercase()||b.is_ascii_digit())
+        &&s.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-')
+}
+fn model_id(s:&str)->bool{
+    !s.is_empty()&&s.len()<=512&&!s.starts_with('-')&&!s.chars().any(|c|c.is_whitespace()||c.is_control())
+}
+fn endpoint(s:&str)->io::Result<url::Url>{
+    let u=url::Url::parse(s).map_err(|_|invalid("Invalid gateway URL"))?;
+    // Plain HTTP only for local loopback: do not forward a stored key over a cleartext network.
+    if u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||u.query().is_some()
+        || !(u.scheme()=="https"||(u.scheme()=="http"&&matches!(u.host_str(),Some("localhost"|"127.0.0.1"|"[::1]")))){
+        return Err(invalid("Gateway requires HTTPS or loopback HTTP"));
+    }
+    Ok(u)
+}
+fn clean_string(v:&Value)->io::Result<&str>{
+    v.as_str().filter(|s|!s.chars().any(char::is_control)).ok_or_else(||invalid("Invalid provider string"))
+}
+fn validate_provider(p:&Value)->io::Result<()>{
+    if !p.is_object()||!p["id"].as_str().is_some_and(provider_id)||!p["name"].as_str().is_some_and(|s|!s.trim().is_empty()&&s.len()<=256){
+        return Err(invalid("Invalid Claude provider"));
+    }
+    endpoint(clean_string(&p["base_url"])?)?;
+    if let Some(u)=p["models_url"].as_str().filter(|s|!s.is_empty()){endpoint(u)?;}
+    let key=clean_string(&p["api_key"])?;
+    if key.trim().is_empty()||key.len()>16384{return Err(invalid("Provider credential required"));}
+    if !matches!(p["auth_mode"].as_str().unwrap_or("bearer"),""|"bearer"|"x-api-key"){return Err(invalid("Invalid provider authentication mode"));}
+    if let Some(models)=p.get("models").filter(|v|!v.is_null()){
+        let models=models.as_array().ok_or_else(||invalid("Invalid provider model list"))?;
+        let mut ids=BTreeSet::new();
+        if models.len()>4096{return Err(invalid("Provider model list exceeds limit"));}
+        for m in models {
+            let id=m["id"].as_str().filter(|s|model_id(s)).ok_or_else(||invalid("Invalid provider model id"))?;
+            if !ids.insert(id){return Err(invalid("Duplicate provider model"));}
+        }
+    }
+    if let Some(headers)=p.get("headers").filter(|v|!v.is_null()){
+        let headers=headers.as_object().ok_or_else(||invalid("Invalid provider headers"))?;
+        for (k,v) in headers{
+            if k.is_empty()||!k.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-')||matches!(k.to_ascii_lowercase().as_str(),"authorization"|"x-api-key"|"host"){
+                return Err(invalid("Invalid or conflicting gateway header"));
+            }
+            clean_string(v)?;
+        }
+    }
+    Ok(())
+}
+// Only a projection is returned to the app: header/extra_env values can be credentials too.
+fn view(p:&Value)->Value{
+    let mut v=Value::Object(["id","name","base_url","models_url","small_model","auth_mode","timeout_sec","thinking_budget","max_retries",
+        "default_context","default_max_output","disable_betas","models_map","models"].iter()
+        .filter_map(|k|p.get(*k).map(|v|((*k).to_owned(),v.clone()))).collect());
+    v["api_key_hint"]=json!(if p["api_key"].as_str().is_some_and(|s|!s.is_empty()){"configured"}else{""});
+    v["header_names"]=json!(p["headers"].as_object().map(|m|m.keys().collect::<Vec<_>>()).unwrap_or_default());
+    v["extra_env_names"]=json!(p["extra_env"].as_object().map(|m|m.keys().collect::<Vec<_>>()).unwrap_or_default());
+    v["openrouter"]=json!(p["base_url"].as_str().and_then(|s|url::Url::parse(s).ok()).is_some_and(|u|u.host_str()==Some("openrouter.ai")));
+    if v["models"].is_null(){v["models"]=json!([]);}
+    v
+}
+#[derive(Deserialize)]
+struct Location{config_dir:PathBuf}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Change{config_dir:PathBuf,expected_revision:String,id:String,provider:Option<Value>}
+async fn provider_list(State(_):State<Host>,Json(req):Json<Location>)->Response{
+    outcome(tokio::task::spawn_blocking(move||{
+        let (v,rev)=catalog(&root(&req.config_dir)?)?;
+        Ok(json!({"success":true,"providers":v["providers"].as_array().unwrap().iter().map(view).collect::<Vec<_>>(),"revision":rev}))
+    }).await)
+}
+async fn provider_change(State(host):State<Host>,Json(req):Json<Change>)->Response{
+    let result=tokio::spawn(async move{
+        let guard=host.sessions.lock().await;
+        if *host.shutdown.borrow(){return Err(invalid("Bridge stopping"));}
+        if guard.values().any(|i|!*i.reaped.borrow()){return Err(invalid("Stop active Rust Claude sessions before editing providers"));}
+        tokio::task::spawn_blocking(move||{
+            if !provider_id(&req.id){return Err(invalid("Invalid provider id"));}
+            let dir=root(&req.config_dir)?;
+            let (mut v,rev)=catalog(&dir)?;
+            if rev!=req.expected_revision{return Err(invalid("Provider revision changed"));}
+            let referenced=v["sessions"].as_object().unwrap().values().any(|s|s.as_str().is_some_and(|s|s.starts_with(&format!("@{}/",req.id))));
+            let providers=v["providers"].as_array_mut().unwrap();
+            let index=providers.iter().position(|p|p["id"]==req.id);
+            let result=if let Some(p)=req.provider {
+                let patch=p.as_object().ok_or_else(||invalid("Provider object required"))?;
+                let mut next=index.map(|i|providers[i].clone()).unwrap_or_else(||json!({}));
+                for (k,val) in patch{
+                    if k=="id"||k=="api_key_hint"||k=="header_names"||k=="extra_env_names"||k=="openrouter"{continue;}
+                    if k=="api_key"&&val.as_str().is_some_and(|s|s.is_empty()){continue;}
+                    next[k.as_str()]=val.clone();
+                }
+                next["id"]=json!(req.id);
+                validate_provider(&next)?;
+                let masked=view(&next);
+                if let Some(i)=index{providers[i]=next;}else{providers.push(next);}
+                masked
+            }else{
+                if referenced{return Err(invalid("Provider still referenced by saved sessions"));}
+                let i=index.ok_or_else(||invalid("Unknown provider"))?;
+                providers.remove(i);Value::Null
+            };
+            let mut bytes=serde_json::to_vec_pretty(&v)?;bytes.push(b'\n');
+            let rev=write_revision(&dir.join("agy_providers.json"),&rev,&bytes)?;
+            Ok(json!({"success":true,"provider":result,"revision":rev}))
+        }).await.map_err(|_|invalid("Provider save stopped"))?
+    }).await;
+    outcome(result)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ProviderMapping{host_config:PathBuf,guest_config:PathBuf}
+pub(super) struct ProviderOverlay{path:PathBuf,pub(super) guest:String}
+impl Drop for ProviderOverlay{
+    fn drop(&mut self){let _=std::fs::remove_file(&self.path);}
+}
+fn positive(p:&Value,key:&str)->Option<u64>{p[key].as_u64().filter(|v|*v>0)}
+fn provider_env(p:&Value,model:&str)->io::Result<BTreeMap<String,String>>{
+    validate_provider(p)?;
+    if !model_id(model){return Err(invalid("Invalid custom Claude model"));}
+    let mut env=BTreeMap::new();
+    let small=p["small_model"].as_str().filter(|s|!s.is_empty()).unwrap_or(model);
+    if !model_id(small){return Err(invalid("Invalid provider background model"));}
+    for (k,v) in [
+        ("ANTHROPIC_BASE_URL",p["base_url"].as_str().unwrap()),
+        ("ANTHROPIC_MODEL",model),("ANTHROPIC_DEFAULT_SONNET_MODEL",model),("ANTHROPIC_DEFAULT_OPUS_MODEL",model),
+        ("ANTHROPIC_DEFAULT_HAIKU_MODEL",small),("ANTHROPIC_SMALL_FAST_MODEL",small),("CLAUDE_CODE_SUBAGENT_MODEL",model),
+        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","1"),("CLAUDE_CODE_OAUTH_TOKEN",""),
+        ("CLAUDE_CODE_USE_BEDROCK","0"),("CLAUDE_CODE_USE_VERTEX","0"),("CLAUDE_CODE_USE_FOUNDRY","0")
+    ]{env.insert(k.into(),v.into());}
+    let key=p["api_key"].as_str().unwrap();
+    let x=p["auth_mode"]=="x-api-key";
+    env.insert("ANTHROPIC_API_KEY".into(),if x{key}else{""}.into());
+    env.insert("ANTHROPIC_AUTH_TOKEN".into(),if x{""}else{key}.into());
+    let m=p["models"].as_array().and_then(|v|v.iter().find(|m|m["id"]==model)).unwrap_or(&Value::Null);
+    for (field,default,key) in [("context_length","default_context","CLAUDE_CODE_AUTO_COMPACT_WINDOW"),("max_output_tokens","default_max_output","CLAUDE_CODE_MAX_OUTPUT_TOKENS")]{
+        if let Some(n)=positive(m,field).or_else(||positive(p,default)){env.insert(key.into(),n.to_string());}
+    }
+    let retry=match p["max_retries"].as_i64().unwrap_or(0){n if n<0=>0,0=>3,n=>n.min(10)};
+    env.insert("CLAUDE_CODE_MAX_RETRIES".into(),retry.to_string());
+    if let Some(n)=positive(p,"timeout_sec"){env.insert("API_TIMEOUT_MS".into(),n.saturating_mul(1000).to_string());}
+    if p["disable_betas"]==true{env.insert("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS".into(),"1".into());}
+    if let Some(headers)=p["headers"].as_object(){
+        let lines=headers.iter().map(|(k,v)|format!("{k}: {}",v.as_str().unwrap_or(""))).collect::<Vec<_>>();
+        env.insert("ANTHROPIC_CUSTOM_HEADERS".into(),lines.join("\n"));
+    }else{env.insert("ANTHROPIC_CUSTOM_HEADERS".into(),String::new());}
+    // Arbitrary legacy extra_env is preserved but not applied until reviewed:
+    // it can redirect the credential, preload executable code, or disable policies.
+    if p["extra_env"].as_object().is_some_and(|m|!m.is_empty()){
+        return Err(invalid("Legacy provider extra_env requires compatibility review"));
+    }
+    Ok(env)
+}
+impl ProviderMapping{
+    pub(super) fn prepare(&self,model_ref:&str,id:&str)->io::Result<(String,ProviderOverlay,BTreeMap<String,String>)>{
+        if !valid_session(id)||!self.guest_config.is_absolute()||self.guest_config.components().any(|c|matches!(c,std::path::Component::ParentDir)){
+            return Err(invalid("Invalid Claude provider mapping"));
+        }
+        let (provider,model)=model_ref.strip_prefix('@').and_then(|s|s.split_once('/')).ok_or_else(||invalid("Invalid provider model reference"))?;
+        let dir=root(&self.host_config)?;
+        let (catalog,_)=catalog(&dir)?;
+        let p=catalog["providers"].as_array().unwrap().iter().find(|p|p["id"]==provider).ok_or_else(||invalid("Unknown custom provider"))?;
+        let env=provider_env(p,model)?;
+        let name=format!(".agclio-provider-{id}-{}.json",generation());
+        let path=dir.join(&name);
+        let guest=self.guest_config.join(&name).to_str().ok_or_else(||invalid("Invalid guest provider path"))?.to_owned();
+        let mut f=std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&path)?;
+        let overlay=ProviderOverlay{path,guest};
+        serde_json::to_writer(&mut f,&json!({"env":&env}))?;
+        f.sync_all()?;
+        Ok((model.into(),overlay,env))
+    }
+}
+
+// Native instruction files are not copied into the shared memory database.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Memory{directory:PathBuf,scope:String,expected_revision:Option<String>,content:Option<String>}
+fn memory(req:Memory)->io::Result<Value>{
+    if !matches!(req.scope.as_str(),"user"|"project"|"project-local"){return Err(invalid("Unknown Claude memory scope"));}
+    let dir=root(&req.directory)?;
+    let name=if req.scope=="project-local"{"CLAUDE.local.md"}else{"CLAUDE.md"};
+    let path=dir.join(name);
+    let bytes=file_bytes(&path)?;
+    let rev=revision(bytes.as_deref());
+    if let Some(content)=req.content{
+        let expected=req.expected_revision.as_deref().ok_or_else(||invalid("Native memory revision required"))?;
+        let next=write_revision(&path,expected,content.as_bytes())?;
+        return Ok(json!({"success":true,"path":path,"revision":next}));
+    }
+    let exists=bytes.is_some();
+    let content=String::from_utf8(bytes.unwrap_or_default()).map_err(|_|invalid("Native memory is not UTF-8"))?;
+    Ok(json!({"success":true,"path":path,"exists":exists,"content":content,"project_dir":dir,"revision":rev}))
+}
+async fn memory_route(State(host):State<Host>,Json(req):Json<Memory>)->Response{
+    outcome(tokio::spawn(async move{
+        let _guard=host.sessions.lock().await;
+        if *host.shutdown.borrow(){return Err(invalid("Bridge stopping"));}
+        tokio::task::spawn_blocking(move||memory(req)).await.map_err(|_|invalid("Native memory operation stopped"))?
+    }).await)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AutoMemory{directory:PathBuf}
+async fn auto_memory(State(_):State<Host>,Json(req):Json<AutoMemory>)->Response{
+    outcome(tokio::task::spawn_blocking(move||{
+        let dir=root(&req.directory)?;
+        let mut files=Vec::new();let mut count=0usize;let mut total=0usize;
+        for entry in std::fs::read_dir(&dir)?{
+            let entry=entry?;count+=1;
+            if count>1024{return Err(invalid("Native memory directory exceeds limit"));}
+            if !entry.file_type()?.is_file(){continue;}
+            let name=entry.file_name().into_string().map_err(|_|invalid("Invalid memory filename"))?;
+            if name.starts_with('.')||!name.ends_with(".md"){continue;}
+            let mut f=std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(entry.path())?;
+            let meta=f.metadata()?;
+            if !meta.is_file(){continue;}
+            let mut bytes=Vec::new();(&mut f).take(64*1024).read_to_end(&mut bytes)?;
+            total+=bytes.len();if total>4*1024*1024{return Err(invalid("Native memory preview exceeds limit"));}
+            let modified=meta.modified()?.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+            files.push(json!({"name":name,"size":meta.len(),"modified":modified,"content":String::from_utf8_lossy(&bytes),
+                "truncated":meta.len()>bytes.len() as u64}));
+        }
+        files.sort_by(|a,b|b["modified"].as_u64().cmp(&a["modified"].as_u64()));
+        Ok(json!({"success":true,"dir":dir,"files":files}))
+    }).await)
+}
+fn outcome(v:Result<io::Result<Value>,tokio::task::JoinError>)->Response{
+    match v{Ok(Ok(v))=>response(StatusCode::OK,v),_=>fail(StatusCode::CONFLICT,"Claude native data operation failed; check mapping, revision or configuration")}
+}
+pub(super) fn routes()->Router<Host>{
+    Router::new()
+        .route("/api/local/claude/storage/providers/list",post(provider_list))
+        .route("/api/local/claude/storage/providers/change",post(provider_change))
+        .route("/api/local/claude/storage/memory",post(memory_route))
+        .route("/api/local/claude/storage/auto-memory",post(auto_memory))
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn provider_secrets_stay_out_of_catalog_projection(){
+        let p=json!({"id":"x","name":"X","base_url":"https://example.org","api_key":"secret","headers":{"X-Key":"private"},"models":[]});
+        let s=view(&p).to_string();
+        assert!(!s.contains("secret"));assert!(!s.contains("private"));
+        assert_eq!(provider_env(&p,"x/model").unwrap()["ANTHROPIC_AUTH_TOKEN"],"secret");
+        assert!(endpoint("http://example.org").is_err());
+    }
+}

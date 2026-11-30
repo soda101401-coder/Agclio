@@ -6,6 +6,8 @@ mod control;
 mod native_history;
 #[path = "claude_feedback.rs"]
 mod feedback;
+#[path = "claude_storage.rs"]
+mod native_storage;
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, State},
     http::{header, StatusCode},
@@ -69,10 +71,11 @@ struct Launch {
     // Host mapping of the native project transcript directory, never inferred from guest cwd.
     transcript_dir: Option<PathBuf>,
     attachments: Option<feedback::AttachmentMapping>,
+    provider_config: Option<native_storage::ProviderMapping>,
 }
 
 impl Launch {
-    fn frame(&self, id: &str) -> io::Result<Vec<u8>> {
+    fn frame(&self, id: &str, settings:Option<&str>) -> io::Result<Vec<u8>> {
         if !valid_session(id) || !self.cwd.is_absolute()
             || !self.argv_prefix.first().is_some_and(|p| FsPath::new(p).is_absolute())
             || self.argv_prefix.iter().any(|p| p.contains('\0'))
@@ -102,6 +105,7 @@ impl Launch {
         if let Some(mapping)=&self.attachments {
             argv.extend(["--add-dir".into(),mapping.guest_path(id)?]);
         }
+        if let Some(settings)=settings { argv.extend(["--settings".into(),settings.into()]); }
         if let Some(model) = &self.model {
             if model.is_empty() || model.starts_with('-') || model.contains('\0') {
                 return Err(invalid("Invalid Claude model"));
@@ -318,18 +322,25 @@ async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8]) -> io::Result<(Chi
 }
 
 impl Instance {
-    async fn start(core: &FsPath, id: &str, plan: Launch) -> io::Result<Self> {
-        let frame = plan.frame(id)?;
+    async fn start(core: &FsPath, id: &str, mut plan: Launch) -> io::Result<Self> {
+        let overlay=if let Some(model)=plan.model.as_deref().filter(|m|m.starts_with('@')) {
+            let mapping=plan.provider_config.as_ref().ok_or_else(||invalid("Claude custom provider mapping missing"))?;
+            let (raw,overlay,env)=mapping.prepare(model,id)?;
+            plan.model=Some(raw);
+            plan.env.extend(env);
+            Some(overlay)
+        } else {None};
+        let frame = plan.frame(id,overlay.as_ref().map(|v|v.guest.as_str()))?;
         if plan.fork_from.is_some() || plan.resume_session_at.is_some() {
             native_history::validate_resume(&plan,id)?;
         }
         let history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
-        let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history).await?;
+        let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay).await?;
         instance.attachments=plan.attachments;
         Ok(instance)
     }
 
-    async fn spawn(core:&FsPath, cwd:PathBuf, frame:Vec<u8>, session_id:Option<String>, history:Option<Transcript>) -> io::Result<Self> {
+    async fn spawn(core:&FsPath, cwd:PathBuf, frame:Vec<u8>, session_id:Option<String>, history:Option<Transcript>, overlay:Option<native_storage::ProviderOverlay>) -> io::Result<Self> {
         let (mut child,input,mut reader,mut errors)=launch_runtime(core,&cwd,&frame).await?;
         let drain = tokio::spawn(async move {
             let mut buf = [0u8; 4096];
@@ -344,6 +355,8 @@ impl Instance {
             writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history, attachments:None };
         let owner = instance.clone();
         tokio::spawn(async move {
+            // Own the private provider settings for exactly this process lifetime.
+            let _overlay=overlay;
             let mut line = Vec::new();
             let reason = loop {
                 line.clear();
@@ -383,6 +396,7 @@ impl Instance {
             let result = terminate(&mut child).await;
             drain.abort();
             owner.writer.lock().await.take();
+            drop(_overlay);
             if let Ok(status) = result {
                 owner.stream.lock().await.exit_code = status.code();
                 done.send_replace(true);
@@ -676,6 +690,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .layer(DefaultBodyLimit::max(MAX_FRAME+256*1024))
         .merge(native_history::routes())
         .merge(feedback::routes())
+        .merge(native_storage::routes())
         .with_state(host)
         .merge(controls))
 }
