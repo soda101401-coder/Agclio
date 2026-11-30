@@ -64,6 +64,8 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
@@ -220,7 +222,11 @@ internal fun ComposerModelCardPopover(
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("原生模型配置", style = MaterialTheme.typography.labelMedium)
+                            var nativeConfigExpanded by remember(currentModel.id) { mutableStateOf(false) }
+                            DsDisclosureHeader(title = "原生模型配置", expanded = nativeConfigExpanded,
+                                onToggle = { nativeConfigExpanded = !nativeConfigExpanded }, compact = true)
+                            DsExpandableContent(expanded = nativeConfigExpanded) {
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             currentModel.nativeMaxTokens?.let {
                                 Text("模型报告最大 Token：$it", style = MaterialTheme.typography.bodySmall)
                             }
@@ -239,6 +245,8 @@ internal fun ComposerModelCardPopover(
                             }
                             Text("模型配置不等于当前会话的实际上下文窗口。", style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                     if (workModes.isNotEmpty()) {

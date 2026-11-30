@@ -1463,14 +1463,17 @@ private fun AgyHubOwnerControls() {
         LocalServerManager.AgyHubPreviewPhase.EXITED -> "已退出"
         LocalServerManager.AgyHubPreviewPhase.STOPPED -> "已停止"
     }
-    Text("Hub 管理：Rust · $phase", style = AntiGemDesign.typography.rowSubtitle)
+    DsStatusPill(label = "Rust Hub · $phase", tone = when (state.phase) {
+        LocalServerManager.AgyHubPreviewPhase.READY -> if (state.loggedIn == true) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
+        LocalServerManager.AgyHubPreviewPhase.FAILED, LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> DsStatusTone.WARNING
+        else -> DsStatusTone.NEUTRAL
+    })
     if (available || state.selected) {
-        DsButton(text = if (state.selected) "重启 Rust Hub" else "启动 Rust Hub",
-            kind = DsButtonKind.OUTLINE, enabled = !busy, onClick = { action = "restart" })
-        if (state.selected) {
-            DsButton(text = "停止 Rust Hub", kind = DsButtonKind.TEXT, enabled = !busy,
-                onClick = { action = "stop" })
-        }
+        DsActionGroup(actions = buildList {
+            add(DsAction(if (state.selected) "重启 Rust Hub" else "启动 Rust Hub", { action = "restart" },
+                DsButtonKind.SECONDARY, enabled = !busy && state.phase != LocalServerManager.AgyHubPreviewPhase.STARTING))
+            if (state.selected) add(DsAction("停止 Rust Hub", { action = "stop" }, DsButtonKind.DANGER, enabled = !busy))
+        })
     }
     if (busy) DsLoadingRow(label = "等待原生服务确认…")
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
@@ -1479,7 +1482,8 @@ private fun AgyHubOwnerControls() {
             "stop" -> "停止 Rust Hub"
             else -> if (state.selected) "重启 Rust Hub" else "启动 Rust Hub"
         }, message = "这会停止当前 Hub 进程。请先结束正在执行的 AGY 任务；现有账户和会话文件保留。",
-            confirmLabel = "继续", dismissLabel = "取消", onDismiss = { action = null },
+            confirmLabel = "继续", dismissLabel = "取消", destructive = requested == "stop",
+            confirmEnabled = !busy, onDismiss = { action = null },
             onConfirm = {
                 action = null
                 if (ai.antigem.data.remote.AgyAccounts.replyRunning()) {

@@ -7,6 +7,7 @@ import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -41,6 +42,7 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error = true }
     }
+    val loading = catalog == null && !error
     DsContentDialog(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("原生 MCP 模板", style = MaterialTheme.typography.titleLarge)
@@ -54,21 +56,24 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
                     val shown = result.templates.filter {
                         query.isBlank() || it.title.contains(query, true) || it.description.contains(query, true) || it.id.contains(query, true)
                     }
-                    if (shown.isEmpty()) Text(if (query.isBlank()) "Hub 未返回模板。" else "没有匹配的模板。")
-                    shown.forEach { item ->
+                    if (shown.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Mcp,
+                        title = if (query.isBlank()) "Hub 未返回模板" else "没有匹配的模板", kind = DsEmptyStateKind.INLINE)
+                    if (shown.isNotEmpty()) DsSettingsGroup(shown.size) { index ->
+                        val item = shown[index]
+                        Column(Modifier.fillMaxWidth()) {
                         DsSettingsRow(title = item.title, subtitle = item.description.take(160),
                             icon = DsRoundedIcons.Mcp, expanded = expanded == item.id,
                             onClick = { expanded = if (expanded == item.id) null else item.id })
                         DsExpandableContent(expanded = expanded == item.id) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(item.description, style = MaterialTheme.typography.bodySmall)
+                                SelectionContainer { Text(item.description, style = MaterialTheme.typography.bodySmall) }
                                 item.variants.forEach { variant ->
                                     Text(variant.platform, style = MaterialTheme.typography.labelMedium)
                                     // Exact arguments are separate: never generate a shell command by joining them.
-                                    Text("程序："+variant.executable, style = MaterialTheme.typography.bodySmall)
+                                    SelectionContainer { Text("程序："+variant.executable, style = MaterialTheme.typography.bodySmall) }
                                     variant.arguments.forEachIndexed { index, arg ->
-                                        Text("参数 "+(index+1)+"： "+arg, style = MaterialTheme.typography.bodySmall)
+                                        SelectionContainer { Text("参数 "+(index+1)+"： "+arg, style = MaterialTheme.typography.bodySmall) }
                                     }
                                     if (variant.environmentKeys.isNotEmpty())
                                         Text("环境变量名称："+variant.environmentKeys.joinToString(), style = MaterialTheme.typography.bodySmall)
@@ -86,13 +91,15 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
                             }
                         }
                     }
-                    if (result.omitted > 0) Text("另有 "+result.omitted+" 项超限或身份不明确。")
+                        }
+                    if (result.omitted > 0) DsHintBanner(text = "另有 "+result.omitted+" 项超限或身份不明确。", tone = DsStatusTone.WARNING)
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                DsButton(text = "刷新", kind = DsButtonKind.TEXT, onClick = { revision++ })
-                DsButton(text = "关闭", onClick = onDismiss)
-            }
+            DsActionGroup(actions = listOf(
+                DsAction("刷新", { catalog = null; error = false; revision++ }, DsButtonKind.TEXT,
+                    enabled = !loading && account.status == "online", leadingIcon = DsRoundedIcons.Refresh),
+                DsAction("关闭", onDismiss, DsButtonKind.PRIMARY)
+            ))
         }
     }
 }
@@ -125,7 +132,7 @@ internal fun AgyRemoteControlStatus(online: Boolean) {
         result?.enabled == false -> "原生报告未启用"
         else -> "连接后可查询"
     }, trailing = {
-        DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新原生状态", enabled = online && !busy,
+        DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新原生状态", enabled = online && !busy, loading = busy,
             onClick = { revision++ })
     })
     Text("与云端 Agent 不同。此处只读取状态；开启或停止请使用官方终端 /remote-control 或服务管理命令。",
