@@ -183,7 +183,7 @@ Extract and verify `SHA256SUMS` before installing. Both binaries must come from 
 
 ## Rust server migration: isolated deployment verification
 
-The Rust Bridge now supports a supervised Linux foreground process. This is a **public-service verification deployment**, not the complete replacement of the legacy SSH Agent server. The Android server manager still launches the legacy command line; do not change its default binary or point an existing Agent session at this verification instance.
+The Rust Bridge supports a supervised Linux foreground process. Use a separate HOME and port for verification, not an existing Agent session.
 
 On a Linux server (build for the server's own architecture, not the Android NDK target), from the matching Agclio source checkout:
 
@@ -207,13 +207,13 @@ unset token
 
 Use a separate SSH shell to verify `/api/health`, authenticated `/api/status`, and authenticated `POST /api/shutdown`. Status must report `backend: rust` and `server-managed-v1` in capabilities. A request without the token header must return 401. For deployment tests, supervise the same foreground command with the existing server process manager and verify that closing stdin does not terminate it. The bridge is loopback-only; use an SSH local forward or a separately authenticated reverse proxy, not a public bind.
 
-The isolated HOME and distinct port prevent a verification process from competing with the live legacy service for persistent data or its listener. Do not migrate a live HOME or change the default SSH binary until remote Agent protocol parity, process ownership, architecture-specific component installation and existing-data compatibility have passed end-to-end validation. The legacy instructions below remain applicable to full remote Agent service.
+The isolated HOME and distinct port prevent a verification process from competing with the live legacy service for persistent data or its listener. Do not migrate a live HOME until the selected Agent's protocol parity, process ownership and existing-data compatibility have passed end-to-end validation.
 
 ### Explicit Android SSH integration (Codex, Claude, OpenCode v2 and AGY Hub)
 
-For a separate server configuration, install the matching Linux `agclio-local-bridge` and `agclio-runtime-core` binaries side by side, and install Codex CLI on the server. Configure the existing **Bridge binary on the server** field to the absolute path or `~/...` path ending in `agclio-local-bridge`; keep the legacy default unchanged for other Agent configurations. The app initializes `bridge.token` beside the binaries over authenticated SSH stdin at startup, with mode 0600 and SSH-user ownership. An existing token must match; it is never overwritten silently. Do not put the token in command-line arguments. Enable Codex, Claude, OpenCode, AGY Hub, or a combination. AGY Hub currently requires SSH tunnel mode; other supported agents also support loopback reverse proxy. Other Agent kinds still require the legacy deployment. The server requires tmux and curl.
+For a separate server configuration, install the matching Linux `agclio-local-bridge` and `agclio-runtime-core` binaries side by side, and install Codex CLI on the server. Configure the existing **Bridge binary on the server** field to the absolute path or `~/...` path ending in `agclio-local-bridge`; the default is now the Rust binary. The app initializes `bridge.token` beside the binaries over authenticated SSH stdin at startup, with mode 0600 and SSH-user ownership. An existing token must match; it is never overwritten silently. Do not put the token in command-line arguments. Enable Codex, Claude, OpenCode, AGY Hub, or a combination. AGY Hub currently requires SSH tunnel mode; other supported agents also support loopback reverse proxy. The server requires tmux and curl.
 
-The app starts a dedicated `agclio-rust-bridge` tmux session using the existing Rust Codex stdio routes. It requires authenticated status, the tmux pane PID and the server-managed capability to match, and all enabled agents to pass their readiness checks. Shutdown is authenticated and confirmed; no legacy process or arbitrary port owner is killed. Do not switch a live legacy deployment without stopping it first. Codex restart uses the same authenticated SSH service lifecycle, and Codex attachments use its native Rust attachment endpoint. Fixed-plan shutdown waits for the runtime supervisor to exit. The server-managed fixed Codex plan also exposes the native Cloud CLI task endpoint, with bounded output, reviewed-patch digest validation and Runtime-owned subprocesses. For initial Codex installation before the bridge starts, use the same native component installer from the SSH user's home: `~/.antigem/rust-server/agclio-local-bridge component-tool --server-managed "$HOME/components" codex` (adjust the bridge path to match the deployment). With the default Codex path, Android prefers the verified active component, and its existing CLI install/update buttons use the Rust component job API when the bridge is running. Explicit custom Codex paths remain administrator-managed. Updates do not interrupt running sessions; restart Codex from the app after active tasks finish to load the selected release. Claude uses the same component store and SSH launch contract: install with the same command using `claude` instead of `codex`. Native session preparation, socket, status, login and logout reuse the existing Runtime supervisor. Native history mutations, settings, MCP and plugin commands, provider catalog/discovery/import/restart and manual CLAUDE.md use the existing Rust business handlers with fixed server paths. Auto-memory directory discovery, attachment parity and real-account verification remain pending. Other Agent backends and complete remote business parity still require real-server testing. This opt-in does not replace the legacy default.
+The app starts a dedicated `agclio-rust-bridge` tmux session using the existing Rust Codex stdio routes. It requires authenticated status, the tmux pane PID and the server-managed capability to match, and all enabled agents to pass their readiness checks. Shutdown is authenticated and confirmed; no legacy process or arbitrary port owner is killed. Do not switch a live legacy deployment without stopping it first. Codex restart uses the same authenticated SSH service lifecycle, and Codex attachments use its native Rust attachment endpoint. Fixed-plan shutdown waits for the runtime supervisor to exit. The server-managed fixed Codex plan also exposes the native Cloud CLI task endpoint, with bounded output, reviewed-patch digest validation and Runtime-owned subprocesses. For initial Codex installation before the bridge starts, use the same native component installer from the SSH user's home: `~/.antigem/rust-server/agclio-local-bridge component-tool --server-managed "$HOME/components" codex` (adjust the bridge path to match the deployment). With the default Codex path, Android prefers the verified active component, and its existing CLI install/update buttons use the Rust component job API when the bridge is running. Explicit custom Codex paths remain administrator-managed. Updates do not interrupt running sessions; restart Codex from the app after active tasks finish to load the selected release. Claude uses the same component store and SSH launch contract: install with the same command using `claude` instead of `codex`. Native session preparation, socket, status, login and logout reuse the existing Runtime supervisor. Native history mutations, settings, MCP and plugin commands, provider catalog/discovery/import/restart and manual CLAUDE.md use the existing Rust business handlers with fixed server paths. Auto-memory directory discovery, attachment parity and real-account verification remain pending. Other Agent backends and complete remote business parity still require real-server testing. The Rust service is the default managed deployment.
 
 For OpenCode, use the same native component installer with `opencode` instead of `codex`. Android starts the native daemon through Runtime Core with `--opencode-stdio`, a private loopback port and generated credentials, and reuses the existing HTTP/SSE proxy. The bridge validates authenticated `/api/info`, retires the endpoint when the process exits, and waits for Runtime cleanup on shutdown. The install/update buttons use the component API for the default CLI path. Restart the shared SSH Rust service only after all Agent tasks finish to activate an updated CLI. Explicit external daemon deployments remain supported through `--opencode-port` and `--opencode-password-file`; their daemon lifecycle remains externally owned. Native configuration parity, OAuth, PTY and real-account tests remain pending.
 
@@ -221,63 +221,21 @@ For AGY Hub, use the native `agy` component or a configured native ELF path. The
 
 ---
 
-## 3. Get the bridge binary on the server
+## 3. Install the Linux Rust bridge
 
-The legacy bridge (`agy_ide_bridge`) is a remote Linux server only. The app does **not** contain it and does **not** upload
-it: you build it once and copy it to the server. Android DNS adaptation and Termux package relocation are no longer
-part of the Go service. The source remains until the Rust remote deployment and Agent protocol parity are verified.
-
-### 3.1 Build it (on your PC)
-
-You need Go. Use the version in `agy_ide_bridge/go.mod` (the `go` line) or newer: <https://go.dev/dl/>.
+The app's default server executable is now `~/.antigem/agclio-local-bridge`. Install both Linux binaries from the same verified server artifact (see above), not the Android APK binaries:
 
 ```bash
-git clone https://github.com/Soda14615/Agclio.git
-cd Agclio/agy_ide_bridge
-# The legacy remote-only Go build embeds this file; the APK build no longer prepares it.
-cp ../version.json pkg/buildinfo/version.json
-
-# 64-bit Intel/AMD server (x86_64), the usual VPS:
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o agy_ide_bridge_linux_amd64 .
-
-# ARM server (aarch64):
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o agy_ide_bridge_linux_arm64 .
+# On the server, in the extracted architecture-matched artifact:
+sha256sum -c SHA256SUMS
+install -d -m 700 "$HOME/.antigem"
+install -m 700 agclio-local-bridge agclio-runtime-core "$HOME/.antigem/"
 ```
 
-`CGO_ENABLED=0` makes a fully static binary: it runs on any Linux of that CPU, no libraries needed. You can also build
-directly on the server (`go build -o agy_ide_bridge .`) if Go is installed there.
+Install the selected Agent CLI(s) before starting the service, using the existing component installer or an explicit executable path. Select SSH tunnel mode (required for AGY Hub), or a loopback reverse proxy for the other supported Agents. The app provisions the private bridge token over SSH.
 
-> Do not use the Android/Termux build of the bridge on a server. It is a different binary.
+**Existing deployments:** Stop the old bridge and its Agent tasks using their own service manager before changing the path. An explicitly configured older binary path can connect to an already running, authenticated legacy endpoint; the app no longer launches, restarts, or kills Go processes. Clear that custom path to select the Rust default. Preserve user data and check native Agent compatibility before switching a live server.
 
-**Version.** The bridge reports the **same version as the app**: it is built from the `version.json` of the source tree
-(copy the root `version.json` into `agy_ide_bridge/pkg/buildinfo/` before building, as shown above). Build
-the bridge from the **same source version as your app**. On every launch the app reads the bridge's version; if it
-differs, a dialog asks you to update the bridge, and **Settings > Servers** always shows the version of the connected
-bridge ("matches the app" in green).
-
-### 3.2 Copy it to the default location
-
-The app looks for the bridge at `~/.antigem/agy_ide_bridge` by default (`~` is the SSH user's home).
-
-```bash
-# from your PC
-ssh antigem@your.server 'mkdir -p ~/.antigem'
-scp agy_ide_bridge_linux_amd64 antigem@your.server:~/.antigem/agy_ide_bridge
-ssh antigem@your.server 'chmod +x ~/.antigem/agy_ide_bridge'
-```
-
-`chmod +x` is required: a file copied with `scp` is often not executable.
-
-### 3.3 Check it
-
-```bash
-~/.antigem/agy_ide_bridge --help
-```
-
-You should see the list of flags. If you see `cannot execute binary file` you copied the wrong CPU build (compare
-`uname -m`: `x86_64` → amd64, `aarch64` → arm64). "Permission denied" means you forgot `chmod +x`.
-
-You can keep the binary somewhere else; then set the path under *Advanced* in the app (step 9).
 
 ---
 
@@ -654,7 +612,7 @@ Open **Settings > Servers**.
 
    | Field | Default | Meaning |
    |---|---|---|
-   | Bridge binary on the server | `~/.antigem/agy_ide_bridge` | where you copied the bridge (step 3) |
+   | Bridge binary on the server | `~/.antigem/agclio-local-bridge` | where you copied the bridge (step 3) |
    | agy binary on the server | `~/.local/bin/agy` | your Antigravity CLI (step 4) |
    | claude binary on the server | `~/.local/bin/claude` | your Claude Code CLI (step 4) |
    | Bridge folder (in the server home) | `.antigem` | the bridge's folder; its log is `<folder>/bridge.log`. Changing it moves the default bridge path with it |
@@ -789,7 +747,7 @@ Work from the bottom up. Each layer must work before the next one can.
 | # | Check | Where | Expected |
 |---|---|---|---|
 | 1 | **Test SSH** in the app | phone | "SSH works" |
-| 2 | binary is there | server: `ls -l ~/.antigem/agy_ide_bridge` | has `x`, right CPU |
+| 2 | binary is there | server: `ls -l ~/.antigem/agclio-local-bridge ~/.antigem/agclio-runtime-core` | has `x`, right CPU |
 | 3 | bridge is running | server: `tmux ls` | session `antigem-bridge` |
 | 4 | bridge answers locally | server: `curl -s http://127.0.0.1:1234/api/health` | `{"status":"ok",…}` |
 | 5 | ports are open locally | server: `ss -ltnp \| grep -E '1234\|1235'` | both listening |
@@ -811,7 +769,7 @@ If step 4 works but 6 does not, the problem is DNS, the firewall, TLS or the pro
 | What the app says | Cause and fix |
 |---|---|
 | *The bridge is not on the server. Copy agy_ide_bridge_linux_… there yourself* | The file is missing at the configured path. Do step 3 (or fix the path in Advanced). |
-| *The bridge on the server is not executable* | `chmod +x ~/.antigem/agy_ide_bridge` |
+| *The bridge on the server is not executable* | `chmod +x ~/.antigem/agclio-local-bridge ~/.antigem/agclio-runtime-core` |
 | *The bridge path on the server is a folder* | The path points to a directory; point it at the file. |
 | Settings > Agents: *agy was not found on the server* | Tap **Install agy**, or run the installer from step 4 on the server. If it is installed elsewhere, set *agy binary on the server*. |
 | Settings > Agents: *The bridge is older than the app (no agy support)* | Update the bridge (step 13). |

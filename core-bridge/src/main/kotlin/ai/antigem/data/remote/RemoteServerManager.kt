@@ -8,7 +8,6 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.data.ssh.SshSessionFactory
 import com.jcraft.jsch.ChannelExec
-import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.Session
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +27,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
-import java.security.MessageDigest
 
 /**
  * Remote mode: the IDE bridge and the agents run on a server (VPS) and the app manages them over SSH.
@@ -45,7 +43,6 @@ import java.security.MessageDigest
 object RemoteServerManager {
 
     private const val TAG = "RemoteServerManager"
-    private const val TMUX_SESSION = "antigem-bridge"
     private const val RUST_TMUX_SESSION = "agclio-rust-bridge"
 
     data class SshState(val connected: Boolean, val message: String)
@@ -130,7 +127,7 @@ object RemoteServerManager {
         val reachable = if (ctx != null && rustSelected(ctx)) {
             val s = control?.takeIf { it.isConnected }
             s != null && runCatching { rustOwned(s, ctx) && rustAgentsReady(ctx) }.getOrDefault(false)
-        } else bridgeReachable()
+        } else ctx != null && legacyServerAuthenticated()
         if (reachable) {
             downStrikes = 0
             if (st !is LocalServerStatus.Running) LocalServerManager.publishRemoteStatus(LocalServerStatus.Running())
@@ -360,10 +357,6 @@ object RemoteServerManager {
         return Plan(bridgePort, hubPort, bind.ifBlank { if (bridgeDirect) "0.0.0.0" else "127.0.0.1" })
     }
 
-    private fun unreachableHint(): String =
-        if (AuthPreferences.currentRemoteTunnel) "请检查 设置 › 服务器 里的 SSH 隧道（地址里的桥接端口必须是服务器上它监听的端口）。"
-        else "请检查反向代理、防火墙和网址。"
-
     private suspend fun bridgeReachable(): Boolean =
         AgyBridgeService.instance.checkServerHealth(AuthPreferences.currentBridgeHttpUrl)
 
@@ -380,10 +373,13 @@ object RemoteServerManager {
     const val DEFAULT_OPENCODE_BIN = "~/.opencode/bin/opencode"
     const val DEFAULT_CODEX_BIN = "~/.local/bin/codex"
     fun defaultBridgeBin(installDir: String): String =
-        "~/" + installDir.trim().trim('/').ifBlank { ".antigem" } + "/agy_ide_bridge"
+        "~/" + installDir.trim().trim('/').ifBlank { ".antigem" } + "/agclio-local-bridge"
+
+    internal fun resolveBridgeBin(configured: String, installDir: String): String =
+        configured.trim().ifBlank { defaultBridgeBin(installDir) }
 
     private fun effectiveBridgeBin(prefs: AuthPreferences): String =
-        prefs.getRemoteBridgeBinSync().trim().ifBlank { defaultBridgeBin(prefs.getRemoteInstallDirSync()) }
+        resolveBridgeBin(prefs.getRemoteBridgeBinSync(), prefs.getRemoteInstallDirSync())
 
     private fun effectiveAgyBin(prefs: AuthPreferences): String = prefs.getRemoteAgyBinSync().trim().ifBlank { DEFAULT_AGY_BIN }
     private fun effectiveClaudeBin(prefs: AuthPreferences): String = prefs.getRemoteClaudeBinSync().trim().ifBlank { DEFAULT_CLAUDE_BIN }
@@ -420,11 +416,7 @@ object RemoteServerManager {
             "noexec" -> throw IllegalStateException("服务器上的桥接没有执行权限。请在服务器上运行：chmod +x $path")
             else -> {
                 val arch = exec(s, "uname -m").second.trim().ifBlank { "未知 CPU" }
-                val build = if (isRustBridgePath(path)) "Linux Rust 服务端套件（agclio-local-bridge + agclio-runtime-core，$arch；GitHub Actions: Linux server artifacts）" else when (arch) {
-                    "x86_64", "amd64" -> "agy_ide_bridge_linux_amd64"
-                    "aarch64", "arm64" -> "agy_ide_bridge_linux_arm64"
-                    else -> "适用于 $arch 的 Linux 版本"
-                }
+                val build = "Linux Rust 服务端套件（agclio-local-bridge + agclio-runtime-core，$arch；GitHub Actions: Linux server artifacts）"
                 throw IllegalStateException(
                     "服务器上没有桥接程序。请你自己把 $build 复制过去命名为 $path，并加上执行权限 " +
                         "（chmod +x）。应用不会替你上传它。服务器 CPU：$arch。"
@@ -433,58 +425,11 @@ object RemoteServerManager {
         }
     }
 
-    /**
-     * The path to hand to the bridge for an agent, or null to let the bridge find it itself. A missing agent must not stop
-     * the bridge from starting (the app can install agy from Settings > Agents), so a path that does not exist is left
-     * out; a bare name such as `claude` is always passed (the bridge looks it up in PATH).
-     */
-    private fun agentPathOrNull(s: Session, path: String): String? {
-        if (!path.contains('/')) return path
-        return if (exec(s, "test -x ${q(path)}").first == 0) path else null
-    }
-
     /** Where the app expects the bridge binary on the server (with `~` for the home folder). */
     fun bridgeBinaryPath(context: Context): String = effectiveBridgeBin(AuthPreferences.getInstance(context))
 
-    private fun launchScript(context: Context, bin: String, agyPath: String?, claudePath: String?, openCodePath: String? = null, codexPath: String? = null): String {
-        val prefs = AuthPreferences.getInstance(context)
-        val installDir = bin.substringBeforeLast('/')
-        val p = plan(context)
-        val tz = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
-        val enabledAgents = ai.antigem.data.agent.AgentPreferences.enabledSync(context)
-        val claudeEnabled = ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents
-        val agyEnabled = ai.antigem.domain.model.AgentKind.AGY in enabledAgents
-        val core = buildString {
-            append(q(bin)).append(" -f --token ").append(AuthPreferences.currentSecurityToken)
-            append(" -p ").append(p.bridgePort)
-            append(" --hub-port ").append(p.hubPort)
-            append(" --bind ").append(q(p.bind))
-            append(" --tz-offset ").append(tz)
-            if (agyEnabled && agyPath != null) append(" --bin ").append(q(agyPath))
-            if (claudeEnabled && claudePath != null) append(" --claude-bin ").append(q(claudePath))
-            if (ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents && openCodePath != null) append(" --opencode-bin ").append(q(openCodePath))
-            if (ai.antigem.domain.model.AgentKind.CODEX in enabledAgents && codexPath != null) append(" --codex-bin ").append(q(codexPath))
-            append(ai.antigem.data.agent.AgentPreferences.bridgeFlags(context))
-        }
-        val log = "$installDir/bridge.log"
-        val pathExport = "export PATH=\"\$HOME/.local/bin:\$HOME/.gemini/bin:\$HOME/.antigravity/bin:/usr/local/bin:\$PATH\"; "
-        return """
-            export PATH="${'$'}HOME/.local/bin:${'$'}HOME/.gemini/bin:${'$'}HOME/.antigravity/bin:/usr/local/bin:${'$'}PATH"
-            mkdir -p ${q(installDir)}
-            : > ${q(log)}
-            cd "${'$'}HOME"
-            tmux kill-session -t $TMUX_SESSION 2>/dev/null
-            if command -v tmux >/dev/null 2>&1; then
-              tmux new-session -d -s $TMUX_SESSION ${q(pathExport + "$core 2>&1 | tee -a ${q(log)}")}
-            else
-              nohup setsid $core >> ${q(log)} 2>&1 < /dev/null &
-            fi
-            true
-        """.trimIndent()
-    }
-
-    // Explicit opt-in using the existing remote binary path field. Do not
-    // silently change the default legacy deployment or launch unsupported agents.
+    // Only Rust can be launched by the app. Explicit older server paths are
+    // connection-only compatibility; they must be supervised externally.
     internal fun isRustBridgePath(path: String): Boolean =
         path.substringAfterLast('/') == "agclio-local-bridge"
 
@@ -540,6 +485,10 @@ object RemoteServerManager {
             if (!response.isSuccessful) null else response.body?.string()?.let { org.json.JSONObject(it) }
         }
     }.getOrNull()
+
+    private fun legacyServerAuthenticated(): Boolean =
+        rustStatus()?.let { it.optString("backend") != "rust" &&
+            (it.has("hub") || it.has("pool") || it.has("status")) } == true
 
     private fun rustPanePid(s: Session): Long? {
         val (code, output) = exec(s, "tmux display-message -p -t $RUST_TMUX_SESSION '#{pane_pid}'", 8_000)
@@ -782,99 +731,22 @@ object RemoteServerManager {
         stopInternal()
     }
 
-    /** `[a]gy_ide_bridge.* -f --token`: matches the running bridge but not the shell that runs pgrep. */
-    private fun bridgePattern(context: Context): String {
-        val name = effectiveBridgeBin(AuthPreferences.getInstance(context)).substringAfterLast('/').ifBlank { "agy_ide_bridge" }
-        return "[" + name.first() + "]" + name.drop(1) + ".* -f --token"
-    }
-
-    private fun bridgeProcessAlive(s: Session, context: Context): Boolean =
-        exec(s, "pgrep -f ${q(bridgePattern(context))} >/dev/null 2>&1 && echo yes || echo no", 8_000).second.trim().endsWith("yes")
-
-    private fun logTail(s: Session, bin: String): String =
-        runCatching { exec(s, "tail -n 12 ${q(bin.substringBeforeLast('/') + "/bridge.log")} 2>/dev/null | sed 's/\\x1b\\[[0-9;]*[A-Za-z]//g'", 8_000).second }.getOrDefault("")
-
     private suspend fun startInternal(context: Context, force: Boolean) = opLock.withLock {
         withContext(Dispatchers.IO) {
             LocalServerManager.publishRemoteStatus(LocalServerStatus.Starting)
             try {
                 _detail.value = "正在通过 SSH 连接…"
                 val s = session()
-                val p = plan(context)
-                val prefs = AuthPreferences.getInstance(context)
-
                 if (rustSelected(context)) {
                     startRustServer(context, s, force)
-                    LocalServerManager.publishRemoteStatus(LocalServerStatus.Running())
-                    syncTunnels(s)
-                    _detail.value = ""
-                    refreshLogInternal(context, s)
-                    return@withContext
-                }
-
-                if (!force) {
-                    if (bridgeReachable()) {
-                        LocalServerManager.publishRemoteStatus(LocalServerStatus.Running())
-                        _detail.value = ""
-                        refreshLogInternal(context, s)
-                        return@withContext
-                    }
-                    // Running on the server but the app cannot reach it: do not kill a healthy bridge, say what is wrong
-                    if (runCatching { serverLoopbackHealthy(s, p.bridgePort) }.getOrDefault(false)) {
-                        _detail.value = ""
-                        LocalServerManager.publishRemoteStatus(LocalServerStatus.Error(
-                            "服务器上的桥接正在运行（端口 ${p.bridgePort}），但应用连不上 " +
-                                "${AuthPreferences.currentBridgeHttpUrl}。${unreachableHint()} " +
-                                "（「重启」会重新启动桥接）。"
-                        ))
-                        refreshLogInternal(context, s)
-                        return@withContext
-                    }
-                }
-
-                // check everything first, so a Restart with a missing binary does not stop a working bridge
-                val home = serverHome(s)
-                val bin = ensureBridgeBinary(context, s, home)
-                val enabledAgents = ai.antigem.data.agent.AgentPreferences.enabledSync(context)
-                val agyPath = agentPathOrNull(s, expandHome(effectiveAgyBin(prefs), home))
-                val claudePath = agentPathOrNull(s, expandHome(effectiveClaudeBin(prefs), home))
-                val openCodePath = agentPathOrNull(s, expandHome(effectiveOpenCodeBin(prefs), home))
-                val codexPath = agentPathOrNull(s, expandHome(effectiveCodexBin(prefs), home))
-
-                // Never launch over an old copy: graceful on a restart, only leftovers on a plain start
-                _detail.value = if (force) "正在停止旧桥接…" else "正在启动桥接…"
-                stopServerProcesses(s, context, graceful = force)
-
-                _detail.value = "正在启动桥接…"
-                val (code, out) = exec(s, launchScript(context, bin, agyPath, claudePath, openCodePath, codexPath), 30_000)
-                if (code != 0) throw IllegalStateException("无法启动桥接：$out")
-
-                _detail.value = "正在等待桥接…"
-                var up = false
-                var died = false
-                for (i in 0 until 80) {
-                    if (bridgeReachable()) { up = true; break }
-                    // after a few seconds, stop waiting if the process is gone: it crashed, no need to wait 40 s
-                    if (i >= 6 && i % 4 == 2 && !bridgeProcessAlive(s, context)) { died = true; break }
-                    delay(500)
-                }
-                if (up) {
-                    LocalServerManager.publishRemoteStatus(LocalServerStatus.Running())
-                    syncTunnels(s)
                 } else {
-                    val onLoopback = runCatching { serverLoopbackHealthy(s, p.bridgePort) }.getOrDefault(false)
-                    val msg = when {
-                        onLoopback ->
-                            "服务器上的桥接正在运行（端口 ${p.bridgePort}），但应用连不上 " +
-                                "${AuthPreferences.currentBridgeHttpUrl}。${unreachableHint()}"
-                        else -> {
-                            val tail = logTail(s, bin).trim()
-                            (if (died) "桥接在服务器上启动后马上就停止了。" else "桥接没能在服务器上及时启动。") +
-                                if (tail.isNotBlank()) "\n最后的日志：\n$tail" else " 请查看服务器日志。"
-                        }
+                    check(!force) { "旧远程服务由服务器自行管理；应用不再启动或重启 Go。请部署 Rust 服务端并恢复默认桥接路径。" }
+                    check(legacyServerAuthenticated()) {
+                        "未连接到已部署的旧远程服务。请在服务器上独立管理该服务，或安装 Rust 服务端。"
                     }
-                    LocalServerManager.publishRemoteStatus(LocalServerStatus.Error(msg))
                 }
+                syncTunnels(s)
+                LocalServerManager.publishRemoteStatus(LocalServerStatus.Running())
                 _detail.value = ""
                 refreshLogInternal(context, s)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -894,21 +766,21 @@ object RemoteServerManager {
                 val ctx = appContext
                 // try to bring SSH back if it dropped: stopping through the tmux session is the reliable way
                 val s = runCatching { session() }.getOrNull()
-                if (ctx != null && rustSelected(ctx)) {
-                    check(s != null) { "SSH 未连接，无法确认 Rust 远程进程身份。" }
+                check(ctx != null && s != null) { "SSH 未连接，无法确认远程服务身份。" }
+                if (rustSelected(ctx)) {
                     stopRustServer(s, ctx)
-                } else if (s != null && ctx != null) {
-                    stopServerProcesses(s, ctx, graceful = true)
-                } else {
-                    gracefulShutdownOverHttp()
-                    for (i in 0 until 16) { if (!bridgeReachable()) break; delay(250) }
+                } else if (bridgeReachable() || serverLoopbackHealthy(s, plan(ctx).bridgePort)) {
+                    check(legacyServerAuthenticated()) { "旧服务认证未通过，未停止任何进程。" }
+                    check(gracefulShutdownOverHttp()) { "旧服务没有接受认证关闭请求；请使用服务器自己的服务管理器。" }
+                    repeat(16) {
+                        if (bridgeReachable()) delay(250)
+                    }
                 }
                 val stillUp = bridgeReachable() ||
-                    (s != null && ctx != null && runCatching { serverLoopbackHealthy(s, plan(ctx).bridgePort) }.getOrDefault(false))
+                    serverLoopbackHealthy(s, plan(ctx).bridgePort)
                 if (stillUp) {
                     LocalServerManager.publishRemoteStatus(LocalServerStatus.Error(
-                        if (s == null) "无法停止桥接服务：SSH 未连接，且桥接服务没有接受关闭请求。"
-                        else "发出停止请求后，服务器上的桥接仍在运行。"
+                        "发出停止请求后，服务器上的桥接仍在运行。"
                     ))
                 } else {
                     AgyBridgeService.instance.notifyLocalStopped()
@@ -929,35 +801,10 @@ object RemoteServerManager {
                 .url("${AuthPreferences.currentBridgeHttpUrl.trimEnd('/')}/api/shutdown")
                 .post("{}".toRequestBody(null))
                 .build()
-            AgyBridgeService.instance.fastClient.newCall(req).execute().close()
-            true
+            AgyBridgeService.instance.fastClient.newCall(req).execute().use { it.isSuccessful }
         } catch (_: Exception) {
             false
         }
-    }
-
-    /** Graceful HTTP shutdown first (the bridge stops its agents cleanly), then the tmux session and leftovers. */
-    private suspend fun stopServerProcesses(s: Session, context: Context, graceful: Boolean) {
-        if (graceful) {
-            gracefulShutdownOverHttp()
-            for (i in 0 until 16) {
-                if (!bridgeReachable()) break
-                delay(250)
-            }
-        }
-        val pat = q(bridgePattern(context))
-        // The bracket in [a] keeps these patterns from matching the shell that runs them.
-        exec(
-            s,
-            "tmux kill-session -t $TMUX_SESSION 2>/dev/null; " +
-                "pids=\$(pgrep -f $pat); " +
-                "if [ -n \"\$pids\" ]; then kill \$pids 2>/dev/null; sleep 1; " +
-                "pids=\$(pgrep -f $pat); [ -n \"\$pids\" ] && kill -9 \$pids 2>/dev/null; fi; true",
-            20_000
-        )
-        // an agent hub the bridge could not stop itself (only when it is still bound to the port)
-        val hubPort = plan(context).hubPort
-        exec(s, "pids=\$(pgrep -f '[a]gy --hub-port=$hubPort'); [ -n \"\$pids\" ] && kill \$pids 2>/dev/null; true", 10_000)
     }
 
     /** Ends a tmux session on the server (the one a finished Run configuration lived in). */

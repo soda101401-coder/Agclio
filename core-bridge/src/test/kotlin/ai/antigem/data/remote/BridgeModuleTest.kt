@@ -5,7 +5,10 @@ import org.junit.Test
 
 class BridgeModuleTest {
     @Test
-    fun rustRemoteRequiresExplicitBinaryAndQuotesLaunchArguments() {
+    fun rustRemoteIsDefaultAndQuotesLaunchArguments() {
+        assertTrue(RemoteServerManager.defaultBridgeBin(".antigem") == "~/.antigem/agclio-local-bridge")
+        assertTrue(RemoteServerManager.resolveBridgeBin("  ", "custom") == "~/custom/agclio-local-bridge")
+        assertTrue(RemoteServerManager.resolveBridgeBin("~/.antigem/agy_ide_bridge", ".antigem") == "~/.antigem/agy_ide_bridge")
         assertTrue(RemoteServerManager.isRustBridgePath("~/.antigem/agclio-local-bridge"))
         assertTrue(!RemoteServerManager.isRustBridgePath("~/.antigem/agy_ide_bridge"))
         val command = RemoteServerManager.rustLaunchCommand(
