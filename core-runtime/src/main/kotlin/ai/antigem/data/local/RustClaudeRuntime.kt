@@ -44,6 +44,9 @@ object RustClaudeRuntime {
             .ifBlank { prefs.getDefaultClaudeBinaryPath() }
         val home = LocalEnvironmentManager.getHomeDir(context)
         if (configured == prefs.getDefaultClaudeBinaryPath()) {
+            val selected = SharedTools.configuredCliVersion(context, "claude")
+            if (selected != null && SharedTools.portableClaudeBinary(context)?.parentFile?.name != selected)
+                throw java.io.IOException("Selected Claude component is unavailable in Termux")
             // The component installer publishes the release, not the Termux
             // launcher. Prepare the existing wrapper without starting Go.
             check(LocalEnvironmentManager.ensureGlibcEnvironment(context)) {
