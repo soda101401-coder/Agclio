@@ -303,8 +303,8 @@ fun ChatScreen(
     var showNativeCliTerminal by remember { mutableStateOf(false) }
     var nativeChildrenConversation by remember(currentConv?.id) { mutableStateOf<String?>(null) }
     var nativeLiveChildId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
-    var showCodexGoal by remember { mutableStateOf(false) }
-    var showCodexBackgroundTerminals by remember { mutableStateOf(false) }
+    var showCodexGoal by remember(currentConv?.id) { mutableStateOf(false) }
+    var showCodexBackgroundTerminals by remember(currentConv?.id) { mutableStateOf(false) }
     val activeRunState by viewModel.activeRunState.collectAsState()
     val activeContextState by viewModel.activeContextState.collectAsState()
     val activeSessionUsage by viewModel.activeSessionUsage.collectAsState()
@@ -1539,11 +1539,13 @@ fun ChatScreen(
         }
     ) {
         ai.antigem.ui.agents.BridgeVersionDialog()
-        if (showCodexBackgroundTerminals && isCodexChat) {
-            CodexBackgroundTerminalsSheet(codexBackend, currentConv?.id.orEmpty()) { showCodexBackgroundTerminals = false }
-        }
-        if (showCodexGoal && isCodexChat) {
-            CodexGoalSheet(codexBackend, currentConv?.id.orEmpty()) { showCodexGoal = false }
+        currentConv?.id?.takeIf { it.isNotBlank() && isCodexChat }?.let { conversationId ->
+            if (showCodexBackgroundTerminals) {
+                CodexBackgroundTerminalsSheet(codexBackend, conversationId) { showCodexBackgroundTerminals = false }
+            }
+            if (showCodexGoal) {
+                CodexGoalSheet(codexBackend, conversationId) { showCodexGoal = false }
+            }
         }
         nativeChildrenConversation?.takeIf { it == currentConv?.id }?.let { conversationId ->
             if (isAgyAcpChat) AgyNativeChildHistorySheet(viewModel.acpBackend, conversationId,

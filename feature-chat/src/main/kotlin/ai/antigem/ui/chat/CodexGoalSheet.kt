@@ -1,6 +1,9 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.data.agent.codex.CodexChatBackend
@@ -12,7 +15,6 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -52,7 +54,11 @@ internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, o
                     "complete" -> "已完成"
                     else -> goal.status
                 }
-                Text(status, style = AntiGemDesign.typography.rowTitle)
+                DsStatusPill(label = status, tone = when (goal.status) {
+                    "complete" -> DsStatusTone.SUCCESS
+                    "blocked", "usageLimited", "budgetLimited" -> DsStatusTone.WARNING
+                    else -> DsStatusTone.NEUTRAL
+                })
                 Text("${goal.tokensUsed} / ${goal.tokenBudget ?: "不限"} Token · ${goal.timeUsedSeconds} 秒",
                     style = AntiGemDesign.typography.rowSubtitle)
             }
@@ -70,16 +76,13 @@ internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, o
                     backend.goalAction(objective, objective = true, tokenBudget = parsedBudget)
                 })
             if (goal != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DsButton(text = if (goal.status == "active") "暂停" else "恢复",
-                        kind = DsButtonKind.OUTLINE, enabled = loaded && !busy && goal.status != "complete",
-                        modifier = Modifier.weight(1f), onClick = {
-                            backend.goalAction(if (goal.status == "active") "pause" else "resume")
-                        })
-                    DsButton(text = "更新预算", kind = DsButtonKind.OUTLINE,
-                        enabled = loaded && !busy && parsedBudget != null && parsedBudget > 0,
-                        modifier = Modifier.weight(1f), onClick = { backend.goalAction("budget $parsedBudget") })
-                }
+                DsActionGroup(actions = listOf(
+                    DsAction(if (goal.status == "active") "暂停" else "恢复",
+                        { backend.goalAction(if (goal.status == "active") "pause" else "resume") },
+                        enabled = loaded && !busy && goal.status != "complete"),
+                    DsAction("更新预算", { backend.goalAction("budget $parsedBudget") },
+                        enabled = loaded && !busy && parsedBudget != null && parsedBudget > 0)
+                ))
                 DsButton(text = "清除目标", kind = DsButtonKind.OUTLINE, enabled = loaded && !busy,
                     modifier = Modifier.fillMaxWidth(), onClick = { confirmClear = true })
             }

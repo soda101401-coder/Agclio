@@ -1,6 +1,10 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionGroup
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -24,10 +28,10 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsGroupedCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -79,7 +83,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 DsButton(text = "返回列表", kind = DsButtonKind.TEXT,
                     modifier = Modifier.fillMaxWidth(), onClick = { liveChildId = null })
                 val child = liveChildren.firstOrNull { it.sessionId == liveChildId }
-                if (child == null) Text("当前连接未提供该子会话记录。", style = AntiGemDesign.typography.rowSubtitle)
+                if (child == null) DsHintBanner(text = "当前连接未提供该子会话记录。")
                 else AcpLiveChildDetails(child, liveChildren, onOpenChild = { liveChildId = it }) {
                     backend.cancelNativeChild(conversationId, child.sessionId)
                 }
@@ -96,17 +100,17 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 Text("本地记录（独立兼容来源）", style = AntiGemDesign.typography.rowTitle)
             }
             Text("只读本地记录 · 不启动或修改会话", style = AntiGemDesign.typography.rowSubtitle)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (childId != null) DsButton(text = "返回列表", kind = DsButtonKind.TEXT,
-                    modifier = Modifier.weight(1f), onClick = { childId = null })
-                DsButton(text = "刷新", kind = DsButtonKind.TEXT, enabled = !loading,
-                    modifier = Modifier.weight(1f), onClick = { refresh++ })
-            }
+            DsActionGroup(actions = buildList {
+                if (childId != null) add(DsAction("返回列表", { childId = null }, DsButtonKind.TEXT,
+                    leadingIcon = DsRoundedIcons.Back))
+                add(DsAction("刷新", { refresh++ }, DsButtonKind.TEXT, enabled = !loading,
+                    leadingIcon = DsRoundedIcons.Refresh))
+            })
             if (loading) DsLoadingRow(label = "读取原生记录…")
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             snapshot?.let { data ->
-                if (data.unverifiedCount > 0) Text("另有 ${data.unverifiedCount} 条记录无法确认父子归属，未展示。",
-                    style = AntiGemDesign.typography.rowSubtitle)
+                if (data.unverifiedCount > 0) DsHintBanner(text = "另有 ${data.unverifiedCount} 条记录无法确认父子归属，未展示。",
+                    tone = DsStatusTone.WARNING)
                 if (!loading && data.children.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "未发现可确认的子会话记录。", kind = DsEmptyStateKind.INLINE)
                 for (child in data.children) {
                     DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
@@ -129,9 +133,9 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                     val history = data.history
                     if (history == null) DsHintBanner(text = "原生执行历史未生成或不可读取。")
                     else if (!loading && history.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "当前没有可读取的执行步骤。", kind = DsEmptyStateKind.INLINE)
-                    if (data.historyTruncated) Text("仅展示最近 64 KiB 的完整记录。", style = AntiGemDesign.typography.rowSubtitle)
-                    if (data.skippedHistoryRecords > 0) Text("跳过 ${data.skippedHistoryRecords} 条不完整或无效记录。",
-                        style = AntiGemDesign.typography.rowSubtitle)
+                    if (data.historyTruncated) DsHintBanner(text = "仅展示最近 64 KiB 的完整记录。", tone = DsStatusTone.WARNING)
+                    if (data.skippedHistoryRecords > 0) DsHintBanner(text = "跳过 ${data.skippedHistoryRecords} 条不完整或无效记录。",
+                        tone = DsStatusTone.WARNING)
                     history.orEmpty().forEach { entry ->
                         DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -274,16 +278,31 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
                     if (message.content.isNotBlank()) DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(message.role.name, style = AntiGemDesign.typography.rowSubtitle)
-                            Text(message.content, style = MaterialTheme.typography.bodyMedium)
+                            SelectionContainer { Text(message.content, style = MaterialTheme.typography.bodyMedium) }
                         }
                     }
                     for (tool in message.toolCalls) {
-                        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(tool.name, style = AntiGemDesign.typography.rowTitle)
-                                Text("最后报告：${tool.status} · ${tool.id}", style = AntiGemDesign.typography.rowSubtitle)
-                                if (tool.command.isNotBlank()) Text(tool.command, style = MaterialTheme.typography.bodyMedium)
-                                if (tool.output.isNotBlank()) Text(tool.output, style = MaterialTheme.typography.bodyMedium)
+                        key(tool.id) {
+                            var expanded by remember(child.sessionId, selectedHistory, message.id, tool.id) { mutableStateOf(false) }
+                            DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    val summary = "最后报告：${tool.status} · ${tool.id}"
+                                    if (tool.command.isBlank() && tool.output.isBlank()) {
+                                        Text(tool.name, style = AntiGemDesign.typography.rowTitle)
+                                        Text(summary, style = AntiGemDesign.typography.rowSubtitle)
+                                    } else {
+                                        DsDisclosureHeader(title = tool.name, summary = summary, expanded = expanded,
+                                            onToggle = { expanded = !expanded })
+                                        DsExpandableContent(expanded = expanded) {
+                                            SelectionContainer {
+                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    if (tool.command.isNotBlank()) Text(tool.command, style = MaterialTheme.typography.bodyMedium)
+                                                    if (tool.output.isNotBlank()) Text(tool.output, style = MaterialTheme.typography.bodyMedium)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
