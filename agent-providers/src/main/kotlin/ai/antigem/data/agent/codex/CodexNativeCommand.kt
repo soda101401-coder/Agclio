@@ -2,6 +2,7 @@ package ai.antigem.data.agent.codex
 
 import ai.antigem.data.local.RustCodexRuntime
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.*
 import java.util.UUID

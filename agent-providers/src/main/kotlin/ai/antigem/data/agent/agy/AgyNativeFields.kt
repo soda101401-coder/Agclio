@@ -140,11 +140,13 @@ fun nativeAgyPermissionFields(text: String): List<AgyNativeField> {
     }
     return rules + listOf(
         AgyNativeField(listOf("agentMode"), "执行模式", AgyFieldType.CHOICE, root["agentMode"],
+            "自动模式需要真实终端沙箱及账号支持；实际可用模式以官方 CLI 为准。",
             choices = listOf("", "auto", "accept-edits", "plan")),
         AgyNativeField(listOf("toolPermission"), "工具权限策略", AgyFieldType.CHOICE, root["toolPermission"],
+            "AGY 1.4.4 起，沙箱不可用时 proceed-in-sandbox 由 CLI 按 request-review 处理；保留原配置。",
             choices = listOf("request-review", "proceed-in-sandbox", "strict", "always-proceed")),
         AgyNativeField(listOf("enableTerminalSandbox"), "终端沙箱", AgyFieldType.BOOLEAN, root["enableTerminalSandbox"],
-            "实际沙箱能力由 CLI 和操作系统决定。"),
+            "实际沙箱能力由 CLI 和操作系统决定；PRoot/Crest 的模拟成功不代表真实隔离。配置开启不代表沙箱有效。"),
         AgyNativeField(listOf("allowNonWorkspaceAccess"), "非工作区访问", AgyFieldType.BOOLEAN, root["allowNonWorkspaceAccess"]),
         AgyNativeField(listOf("artifactReviewPolicy"), "Artifact 审阅", AgyFieldType.CHOICE, root["artifactReviewPolicy"],
             choices = listOf("asks-for-review", "agent-decides", "always-proceed")),

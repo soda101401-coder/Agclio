@@ -19,8 +19,9 @@ data class RuntimeToolReport(
 /** Explicit, offline diagnostics. Never runs on Agent startup or changes executor selection. */
 object RuntimeToolCompatibility {
     internal val checkNames = listOf("cwd", "shell", "atomic-file", "ripgrep", "git-worktree",
-        "python-stdio", "node-stdio", "bwrap", "unshare")
-    private val helpers = setOf("bwrap", "unshare")
+        "python-stdio", "node-stdio", "bun-stdio", "shell-streams", "npm", "npx", "pnpm", "bwrap", "unshare")
+    private val helpers = setOf("npm", "npx", "pnpm", "bwrap", "unshare")
+    private val mandatory = setOf("cwd", "shell", "atomic-file", "shell-streams")
 
     suspend fun inspect(runtime: RuntimeEnvironment, workingDirectory: String = runtime.homePath): RuntimeToolReport {
         require(runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX) {
@@ -47,7 +48,7 @@ object RuntimeToolCompatibility {
             when (values.singleOrNull()) {
                 "passed" -> if (name in helpers) ToolProbeState.UNKNOWN else ToolProbeState.PASSED
                 "failed" -> if (name in helpers) ToolProbeState.UNKNOWN else ToolProbeState.FAILED
-                "missing" -> ToolProbeState.MISSING
+                "missing" -> if (name in mandatory) ToolProbeState.UNKNOWN else ToolProbeState.MISSING
                 "present" -> if (name in helpers) ToolProbeState.PRESENT else ToolProbeState.UNKNOWN
                 else -> ToolProbeState.UNKNOWN
             }
@@ -92,7 +93,14 @@ object RuntimeToolCompatibility {
         optional git-worktree git git_worktree
         optional python-stdio python3 python3 -c 'import subprocess,json; msg={"jsonrpc":"2.0","id":1,"method":"ping"}; child=subprocess.run(["python3","-c","import sys,json; print(json.dumps(json.loads(sys.stdin.readline())))"],input=json.dumps(msg)+"\n",text=True,capture_output=True,timeout=4,check=True); assert json.loads(child.stdout)==msg'
         optional node-stdio node node -e 'const {spawnSync}=require("node:child_process");const msg={jsonrpc:"2.0",id:1,method:"ping"};const child=spawnSync(process.execPath,["-e","process.stdin.pipe(process.stdout)"],{input:JSON.stringify(msg)+"\n",encoding:"utf8",timeout:4000});if(child.status!==0||JSON.parse(child.stdout).id!==msg.id)process.exit(1)'
-        for helper in bwrap unshare; do
+        optional bun-stdio bun bun -e 'const {spawnSync}=require("node:child_process");const child=spawnSync(process.execPath,["-e","process.stdin.pipe(process.stdout)"],{input:"agclio-bun",encoding:"utf8",timeout:4000});if(child.status!==0||child.stdout!=="agclio-bun")process.exit(1)'
+        shell_streams() {
+            /bin/sh -c 'printf out; printf err >&2; exit 23' > "${'$'}d/stdout" 2> "${'$'}d/stderr"
+            code="${'$'}?"
+            test "${'$'}code" = 23 && test "${'$'}(cat "${'$'}d/stdout")" = out && test "${'$'}(cat "${'$'}d/stderr")" = err
+        }
+        check shell-streams shell_streams
+        for helper in npm npx pnpm bwrap unshare; do
             if command -v "${'$'}helper" >/dev/null 2>&1; then mark "${'$'}helper" present; else mark "${'$'}helper" missing; fi
         done
         printf '%s\n' 'agclio-tool:complete'

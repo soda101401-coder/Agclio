@@ -7,8 +7,8 @@ class RuntimeToolCompatibilityTest {
     private val runtime = RuntimeEnvironmentIdentity("test:linux", RuntimeEnvironmentType.INDEPENDENT_LINUX)
     private fun output() = RuntimeToolCompatibility.checkNames.joinToString("\n") {
         "agclio-tool:$it=" + when (it) {
-            "bwrap" -> "present"
-            "unshare", "ripgrep" -> "missing"
+            "bwrap", "npm", "npx" -> "present"
+            "unshare", "ripgrep", "pnpm", "bun-stdio" -> "missing"
             else -> "passed"
         }
     } + "\nagclio-tool:complete"
@@ -20,6 +20,8 @@ class RuntimeToolCompatibilityTest {
         assertEquals(ToolProbeState.MISSING, report.checks["ripgrep"])
         assertEquals(ToolProbeState.PRESENT, report.checks["bwrap"])
         assertEquals(ToolProbeState.UNKNOWN, report.sandboxIsolation)
+        assertEquals(ToolProbeState.PRESENT, report.checks["npm"])
+        assertEquals(ToolProbeState.PASSED, report.checks["shell-streams"])
     }
 
     @Test fun failedAndIncompleteAreDifferent() {
@@ -35,5 +37,6 @@ class RuntimeToolCompatibilityTest {
     @Test fun duplicatesAndUnexpectedHelperClaimsAreNotAccepted() {
         assertFalse(RuntimeToolCompatibility.parse(runtime, output() + "\nagclio-tool:shell=failed", 0).complete)
         assertFalse(RuntimeToolCompatibility.parse(runtime, output().replace("bwrap=present", "bwrap=passed"), 0).complete)
+        assertFalse(RuntimeToolCompatibility.parse(runtime, output().replace("cwd=passed", "cwd=missing"), 0).complete)
     }
 }
