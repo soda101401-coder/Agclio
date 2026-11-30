@@ -391,5 +391,10 @@ data class McpServerState(
     val error: String? = null,
     val tools: List<McpToolInfo> = emptyList(),
     val instructions: String? = null,
-    val isEnabled: Boolean = true
+    val isEnabled: Boolean = true,
+    val oauthAvailable: Boolean = false,
+    val hasAuthToken: Boolean = false,
+    val needsPluginSignIn: Boolean = false,
+    val toolErrors: List<String> = emptyList(),
+    val serverVersion: String? = null
 )

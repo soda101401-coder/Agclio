@@ -204,3 +204,5 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 ## Hub 原生命令发现补充
 
 - 官方 CLI Reference 与 Slash commands overview 确认命令、Skills、工作区作用域；仓库 Wire 契约 `GetSlashCommands` 提供 cascade_id、workspace_uris、project_id、enable_personal 和结构化命令参数。现有 Hub `/` 菜单改用该原生 RPC，不通过 prompt 探测，不注入 custom_agent_spec；按真实会话/工作区/云项目及账户与宿主代次隔离缓存，复用公共菜单。成功空结果不补造命令；仅实际 UNIMPLEMENTED 时兼容 `GetAllSkills` 和有限官方文档命令，认证/网络错误不冒充可用。ACP 动态命令保持原路径。未构建、未测试；当前 CLI 实际支持及云项目作用域待真机验收。
+
+- 官方 MCP 文档（https://antigravity.google/docs/mcp）明确由 AGY 处理 PKCE、客户端发现及令牌，前端浏览器授权后复制原生 code。Hub MCP 页面新增原生 `SubscribeToMcpServerStates`（按 endpoint/host generation/account revision 守卫并取消长流，页面离开即停止），保留 loading、READY、服务器版本、工具错误、auth 状态与插件登录边界；原生状态不与配置缺省行混同。原生 `CompleteMcpOAuth` 仅在用户主动打开且同一服务器 challenge/账户/实例可核实后提交一次授权码，不存储 code/令牌、不实现自有 OAuth、不自动重试；若插件专用登录则保留官方入口。`DisconnectMcpOAuth` 的 account 参数尚无可靠实际来源，暂不猜测。未构建、未测试、未完成真机验收。

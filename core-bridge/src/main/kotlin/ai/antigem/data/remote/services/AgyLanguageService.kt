@@ -19,6 +19,8 @@ import com.squareup.wire.GrpcStatus
 import com.squareup.wire.GrpcStreamingCall
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -55,54 +57,104 @@ private fun boundHubEndpoint(value: String) =
 internal suspend fun <T> withAgyHub(hubUrl: String, block: (LanguageServerServiceClient) -> T): Result<T> =
     withAgyHubTimeout(hubUrl, 25, block)
 
+private class BoundAgyHub(
+    val client: LanguageServerServiceClient,
+    val verify: () -> Unit,
+    val pool: okhttp3.ConnectionPool,
+)
+
+private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount: Boolean): BoundAgyHub {
+    val hub = boundHubEndpoint(hubUrl)
+    require(hub.username.isEmpty() && hub.password.isEmpty() && hub.query == null && hub.fragment == null)
+    val bridge = AuthPreferences.currentBridgeHttpUrl
+    val framed = AuthPreferences.currentFramedHeader
+    val edge = AuthPreferences.edgeHeader()
+    val rustOwned = LocalServerManager.ownsAgyHub()
+    val accountRevision = LocalServerManager.agyHubPreviewStatus.value.accountRevision
+    val executionRevision = ai.antigem.data.remote.AgyAccounts.executionGeneration
+    val rust = if (rustOwned) LocalServerManager.currentAgyHubRpcBinding()
+        ?: error("Rust Hub RPC not verified") else null
+    fun verify() {
+        if (strictAccount) check(accountRevision == LocalServerManager.agyHubPreviewStatus.value.accountRevision &&
+            executionRevision == ai.antigem.data.remote.AgyAccounts.executionGeneration) { "Hub account changed" }
+        check(LocalServerManager.ownsAgyHub() == rustOwned &&
+            (rust == null || LocalServerManager.isCurrentAgyHubRpcBinding(rust))) { "Hub ownership changed" }
+        check(boundHubEndpoint(AuthPreferences.currentHubUrl) == hub &&
+            AuthPreferences.currentBridgeHttpUrl == bridge &&
+            AuthPreferences.currentFramedHeader == framed &&
+            AuthPreferences.edgeHeader() == edge) { "Hub 连接已改变，请重新读取。" }
+    }
+    verify()
+    val token = rust?.csrf ?: AgyBridgeService.instance.fetchServerStatus(bridge)
+        ?.csrfToken?.takeIf { it.isNotBlank() } ?: error("无法确认当前 Hub 的认证状态。")
+    verify()
+    val builder = AgyOkHttpClient.client.newBuilder()
+        .protocols(if (hub.isHttps) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1)
+            else listOf(Protocol.H2_PRIOR_KNOWLEDGE))
+        .followRedirects(false).followSslRedirects(false)
+        .retryOnConnectionFailure(false).callTimeout(seconds, TimeUnit.SECONDS)
+    if (rustOwned) builder.proxy(java.net.Proxy.NO_PROXY)
+    val pool = okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS)
+    builder.connectionPool(pool)
+    builder.interceptors().clear()
+    builder.addInterceptor { chain ->
+        verify()
+        val request = chain.request()
+        check(request.url.scheme == hub.scheme && request.url.host == hub.host &&
+            request.url.port == hub.port) { "Hub RPC 目标不一致。" }
+        val bound = request.newBuilder().header("User-Agent", "antiGem-Android-Native")
+            .header("X-Grpc-Web", "1").header(framed, token)
+        edge?.let { (name, value) -> bound.header(name, value) }
+        chain.proceed(bound.build())
+    }
+    val transport = builder.build()
+    val client = GrpcLanguageServerServiceClient(GrpcClient.Builder().client(transport)
+        .baseUrl(hub.toString().trimEnd('/')).build())
+    return BoundAgyHub(client, ::verify, pool)
+}
+
 internal suspend fun <T> withAgyHubTimeout(hubUrl: String, seconds: Long,
     block: (LanguageServerServiceClient) -> T): Result<T> = withContext(Dispatchers.IO) {
+    try {
+        val bound = openBoundAgyHub(hubUrl, seconds, strictAccount = false)
         try {
-            val hub = boundHubEndpoint(hubUrl)
-            require(hub.username.isEmpty() && hub.password.isEmpty() && hub.query == null && hub.fragment == null)
-            val bridge = AuthPreferences.currentBridgeHttpUrl
-            val framed = AuthPreferences.currentFramedHeader
-            val edge = AuthPreferences.edgeHeader()
-            val rustOwned = LocalServerManager.ownsAgyHub()
-            val rust = if (rustOwned) LocalServerManager.currentAgyHubRpcBinding()
-                ?: error("Rust Hub RPC not verified") else null
-            fun verify() {
-                check(LocalServerManager.ownsAgyHub() == rustOwned &&
-                    (rust == null || LocalServerManager.isCurrentAgyHubRpcBinding(rust))) { "Hub ownership changed" }
-                check(boundHubEndpoint(AuthPreferences.currentHubUrl) == hub &&
-                    AuthPreferences.currentBridgeHttpUrl == bridge &&
-                    AuthPreferences.currentFramedHeader == framed &&
-                    AuthPreferences.edgeHeader() == edge) { "Hub 连接已改变，请重新读取。" }
-            }
-            verify()
-            val token = rust?.csrf ?: AgyBridgeService.instance.fetchServerStatus(bridge)
-                ?.csrfToken?.takeIf { it.isNotBlank() } ?: error("无法确认当前 Hub 的认证状态。")
-            verify()
-            val builder = AgyOkHttpClient.client.newBuilder()
-                .protocols(if (hub.isHttps) listOf(Protocol.HTTP_2, Protocol.HTTP_1_1)
-                    else listOf(Protocol.H2_PRIOR_KNOWLEDGE))
-                .followRedirects(false).followSslRedirects(false)
-                .retryOnConnectionFailure(false).callTimeout(seconds, TimeUnit.SECONDS)
-            if (rustOwned) builder.proxy(java.net.Proxy.NO_PROXY)
-            builder.interceptors().clear()
-            builder.addInterceptor { chain ->
-                verify()
-                val request = chain.request()
-                check(request.url.scheme == hub.scheme && request.url.host == hub.host &&
-                    request.url.port == hub.port) { "Hub RPC 目标不一致。" }
-                val bound = request.newBuilder().header("User-Agent", "antiGem-Android-Native")
-                    .header("X-Grpc-Web", "1").header(framed, token)
-                edge?.let { (name, value) -> bound.header(name, value) }
-                chain.proceed(bound.build())
-            }
-            val client = GrpcLanguageServerServiceClient(GrpcClient.Builder().client(builder.build())
-                .baseUrl(hub.toString().trimEnd('/')).build())
-            val result = block(client)
-            verify()
+            val result = block(bound.client)
+            bound.verify()
             Result.success(result)
-        } catch (cancelled: CancellationException) { throw cancelled }
-          catch (failure: Exception) { Result.failure(IllegalStateException("Hub 请求未获确认。", failure)) }
-    }
+        } finally { bound.pool.evictAll() }
+    } catch (cancelled: CancellationException) { throw cancelled }
+      catch (failure: Exception) { Result.failure(IllegalStateException("Hub 请求未获确认。", failure)) }
+}
+
+/** A scoped server-stream. No automatic replay or reconnection; changes to
+ * endpoint, account, or host generation cancel an otherwise idle stream. */
+internal fun <Req : Any, Resp : Any> boundAgyHubStream(
+    hubUrl: String, request: Req,
+    open: (LanguageServerServiceClient) -> GrpcStreamingCall<Req, Resp>,
+): Flow<Resp> = kotlinx.coroutines.flow.channelFlow {
+    val bound = openBoundAgyHub(hubUrl, 0, strictAccount = true)
+    try {
+        val (requests, responses) = open(bound.client).executeIn(this)
+        val guard = launch {
+            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                kotlinx.coroutines.delay(500)
+                bound.verify()
+            }
+        }
+        try {
+            requests.send(request)
+            requests.close()
+            for (response in responses) {
+                bound.verify()
+                send(response)
+            }
+        } finally {
+            guard.cancel()
+            requests.close()
+            responses.cancel()
+        }
+    } finally { bound.pool.evictAll() }
+}.flowOn(Dispatchers.IO)
 
 /**
  * Domain error model for AGY Language Server gRPC calls.
