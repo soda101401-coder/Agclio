@@ -328,7 +328,10 @@ internal fun ChatComposerArea(
                 if (approvalItems.isEmpty() && !isReadOnlyChat) {
                     acpQuestion?.let { question ->
                         val id = currentConv?.id
-                        if (id != null) AcpElicitationPanel(question) { action, content ->
+                        val attributedSession = question.nativeSessionId?.takeIf {
+                            it != activeAcp?.transcript?.conversation?.sessionId
+                        }
+                        if (id != null) AcpElicitationPanel(question, attributedSessionId = attributedSession) { action, content ->
                             viewModel.acpBackend.answerElicitation(id, question.id, action, content)
                         }
                     }

@@ -27,6 +27,7 @@ sealed interface AcpNativeChildEntry {
 internal class AcpSubagentProjection(
     private val rootId: String,
     private var setup: AcpChildSetup,
+    private val onChildCancelled: (String) -> Unit = {},
     private val reduce: (String, MutableList<ChatMessage>, JsonObject, Boolean) -> Unit,
 ) {
     val registry = AcpSubagentRegistry(rootId, setup)
@@ -87,7 +88,11 @@ internal class AcpSubagentProjection(
             if (registry.announce(envelope)) {
                 val child = event.string("sessionId") ?: return true
                 val transcript = children.getOrPut(child) { Transcript(child) }
-                if ((event["state"] as? JsonObject)?.string("state") == "idle") transcript.breakBeforeNext = true
+                val state = event["state"] as? JsonObject
+                if (state?.string("state") == "idle") {
+                    transcript.breakBeforeNext = true
+                    if (setup != AcpChildSetup.LOAD && state.string("stopReason") == "cancelled") onChildCancelled(child)
+                }
             }
             return true
         }

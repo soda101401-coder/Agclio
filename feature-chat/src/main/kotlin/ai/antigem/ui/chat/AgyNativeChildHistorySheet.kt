@@ -30,6 +30,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -73,7 +74,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                     modifier = Modifier.fillMaxWidth(), onClick = { liveChildId = null })
                 val child = liveChildren.firstOrNull { it.sessionId == liveChildId }
                 if (child == null) Text("当前连接未提供该子会话记录。", style = AntiGemDesign.typography.rowSubtitle)
-                else AcpLiveChildDetails(child)
+                else AcpLiveChildDetails(child) { backend.cancelNativeChild(conversationId, child.sessionId) }
                 return@Column
             }
             if (childId == null && (liveChildren.isNotEmpty() || session?.nativeSessionMessages?.isNotEmpty() == true)) {
@@ -155,7 +156,7 @@ private fun AcpNativeChildSession.stateLabel(): String {
     return when (state?.field("state")) {
         "running" -> "运行中"
         "requires_action" -> "等待操作"
-        "idle" -> listOfNotNull("空闲", state.field("stopReason")).joinToString(" · ")
+        "idle" -> listOfNotNull("空闲", state?.field("stopReason")).joinToString(" · ")
         else -> "实时活动未知"
     }
 }
@@ -165,7 +166,7 @@ private fun AcpNativeChildSession.toActivity(): StructuredBlock.SubagentActivity
     val status = if (!connected) ExecutionState.UNKNOWN else when (state?.field("state")) {
         "running" -> ExecutionState.RUNNING
         "requires_action" -> ExecutionState.WAITING_INPUT
-        "idle" -> when (state.field("stopReason")) {
+        "idle" -> when (state?.field("stopReason")) {
             "cancelled" -> ExecutionState.CANCELED
             "error" -> ExecutionState.FAILED
             else -> ExecutionState.UNKNOWN
@@ -179,8 +180,30 @@ private fun AcpNativeChildSession.toActivity(): StructuredBlock.SubagentActivity
 }
 
 @Composable
-private fun AcpLiveChildDetails(child: AcpNativeChildSession) {
+private fun AcpLiveChildDetails(child: AcpNativeChildSession, onCancel: suspend () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var sending by remember(child.sessionId) { mutableStateOf(false) }
+    var cancellationStatus by remember(child.sessionId) { mutableStateOf<String?>(null) }
     SubagentActivityCard(child.toActivity())
+    val canCancel = child.connected && (child.metadata["capabilities"] as? JsonObject)?.get("cancel") is JsonObject
+    if (canCancel) DsButton(text = "取消子会话当前工作", kind = DsButtonKind.OUTLINE,
+        modifier = Modifier.fillMaxWidth(), enabled = !sending, onClick = {
+            scope.launch {
+                sending = true
+                cancellationStatus = null
+                try {
+                    onCancel()
+                    cancellationStatus = "已发送取消请求；等待原生状态确认。"
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    cancellationStatus = failure.message ?: "取消发送失败"
+                } finally {
+                    sending = false
+                }
+            }
+        })
+    cancellationStatus?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
     Text("会话：${child.sessionId}", style = AntiGemDesign.typography.rowSubtitle)
     Text("父会话：${child.parentId}", style = AntiGemDesign.typography.rowSubtitle)
     child.metadata.field("cwd")?.let { Text("工作目录：$it", style = AntiGemDesign.typography.rowSubtitle) }

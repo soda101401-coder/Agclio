@@ -17,6 +17,7 @@ import kotlinx.serialization.json.*
 @Composable
 internal fun AcpElicitationPanel(
     request: AcpChatBackend.Elicitation,
+    attributedSessionId: String? = null,
     onAnswer: (String, JsonObject?) -> Boolean,
 ) {
     val fields = request.form.fields
@@ -37,7 +38,7 @@ internal fun AcpElicitationPanel(
     }
     AgentRequestFrame(
         title = "AGY 请求补充信息",
-        subtitle = request.form.message,
+        subtitle = attributedSessionId?.let { "原生会话 $it\n${request.form.message}" } ?: request.form.message,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         icon = DsRoundedIcons.Help,
         actions = {

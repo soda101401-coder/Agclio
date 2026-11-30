@@ -80,9 +80,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val contextUsageAtMs: Long = 0L,
     )
 
-    data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString())
+    data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString()) {
+        val nativeSessionId: String?
+            get() = ((request["params"] as? JsonObject)?.get("sessionId") as? JsonPrimitive)
+                ?.takeIf { it.isString }?.content
+    }
     data class Elicitation(val form: AcpElicitationForm, val reply: CompletableDeferred<JsonObject>,
-        val id: String = UUID.randomUUID().toString())
+        val id: String = UUID.randomUUID().toString(), val nativeSessionId: String? = null)
     data class SessionState(
         val transcript: Transcript,
         val busy: Boolean = false,
@@ -1109,40 +1113,76 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     fun resolveApproval(id: String, request: JsonObject, optionId: String?) {
-        val approval = stateOrNull(id)?.approval?.takeIf { it.request === request } ?: return
+        val current = stateOrNull(id) ?: return
+        val approval = current.approval?.takeIf { it.request === request } ?: return
+        if (current.transcript.provider.id == "agy" &&
+            (executors[id]?.let { ownsInteraction(it, current, approval.nativeSessionId) } != true ||
+                executionUnavailable(id) != null || agyAuthOperation != null)) {
+            approval.reply.complete(permissionResult(null))
+            return
+        }
         val options = approval.request.obj("params")?.get("options") as? JsonArray
         if (optionId == null || options.orEmpty().filterIsInstance<JsonObject>().any { it.str("optionId") == optionId }) {
             approval.reply.complete(permissionResult(optionId))
         }
     }
 
-    private fun cancelApprovals(id: String) {
-        stateOrNull(id)?.approvals?.forEach { it.reply.complete(permissionResult(null)) }
-        stateOrNull(id)?.elicitations?.forEach { it.reply.complete(elicitationResult("cancel")) }
+    private fun cancelApprovals(id: String, nativeSessionId: String? = null) {
+        stateOrNull(id)?.approvals?.filter { nativeSessionId == null || it.nativeSessionId == nativeSessionId }
+            ?.forEach { it.reply.complete(permissionResult(null)) }
+        stateOrNull(id)?.elicitations?.filter { nativeSessionId == null || it.nativeSessionId == nativeSessionId }
+            ?.forEach { it.reply.complete(elicitationResult("cancel")) }
+    }
+
+    /** The current native capability grants cancel only; never prompt/load/resume a child. */
+    suspend fun cancelNativeChild(id: String, childId: String) = withContext(Dispatchers.Main.immediate) {
+        val current = stateOrNull(id) ?: error("ACP 会话已关闭")
+        check(current.transcript.provider.id == "agy" && current.connected) { "请先连接 AGY 原生会话" }
+        val executor = executors[id] ?: error("ACP 会话已关闭")
+        val client = executor.client?.takeIf { it.isOpen } ?: error("ACP 连接已断开")
+        val projection = executor.subagents ?: error("未收到原生子会话声明")
+        checkAccount(id)
+        executionUnavailable(id)?.let { error(it) }
+        check(agyAuthOperation == null && executors[id] === executor && executor.client === client &&
+            executor.subagents === projection && client.isOpen && projection.registry.canCancel(childId)) {
+            "当前子会话未声明取消权限"
+        }
+        client.cancel(childId)
+        if (executors[id] === executor && executor.client === client && executor.subagents === projection) {
+            cancelApprovals(id, childId)
+        }
+        // A successful write is not confirmation that work has stopped.
     }
 
     fun cancel(id: String) {
         val executor = executors[id] ?: return
-        val turn = executor.turn?.takeIf { it.isActive } ?: return
+        val current = stateOrNull(id) ?: return
+        val turn = executor.turn?.takeIf { it.isActive }
+        val nativeAgy = current.transcript.provider.id == "agy"
+        val root = current.transcript.conversation.sessionId
+        // AGY may still have native background work after a prompt response.
+        if (turn == null && (!nativeAgy || !current.connected || root.isBlank() || executor.client?.isOpen != true)) return
         if (executor.cancel?.isActive == true) return
         val cancellation = scope.launch(start = CoroutineStart.LAZY) {
             change(id) { it.copy(canSteer = false) }
             executor.steering?.cancel()
-            cancelApprovals(id)
+            cancelApprovals(id, root.takeIf { nativeAgy && it.isNotBlank() })
             val client = executor.client
             try {
                 if (client != null) {
-                    client.cancel(state(id).transcript.conversation.sessionId)
-                    delay(5_000)
+                    client.cancel(root)
+                    if (turn != null) delay(5_000)
                 }
             } catch (cancelled: CancellationException) {
                 // The prompt already settled, or the executor was disconnected.
-                // Cancelling this watchdog must not kill a healthy native session.
                 throw cancelled
-            } catch (_: Exception) {
-                // A failed native cancel uses the existing connection shutdown fallback.
+            } catch (failure: Exception) {
+                if (turn == null && executors[id] === executor) {
+                    change(id) { it.copy(error = failure.message ?: "ACP 后台取消发送失败") }
+                }
+                // An active prompt retains the existing connection shutdown fallback.
             }
-            if (executors[id] === executor && executor.turn === turn && turn.isActive) {
+            if (turn != null && executors[id] === executor && executor.turn === turn && turn.isActive) {
                 executor.client?.close()
                 executor.client = null
                 turn.cancel()
@@ -1326,7 +1366,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     val current = state(id)
                     val preserveNativeWork = completedNormally && connected && current.transcript.provider.id == "agy" &&
                         current.turnPhase !in setOf(AgentRunPhase.CANCELED, AgentRunPhase.FAILED, AgentRunPhase.INTERRUPTED)
-                    if (!preserveNativeWork) cancelApprovals(id)
+                    if (!preserveNativeWork) cancelApprovals(id,
+                        current.transcript.conversation.sessionId.takeIf {
+                            connected && current.transcript.provider.id == "agy" && it.isNotBlank()
+                        })
                     finishTurn(id, connected = connected, preserveNativeWork = preserveNativeWork)
                 }
             }
@@ -1336,10 +1379,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private fun finishTurn(id: String, connected: Boolean, preserveNativeWork: Boolean = false) = change(id, persist = true) { state ->
+        val retainedChildren = if (connected && state.transcript.provider.id == "agy")
+            state.nativeChildren.map { it.sessionId }.toSet() else emptySet()
         state.copy(
             busy = false, generating = false, connecting = false, connected = connected, canSteer = false,
-            approvals = if (preserveNativeWork) state.approvals else emptyList(),
-            elicitations = if (preserveNativeWork) state.elicitations else emptyList(),
+            approvals = if (preserveNativeWork) state.approvals else state.approvals.filter { it.nativeSessionId in retainedChildren },
+            elicitations = if (preserveNativeWork) state.elicitations else state.elicitations.filter { it.nativeSessionId in retainedChildren },
             turnPhase = if (!preserveNativeWork && state.turnPhase.isActive) AgentRunPhase.INTERRUPTED else state.turnPhase,
             transcript = state.transcript.copy(messages = state.transcript.messages.replaceLast { message ->
                 if (message.isStreaming) finishAcpMessage(message, terminateUnfinishedWork = !preserveNativeWork) else message
@@ -1424,7 +1469,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             // LOAD replays until its successful response, which is observed on the
             // transport reader before any following notification.
             if (record.provider.id == "agy" && executor.restoring) {
-                executor.subagents = newSubagentProjection(conversation.sessionId,
+                executor.subagents = newSubagentProjection(id, conversation.sessionId,
                     if (client.canLoadSession) AcpChildSetup.LOAD else AcpChildSetup.RESUME)
                 if (!client.canLoadSession) executor.pendingLiveSessionUpdates = mutableListOf()
             }
@@ -1439,7 +1484,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         "AGY 恢复返回了不同的原生会话标识"
                     }
                     if (record.provider.id == "agy") {
-                        val projection = executor.subagents ?: newSubagentProjection(returnedId, AcpChildSetup.NEW)
+                        val projection = executor.subagents ?: newSubagentProjection(id, returnedId, AcpChildSetup.NEW)
                             .also { executor.subagents = it }
                         projection.completeSetup()
                     }
@@ -1539,13 +1584,21 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return JsonObject(setup + ("modes" to JsonObject(modes + ("currentModeId" to JsonPrimitive(preferred)))))
     }
 
+    private fun ownsInteraction(executor: Executor, state: SessionState, nativeSessionId: String?): Boolean {
+        if (nativeSessionId.isNullOrBlank()) return false
+        val projection = executor.subagents
+        return if (state.transcript.provider.id == "agy" && projection != null)
+            projection.registry.owns(nativeSessionId)
+        else nativeSessionId == state.transcript.conversation.sessionId
+    }
+
     private suspend fun requestApproval(id: String, executor: Executor, revision: Long, request: JsonObject): JsonObject {
         val reply = CompletableDeferred<JsonObject>()
         val approval = Approval(request, reply)
         val accepted = withContext(Dispatchers.Main.immediate) {
             val current = stateOrNull(id)
             if (executors[id] !== executor || executor.connectionRevision != revision || current == null ||
-                !acpEnvelopeHasSession(request, current.transcript.conversation.sessionId) ||
+                !ownsInteraction(executor, current, approval.nativeSessionId) ||
                 (current.transcript.provider.id == "agy" && (executionUnavailable(id) != null || agyAuthOperation != null))
             ) false
             else {
@@ -1566,13 +1619,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private suspend fun requestElicitation(id: String, executor: Executor, revision: Long, request: JsonObject): JsonObject {
         val params = request.obj("params") ?: return elicitationResult("cancel")
         val form = AcpElicitationForm.parse(params) ?: return elicitationResult("decline")
-        val pending = Elicitation(form, CompletableDeferred())
+        val pending = Elicitation(form, CompletableDeferred(), nativeSessionId =
+            (params["sessionId"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
         val accepted = withContext(Dispatchers.Main.immediate) {
             val current = stateOrNull(id)
             if (executors[id] !== executor || executor.connectionRevision != revision ||
                 current == null || current.transcript.provider.id != "agy" ||
-                params.str("sessionId").isNullOrBlank() ||
-                params.str("sessionId") != current.transcript.conversation.sessionId ||
+                !ownsInteraction(executor, current, pending.nativeSessionId) ||
                 executionUnavailable(id) != null || agyAuthOperation != null ||
                 current.elicitations.size >= 16) false
             else {
@@ -1593,7 +1646,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     fun answerElicitation(conversationId: String, requestId: String, action: String, content: JsonObject? = null): Boolean {
         val current = stateOrNull(conversationId) ?: return false
         val pending = current.elicitations.firstOrNull()?.takeIf { it.id == requestId } ?: return false
-        if (executionUnavailable(conversationId) != null || agyAuthOperation != null) {
+        if (executionUnavailable(conversationId) != null || agyAuthOperation != null ||
+            executors[conversationId]?.let { ownsInteraction(it, current, pending.nativeSessionId) } != true) {
             pending.reply.complete(elicitationResult("cancel"))
             return false
         }
@@ -1714,8 +1768,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
-    private fun newSubagentProjection(rootId: String, setup: AcpChildSetup) =
-        AcpSubagentProjection(rootId, setup) { sessionId, history, event, startNew ->
+    private fun newSubagentProjection(id: String, rootId: String, setup: AcpChildSetup) =
+        AcpSubagentProjection(rootId, setup, onChildCancelled = { childId -> cancelApprovals(id, childId) }) { sessionId, history, event, startNew ->
             replay(sessionId, history, event, routeNativeTools = true, startNew = startNew)
         }
 

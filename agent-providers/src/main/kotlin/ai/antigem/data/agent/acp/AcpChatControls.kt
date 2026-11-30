@@ -77,9 +77,16 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
         val tool = params.obj("toolCall")
         val choices = (params["options"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         val deny = choices.firstOrNull { it.text("kind") == "reject_once" }?.text("optionId")
+        val sessionId = params.text("sessionId")
+        val child = nativeChildren.firstOrNull { it.sessionId == sessionId }
+        val title = tool?.text("title") ?: "工具权限"
+        val attributedTitle = if (sessionId != null && sessionId != transcript.conversation.sessionId) {
+            val name = child?.metadata?.text("title")?.takeIf { it.isNotBlank() }
+            "原生会话 ${name?.let { "$it · " }.orEmpty()}$sessionId：$title"
+        } else title
         AgentApproval(
             this.approval?.id.orEmpty(),
-            tool?.text("title") ?: "工具权限",
+            attributedTitle,
             tool?.get("rawInput")?.toString(),
             choices.mapNotNull { choice -> choice.text("optionId")?.let { AgentControlChoice(it, choice.text("name") ?: it) } },
             deny,
