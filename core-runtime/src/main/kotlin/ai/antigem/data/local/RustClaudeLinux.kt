@@ -139,15 +139,18 @@ printf agclio-boundary
     }
 
     /** The ticket outlives the socket and remains durable on ambiguous startup. */
-    fun bind(context: Context, runtime: RuntimeEnvironment.IndependentLinux, host: RustLocalBridge.Session,
+    fun bind(context: Context, runtime: RuntimeEnvironment, host: RustLocalBridge.Session,
              id: String, plan: JSONObject, recordCreated: (String) -> Unit): JSONObject {
-        val lease = LinuxEnvironmentLease.use(context, runtime.distro)
+        val linux = runtime as? RuntimeEnvironment.IndependentLinux
+        require(linux != null || runtime is RuntimeEnvironment.Termux)
+        val lease = if (linux != null) LinuxEnvironmentLease.use(context, linux.distro)
+            else LinuxEnvironmentLease.useTermux(context)
         val executionId = RustTerminalRuntime.newId()
         try {
-            val executor = checkNotNull(runtime.executorSelection().executor).id
+            val executor = if (linux != null) checkNotNull(linux.executorSelection().executor).id else "termux"
             RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
             lease.arm("stdio", executionId, executor)
-            plan.put("execution_id", executionId)
+            plan.put(if (linux != null) "execution_id" else "host_execution_id", executionId)
             recordCreated(executionId)
             val state = host.call("/api/local/claude/$id/bind", plan, 25)
             Thread({
@@ -172,7 +175,7 @@ printf agclio-boundary
                         Thread.sleep(1000)
                     }
                 } catch (_: Exception) { lease.close() }
-            }, "claude-linux-stdio-lease").apply { isDaemon = true; start() }
+            }, "claude-stdio-lease").apply { isDaemon = true; start() }
             return state
         } catch (failure: Exception) {
             lease.close()
