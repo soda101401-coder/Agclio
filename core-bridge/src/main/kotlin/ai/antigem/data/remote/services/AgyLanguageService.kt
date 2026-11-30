@@ -47,11 +47,20 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
     val framed = AuthPreferences.currentFramedHeader
     val edge = AuthPreferences.edgeHeader()
     val rustOwned = LocalServerManager.ownsAgyHub()
+    val remoteOwned = ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy()
     val accountRevision = LocalServerManager.agyHubPreviewStatus.value.accountRevision
     val executionRevision = ai.antigem.data.remote.AgyAccounts.executionGeneration
     val rust = if (rustOwned) LocalServerManager.currentAgyHubRpcBinding()
         ?: error("Rust Hub RPC not verified") else null
+    val remote = if (remoteOwned) AgyBridgeService.instance.currentRemoteHubBinding()
+        ?: error("Remote Rust Hub RPC not verified") else null
+    if (strictAccount && remote?.auth?.loggedIn == true)
+        check(!remote.auth.accountIdentity.isNullOrBlank()) { "Remote Hub account identity not verified" }
     fun verify() {
+        check(ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy() == remoteOwned &&
+            (remote == null || AgyBridgeService.instance.isCurrentRemoteHubBinding(remote, strictAccount))) {
+            "Remote Hub ownership or account changed"
+        }
         if (strictAccount) check(accountRevision == LocalServerManager.agyHubPreviewStatus.value.accountRevision &&
             executionRevision == ai.antigem.data.remote.AgyAccounts.executionGeneration) { "Hub account changed" }
         check(LocalServerManager.ownsAgyHub() == rustOwned &&
@@ -62,7 +71,7 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
             AuthPreferences.edgeHeader() == edge) { "Hub 连接已改变，请重新读取。" }
     }
     verify()
-    val token = rust?.csrf ?: AgyBridgeService.instance.fetchServerStatus(bridge)
+    val token = rust?.csrf ?: remote?.csrf ?: AgyBridgeService.instance.fetchServerStatus(bridge)
         ?.csrfToken?.takeIf { it.isNotBlank() } ?: error("无法确认当前 Hub 的认证状态。")
     verify()
     val builder = AgyOkHttpClient.client.newBuilder()
@@ -70,7 +79,8 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
             else listOf(Protocol.H2_PRIOR_KNOWLEDGE))
         .pingInterval(if (AuthPreferences.isLoopbackHost(hub.host)) 0 else 25, TimeUnit.SECONDS)
         .callTimeout(seconds, TimeUnit.SECONDS)
-    if (rustOwned) builder.proxy(java.net.Proxy.NO_PROXY)
+    if (rustOwned || remoteOwned) builder.proxy(java.net.Proxy.NO_PROXY)
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
     val pool = okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS)
     builder.connectionPool(pool)
     builder.addInterceptor { chain ->

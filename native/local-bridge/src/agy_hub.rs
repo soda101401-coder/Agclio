@@ -111,7 +111,12 @@ impl HubManager {
         if !core.is_absolute() || !core.is_file() {
             return Err(io::Error::other("Invalid runtime core path"));
         }
-        Ok(Self { core, active: Mutex::new(None), next: AtomicU64::new(1) })
+        // Do not reuse generation 1 after a service restart: remote clients
+        // retain stream and account bindings across bridge reconnects.
+        let seed=SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)
+            .map_err(io::Error::other)?.as_micros();
+        let seed=u64::try_from(seed).map_err(io::Error::other)?;
+        Ok(Self { core, active: Mutex::new(None), next: AtomicU64::new(seed.max(1)) })
     }
 
     pub(crate) async fn shutdown(&self) -> io::Result<()> {
