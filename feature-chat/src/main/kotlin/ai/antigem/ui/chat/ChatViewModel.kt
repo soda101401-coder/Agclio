@@ -1763,6 +1763,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                         return@launch
                     }
 
+                    if (ai.antigem.data.local.AgyNativeConversationArchive.isZip(bytes)) {
+                        // A binary archive failure is not a JSONL preview.
+                        throw restoreRes.exceptionOrNull() ?: IllegalStateException("Native archive restore failed")
+                    }
                     val parsed = ai.antigem.ui.components.ConversationShareHelper.parseSharedConversation(bytes.inputStream())
                     if (!isActive) return@launch
                     _sharedConversationPreview.value = parsed

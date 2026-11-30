@@ -53,7 +53,7 @@ object ConversationShareHelper {
         allowAgyFallback: Boolean = true
     ) = withContext(Dispatchers.IO) {
         try {
-            // First attempt to download complete archive from Go bridge server
+            // Prefer the complete native archive; remote servers retain their legacy transport.
             val bridgeArchiveRes = if (allowAgyFallback)
                 ai.antigem.data.remote.AgyBridgeService.instance.downloadConversationArchive(conversationId) else null
             val (bytes, fileName) = if (bridgeArchiveRes?.isSuccess == true && bridgeArchiveRes.getOrNull()?.bytes?.isNotEmpty() == true) {

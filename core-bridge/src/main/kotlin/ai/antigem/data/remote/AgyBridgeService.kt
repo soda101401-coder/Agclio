@@ -700,6 +700,16 @@ class AgyBridgeService(
         httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl
     ): Result<ExportedArchiveResult> = withContext(Dispatchers.IO) {
         try {
+            if (LocalServerManager.ownsAgyHub()) {
+                check(httpBaseUrl.trimEnd('/') == AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))
+                val archive = LocalServerManager.withStoppedAgyHubStore(
+                    { AgyAccounts.replyRunning() || AgyAccounts.busy.value }) { home ->
+                    ai.antigem.data.local.AgyNativeConversationArchive.export(home, conversationId)
+                }
+                val name = archive.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(40).ifBlank { "conversation" }
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
+                return@withContext Result.success(ExportedArchiveResult(archive.bytes, "${name}_${stamp}.antigem", archive.title))
+            }
             val request = Request.Builder()
                 .url("$httpBaseUrl/api/conversations/$conversationId/export")
                 .get()
@@ -736,6 +746,30 @@ class AgyBridgeService(
         httpBaseUrl: String = AuthPreferences.currentBridgeHttpUrl
     ): Result<AgyConversationSummary> = withContext(Dispatchers.IO) {
         try {
+            if (LocalServerManager.ownsAgyHub()) {
+                check(httpBaseUrl.trimEnd('/') == AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))
+                if (!ai.antigem.data.local.AgyNativeConversationArchive.isZip(archiveBytes)) {
+                    return@withContext Result.failure(IllegalArgumentException("HTTP 400: not a native archive"))
+                }
+                // Only lack of a ready owner is retryable by the launch import UI.
+                if (LocalServerManager.currentAgyHubRpcBinding() == null) {
+                    return@withContext Result.failure(IllegalStateException("Rust Hub is not ready"))
+                }
+                val restored = try {
+                    LocalServerManager.withStoppedAgyHubStore(
+                        { AgyAccounts.replyRunning() || AgyAccounts.busy.value }) { home ->
+                        ai.antigem.data.local.AgyNativeConversationArchive.restore(home, archiveBytes)
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    return@withContext Result.failure(IllegalStateException("HTTP 409: " +
+                        (failure.message ?: "Native archive operation failed"), failure))
+                }
+                return@withContext Result.success(AgyConversationSummary(
+                    id = restored.id, title = restored.title, createdAt = restored.timestamp,
+                    stepsCount = restored.steps, isRunning = false, lastActivity = restored.timestamp))
+            }
             val body = archiveBytes.toRequestBody("application/octet-stream".toMediaType())
             val request = Request.Builder()
                 .url("$httpBaseUrl/api/conversations/restore")
