@@ -28,9 +28,9 @@ class LocalExecutionLeaseTest {
 
     private suspend fun verifyRepeatedLaunch(runtime: RuntimeEnvironment) {
         assumeTrue(runtime.isInstalled)
-        val first = runtime.executeArgv(listOf(runtime.shell, "-c", "exit 23"), timeoutSeconds = 30)
+        val first = runtime.executeCommand("exit 23", timeoutSeconds = 30)
         assertEquals(first.output, 23, first.exitCode)
-        val second = runtime.executeArgv(listOf(runtime.shell, "-c", "printf lease-ready"), timeoutSeconds = 30)
+        val second = runtime.executeCommand("printf lease-ready", timeoutSeconds = 30)
         assertEquals(second.output, 0, second.exitCode)
         assertEquals("lease-ready", second.output)
     }
