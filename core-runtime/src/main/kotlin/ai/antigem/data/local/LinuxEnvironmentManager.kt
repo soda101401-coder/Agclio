@@ -754,7 +754,8 @@ object LinuxEnvironmentManager {
                 }
             }
             val observation = if (completed) {
-                val stderr = process.errorStream.readNBytes(4096).decodeToString()
+                // Do not wait for EOF from descendants that may still hold the pipe.
+                val stderr = process.errorStream.let { it.readNBytes(minOf(it.available(), 4096)) }.decodeToString()
                 LinuxCompatibility.ProbeObservation(stderr, process.exitValue()).detail()
             } else "timeout; no exit status"
             throw IOException("Guest executable lookup failed: $name ($observation)")

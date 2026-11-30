@@ -135,7 +135,20 @@ class NativeSymbols:
         out = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=30,
                              env={**os.environ, "LC_ALL": "C"})
         require(out.returncode == 0 and not out.stderr.strip(), "llvm-readelf: " + out.stderr.strip()[:1024])
-        return parse_symbols(out.stdout, out.stdout)
+        # Fail closed on missing/unknown tables, rather than treating an
+        # unrecognised llvm output format as an empty symbol table.
+        heading = re.search(r"Symbol table '\.dynsym' contains (\d+) entr(?:y|ies):", out.stdout)
+        require(heading is not None, "Dynamic symbol table not available")
+        lines = [line for line in out.stdout.splitlines() if re.match(r"^\s*\d+:\s+[0-9a-fA-F]+\s+\d+\s+", line)]
+        require(len(lines) == int(heading.group(1)), "Incomplete dynamic symbol table")
+        for line in lines:
+            # Null symbol 0 has no name; other rows must be understood.
+            require(SYMBOL.match(line) is not None or re.match(r"^\s*0:\s+", line) is not None,
+                    "Unrecognised dynamic symbol row")
+        imports, exports = parse_symbols(out.stdout, out.stdout)
+        require(all(s["version"] is None or s["provider"] is not None for s in imports),
+                "Versioned import provider not established")
+        return imports, exports
 
     def inspect(self, data):
         with tempfile.TemporaryDirectory(prefix="agclio-native-audit-") as directory:
@@ -177,16 +190,18 @@ def audit_symbols(rows, tables, checker, pending, failures):
                 if soname != name:
                     pending.append(row["path"] + ": SONAME differs from APK filename: " + soname)
     for row in rows:
-        if "needed" not in row:
-            continue
         path = row["path"]
         guest = row["role"] in ("guest-go", "guest-archive")
+        if "needed" not in row and not guest:
+            continue
         imports, exports = tables.get(path, (None, None))
         row["undefined_symbols"] = imports
         if imports is not None:
             row["runtime_lookup_imports"] = sorted({s["name"] for s in imports} & DYNAMIC_LOOKUP)
         if guest:
             row["dependency_scope"] = "guest-linux; no Android stub comparison"
+            if "needed" not in row:
+                row["dependency_evidence"] = "unverified: strict ELF geometry inspection did not finish"
             continue
         # Traverse only declared dependencies; do not borrow unrelated APK
         # exports. Global/JNI namespace and dlopen scopes remain unverified.
