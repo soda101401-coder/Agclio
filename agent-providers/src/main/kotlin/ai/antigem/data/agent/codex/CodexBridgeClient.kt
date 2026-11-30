@@ -60,14 +60,7 @@ data class CodexStatus(
     val termux_package: Boolean = false
 )
 
-/** An install / update of Codex running on the bridge (its log grows while it runs). */
-@Serializable
-data class CodexCliJob(
-    val kind: String = "",
-    val running: Boolean = false,
-    val exit_code: Int? = null,
-    val log: String = ""
-)
+typealias CodexCliJob = ai.antigem.data.agent.AgentCliJob
 
 @Serializable
 private data class CliJobResponse(val success: Boolean = false, val error: String? = null, val job: CodexCliJob? = null)

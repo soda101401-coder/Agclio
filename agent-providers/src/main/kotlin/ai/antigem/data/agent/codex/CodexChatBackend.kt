@@ -10,6 +10,8 @@ import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.agent.mergeAgentConversations
+import ai.antigem.data.agent.observeCliJob
 import ai.antigem.data.agent.claude.isBridgeUnreachable
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.dbl
@@ -456,26 +458,17 @@ class CodexChatBackend(
     /** Installs ([action] "install") or updates ("update") Codex on the server and follows the job's log. */
     fun startCliJob(action: String) {
         backendScope.launch {
-            client.startCliJob(action)
-                .onSuccess { job ->
-                    _cliJob.value = job
-                    while (isActive) {
-                        delay(1_500)
-                        val j = client.cliJob().getOrNull() ?: continue
-                        _cliJob.value = j
-                        if (!j.running) {
-                            val ok = j.exit_code == 0
-                            _toasts.tryEmit(if (ok) "Codex ${if (action == "install") "已安装" else "已是最新版本"}" else "Codex ${if (action == "install") "安装" else "更新"}失败")
-                            refreshStatus()
-                            if (ok) {
-                                refreshModels()
-                                refreshThreads()
-                            }
-                            break
-                        }
-                    }
+            observeCliJob(
+                agent = "Codex", action = action, state = _cliJob,
+                start = client::startCliJob, poll = client::cliJob,
+                waitThroughMissing = true, notify = { _toasts.tryEmit(it) },
+            ) { ok ->
+                refreshStatus()
+                if (ok) {
+                    refreshModels()
+                    refreshThreads()
                 }
-                .onFailure { _toasts.tryEmit("无法启动${if (action == "install") "安装" else "更新"}：${it.message}") }
+            }
         }
     }
 
@@ -693,9 +686,10 @@ class CodexChatBackend(
     private fun publishConversations(serverList: List<Conversation>? = null) {
         if (serverList != null) lastServerList = serverList
         // a new chat is local until Codex lists it: it is running too while its first reply runs
-        _conversations.value = (localConversations.values.map { c -> c.copy(isRunning = c.id in running) } + lastServerList.map { c -> c.copy(isRunning = c.id in running) })
-            .distinctBy { it.id }
-            .sortedByDescending { it.updatedAt }
+        _conversations.value = mergeAgentConversations(
+            localConversations.values.map { c -> c.copy(isRunning = c.id in running) },
+            lastServerList.map { c -> c.copy(isRunning = c.id in running) },
+        )
     }
 
     /** Only native ancestry establishes ownership; a fork or a similar title is not a child. */

@@ -100,14 +100,7 @@ private data class FetchModelsResponse(val success: Boolean = false, val error: 
 @Serializable
 private data class FetchModelsRequest(val kind: String, val base_url: String, val api_key: String, val id: String)
 
-/** An install / update of OpenCode running on the bridge (its log grows while it runs). */
-@Serializable
-data class OpenCodeCliJob(
-    val kind: String = "",
-    val running: Boolean = false,
-    val exit_code: Int? = null,
-    val log: String = ""
-)
+typealias OpenCodeCliJob = ai.antigem.data.agent.AgentCliJob
 
 @Serializable
 private data class CliJobResponse(val success: Boolean = false, val error: String? = null, val job: OpenCodeCliJob? = null)
