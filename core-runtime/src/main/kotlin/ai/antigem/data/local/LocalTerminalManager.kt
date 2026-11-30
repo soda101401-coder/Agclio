@@ -242,6 +242,8 @@ class LocalPtySession(
                 require(executionId != null) { "Independent Linux PTY requires Rust supervision" }
                 environmentLease = preparedLinux?.claim(activeRuntime, workingDirectory)
                     ?: LinuxEnvironmentLease.use(context, linux.distro)
+            } else if (activeRuntime is RuntimeEnvironment.Termux && executionId != null && persistentTerminalId == null) {
+                environmentLease = LinuxEnvironmentLease.useTermux(context)
             }
             try {
             val baseLaunch = preparedLinux?.launch ?: when (activeRuntime) {
@@ -258,10 +260,10 @@ class LocalPtySession(
             val launch = executionId?.let {
                 if (activeRuntime is RuntimeEnvironment.Owned) RustTerminalRuntime.launchOwned(context, baseLaunch, it, environmentLease?.supervisorUseLock())
                 else RustTerminalRuntime.launch(activeRuntime as RuntimeEnvironment.Termux, baseLaunch, it,
-                    persistentTerminalId, restoringTerminal)
+                    persistentTerminalId, restoringTerminal, environmentLease?.supervisorUseLock())
             } ?: baseLaunch
             environmentLease?.arm("pty", checkNotNull(executionId),
-                preparedLinux?.executor ?: checkNotNull(linux).executorSelection().executor?.id ?: "unknown")
+                if (linux == null) "termux" else preparedLinux?.executor ?: linux.executorSelection().executor?.id ?: "unknown")
             terminalSession = TerminalSession(
                 launch.executable,
                 launch.cwd,
