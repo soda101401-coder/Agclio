@@ -214,6 +214,59 @@ fn terminate(child: &mut Child) {
     }
 }
 
+const DEFAULT_CSRF_HEADER: &[u8; 20] = b"x-codeium-csrf-token";
+
+fn framed_header(token: &str) -> io::Result<[u8; 20]> {
+    if token.len() != 12 || !token.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase()) {
+        return Err(io::Error::other("Invalid Hub framed-header token"));
+    }
+    let mut header = *b"x-ag000000000000_9qx";
+    header[4..16].copy_from_slice(token.as_bytes());
+    Ok(header)
+}
+
+fn is_framed_header(value: &[u8]) -> bool {
+    value.len() == 20 && value.starts_with(b"x-ag") && value.ends_with(b"_9qx")
+        && value[4..16].iter().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+}
+
+/// Go-compatible transformation of a caller-owned binary buffer. No file
+/// mutation occurs here; the integration must exclusively own the executable,
+/// confirm its version and preserve executable permissions before publishing it.
+/// Refuse mixed anchors instead of choosing an arbitrary previous header.
+pub(crate) fn prepare_framed_header(image: &mut [u8], token: &str) -> io::Result<usize> {
+    let desired = framed_header(token)?;
+    let mut old: Option<[u8; 20]> = None;
+    for candidate in image.windows(20) {
+        if candidate == DEFAULT_CSRF_HEADER || is_framed_header(candidate) {
+            let current: [u8; 20] = candidate.try_into().expect("fixed-size header");
+            match old {
+                Some(previous) if previous != current => {
+                    return Err(io::Error::other("Ambiguous Hub CSRF header anchors"));
+                }
+                None => old = Some(current),
+                _ => {}
+            }
+        }
+    }
+    let old = old.ok_or_else(|| io::Error::other("Hub CSRF header anchor not found"))?;
+    if old == desired {
+        return Ok(0);
+    }
+    let mut count = 0;
+    let mut offset = 0;
+    while offset + 20 <= image.len() {
+        if image[offset..offset + 20] == old {
+            image[offset..offset + 20].copy_from_slice(&desired);
+            count += 1;
+            offset += 20;
+        } else {
+            offset += 1;
+        }
+    }
+    Ok(count)
+}
+
 /// Match the existing Go discovery formats without trusting arbitrary
 /// redirects, unbounded bodies, or unrelated listener identities.
 fn csrf_from_body(body: &[u8]) -> Option<String> {
@@ -264,6 +317,27 @@ pub(crate) async fn fetch_csrf_candidate(port: u16) -> io::Result<Option<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotates_legacy_header_without_changing_binary_length() {
+        let mut image = b"prefix x-codeium-csrf-token mid x-codeium-csrf-token suffix".to_vec();
+        let size = image.len();
+        assert_eq!(prepare_framed_header(&mut image, "abcdefghijkl").unwrap(), 2);
+        assert_eq!(image.len(), size);
+        assert_eq!(prepare_framed_header(&mut image, "abcdefghijkl").unwrap(), 0);
+        assert_eq!(prepare_framed_header(&mut image, "123456789abc").unwrap(), 2);
+        assert!(image.windows(20).any(|value| value == b"x-ag123456789abc_9qx"));
+    }
+
+    #[test]
+    fn refuses_missing_or_ambiguous_headers_before_modification() {
+        let mut image = b"x-codeium-csrf-token x-agabcdefghijkl_9qx".to_vec();
+        let original = image.clone();
+        assert!(prepare_framed_header(&mut image, "123456789abc").is_err());
+        assert_eq!(image, original);
+        assert!(prepare_framed_header(&mut image, "invalid").is_err());
+        assert!(prepare_framed_header(&mut b"missing".to_vec(), "abcdefghijkl").is_err());
+    }
 
     #[test]
     fn parses_legacy_discovery_formats() {
