@@ -333,6 +333,82 @@ fn raw_state(state:&SharedStoreState)->Result<Value>{
     }
     Ok(v)
 }
+// A legacy Go block stores before-images, not after-images. Never infer
+// that a current file is still the original result. Require explicit review
+// of every current/restored file and bind confirmation to the exact bytes.
+fn legacy_undo_plan(state:&SharedStoreState,raw:&Value,key:&str)->Result<(Value,Vec<Change>)>{
+    let record=raw["applied"].get(key).ok_or_else(||missing("this memory block was not saved"))?;
+    if record["undone"].as_bool()==Some(true){return Err(input("this memory block was already undone"));}
+    if !matches!(field(record,"action"),"saved"|"updated"|"deleted"){
+        return Err(input("nothing was saved from this block"));
+    }
+    let files=record["changes"].as_array().filter(|v|!v.is_empty())
+        .ok_or_else(||invalid("missing legacy memory before-images"))?;
+    let mut seen=BTreeSet::new();
+    let mut changes=Vec::new();
+    let mut rows=Vec::new();
+    let mut total=0usize;
+    for file in files.iter().rev(){
+        let id=need(file,"id")?;
+        if !seen.insert(id){return Err(invalid("duplicate legacy memory target"));}
+        let previous=match file.get("prev"){
+            Some(Value::Null)=>None,
+            Some(Value::String(text))=>Some(text.clone()),
+            _=>return Err(invalid("invalid legacy memory before-image")),
+        };
+        let planned=change(&state.home_dir,memory_relative(id)?,previous)?;
+        total=total.saturating_add(planned.before.as_ref().map_or(0,String::len))
+            .saturating_add(planned.after.as_ref().map_or(0,String::len));
+        if total>2*1024*1024{return Err(input("legacy memory preview exceeds 2 MiB; review the memory files manually"));}
+        rows.push(json!({"id":id,"current":planned.before,"previous":planned.after}));
+        changes.push(planned);
+    }
+    if !seen.contains(field(record,"id")){return Err(invalid("legacy memory record has no primary target"));}
+    let digest=hex::encode(sha2::Sha256::digest(
+        serde_json::to_vec(&json!({"key":key,"record":record,"changes":rows})).map_err(io::Error::other)?
+    ));
+    Ok((json!({"token":digest,"changes":rows}),changes))
+}
+fn legacy_undo(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
+    let key=need(body,"key")?;
+    let root=&state.home_dir;
+    let raw_before=read(root,STATE)?;
+    let mut raw=raw_state(state)?;
+    if read(root,STATE)?!=raw_before{return Err(input("memory state changed during undo"));}
+    if route=="undo" && raw["applied"].get(key).is_some_and(|r|r["undone"].as_bool()==Some(true)){
+        return memory_read(state,"applied",&HashMap::from([("key".into(),key.into())]));
+    }
+    let (preview,mut changes)=legacy_undo_plan(state,&raw,key)?;
+    if route=="undo/preview"{return Ok(json!({"success":true,"preview":preview}));}
+    if need(body,"token")?!=field(&preview,"token"){
+        return Err(io::Error::new(io::ErrorKind::WouldBlock,"memory changed after preview; review again"));
+    }
+    let mut items=memory_values(state)?;
+    for row in preview["changes"].as_array().ok_or_else(||invalid("invalid undo preview"))?{
+        let id=need(row,"id")?;
+        items.retain(|m|field(m,"id")!=id);
+        if let Some(previous)=row["previous"].as_str(){
+            let parts:Vec<_>=id.split('/').collect();
+            let (scope,dir,file)=match parts.as_slice(){
+                ["global",file]=>("global","",*file),
+                ["projects",dir,file]=>("project",*dir,*file),
+                _=>return Err(invalid("invalid undo memory identity")),
+            };
+            let path=root.join(memory_relative(id)?);
+            let item=super::super::parse_memory_item(&path,file.to_owned(),scope.to_owned(),dir.to_owned(),previous,now());
+            items.push(serde_json::to_value(item).map_err(io::Error::other)?);
+        }
+    }
+    let record=object_mut(&mut raw["applied"])?.get_mut(key).ok_or_else(||missing("legacy memory record missing"))?;
+    object_mut(record)?.insert("undone".into(),json!(true));
+    changes.push(change(root,format!("{MEM}/INDEX.md"),Some(index_text(&items)))?);
+    let mut state_change=change(root,STATE.to_owned(),Some(encode(&raw)?))?;
+    state_change.before=raw_before;
+    changes.push(state_change);
+    commit(root,changes)?;
+    memory_read(state,"applied",&HashMap::from([("key".into(),key.into())]))
+}
+
 fn history_index(chats:&serde_json::Map<String,Value>,dir:&str)->Option<String>{
     let prefix=format!("history/{dir}/");
     let mut list:Vec<_>=chats.values().filter(|c|field(c,"file").starts_with(&prefix)).collect();
@@ -550,6 +626,7 @@ pub(in crate::services::mcp_memory) fn memory_write(state:&SharedStoreState,rout
         "save"|"delete"=>memory_edit(state,route,body),
         "history/save"|"history/delete"|"history/clear"=>history_edit(state,route,body),
         "history/import"=>history_import(state,body),
+        "undo/preview"|"undo"=>legacy_undo(state,route,body),
         _=>Err(input("unsupported manual memory operation"))
     }
 }
@@ -731,6 +808,45 @@ pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn legacy_undo_requires_review_and_restores_all_files_transactionally(){
+        let home=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:home.path().into()};
+        let dest=format!("{MEM}/global/lesson.md");
+        let old=format!("{MEM}/projects/example-12345678/lesson.md");
+        let original="---\nmode: always\nproject: /example\n---\noriginal\n";
+        write(&state.home_dir,&dest,Some("moved")).unwrap();
+        let record=json!({"applied":{"key":{"id":"global/lesson.md","action":"updated","at":1,
+            "changes":[{"id":"global/lesson.md","prev":null},{"id":"projects/example-12345678/lesson.md","prev":original}]}},
+            "chats":{},"excluded":{},"future_field":42});
+        write(&state.home_dir,STATE,Some(&record.to_string())).unwrap();
+        let preview=memory_write(&state,"undo/preview",&json!({"key":"key"})).unwrap();
+        assert_eq!(preview["preview"]["changes"][0]["previous"],original);
+        let token=preview["preview"]["token"].clone();
+        write(&state.home_dir,&dest,Some("later edit")).unwrap();
+        assert!(memory_write(&state,"undo",&json!({"key":"key","token":token})).is_err());
+        assert_eq!(read(&state.home_dir,&dest).unwrap().as_deref(),Some("later edit"));
+        assert!(read(&state.home_dir,&old).unwrap().is_none());
+        let reviewed=memory_write(&state,"undo/preview",&json!({"key":"key"})).unwrap();
+        assert_eq!(reviewed["preview"]["changes"][1]["current"],"later edit");
+        let reply=memory_write(&state,"undo",&json!({"key":"key","token":reviewed["preview"]["token"]})).unwrap();
+        assert_eq!(reply["applied"]["undone"],true);
+        assert!(read(&state.home_dir,&dest).unwrap().is_none());
+        assert_eq!(read(&state.home_dir,&old).unwrap().as_deref(),Some(original));
+        assert!(read(&state.home_dir,&format!("{MEM}/INDEX.md")).unwrap().unwrap().contains("projects/example-12345678/lesson.md"));
+        assert_eq!(raw_state(&state).unwrap()["future_field"],42);
+    }
+    #[test]
+    fn legacy_undo_rejects_missing_before_images_and_unsafe_ids(){
+        let home=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:home.path().into()};
+        for file in [json!({"id":"global/lesson.md"}),json!({"id":"global/../secret.md","prev":null})]{
+            let raw=json!({"applied":{"key":{"id":"global/lesson.md","action":"saved","changes":[file]}}});
+            write(&state.home_dir,STATE,Some(&raw.to_string())).unwrap();
+            assert!(memory_write(&state,"undo/preview",&json!({"key":"key"})).is_err());
+        }
+    }
+
     #[test]
     fn history_archive_roundtrip_and_conflict_does_not_overwrite(){
         let home=tempfile::tempdir().unwrap();
