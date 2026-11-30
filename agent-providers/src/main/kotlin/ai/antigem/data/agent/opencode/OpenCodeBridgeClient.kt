@@ -123,7 +123,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     context: Context? = null) {
     private val app = context?.applicationContext
     internal suspend fun usesRustRuntime(): Boolean = withContext(Dispatchers.IO) {
-        app?.let(RustOpenCodeRuntime::managesLocal) == true
+        !AuthPreferences.isRemoteEndpoint()
     }
 
     private val directClient by lazy {
@@ -208,8 +208,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 return@withContext RustOpenCodeRuntime.config(nativeContext(), action, id, body).toString()
             }
             // Local v2 must never silently fall through to a different backend.
-            // Install/update is handled explicitly by LocalCliJobs; only legacy
-            // runtimes and remote connections use the old HTTP management routes.
+            // Install/update is handled explicitly by LocalCliJobs; only
+            // remote connections use the old HTTP management routes.
             throw OpenCodeUnavailableException("当前原生 OpenCode 不支持此管理请求。")
         }
         val call = if (direct) nativeHttp.newCall(directRequest(request, binding ?: nativeSession()))
@@ -564,7 +564,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     private fun LocalCliJobs.JobState.asOpenCodeJob() =
         OpenCodeCliJob(kind = kind, running = running, exit_code = exitCode, log = log)
 
-    /** Local install/update is app-owned. Only a remote/legacy server owns its own job. */
+    /** Local install/update is app-owned. Only a remote server owns its own job. */
     suspend fun startCliJob(action: String): Result<OpenCodeCliJob> = runCatching {
         require(action in setOf("install", "update"))
         val context = app
