@@ -1,7 +1,9 @@
 //! Native project backup orchestration. Git, tar and Info-ZIP retain their
 //! native formats; project selection, staging, manifest and publication belong
 //! to Rust. No Python source interpolation or second archive format.
-use super::fs_actions::{rename_entry, Stage};
+use super::fs_actions::{open_directory, rename_entry, Stage};
+use super::fs_stream::open_regular;
+use serde::Deserialize;
 use serde_json::json;
 use std::{
     collections::BTreeMap, env, ffi::{CString, OsStr}, fs::{self, File},
@@ -184,6 +186,109 @@ fn backup(home: &Path, temp: &Path, target: &Path, mode: &str, raw: &[String], s
     Ok(parent.join(name))
 }
 
+// Restore planning is independent of conflict execution: all archive
+// members and destinations must be resolved before replacing any project.
+#[derive(Deserialize)]
+struct RestoreManifest {
+    #[serde(default = "manifest_version")]
+    version: u32,
+    projects: Vec<ManifestProject>,
+}
+fn manifest_version() -> u32 { 1 }
+
+#[derive(Deserialize)]
+struct ManifestProject {
+    name: String,
+    #[serde(default)]
+    original_path: PathBuf,
+    backup_subpath: PathBuf,
+}
+
+#[derive(Debug)]
+struct RestoreProject {
+    name: String,
+    source: PathBuf,
+    destination: PathBuf,
+    covered_by_parent: bool,
+}
+
+fn normal_relative(path: &Path) -> bool {
+    !path.as_os_str().is_empty() && path.components().all(|c| {
+        matches!(c, Component::Normal(name) if !name.as_bytes().contains(&b'\\'))
+    })
+}
+
+fn absolute_target(path: &Path) -> io::Result<PathBuf> {
+    if !path.is_absolute() || !path.components().skip(1).all(|c| matches!(c, Component::Normal(_))) {
+        return Err(invalid("Invalid absolute project destination"));
+    }
+    Ok(path.components().collect())
+}
+
+#[allow(dead_code)] // Production publication is connected after conflict handling.
+fn restore_plan(stage: &Path, home: &Path, custom: Option<&Path>, approved: &[PathBuf],
+    stamp: &str) -> io::Result<Vec<RestoreProject>> {
+    let home = absolute_target(home)?;
+    let custom = custom.map(absolute_target).transpose()?;
+    let manifest_path = [MANIFEST, ".antigem_project_manifest.json"].into_iter()
+        .map(|name| stage.join(name))
+        .find(|p| !matches!(fs::symlink_metadata(p), Err(e) if e.kind() == io::ErrorKind::NotFound));
+    let mut plan = Vec::new();
+    if let Some(path) = manifest_path {
+        let file = open_regular(stage, &path)?;
+        if file.metadata()?.len() > 4 * 1024 * 1024 { return Err(invalid("Manifest too large")); }
+        let manifest: RestoreManifest = serde_json::from_reader(file).map_err(io::Error::other)?;
+        if manifest.version != 1 || manifest.projects.is_empty() || manifest.projects.len() > 1000 {
+            return Err(invalid("Unsupported or empty project manifest"));
+        }
+        for item in manifest.projects {
+            if !normal_relative(Path::new(&item.name)) ||
+                Path::new(&item.name).components().count() != 1 ||
+                item.name.contains(['\r', '\n']) || !normal_relative(&item.backup_subpath) {
+                return Err(invalid("Invalid manifest project name or source"));
+            }
+            let source = stage.join(&item.backup_subpath);
+            // Reject even an intermediate archive symlink.
+            open_directory(stage, &source)?;
+            let destination = if let Some(root) = &custom { root.join(&item.name) }
+                else if item.original_path.as_os_str().is_empty() { home.join(&item.name) }
+                else { absolute_target(&item.original_path)? };
+            if destination == home || home.starts_with(&destination) ||
+                (custom.is_none() && !destination.starts_with(&home) && !approved.contains(&destination)) {
+                return Err(invalid(format!("Restore destination needs explicit approval: {}", destination.display())));
+            }
+            if destination.starts_with(stage) || stage.starts_with(&destination) {
+                return Err(invalid("Destination overlaps restore staging"));
+            }
+            plan.push(RestoreProject { name: item.name, source, destination, covered_by_parent: false });
+        }
+    } else {
+        let destination = custom.unwrap_or_else(|| home.join(format!("restored_project_{stamp}")));
+        if home.starts_with(&destination) || stage.starts_with(&destination) || destination.starts_with(stage) {
+            return Err(invalid("Invalid raw ZIP restore destination"));
+        }
+        let name = destination.file_name().and_then(OsStr::to_str)
+            .ok_or_else(|| invalid("Missing restore directory name"))?.to_owned();
+        plan.push(RestoreProject { name, source: stage.to_owned(), destination, covered_by_parent: false });
+    }
+    plan.sort_by(|a, b| a.destination.components().count().cmp(&b.destination.components().count())
+        .then(a.destination.cmp(&b.destination)));
+    for i in 0..plan.len() {
+        let (previous, current) = plan.split_at_mut(i);
+        let item = &mut current[0];
+        for parent in previous {
+            if item.destination == parent.destination { return Err(invalid("Duplicate restore destination")); }
+            if let Ok(relative) = item.destination.strip_prefix(&parent.destination) {
+                if parent.source.join(relative) != item.source {
+                    return Err(invalid("Overlapping restore destinations have different archive sources"));
+                }
+                item.covered_by_parent = true;
+            }
+        }
+    }
+    Ok(plan)
+}
+
 pub(crate) fn run(args: &[String]) -> io::Result<()> {
     let home = PathBuf::from(env::var_os("HOME").ok_or_else(|| invalid("HOME is required"))?);
     let temp = PathBuf::from(env::var_os("TMPDIR").unwrap_or_else(|| env::temp_dir().into_os_string()));
@@ -218,6 +323,45 @@ mod tests {
         assert_eq!(chosen.len(), 2);
         assert!(!existing_member(&root, Path::new("missing")).unwrap());
         assert!(existing_member(&root, Path::new("../project")).is_err());
+    }
+
+    #[test]
+    fn restore_plan_validates_all_destinations_and_nested_members() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let stage = temp.path().join("stage");
+        fs::create_dir_all(stage.join("projects/root/child")).unwrap();
+        let root = home.join("root");
+        let child = root.join("child");
+        let manifest = |entries: serde_json::Value| {
+            fs::write(stage.join(MANIFEST), serde_json::to_vec(&json!({
+                "version": 1, "projects": entries
+            })).unwrap()).unwrap();
+        };
+        let valid = json!([
+            {"name":"child","original_path":child,"backup_subpath":"projects/root/child"},
+            {"name":"root","original_path":root,"backup_subpath":"projects/root"}
+        ]);
+        manifest(valid.clone());
+        let plan = restore_plan(&stage, &home, None, &[], "fixture").unwrap();
+        assert_eq!(plan.len(), 2);
+        assert_eq!(plan[0].name, "root");
+        assert!(!plan[0].covered_by_parent);
+        assert!(plan[1].covered_by_parent);
+        assert!(!home.exists());
+
+        let mut broken = valid.clone();
+        broken[0]["backup_subpath"] = json!("../outside");
+        manifest(broken);
+        assert!(restore_plan(&stage, &home, None, &[], "fixture").is_err());
+
+        let external = temp.path().join("external");
+        manifest(json!([{"name":"root","original_path":external,"backup_subpath":"projects/root"}]));
+        assert!(restore_plan(&stage, &home, None, &[], "fixture").is_err());
+        assert!(restore_plan(&stage, &home, None, &[external], "fixture").is_ok());
+
+        manifest(valid);
+        assert!(restore_plan(&stage, &home, Some(&home), &[], "fixture").is_ok());
     }
 
     #[test]
