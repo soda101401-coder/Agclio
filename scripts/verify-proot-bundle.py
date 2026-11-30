@@ -49,7 +49,7 @@ def verify(root, apk=None, expected_profile=None, expected_provenance=None):
     profile = record["profile"]
     if expected_profile is not None:
         check(profile == expected_profile, "Explicit candidate profile mismatch")
-        check(expected_provenance is not None, "Candidate preview requires an independently recorded provenance digest")
+        check(expected_provenance is not None, "Source bundle requires a recorded exact provenance digest")
         check(record["builder_sha256"] == hash_file(REPO / "scripts/build-proot-source.py") and
               record["verifier_sha256"] == hash_file(REPO / "native/runtime-core/verify_elf.py"),
               "Candidate builder/verifier does not match the current checkout")
@@ -122,7 +122,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=pathlib.Path)
     parser.add_argument("--apk", type=pathlib.Path)
-    parser.add_argument("--profile", choices=("upstream", "enhanced"), help="Explicit isolated preview profile")
+    parser.add_argument("--profile", choices=("upstream", "enhanced"), help="Explicit locked source profile")
     parser.add_argument("--provenance-sha256", help="Independently recorded exact candidate provenance SHA-256")
     args = parser.parse_args()
     if bool(args.profile) != bool(args.provenance_sha256):

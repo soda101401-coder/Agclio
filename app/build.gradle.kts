@@ -33,39 +33,46 @@ val targetAbi = (findProperty("abi") as String?)?.trim()?.ifEmpty { null } ?: "a
 require(targetAbi == "arm64" || targetAbi == "x86_64") { "-Pabi must be arm64 or x86_64, not $targetAbi" }
 val isX86 = targetAbi == "x86_64"
 val isolatedRuntimePreview = findProperty("isolatedRuntimePreview") == "true"
-// Stable deb remains the sole release input. Source candidates are opt-in,
-// isolated ARM64 debug previews; consistency is not device acceptance.
-val prootProfile = providers.gradleProperty("prootProfile").orElse("stable").get()
+// The formal ARM64 package uses the locked enhanced source bundle. Legacy
+// deb input remains an explicit historical debug option, never a fallback.
+val prootProfile = providers.gradleProperty("prootProfile").orElse(if (isX86) "stable" else "enhanced").get()
 require(prootProfile in setOf("stable", "upstream", "enhanced")) { "Unknown PRoot profile: $prootProfile" }
 val prootCandidatePath = providers.gradleProperty("prootCandidateDir").orNull
 val prootCandidateDigest = providers.gradleProperty("prootProvenanceSha256").orNull
-val prootCandidateDir = if (prootProfile == "stable") {
-    require(prootCandidatePath == null && prootCandidateDigest == null) { "Stable PRoot cannot consume a candidate bundle" }
-    null
-} else {
-    require(isolatedRuntimePreview && !isX86) { "Source PRoot requires the existing isolated ARM64 runtime preview" }
-    require(prootCandidatePath != null && File(prootCandidatePath).isAbsolute &&
+val prootCandidateDir = prootCandidatePath?.let { path ->
+    require(!isX86 && prootProfile != "stable" && File(path).isAbsolute &&
         prootCandidateDigest?.matches(Regex("[0-9a-f]{64}")) == true) {
-        "Specify an absolute -PprootCandidateDir and independently recorded -PprootProvenanceSha256"
+        "Specify an absolute source bundle and its recorded provenance SHA-256"
     }
-    File(prootCandidatePath).canonicalFile.also { directory ->
+    File(path).canonicalFile.also { directory ->
         require(directory.isDirectory && !directory.toPath().startsWith(rootProject.projectDir.canonicalFile.toPath())) {
-            "Use an existing external source bundle, not a production output directory"
+            "Use an existing external source bundle"
         }
     }
 }
-val prootInputDir = prootCandidateDir ?: layout.buildDirectory.get().asFile.resolve("proot")
-val verifyProotCandidate = prootCandidateDir?.let { candidate ->
+require((prootCandidatePath == null) == (prootCandidateDigest == null)) { "PRoot bundle and provenance must be supplied together" }
+val prootInputDir = prootCandidateDir ?: layout.buildDirectory.get().asFile.resolve(
+    if (prootProfile == "stable") "proot" else "proot-source-not-staged")
+val verifyProotCandidate = if (!isX86 && prootProfile != "stable") {
     tasks.register<Exec>("verifyProotCandidate") {
-        // Always re-check the external input before merging; this task never builds or downloads.
+        doFirst {
+            require(prootCandidateDir != null) { "Build and stage the locked PRoot source bundle; no deb fallback" }
+        }
         commandLine("python3", rootProject.file("scripts/verify-proot-bundle.py").absolutePath,
-            candidate.absolutePath, "--profile", prootProfile, "--provenance-sha256", checkNotNull(prootCandidateDigest))
+            prootInputDir.absolutePath, "--profile", prootProfile, "--provenance-sha256", prootCandidateDigest.orEmpty())
     }
-}
-if (verifyProotCandidate != null) {
+} else null
+if (!isX86) {
     tasks.configureEach {
-        if (name in setOf("preDebugBuild", "mergeDebugJniLibFolders", "mergeDebugNativeLibs", "mergeDebugAssets"))
-            dependsOn(verifyProotCandidate)
+        if (name in setOf("preDebugBuild", "preReleaseBuild", "mergeDebugJniLibFolders", "mergeDebugNativeLibs",
+                "mergeDebugAssets", "mergeReleaseJniLibFolders", "mergeReleaseNativeLibs", "mergeReleaseAssets")) {
+            verifyProotCandidate?.let { dependsOn(it) }
+            if (name.contains("Release")) doFirst {
+                require(prootProfile == "enhanced" && prootCandidateDir != null) {
+                    "Formal ARM64 release requires the locked enhanced PRoot source bundle"
+                }
+            }
+        }
     }
 }
 val rustRuntimeJniDir = providers.gradleProperty("rustRuntimeJniDir").orNull?.let { path ->
@@ -642,10 +649,6 @@ val generateChangelog = tasks.register<GenerateChangelogTask>("generateChangelog
     outputDir.set(layout.buildDirectory.dir("generated/changelog/kotlin"))
 }
 androidComponents {
-    // A candidate must never be signed/packaged by the formal release variant.
-    beforeVariants(selector().withBuildType("release")) { variant ->
-        if (prootCandidateDir != null) variant.enable = false
-    }
     onVariants { variant ->
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateChangelog, GenerateChangelogTask::outputDir)
 

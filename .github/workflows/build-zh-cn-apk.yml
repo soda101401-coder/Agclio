@@ -90,7 +90,10 @@ jobs:
           git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
           git -C "$crest" checkout --detach FETCH_HEAD
           bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
-          bash scripts/build-proot-executor.sh "$PWD/app/build/proot"
+          proot="$RUNNER_TEMP/agclio-proot-source"
+          python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "$(nproc)"
+          digest=$(sha256sum "$proot/assets/proot/provenance.json")
+          printf 'AGCLIO_PROOT_DIR=%s\nAGCLIO_PROOT_SHA256=%s\n' "$proot" "${digest%% *}" >> "$GITHUB_ENV"
 
       - name: Upload Crest-Chroot bundle and checksums
         uses: actions/upload-artifact@v4
@@ -115,12 +118,10 @@ jobs:
             extra+=(-PisolatedRuntimePreview=true)
             application_id=ai.antexec
           fi
-          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PrequireNativeCodexCloud="$NATIVE_CODEX_CLOUD" "${extra[@]}"
+          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256" -PrequireNativeCodexCloud="$NATIVE_CODEX_CLOUD" "${extra[@]}"
           apk=app/build/outputs/apk/debug/antiGem-debug.apk
           unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so
-          for elf in app/build/proot/jniLibs/arm64-v8a/*.so; do
-            unzip -p "$apk" "lib/arm64-v8a/$(basename "$elf")" | cmp - "$elf"
-          done
+          python3 scripts/verify-proot-bundle.py "$AGCLIO_PROOT_DIR" --profile enhanced --provenance-sha256 "$AGCLIO_PROOT_SHA256" --apk "$apk"
           python3 native/runtime-core/verify_elf.py \
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
           python3 native/runtime-core/verify_elf.py \
@@ -146,7 +147,7 @@ jobs:
         run: |
           ./gradlew :core-runtime:testDebugUnitTest :protocol-acp:testDebugUnitTest \
             :agent-providers:testDebugUnitTest :agent-paseo:testDebugUnitTest :app:testDebugUnitTest \
-            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
+            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
 
       - name: Upload Test Evidence
         if: always()

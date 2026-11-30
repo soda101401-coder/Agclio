@@ -17,6 +17,7 @@ ABI="arm64"
 CHROOT=""
 WATCH_FS=""
 RUST_JNI_DIR="${AGCLIO_RUST_JNI_DIR:-}"
+PROOT_DIR="${AGCLIO_PROOT_DIR:-}"
 for arg in "$@"; do
     case "$arg" in
         --release|-r) MODE="release" ;;
@@ -24,6 +25,7 @@ for arg in "$@"; do
         --chroot) CHROOT="true" ;;
         --watch-fs|--no-watch-fs) WATCH_FS="$arg" ;;
         --rust-jni-dir=*) RUST_JNI_DIR="${arg#*=}" ;;
+        --proot-dir=*) PROOT_DIR="${arg#*=}" ;;
     esac
 done
 if [[ "$ABI" == arm64 ]]; then
@@ -35,14 +37,27 @@ if [[ "$ABI" == arm64 ]]; then
         echo "The ARM64 Rust JNI directory must be an absolute path." >&2
         exit 1
     fi
+    # Build the selected locked source when no external bundle was staged.
+    # The builder refuses existing output directories and never falls back.
+    if [[ -z "$PROOT_DIR" ]]; then
+        sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+        ndk=${ANDROID_NDK_HOME:-"$sdk/ndk/28.2.13676358"}
+        proot_parent=$(mktemp -d "${TMPDIR:-/tmp}/agclio-proot.XXXXXXXX")
+        PROOT_DIR="$proot_parent/source"
+        python3 "$ROOT_DIR/scripts/build-proot-source.py" "$PROOT_DIR" --profile enhanced --ndk "$ndk" --jobs "$(nproc)"
+    fi
+    [[ "$PROOT_DIR" == /* ]] || { echo "PRoot source bundle must use an absolute path" >&2; exit 1; }
+    PROOT_DIGEST=$(sha256sum "$PROOT_DIR/assets/proot/provenance.json")
+    PROOT_DIGEST=${PROOT_DIGEST%% *}
+    python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST"
     RUNTIME_LIBRARIES=(
         "$RUST_JNI_DIR/arm64-v8a/libagclio_runtime_core.so"
         "$RUST_JNI_DIR/arm64-v8a/libagclio_local_bridge.so"
         "$ROOT_DIR/app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so"
-        "$ROOT_DIR/app/build/proot/jniLibs/arm64-v8a/libagclio_proot.so"
-        "$ROOT_DIR/app/build/proot/jniLibs/arm64-v8a/libagclio_proot_loader.so"
-        "$ROOT_DIR/app/build/proot/jniLibs/arm64-v8a/libagclio_proot_shmem.so"
-        "$ROOT_DIR/app/build/proot/jniLibs/arm64-v8a/libagclio_proot_talloc.so"
+        "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot.so"
+        "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_loader.so"
+        "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_shmem.so"
+        "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_talloc.so"
     )
     missing=0
     for library in "${RUNTIME_LIBRARIES[@]}"; do
@@ -73,6 +88,7 @@ verify_runtime_apk() {
     done
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}" "$1"
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}" "$1"
+    python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST" --apk "$1"
 }
 
 if [[ "$MODE" == release ]]; then
@@ -105,7 +121,7 @@ ARCHIVE="antiGem"
 BRIDGE_ARCH="arm64"
 GRADLE_ARGS=(-Pabi="${ABI}")
 if [[ "$ABI" == arm64 ]]; then
-    GRADLE_ARGS+=("-PrustRuntimeJniDir=$RUST_JNI_DIR")
+    GRADLE_ARGS+=("-PrustRuntimeJniDir=$RUST_JNI_DIR" -PprootProfile=enhanced "-PprootCandidateDir=$PROOT_DIR" "-PprootProvenanceSha256=$PROOT_DIGEST")
 fi
 # The phone's adev setup disables file watching. On local F2FS, retaining
 # Gradle's file snapshots avoids rescanning app inputs in the same daemon.
