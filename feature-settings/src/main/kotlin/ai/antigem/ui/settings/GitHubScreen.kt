@@ -111,6 +111,7 @@ fun GitHubScreen(cardBg: Color, cardBorder: BorderStroke, onBack: () -> Unit, on
                 GitHubAdvanced(state, cardBg)
             } else {
                 GitHubStatusCard(state, cardBg)
+                if (state.runtimeLabel.isNotBlank()) Hint("运行环境："+state.runtimeLabel)
                 when {
                     state.ghInstalled == null -> Hint(if (GitHubManager.remote) stringResource(R.string.git_hub_screen_checking_the_server_for_the_github_cli) else stringResource(R.string.git_hub_screen_checking_the_terminal_for_the_github_cli))
                     state.ghInstalled == false || state.installing -> InstallCard(state, cardBg, cardBorder)
@@ -364,9 +365,9 @@ private fun AccountCard(state: GitHubManager.State, cardBg: Color, onAdvanced: (
             ),
             state.gitProtocol?.let { stringResource(R.string.git_hub_screen_git_protocol) to it.uppercase() },
             state.ghVersion?.let { "GitHub CLI" to it.removePrefix("gh version ").substringBefore(' ') },
-            stringResource(R.string.git_hub_screen_runs_on) to stringResource(
-                if (GitHubManager.remote) R.string.git_hub_screen_server else R.string.git_hub_screen_this_phone
-            )
+            stringResource(R.string.git_hub_screen_runs_on) to state.runtimeLabel.ifBlank {
+                stringResource(if (GitHubManager.remote) R.string.git_hub_screen_server else R.string.git_hub_screen_this_phone)
+            }
         )
         GroupedSettingsSurface(details.size + 1, cardBg) { index ->
             if (index == details.size) {

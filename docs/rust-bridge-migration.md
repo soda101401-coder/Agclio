@@ -152,3 +152,7 @@ APP 选择真实运行环境、确认 guest HOME、准备既有 LinuxEnvironment
 APP Memory 请求已接入既有公共路由分发，页面从首次加载到编辑/删除始终携带存储范围；本地 Go/Rust 后端归属变化同样要求重新打开。历史页通过 Android CreateDocument 导出已经读取的 Markdown 原文，不让 Rust 访问用户选择的外部文件位置，导出不修改归档。历史导入与多条导出尚未接入，未构建及运行测试。
 
 同发行版重装/替换 HOME 也会使旧页面身份失效：APP 记录 HOME 的 dev/inode，Rust 获取环境 lease 后重新校验。此为文件系统身份隔离，不推断旧归档的 Agent 登录账户。
+
+### GitHub 原生凭据与运行环境
+- GitHubManager 的本地独立 Linux 操作绑定到当前选定 Guest；账户状态包含环境标识，切换环境清除旧状态并取消旧环境任务。登录、仓库列表、Git identity 和 gh auth setup-git 使用相同 Guest 的 HOME/原生凭据；Token 通过现有 Runtime 监管 stdin 管道传递，不复制 Termux 账户数据。旧 Termux/SSH 入口仍保留。
+- 显式安装 gh 使用发行版已有包管理器（apt/dnf/apk；Termux pkg），未新增下载器或服务；GitHub 页面显示环境标签。独立 Linux 登录取消使用既有运行树监管。原生 CLI 的实际安装、登录和私有仓库访问需真机验收。参考 https://cli.github.com/manual/gh_auth_login 与 https://cli.github.com/manual/gh_auth_setup-git 。未构建、未运行测试。

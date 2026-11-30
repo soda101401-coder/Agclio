@@ -89,6 +89,17 @@ sealed class RuntimeEnvironment {
             collectRuntimeCommand(execution, started, timeoutSeconds, trimOutput = true) {}
         }
 
+    /** A short sensitive input is sent over the supervised stdin pipe, not argv,
+     * an environment variable or a guest-visible temporary file. */
+    suspend fun executeArgvWithInput(argv: List<String>, stdin: ByteArray, timeoutSeconds: Long = 60,
+        workingDir: String = homePath, environment: Map<String, String> = emptyMap()): LocalCommandResult =
+        withContext(Dispatchers.IO) {
+            require(stdin.size <= 16 * 1024 && timeoutSeconds > 0)
+            val started = System.nanoTime()
+            val execution = start(RuntimeLaunchRequest(argv, workingDir, environment, redirectErrorStream = true))
+            collectRuntimeCommand(execution, started, timeoutSeconds, trimOutput = true, stdin = stdin) {}
+        }
+
     /** Native argv execution with carriage-return progress and coroutine cancellation. */
     suspend fun executeArgvLive(argv: List<String>, workingDir: String = homePath,
         environment: Map<String, String> = emptyMap(), onLine: suspend (String) -> Unit): LocalCommandResult =

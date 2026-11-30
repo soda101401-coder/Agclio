@@ -4,6 +4,12 @@ import android.content.Context
 import android.util.Log
 import ai.antigem.data.local.LocalCommandResult
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimeEnvironment
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.RemoteServerManager
 import com.jcraft.jsch.ChannelExec
@@ -15,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,6 +91,7 @@ object GitHubManager {
     }
 
     data class State(
+        val runtimeLabel: String = "",
         val ghInstalled: Boolean? = null,
         val ghVersion: String? = null,
         val gitInstalled: Boolean = true,
@@ -122,12 +130,73 @@ object GitHubManager {
     private var installJob: Job? = null
     private var loginJob: Job? = null
     private var reposJob: Job? = null
-    /** Server mode or not when [state] was last filled: switching modes makes it stale. */
-    private var stateRemote: Boolean? = null
+    /** Account state and all operations belong to one immutable runtime selection. */
+    private class Target(val id: String, val label: String, val runtime: RuntimeEnvironment?,
+        val remote: Boolean, val jobs: Job) : AbstractCoroutineContextElement(Key) {
+        companion object Key : CoroutineContext.Key<Target>
+    }
+    private val targetLock = Any()
+    @Volatile private var selectedTarget: Target? = null
+
+    private fun selection(): Triple<String, String, RuntimeEnvironment?> {
+        if (remote) return Triple("server:" + AuthPreferences.currentBridgeHttpUrl, "远程服务器", null)
+        val current = RuntimeEnvironments.current(appContext)
+        val distro = RuntimeEnvironments.independentDistro(current)
+        return if (distro != null) Triple(current.id, distro.container, current)
+        else {
+            val legacy = RuntimeEnvironments.appRuntime(appContext)
+            Triple(legacy.id, "Termux", legacy)
+        }
+    }
+
+    private fun selectTarget(): Target = synchronized(targetLock) {
+        val (id, label, runtime) = selection()
+        selectedTarget?.takeIf { it.id == id }?.let { return@synchronized it }
+        selectedTarget?.jobs?.cancel()
+        val target = Target(id, label, runtime, runtime == null, SupervisorJob(scope.coroutineContext[Job]))
+        selectedTarget = target
+        installJob = null
+        loginJob = null
+        reposJob = null
+        _state.value = State(runtimeLabel = label)
+        target
+    }
+
+    private fun launchBound(block: suspend CoroutineScope.() -> Unit): Job {
+        val target = selectTarget()
+        return scope.launch(target.jobs + target) {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (selectedTarget === target) {
+                    val message = failure.message ?: "GitHub operation failed"
+                    _state.update { it.copy(refreshing = false, installing = false, reposLoading = false,
+                        busy = null, message = message, isError = true,
+                        login = if (it.login is Login.Idle) it.login else Login.Failed(message)) }
+                }
+            }
+        }
+    }
+
+    private suspend fun boundTarget(): Target {
+        coroutineContext.ensureActive()
+        val target = checkNotNull(coroutineContext[Target]) { "Missing GitHub runtime binding" }
+        if (selectedTarget !== target || selection().first != target.id)
+            throw CancellationException("GitHub runtime changed")
+        return target
+    }
 
     fun init(context: Context) {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
+        selectTarget()
+        scope.launch {
+            RuntimeEnvironments.observeCurrent(appContext).collect {
+                if (selectedTarget?.id != selection().first) refresh()
+            }
+        }
     }
 
     /** In server mode GitHub means the SERVER's gh and git: everything runs there, over the app's SSH connection. */
@@ -154,25 +223,44 @@ object GitHubManager {
         stdin: String? = null,
         onLine: ((String) -> Unit)? = null
     ): LocalCommandResult {
-        if (remote) return serverShell(command, timeoutSeconds, stdin, onLine)
-        // Local commands take no stdin: [stdin] goes through a private temp file instead of the command line
-        val runtime = RuntimeEnvironments.appRuntime(appContext)
-        var stdinFile: File? = null
-        val redirect = if (stdin != null) {
-            stdinFile = File(runtime.temporaryPath, "antigem-gh-${System.nanoTime()}.in").apply {
-                writeText(stdin)
-                setReadable(false, false); setReadable(true, true)
-            }
-            "'${stdinFile.absolutePath}'"
-        } else "/dev/null"
-        return try {
-            runtime.executeCommand(
-                "( $command ) < $redirect", timeoutSeconds = timeoutSeconds,
-                customEnv = ghEnv, onOutputLine = onLine
-            )
-        } finally {
-            stdinFile?.delete()
+        val target = boundTarget()
+        val guardedLine: (String) -> Unit = { line ->
+            if (selectedTarget === target && target.jobs.isActive) onLine?.invoke(line)
         }
+        val result = if (target.remote) {
+            serverShell(command, timeoutSeconds, stdin, guardedLine)
+        } else {
+            val runtime = checkNotNull(target.runtime)
+            check(runtime.isInstalled) { "Selected runtime is not installed" }
+            if (RuntimeEnvironments.independentDistro(runtime) != null) {
+                if (stdin != null) {
+                    val input = stdin.toByteArray(Charsets.UTF_8)
+                    try {
+                        runtime.executeArgvWithInput(listOf("/bin/sh", "-c", command), input,
+                            timeoutSeconds, environment = ghEnv)
+                    } finally { input.fill(0) }
+                } else runtime.executeCommand(command, timeoutSeconds = timeoutSeconds,
+                    customEnv = ghEnv, onOutputLine = guardedLine)
+            } else {
+                // Preserve the existing Termux launcher; the temporary input is
+                // created privately before writing, and never appears in argv.
+                var stdinFile: File? = null
+                try {
+                    val redirect = if (stdin != null) {
+                        val file = File.createTempFile("antigem-gh-", ".in", File(runtime.temporaryPath))
+                        stdinFile = file
+                        check(file.setReadable(false, false) && file.setReadable(true, true))
+                        check(file.setWritable(false, false) && file.setWritable(true, true))
+                        file.writeText(stdin)
+                        q(file.absolutePath)
+                    } else "/dev/null"
+                    runtime.executeCommand("( $command ) < $redirect", timeoutSeconds = timeoutSeconds,
+                        customEnv = ghEnv, onOutputLine = guardedLine)
+                } finally { stdinFile?.delete() }
+            }
+        }
+        boundTarget()
+        return result
     }
 
     /** Like RemoteServerManager.exec, but streams lines as they come (the login code is printed long before gh exits). */
@@ -247,24 +335,23 @@ object GitHubManager {
     // ---------------- status ----------------
 
     /** [quiet] skips the spinner, for background re-checks. */
-    fun refresh(quiet: Boolean = false) = scope.launch {
+    fun refresh(quiet: Boolean = false) = launchBound {
         if (!quiet) _state.update { it.copy(refreshing = true) }
-        try { refreshNow() } finally { _state.update { it.copy(refreshing = false) } }
+        val target = boundTarget()
+        try { refreshNow() } finally {
+            if (selectedTarget === target) _state.update { it.copy(refreshing = false) }
+        }
     }
 
     /** Refreshes once, or again after switching between this phone and server mode. */
     fun refreshIfStale() {
-        if (_state.value.ghInstalled == null || stateRemote != remote) refresh(quiet = true)
+        selectTarget()
+        if (_state.value.ghInstalled == null) refresh(quiet = true)
     }
 
     /** Returns what was set up by itself on the way (see [ensureGitReady]), for messages. */
     private suspend fun refreshNow(): List<String> {
-        val mode = remote
-        if (stateRemote != null && stateRemote != mode) {
-            // another machine: drop what was known about the old one
-            _state.update { State(login = it.login) }
-        }
-        stateRemote = mode
+        boundTarget()
         val script = """
             if command -v git >/dev/null 2>&1; then echo "@@GIT 1"; else echo "@@GIT 0"; fi
             echo "@@GITNAME ${'$'}(git config --global user.name 2>/dev/null)"
@@ -383,19 +470,26 @@ object GitHubManager {
 
     // ---------------- install ----------------
 
-    /** Installs gh with pkg in this phone's terminal. In server mode the user installs it on the server themselves. */
+    /** Use the selected environment's native package manager on explicit request. */
     fun installGh() {
-        if (installJob?.isActive == true || remote) return
-        installJob = scope.launch {
+        val target = selectTarget()
+        if (installJob?.isActive == true || target.remote) return
+        installJob = launchBound {
             _state.update { it.copy(installing = true, installLog = emptyList(), installError = null) }
             // Stale package lists point at files the mirror no longer has (404), so refresh them first
-            val command = "apt-get update && pkg install -y gh"
+            val command = when (boundTarget().runtime?.capabilities?.packageManager) {
+                "pkg" -> "apt-get update && pkg install -y gh"
+                "apt" -> "apt-get update && apt-get install -y gh"
+                "dnf" -> "dnf install -y gh"
+                "apk" -> "apk add github-cli"
+                else -> error("No supported package manager; install gh in the selected terminal")
+            }
             appendInstallLog("$ $command")
             val result = shell(command, 900) { line -> if (line.isNotBlank()) appendInstallLog(line) }
             refreshNow()
             val ok = _state.value.ghInstalled == true
             _state.update {
-                it.copy(installing = false, installError = if (ok) null else "Install failed (exit ${result.exitCode}). Check the log above, or run \"pkg install gh\" in the terminal.")
+                it.copy(installing = false, installError = if (ok) null else "Install failed (exit ${result.exitCode}). Check the log above or install gh in the selected terminal.")
             }
             if (ok) appendInstallLog("✓ ${_state.value.ghVersion ?: "gh installed"}")
         }
@@ -415,15 +509,18 @@ object GitHubManager {
      * github.com/login/device, then saves the token. Without a terminal gh skips its "Press Enter" prompt.
      */
     fun startBrowserLogin() {
+        selectTarget()
         if (loginJob?.isActive == true) return
         _state.update { it.copy(login = Login.Starting, message = null) }
-        loginJob = scope.launch {
+        loginJob = launchBound {
             var code: String? = null
             var url = "https://github.com/login/device"
             val lines = mutableListOf<String>()
             // the pid file lets Cancel stop gh, which would otherwise keep polling GitHub until the code expires
             val command = "sh -c 'echo \$\$ > \"\$0\"; exec timeout 960 gh auth login -h $HOST -p https --web -s $EXTRA_SCOPES' $LOGIN_PID_FILE"
-            val r = shell(command, 1000) { line ->
+            val supervised = boundTarget().runtime?.let { RuntimeEnvironments.independentDistro(it) != null } == true
+            val loginCommand = if (supervised) "gh auth login -h $HOST -p https --web -s $EXTRA_SCOPES" else command
+            val r = shell(loginCommand, 1000) { line ->
                 lines += line
                 codeRegex.find(line)?.let { code = it.groupValues[1] }
                 urlRegex.find(line)?.let { url = it.value }
@@ -431,29 +528,35 @@ object GitHubManager {
                 if (c != null && _state.value.login !is Login.WaitingForBrowser) _state.update { it.copy(login = Login.WaitingForBrowser(c, url)) }
                 if (line.contains("Authentication complete") || line.contains("Logged in as")) _state.update { it.copy(login = Login.Finishing) }
             }
-            shell("rm -f $LOGIN_PID_FILE", 10)
-            if (_state.value.login is Login.Idle) return@launch // cancelled
+            if (!supervised) shell("rm -f $LOGIN_PID_FILE", 10)
+            if (_state.value.login is Login.Idle) return@launchBound // cancelled
             if (r.exitCode != 0) {
                 val reason = lines.lastOrNull { it.isNotBlank() && !it.contains("clipboard") && !it.contains("one-time code") }
                     ?: "gh exited with code ${r.exitCode}"
                 _state.update { it.copy(login = Login.Failed(if (r.exitCode == 124) "The code expired. Try again." else reason)) }
-                return@launch
+                return@launchBound
             }
             finishLogin()
         }
     }
 
     fun cancelLogin() {
+        val target = selectTarget()
         _state.update { it.copy(login = Login.Idle) }
-        scope.launch { shell("kill \$(cat $LOGIN_PID_FILE 2>/dev/null) 2>/dev/null; rm -f $LOGIN_PID_FILE", 10) }
+        loginJob?.cancel()
+        val supervised = target.runtime?.let { RuntimeEnvironments.independentDistro(it) != null } == true
+        if (!supervised) launchBound {
+            if (boundTarget() === target) shell("kill \$(cat $LOGIN_PID_FILE 2>/dev/null) 2>/dev/null; rm -f $LOGIN_PID_FILE", 10)
+        }
     }
 
     /** Signs in with a personal access token (classic tokens need the repo and read:org scopes). */
     fun loginWithToken(token: String) {
+        selectTarget()
         val value = token.trim()
         if (value.isEmpty() || loginJob?.isActive == true) return
         _state.update { it.copy(login = Login.Finishing, message = null) }
-        loginJob = scope.launch {
+        loginJob = launchBound {
             // the token goes in on stdin, never on a command line
             val r = shell("gh auth login -h $HOST -p https --with-token", 60, stdin = value + "\n")
             if (r.exitCode != 0) {
@@ -461,7 +564,7 @@ object GitHubManager {
                 val lines = r.output.lineSequence().filter { it.isNotBlank() }.toList()
                 val reason = lines.firstOrNull { it.contains("error", true) } ?: lines.firstOrNull() ?: "gh exited with code ${r.exitCode}"
                 _state.update { it.copy(login = Login.Failed(reason)) }
-                return@launch
+                return@launchBound
             }
             finishLogin()
         }
@@ -482,8 +585,9 @@ object GitHubManager {
     fun dismissLoginError() = _state.update { if (it.login is Login.Failed) it.copy(login = Login.Idle) else it }
 
     fun logout() {
+        selectTarget()
         val login = _state.value.account?.login
-        scope.launch {
+        launchBound {
             _state.update { it.copy(busy = "Signing out…") }
             val r = shell("gh auth logout -h $HOST" + (login?.let { " -u ${q(it)}" } ?: ""), 30)
             _state.update { it.copy(busy = null, account = null, repos = emptyList(), reposLoaded = false) }
@@ -496,7 +600,7 @@ object GitHubManager {
     // ---------------- git ----------------
 
     /** Makes git use gh's GitHub login for https remotes (clone, pull, push). */
-    fun setupGit() = scope.launch {
+    fun setupGit() = launchBound {
         _state.update { it.copy(busy = "Setting up git…") }
         val r = shell("gh auth setup-git -h $HOST", 30)
         _state.update { it.copy(busy = null) }
@@ -504,7 +608,7 @@ object GitHubManager {
         if (r.exitCode == 0) report("git now uses your GitHub login.") else report(r.output.take(300).ifBlank { "gh auth setup-git failed" }, true)
     }
 
-    fun setGitIdentity(name: String, email: String) = scope.launch {
+    fun setGitIdentity(name: String, email: String) = launchBound {
         _state.update { it.copy(busy = "Saving git identity…") }
         val ok = setGitIdentityNow(name.trim(), email.trim())
         _state.update { it.copy(busy = null) }
@@ -521,19 +625,20 @@ object GitHubManager {
 
     /** Every repository the account owns, collaborates on or can see through its organizations, newest push first. */
     fun loadRepos() {
+        selectTarget()
         if (reposJob?.isActive == true) return
-        reposJob = scope.launch {
+        reposJob = launchBound {
             _state.update { it.copy(reposLoading = true, reposError = null) }
             val jq = ".[] | {full_name, name, owner: .owner.login, description, private, fork, archived, html_url, clone_url, pushed_at, stargazers_count, language}"
             val r = shell("gh api --paginate ${q("user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member")} --jq ${q(jq)}", 120)
             if (r.exitCode != 0) {
                 _state.update { it.copy(reposLoading = false, reposError = r.output.lineSequence().lastOrNull { l -> l.isNotBlank() } ?: "Couldn't load repositories (exit ${r.exitCode})") }
-                return@launch
+                return@launchBound
             }
             val repos = runCatching { parseRepos(r.output) }.getOrElse {
                 Log.w(TAG, "Bad repo list: ${it.message}")
                 _state.update { s -> s.copy(reposLoading = false, reposError = "Couldn't read the repository list") }
-                return@launch
+                return@launchBound
             }
             _state.update { it.copy(repos = repos, reposLoading = false, reposLoaded = true) }
         }

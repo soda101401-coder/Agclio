@@ -12,6 +12,7 @@ internal suspend fun collectRuntimeCommand(
     startNanos: Long,
     timeoutSeconds: Long?,
     trimOutput: Boolean,
+    stdin: ByteArray? = null,
     onLine: suspend (String) -> Unit
 ): LocalCommandResult {
     val process = execution.process
@@ -27,7 +28,9 @@ internal suspend fun collectRuntimeCommand(
     }
 
     try {
-        process.outputStream.close()
+        process.outputStream.use { stream ->
+            stdin?.let { stream.write(it); stream.flush() }
+        }
         val input = process.inputStream
         val timeoutNanos = timeoutSeconds?.let(TimeUnit.SECONDS::toNanos)
         val readStarted = System.nanoTime()
