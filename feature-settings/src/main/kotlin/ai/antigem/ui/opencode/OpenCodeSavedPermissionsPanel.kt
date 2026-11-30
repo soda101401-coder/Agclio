@@ -120,8 +120,12 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                 )
             }
         }
-        if (location?.native == true && !canEdit && permissions.orEmpty().isNotEmpty()) {
-            DsHintBanner(text = "当前 OpenCode 版本未声明规则编辑接口；仍可使用已支持的撤销操作。")
+        if (location?.native == true && (!canEdit || !canRemove) && permissions.orEmpty().isNotEmpty()) {
+            val unavailable = listOfNotNull(
+                "编辑".takeIf { !canEdit },
+                "撤销".takeIf { !canRemove }
+            ).joinToString("、")
+            DsHintBanner(text = "当前 OpenCode 版本未声明$unavailable接口；其余已支持的操作仍可使用。")
         }
     }
 
