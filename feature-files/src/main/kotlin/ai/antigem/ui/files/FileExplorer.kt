@@ -479,6 +479,8 @@ fun FileExplorer(
                     reload()
                 }
                 throw cancelled
+            } catch (failure: Exception) {
+                FsResult(false, error = failure.message ?: "文件操作失败")
             } finally {
                 busy = null
                 busyProgress = null
@@ -522,8 +524,10 @@ fun FileExplorer(
     fun openInIde(e: ExplorerEntry, force: Boolean = false) {
         scope.launch {
             busy = context.getString(R.string.workspace_file_opening, e.name)
-            val r = IdeFileLauncher.open(e.path, e.name, e.size, force)
-            busy = null
+            val r = try {
+                if (side == ExplorerSide.PHONE) IdeFileLauncher.openLocal(e.path, e.name, e.size, e.kind.isTextual, force = force)
+                else IdeFileLauncher.open(e.path, e.name, e.size, force)
+            } finally { busy = null }
             when (r) {
                 is IdeFileLauncher.Outcome.Opened -> onOpenedInIde?.invoke()
                 is IdeFileLauncher.Outcome.NeedsConfirm -> notText = e to r.mimeType

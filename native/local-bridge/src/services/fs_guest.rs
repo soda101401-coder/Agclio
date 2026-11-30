@@ -445,8 +445,14 @@ async fn upload_home(state:FsState,mut q:super::fs_stream::UploadQuery,headers:H
 pub async fn save_ide(State(state):State<FsState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
     write_home(state,"ide-save".into(),headers,body,false).await
 }
+pub async fn patch_ide(State(state):State<FsState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    write_home(state,"ide-patch".into(),headers,body,false).await
+}
 pub async fn save_ide_termux(State(state):State<FsState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
     write_home(state,"ide-save".into(),headers,body,true).await
+}
+pub async fn patch_ide_termux(State(state):State<FsState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    write_home(state,"ide-patch".into(),headers,body,true).await
 }
 pub async fn write(State(state):State<FsState>,Route(op):Route<String>,headers:HeaderMap,Json(body):Json<Value>)->Response{
     write_home(state,op,headers,body,false).await

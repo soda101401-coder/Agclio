@@ -71,6 +71,17 @@ object PhoneSource : ExplorerSource {
         else -> File(path)
     }
 
+    // The phone side is for shared/removable storage. App-private HOME
+    // must use the environment-aware file service, even in remote mode.
+    private fun requirePhonePath(file: File) {
+        val context = appContext ?: throw java.io.IOException("手机文件服务尚未初始化")
+        val path = file.canonicalFile.toPath()
+        val privateRoot = File(context.applicationInfo.dataDir).canonicalFile.toPath()
+        require(!path.startsWith(privateRoot) && !privateRoot.startsWith(path)) {
+            "应用私有目录请在本地运行环境文件管理器中打开。"
+        }
+    }
+
     private fun validLeaf(name: String): Boolean =
         name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name && '\u0000' !in name
 
@@ -134,9 +145,10 @@ object PhoneSource : ExplorerSource {
 
     override suspend fun list(dir: String): Result<ExplorerListing> = withContext(Dispatchers.IO) {
         val d = resolve(dir)
+        runCatching { requirePhonePath(d) }.exceptionOrNull()?.let { return@withContext Result.failure(it) }
         if (!d.isDirectory) return@withContext Result.failure(Exception(if (d.exists()) "${d.name} 不是文件夹" else "${d.absolutePath} 不存在"))
         val files = d.listFiles() ?: return@withContext Result.failure(Exception(noAccess(d)))
-        Result.success(ExplorerListing(d.absolutePath, d.parent ?: "/", home, files.map(::entryOf)))
+        Result.success(ExplorerListing(d.absolutePath, d.parent ?: "/", home, files.filter { runCatching { requirePhonePath(it) }.isSuccess }.map(::entryOf)))
     }
 
     override suspend fun roots(): Pair<String, List<ExplorerRoot>> = withContext(Dispatchers.IO) {
@@ -155,12 +167,12 @@ object PhoneSource : ExplorerSource {
             val root = f.absolutePath.substringBefore("/Android/")
             if (root != home && root.startsWith("/storage/")) add("SD 卡（${root.substringAfterLast('/')}）", File(root), "removable")
         }
-        appContext?.let { add("Agclio 主目录", File(ai.antigem.data.local.RuntimeEnvironments.appRuntime(it).homePath), "home") }
         home to out
     }
 
     override suspend fun stat(path: String): Result<ExplorerStat> = withContext(Dispatchers.IO) {
         val f = resolve(path)
+        runCatching { requirePhonePath(f) }.exceptionOrNull()?.let { return@withContext Result.failure(it) }
         if (!f.exists()) return@withContext Result.failure(Exception("${f.absolutePath} 不存在"))
         var files = 0
         var dirs = 0
@@ -186,6 +198,7 @@ object PhoneSource : ExplorerSource {
     override suspend fun create(dir: String, name: String, isDir: Boolean): FsResult = withContext(Dispatchers.IO) {
         if (!validLeaf(name)) return@withContext FsResult(false, error = "名称无效")
         val f = File(resolve(dir), name)
+        runCatching { requirePhonePath(f) }.exceptionOrNull()?.let { return@withContext FsResult(false, error = it.message) }
         if (f.exists()) return@withContext FsResult(false, error = "“$name”已存在")
         val ok = runCatching { if (isDir) f.mkdirs() else f.createNewFile() }.getOrDefault(false)
         if (ok) FsResult(true, f.absolutePath) else FsResult(false, error = noAccess(f.parentFile ?: f))
@@ -195,12 +208,14 @@ object PhoneSource : ExplorerSource {
         if (!validLeaf(newName)) return@withContext FsResult(false, error = "名称无效")
         val f = resolve(path)
         val to = File(f.parentFile, newName)
+        runCatching { requirePhonePath(f); requirePhonePath(to) }.exceptionOrNull()?.let { return@withContext FsResult(false, error = it.message) }
         if (to.exists()) return@withContext FsResult(false, error = "“$newName”已存在")
         if (f.renameTo(to)) FsResult(true, to.absolutePath) else FsResult(false, error = "无法重命名 ${f.name}")
     }
 
     override suspend fun transfer(sources: List<String>, targetDir: String, move: Boolean, conflict: ConflictPolicy): FsResult = withContext(Dispatchers.IO) {
         val dest = resolve(targetDir)
+        runCatching { requirePhonePath(dest) }.exceptionOrNull()?.let { return@withContext FsResult(false, error = it.message, failed = sources.size) }
         var done = 0
         var failed = 0
         var error: String? = null
@@ -208,6 +223,8 @@ object PhoneSource : ExplorerSource {
             coroutineContext.ensureActive()
             val src = resolve(s)
             var to = File(dest, src.name)
+            val invalid = runCatching { requirePhonePath(src); requirePhonePath(to) }.exceptionOrNull()
+            if (invalid != null) { failed++; error = invalid.message; continue }
             if (to.absolutePath == src.absolutePath) {
                 if (move) { done++; continue }
                 to = uniqueFile(dest, src.name) // duplicate next to itself
@@ -220,6 +237,7 @@ object PhoneSource : ExplorerSource {
             }
             if (src.canonicalFile == to.canonicalFile || (src.isDirectory && to.canonicalFile.toPath().startsWith(src.canonicalFile.toPath()))) { failed++; error = "无法将文件复制到其自身或文件夹内部"; continue }
             val ok = runCatching {
+                requirePhonePath(to)
                 // Never retire a live source tree after an unverified copy.
                 if (move) {
                     if (src.renameTo(to)) true else {
@@ -247,6 +265,7 @@ object PhoneSource : ExplorerSource {
             coroutineContext.ensureActive()
             try {
                 require(p.isNotBlank() && p != "~") { "不能删除存储根目录" }
+                requirePhonePath(resolve(p))
                 deleteTree(resolve(p))
                 done++
                 completed += p
@@ -280,11 +299,13 @@ object PhoneSource : ExplorerSource {
         var staged: File? = null
         try {
             val requested = resolve(target)
+            requirePhonePath(requested)
             val directory = (requested.parentFile ?: File(home)).canonicalFile
             require(directory.isDirectory && sources.isNotEmpty()) { "无效压缩目标或源文件" }
             val roots = sources.map { resolve(it).absoluteFile }
             val names = mutableSetOf<String>()
             for (root in roots) {
+                requirePhonePath(root)
                 require(root.exists() && root.name.isNotBlank() && names.add(root.name)) { "源文件不存在或压缩名称重复" }
                 require(!java.nio.file.Files.isSymbolicLink(root.toPath())) { "不支持压缩符号链接" }
                 require(!root.isDirectory || !directory.toPath().startsWith(root.canonicalFile.toPath())) { "不能将压缩包生成在被压缩的文件夹内部" }
@@ -344,7 +365,9 @@ object PhoneSource : ExplorerSource {
         if (!zipFile.name.endsWith(".zip", true)) return@withContext FsResult(false, error = "在本机存储上只能解压 ZIP 文件")
         var staged: File? = null
         try {
+            requirePhonePath(zipFile)
             val directory = (targetDir?.let(::resolve) ?: zipFile.parentFile ?: File(home)).canonicalFile
+            requirePhonePath(directory)
             require(directory.isDirectory) { "无效解压目录" }
             val stage = java.nio.file.Files.createTempDirectory(directory.toPath(), ".agclio-extract-").toFile()
             staged = stage
@@ -418,6 +441,7 @@ object PhoneSource : ExplorerSource {
 
     override suspend fun archiveEntries(path: String): Result<Pair<List<ArchiveEntry>, Boolean>> = withContext(Dispatchers.IO) {
         val f = resolve(path)
+        runCatching { requirePhonePath(f) }.exceptionOrNull()?.let { return@withContext Result.failure(it) }
         if (!f.name.endsWith(".zip", true)) return@withContext Result.failure(Exception("这台手机的存储上只能查看 ZIP 压缩包的内容"))
         runCatching {
             val out = mutableListOf<ArchiveEntry>()
@@ -435,6 +459,7 @@ object PhoneSource : ExplorerSource {
 
     override suspend fun search(dir: String, query: String, includeHidden: Boolean): Result<Pair<List<ExplorerEntry>, Boolean>> = withContext(Dispatchers.IO) {
         val root = resolve(dir)
+        runCatching { requirePhonePath(root) }.exceptionOrNull()?.let { return@withContext Result.failure(it) }
         val q = query.trim()
         val hits = mutableListOf<ExplorerEntry>()
         var truncated = false
@@ -473,7 +498,7 @@ object CrossTransfer {
         name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name && '\u0000' !in name
 
     /** Every file and folder below the selected [roots] on [side], with their path relative to the target. */
-    private suspend fun plan(side: ExplorerSide, roots: List<ExplorerEntry>, topNames: Map<String, String>): List<Item> {
+    private suspend fun plan(side: ExplorerSide, roots: List<ExplorerEntry>, topNames: Map<String, String>, bridgeScope: String, sourceMarker: String?): List<Item> {
         val out = mutableListOf<Item>()
         val visited = mutableSetOf<String>()
         fun add(entry: ExplorerEntry, rel: String) {
@@ -484,7 +509,8 @@ object CrossTransfer {
         suspend fun walk(path: String, rel: String, depth: Int) {
             coroutineContext.ensureActive()
             require(depth <= 128 && visited.add(path)) { "文件目录过深或存在循环。" }
-            val listing = ExplorerSource.of(side).list(path).getOrThrow()
+            val listing = (if (side == ExplorerSide.BRIDGE) FileExplorerApi.listScoped(path, bridgeScope, sourceMarker)
+                else PhoneSource.list(path)).getOrThrow()
             for (e in listing.entries) {
                 require(e.path == listing.path.trimEnd('/') + "/" + e.name) { "文件列表路径不一致。" }
                 add(e, "$rel/${e.name}")
@@ -543,7 +569,8 @@ object CrossTransfer {
             taken += name
             topNames[e.path] = name
         }
-        val plan = try { plan(from, items, topNames) } catch (e: Exception) {
+        val sourceMarker = if (from == ExplorerSide.BRIDGE) ai.antigem.data.local.RustPublicServices.homeMutationMarker(items.map { it.path }) else null
+        val plan = try { plan(from, items, topNames, bridgeScope, sourceMarker) } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             return FsResult(false, error = e.message ?: "无法读取要复制的文件")
         }
@@ -574,7 +601,7 @@ object CrossTransfer {
                 } else {
                     val base = sent
                     val r = FileExplorerApi.downloadScoped(it.src, localTarget,
-                        ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(it.src)),
+                        sourceMarker,
                         editorScope = bridgeScope, overwrite = policy == ConflictPolicy.OVERWRITE) { d, _ ->
                         onProgress(((base + d).toFloat() / total).coerceIn(0f, 1f))
                     }

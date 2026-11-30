@@ -605,7 +605,7 @@ object RustPublicServices {
     private fun scopedHomeMutation(context: Context, request: Request, operation: String, marker: String): Request {
         if (operation !in homeMutations) throw IOException("此 HOME 操作尚不支持。")
         val body = request.body ?: throw IOException("缺少文件操作参数。")
-        if (body.contentLength() > (if (operation == "ide-save") 32L * 1024 * 1024 else 2L * 1024 * 1024)) throw IOException("请求内容过大。")
+        if (body.contentLength() > (if (operation in setOf("ide-save", "ide-patch")) 32L * 1024 * 1024 else 2L * 1024 * 1024)) throw IOException("请求内容过大。")
         val buffer = Buffer()
         body.writeTo(buffer)
         val payload = JSONObject(buffer.readUtf8())
