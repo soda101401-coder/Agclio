@@ -74,6 +74,10 @@ internal object LinuxEnvironmentLease {
     class Use internal constructor(private val directory: File, private val ticket: String) : Closeable {
         private var armed = false
         private var closed = false
+        internal fun supervisorUseLock(): File = synchronized(lock) {
+            check(!closed)
+            File(directory, "use.lock").canonicalFile
+        }
         /** Record before the supervisor startup handoff. Do not erase on uncertainty. */
         fun arm(transport: String, recordId: String, executor: String) = synchronized(lock) {
             check(!closed && !armed)
@@ -308,7 +312,9 @@ internal object LinuxEnvironmentLease {
         if (code == 125) false else runCatching {
             val record = if (stdio) RustTerminalRuntime.inspectStdio(context, id) else RustTerminalRuntime.inspect(context, id)
             record != null && record.id == id && record.exitCode == code &&
-                (record.phase == RuntimeExecutionPhase.CANCELLED ||
+                record.cleanupConfirmed && record.leaseInactive && record.revision >= 3 &&
+                (if (stdio) record.transport == "stdio-v1" else record.transport in setOf("terminal-v1", "pty-v1")) &&
+                (record.phase == RuntimeExecutionPhase.CANCELLED && code == 143 ||
                     record.phase == RuntimeExecutionPhase.EXITED && code in 0..127)
         }.getOrDefault(false)
 }

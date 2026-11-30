@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -31,6 +31,9 @@ pub struct Snapshot {
 
 pub struct Registration {
     _lease: File,
+    // POSIX environment use lock matches the Android and persistence services.
+    // Owned by the outer supervisor until descendant cleanup completes.
+    _environment_use: Option<File>,
     directory: PathBuf,
     snapshot: Snapshot,
 }
@@ -72,6 +75,52 @@ fn lock(lease: &File, mode: libc::c_int) -> io::Result<bool> {
     Err(error)
 }
 
+/// Optional binding written by the Android launch owner before the handoff.
+/// Existing unbound Android/Termux records retain their previous contract.
+fn environment_use(directory: &Path) -> io::Result<Option<File>> {
+    let marker = directory.join("environment-use");
+    let file = match OpenOptions::new().read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&marker) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() } || meta.len() > 4096 {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid environment binding"));
+    }
+    let mut value = String::new();
+    file.take(4097).read_to_string(&mut value)?;
+    let path = Path::new(&value);
+    // Record directory lives under <app>/files/runtime-{stdio,pty}/<id>.
+    // Only the existing app-private environment lease root is allowed.
+    let app = directory.ancestors().nth(3)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing app root"))?;
+    let root = app.join("no_backup/linux-environment-leases-v1");
+    let parent = path.parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing environment lease directory"))?;
+    if path.file_name().and_then(|v| v.to_str()) != Some("use.lock")
+        || parent.parent() != Some(root.as_path())
+        || path.canonicalize()? != path
+        || path.as_os_str().len() > 4096
+    {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "invalid environment lease path"));
+    }
+    let held = OpenOptions::new().read(true).write(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
+    let meta = held.metadata()?;
+    if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() } {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "invalid environment lease inode"));
+    }
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = libc::F_RDLCK as _;
+    lock.l_whence = libc::SEEK_SET as _;
+    if unsafe { libc::fcntl(held.as_raw_fd(), libc::F_SETLK, &lock) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(Some(held))
+}
+
 impl Registration {
     pub fn claim(directory: &Path, mode: &str) -> io::Result<Self> {
         let id = directory_id(directory)?.to_owned();
@@ -88,8 +137,10 @@ impl Registration {
                 "execution ID already claimed",
             ));
         }
+        let environment = environment_use(directory)?;
         let registration = Self {
             _lease: lease,
+            _environment_use: environment,
             directory: directory.to_owned(),
             snapshot: Snapshot {
                 id,

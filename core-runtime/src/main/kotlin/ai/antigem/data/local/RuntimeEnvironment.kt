@@ -151,7 +151,8 @@ sealed class RuntimeEnvironment {
                 beforeLaunch()
                 if (lease != null) lease.arm("stdio", checkNotNull(recordId),
                     checkNotNull(linux).executorSelection().executor?.id ?: "unknown")
-                val execution = AndroidHostRuntime.startStdio(context, launch, request.redirectErrorStream, recordId, id, request.owner)
+                val execution = AndroidHostRuntime.startStdio(context, launch, request.redirectErrorStream, recordId, id, request.owner,
+                    environmentLock = lease?.supervisorUseLock())
                 if (lease != null) {
                     // A reader/collector can disconnect or cancel. Ownership is
                     // tied to the actual supervisor wait, not that caller.

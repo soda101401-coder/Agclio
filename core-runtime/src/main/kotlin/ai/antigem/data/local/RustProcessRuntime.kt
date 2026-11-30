@@ -47,8 +47,10 @@ internal object RustProcessRuntime {
         redirectErrorStream: Boolean,
         ownedTree: Boolean,
         recordId: String? = null,
-        terminalSize: Pair<Int, Int>? = null
+        terminalSize: Pair<Int, Int>? = null,
+        environmentLock: File? = null
     ): RuntimeStdioProcess {
+        require(environmentLock == null || (ownedTree && recordId != null))
         require(argv.isNotEmpty() && File(argv.first()).isAbsolute) { "An absolute host executable is required" }
         require(workingDir.isAbsolute && workingDir.isDirectory) { "Missing host working directory" }
         require(File(argv.first()).canExecute()) { "Host executable is unavailable" }
@@ -66,8 +68,8 @@ internal object RustProcessRuntime {
         require(request.size <= MAX_REQUEST_BYTES) { "Rust runtime launch request is too large" }
 
         val record = recordId?.let {
-            if (terminalSize == null) RustTerminalRuntime.createStdioRecord(context, it)
-            else RustTerminalRuntime.createPtyRecord(context, it)
+            if (terminalSize == null) RustTerminalRuntime.createStdioRecord(context, it, environmentLock)
+            else RustTerminalRuntime.createPtyRecord(context, it, environmentLock)
         }
         val process = startSupervisor(context, workingDir, redirectErrorStream, record,
             if (terminalSize == null) "stdio-v1" else "pty-v1")

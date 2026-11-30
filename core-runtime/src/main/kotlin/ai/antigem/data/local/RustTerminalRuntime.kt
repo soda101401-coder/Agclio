@@ -19,22 +19,41 @@ internal object RustTerminalRuntime {
     private fun records(context: Context) = File(context.filesDir, "runtime-pty")
     private fun stdioRecords(context: Context) = File(context.filesDir, "runtime-stdio")
 
-    fun createStdioRecord(context: Context, id: String): File {
+    /** Persist only an app-private lock path, not a guest path or user data. */
+    private fun bindEnvironment(context: Context, record: File, environmentLock: File?) {
+        if (environmentLock == null) return
+        val app = checkNotNull(context.filesDir.canonicalFile.parentFile)
+        val leaseRoot = File(app, "no_backup/linux-environment-leases-v1")
+        require(leaseRoot == File(context.noBackupFilesDir.canonicalFile, "linux-environment-leases-v1"))
+        require(environmentLock.name == "use.lock" && environmentLock.canonicalFile == environmentLock &&
+            environmentLock.parentFile?.parentFile == leaseRoot &&
+            Files.isRegularFile(environmentLock.toPath(), NOFOLLOW_LINKS))
+        val marker = File(record, "environment-use")
+        java.nio.channels.FileChannel.open(marker.toPath(), setOf(
+            java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE, NOFOLLOW_LINKS
+        )).use { channel ->
+            val bytes = java.nio.ByteBuffer.wrap(environmentLock.absolutePath.toByteArray(Charsets.UTF_8))
+            while (bytes.hasRemaining()) channel.write(bytes)
+            channel.force(true)
+        }
+    }
+
+    fun createStdioRecord(context: Context, id: String, environmentLock: File? = null): File {
         require(idPattern.matches(id))
         val root = stdioRecords(context)
         if (!root.mkdirs() && !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS))
             throw IOException("Could not create stdio record directory")
         require(root.canonicalFile == File(context.filesDir.canonicalFile, root.name))
-        return File(root, id).also { Os.mkdir(it.absolutePath, 448) }
+        return File(root, id).also { Os.mkdir(it.absolutePath, 448); bindEnvironment(context, it, environmentLock) }
     }
 
-    fun createPtyRecord(context: Context, id: String): File {
+    fun createPtyRecord(context: Context, id: String, environmentLock: File? = null): File {
         require(idPattern.matches(id))
         val root = records(context)
         if (!root.mkdirs() && !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS))
             throw IOException("Could not create PTY record directory")
         require(root.canonicalFile == File(context.filesDir.canonicalFile, root.name))
-        return File(root, id).also { Os.mkdir(it.absolutePath, 448) }
+        return File(root, id).also { Os.mkdir(it.absolutePath, 448); bindEnvironment(context, it, environmentLock) }
     }
 
     // A missing or unreadable snapshot is unknown, never proof of termination.
@@ -113,19 +132,16 @@ internal object RustTerminalRuntime {
         return wrap(context, base, executionId, argv, environment, persistentId == null)
     }
 
-    fun launchOwned(context: Context, base: LocalPtyLaunch, executionId: String): LocalPtyLaunch =
-        wrap(context, base, executionId, listOf(base.executable) + base.args, base.environment, true)
+    fun launchOwned(context: Context, base: LocalPtyLaunch, executionId: String,
+        environmentLock: File? = null): LocalPtyLaunch =
+        wrap(context, base, executionId, listOf(base.executable) + base.args, base.environment, true, environmentLock)
 
     private fun wrap(context: Context, base: LocalPtyLaunch, executionId: String, argv: List<String>,
-        environment: Array<String>, owned: Boolean): LocalPtyLaunch {
+        environment: Array<String>, owned: Boolean, environmentLock: File? = null): LocalPtyLaunch {
         require(idPattern.matches(executionId))
         val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute)
             ?: throw IOException("Rust terminal kernel is unavailable")
-        val root = records(context)
-        if (!root.mkdirs() && !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS))
-            throw IOException("Could not create private runtime directory")
-        val directory = File(root, executionId)
-        Os.mkdir(directory.absolutePath, 448)
+        val directory = createPtyRecord(context, executionId, environmentLock)
         return LocalPtyLaunch(
             binary.absolutePath, base.cwd,
             (listOf(binary.absolutePath, "terminal-v1", android.os.Process.myPid().toString(),
@@ -146,6 +162,7 @@ internal object RustTerminalRuntime {
                     File(directory, "status.json").delete()
                     File(directory, "status.tmp").delete()
                     File(directory, "lease").delete()
+                    File(directory, "environment-use").delete()
                     directory.delete()
                 }
             }

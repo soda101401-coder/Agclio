@@ -39,7 +39,7 @@ internal object RustAgyHubRuntime {
         private var completed = false
 
         fun arm() {
-            RustTerminalRuntime.createStdioRecord(context, executionId)
+            RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
             lease.arm("stdio", executionId, executor)
         }
 

@@ -231,7 +231,7 @@ class LocalPtySession(
                 )
             }
             val launch = executionId?.let {
-                if (activeRuntime is RuntimeEnvironment.Owned) RustTerminalRuntime.launchOwned(context, baseLaunch, it)
+                if (activeRuntime is RuntimeEnvironment.Owned) RustTerminalRuntime.launchOwned(context, baseLaunch, it, environmentLease?.supervisorUseLock())
                 else RustTerminalRuntime.launch(activeRuntime as RuntimeEnvironment.Termux, baseLaunch, it,
                     persistentTerminalId, restoringTerminal)
             } ?: baseLaunch
