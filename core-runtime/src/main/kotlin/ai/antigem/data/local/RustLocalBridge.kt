@@ -76,7 +76,8 @@ object RustLocalBridge {
         internal fun codexRunning(generation: Long): Boolean =
             call("/api/codex/status").let { it.optBoolean("running") && it.optLong("generation", -1L) == generation }
 
-        internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File): Long {
+        internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File,
+                               executionId: String? = null): Long {
             return call("/api/local/codex/bind", JSONObject()
                 .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
                 .put("cwd", plan.cwd)
@@ -84,7 +85,8 @@ object RustLocalBridge {
                     it.substringBefore('=') to it.substringAfter('=')
                 }))
                 .put("label", executable)
-                .put("rollout", JSONObject().put("guest", guestHome).put("host", hostHome.absolutePath)))
+                .put("rollout", JSONObject().put("guest", guestHome).put("host", hostHome.absolutePath))
+                .apply { executionId?.let { put("execution_id", it) } })
                 .getLong("generation").also { require(it > 0) }
         }
 

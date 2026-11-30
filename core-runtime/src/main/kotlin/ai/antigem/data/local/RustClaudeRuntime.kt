@@ -338,14 +338,8 @@ object RustClaudeRuntime {
                 .optJSONObject("settings")?.optJSONObject("permissions")?.optString("defaultMode")
             plan.put("permission_mode", stored?.takeIf { it in setOf("default", "acceptEdits", "plan", "auto", "dontAsk") } ?: "default")
         }
-        val state = if (linux != null) RustClaudeLinux.bind(context, linux, host, id, plan) {
+        val state = RustClaudeLinux.bind(context, runtime, host, id, plan) {
             publishRecord(context, id, host.generation, it)
-        } else {
-            val executionId = RustTerminalRuntime.newId()
-            RustTerminalRuntime.createStdioRecord(context, executionId)
-            publishRecord(context, id, host.generation, executionId)
-            plan.put("host_execution_id", executionId)
-            host.call("/api/local/claude/$id/bind", plan, 25)
         }
         val generation = state.getLong("generation")
         check(generation > 0 && LocalServerManager.isCurrentRustHost(host))

@@ -132,7 +132,7 @@ impl HubManager {
     /// Staged internal entry point. The eventual caller must first complete
     /// security-header preparation and acquire the exclusive Hub owner lease.
     /// Never adopt or kill an already listening external process.
-    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, mut image: PrivateHubImage, guest: Option<(&str, &Path)>, home: PathBuf) -> io::Result<HubStatus> {
+    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, mut image: PrivateHubImage, guest: Option<(&str, &Path)>, native_record: Option<&Path>, home: PathBuf) -> io::Result<HubStatus> {
         let mut active = self.active.lock().await;
         if let Some(previous) = active.as_ref() {
             if !matches!(*previous.done.borrow(), Some(HubPhase::Stopped | HubPhase::Exited(_))) {
@@ -151,7 +151,7 @@ impl HubManager {
                    plan.argv.get(3).map(|arg| Path::new(arg)) == Some(image.path()))) {
                 return Err(io::Error::other("Hub launch does not use the prepared image"));
             }
-            None
+            native_record.map(Path::to_owned)
         };
         let frame = plan.frame()?;
         // This is only an occupancy check, not proof that a later listener
@@ -304,7 +304,7 @@ impl HubManager {
     /// cannot prove atomic ownership of the HTTP connection on every kernel.
     /// Do not publish this candidate to production RPC until the caller
     /// also validates the native framed-header RPC contract.
-    pub(crate) async fn probe(&self, generation: u64) -> io::Result<Option<String>> {
+    pub(crate) async fn probe(&self, generation: u64) -> io::Result<Option<(String, Option<String>)>> {
         let active = self.active.lock().await;
         let instance = active.as_ref().filter(|v| v.generation == generation)
             .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
@@ -321,7 +321,14 @@ impl HubManager {
                 let after = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
                     .await.map_err(|_| io::Error::other("Hub ownership check stopped"))??;
                 if before != after { return Ok(None); }
-                candidate
+                if let Some(token) = candidate {
+                    let home = instance.home.clone();
+                    let launched = instance.launched;
+                    let observed = tokio::task::spawn_blocking(move || private_discovery(owner, &home, port, launched))
+                        .await.ok().and_then(Result::ok);
+                    let version = observed.filter(|record| record.token == token).map(|record| record.version);
+                    Some((token, version))
+                } else { None }
             }
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
                 // Android restricts proc network tables. Use the native
@@ -335,7 +342,7 @@ impl HubManager {
                     if first != second { return Err(io::Error::other("Hub discovery changed")); }
                     Ok::<_, io::Error>(first)
                 }).await.map_err(|_| io::Error::other("Hub discovery check stopped"))??;
-                Some(record.token)
+                Some((record.token, Some(record.version)))
             }
             Err(error) => return Err(error),
         };

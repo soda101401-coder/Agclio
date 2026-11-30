@@ -35,6 +35,8 @@ struct Bind {
     image_arg_index: usize,
     #[serde(default)]
     guest: Option<GuestBinding>,
+    #[serde(default)]
+    execution_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -47,15 +49,23 @@ struct GuestBinding {
 
 const GUEST_IMAGE: &str = "/root/.antigem/agy-hub-preview/agy-hub";
 
-fn private_record(path: &std::path::Path) -> io::Result<()> {
+fn private_record(path: &std::path::Path, environment: &str) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let meta = std::fs::symlink_metadata(path)?;
     if !meta.is_dir() || path.canonicalize()? != path || meta.mode() & 0o077 != 0 ||
         meta.uid() != unsafe { libc::geteuid() } {
         return Err(io::Error::other("Invalid Hub runtime record"));
     }
-    if std::fs::read_dir(path)?.next().is_some() {
-        return Err(io::Error::other("Hub execution record already used"));
+    let marker = path.join("environment-use");
+    if !std::fs::symlink_metadata(&marker)?.is_file() ||
+        std::fs::read_dir(path)?.any(|entry| entry.map_or(true, |e| e.file_name() != "environment-use")) {
+        return Err(io::Error::other("Hub execution record is not fresh and scoped"));
+    }
+    let lock = PathBuf::from(std::fs::read_to_string(marker)?);
+    let leases = std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").map(PathBuf::from)
+        .ok_or_else(|| io::Error::other("Missing environment lease root"))?;
+    if lock != leases.join(environment).join("use.lock") || lock.canonicalize()? != lock || !lock.is_file() {
+        return Err(io::Error::other("Invalid Hub environment lease"));
     }
     Ok(())
 }
@@ -80,7 +90,7 @@ impl GuestBinding {
             return Err(io::Error::other("Invalid Hub guest staging path"));
         }
         let record = base.join("runtime-stdio").join(&self.execution_id);
-        private_record(&record)?;
+        private_record(&record, &self.distro)?;
         Ok((self.source.clone(), destination, record))
     }
 }
@@ -143,6 +153,15 @@ impl Host {
         let mut plan = request.plan;
         let guest_paths = request.guest.as_ref().map(|guest| guest.paths(&self.directory)).transpose()?;
         let base = self.directory.parent().ok_or_else(|| io::Error::other("Missing app directory"))?;
+        let native_record = request.execution_id.as_deref().map(|id| {
+            if guest_paths.is_some() || id.len() != 32 ||
+                !id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+                return Err(io::Error::other("Invalid native Hub execution identity"));
+            }
+            let record = base.join("runtime-stdio").join(id);
+            private_record(&record, "termux")?;
+            Ok(record)
+        }).transpose()?;
         let image_arg_index = request.image_arg_index;
         // The existing Android launch adapter validates the loader ELF and
         // shim. Check the local-only prefix contract again before replacing
@@ -201,11 +220,11 @@ impl Host {
             return Err(io::Error::other("Bridge is stopping"));
         }
         let status = if let Some(record) = record.as_deref() {
-            self.manager.start(plan, lease, image, Some((GUEST_IMAGE, record)), account_home).await?
+            self.manager.start(plan, lease, image, Some((GUEST_IMAGE, record)), None, account_home).await?
         } else {
             plan.argv[image_arg_index] = image.path().to_str()
                 .ok_or_else(|| io::Error::other("Invalid Hub executable path"))?.to_owned();
-            self.manager.start(plan, lease, image, None, account_home).await?
+            self.manager.start(plan, lease, image, None, native_record.as_deref(), account_home).await?
         };
         *self.account_scope.lock().await = Some((status.generation, account_scope));
         Ok(status)
@@ -232,10 +251,14 @@ async fn stop(State(host): State<Host>, Json(request): Json<Generation>) -> Resp
 
 async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
     match host.manager.probe(request.generation).await {
-        Ok(candidate) => reply(StatusCode::OK, json!({
-            "success": true, "generation": request.generation,
-            "csrfCandidate": candidate, "rpcReady": false
-        })),
+        Ok(candidate) => {
+            let (token, version) = candidate.map(|(token, version)| (Some(token), version))
+                .unwrap_or((None, None));
+            reply(StatusCode::OK, json!({
+                "success": true, "generation": request.generation,
+                "csrfCandidate": token, "lsVersion": version, "rpcReady": false
+            }))
+        },
         Err(_) => failure(StatusCode::SERVICE_UNAVAILABLE, "Hub listener ownership or CSRF is unconfirmed"),
     }
 }

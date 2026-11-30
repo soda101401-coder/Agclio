@@ -353,17 +353,22 @@ fn runtime_record(id:&str,guest:bool)->io::Result<PathBuf>{
     if !meta.is_dir()||meta.uid()!=unsafe{libc::geteuid()}||meta.mode()&0o077!=0||path.canonicalize()?!=path{
         return Err(invalid("Invalid Claude Runtime record"));
     }
-    if !guest {
+    let marker=path.join("environment-use");
+    // Existing host records may be unbound; newly owned Termux records use
+    // the same Runtime Core marker as guests without changing guest semantics.
+    if !guest && !marker.try_exists()? {
         if std::fs::read_dir(&path)?.next().is_some(){return Err(invalid("Claude host Runtime record not fresh"));}
         return Ok(path);
     }
-    let marker=path.join("environment-use");
     if !std::fs::symlink_metadata(&marker)?.is_file()||std::fs::read_dir(&path)?.any(|e|e.map_or(true,|e|e.file_name()!="environment-use")){
         return Err(invalid("Claude Runtime record not fresh or lease not armed"));
     }
     let lock=PathBuf::from(std::fs::read_to_string(marker)?);
     if lock.file_name().and_then(|v|v.to_str())!=Some("use.lock")||lock.parent().and_then(FsPath::parent)!=Some(leases.as_path())||
         lock.canonicalize()?!=lock||!lock.is_file(){return Err(invalid("Invalid Claude environment lock mapping"));}
+    if !guest && lock.parent().and_then(FsPath::file_name).and_then(|v|v.to_str())!=Some("termux"){
+        return Err(invalid("Invalid Claude Termux environment lock"));
+    }
     Ok(path)
 }
 impl Instance {

@@ -108,8 +108,12 @@ internal object RustTerminalRuntime {
         base: LocalPtyLaunch,
         executionId: String,
         persistentId: String?,
-        restoring: Boolean
+        restoring: Boolean,
+        environmentLock: File? = null
     ): LocalPtyLaunch {
+        require(persistentId == null || environmentLock == null) {
+            "A detached tmux session needs its own lifetime ownership"
+        }
         val context = runtime.context
         val argv = if (persistentId == null) {
             listOf(base.executable) + base.args
@@ -129,7 +133,7 @@ internal object RustTerminalRuntime {
                 ?.absolutePath ?: "/system/bin/sh"
             (base.environment.filterNot { it.startsWith("SHELL=") } + "SHELL=$shell").toTypedArray()
         } else base.environment
-        return wrap(context, base, executionId, argv, environment, persistentId == null)
+        return wrap(context, base, executionId, argv, environment, persistentId == null, environmentLock)
     }
 
     fun launchOwned(context: Context, base: LocalPtyLaunch, executionId: String,

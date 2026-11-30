@@ -17,6 +17,11 @@ object RuntimeBridgeHooks {
     class AgyAuthObservation(val loggedIn: Boolean, val accountIdentity: String?)
     @Volatile var verifyAgyHubRpc: (String, String, String) -> AgyAuthObservation? = { _, _, _ -> null }
 
+    @Volatile var agyTasksRunning: () -> Boolean = { true }
+    @Volatile var applyAgyRelease: suspend (Context, RuntimeEnvironmentIdentity) -> Unit = { _, _ ->
+        error("AGY release activation hook unavailable")
+    }
+
     @Volatile var fastHttpClient: () -> OkHttpClient = { OkHttpClient() }
     @Volatile var isBridgeOffline: () -> Boolean = { true }
     @Volatile var notifyLocalStopped: () -> Unit = {}

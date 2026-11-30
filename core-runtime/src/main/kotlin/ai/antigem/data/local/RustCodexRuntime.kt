@@ -260,7 +260,45 @@ object RustCodexRuntime {
                     else -> error("Unsupported Codex runtime")
                 }
                 val session = LocalServerManager.ensureRustHost(context)
-                val generation = session.bindCodex(plan, executable, codexHome, hostCodexHome)
+                val lease = when (runtime) {
+                    is RuntimeEnvironment.Termux -> LinuxEnvironmentLease.useTermux(context)
+                    is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentLease.use(context, runtime.distro)
+                    else -> null
+                }
+                val executionId = lease?.let { RustTerminalRuntime.newId() }
+                var armed = false
+                val generation = try {
+                    if (lease != null && executionId != null) {
+                        val executor = if (runtime is RuntimeEnvironment.IndependentLinux)
+                            checkNotNull(runtime.executorSelection().executor).id else "termux"
+                        RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
+                        lease.arm("stdio", executionId, executor)
+                        armed = true
+                    }
+                    session.bindCodex(plan, executable, codexHome, hostCodexHome, executionId)
+                } finally {
+                    if (lease != null && executionId != null && armed) {
+                        // The HTTP reply is not process ownership evidence.
+                        // Keep the ticket until Runtime Core attests cleanup.
+                        Thread({
+                            try {
+                                var uncertain = 0
+                                while (true) {
+                                    val state = runCatching { RustTerminalRuntime.inspectStdio(context, executionId) }.getOrNull()
+                                    val code = state?.exitCode
+                                    if (code != null && LinuxEnvironmentLease.confirmed(context, executionId, code, true)) {
+                                        lease.complete(true)
+                                        break
+                                    }
+                                    if (!session.isAlive || state == null || state.phase.terminal) {
+                                        if (++uncertain >= 15) { lease.close(); break }
+                                    } else uncertain = 0
+                                    Thread.sleep(1000)
+                                }
+                            } catch (_: Exception) { lease.close() }
+                        }, "codex-stdio-lease").apply { isDaemon = true; start() }
+                    } else lease?.close()
+                }
                 Binding(session, runtime, executable, environment, componentVersion,
                     sharedSocket?.let { "unix://$it" }, generation).also { active = it }
             }

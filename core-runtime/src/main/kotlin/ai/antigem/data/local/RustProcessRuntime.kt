@@ -96,6 +96,34 @@ internal object RustProcessRuntime {
         }
     }
 
+    /** Termux launchers share the same durable ownership regardless of whether
+     * the caller is a normal stdio client or a native service handoff. */
+    fun startTermuxOwned(
+        context: Context, argv: List<String>, workingDir: File,
+        environment: Map<String, String>, redirectErrorStream: Boolean,
+        recordId: String, beforeLaunch: (() -> Unit)? = null
+    ): RuntimeStdioProcess {
+        val lease = LinuxEnvironmentLease.useTermux(context)
+        try {
+            val execution = start(context, argv, workingDir, environment, redirectErrorStream,
+                ownedTree = true, recordId = recordId, environmentLock = lease.supervisorUseLock(),
+                beforeLaunch = {
+                    lease.arm("stdio", recordId, "termux")
+                    beforeLaunch?.invoke()
+                })
+            Thread({
+                try {
+                    val code = execution.process.waitFor()
+                    lease.complete(LinuxEnvironmentLease.confirmed(context, recordId, code, true))
+                } catch (_: Exception) { lease.close() }
+            }, "termux-stdio-lease").apply { isDaemon = true; start() }
+            return execution
+        } catch (failure: Exception) {
+            lease.close()
+            throw failure
+        }
+    }
+
     private fun startSupervisor(context: Context, workingDir: File, mergeStreams: Boolean, record: File? = null, mode: String = "stdio-v1"): Process {
         val binary = executable(context)?.takeIf { it.canExecute() }
             ?: throw IOException("Rust runtime core is unavailable in this APK")

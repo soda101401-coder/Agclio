@@ -46,6 +46,9 @@ object AgyAccounts {
     @Volatile
     var replyRunning: () -> Boolean = { false }
 
+    @Volatile
+    var versionChanging: Boolean = false
+
     /**
      * After "Add account" cleared the login: the next account that signs in is saved on its own. Only for that
      * sign-in; forgotten once used.
