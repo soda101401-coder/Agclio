@@ -3,8 +3,6 @@ package ai.antigem.data.local
 import android.content.Context
 import android.os.Build
 import android.system.Os
-import android.util.AtomicFile
-import ai.antigem.data.local.chroot.ChrootManager
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -50,6 +48,11 @@ object LinuxEnvironmentManager {
     private val jobs = mutableMapOf<LinuxTerminalRuntime, Job>()
     private val _states = MutableStateFlow<Map<LinuxTerminalRuntime, LinuxInstallStatus>>(emptyMap())
     val states = _states.asStateFlow()
+    val dnsStates get() = LinuxGuestDns.states
+
+    /** null restores automatic DNS; existing guest-owned configuration is never adopted implicitly. */
+    fun setDnsServers(context: Context, distro: LinuxTerminalRuntime, servers: List<String>?): LinuxDnsState =
+        LinuxGuestDns.configure(context, distro, servers)
     private val http = OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS).build()
     private const val MAX_COMPRESSED = 200L * 1024 * 1024
@@ -435,7 +438,7 @@ object LinuxEnvironmentManager {
         }
 
     private fun prootPlan(
-        context: Context, root: File, argv: List<String>, workspace: String, projects: String, resolver: String,
+        context: Context, root: File, argv: List<String>, workspace: String, projects: String,
         guestCwd: String, guestEnv: Map<String, String>, compatibility: Boolean, libc: RuntimeLibc
     ): LocalPtyLaunch {
         val native = File(context.applicationInfo.nativeLibraryDir)
@@ -455,7 +458,6 @@ object LinuxEnvironmentManager {
             procBinds.forEach { addAll(listOf("-b", it)) }
             addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
             if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
-            if (resolver.isNotEmpty()) addAll(listOf("-b", "$resolver:/etc/resolv.conf"))
             addAll(listOf("-w", guestCwd, "/usr/bin/env", "-i"))
             addAll(effectiveGuestEnv.map { (key, value) -> "$key=$value" })
             addAll(argv)
@@ -467,27 +469,6 @@ object LinuxEnvironmentManager {
         ) + if (compatibility) mapOf("PROOT_NO_SECCOMP" to "1") else emptyMap()
         return LocalPtyLaunch(executable.absolutePath, context.filesDir.absolutePath,
             args.toTypedArray(), environment.map { "${it.key}=${it.value}" }.toTypedArray())
-    }
-
-    private fun resolverOverride(context: Context, root: File): String {
-        // Preserve existing guest DNS configuration. The generated file
-        // belongs to this environment and stays outside the guest root.
-        if (Files.exists(root.toPath().resolve("etc/resolv.conf"), NOFOLLOW_LINKS)) return ""
-        val servers = ChrootManager.androidDns(context).distinct().take(3)
-        if (servers.isEmpty()) return ""
-        val file = File(checkNotNull(root.parentFile), "android-resolv.conf")
-        return synchronized(lock) {
-            val owner = AtomicFile(file)
-            val output = owner.startWrite()
-            try {
-                output.write(servers.joinToString("\n", postfix = "\n") { "nameserver $it" }.toByteArray())
-                owner.finishWrite(output)
-                file.absolutePath
-            } catch (error: IOException) {
-                owner.failWrite(output)
-                throw error
-            }
-        }
     }
 
     internal const val GUEST_BRIDGE = "/opt/agclio/bridge/agy_ide_bridge"
@@ -509,7 +490,8 @@ object LinuxEnvironmentManager {
         }?.path.orEmpty()
         val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) "/root" else "/workspace"
         val projects = sharedProjects(context)
-        val resolver = resolverOverride(context, root)
+        // Both executors read the same guest file. Do not bind a resolver inode.
+        LinuxGuestDns.prepare(context, distro)
         val guestEnv = buildMap {
             put("HOME", "/root")
             put("PATH", tools.path(GUEST_PATH))
@@ -537,15 +519,15 @@ object LinuxEnvironmentManager {
             val executor = checkNotNull(prootExecutable(context)) { "The packaged PRoot executor is unavailable" }
             val loader = File(executor.parentFile, "libagclio_proot_loader.so")
             val compatibility = LinuxCompatibility.prootMode(context, root, executor, loader) { mode, probe ->
-                prootPlan(context, root, probe, "", projects, resolver, "/", guestEnv, mode, distro.libc)
+                prootPlan(context, root, probe, "", projects, "/", guestEnv, mode, distro.libc)
             }
             val nodeEnvironment = tools.privateTools[SharedTool.NODE]?.let { guest ->
                 val binary = "$guest/bin/node"
                 LinuxCompatibility.nodeEnvironment(context, root, executor, File(root, binary.removePrefix("/")), binary) { probe, flags ->
-                    prootPlan(context, root, probe, "", projects, resolver, "/root", guestEnv + flags, compatibility, distro.libc)
+                    prootPlan(context, root, probe, "", projects, "/root", guestEnv + flags, compatibility, distro.libc)
                 }
             }.orEmpty()
-            return prootPlan(context, root, command, workspace, projects, resolver, guestCwd,
+            return prootPlan(context, root, command, workspace, projects, guestCwd,
                 guestEnv + nodeEnvironment + request.environment, compatibility, distro.libc)
         }
         require(supported(context)) { "Crest-Chroot is unavailable" }
@@ -557,7 +539,6 @@ object LinuxEnvironmentManager {
                 environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
                 addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
                 if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
-                if (resolver.isNotEmpty()) addAll(listOf("--bind", "$resolver:/etc/resolv.conf:ro"))
                 (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
                 bridge?.let {
                     require(it.isAbsolute && it.canExecute() && ':' !in it.path && '\n' !in it.path)

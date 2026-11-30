@@ -62,3 +62,12 @@ Android 17 上按 Default / file-backed / PRoot 交替测量，各运行 10 次�
 优先继续处理 DNS 所有权及默认网络变化、Guest /dev/shm 与 /tmp、fd 链接语义、身份与硬链接能力检测。DNS 不能把原有用户 resolver 当作应用托管，也不能直接用原子替换更新正在单文件 bind 的 inode。进一步比较 Termux PRoot 与 Horus 补丁并固定源码构建条件；Crest 合成系统文件与映射机制独立审查。然后处理独立前台运行服务、会话重连与恢复、安装维护事务和 UI。未执行任何编译、构建、打包、CI 或 Android 真机测试。
 
 后续统一验收：Ubuntu 24.04、Debian 13、Alpine musl 分别覆盖 PRoot/Crest；验证 PTY 交互、Ctrl-C、/dev/fd、/proc/self/fd、ps/top、真实与合成 proc 区分、软件包硬链接、网络变化、进程退出与回收；记录设备 API、内核、页大小、执行器/loader、Rootfs 摘要。尤其确认 PRoot 5.1.107.102 单设备绑定与 overlay 在 Android 17 上的真实行为。
+
+
+### DNS 网络变化与配置所有权
+
+本轮替换独立 Linux 的 resolverOverride 单文件绑定。首次启动时仅为没有 resolver 和所有权记录的环境创建 Guest /etc/resolv.conf；后续仅当文件与 rootfs 外的最后写入记录完全相等才刷新。现有文件、被用户修改的文件、符号链接（包括失效的 systemd-resolved 链接）及不安全目录均保留并报告，不隐式接管。应用在当前进程中监听默认网络变化，IPv4/IPv6 数字地址从 LinkProperties 获取；无默认网络时清除应用托管配置中的旧 nameserver。手动 DNS 配置通过 LinuxEnvironmentManager.setDnsServers 按发行版持久化（null 恢复自动），dnsStates 提供真实状态；管理 UI 尚未接入。遇到严格 Android Private DNS 不向自动或手动配置注入原始 DNS 地址，保留诊断；完整遵循 Android DNS 策略需要后续系统 resolver 转发方案。IPv6 link-local 带 scope 地址当前不注入。不是强制网络隔离或 DNS 泄漏保护。
+
+采用 Horus 对 Guest 普通文件原子替换的思路，而非单文件 bind；固定 Crest 1ccad611c9c5156e3cdefcb3e2a569a01672fe47（Apache-2.0）的 src/path/path.c 前缀绑定与 tests/m11_proc.sh、m12_shm.sh、m14_dev.sh、m20_sysvipc.sh 表明现有执行器已含 proc/dev/IPC 适配，不额外覆盖其原生机制。跨绑定符号链接未验证，因此不依赖该行为。正在运行的旧单文件 bind 会话需重开；新会话由 libc 按其缓存行为重读 Guest 路径，不保证每个程序立刻刷新。网络回调暂与当前应用进程同寿命，第三阶段需绑定独立运行服务。Guest 同 UID 的并发修改不存在强隔离保证；原子写入不等于对任意 Guest 修改的 CAS。新增 LinuxGuestDnsFilesTest 测试源码（未运行）。修正 proc-compat 路径校验避免 Android /data/user/0 和 /data/data 等合法宿主别名被拒绝。
+
+尚未实现针对失效 systemd-resolved 链接的显式修复、完整 DNS 转发、网络验证状态及配置 UI；后续真机需覆盖 Wi-Fi/移动网络/VPN切换、离线恢复、IPv6、严格 Private DNS、用户手动 resolver 与旧会话迁移。

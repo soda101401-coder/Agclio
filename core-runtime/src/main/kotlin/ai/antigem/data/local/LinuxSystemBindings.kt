@@ -53,7 +53,12 @@ internal object LinuxSystemBindings {
         val fallbacks = procFallbacks(hostProc, bootSeconds)
         if (fallbacks.isEmpty()) return@synchronized emptyList()
         val parent = requireNotNull(root.parentFile).absoluteFile
-        require(parent.canonicalFile == parent && Files.isDirectory(parent.toPath(), NOFOLLOW_LINKS)) {
+        // Android may spell app data through /data/user/0 or /data/data.
+        // Check the environment directory itself and its private parent, not
+        // string equality of the framework-supplied absolute and canonical paths.
+        require(Files.isDirectory(parent.toPath(), NOFOLLOW_LINKS) &&
+            Files.isDirectory(requireNotNull(parent.parentFile).toPath(), NOFOLLOW_LINKS) &&
+            Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) {
             "Linux compatibility directory has an unsafe parent"
         }
         val dir = File(parent, "proc-compat").toPath()
