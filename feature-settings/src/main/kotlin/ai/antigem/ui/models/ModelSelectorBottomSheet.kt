@@ -102,7 +102,12 @@ fun ModelSelectorBottomSheet(
                     }
                     ModelChoiceRow(
                         title = family.baseName,
-                        description = family.description,
+                        description = buildList {
+                            if (family.description.isNotBlank()) add(family.description)
+                            val model = (active ?: defaultVariant(variants)).model
+                            if (model.isDefault) add("原生默认模型")
+                            model.nativeMaxTokens?.let { add("最大 Token $it") }
+                        }.joinToString(" · "),
                         index = index,
                         count = shown.size,
                         selected = active != null,

@@ -207,6 +207,9 @@ enum class ModelFamily {
 }
 
 @Serializable
+data class NativeModelContextOption(val name: String, val description: String = "", val expensive: Boolean = false)
+
+@Serializable
 data class AiModel(
     val id: String,
     val displayName: String,
@@ -221,7 +224,11 @@ data class AiModel(
     val baseName: String = "",
     val tier: String? = null,
     /** Whether the model reads images: false = text only (the chat warns about attached images), null = not known. */
-    val supportsImages: Boolean? = null
+    val supportsImages: Boolean? = null,
+    // Server-reported limits, not the active conversation's effective context window.
+    val nativeMaxTokens: Int? = null,
+    val nativeMaxOutputTokens: Int? = null,
+    val nativeContextOptions: List<NativeModelContextOption> = emptyList()
 ) {
     companion object {
         val DEFAULT_MODELS = emptyList<AiModel>()
