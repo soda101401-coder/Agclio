@@ -92,6 +92,17 @@ jobs:
         with:
           path: ${{ runner.temp }}/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so
           key: codex-cloud-android-arm64-api28-ndk28.2.13676358-rust-${{ hashFiles('rust-toolchain.toml', 'scripts/build-rust-android.sh', 'native/runtime-core/verify_elf.py', 'native/codex-cloud/Cargo.toml', 'native/codex-cloud/Cargo.lock', 'native/codex-cloud/src/**', 'native/codex-cloud/build-android.sh', 'native/codex-cloud/build.rs', '.cargo/config.toml', '.cargo/config', 'native/.cargo/config.toml', 'native/.cargo/config', 'native/codex-cloud/.cargo/**') }}
+      - name: Restore independent Cloud dependency compilation cache
+        if: inputs.native_codex_cloud && steps.codex-cloud-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/codex-cloud/target
+          key: cloud-deps-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/codex-cloud/Cargo.lock', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/codex-cloud/Cargo.toml', 'native/codex-cloud/src/**', 'native/codex-cloud/build.rs') }}
+          restore-keys: |
+            cloud-deps-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/codex-cloud/Cargo.lock', 'scripts/build-rust-android.sh') }}-
       - name: Build native Codex Cloud helper (explicit opt-in)
         if: inputs.native_codex_cloud
         run: |
