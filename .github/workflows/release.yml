@@ -222,21 +222,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Check Gradle configuration and run Release unit tests
-        run: |
-          ./gradlew :app:help
-          ./gradlew :core-runtime:testDebugUnitTest :protocol-acp:testDebugUnitTest \
-            :agent-providers:testDebugUnitTest :agent-paseo:testDebugUnitTest :app:testReleaseUnitTest \
-            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
-
-      - name: Retain unit test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-unit-tests
-          path: |
-            **/build/test-results/testReleaseUnitTest/
-            **/build/test-results/testDebugUnitTest/
+      - name: Check Gradle configuration
+        run: ./gradlew :app:help
 
       - name: Build and verify the signed ARM64 APK
         env:
@@ -318,8 +305,23 @@ jobs:
           path: output/
           if-no-files-found: error
 
+      - name: Run unit tests
+        run: |
+          ./gradlew --continue :core-runtime:testDebugUnitTest :protocol-acp:testDebugUnitTest \
+            :agent-providers:testDebugUnitTest :agent-paseo:testDebugUnitTest :app:testReleaseUnitTest \
+            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
+
+      - name: Retain unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-unit-tests
+          path: |
+            **/build/test-results/testReleaseUnitTest/
+            **/build/test-results/testDebugUnitTest/
+
       - name: Publish APK release
-        if: inputs.publish
+        if: success() && inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           APK_VERSION: ${{ steps.version.outputs.name }}
