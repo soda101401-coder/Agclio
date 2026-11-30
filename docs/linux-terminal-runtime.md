@@ -39,7 +39,7 @@ python3 native/runtime-core/verify_apk_native.py /absolute/preview.apk --ndk /ab
 
 将第二条的比较 API 按实际编译链分别使用 API 28（Rust）、35（source PRoot）或本地 NDK 确实存在的目标 API，记录不可用，不能冒充 API 37 stub。第一条验证四 ELF、源码 archive/tree、锁、补丁顺序、构建器/verifier、材料与许可证摘要以及 APK 实际 native bytes、provenance 和 license assets。第二条扫描整包 JNI/压缩 Go/Guest ELF，比较强弱符号、版本和 NDK 公共 stub；运行时动态加载、私有库与 linker namespace 仍要实机验证。
 
-源码准备 → 实际构建产物 → 静态一致性 → 独立设备验收 → 经审查的正式提升，是五个不同状态。当前没有可批准的 source artifact/acceptance 记录，也没有开放正式提升开关；即使静态检查通过也只返回 consistent-not-accepted。未来提升必须把独立可信验收记录与实际四文件哈希、provenance、APK、测试矩阵和许可证/对应源码履约绑定，不能用版本名、环境变量、自拍的清单或源码状态自动授权。发布还需保留对应源和许可证、审查 LGPL 动态替换义务；本阶段不发布。
+源码准备 → 实际构建产物 → 静态一致性 → 独立设备验收 → 经审查的正式提升，是五个不同状态。当前没有可批准的 source artifact/acceptance 记录，也没有开放正式提升开关；即使静态检查通过也只返回 consistent-not-accepted。未来提升必须把独立可信验收记录与实际四文件哈希、provenance、APK、测试矩阵和许可证/对应源码履约绑定，不能用版本名、环境变量、自报的清单或源码状态自动授权。发布还需保留对应源和许可证、审查 LGPL 动态替换义务；本阶段不发布。
 
 ### 补丁组合与 Guest Loader
 
