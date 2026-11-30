@@ -130,8 +130,6 @@ internal object TermuxProcessEnvironment {
         overrides: Map<String, String>, redirectErrorStream: Boolean
     ): RuntimeStdioProcess {
         val executable = resolveStdioExecutable(context, argv.first(), workingDir, overrides)
-        val prefix = getPrefixDir(context).absolutePath
-        val home = getHomeDir(context).absolutePath
         val bin = getBinDir(context).absolutePath
         val glibc = glibcStdioPlan(context, executable, argv.drop(1))
         val processArgs = glibc?.argv ?: (listOf(executable.absolutePath) + argv.drop(1))
@@ -141,10 +139,7 @@ internal object TermuxProcessEnvironment {
             .directory(workingDir)
             .redirectErrorStream(redirectErrorStream)
         builder.environment().apply {
-            put("PREFIX", prefix)
-            put("HOME", home)
-            put("PATH", stdioPath(context))
-            put("TMPDIR", getTmpDir(context).absolutePath)
+            putAll(variables(context))
             putAll(overrides)
             glibc?.sanitize(this)
         }
@@ -210,22 +205,7 @@ internal object TermuxProcessEnvironment {
             env.putAll(customEnv)
         }
 
-        val shellBinary = if (context != null) {
-            val localBash = File(getBinDir(context), "bash")
-            val localDash = File(getBinDir(context), "dash")
-            val localSh = File(getBinDir(context), "sh")
-            when {
-                localBash.exists() && localBash.canExecute() -> localBash.absolutePath
-                localDash.exists() && localDash.canExecute() -> localDash.absolutePath
-                localSh.exists() && localSh.canExecute() -> localSh.absolutePath
-                localDash.exists() -> localDash.absolutePath
-                localBash.exists() -> localBash.absolutePath
-                localSh.exists() -> localSh.absolutePath
-                else -> "/system/bin/sh"
-            }
-        } else {
-            "/system/bin/sh"
-        }
+        val shellBinary = commandShell(context)
 
         val directory = resolvedWorkingDir?.let(::File)?.takeIf { it.isDirectory && it.canExecute() }
         if (directory == null && workingDir != null) {
@@ -256,17 +236,7 @@ internal object TermuxProcessEnvironment {
         backend: TermuxStdioBackend? = null
     ): LocalCommandResult = withContext(Dispatchers.IO) {
         val startTime = System.nanoTime()
-        val binDir = getBinDir(context)
-        val prefixDir = getPrefixDir(context)
-
-        // Find script binary
-        var scriptFile = File(binDir, scriptName)
-        if (!scriptFile.exists() || !scriptFile.canExecute()) {
-            val usrBinFile = File(prefixDir, "bin/$scriptName")
-            if (usrBinFile.exists() && usrBinFile.canExecute()) {
-                scriptFile = usrBinFile
-            }
-        }
+        val scriptFile = File(getBinDir(context), scriptName)
 
         if (!scriptFile.exists()) {
             val msg = "❌ Error: Script '$scriptName' not found at ${scriptFile.absolutePath}!"
@@ -276,7 +246,7 @@ internal object TermuxProcessEnvironment {
         scriptFile.setExecutable(true, false)
 
         runLiveCommand(
-            context, listOf(liveShell(context), scriptFile.absolutePath) + args, startTime,
+            context, listOf(commandShell(context), scriptFile.absolutePath) + args, startTime,
             backend = backend, onLogLine = onLogLine
         )
     }
@@ -289,15 +259,19 @@ internal object TermuxProcessEnvironment {
     ): LocalCommandResult = withContext(Dispatchers.IO) {
         // Long-lived services use their explicit foreground Runtime owner.
         // Ordinary live commands may not detach an untracked child tree.
-        runLiveCommand(context, listOf(liveShell(context), "-c", command), System.nanoTime(),
+        runLiveCommand(context, listOf(commandShell(context), "-c", command), System.nanoTime(),
             backend = backend, onLogLine = onLogLine)
     }
 
-    private fun liveShell(context: Context): String {
-        val prefix = getPrefixDir(context)
-        val bin = getBinDir(context)
-        return listOf(File(bin, "bash"), File(prefix, "bin/bash"), File(bin, "sh"))
-            .firstOrNull(File::exists)?.absolutePath ?: "sh"
+    // Keep the normal and streaming launchers on the same shell selection.
+    // A broken local shell is reported by the launcher rather than hidden
+    // by switching to the Android shell; the latter is for bootstrap only.
+    private fun commandShell(context: Context?): String {
+        val bin = context?.let(::getBinDir) ?: return "/system/bin/sh"
+        val candidates = listOf("bash", "dash", "sh").map { File(bin, it) }
+        return (candidates.firstOrNull { it.isFile && it.canExecute() }
+            ?: listOf("dash", "bash", "sh").map { File(bin, it) }.firstOrNull(File::exists))
+            ?.absolutePath ?: "/system/bin/sh"
     }
 
     private suspend fun runLiveCommand(
