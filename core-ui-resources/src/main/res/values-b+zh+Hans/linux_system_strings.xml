@@ -14,7 +14,7 @@
     <string name="linux_system_storage_boundary">参考统计，按设备及 inode 去重。软件包文件属于 Rootfs，包数据库及缓存单列。公共资源不属于当前环境；活跃写入可能改变统计结果。</string>
     <string name="linux_system_storage_usage">逻辑文件：%1$s · 实际分配：%2$s</string>
     <string name="linux_system_available">应用数据卷可用空间：%1$s</string>
-    <string name="linux_system_paths_boundary">通过原生 Guest 终端打开目录。现有文件管理器仅支持授权的 Guest HOME 范围，不将系统路径映射为 Android 宿主路径。</string>
+    <string name="linux_system_paths_boundary">文件管理器只读访问需要选定当前本地发行版；链接或真实挂载目录不开放宿主映射。通过 Guest 终端解析链接和编辑文件。</string>
     <string name="linux_system_reading">正在读取原生状态</string>
     <string name="linux_system_list_count">匹配 %1$d 项 · 数据库共 %2$d 项</string>
     <string name="linux_system_filter_more">显示前 150 项，可按软件包名称筛选其他项。</string>

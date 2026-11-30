@@ -232,6 +232,30 @@ async fn read_home(state:FsState,op:String,q:GuestQuery,headers:HeaderMap,termux
 mod tests{
     use super::*;
     #[test]
+    fn system_scopes_reject_arbitrary_directory_and_missing_identity(){
+        let mut headers = HeaderMap::new();
+        headers.insert("x-agclio-guest-system-scope", "etc".parse().unwrap());
+        assert!(system_scope(&headers).is_err());
+        headers.insert("x-agclio-guest-root-identity", "1:2".parse().unwrap());
+        assert_eq!(system_scope(&headers).unwrap(), Some(("etc","etc","1:2")));
+        headers.insert("x-agclio-guest-system-scope", "proc".parse().unwrap());
+        assert!(system_scope(&headers).is_err());
+        headers.insert("x-agclio-guest-system-scope", "../host".parse().unwrap());
+        assert!(system_scope(&headers).is_err());
+    }
+    #[test]
+    fn system_directory_refuses_guest_absolute_link(){
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let home = root.join("root");
+        fs::create_dir(&home).unwrap();
+        let metadata = fs::metadata(&root).unwrap();
+        let identity = format!("{}:{}",metadata.dev(),metadata.ino());
+        std::os::unix::fs::symlink("/etc",root.join("etc")).unwrap();
+        assert!(system_directory(&home,"etc",&identity).is_err());
+        assert!(system_directory(&home,"root","0:0").is_err());
+    }
+    #[test]
     fn scoped_paths_reject_other_environment_and_parent(){
         let prefix=Path::new("/@agclio-guest/agclio-a/1:2/root");
         assert_eq!(relative(&prefix.join("docs/a.txt"),prefix).unwrap(),PathBuf::from("docs/a.txt"));

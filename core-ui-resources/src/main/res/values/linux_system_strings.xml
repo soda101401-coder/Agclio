@@ -14,7 +14,7 @@
     <string name="linux_system_storage_boundary">Advisory, deduplicated by device/inode. Installed package files are part of Rootfs; package database and caches are separate. Public resources are not owned by this environment. Active writes can change the result.</string>
     <string name="linux_system_storage_usage">Logical files: %1$s · allocated: %2$s</string>
     <string name="linux_system_available">Available on app data volume: %1$s</string>
-    <string name="linux_system_paths_boundary">Open directories in the native guest terminal. The existing file explorer only supports its authorized guest HOME scope; system paths are not mapped to Android host paths.</string>
+    <string name="linux_system_paths_boundary">Read-only Files access requires the selected local distribution; linked or mounted directories are refused. Use the native terminal for Guest link resolution and editing.</string>
     <string name="linux_system_reading">Reading native state</string>
     <string name="linux_system_list_count">%1$d matching · %2$d total database rows</string>
     <string name="linux_system_filter_more">Showing the first 150 rows; filter by package name to see others.</string>

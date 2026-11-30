@@ -4,11 +4,11 @@
     <string name="runtime_host_status">Service PID %1$d · Active %2$d · Foreground %3$s · WakeLock %4$s</string>
     <string name="runtime_host_disconnected">Service disconnected; current execution status unknown</string>
     <string name="runtime_host_refresh">Refresh service connection and status</string>
-    <string name="runtime_host_stop_all">Stop all service tasks</string>
+    <string name="runtime_host_stop_all">Stop interruptible service tasks</string>
     <string name="runtime_host_start">Run in background</string>
     <string name="runtime_host_command">Shell command</string>
     <string name="runtime_host_command_hint">The selected environment runs this command once, without interactive stdin. Output is a bounded tail, not terminal history.</string>
-    <string name="runtime_host_stop_hint">Stop all background commands and persistent terminals in this service instance. Other owners are not affected.</string>
+    <string name="runtime_host_stop_hint">Stop interruptible commands and persistent terminals in this service instance. Active package transactions and other owners are not affected.</string>
     <string name="runtime_host_pending">Request submitted, awaiting acknowledgement: %1$s</string>
     <string name="runtime_host_request_unknown">Request outcome unconfirmed; not automatically retried</string>
     <string name="runtime_host_starting">Starting</string>
