@@ -28,5 +28,6 @@
     <string name="linux_tool_probe_missing">Missing</string>
     <string name="linux_tool_probe_present">Present only</string>
     <string name="linux_tool_probe_unknown">Unknown</string>
-    <string name="linux_tool_probe_boundary">Helper presence is not sandbox isolation. This does not test a model turn or a real MCP server.</string>
+    <string name="linux_tool_probe_skipped">Not tested (prerequisite failed)</string>
+    <string name="linux_tool_probe_boundary">Helper launch and a disposable read-only canary do not prove kernel isolation. This does not test a model turn or a real MCP server.</string>
 </resources>

@@ -27,62 +27,76 @@ class CodexNativeCommand internal constructor(
     private val params = CodexNativeCommandProtocol.start(processId, argv, cwd, tty, rows, cols, timeoutMs)
     private val started = AtomicBoolean(false)
     private val finished = AtomicBoolean(false)
+    private val observing = AtomicBoolean(false)
+    private val streamAttached = AtomicBoolean(false)
 
     fun outputEvents(): Flow<CodexNativeCommandEvent> = flow {
-        var attached = false
-        var next: Long? = null
-        var broken = false
-        client.eventsOnBinding(-1, binding).collect { event ->
-            if (broken) return@collect
-            when (event) {
-                CodexSocketEvent.Opened -> Unit
-                is CodexSocketEvent.Closed -> {
-                    broken = true
-                    emit(CodexNativeCommandEvent.Unconfirmed(event.error ?: "Native event stream closed"))
-                }
-                is CodexSocketEvent.Frame -> {
-                    val frame = event.frame
-                    val type = frame["type"].string()
-                    if (type == "bridge_state") {
-                        val state = frame["state"] as? JsonObject
-                        if (!attached && frame["event"].string() == "attached" &&
-                            state?.get("generation").number() == binding.generation &&
-                            state?.get("running") == JsonPrimitive(true) &&
-                            state?.get("next_seq").number() != null) {
-                            next = state?.get("next_seq").number()
-                            attached = true
-                            emit(CodexNativeCommandEvent.Attached)
-                        } else {
-                            broken = true
-                            emit(CodexNativeCommandEvent.Unconfirmed("App Server state changed"))
-                        }
-                    } else if (type == "bridge_line") {
-                        val seq = frame["seq"].number()
-                        if (!attached || seq == null || seq != next) {
-                            broken = true
-                            emit(CodexNativeCommandEvent.Unconfirmed("Native event sequence gap"))
-                        } else {
-                            next = seq + 1
-                            val data = frame["data"] as? JsonObject
-                            val body = data?.get("params") as? JsonObject
-                            if (data?.get("method").string() == "command/exec/outputDelta" &&
-                                body?.get("processId").string() == processId) {
-                                val output = CodexNativeCommandProtocol.output(body, processId)
-                                if (output == null) {
-                                    broken = true
-                                    emit(CodexNativeCommandEvent.Unconfirmed("Malformed native output"))
-                                } else emit(output)
+        check(observing.compareAndSet(false, true)) { "Native output already has an observer" }
+        try {
+            var attached = false
+            var next: Long? = null
+            var broken = false
+            client.eventsOnBinding(-1, binding).collect { event ->
+                if (broken) return@collect
+                when (event) {
+                    CodexSocketEvent.Opened -> Unit
+                    is CodexSocketEvent.Closed -> {
+                        broken = true
+                        streamAttached.set(false)
+                        emit(CodexNativeCommandEvent.Unconfirmed(event.error ?: "Native event stream closed"))
+                    }
+                    is CodexSocketEvent.Frame -> {
+                        val frame = event.frame
+                        val type = frame["type"].string()
+                        if (type == "bridge_state") {
+                            val state = frame["state"] as? JsonObject
+                            if (!attached && frame["event"].string() == "attached" &&
+                                state?.get("generation").number() == binding.generation &&
+                                state?.get("running") == JsonPrimitive(true) &&
+                                state?.get("next_seq").number() != null) {
+                                next = state?.get("next_seq").number()
+                                attached = true
+                                streamAttached.set(true)
+                                emit(CodexNativeCommandEvent.Attached)
+                            } else {
+                                broken = true
+                                streamAttached.set(false)
+                                emit(CodexNativeCommandEvent.Unconfirmed("App Server state changed"))
+                            }
+                        } else if (type == "bridge_line") {
+                            val seq = frame["seq"].number()
+                            if (!attached || seq == null || seq != next) {
+                                broken = true
+                                streamAttached.set(false)
+                                emit(CodexNativeCommandEvent.Unconfirmed("Native event sequence gap"))
+                            } else {
+                                next = seq + 1
+                                val data = frame["data"] as? JsonObject
+                                val body = data?.get("params") as? JsonObject
+                                if (data?.get("method").string() == "command/exec/outputDelta" &&
+                                    body?.get("processId").string() == processId) {
+                                    val output = CodexNativeCommandProtocol.output(body, processId)
+                                    if (output == null) {
+                                        broken = true
+                                        streamAttached.set(false)
+                                        emit(CodexNativeCommandEvent.Unconfirmed("Malformed native output"))
+                                    } else emit(output)
+                                }
                             }
                         }
                     }
                 }
             }
+            if (!broken) emit(CodexNativeCommandEvent.Unconfirmed("Native event stream ended"))
+        } finally {
+            streamAttached.set(false)
+            observing.set(false)
         }
-        if (!broken) emit(CodexNativeCommandEvent.Unconfirmed("Native event stream ended"))
     }
 
     /** The final RPC result contains exitCode. Stream completion is independent of RPC completion. */
     suspend fun run(): Result<JsonElement> {
+        check(streamAttached.get()) { "Attach native output before dispatch" }
         check(started.compareAndSet(false, true)) { "Native command was already dispatched" }
         return try {
             client.rpc("command/exec", params, timeoutMs.toLong() + 12_000, binding)

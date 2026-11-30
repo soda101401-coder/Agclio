@@ -28,5 +28,6 @@
     <string name="linux_tool_probe_missing">缺失</string>
     <string name="linux_tool_probe_present">仅确认存在</string>
     <string name="linux_tool_probe_unknown">未知</string>
-    <string name="linux_tool_probe_boundary">辅助工具存在不等于沙箱隔离；本检测不验证模型调用或真实 MCP 服务。</string>
+    <string name="linux_tool_probe_skipped">未检测（前置条件失败）</string>
+    <string name="linux_tool_probe_boundary">辅助程序启动与临时文件只读检测不等于真实内核隔离；本检测不验证模型调用或真实 MCP 服务。</string>
 </resources>

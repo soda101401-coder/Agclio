@@ -3,7 +3,7 @@ package ai.antigem.data.local
 import kotlinx.coroutines.CancellationException
 
 /** Evidence from the selected Linux runtime, not from an Agent model or its sandbox. */
-enum class ToolProbeState { PASSED, FAILED, MISSING, PRESENT, UNKNOWN }
+enum class ToolProbeState { PASSED, FAILED, MISSING, PRESENT, SKIPPED, UNKNOWN }
 
 data class RuntimeToolReport(
     val runtime: RuntimeEnvironmentIdentity,
@@ -19,8 +19,9 @@ data class RuntimeToolReport(
 /** Explicit, offline diagnostics. Never runs on Agent startup or changes executor selection. */
 object RuntimeToolCompatibility {
     internal val checkNames = listOf("cwd", "shell", "atomic-file", "ripgrep", "git-worktree",
-        "python-stdio", "node-stdio", "bun-stdio", "shell-streams", "npm", "npx", "pnpm", "bwrap", "unshare")
-    private val helpers = setOf("npm", "npx", "pnpm", "bwrap", "unshare")
+        "python-stdio", "node-stdio", "bun-stdio", "shell-streams", "npm", "npx", "pnpm", "socat", "bwrap", "unshare",
+        "userns-launch", "bwrap-launch", "bwrap-readonly")
+    private val helpers = setOf("npm", "npx", "pnpm", "socat", "bwrap", "unshare")
     private val mandatory = setOf("cwd", "shell", "atomic-file", "shell-streams")
 
     suspend fun inspect(runtime: RuntimeEnvironment, workingDirectory: String = runtime.homePath): RuntimeToolReport {
@@ -50,6 +51,7 @@ object RuntimeToolCompatibility {
                 "failed" -> if (name in helpers) ToolProbeState.UNKNOWN else ToolProbeState.FAILED
                 "missing" -> if (name in mandatory) ToolProbeState.UNKNOWN else ToolProbeState.MISSING
                 "present" -> if (name in helpers) ToolProbeState.PRESENT else ToolProbeState.UNKNOWN
+                "skipped" -> if (name == "bwrap-readonly") ToolProbeState.SKIPPED else ToolProbeState.UNKNOWN
                 else -> ToolProbeState.UNKNOWN
             }
         }
@@ -100,9 +102,34 @@ object RuntimeToolCompatibility {
             test "${'$'}code" = 23 && test "${'$'}(cat "${'$'}d/stdout")" = out && test "${'$'}(cat "${'$'}d/stderr")" = err
         }
         check shell-streams shell_streams
-        for helper in npm npx pnpm bwrap unshare; do
+        for helper in npm npx pnpm socat bwrap unshare; do
             if command -v "${'$'}helper" >/dev/null 2>&1; then mark "${'$'}helper" present; else mark "${'$'}helper" missing; fi
         done
+        userns_launch() {
+            result="${'$'}(unshare --user --map-root-user /bin/sh -c 'printf agclio-userns' 2>/dev/null)" &&
+                test "${'$'}result" = agclio-userns
+        }
+        optional userns-launch unshare userns_launch
+        bwrap_launch() {
+            result="${'$'}(bwrap --unshare-user --die-with-parent --ro-bind / / --ro-bind "${'$'}d" "${'$'}d" --chdir "${'$'}d" -- /bin/sh -c 'test "${'$'}(cat "${'$'}1")" = original && printf agclio-bwrap' agclio "${'$'}d/bwrap-canary" 2>/dev/null)" &&
+                test "${'$'}result" = agclio-bwrap
+        }
+        bwrap_readonly() {
+            result="${'$'}(bwrap --unshare-user --die-with-parent --ro-bind / / --ro-bind "${'$'}d" "${'$'}d" --chdir "${'$'}d" -- /bin/sh -c 'test "${'$'}(cat "${'$'}1")" = original || exit 10; if (printf changed > "${'$'}1") 2>/dev/null; then exit 11; fi; printf agclio-denied' agclio "${'$'}d/bwrap-canary" 2>/dev/null)" &&
+                test "${'$'}result" = agclio-denied && test "${'$'}(cat "${'$'}d/bwrap-canary")" = original
+        }
+        if command -v bwrap >/dev/null 2>&1; then
+            if printf original > "${'$'}d/bwrap-canary" && test -w "${'$'}d/bwrap-canary" && bwrap_launch; then
+                mark bwrap-launch passed
+                check bwrap-readonly bwrap_readonly
+            else
+                mark bwrap-launch failed
+                mark bwrap-readonly skipped
+            fi
+        else
+            mark bwrap-launch missing
+            mark bwrap-readonly missing
+        fi
         printf '%s\n' 'agclio-tool:complete'
     """.trimIndent()
 }

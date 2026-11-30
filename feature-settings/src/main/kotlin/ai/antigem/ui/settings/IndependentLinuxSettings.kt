@@ -118,6 +118,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                         ToolProbeState.FAILED -> R.string.linux_tool_probe_failed
                         ToolProbeState.MISSING -> R.string.linux_tool_probe_missing
                         ToolProbeState.PRESENT -> R.string.linux_tool_probe_present
+                        ToolProbeState.SKIPPED -> R.string.linux_tool_probe_skipped
                         ToolProbeState.UNKNOWN -> R.string.linux_tool_probe_unknown
                     })
                     Text("$name · $label", style = AntiGemDesign.typography.rowSubtitle,

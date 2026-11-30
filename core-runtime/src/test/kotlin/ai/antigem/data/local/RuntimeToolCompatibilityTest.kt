@@ -7,8 +7,8 @@ class RuntimeToolCompatibilityTest {
     private val runtime = RuntimeEnvironmentIdentity("test:linux", RuntimeEnvironmentType.INDEPENDENT_LINUX)
     private fun output() = RuntimeToolCompatibility.checkNames.joinToString("\n") {
         "agclio-tool:$it=" + when (it) {
-            "bwrap", "npm", "npx" -> "present"
-            "unshare", "ripgrep", "pnpm", "bun-stdio" -> "missing"
+            "bwrap", "npm", "npx", "socat" -> "present"
+            "unshare", "ripgrep", "pnpm", "bun-stdio", "userns-launch" -> "missing"
             else -> "passed"
         }
     } + "\nagclio-tool:complete"
@@ -22,6 +22,8 @@ class RuntimeToolCompatibilityTest {
         assertEquals(ToolProbeState.UNKNOWN, report.sandboxIsolation)
         assertEquals(ToolProbeState.PRESENT, report.checks["npm"])
         assertEquals(ToolProbeState.PASSED, report.checks["shell-streams"])
+        assertEquals(ToolProbeState.PASSED, report.checks["bwrap-readonly"])
+        assertEquals(ToolProbeState.UNKNOWN, report.sandboxIsolation)
     }
 
     @Test fun failedAndIncompleteAreDifferent() {
@@ -32,6 +34,13 @@ class RuntimeToolCompatibilityTest {
         val partial = RuntimeToolCompatibility.parse(runtime, "agclio-tool:shell=passed", 0)
         assertFalse(partial.complete)
         assertEquals(ToolProbeState.UNKNOWN, partial.checks["cwd"])
+    }
+
+    @Test fun dependencyFailureIsNotAReadOnlyResult() {
+        val report = RuntimeToolCompatibility.parse(runtime, output().replace("bwrap-launch=passed", "bwrap-launch=failed").replace("bwrap-readonly=passed", "bwrap-readonly=skipped"), 0)
+        assertTrue(report.complete)
+        assertEquals(ToolProbeState.SKIPPED, report.checks["bwrap-readonly"])
+        assertEquals(ToolProbeState.UNKNOWN, report.sandboxIsolation)
     }
 
     @Test fun duplicatesAndUnexpectedHelperClaimsAreNotAccepted() {
