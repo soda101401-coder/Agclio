@@ -50,9 +50,14 @@ jobs:
       - name: Verify Rust component workspace
         run: |
           rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal
-          cargo test --locked --manifest-path native/local-bridge/Cargo.toml
-          cargo build --locked --manifest-path native/runtime-core/Cargo.toml
-          cargo build --locked --manifest-path native/local-bridge/Cargo.toml
+          if [[ -f native/Cargo.toml ]]; then
+            cargo test --locked --manifest-path native/Cargo.toml -p agclio-local-bridge
+            cargo build --locked --manifest-path native/Cargo.toml -p agclio-runtime-core -p agclio-local-bridge
+          else
+            cargo test --locked --manifest-path native/local-bridge/Cargo.toml
+            cargo build --locked --manifest-path native/runtime-core/Cargo.toml
+            cargo build --locked --manifest-path native/local-bridge/Cargo.toml
+          fi
           cargo_target() {
             cargo metadata --locked --no-deps --format-version 1 --manifest-path "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])'
           }
