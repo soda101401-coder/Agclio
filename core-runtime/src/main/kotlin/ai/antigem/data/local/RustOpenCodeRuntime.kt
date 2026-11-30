@@ -412,6 +412,10 @@ object RustOpenCodeRuntime {
         mapOf("PATH" to (runtime.processEnvironmentDefaults()["PATH"].orEmpty() +
             ":${runtime.homePath}/.opencode/bin:${runtime.homePath}/.local/bin:${runtime.homePath}/.bun/bin:${runtime.homePath}/.npm-global/bin"))
 
+    private fun componentVersion(context: Context, runtime: RuntimeEnvironment): String? =
+        if (runtime is RuntimeEnvironment.IndependentLinux && runtime.distro.libc != RuntimeLibc.GLIBC) null
+        else SharedTools.configuredCliVersion(context, "opencode")
+
     /** Resolve the exact app-owned release, without reinstalling or modifying the terminal's PATH. */
     private fun resolveTermux(runtime: RuntimeEnvironment.Termux, managedVersion: String?): String? {
         val prefs = ai.antigem.data.preferences.AuthPreferences.getInstance(runtime.context)
@@ -608,7 +612,7 @@ object RustOpenCodeRuntime {
     suspend fun status(context: Context): Status = withContext(Dispatchers.IO) {
         lock.withLock {
             val runtime = selected(context)
-            val version = SharedTools.configuredCliVersion(context, "opencode")
+            val version = componentVersion(context, runtime)
             val binary = resolve(runtime, version)
             val binding = active
             val running = binding != null && binding.runtime == runtime.identity &&
@@ -649,7 +653,7 @@ object RustOpenCodeRuntime {
         lock.withLock {
             val app = context.applicationContext
             val runtime = selected(app)
-            val version = SharedTools.configuredCliVersion(app, "opencode")
+            val version = componentVersion(app, runtime)
             val executable = resolve(runtime, version) ?: error(if (version != null)
                 "已选 OpenCode 版本与当前运行环境不兼容；请检查组件和运行环境。" else "请先安装 OpenCode CLI。")
             active?.let {
