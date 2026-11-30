@@ -220,6 +220,19 @@ impl<'a> Git<'a>{
         Ok(oid(s)?.to_owned())
     }
 }
+// Older Go records used rev-parse --abbrev-ref HEAD HEAD, which
+// can return the branch twice. Preserve those records, but do not
+// pretend their second field identifies a commit.
+fn head_changed(before:&str,after:&str)->bool{
+    if before.is_empty()||after.is_empty(){return false;}
+    let (Some((old_branch,old_sha)),Some((new_branch,new_sha)))=(before.rsplit_once('@'),after.rsplit_once('@'))else{return before!=after;};
+    if old_branch!=new_branch{return true;}
+    if old_sha==old_branch.chars().take(10).collect::<String>(){return false;}
+    old_sha!=new_sha
+}
+fn legacy_unit_key(key:&str)->bool{
+    key=="root"||key.strip_prefix('u').is_some_and(|s|s.len()==16&&s.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)))
+}
 fn split_z(raw:&[u8])->Result<Vec<&str>>{
     raw.split(|b|*b==0).filter(|v|!v.is_empty()).map(|v|std::str::from_utf8(v).map_err(io::Error::other)).collect()
 }
@@ -315,7 +328,7 @@ impl<'a> Store<'a>{
             }
             fs::write(&exclude,exclusions)?;
             let exclude=exclude.to_str().ok_or_else(||invalid("invalid index path"))?;
-            let files=g.run(&["ls-files","-z","--others","--exclude-standard","--exclude-from",exclude],b"")?;
+            let files=g.run(&["ls-files","-z","--others","--exclude-per-directory=.gitignore","--exclude-from",exclude],b"")?;
             let mut add=Vec::new();
             let mut skipped=Vec::new();
             let mut seen=BTreeSet::new();
@@ -341,11 +354,16 @@ impl<'a> Store<'a>{
             if !add.is_empty(){g.run(&["update-index","--add","--replace","-z","--stdin"],&add)?;}
             let tree=g.tree(&["write-tree"],b"")?;
             let native=Git{scratch:&self.scratch,dir:abs,shadow:None,work:None,index:None};
-            let head=native.run(&["rev-parse","--abbrev-ref","HEAD","HEAD"],b"").ok()
-                .and_then(|v|String::from_utf8(v).ok()).and_then(|s|{
-                    let parts:Vec<_>=s.split_whitespace().collect();
-                    (parts.len()==2).then(||format!("{}@{}",parts[0],parts[1].chars().take(10).collect::<String>()))
-                }).unwrap_or_default();
+            let head=(||->Result<String>{
+                let branch=native.run(&["rev-parse","--abbrev-ref","HEAD"],b"")?;
+                let sha=native.run(&["rev-parse","--verify","HEAD"],b"")?;
+                let branch=std::str::from_utf8(&branch).map_err(io::Error::other)?.trim();
+                let sha=std::str::from_utf8(&sha).map_err(io::Error::other)?.trim();
+                if branch.is_empty()||sha.len()<10||!sha.bytes().all(|b|b.is_ascii_hexdigit()){
+                    return Err(invalid("invalid Git HEAD"));
+                }
+                Ok(format!("{branch}@{}",&sha[..10]))
+            })().unwrap_or_default();
             skipped.sort();
             units.push(Unit{path:rel,tree,head,skipped});
         }
@@ -534,6 +552,27 @@ impl<'a> Store<'a>{
             }
         }
         let dropped=self.drop_records(&ids,forget)?;
+        if all{
+            // Go's incremental snapshot indices root additional trees under
+            // refs/antigem/last. Rust uses scratch indices, so after an
+            // explicit delete-all these legacy roots must not retain objects.
+            // Do not remove any unrecognized reference or user repository.
+            let git=self.git(None,None);
+            let refs=git.run(&["for-each-ref","--format=%(refname)","refs/antigem/last/"],b"")?;
+            let refs=std::str::from_utf8(&refs).map_err(io::Error::other)?;
+            for reference in refs.lines(){
+                if reference.strip_prefix("refs/antigem/last/").is_some_and(legacy_unit_key){
+                    git.run(&["update-ref","-d",reference],b"")?;
+                }
+            }
+            for entry in fs::read_dir(self.dir.join("index"))?{
+                let entry=entry?;
+                if entry.file_name().to_str().is_some_and(legacy_unit_key)&&entry.file_type()?.is_file(){
+                    fs::remove_file(entry.path())?;
+                }
+            }
+            git.run(&["-c","pack.threads=1","gc","--quiet","--prune=now"],b"")?;
+        }
         let after=tree_size(&self.dir)?;
         Ok(json!({"success":true,"result":{"deleted":dropped,"size_before":before,"size_after":after}}))
     }
@@ -581,7 +620,7 @@ impl<'a> Store<'a>{
             let Some(after)=current.iter().find(|u|u.path==before.path)else{
                 warnings.push(json!({"kind":"repo_gone","text":format!("Repository {} is unavailable and will be left unchanged.",before.path)}));continue;
             };
-            if !before.head.is_empty()&&!after.head.is_empty()&&before.head!=after.head{
+            if head_changed(&before.head,&after.head){
                 warnings.push(json!({"kind":"git_head","text":format!("Git HEAD changed in {}. Branches and staging are not restored.",before.path)}));
             }
             let names=g.run(&["diff-tree","-r","-z","--no-renames","--name-status",&after.tree,&before.tree],b"")?;
@@ -596,8 +635,19 @@ impl<'a> Store<'a>{
             if names.len()%2!=0{return Err(invalid("invalid checkpoint name-status"));}
             let abs=if before.path=="."{self.disk.clone()}else{safe_file(&self.disk,&before.path)?};
             for pair in names.chunks_exact(2){
-                let name=pair[1];let full=safe_file(&abs,name)?;
+                let name=pair[1];
                 let path=shown(&before.path,name);
+                // Never let a parent tree write into or delete files of a
+                // nested repository, even if its boundary changed since the
+                // checkpoint. Its own unit is the only valid restore source.
+                if old.iter().chain(current.iter()).any(|u|u.path!="."&&u.path!=before.path&&
+                    (path==u.path||path.strip_prefix(u.path.as_str()).is_some_and(|s|s.starts_with('/')))&&
+                    (before.path=="."||u.path.strip_prefix(before.path.as_str()).is_some_and(|s|s.starts_with('/')))){
+                    kept.push(path.clone());
+                    warnings.push(json!({"kind":"kept","text":format!("{path} belongs to a nested repository; leave unchanged by the parent checkpoint.")}));
+                    continue;
+                }
+                let full=safe_file(&abs,name)?;
                 let present=match fs::symlink_metadata(&full){Ok(_)=>true,Err(e) if e.kind()==io::ErrorKind::NotFound=>false,Err(e)=>return Err(e)};
                 if (pair[0]=="D"&&before.skipped.iter().any(|x|x==name))||(pair[0]=="A"&&present){
                     kept.push(path.clone());warnings.push(json!({"kind":"kept","text":format!("{path} is not safely captured on both sides; leave unchanged.")}));continue;
@@ -835,6 +885,22 @@ pub(super) fn dispatch(state:&SharedStoreState,route:&str,body:&Value)->Result<V
 mod tests{
     use super::*;
     #[test]
+    fn legacy_head_comparison_preserves_history(){
+        assert!(!head_changed("main@main","main@0123456789"));
+        assert!(!head_changed("HEAD@HEAD","HEAD@0123456789"));
+        assert!(head_changed("main@main","other@0123456789"));
+        assert!(head_changed("main@0123456789","main@abcdef0123"));
+        assert!(!head_changed("main@0123456789","main@0123456789"));
+        assert!(!head_changed("","main@0123456789"));
+    }
+    #[test]
+    fn legacy_unit_keys_are_narrow(){
+        assert!(legacy_unit_key("root"));
+        assert!(legacy_unit_key("u0123456789abcdef"));
+        assert!(!legacy_unit_key("rust-0123456789abcdef"));
+        assert!(!legacy_unit_key("u0123456789abcdeg"));
+    }
+    #[test]
     fn standalone_turn_keeps_user_index_and_legacy_ref(){
         let home=tempfile::tempdir().unwrap();
         let project=tempfile::tempdir().unwrap();
@@ -880,5 +946,22 @@ mod tests{
         assert_eq!(latest["result"]["pruned"],1);
         assert!(dispatch(&state,"preview",&json!({"project":project,"id":second_id})).is_err());
         assert!(dispatch(&state,"preview",&json!({"project":project,"id":undo})).is_ok());
+        // Simulate a Go incremental index and its extra reachability root.
+        let store=Store::open(&state,project.to_str().unwrap().to_owned(),settings(&state).unwrap(),false).unwrap();
+        let latest_id=latest["result"]["checkpoint"]["id"].as_str().unwrap();
+        let tree=store.record_units(store.find(latest_id).unwrap()).unwrap()[0].tree.clone();
+        store.git(None,None).run(&["update-ref","refs/antigem/last/root",&tree],b"").unwrap();
+        let legacy_index=store.dir.join("index/root");
+        fs::write(&legacy_index,b"legacy index").unwrap();
+        let dir=store.dir.clone();
+        drop(store);
+        let all=dispatch(&state,"delete",&json!({"project":project,"all":true})).unwrap();
+        assert_eq!(all["result"]["deleted"],2);
+        assert!(!legacy_index.exists());
+        let store=Store::open(&state,project.to_str().unwrap().to_owned(),settings(&state).unwrap(),false).unwrap();
+        assert!(store.git(None,None).run(&["for-each-ref","--format=%(refname)","refs/antigem/last/"],b"").unwrap().is_empty());
+        assert!(store.records.is_empty());
+        assert!(dir.exists());
+        assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"after\n");
     }
 }
