@@ -1938,7 +1938,7 @@ class CodexChatBackend(
         val feature = nativeFeatures(binding).getOrThrow().singleOrNull { it.name == "memories" }
         check(memory != null || feature != null) { "当前 Codex 未声明原生记忆配置能力。" }
         val user = response.a("layers")?.mapNotNull { it.obj() }?.singleOrNull { layer ->
-            val name = layer.o("name")
+            val name = layer.o("name") ?: return@singleOrNull false
             name.str("type") == "user" && (name["profile"] == null || name["profile"] == JsonNull) &&
                 layer.str("disabledReason").isNullOrBlank()
         } ?: error("当前服务未返回可确认的用户配置层。")
