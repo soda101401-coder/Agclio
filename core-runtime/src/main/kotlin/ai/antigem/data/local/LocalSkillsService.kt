@@ -126,10 +126,23 @@ object LocalSkillsService {
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
         check(termux || distro != null) { "Skills are unavailable in the selected local runtime" }
-        val legacyAvailable = LocalServerManager.hasServerScript(context)
-        val ownership = if (legacyAvailable) checkNotNull(legacyOwnership()) {
+        fun requireStandalone() {
+            check(!LocalServerManager.hasServerScript(context)) {
+                "旧 Skills 写入者状态已变化，请重新打开设置。"
+            }
+            if (termux) {
+                val port = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()?.port ?: -1
+                check(LocalServerManager.standaloneTermuxWithoutLegacy(context, port)) {
+                    "旧 Skills 写入者尚未完成退役，请先启动或修复本地运行服务。"
+                }
+            }
+        }
+        val ownership = if (LocalServerManager.hasServerScript(context)) checkNotNull(legacyOwnership()) {
             "旧 Skills 写入所有权尚未释放，请先完成本地 Bridge 退役。"
-        } else null
+        } else {
+            requireStandalone()
+            null
+        }
         if (ownership != null) {
             val sameHome = if (termux) java.io.File(ownership.home).canonicalFile ==
                 java.io.File(runtime.homePath).canonicalFile else ownership.home == runtime.homePath
@@ -156,7 +169,7 @@ object LocalSkillsService {
                 binding.requireCurrent()
                 if (ownership != null) check(legacyOwnership() == ownership) {
                     "Go ownership or Agent config changed; refresh before continuing"
-                }
+                } else requireStandalone()
                 return binding.call("/api/local/extensions/skills", data,
                     if (data.optString("operation") in setOf("inspect", "install", "update")) 240 else null)
             }
