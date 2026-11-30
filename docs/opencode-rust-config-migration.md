@@ -111,3 +111,7 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 ## 阶段二十二：Termux 原生执行前置兼容
 
 核对公共服务 Termux 接管记录、原 Go OpenCode manager.command 与 TermuxProcessEnvironment、TermuxStdioBackends。独立 Linux 之外的真实阻塞是共享 Rust stdio 明确拒绝 glibc ELF；原 Go 已通过随 APK 提供的 glibc loader 执行官方 CLI。复用现有 RuntimeElf PT_INTERP/ABI 检查及随应用安装的 loader、x86_64 audit shim，将 legacy/Rust stdio 的 glibc argv 和环境处理统一；caller overrides 应用后清除 Bionic LD_PRELOAD 和不适用 LD_AUDIT，Rust 仍由原进程监管器执行、保持 ownedTree 语义。不下载或改写 CLI，不引入新的 supervisor。仅对选用现有 Rust stdio 的执行路径生效；OpenCode Termux manager、配置 HOME 绑定和 Go 所有权切换本轮未启用，避免同一 HOME 的并发写入。社区 https://github.com/termux/glibc-packages 与 https://github.com/anomalyco/opencode/issues/12515 记录 loader 兼容及 Bun /proc/self/exe 问题，不能据此保证官方 OpenCode 的 native serve、自执行及工具运行已通过验证。新增环境清理源码用例，未构建、未运行测试；需统一设备验收后再接管 Termux OpenCode 服务。
+
+## 阶段二十三：Termux 配置 HOME 与受管 Go 所有权前置
+
+复用原 Go `~/.antigem_bridge/opencode` 三文件 overlay 与 Rust 原子 redo 实现。Rust host 固定解析 app files/home 并核对 dev:ino，不接受调用方任意 HOME；新能力 opencode-termux-config-v1 与原 Linux distro 路由分离。Android configLocked 可表达 Termux scope，独立 Linux 租约不变；受管 Termux Go 在启动 OpenCode manager 前持有同一 .opencode-owner.lock，冲突仅禁用 OpenCode 而非整个 Bridge；Go 拒绝未完成 Rust redo，Rust 配置操作（包括异步模型探测）持有互斥锁。复用既有 Hub/persistenceowner 的 flock 交接方式，不改公共文件管理及 Agent 通用执行器。此阶段未启用 Termux OpenCode Rust 路由，不宣称完成进程生命周期交接：操作级锁不能替代原生 server 生命周期独占、旧版本 Go 兼容检查和退出回收证明。无外部手工客户端互斥保证。新增 scope/lock 用例源码；未构建、未运行测试。

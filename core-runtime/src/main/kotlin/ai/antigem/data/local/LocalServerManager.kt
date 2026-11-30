@@ -540,7 +540,8 @@ object LocalServerManager {
                 mapOf("AGCLIO_CLAUDE_HANDOFF" to "1") else emptyMap()) +
             (endpointPath?.let { mapOf("AGCLIO_OPENCODE_ENDPOINT_FILE" to it) } ?: emptyMap()) +
             (if (environment is RuntimeEnvironment.Termux) mapOf(
-                "AGCLIO_AGY_HUB_OWNER_DIR" to RustAgyHubRuntime.ownerDirectory(appContext).absolutePath
+                "AGCLIO_AGY_HUB_OWNER_DIR" to RustAgyHubRuntime.ownerDirectory(appContext).absolutePath,
+                "AGCLIO_OPENCODE_TERMUX_OWNER" to "1"
             ) else emptyMap())
         val launchEnvironment = bridgeEnvironment.entries.joinToString(" ", prefix = "env ", postfix = " ") {
             "${it.key}='${it.value.replace("'", "'\"'\"'")}'"

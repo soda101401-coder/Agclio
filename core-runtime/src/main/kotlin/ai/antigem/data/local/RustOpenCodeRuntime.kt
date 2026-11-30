@@ -377,12 +377,11 @@ object RustOpenCodeRuntime {
 
     /** Same per-guest Go-format files, now owned by the authenticated Rust host.
      * Hold the runtime selection lock and guest lease across persistence and reload. */
-    private fun configLocked(context: Context, runtime: RuntimeEnvironment.IndependentLinux,
+    private fun configLocked(context: Context, runtime: RuntimeEnvironment,
         host: RustLocalBridge.Session, action: String, id: String = "", value: JSONObject? = null): JSONObject {
         check("opencode-config-v1" in host.capabilities) { "Rust host lacks OpenCode config support" }
-        return LinuxEnvironmentLease.use(context, runtime.distro).use {
-            val body = JSONObject().put("distro", runtime.distro.container).put("action", action)
-                .put("id", id).put("value", value ?: JSONObject.NULL)
+        val body = JSONObject().put("action", action).put("id", id).put("value", value ?: JSONObject.NULL)
+        fun request(): JSONObject =
             if (action != "models.fetch") host.call("/api/local/opencode/config", body)
             else {
                 val request = Request.Builder().url(host.baseUrl + "/api/local/opencode/config")
@@ -397,6 +396,21 @@ object RustOpenCodeRuntime {
                         result
                     }
             }
+        return when (runtime) {
+            is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentLease.use(context, runtime.distro).use {
+                body.put("distro", runtime.distro.container)
+                request()
+            }
+            is RuntimeEnvironment.Termux -> {
+                check("opencode-termux-config-v1" in host.capabilities) { "Rust host lacks Termux OpenCode config support" }
+                val home = java.io.File(runtime.homePath).canonicalFile
+                check(home == java.io.File(context.filesDir.canonicalFile, "home") && home.isDirectory)
+                val stat = android.system.Os.stat(home.absolutePath)
+                val identity = java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
+                body.put("runtime", "termux").put("home_identity", identity)
+                request()
+            }
+            else -> error("Unsupported OpenCode configuration runtime")
         }
     }
 

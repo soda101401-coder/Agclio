@@ -387,6 +387,15 @@ func main() {
 
 	// OpenCode: one `opencode serve` for all its chats, relayed under /api/opencode/x/; off with --no-opencode
 	var openCodeMgr *opencode.Manager
+	if !noOpenCode && os.Getenv("AGCLIO_OPENCODE_TERMUX_OWNER") == "1" {
+		owner, err := opencode.AcquireManagedOwner(cfg.HomeDir)
+		if err != nil {
+			log.Printf("Legacy OpenCode disabled: %v", err)
+			noOpenCode = true
+		} else {
+			defer owner.Close()
+		}
+	}
 	if noOpenCode {
 		mux.HandleFunc("/api/opencode/", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
