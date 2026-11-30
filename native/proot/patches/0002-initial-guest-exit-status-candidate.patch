@@ -1,0 +1,43 @@
+diff --git a/src/tracee/event.c b/src/tracee/event.c
+--- a/src/tracee/event.c
++++ b/src/tracee/event.c
+@@ -264,7 +264,8 @@
+ 	}
+ }
+ 
+-static int last_exit_status = -1;
++/* vpid 1 is the initial guest; non-leader exec retains that vpid. */
++static int initial_guest_exit_status = -1;
+ 
+ /**
+  * Check if this instance of PRoot can *technically* handle @tracee.
+@@ -457,7 +458,9 @@
+ 		(void) restart_tracee(tracee, signal);
+ 	}
+ 
+-	return last_exit_status;
++	/* No recorded initial-guest termination is a tracer failure, not a
++	 * successful helper exit. */
++	return initial_guest_exit_status < 0 ? EXIT_FAILURE : initial_guest_exit_status;
+ }
+ 
+ /**
+@@ -502,13 +505,16 @@
+ 	signal = 0;
+ 
+ 	if (WIFEXITED(tracee_status)) {
+-		last_exit_status = WEXITSTATUS(tracee_status);
++		if (tracee->vpid == 1)
++			initial_guest_exit_status = WEXITSTATUS(tracee_status);
+ 		VERBOSE(tracee, 1,
+ 			"vpid %" PRIu64 ": exited with status %d",
+-			tracee->vpid, last_exit_status);
++			tracee->vpid, WEXITSTATUS(tracee_status));
+ 		terminate_tracee(tracee);
+ 	}
+ 	else if (WIFSIGNALED(tracee_status)) {
++		if (tracee->vpid == 1)
++			initial_guest_exit_status = 128 + WTERMSIG(tracee_status);
+ 		check_architecture(tracee);
+ 		VERBOSE(tracee, (int) (tracee->vpid != 1),
+ 			"vpid %" PRIu64 ": terminated with signal %d",

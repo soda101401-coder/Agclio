@@ -1,0 +1,97 @@
+diff --git a/src/syscall/socket.c b/src/syscall/socket.c
+--- a/src/syscall/socket.c
++++ b/src/syscall/socket.c
+@@ -95,7 +95,7 @@
+  * Push a copy of @sockaddr whose pathname is replaced with
+  * @host_path to a newly allocated space in the @tracee memory, and put
+  * its address in the @address parameter.  This function returns
+- * -errno if an error occurred, otherwise 1.
++ * -errno if an error occurred, otherwise the translated sockaddr length.
+  */
+ static int push_sockaddr_un(Tracee *tracee, struct sockaddr_un *sockaddr,
+ 			const char *host_path, word_t *address)
+@@ -113,7 +113,9 @@
+ 	if (status < 0)
+ 		return status;
+ 
+-	return 1;
++	/* A full sun_path without NUL is legal. The caller must use
++	 * the translated length, not the guest length or padded size. */
++	return offsetof_path + MIN(strlen(host_path) + 1, sizeof_path);
+ }
+ 
+ /**
+@@ -145,7 +147,7 @@
+  * of read_sockaddr_un() for the meaning of the @size parameter.
+  * Also, the new address of the translated sockaddr_un is put in the
+  * @address parameter.  This function returns -errno if an error
+- * occurred, 0 if there was nothing to translate, otherwise 1.
++ * occurred, 0 if there was nothing to translate, otherwise the translated length.
+  */
+ int translate_socketcall_enter(Tracee *tracee, word_t *address, int size)
+ {
+@@ -233,7 +235,7 @@
+  *
+  * The new address of the translated sockaddr_un is put in the
+  * @address parameter.  This function returns -errno if an error
+- * occurred, 0 if the address was left as is, otherwise 1.
++ * occurred, 0 if the address was left as is, otherwise the translated length.
+  */
+ int translate_send_address(Tracee *tracee, word_t *address, int size)
+ {
+@@ -334,7 +336,7 @@
+ 	if (status <= 0)
+ 		return status;
+ 
+-	namelen = sizeof(struct sockaddr_un);
++	namelen = status;
+ 	set_word(tracee, msghdr, name);
+ 	memcpy(msghdr + offsetof_namelen, &namelen, sizeof(namelen));
+ 
+@@ -531,7 +533,7 @@
+ 			return status;
+ 
+ 		set_word(tracee, args + 4 * word_size, value1);
+-		set_word(tracee, args + 5 * word_size, sizeof(struct sockaddr_un));
++		set_word(tracee, args + 5 * word_size, status);
+ 		break;
+ 
+ 	case SYS_SENDMSG:
+diff --git a/src/syscall/enter.c b/src/syscall/enter.c
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -2049,7 +2049,7 @@
+ 			break;
+ 
+ 		poke_reg(tracee, SYSARG_2, address);
+-		poke_reg(tracee, SYSARG_3, sizeof(struct sockaddr_un));
++		poke_reg(tracee, SYSARG_3, status);
+ 
+ 		status = 0;
+ 		break;
+@@ -2174,7 +2174,7 @@
+ 			break;
+ 
+ 		poke_reg(tracee, SYSARG_5, address);
+-		poke_reg(tracee, SYSARG_6, sizeof(struct sockaddr_un));
++		poke_reg(tracee, SYSARG_6, status);
+ 		keep_pushed_args(tracee);
+ 
+ 		status = 0;
+@@ -2456,6 +2456,7 @@
+ 		status = translate_socketcall_enter(tracee, &sock_addr, size);
+ 		if (status <= 0)
+ 			break;
++		const int translated_size = status;
+ 
+ 		/* These parameters are used/restored at the exit stage.  */
+ 		poke_reg(tracee, SYSARG_5, sock_addr_saved);
+@@ -2464,7 +2465,7 @@
+ 		/* Remember: POKE_WORD puts -errno in status and breaks if an
+ 		 * error occured.  */
+ 		POKE_WORD(SYSARG_ADDR(2), sock_addr);
+-		POKE_WORD(SYSARG_ADDR(3), sizeof(struct sockaddr_un));
++		POKE_WORD(SYSARG_ADDR(3), translated_size);
+ 
+ 		status = 0;
+ 		break;

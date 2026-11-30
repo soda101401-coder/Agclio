@@ -1,0 +1,53 @@
+diff --git a/src/syscall/enter.c b/src/syscall/enter.c
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -2703,12 +2703,14 @@
+ 		if (status < 0)
+ 			break;
+ 
+-		/* Only faccessat2 has a flags argument.  */
++		/* Only faccessat2 has a flags argument. Preserve NOFOLLOW
++		 * as well as EMPTY_PATH; legacy faccessat always follows. */
++		flags = syscall_number == PR_faccessat2 ? peek_reg(tracee, CURRENT, SYSARG_4) : 0;
+ 		if (syscall_number == PR_faccessat2)
+-			empty_path_at_cwd(tracee, dirfd, path, SYSARG_2,
+-					peek_reg(tracee, CURRENT, SYSARG_4));
++			empty_path_at_cwd(tracee, dirfd, path, SYSARG_2, flags);
+ 
+-		status = translate_path2(tracee, dirfd, path, SYSARG_2, REGULAR);
++		status = translate_path2(tracee, dirfd, path, SYSARG_2,
++			(flags & AT_SYMLINK_NOFOLLOW) != 0 ? SYMLINK : REGULAR);
+ 		break;
+ 
+ 	case PR_inotify_add_watch:
+diff --git a/src/tracee/seccomp.c b/src/tracee/seccomp.c
+--- a/src/tracee/seccomp.c
++++ b/src/tracee/seccomp.c
+@@ -504,6 +504,27 @@
+ 		restart_syscall_after_seccomp(tracee);
+ 		break;
+ 
++	/* Only the zero-flags variants have exactly the legacy semantics.
++	 * In particular, never discard NOREPLACE, EXCHANGE, EACCESS or
++	 * NOFOLLOW; libc may choose a fallback on ENOSYS. */
++	case PR_faccessat2:
++		if (peek_reg(tracee, CURRENT, SYSARG_4) != 0) {
++			set_result_after_seccomp(tracee, -ENOSYS);
++			break;
++		}
++		set_sysnum(tracee, PR_faccessat);
++		restart_syscall_after_seccomp(tracee);
++		break;
++
++	case PR_renameat2:
++		if (peek_reg(tracee, CURRENT, SYSARG_5) != 0) {
++			set_result_after_seccomp(tracee, -ENOSYS);
++			break;
++		}
++		set_sysnum(tracee, PR_renameat);
++		restart_syscall_after_seccomp(tracee);
++		break;
++
+ 	case PR_mkdir:
+ 		set_sysnum(tracee, PR_mkdirat);
+ 		poke_reg(tracee, SYSARG_3, peek_reg(tracee, CURRENT, SYSARG_2));
