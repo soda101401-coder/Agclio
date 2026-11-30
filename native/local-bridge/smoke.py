@@ -942,6 +942,30 @@ fn main() {
             assert restarted[0] not in {first[0], second[0], last[0]}, "Hub generation reused across service restart"
             assert post("/api/agy/hub/probe", {"generation":last[0]})[0] == 409
             assert accounts(last, "state")[0] == 409
+            # Real archive service must preserve native files and resume the
+            # existing Hub owner, not invoke a retired Go download handler.
+            import io
+            import zipfile
+            native = root / ".gemini/antigravity-cli"
+            (native / "conversations").mkdir(parents=True, exist_ok=True)
+            (native / "brain/fixture-chat").mkdir(parents=True, exist_ok=True)
+            transcript = native / "conversations/fixture-chat.db"
+            transcript.write_bytes(b"fixture transcript")
+            (native / "brain/fixture-chat/custom_title.txt").write_text("Fixture title")
+            payload = {"generation":restarted[0],"csrf":restarted[1],"id":"fixture-chat"}
+            code, _, _ = request(port, "/api/agy/hub/archive/export", auth, "POST",
+                                 json.dumps({**payload,"id":"../token"}), timeout=20)
+            assert code == 409 and binding() == restarted
+            code, _, archived = request(port, "/api/agy/hub/archive/export", auth, "POST",
+                                        json.dumps(payload), timeout=20)
+            assert code == 200
+            with zipfile.ZipFile(io.BytesIO(archived)) as archive:
+                manifest = json.loads(archive.read("manifest.json"))
+                assert manifest["conversation_id"] == "fixture-chat" and manifest["title"] == "Fixture title"
+                assert archive.read("conversations/fixture-chat.db") == b"fixture transcript"
+            assert transcript.read_bytes() == b"fixture transcript"
+            assert binding()[0] != restarted[0]
+            assert post("/api/agy/hub/probe", {"generation":restarted[0]})[0] == 409
             assert request(port, "/api/shutdown", auth, "POST")[0] == 200
             assert process.wait(timeout=8) == 0
         assert hashlib.sha256(cli.read_bytes()).hexdigest() == original
