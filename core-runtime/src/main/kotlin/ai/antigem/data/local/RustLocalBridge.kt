@@ -24,7 +24,7 @@ import java.net.Proxy
 object RustLocalBridge {
     private const val LIBRARY = "libagclio_local_bridge.so"
     private const val PROTOCOL = "agclio-bridge-v1"
-    private const val READY_LIMIT = 1024
+    private const val READY_LIMIT = 16 * 1024
 
     class Session internal constructor(
         val baseUrl: String,
@@ -33,17 +33,27 @@ object RustLocalBridge {
         private val handle: RuntimeExecutionHandle,
         val mode: String = "standalone",
         val capabilities: List<String> = emptyList(),
-        private val ownedOpenCodeEndpoint: File? = null
+        private val ownedOpenCodeEndpoint: File? = null,
+        val generation: String = UUID.randomUUID().toString().replace("-", "")
     ) : AutoCloseable {
         private val closing = AtomicBoolean()
         val isAlive: Boolean get() = !closing.get() && handle.process.isAlive
 
+        // A public /health alone cannot identify the process that owns the
+        // current port. The per-launch credential and status contract can.
         internal fun healthy(): Boolean =
-            healthClient.newCall(Request.Builder().url("$baseUrl/api/health").build()).execute().use { response ->
-                response.isSuccessful && JSONObject(response.body?.string().orEmpty()).let {
-                    it.optString("backend") == "rust" && it.optString("status") == "ok"
+            isAlive && mode == "standalone" &&
+                healthClient.newCall(Request.Builder().url("$baseUrl/api/status")
+                    .header(authHeaderName, "1").build()).execute().use { response ->
+                    response.isSuccessful && JSONObject(response.body?.string().orEmpty()).let {
+                        it.optString("backend") == "rust" && it.optString("mode") == mode &&
+                            it.optString("status") == "ok" &&
+                            it.optJSONArray("capabilities")?.let { advertised ->
+                                (0 until advertised.length()).map { index -> advertised.getString(index) }.toSet()
+                                    .containsAll(capabilities)
+                            } == true && isAlive
+                    }
                 }
-            }
 
         internal fun publishOpenCodeEndpoint(port: Int, password: String, generation: String) {
             check(isAlive && "opencode-proxy" in capabilities)
@@ -131,6 +141,7 @@ object RustLocalBridge {
 
     private val hostClient by lazy {
         OkHttpClient.Builder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
+            .followRedirects(false).followSslRedirects(false)
             .callTimeout(65, TimeUnit.SECONDS).build()
     }
 
@@ -280,7 +291,7 @@ object RustLocalBridge {
                     throw IOException("Rust host did not advertise dynamic Codex binding")
                 }
                 return Session("http://127.0.0.1:${ready.getInt("port")}", header, upstreamPid, handle, mode, capabilities,
-                    ownedOpenCodeEndpoint = opencodeEndpointFile.takeIf { hostMode })
+                    ownedOpenCodeEndpoint = opencodeEndpointFile.takeIf { hostMode }, generation = nonce)
             } catch (failure: Exception) {
                 handle.terminateTree()
                 throw failure

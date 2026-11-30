@@ -39,21 +39,11 @@ object LocalSkillsService {
                 LinuxSystemBindings.guestIdentity(root, emptyMap())["HOME"] == runtime.homePath) {
                 "Guest HOME is not supported by the shared skills catalog"
             }
-            val session = LocalServerManager.ensureRustHost(context)
-            check("guest-skills-catalog-v1" in session.capabilities) {
-                "Rust host lacks guest skills management"
-            }
-            fun current() = LocalServerManager.isCurrentRustHost(session) &&
-                RuntimeEnvironments.current(context).identity == runtime.identity
-            check(current()) { "Runtime or host changed; reopen extensions" }
+            val binding = PublicServiceBinding.acquire(context, "guest-skills-catalog-v1", runtime.identity)
             val payload = JSONObject(body)
                 .put("container", distro.container).put("operation", path.removePrefix("/"))
-            fun call(data: JSONObject): JSONObject {
-                check(current()) { "Runtime or host changed; reopen extensions" }
-                return session.call("/api/local/extensions/skills", data).also {
-                    check(current()) { "Runtime or host changed; refresh extensions before continuing" }
-                }
-            }
+            fun call(data: JSONObject): JSONObject =
+                binding.call("/api/local/extensions/skills", data)
             if (path in setOf("/inspect", "/install", "/update")) {
                 val source = if (path == "/update") {
                     val previous = call(JSONObject(payload.toString()).put("operation", "source")).getJSONObject("source")

@@ -68,7 +68,24 @@ object LocalServerManager {
 
     // A successful request from a retired host is not proof of the current connection.
     internal fun isCurrentRustHost(session: RustLocalBridge.Session): Boolean =
-        rustHost === session && session.isAlive && !AuthPreferences.isRemoteEndpoint()
+        rustHost === session && session.isAlive && !AuthPreferences.isRemoteEndpoint() &&
+            _rustHostStatus.value is LocalServerStatus.Running
+
+    /** Public host state is independent of any Agent or legacy Go/SSH connection.
+     * Generation changes only on a new authenticated host launch. */
+    data class RustHostConnection(
+        val generation: String?,
+        val status: LocalServerStatus,
+        val capabilities: List<String>
+    )
+
+    fun rustHostConnection(): RustHostConnection {
+        val session = rustHost
+        val status = _rustHostStatus.value
+        return if (session == null || session !== rustHost || !session.isAlive || AuthPreferences.isRemoteEndpoint())
+            RustHostConnection(null, if (status is LocalServerStatus.Running) LocalServerStatus.Idle else status, emptyList())
+        else RustHostConnection(session.generation, status, session.capabilities.toList())
+    }
 
     fun rustHostAvailable(context: Context): Boolean =
         !AuthPreferences.isRemoteEndpoint() && RustLocalBridge.packaged(context)
@@ -137,7 +154,18 @@ object LocalServerManager {
 
     private fun startRustHostLocked(context: Context): RustLocalBridge.Session {
         check(rustHostAvailable(context)) { "Rust host is unavailable for this connection" }
-        rustHost?.takeIf { it.isAlive && _rustHostStatus.value is LocalServerStatus.Running }?.let { return it }
+        rustHost?.takeIf { it.isAlive }?.let { existing ->
+            if (_rustHostStatus.value is LocalServerStatus.Running) return existing
+            // A temporarily unresponsive live host may own active Agent trees.
+            // Only an explicit restart is allowed to retire it.
+            val healthy = runCatching { existing.healthy() }.getOrDefault(false)
+            if (healthy) {
+                _rustHostStatus.value = LocalServerStatus.Running()
+                return existing
+            }
+            _rustHostStatus.value = LocalServerStatus.Error("Rust host is alive but not responding; retry or explicitly restart")
+            error("Rust host is alive but not responding")
+        }
         _rustHostStatus.value = LocalServerStatus.Starting
         try {
             rustHost?.close()

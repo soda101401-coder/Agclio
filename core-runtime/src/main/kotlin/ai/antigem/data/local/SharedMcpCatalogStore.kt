@@ -17,7 +17,7 @@ import org.json.JSONObject
 object SharedMcpCatalogStore {
     class Snapshot internal constructor(
         val content: String,
-        internal val session: RustLocalBridge.Session?,
+        internal val binding: PublicServiceBinding?,
         internal val revision: String
     )
 
@@ -37,20 +37,20 @@ object SharedMcpCatalogStore {
         if (!LocalServerManager.rustHostAvailable(app)) {
             return@withContext Snapshot(previous, null, previous)
         }
-        val session = LocalServerManager.ensureRustHost(app)
-        check("shared-mcp-catalog-v1" in session.capabilities) { "Rust host lacks the shared MCP catalog contract" }
-        val result = session.call("/api/local/shared-mcp/catalog")
-        Snapshot(result.getJSONArray("catalog").toString(), session, result.getString("revision"))
+        val binding = PublicServiceBinding.acquire(app, "shared-mcp-catalog-v1")
+        val result = binding.call("/api/local/shared-mcp/catalog")
+        Snapshot(result.getJSONArray("catalog").toString(), binding, result.getString("revision"))
     }
 
     suspend fun write(context: Context, snapshot: Snapshot, content: String): Snapshot = withContext(Dispatchers.IO) {
         val app = context.applicationContext
-        val session = snapshot.session
-        if (session != null) {
-            val result = session.call("/api/local/shared-mcp/catalog", JSONObject()
+        val binding = snapshot.binding
+        if (binding != null) {
+            val result = binding.call("/api/local/shared-mcp/catalog", JSONObject()
                 .put("revision", snapshot.revision).put("catalog", JSONArray(content)))
-            return@withContext Snapshot(content, session, result.getString("revision"))
+            return@withContext Snapshot(content, binding, result.getString("revision"))
         }
+        check(!LocalServerManager.rustHostAvailable(app)) { "Catalog writer changed; reload before editing" }
         // Compatibility only: remote endpoint or APK without the Rust host.
         // Same file and existing AtomicFile format; never fall back after a Rust error.
         val file = legacy(app)

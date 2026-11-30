@@ -22,3 +22,7 @@ GitHub inspect/install/update/remove 已接通 Android 临时归档下载与 Rus
 ## GitHub Skills 安装实现
 
 Android 发起有界 HTTPS 归档下载，Rust 解析、检查、安装、更新及删除现有 guest 目录。保留原 .antigem-source.json、共享链接及 ID；完整暂存后检查冲突，通过同一文件系统 renameat2 排他发布或原子交换；回滚失败保留备份。禁止归档路径穿越、特殊文件、超限解压及覆盖原生链接。更新按原来源及元数据比对。仅独立 Linux 无 Go 模式；旧 GitHub tree/raw 优化暂不迁移，使用 codeload 归档，未验证实际服务、文件系统及 Android 取消边界。新增源码测试未运行。
+
+## 公共宿主连接契约
+
+RustLocalBridge.Session 使用启动 nonce 作为本次宿主代次；认证 /api/status 验证 backend、mode 和能力集合，禁止宿主客户端重定向。LocalServerManager 继续唯一持有宿主和健康状态，公开不含凭据的代次、能力及状态快照。活着但短暂失联的宿主不因新公共请求自动重启，避免杀死已有 Agent；手动重启和真实进程退出保留原流程。PublicServiceBinding 复用现有所有权和运行环境身份，MCP 目录与 Skills 请求前后校验同一宿主代次，Skills 额外校验运行环境。不统一旧 Go /ws 或 Agent 原生状态，也不迁移其他并行模块的路由。源码未构建或运行测试。
