@@ -550,6 +550,7 @@ process_identity() {
     pi_rest=${pi_stat##*) }
     set -- $pi_rest
     [ "$#" -ge 20 ] || return 1
+    case "$1" in Z|X|x) return 1;; esac
     shift 19
     case "$1" in ''|*[!0-9]*) return 1;; esac
     [ -n "$pi_boot" ] || return 1
@@ -579,12 +580,42 @@ bridge_pid() {
     echo "$bp"
 }
 
+# Check the exact old app-managed executable in this rootfs, including
+# an unlinked/replaced inode. No signal is authorized by this scan alone.
+bridge_process_absent() {
+    for p in $(chroot_pids); do
+        [ "/proc/$p/root" -ef "$ROOT" ] || continue
+        [ -d "/proc/$p" ] || continue
+        target=$(readlink "/proc/$p/exe" 2>/dev/null) || {
+            process_identity "$p" >/dev/null && return 1
+            continue
+        }
+        target=${target% (deleted)}
+        case "$target" in
+            "$ROOT/usr/local/bin/agy_ide_bridge"|/usr/local/bin/agy_ide_bridge) return 1;;
+        esac
+        [ "/proc/$p/exe" -ef "$ROOT/usr/local/bin/agy_ide_bridge" ] && return 1
+    done
+    return 0
+}
+
 bridge_stop() {
-    [ -e "$RUN/bridge.pid" ] || return 0
+    if [ ! -e "$RUN/bridge.pid" ]; then
+        bridge_process_absent || { echo "Untracked old Bridge; no process was signalled." >&2; return 1; }
+        rm -f "$RUN/bridge.identity"
+        return 0
+    fi
     bp=$(cat "$RUN/bridge.pid" 2>/dev/null)
     case "$bp" in ''|*[!0-9]*) return 1;; esac
     [ "$bp" -gt 1 ] || return 1
-    if [ ! -d "/proc/$bp" ]; then
+    bi=$(process_identity "$bp")
+    if [ ! -d "/proc/$bp" ] || {
+        [ -n "$bi" ] && [ -f "$RUN/bridge.identity" ] &&
+        [ "$(cat "$RUN/bridge.identity" 2>/dev/null)" != "$bi" ]
+    }; then
+        # Stale/reused PID: don't signal its current owner. Only discard
+        # the stale receipt after an independent scan of this rootfs.
+        bridge_process_absent || return 1
         rm -f "$RUN/bridge.pid" "$RUN/bridge.identity"
         return 0
     fi
@@ -620,6 +651,7 @@ bridge_stop() {
         p=${entry%%/*}; pi=${entry#*/}
         [ "$(process_identity "$p")" = "$pi" ] && return 1
     done
+    bridge_process_absent || { echo "Old Bridge still present after stop." >&2; return 1; }
     rm -f "$RUN/bridge.pid" "$RUN/bridge.identity"
 }
 
@@ -846,6 +878,10 @@ cmd_stop() {
         echo "$left"
         exit 2
     fi
+    # Full environment stop is allowed to retire its entire process tree.
+    # Keep receipts if an executable from that tree still survives.
+    bridge_process_absent || die "old Bridge process remains after environment stop"
+    rm -f "$RUN/bridge.pid" "$RUN/bridge.identity"
     echo "stopped"
 }
 

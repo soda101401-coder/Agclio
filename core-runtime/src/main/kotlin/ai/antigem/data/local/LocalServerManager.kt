@@ -537,20 +537,8 @@ object LocalServerManager {
     // Track whether auto-start has already run during the lifetime of this app process
     private var hasInitialAutoStarted = false
 
-    private const val PREFS_NAME = "local_server_prefs"
-    private const val KEY_DETACHED_BRIDGE_COMMAND = "chroot_bridge_command"
-
     fun hasServerScript(context: Context): Boolean =
         RuntimeEnvironments.current(context).bridgeRuntime()?.isAvailable() == true
-
-    /** Launch permission is separate from evidence that an old owner may still exist. */
-    private fun canStartLegacyBridge(context: Context): Boolean =
-        when (RuntimeEnvironments.current(context)) {
-            is RuntimeEnvironment.Termux -> TermuxBridgeAssets.hasPackagedBridge(context)
-            is RuntimeEnvironment.IndependentLinux, is RuntimeEnvironment.Ubuntu ->
-                ai.antigem.data.local.chroot.ChrootManager.hasLinuxBridgeAsset(context)
-            else -> false
-        } && hasServerScript(context)
 
     /**
      * Standalone Termux admission. Do not infer legacy retirement from an HTTP
@@ -609,54 +597,6 @@ object LocalServerManager {
             }
             true
         } catch (_: Exception) { false }
-    }
-
-    private fun resolveServerCommand(context: Context, executables: BridgeExecutables, bridgeUrl: String): String {
-        val authPrefs = AuthPreferences.getInstance(context)
-        val enabledAgents = ai.antigem.data.agent.AgentPreferences.enabledSync(context)
-
-        val token = authPrefs.getSecurityTokenSync()
-        val bridgePort = try {
-            java.net.URI(bridgeUrl).port.takeIf { it > 0 } ?: ai.antigem.data.preferences.AppBuildConfig.bridgePort
-        } catch (_: Exception) {
-            ai.antigem.data.preferences.AppBuildConfig.bridgePort
-        }
-        val hubPort = try {
-            java.net.URI(AuthPreferences.currentHubUrl).port.takeIf { it > 0 } ?: ai.antigem.data.preferences.AppBuildConfig.hubPort
-        } catch (_: Exception) {
-            ai.antigem.data.preferences.AppBuildConfig.hubPort
-        }
-        val tzOffset = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
-
-        val claudeBinParam = if (executables.claude.isNotBlank() && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) {
-            " --claude-bin \"${executables.claude}\""
-        } else {
-            ""
-        }
-
-        val rustOpenCode = RustOpenCodeRuntime.managesLocal(context)
-        val openCodeBinParam = if (!rustOpenCode && executables.openCode.isNotBlank() && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
-            " --opencode-bin \"${executables.openCode}\""
-        } else {
-            ""
-        }
-
-        val rustCodex = RustCodexRuntime.managesLocal(context)
-        val codexBinParam = if (!rustCodex && executables.codex.isNotBlank() && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) {
-            " --codex-bin \"${executables.codex}\""
-        } else {
-            ""
-        }
-
-        // agents switched off in the app never run (no AGY hub / no Claude Code endpoints)
-        val agentFlags = ai.antigem.data.agent.AgentPreferences.bridgeFlags(context) +
-            (if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents) " --no-hub" else "") +
-            (if (rustCodex && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) " --no-codex" else "") +
-            // The local v2 client owns execution and all settings. Do not instantiate
-            // a second OpenCode manager in the compatibility bridge at all.
-            (if (rustOpenCode && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) " --no-opencode" else "")
-
-        return "${executables.bridge} -f --token $token -p $bridgePort --hub-port $hubPort --tz-offset $tzOffset$claudeBinParam$openCodeBinParam$codexBinParam$agentFlags"
     }
 
     /**
@@ -730,8 +670,8 @@ object LocalServerManager {
             Log.d(TAG, "[ServerManager] Bootstrap not installed yet, deferring auto-start until installation completes")
             return
         }
-        if (!rustHostAvailable(context) && !hasServerScript(context)) {
-            Log.d(TAG, "[ServerManager] No packaged Rust host or compatibility executable available")
+        if (!rustHostAvailable(context)) {
+            Log.d(TAG, "[ServerManager] No packaged Rust host available")
             return
         }
         if (!ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) {
@@ -747,9 +687,8 @@ object LocalServerManager {
     fun onLocalEnvironmentReady(context: Context) {
         if (AuthPreferences.currentRemoteMode) return
         initializeRustHost(context)
-        // Only the compatibility bridge still requires a guest executable and
-        // the first Agent choice. These conditions must not gate the Rust host.
-        if ((rustHostAvailable(context) || hasServerScript(context)) &&
+        // Wait for the first Agent choice before starting the selected local services.
+        if ((rustHostAvailable(context)) &&
             ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) {
             startServer(context, forceRestart = false)
         }
@@ -771,17 +710,8 @@ object LocalServerManager {
 
     private suspend fun startServerSafely(context: Context, forceRestart: Boolean) {
         try {
-            // Native-only installations must start without a guest Bridge
-            // executable. Existing legacy callers remain on their own path
-            // until their retirement is complete.
-            val nativeAvailable = rustHostAvailable(context)
-            if (nativeAvailable) {
-                rustHostLock.withLock {
-                    rustHostPaused = false
-                    startRustHostLocked(context.applicationContext)
-                }
-            }
-            if (nativeAvailable && RuntimeEnvironments.current(context) is RuntimeEnvironment.Termux &&
+            check(rustHostAvailable(context)) { "Rust local bridge is unavailable in this APK" }
+            if (RuntimeEnvironments.current(context) is RuntimeEnvironment.Termux &&
                 TermuxBridgeAssets.packagedBridgeAbsent(context)) {
                 check(activeBridgeUrl == null && detachedRuntime == null &&
                     _serverSession.value?.isExited?.value != false) { "旧 Bridge 仍有受管会话，不能直接退役。" }
@@ -801,7 +731,7 @@ object LocalServerManager {
             // Linux executable. An absent APK asset does not prove that the
             // mapped process exited. Do not signal or delete an unverified owner.
             val runtime = RuntimeEnvironments.current(context)
-            if (nativeAvailable && runtime is RuntimeEnvironment.IndependentLinux &&
+            if (runtime is RuntimeEnvironment.IndependentLinux &&
                 context.assets.list("bin")?.let { "agy_ide_bridge_linux.xz" !in it } == true) {
                 check(activeBridgeUrl == null && detachedRuntime == null &&
                     _serverSession.value?.isExited?.value != false) { "旧 Linux Bridge 仍有受管会话。" }
@@ -829,33 +759,21 @@ object LocalServerManager {
                 check(LegacyBridgeRetirement.processesAbsent(context)) { "旧 Bridge 进程尚未确认退出。" }
                 throw IllegalStateException("Ubuntu chroot 暂只支持终端和系统管理，请选择 Termux 或独立 Linux 运行本地 Agent。")
             }
+            // Retire old owners before admitting new native service bindings.
+            rustHostLock.withLock {
+                rustHostPaused = false
+                startRustHostLocked(context.applicationContext)
+            }
             if (localAgyEnabled(context)) {
                 if (forceRestart || agyHubPreviewBinding == null || agyHubPreviewStatus.value.phase in
                     setOf(AgyHubPreviewPhase.EXITED, AgyHubPreviewPhase.FAILED, AgyHubPreviewPhase.STOPPED)) {
                     restartStandaloneHubLocked(context)
                 }
-                // Unrelated compatibility services are optional, never a Hub prerequisite.
-                val others = ai.antigem.data.agent.AgentPreferences.enabledSync(context)
-                    .any { it != ai.antigem.domain.model.AgentKind.AGY }
-                if ((others || activeBridgeUrl != null) && canStartLegacyBridge(context)) {
-                    startServerInternal(context, forceRestart)
-                } else if (!canStartLegacyBridge(context) && activeBridgeUrl == null &&
-                    detachedRuntime == null && _serverSession.value == null) {
-                    // The Hub has its own lifecycle. Clear a stale legacy
-                    // Starting/Error state after native-only startup succeeds.
-                    _status.value = LocalServerStatus.Stopped(exitCode = 0)
-                }
-                return
+            } else if (agyHubPreviewPort != null) {
+                stopLocalAgyHubLocked()
             }
-            if (agyHubPreviewPort != null) stopLocalAgyHubLocked()
-            if (canStartLegacyBridge(context)) {
-                startServerInternal(context, forceRestart)
-            } else {
-                check(nativeAvailable) { "Rust local bridge is unavailable in this APK" }
-                // Do not synthesize a legacy HTTP Running state for Rust.
-                // Native clients observe rustHostStatus and generation.
-                _status.value = LocalServerStatus.Stopped(exitCode = 0)
-            }
+            // Native clients observe rustHostStatus and the authenticated generation.
+            _status.value = LocalServerStatus.Stopped(exitCode = 0)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
@@ -864,227 +782,7 @@ object LocalServerManager {
         }
     }
 
-    private suspend fun startServerInternal(context: Context, forceRestart: Boolean) {
-        if (AuthPreferences.currentRemoteMode) return
-        val current = _status.value
-        var existingSession = _serverSession.value
-
-        val appContext = context.applicationContext
-        val environment = RuntimeEnvironments.current(appContext)
-        if (!environment.isInstalled) {
-            Log.d(TAG, "[ServerManager] Bootstrap not installed, skipping server start")
-            return
-        }
-
-        val runtime = environment.bridgeRuntime() ?: return
-        check(canStartLegacyBridge(appContext)) { "当前 APK 不包含旧本地 Bridge，禁止启动残留可执行文件。" }
-        if (environment.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && !runtime.isAvailable()) {
-            _status.value = LocalServerStatus.Error("独立 Linux 执行器或 Linux Go Bridge 不可用。")
-            return
-        }
-        val previousDetached = detachedRuntime
-        val previousEnvironment = previousDetached?.environment ?: existingSession?.runtime
-        if (previousEnvironment != null && previousEnvironment.identity != environment.identity) {
-            if (previousDetached != null) {
-                if (!stopDetachedServer(previousDetached, activeBridgeUrl)) return
-                existingSession?.close()
-            } else {
-                stopForegroundServer(existingSession, activeBridgeUrl)
-            }
-            existingSession = null
-            _serverSession.value = null
-            detachedRuntime = null
-            activeBridgeUrl = null
-        }
-        if (runtime is LocalBridgeRuntime.Detached) {
-            if (!forceRestart && activeBridgeUrl == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
-                existingSession != null && !existingSession.isExited.value &&
-                (current is LocalServerStatus.Running || current is LocalServerStatus.Starting)
-            ) {
-                Log.d(TAG, "[ServerManager] Server session already running, skipping start")
-                return
-            }
-            startDetachedServer(appContext, runtime, forceRestart, existingSession)
-            return
-        }
-
-        val foreground = runtime as LocalBridgeRuntime.Foreground
-        val bridgeUrl = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-        // Verify an untracked owner before replacing its executable inode.
-        val port = java.net.URI(bridgeUrl).port
-        check(port in 1..65535) { "Invalid legacy Bridge port" }
-        if ((existingSession == null || existingSession.isExited.value) && !compatibilityPortFree(port)) {
-            LegacyBridgeRetirement.stopUntrackedTermux(appContext, environment, bridgeUrl)
-            check(withTimeoutOrNull(5_000L) {
-                while (!compatibilityPortFree(port)) delay(250)
-                true
-            } == true) { "Old Bridge still listening; refusing duplicate launch" }
-        }
-        val bridgeUpdated = foreground.syncExecutable()
-        if (!forceRestart && !bridgeUpdated && activeBridgeUrl == bridgeUrl &&
-            existingSession != null && !existingSession.isExited.value &&
-            (current is LocalServerStatus.Running || current is LocalServerStatus.Starting)
-        ) {
-            Log.d(TAG, "[ServerManager] Server session already running with current bridge binary, skipping start")
-            return
-        }
-
-        // a restart or bridge binary update always stops the old bridge gracefully and launches a fresh session
-        if (existingSession != null && !existingSession.isExited.value) {
-            retireServerSession(existingSession, activeBridgeUrl)
-        }
-        try {
-            foreground.prepare()
-        } catch (error: java.io.IOException) {
-            _status.value = LocalServerStatus.Error(error.message ?: "无法准备本地 Bridge。")
-            return
-        }
-        val command = resolveServerCommand(appContext, runtime.executables, bridgeUrl)
-        val sessionRuntime = foreground.environment
-        // Only the bundled, managed foreground bridge is eligible for Skills
-        // retirement. A legacy binary that ignores this flag is detected by
-        // LocalSkillsService's authenticated ownership probe.
-        val retireSkills = rustHostAvailable(appContext) &&
-            (environment is RuntimeEnvironment.Termux || environment is RuntimeEnvironment.IndependentLinux)
-        val bridgeEnvironment = foreground.launchEnvironment +
-            (if (retireSkills) mapOf("AGCLIO_DISABLE_AGENT_SKILLS" to "1") else emptyMap()) +
-            (if ((environment is RuntimeEnvironment.Termux || environment is RuntimeEnvironment.IndependentLinux) && RustClaudeRuntime.acceptsNewChats(appContext))
-                mapOf("AGCLIO_CLAUDE_HANDOFF" to "1", "AGCLIO_CLAUDE_MODE" to "rust") else emptyMap()) +
-            (if (environment is RuntimeEnvironment.Termux) mapOf(
-                "AGCLIO_AGY_HUB_OWNER_DIR" to RustAgyHubRuntime.ownerDirectory(appContext).absolutePath,
-                "AGCLIO_OPENCODE_TERMUX_OWNER" to "1"
-            ) else emptyMap())
-        val launchEnvironment = bridgeEnvironment.entries.joinToString(" ", prefix = "env ", postfix = " ") {
-            "${it.key}='${it.value.replace("'", "'\"'\"'")}'"
-        }
-
-        _status.value = LocalServerStatus.Starting
-
-        val session = withContext(Dispatchers.Main) {
-                LocalPtySession(
-                    id = "server-runner-pty",
-                    initialTitle = "服务器运行器",
-                    context = appContext,
-                    isSsh = false,
-                    initialCommand = "exec $launchEnvironment$command",
-                    execShellAfterCommand = false,
-                    showExitNotice = false,
-                    runtime = sessionRuntime,
-                    initialCols = 80,
-                    initialRows = 24
-                )
-        }
-
-        activeBridgeUrl = bridgeUrl
-        _serverSession.value = session
-        observeBridge(session, "$bridgeUrl/api/health")
-    }
-
-    /** A detached bridge outlives its terminal log session. */
-    @Volatile
-    private var detachedRuntime: LocalBridgeRuntime.Detached? = null
-
-    /**
-     * The Ubuntu chroot: mounts it, puts this app's Linux bridge into it and starts the bridge there detached, so the
-     * exit setting can keep it working while AntiGem is closed. A bridge still running from before (closed with
-     * "Keep running") is kept when it is this app's bridge, so agents at work are not interrupted.
-     * The Server Runner terminal follows the bridge's log.
-     */
-    private suspend fun startDetachedServer(
-        context: Context,
-        runtime: LocalBridgeRuntime.Detached,
-        forceRestart: Boolean,
-        existingSession: LocalPtySession?
-    ) {
-        _status.value = LocalServerStatus.Starting
-        val preparation = runtime.prepare()
-        if (preparation.error != null) {
-            _status.value = LocalServerStatus.Error(preparation.error)
-            return
-        }
-        val bridgeUrl = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-        val healthUrl = "$bridgeUrl/api/health"
-        val command = resolveServerCommand(context, runtime.executables, bridgeUrl)
-        // the running bridge is kept only when it is this app's binary started with the same command (token, ports,
-        // agents): a changed setting must reach the bridge
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val reuse = !forceRestart && !preparation.executableUpdated && preparation.runningPid != null &&
-            prefs.getString(KEY_DETACHED_BRIDGE_COMMAND, null) == command && bridgeHealthy(healthUrl)
-        if (!reuse) {
-            if (preparation.runningPid != null) {
-                // let it stop its agents cleanly; bridge-start ends whatever is left
-                val previousUrl = activeBridgeUrl ?: bridgeUrl
-                requestBridgeShutdown(previousUrl)
-                withTimeoutOrNull(5_000L) { while (bridgeStillUp("$previousUrl/api/health")) delay(250) }
-            }
-            val error = runtime.start(command)
-            if (error != null) {
-                Log.e(TAG, "[ServerManager] Detached bridge startup failed: $error")
-                _status.value = LocalServerStatus.Error(error)
-                return
-            }
-            prefs.edit().putString(KEY_DETACHED_BRIDGE_COMMAND, command).apply()
-        } else {
-            Log.d(TAG, "[ServerManager] Reusing the detached bridge (pid ${preparation.runningPid})")
-        }
-        detachedRuntime = runtime
-        activeBridgeUrl = bridgeUrl
-        existingSession?.let { runCatching { it.close() } }
-        val session = withContext(Dispatchers.Main) {
-            LocalPtySession(
-                id = "server-runner-pty",
-                initialTitle = "服务器运行器",
-                context = context,
-                isSsh = false,
-                initialCols = 80,
-                initialRows = 24,
-                runtime = runtime.environment,
-                bridgeLog = true,
-                showExitNotice = false
-            )
-        }
-        _serverSession.value = session
-        observeBridge(session, healthUrl, detached = true)
-    }
-
-    private fun observeBridge(
-        session: LocalPtySession, healthUrl: String,
-        detached: Boolean = false
-    ) {
-        exitObserverJob?.cancel()
-        exitObserverJob = managerScope.launch {
-            val started = withTimeoutOrNull(30_000L) {
-                while (true) {
-                    if (!detached && session.isExited.value) return@withTimeoutOrNull false
-                    if (bridgeHealthy(healthUrl)) return@withTimeoutOrNull true
-                    delay(300)
-                }
-                @Suppress("UNREACHABLE_CODE")
-                false
-            } == true
-            ensureActive()
-            if (!started) {
-                _status.value = if (!detached && session.isExited.value) {
-                    LocalServerStatus.Stopped(exitCode = session.terminalSession.exitStatus)
-                } else {
-                    LocalServerStatus.Error("桥接服务未能在启动后通过健康检查")
-                }
-                return@launch
-            }
-            _status.value = LocalServerStatus.Running()
-            if (!detached) {
-                session.isExited.first { it }
-                _status.value = LocalServerStatus.Stopped(exitCode = session.terminalSession.exitStatus)
-                return@launch
-            }
-            var misses = 0
-            while (misses < 3) {
-                delay(10_000)
-                misses = if (bridgeStillUp(healthUrl)) 0 else misses + 1
-            }
-            _status.value = LocalServerStatus.Stopped()
-        }
-    }
+    @Volatile private var detachedRuntime: LocalBridgeRuntime.Detached? = null
 
     /** The underlying environment stopped and took its detached bridge with it. */
     fun onRuntimeStopped(environmentId: String) {
@@ -1124,17 +822,6 @@ object LocalServerManager {
             RuntimeBridgeHooks.fastHttpClient().newCall(req).execute().close()
         } catch (_: Exception) {
         }
-    }
-
-    private fun bridgeHealthy(healthUrl: String): Boolean = try {
-        RuntimeBridgeHooks.fastHttpClient().newCall(Request.Builder().url(healthUrl).get().build()).execute().use { it.isSuccessful }
-    } catch (_: Exception) {
-        false
-    }
-
-    private suspend fun retireServerSession(session: LocalPtySession, bridgeUrl: String?) {
-        _status.value = LocalServerStatus.Starting
-        stopForegroundServer(session, bridgeUrl)
     }
 
     private suspend fun stopForegroundServer(session: LocalPtySession?, bridgeUrl: String?) {

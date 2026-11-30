@@ -9,7 +9,6 @@ import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -47,20 +46,18 @@ internal fun OpenCodeNativePluginsPanel(backend: OpenCodeChatBackend) {
         if (!busy) reload()
     }
     SettingsContentCard {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("OpenCode 原生插件", style = AntiGemDesign.typography.rowTitle)
-                Text(inventory?.directory ?: "当前选中的工作区", style = AntiGemDesign.typography.rowSubtitle)
-            }
-            DsButton(text = "刷新", kind = DsButtonKind.TEXT, enabled = !busy,
-                onClick = { scope.launch { reload() } })
-            if (inventory?.canCheck == true) DsButton(text = "检查更新", kind = DsButtonKind.TEXT,
-                enabled = !busy, onClick = { scope.launch { reload(checkUpdates = true) } })
-        }
-        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+        DsSectionHeader("OpenCode 原生插件", subtitle = inventory?.directory ?: "当前选中的工作区")
+        DsActionGroup(actions = buildList {
+            add(DsAction("刷新", { scope.launch { reload() } }, DsButtonKind.TEXT, enabled = !busy,
+                leadingIcon = DsRoundedIcons.Refresh))
+            if (inventory?.canCheck == true) add(DsAction("检查更新", { scope.launch { reload(checkUpdates = true) } },
+                DsButtonKind.SECONDARY, enabled = !busy))
+        })
+        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (busy) DsLoadingRow(label = "正在与 OpenCode 同步插件…")
         val items = inventory?.entries
-        if (items?.isEmpty() == true) Text("当前没有原生插件", style = AntiGemDesign.typography.rowSubtitle)
+        if (!busy && items?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Extensions,
+            title = "当前没有原生插件", kind = DsEmptyStateKind.INLINE)
         items.orEmpty().forEachIndexed { index, plugin ->
             if (index > 0) DsHairlineDivider()
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -81,13 +78,17 @@ internal fun OpenCodeNativePluginsPanel(backend: OpenCodeChatBackend) {
                         plugin.state == "active" -> "已加载"
                         else -> plugin.state
                     }
-                    Text(listOfNotNull(source, plugin.version, status).joinToString(" · "),
-                        style = AntiGemDesign.typography.rowSubtitle)
+                    Text(listOfNotNull(source, plugin.version).joinToString(" · "), style = AntiGemDesign.typography.rowSubtitle)
+                    DsStatusPill(label = status, tone = when {
+                        plugin.state == "failed" -> DsStatusTone.DANGER
+                        plugin.outdated -> DsStatusTone.WARNING
+                        plugin.state == "active" && !plugin.updating -> DsStatusTone.SUCCESS
+                        else -> DsStatusTone.NEUTRAL
+                    })
                     if (plugin.features.isNotEmpty()) Text(plugin.features.joinToString(" · "),
                         style = AntiGemDesign.typography.rowSubtitle)
                     plugin.failure?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error)
+                        DsHintBanner(text = it, tone = DsStatusTone.DANGER)
                     }
                 }
                 if (inventory?.canUpdate == true && plugin.sourceType == "package" && plugin.outdated && !plugin.updating) {

@@ -30,11 +30,12 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
         var selected by remember { mutableStateOf<AgyHubTerminals.Terminal?>(null) }
         var busy by remember { mutableStateOf(false) }
         var notice by remember { mutableStateOf<String?>(null) }
+        var noticeTone by remember { mutableStateOf(DsStatusTone.WARNING) }
         suspend fun reload() {
             snapshot = null
             try { snapshot = AgyHubTerminals.list(conversationId, endpoint).getOrThrow() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { notice = "原生终端列表不可用；不能判断当前是否有终端。" }
+            catch (_: Exception) { noticeTone = DsStatusTone.WARNING; notice = "原生终端列表不可用；不能判断当前是否有终端。" }
         }
         fun operation(action: suspend () -> Unit) {
             if (busy) return
@@ -55,12 +56,13 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                 }
                 Text("仅显示 Hub 明确归属于当前会话的终端，不管理 Android 独立终端及其他 Agent。",
                     style = AntiGemDesign.typography.rowSubtitle)
-                notice?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+                if (busy) DsLoadingRow(label = "等待原生终端确认…")
+                notice?.let { DsHintBanner(text = it, tone = noticeTone) }
                 if (!busy && snapshot?.terminals?.isEmpty() == true) {
                     DsEmptyState(icon = DsRoundedIcons.Terminal, title = "未返回可确认归属的终端", kind = DsEmptyStateKind.INLINE)
                 }
                 snapshot?.let { state ->
-                    if (state.omitted > 0) DsHintBanner(text = "另有 "+state.omitted+" 项归属不明确或超限，未列入管理。")
+                    if (state.omitted > 0) DsHintBanner(text = "另有 "+state.omitted+" 项归属不明确或超限，未列入管理。", tone = DsStatusTone.WARNING)
                     state.terminals.forEach { terminal ->
                         DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -68,7 +70,8 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                                 SelectionContainer { Text(terminal.cwd, style = AntiGemDesign.typography.rowSubtitle) }
                                 Text(terminal.pid?.let { "PID: $it" } ?: "PID 未提供",
                                     style = AntiGemDesign.typography.rowSubtitle)
-                                DsButton(text = "关闭终端", kind = DsButtonKind.OUTLINE,
+                                if (terminal.pid == null || terminal.createdAt == null) DsHintBanner(text = "原生终端身份不完整，无法安全关闭。")
+                                DsButton(text = "关闭终端", kind = DsButtonKind.DANGER,
                                     enabled = !busy && terminal.pid != null && terminal.createdAt != null,
                                     modifier = Modifier.fillMaxWidth(), onClick = { selected = terminal })
                             }
@@ -88,11 +91,14 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                         try {
                             val result = AgyHubTerminals.close(current, terminal).getOrThrow()
                             snapshot = result.snapshot
-                            if (result.stillListed) notice = "关闭请求已返回，终端仍在原生列表中，请刷新确认。"
+                            noticeTone = if (result.stillListed) DsStatusTone.WARNING else DsStatusTone.SUCCESS
+                            notice = if (result.stillListed) "关闭请求已返回，终端仍在原生列表中，请刷新确认。"
+                                else "已重新核对原生列表，目标终端不再列出。"
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) {
                             // Close may already have committed. Refresh, never retry automatically.
                             reload()
+                            noticeTone = DsStatusTone.WARNING
                             notice = "关闭结果未确认，请核对原生列表。"
                         }
                     }
