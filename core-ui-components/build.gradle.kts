@@ -40,7 +40,6 @@ dependencies {
     api(project(":core-ui-theme"))
     api(project(":core-ui-resources"))
     api(project(":core-designsystem"))
-    api(project(":core-navigation"))
 
     implementation(project(":core-engine"))
     implementation(project(":core-prefs"))
