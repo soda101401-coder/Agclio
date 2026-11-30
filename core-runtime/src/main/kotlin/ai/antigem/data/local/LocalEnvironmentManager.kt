@@ -1019,6 +1019,11 @@ $builtInCase            |    *)
         val backupDir = File(appContext.filesDir, "usr.rollback")
         var swappedFromBackup = false
         var extractionLease: java.io.Closeable? = null
+        var configurationLease: java.io.Closeable? = null
+        fun releaseConfigurationLease() {
+            configurationLease?.close()
+            configurationLease = null
+        }
 
         if (backupDir.exists()) {
             _installerState.value = LocalInstallerState.Error(
@@ -1834,10 +1839,13 @@ $builtInCase            |    *)
                 swappedFromBackup = true
             }
 
-            // Package hooks and shell verification launch their own processes.
-            // Release exclusive extraction ownership before entering that phase.
+            // Package hooks launch supervised children and cannot run under
+            // the exclusive extraction lock. Hold shared lifetime ownership
+            // for the entire configuration/verification phase, not just each
+            // subprocess, so another maintenance request cannot replace usr.
             extractionLease?.close()
             extractionLease = null
+            configurationLease = LinuxEnvironmentLease.useTermux(appContext)
 
             // STEP 3: Configure Shell Profiles & Environment
             log("Configuring shell profiles (.bashrc) and directory permissions...")
@@ -1865,6 +1873,7 @@ $builtInCase            |    *)
             if (installedSize < 5 * 1024 * 1024L) {
                 val errorMsg = appContext.getString(R.string.notification_rootfs_verify_size, installedSizeStr)
                 log("❌ $errorMsg")
+                releaseConfigurationLease()
                 if (swappedFromBackup && rollbackInstalledPrefix(appContext, prefixDir, backupDir)) {
                     log("↩ Rolled back to previous working usr/ after size check failure")
                 } else if (!hadExistingInstall) {
@@ -1888,6 +1897,7 @@ $builtInCase            |    *)
             if (testRes.exitCode != 0 || !testRes.output.lineSequence().any { it.trim() == "GEMINI_LOCAL_TOOLS_OK" }) {
                 val errorMsg = appContext.getString(R.string.notification_rootfs_verify_shell_failed, testRes.output)
                 log("❌ $errorMsg")
+                releaseConfigurationLease()
                 if (swappedFromBackup && rollbackInstalledPrefix(appContext, prefixDir, backupDir)) {
                     log("↩ Rolled back to previous working usr/ after shell verification failure")
                 } else if (!hadExistingInstall) {
@@ -1901,10 +1911,14 @@ $builtInCase            |    *)
                 return@withContext false
             }
 
-            // New environment verified: remove rollback backup
+            // The verified prefix is committed. Do not attempt rollback
+            // from a backup whose cleanup may have already started.
+            releaseConfigurationLease()
             if (swappedFromBackup && backupDir.exists()) {
-                backupDir.deleteRecursively()
                 swappedFromBackup = false
+                if (!withTermuxPrefixMaintenance(appContext) { backupDir.deleteRecursively() }) {
+                    log("⚠ Verified Termux environment; previous usr.rollback retained because cleanup could not complete.")
+                }
             }
 
             // Installation is complete. Publish a changed local runtime only
@@ -1950,6 +1964,7 @@ $builtInCase            |    *)
 
         } catch (e: Exception) {
             Log.e(TAG, "Failed to install local tools: ${e.message}", e)
+            releaseConfigurationLease()
             if (stagingDir.exists()) {
                 stagingDir.deleteRecursively()
             }
@@ -1968,7 +1983,7 @@ $builtInCase            |    *)
             if (e is CancellationException) throw e
             return@withContext false
         } finally {
-            extractionLease?.close()
+            try { releaseConfigurationLease() } finally { extractionLease?.close() }
         }
     }
 
