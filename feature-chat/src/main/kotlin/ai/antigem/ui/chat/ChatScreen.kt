@@ -664,7 +664,6 @@ fun ChatScreen(
         }
             .distinctUntilChanged()
             .collectLatest { (key, expectedVersion, value) ->
-                if (value.text.isNotEmpty()) viewModel.onUserStartedTyping()
                 delay(180L)
                 if (key == activeConversationKey) {
                     viewModel.setDraftIfVersionMatches(key, value, expectedVersion)

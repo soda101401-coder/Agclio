@@ -176,13 +176,13 @@ class PaseoChatBackend(
     private var slashCommandsJob: Job? = null
     private val selection get() = _connectionConfig.value.selection
     private var currentId: String? = null
-    private val timelineById = ConcurrentHashMap<String, List<ChatMessage>>()
     private class TimelineReplica {
         var position: PaseoTimelinePosition? = null
         var generation = 0L
         var recovering = false
         var revision = 0L
         var publishedRevision = -1L
+        @Volatile var publishedMessages: List<ChatMessage> = emptyList()
         val messages = mutableListOf<ChatMessage>()
         val pending = ArrayDeque<PaseoTimelineRow>()
     }
@@ -372,8 +372,7 @@ class PaseoChatBackend(
             turnPhases.value = emptyMap()
             _activities.value = emptyMap()
             _runningAgentIds.value = emptySet()
-            timelineById.clear()
-            timelineReplicas.clear()
+                timelineReplicas.clear()
             currentId = null
             if (store.currentConversation.value?.paseo == true) {
                 store.currentConversation.value = null
@@ -745,7 +744,7 @@ class PaseoChatBackend(
         val conv = _conversations.value.firstOrNull { it.id == id } ?: return
         currentId = id
         store.currentConversation.value = conv
-        store.messages.value = timelineById[id].orEmpty()
+        store.messages.value = timelineReplicas[id]?.publishedMessages.orEmpty()
         scope.launch {
             try {
                 client.request("agent.timeline.set_subscription.request", JSONObject().put("agentIds", JSONArray(listOf(id))))
@@ -1131,7 +1130,7 @@ class PaseoChatBackend(
 
     suspend fun loadMessages(id: String): List<ChatMessage> {
         refreshTimeline(id)
-        return timelineById[id].orEmpty()
+        return timelineReplicas[id]?.publishedMessages.orEmpty()
     }
 
     fun rename(id: String, title: String) {
@@ -1552,7 +1551,7 @@ class PaseoChatBackend(
             val text = row.item.optString("text")
             _submissions.value.values.firstOrNull {
                 it.conversationId == id && (it.id == clientId || (clientId.isBlank() && it.initial && it.text == text))
-            }?.attachments ?: timelineById[id]?.firstOrNull { it.id == clientId || it.id == messageId }?.attachments.orEmpty()
+            }?.attachments ?: timelineReplicas[id]?.publishedMessages?.firstOrNull { it.id == clientId || it.id == messageId }?.attachments.orEmpty()
         } else emptyList()
         projectPaseoRow(messages, id, row, live, attachments)
     }
@@ -1564,7 +1563,7 @@ class PaseoChatBackend(
             if (replica.publishedRevision == replica.revision) return
             replica.publishedRevision = replica.revision
             val messages = replica.messages.toList()
-            timelineById[id] = messages
+            replica.publishedMessages = messages
             if (store.currentConversation.value?.id == id) store.messages.value = messages
             if (_submissions.value.values.any { it.conversationId == id }) {
                 val echoed = messages.asSequence().filter { it.role == MessageRole.USER }.map { it.id }.toSet()

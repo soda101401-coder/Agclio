@@ -574,9 +574,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return true
     }
 
-    fun onUserStartedTyping() {
-        if (!isAcpActive && !isPaseoActive) agyBackend.onUserStartedTyping()
-    }
     fun startNewChat() = startNewChat(
         newChatAgent.value.takeIf { it in enabledAgents.value }
             ?: if (AgentKind.AGY in enabledAgents.value) AgentKind.AGY else enabledAgents.value.firstOrNull() ?: AgentKind.AGY

@@ -903,9 +903,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return conversation
     }
 
-    override fun controls(conversationId: String) = stateOrNull(conversationId)?.mapControls(
-        stateOrNull(conversationId)?.connected == true,
-    )?.controls?.let { controls ->
+    override fun controls(conversationId: String) = stateOrNull(conversationId)?.let { state ->
+        state.mapControls(state.connected).controls
+    }?.let { controls ->
         if (executionUnavailable(conversationId) == null) controls else controls.copy(canSend = false)
     }
 

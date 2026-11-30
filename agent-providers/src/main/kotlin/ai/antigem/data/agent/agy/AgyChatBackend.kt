@@ -653,13 +653,6 @@ class AgyChatBackend(
         }
     }.stateIn(backendScope, SharingStarted.Eagerly, ai.antigem.data.remote.BridgeConnectionState.CONNECTING)
 
-    private var currentConvPage = 1
-    private var hasMoreConversations = false
-
-    private var lastPrewarmedConvId: String? = null
-    private var lastPrewarmedModelId: String? = null
-    private var lastPrewarmedProjectPath: String? = null
-
     private var streamingJob: Job? = null
     private var persistentStreamJob: Job? = null
     @Volatile private var activeStreamConversationId: String? = null
@@ -1128,14 +1121,6 @@ class AgyChatBackend(
                 httpBaseUrl = httpUrl
             )
         }
-    }
-
-    fun onUserStartedTyping() {
-        // No-op: agy --hub manages models dynamically without prewarm
-    }
-
-    private fun checkPrewarmCandidate(conv: Conversation) {
-        // Official agy --hub manages models dynamically without prewarm
     }
 
     override fun startNewChat() {
