@@ -1572,6 +1572,11 @@ object LocalTerminalManager {
                 }
             }
             return localCreation.withLock {
+                if (runtime is RuntimeEnvironment.Termux && hostedRecords.isEmpty() &&
+                    _sessions.value.isEmpty() && recovered != null && recovered.isEmpty() &&
+                    RustTerminalRuntime.persistentAvailable(runtime)) {
+                    withContext(Dispatchers.IO) { RustTerminalRuntime.ensurePersistentServer(runtime) }
+                }
                 withPreparedLinux(app, runtime.takeIf { hostedRecords.isEmpty() && _sessions.value.isEmpty() },
                     null, null) { prepared ->
                 if (_sessions.value.isNotEmpty()) return@withPreparedLinux _sessions.value
@@ -2015,6 +2020,9 @@ object LocalTerminalManager {
                 ) RustTerminalRuntime.newId() else null
                 try {
                     localCreation.withLock {
+                    if (persistentId != null && runtime is RuntimeEnvironment.Termux) {
+                        withContext(Dispatchers.IO) { RustTerminalRuntime.ensurePersistentServer(runtime) }
+                    }
                     withPreparedLinux(context.applicationContext, runtime, workingDir, initialCommand) { prepared ->
                     val newSession = LocalPtySession(
                     id = persistentId?.let { "session-$it" } ?: "session-$nextWinIndex-${java.util.UUID.randomUUID()}",
