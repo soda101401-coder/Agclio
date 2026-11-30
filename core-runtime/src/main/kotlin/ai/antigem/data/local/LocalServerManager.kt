@@ -776,6 +776,35 @@ object LocalServerManager {
                 }
                 TermuxBridgeAssets.retireVerifiedUnpackedBridge(context)
             }
+            // Independent Linux used a read-only mapping of the app's shared
+            // Linux executable. An absent APK asset does not prove that the
+            // mapped process exited. Do not signal or delete an unverified owner.
+            val runtime = RuntimeEnvironments.current(context)
+            if (nativeAvailable && runtime is RuntimeEnvironment.IndependentLinux &&
+                context.assets.list("bin")?.let { "agy_ide_bridge_linux.xz" !in it } == true) {
+                check(activeBridgeUrl == null && detachedRuntime == null &&
+                    _serverSession.value?.isExited?.value != false) { "旧 Linux Bridge 仍有受管会话。" }
+                val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
+                check(port in 1..65535 && compatibilityPortFree(port)) {
+                    "旧 Linux Bridge 端口仍被占用，不能确认退役。"
+                }
+                val installed = File(context.filesDir.canonicalFile, "chroot/agy_ide_bridge_linux")
+                check(File("/proc").listFiles() != null) { "无法核查旧 Linux Bridge 进程。" }
+                for (entry in AppRuntimeProcesses.list()) {
+                    val exe = File("/proc/${entry.pid}/exe")
+                    val target = runCatching { android.system.Os.readlink(exe.absolutePath) }.getOrNull()
+                        ?.substringBefore(" (deleted)")
+                    val argv0 = entry.title()?.substringBefore('\u0000')
+                    val sameInode = runCatching {
+                        java.nio.file.Files.isSameFile(exe.toPath(), installed.toPath())
+                    }.getOrDefault(false)
+                    check(!sameInode && target != installed.absolutePath &&
+                        target != LinuxEnvironmentManager.GUEST_BRIDGE &&
+                        argv0 != LinuxEnvironmentManager.GUEST_BRIDGE) {
+                        "旧 Linux Bridge 仍在运行，请先确认旧进程退出。"
+                    }
+                }
+            }
             if (localAgyEnabled(context)) {
                 if (forceRestart || agyHubPreviewBinding == null || agyHubPreviewStatus.value.phase in
                     setOf(AgyHubPreviewPhase.EXITED, AgyHubPreviewPhase.FAILED, AgyHubPreviewPhase.STOPPED)) {
