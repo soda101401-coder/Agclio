@@ -932,7 +932,6 @@ fun LocalTerminalContent(
                                     },
                                     onLongClick = {
                                         LocalTerminalManager.createNewSession(context, forceShell = "bash")
-                                        AppToastHelper.showToast("已创建 Bash 会话", ChatToastType.SUCCESS)
                                         isTabsMenuExpanded = false
                                     }
                                 )
