@@ -720,7 +720,6 @@ pub async fn content_search(State(state): State<FsState>, Query(q): Query<Conten
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UploadReq
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadReq {
@@ -832,7 +831,6 @@ pub async fn fs_browse(State(state): State<FsState>, Query(q): Query<PathQuery>)
     })).into_response()
 }
 
-pub async fn fs_stat
 pub async fn fs_stat(State(state): State<FsState>, Query(q): Query<PathQuery>) -> Response {
     let Some(input)=q.path else{return StatusCode::BAD_REQUEST.into_response()};
     let root=match state.projects_dir.canonicalize(){Ok(root)=>root,Err(error)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
@@ -869,7 +867,6 @@ pub async fn fs_stat(State(state): State<FsState>, Query(q): Query<PathQuery>) -
 }
 
 #[derive(Deserialize)]
-pub struct MkdirReq
 #[derive(Deserialize)]
 pub struct MkdirReq {
     pub path: String,

@@ -353,7 +353,6 @@ pub async fn git_branches(Query(q): Query<ProjectQuery>) -> Response {
     Json(json!({"success":true,"branches":branches})).into_response()
 }
 
-pub async fn git_checkout
 pub async fn git_checkout(Json(req): Json<GitActionReq>) -> Response {
     if req.branch.trim().is_empty() || req.branch.starts_with('-') {
         return (
@@ -571,7 +570,6 @@ pub async fn git_log(Query(q): Query<GitLogQuery>) -> Response {
 }
 
 #[derive(Deserialize)]
-pub struct GitCommitQuery
 #[derive(Deserialize)]
 pub struct GitCommitQuery {
     pub project: String,
