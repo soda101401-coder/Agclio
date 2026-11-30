@@ -309,7 +309,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onNavigateToFiles: (() -> Unit)?,
     onOpenSkills: (() -> Unit)? = null,
     onOpenMcp: (() -> Unit)? = null,
-    onOpenNativeCli: (() -> Unit)? = null
+    onOpenNativeCli: (() -> Unit)? = null,
+    onOpenNativeChildren: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -447,7 +448,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onOpenWorkspace = { onOpenAttachFromFiles() },
             onOpenSkills = onOpenSkills,
             onOpenMcp = onOpenMcp,
-            onOpenNativeCli = onOpenNativeCli
+            onOpenNativeCli = onOpenNativeCli,
+            onOpenNativeChildren = onOpenNativeChildren
         )
     }
 
