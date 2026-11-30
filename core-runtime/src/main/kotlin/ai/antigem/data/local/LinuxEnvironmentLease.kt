@@ -15,12 +15,15 @@ import java.nio.file.StandardOpenOption.WRITE
 
 /** JVM fcntl locks, not PRoot-Distro flock or Rust session lease files.
  * One channel per inode per process (closing any fcntl descriptor can release
- * process locks). The process-owner lock temporarily excludes other launch
- * processes while shared component projection is still process-local.
+ * process locks). Execution owners share owner/use; maintenance holds both
+ * exclusively. Each durable ticket has an independent live-owner POSIX lock.
  * Unknown persisted execution tickets fail closed after process death. */
 internal object LinuxEnvironmentLease {
     private val lock = Any()
     private val holders = mutableMapOf<File, Holder>()
+    // Never reopen a ticket inode locked in this JVM. Closing ANY descriptor
+    // for it would release its POSIX lock. Read local metadata from this map.
+    private val liveTickets = mutableMapOf<java.nio.file.Path, Ticket>()
 
     private class Holder(val use: HeldLock, val owner: HeldLock?, val exclusive: Boolean,
         val tickets: MutableSet<String> = mutableSetOf(), var refs: Int = 1)
@@ -73,6 +76,7 @@ internal object LinuxEnvironmentLease {
 
     class Use internal constructor(private val directory: File, private val ticket: String) : Closeable {
         private var armed = false
+        private var ticketLock: HeldLock? = null
         private var closed = false
         internal fun supervisorUseLock(): File = synchronized(lock) {
             check(!closed)
@@ -83,13 +87,24 @@ internal object LinuxEnvironmentLease {
             check(!closed && !armed)
             require(transport == "stdio" || transport == "pty")
             require(recordId.matches(Regex("[0-9a-f]{32}")))
+            require(executor in setOf("proot", "crest"))
+            check(unconfirmed(directory).isEmpty()) { "Unconfirmed prior execution; recover before launch" }
             val path = File(directory, ticket).toPath()
-            FileChannel.open(path, setOf(CREATE_NEW, WRITE, NOFOLLOW_LINKS)).use { channel ->
+            val channel = FileChannel.open(path, setOf(CREATE_NEW, READ, WRITE, NOFOLLOW_LINKS))
+            try {
+                val held = channel.tryLock() ?: throw IOException("Cannot claim execution ticket")
+                ticketLock = HeldLock(channel, held)
                 val data = java.nio.ByteBuffer.wrap("$transport\n$recordId\n$executor\n".toByteArray())
                 while (data.hasRemaining()) channel.write(data)
                 channel.force(true)
+                liveTickets[path] = Ticket(transport, recordId, executor)
+                armed = true
+            } catch (failure: Exception) {
+                // Even a partial ticket is preserved and cannot be admitted as
+                // a live execution. Do not reopen or remove it on uncertainty.
+                try { ticketLock?.close() ?: channel.close() } finally { ticketLock = null }
+                throw failure
             }
-            armed = true
         }
         /** Only call after the Rust supervisor has exited and its terminal
          * status matches. A 125 exit is reserved/ambiguous and not proof. */
@@ -104,7 +119,11 @@ internal object LinuxEnvironmentLease {
             closed = true
             val holder = checkNotNull(holders[directory])
             holder.tickets.remove(ticket)
-            release(directory, holder)
+            liveTickets.remove(File(directory, ticket).toPath())
+            try { ticketLock?.close() } finally {
+                ticketLock = null
+                release(directory, holder)
+            }
         }
     }
 
@@ -131,15 +150,15 @@ internal object LinuxEnvironmentLease {
         val ticket = "execution-" + java.util.UUID.randomUUID().toString()
         if (existing != null) {
             check(!existing.exclusive) { "Environment maintenance is active" }
-            check(outstanding(dir).all { it in existing.tickets }) { "Unconfirmed prior execution; maintenance/reuse requires verification" }
+            check(unconfirmed(dir).isEmpty()) { "Unconfirmed prior execution; maintenance/reuse requires verification" }
             existing.refs++
             existing.tickets.add(ticket)
         } else {
-            val owner = acquire(File(dir, "owner.lock"), false)
+            val owner = acquire(File(dir, "owner.lock"), true)
             var use: HeldLock? = null
             try {
                 use = acquire(File(dir, "use.lock"), true)
-                check(outstanding(dir).isEmpty()) { "Unconfirmed prior execution; maintenance/reuse requires verification" }
+                check(unconfirmed(dir).isEmpty()) { "Unconfirmed prior execution; maintenance/reuse requires verification" }
                 holders[dir] = Holder(use, owner, false, mutableSetOf(ticket))
             } catch (failure: Exception) {
                 try { use?.close() } finally { owner.close() }
@@ -188,14 +207,25 @@ internal object LinuxEnvironmentLease {
         val local = holders[dir]
         if (local != null) return@synchronized Admission(
             if (local.exclusive) "MAINTENANCE" else "IN_USE",
-            outstanding(dir).sorted().filterNot { it in local.tickets })
+            unconfirmed(dir))
         // Never open a second fcntl descriptor for a lock held in this process.
         // Contended listings are advisory; only a listing under both exclusive
         // locks can prove that no unconfirmed ticket remains. A pre-lock
         // listing could miss a ticket armed by a process that then exited.
         val owner = try { acquire(File(dir, "owner.lock"), false) }
         catch (_: Exception) {
-            return@synchronized Admission("IN_USE_OR_MAINTENANCE", outstanding(dir).sorted())
+            // A foreign shared owner is not maintenance. Acquire a compatible
+            // read admission briefly to distinguish the two, without claiming
+            // an idle state or stopping any execution.
+            return@synchronized try {
+                acquire(File(dir, "owner.lock"), true).use {
+                    acquire(File(dir, "use.lock"), true).use {
+                        Admission("IN_USE", unconfirmed(dir))
+                    }
+                }
+            } catch (_: Exception) {
+                Admission("IN_USE_OR_MAINTENANCE", outstanding(dir).sorted())
+            }
         }
         try {
             val use = try { acquire(File(dir, "use.lock"), false) }
@@ -210,7 +240,34 @@ internal object LinuxEnvironmentLease {
     }
 
     private data class Ticket(val transport: String, val id: String, val executor: String)
+
+    /** A valid foreign ticket is live only while its exact inode is locked
+     * by another JVM. A released lock is never cleanup proof; native recovery
+     * still needs an inactive session lease and outer-supervisor attestation.
+     * A concurrent creation may be rejected transiently before its write is
+     * complete, but must not be mistaken for a live valid ticket. */
+    private fun unconfirmed(directory: File): List<String> = outstanding(directory).sorted().filter { name ->
+        val path = File(directory, name).toPath()
+        if (path in liveTickets) return@filter false
+        if (Files.notExists(path, NOFOLLOW_LINKS)) return@filter false
+        val live = runCatching {
+            require(name.matches(Regex("execution-[0-9a-f-]{36}")) && Files.isRegularFile(path, NOFOLLOW_LINKS))
+            FileChannel.open(path, setOf(READ, WRITE, NOFOLLOW_LINKS)).use { channel ->
+                val acquired = channel.tryLock()
+                if (acquired != null) {
+                    acquired.release()
+                    false
+                } else {
+                    readTicket(path) // malformed locked tickets are still unknown
+                    true
+                }
+            }
+        }.getOrDefault(false)
+        !live && !Files.notExists(path, NOFOLLOW_LINKS)
+    }
+
     private fun readTicket(path: java.nio.file.Path): Ticket {
+        synchronized(lock) { liveTickets[path]?.let { return it } }
         require(path.fileName.toString().matches(Regex("execution-[0-9a-f-]{36}")) &&
             Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) in 1..512)
         val lines = Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(513).decodeToString().lines() }

@@ -1731,7 +1731,7 @@ object LocalTerminalManager {
         policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) =
         openLinuxHostTerminal(context, distro, policy, persistent = false)
 
-    /** Opt-in while the environment owner lease is exclusive across processes. */
+    /** Explicit persistent session; shares the same environment use lease as Agent stdio. */
     fun openPersistentLinuxTerminal(context: Context, distro: LinuxTerminalRuntime,
         policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) {
         if (!RustProcessRuntime.packaged(context.applicationContext)) return

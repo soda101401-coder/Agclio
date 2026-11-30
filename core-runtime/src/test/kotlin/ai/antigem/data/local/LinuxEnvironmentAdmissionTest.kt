@@ -26,6 +26,25 @@ class LinuxEnvironmentAdmissionTest {
         assertTrue(runCatching { LinuxEnvironmentLease.maintenanceDirectory(dir).close() }.isFailure)
     }
 
+    @Test fun concurrentLocalOwnersRetainIndependentTickets() {
+        val dir = temporary.newFolder("lease")
+        val first = LinuxEnvironmentLease.useDirectory(dir)
+        val second = LinuxEnvironmentLease.useDirectory(dir)
+        try {
+            first.arm("stdio", "3".repeat(32), "proot")
+            second.arm("pty", "4".repeat(32), "proot")
+            assertEquals("IN_USE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+            assertTrue(LinuxEnvironmentLease.admissionDirectory(dir).tickets.isEmpty())
+            assertTrue(runCatching { LinuxEnvironmentLease.maintenanceDirectory(dir).close() }.isFailure)
+            first.complete(true)
+            assertEquals("IN_USE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+        } finally {
+            first.close()
+            second.complete(true)
+        }
+        assertEquals("IDLE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+    }
+
     @Test fun confirmedCleanupAllowsNewOwnerAndMaintenance() {
         val dir = temporary.newFolder("lease")
         val lease = LinuxEnvironmentLease.useDirectory(dir)
