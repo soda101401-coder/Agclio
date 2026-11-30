@@ -728,6 +728,9 @@ port = int(sys.argv[5])
 secret = os.environ["OPENCODE_PASSWORD"]
 assert secret == os.environ["OPENCODE_SERVER_PASSWORD"]
 assert os.environ["OPENCODE_DISABLE_AUTOUPDATE"] == "1"
+from pathlib import Path
+assert Path(os.environ["OPENCODE_CONFIG"]) == Path.home() / ".antigem_bridge/opencode/opencode.json"
+assert Path(os.environ["OPENCODE_CONFIG"]).is_file()
 expected = "Basic " + base64.b64encode(("opencode:" + secret).encode()).decode()
 class API(BaseHTTPRequestHandler):
     def log_message(self, *_): pass
@@ -738,7 +741,11 @@ class API(BaseHTTPRequestHandler):
             return
         if self.path == "/api/fixture/exit":
             os._exit(0)
-        result = json.dumps({"version":"2.1.3","pid":os.getpid(),"urls":[],"paths":{}}).encode()
+        if self.path == "/api/credential":
+            result = json.dumps({"data":[{"id":"fixture","integrationID":"test","label":"Test","active":True,
+                "value":{"type":"oauth","accessToken":"private-fixture"}}]}).encode()
+        else:
+            result = json.dumps({"version":"2.1.3","pid":os.getpid(),"urls":[],"paths":{}}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(result)))
@@ -754,7 +761,37 @@ ThreadingHTTPServer(("127.0.0.1", port), API).serve_forever()
                        env=dict(os.environ, HOME=directory)) as (port, process):
                 assert request(port, "/api/opencode/status")[0] == 401
                 caps = json.loads(request(port, "/api/status", auth)[2])["capabilities"]
-                assert "opencode-owned-v1" in caps
+                assert "opencode-owned-v1" in caps and "opencode-remote-config-v1" in caps
+                from fcntl import flock, LOCK_EX, LOCK_NB
+                with (root / ".antigem_bridge/.opencode-owner.lock").open("r+") as owner:
+                    try:
+                        flock(owner, LOCK_EX | LOCK_NB)
+                    except BlockingIOError:
+                        pass
+                    else:
+                        raise AssertionError("OpenCode config ownership not held")
+                def config(action, id="", value=None, **scope):
+                    code, _, raw = request(port, "/api/opencode/config", {**auth,"Content-Type":"application/json"},
+                        "POST", json.dumps({"action":action,"id":id,"value":value,**scope}))
+                    return code, json.loads(raw)
+                assert config("providers.list")[0] == 200
+                assert config("providers.list", distro="ubuntu")[0] == 400
+                assert config("owner.release")[0] == 400
+                code, saved = config("providers.add", value={"id":"fixture","name":"Fixture","base_url":"https://example.invalid/v1",
+                    "kind":"openai","api_key":"private-fixture","models":[{"id":"demo"}]})
+                assert code == 200 and "private-fixture" not in json.dumps(saved)
+                provider_id = saved["provider"]["id"]
+                overlay = root / ".antigem_bridge/opencode/opencode.json"
+                assert json.loads(overlay.read_text())["providers"][provider_id]["settings"]["apiKey"] == "private-fixture"
+                assert config("mcp.put", "fixture", {"type":"local","command":["/bin/true"]})[0] == 200
+                assert "fixture" in config("mcp.list")[1]["servers"]
+                assert config("mcp.delete", "fixture")[0] == 200
+                assert config("providers.delete", provider_id)[0] == 200
+                code, _, raw = request(port, "/api/opencode/credentials", auth)
+                assert code == 200 and "private-fixture" not in raw.decode() and json.loads(raw)["credentials"][0]["type"] == "oauth"
+                code, _, raw = request(port, "/api/opencode/oauth-callback", {**auth,"Content-Type":"application/json"},
+                    "POST", json.dumps({"url":f"http://127.0.0.1:{port}/callback?code=fixture"}))
+                assert code == 409
                 code, _, raw = request(port, "/api/opencode/status", auth)
                 assert code == 200 and json.loads(raw)["running"]
                 code, _, raw = request(port, "/api/opencode/x/info", auth)
