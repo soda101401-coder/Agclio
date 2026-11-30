@@ -1,12 +1,13 @@
 //! Staged Claude Code stream-json transport in the existing authenticated host.
 //! Runtime Core owns each process tree. The CLI owns tools, permissions and transcripts.
 use axum::{
-    extract::{DefaultBodyLimit, Path, Query, State},
+    extract::{ws::{Message, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
+use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -28,6 +29,7 @@ const MAX_FRAME: usize = 8 * 1024 * 1024;
 const MAX_REPLAY: usize = 16 * 1024 * 1024;
 const MAX_SESSIONS: usize = 8;
 const MAX_PENDING: usize = 256;
+const MAX_PROMPTS: usize = 16384;
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn generation() -> u64 {
@@ -56,6 +58,8 @@ struct Launch {
     model: Option<String>,
     permission_mode: Option<String>,
     effort: Option<String>,
+    // Host mapping of the native project transcript directory, never inferred from guest cwd.
+    transcript_dir: Option<PathBuf>,
 }
 
 impl Launch {
@@ -107,6 +111,11 @@ struct Stream {
     // IDs of outstanding client control requests, independent of CLI request IDs.
     outbound: BTreeSet<String>,
     initialized: bool,
+    session_id: Option<String>,
+    open_prompts: VecDeque<String>,
+    seen_prompts: BTreeSet<String>,
+    anonymous: usize,
+    saw_lifecycle: bool,
     exit_code: Option<i32>,
     reason: Option<&'static str>,
 }
@@ -114,7 +123,8 @@ struct Stream {
 impl Stream {
     fn new() -> Self {
         Self { live:true, next:0, bytes:0, replay:VecDeque::new(),
-            pending:BTreeSet::new(), seen_requests:BTreeSet::new(), outbound:BTreeSet::new(), initialized:false,
+            pending:BTreeSet::new(), seen_requests:BTreeSet::new(), outbound:BTreeSet::new(), initialized:false, session_id:None, open_prompts:VecDeque::new(),
+            seen_prompts:BTreeSet::new(), anonymous:0, saw_lifecycle:false,
             exit_code:None, reason:None }
     }
     fn first(&self) -> u64 { self.replay.front().map_or(self.next, |e| e.0) }
@@ -136,7 +146,20 @@ impl Stream {
                 let id = request_id(&v["response"]["request_id"])?;
                 self.outbound.remove(id);
             }
-            Some("system") if v["subtype"] == "init" => { self.initialized = true; }
+            Some("system") if v["subtype"] == "init" => {
+                if let Some(expected) = &self.session_id {
+                    if v["session_id"].as_str() != Some(expected.as_str()) {
+                        return Err(invalid("Claude native session identity mismatch"));
+                    }
+                }
+                self.initialized = true;
+            }
+            Some("command_lifecycle") => self.lifecycle(&v),
+            Some("system") if v["subtype"] == "command_lifecycle" => self.lifecycle(&v),
+            Some("result") => {
+                if self.anonymous > 0 { self.anonymous -= 1; }
+                else if !self.saw_lifecycle { self.open_prompts.pop_front(); }
+            }
             Some(_) => {}
             None => return Err(invalid("Missing Claude event type")),
         }
@@ -148,11 +171,34 @@ impl Stream {
         }
         Ok(())
     }
+    fn lifecycle(&mut self, value: &Value) {
+        self.saw_lifecycle = true;
+        if matches!(value["state"].as_str(), Some("completed" | "cancelled")) {
+            if let Some(id) = value["command_uuid"].as_str() {
+                self.open_prompts.retain(|p| p != id);
+            }
+        }
+    }
+    fn pending_turns(&self) -> usize { self.open_prompts.len() + self.anonymous }
+    fn bridge_state(&self, history_offset:u64) -> Value {
+        json!({"live":self.live,"busy":self.pending_turns()>0,
+            "pending_turns":self.pending_turns(),"buffer_start_seq":self.first(),
+            "next_seq":self.next,"history_offset":history_offset})
+    }
     fn admit(&mut self, frame: &Value) -> io::Result<()> {
         if !self.live { return Err(invalid("Claude transport stopped")); }
         match frame["type"].as_str() {
             Some("user") => {
-                if frame["message"]["role"] != "user" { return Err(invalid("Invalid Claude user frame")); }
+                if frame["message"]["role"] != "user" || self.pending_turns() >= MAX_PENDING {
+                    return Err(invalid("Invalid Claude user frame or queue full"));
+                }
+                if let Some(id) = frame["uuid"].as_str().filter(|id| !id.is_empty()) {
+                    if id.len()>512 || self.seen_prompts.len()>=MAX_PROMPTS
+                        || !self.seen_prompts.insert(id.to_owned()) {
+                        return Err(invalid("Duplicate Claude prompt or prompt ID limit"));
+                    }
+                    self.open_prompts.push_back(id.to_owned());
+                } else { self.anonymous += 1; }
             }
             Some("control_request") => {
                 let id = request_id(&frame["request_id"])?;
@@ -176,6 +222,7 @@ impl Stream {
     fn snapshot(&self, gen: u64, reaped: bool) -> Value {
         json!({"generation":gen,"live":self.live,"nativeInitialized":self.initialized,
             "reaped":reaped,"exitCode":self.exit_code,"reason":self.reason,
+            "busy":self.pending_turns()>0,"pendingTurns":self.pending_turns(),
             "bufferStartSeq":self.first(),"nextSeq":self.next})
     }
 }
@@ -192,6 +239,8 @@ struct Instance {
     writer: Arc<Mutex<Option<ChildStdin>>>,
     stop: watch::Sender<bool>,
     reaped: watch::Receiver<bool>,
+    changed: watch::Sender<u64>,
+    history: Option<Transcript>,
 }
 
 async fn terminate(child: &mut Child) -> io::Result<std::process::ExitStatus> {
@@ -206,6 +255,7 @@ async fn terminate(child: &mut Child) -> io::Result<std::process::ExitStatus> {
 impl Instance {
     async fn start(core: &FsPath, id: &str, plan: Launch) -> io::Result<Self> {
         let frame = plan.frame(id)?;
+        let history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
         let parent = std::process::id();
         let nonce = format!("{parent:032x}");
         let mut child = Command::new(core)
@@ -237,8 +287,11 @@ impl Instance {
         });
         let (stop, stopping) = watch::channel(false);
         let (done, reaped) = watch::channel(false);
-        let instance = Self { generation:generation(), stream:Arc::new(Mutex::new(Stream::new())),
-            writer:Arc::new(Mutex::new(Some(input))), stop, reaped };
+        let (changed, _) = watch::channel(0);
+        let mut stream = Stream::new();
+        stream.session_id = Some(id.to_owned());
+        let instance = Self { generation:generation(), stream:Arc::new(Mutex::new(stream)),
+            writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history };
         let owner = instance.clone();
         tokio::spawn(async move {
             let mut line = Vec::new();
@@ -254,7 +307,8 @@ impl Instance {
                     Ok(n) if n <= MAX_FRAME && line.last() == Some(&b'\n') => {
                         match serde_json::from_slice::<Value>(&line) {
                             Ok(v) if v.is_object() => {
-                                if owner.stream.lock().await.receive(v,n).is_err() { break "invalid_control"; }
+                                if owner.stream.lock().await.receive(v,n).is_err() { break "invalid_control_or_session"; }
+                                owner.notify();
                             }
                             _ => break "invalid_stream_json",
                         }
@@ -268,8 +322,11 @@ impl Instance {
                 s.live = false;
                 s.pending.clear();
                 s.outbound.clear();
+                s.open_prompts.clear();
+                s.anonymous = 0;
                 s.reason = Some(reason);
             }
+            owner.notify();
             owner.stop.send_replace(true);
             // Closing the output pipe is followed by explicit Runtime Core cleanup.
             drop(reader);
@@ -279,10 +336,17 @@ impl Instance {
             if let Ok(status) = result {
                 owner.stream.lock().await.exit_code = status.code();
                 done.send_replace(true);
+            } else {
+                owner.stream.lock().await.reason = Some("cleanup_unconfirmed");
             }
+            drop(done);
+            owner.notify();
         });
         Ok(instance)
     }
+
+    fn notify(&self) { self.changed.send_modify(|n| *n = n.wrapping_add(1)); }
+    fn history_offset(&self) -> u64 { self.history.as_ref().map_or(0, |h| h.offset) }
 
     async fn send(&self, frame: Value) -> io::Result<()> {
         let mut bytes = serde_json::to_vec(&frame)?;
@@ -294,6 +358,7 @@ impl Instance {
         if *self.stop.borrow() { return Err(invalid("Claude transport stopping")); }
         let pipe = writer.as_mut().ok_or_else(|| invalid("Claude input closed"))?;
         self.stream.lock().await.admit(&frame)?;
+        self.notify();
         match timeout(Duration::from_secs(10), pipe.write_all(&bytes)).await {
             Ok(Ok(())) => Ok(()),
             _ => {
@@ -302,6 +367,20 @@ impl Instance {
                 Err(invalid("Claude write outcome unknown; generation stopping"))
             }
         }
+    }
+
+    async fn restart_idle(&self) -> io::Result<()> {
+        // Writer lock prevents a new prompt from being admitted between the idle check and stop.
+        {
+            let _writer = timeout(Duration::from_secs(10), self.writer.lock()).await
+                .map_err(|_| invalid("Claude writer busy"))?;
+            let stream = self.stream.lock().await;
+            if stream.pending_turns() != 0 || !stream.pending.is_empty() {
+                return Err(invalid("Claude is busy; restart when idle"));
+            }
+            self.stop.send_replace(true);
+        }
+        self.stop().await
     }
 
     async fn stop(&self) -> io::Result<()> {
@@ -327,6 +406,10 @@ struct SendFrame { generation:u64, frame:Value }
 struct Cursor { generation:u64, since:u64 }
 #[derive(Deserialize)]
 struct Generation { generation:u64 }
+#[derive(Deserialize)]
+struct HistoryQuery { generation:u64, #[serde(default)] full:bool }
+#[derive(Deserialize)]
+struct SocketQuery { generation:u64, since:u64 }
 
 fn response(status: StatusCode, value: Value) -> Response {
     (status, [(header::CACHE_CONTROL,"no-store")], Json(value)).into_response()
@@ -390,6 +473,112 @@ async fn events(State(host): State<Host>, Path(id): Path<String>, Query(req): Qu
     }
     response(StatusCode::OK,json!({"success":true,"state":snapshot,"events":frames,"cursor":next}))
 }
+async fn restart(State(host): State<Host>, Path(id): Path<String>, Json(req): Json<Generation>) -> Response {
+    let Some(instance) = host.instance(&id,req.generation).await else {
+        return fail(StatusCode::CONFLICT,"Claude generation changed");
+    };
+    match tokio::spawn(async move { instance.restart_idle().await }).await {
+        Ok(Ok(())) => response(StatusCode::OK,json!({"success":true,"restarted":true})),
+        _ => fail(StatusCode::CONFLICT,"Claude restart not confirmed or session busy"),
+    }
+}
+
+async fn socket(State(host): State<Host>, Path(id): Path<String>, Query(req): Query<SocketQuery>, ws: WebSocketUpgrade) -> Response {
+    let Some(instance) = host.instance(&id,req.generation).await else {
+        return fail(StatusCode::CONFLICT,"Claude generation changed");
+    };
+    ws.max_message_size(MAX_FRAME).max_frame_size(MAX_FRAME)
+        .on_upgrade(move |socket| serve_socket(socket,instance,req.since))
+}
+
+async fn serve_socket(socket: WebSocket, instance: Instance, mut cursor:u64) {
+    let (mut output,mut input) = socket.split();
+    let mut changed = instance.changed.subscribe();
+    let initial = {
+        let s=instance.stream.lock().await;
+        json!({"type":"bridge_state","event":"attached","generation":instance.generation,
+            "state":s.bridge_state(instance.history_offset())})
+    };
+    let write = async {
+        timeout(Duration::from_secs(10), output.send(Message::Text(initial.to_string().into()))).await
+            .ok().and_then(Result::ok)?;
+        loop {
+            let (frame, finished) = {
+                let s=instance.stream.lock().await;
+                if cursor < s.first() || cursor > s.next {
+                    (Some(json!({"type":"bridge_error","error":"Claude replay gap; reload native history"})),true)
+                } else if cursor < s.next {
+                    let index=(cursor-s.first()) as usize;
+                    let (_,_,v)=s.replay.get(index)?;
+                    (Some(json!({"type":"bridge_line","seq":cursor,"data":v.as_ref()})),false)
+                } else if !s.live && (*instance.reaped.borrow() || instance.reaped.has_changed().is_err()) {
+                    let error = if s.reason==Some("stopped") || (s.reason==Some("stdout_closed") && s.exit_code==Some(0)) {
+                        None
+                    } else { s.reason };
+                    (Some(json!({"type":"bridge_state","event":"exited","state":s.bridge_state(instance.history_offset()),
+                        "exit_code":s.exit_code.unwrap_or(-1),"error":error.unwrap_or("")})),true)
+                } else { (None,false) }
+            };
+            if let Some(frame)=frame {
+                timeout(Duration::from_secs(10),output.send(Message::Text(frame.to_string().into()))).await
+                    .ok().and_then(Result::ok)?;
+                if finished { return Some(()); }
+                cursor+=1;
+            } else if changed.changed().await.is_err() { return None; }
+        }
+    };
+    let reader = instance.clone();
+    let read = async {
+        while let Some(message)=input.next().await {
+            let frame=match message {
+                Ok(Message::Text(text))=>serde_json::from_str::<Value>(&text).ok(),
+                Ok(Message::Close(_))|Err(_)=>break,
+                Ok(Message::Ping(_)|Message::Pong(_))=>continue,
+                _=>None,
+            };
+            let Some(frame)=frame else { return Some("Invalid Claude socket frame".to_owned()); };
+            // Detaching the socket must not cancel an already admitted stdin write.
+            let owner=reader.clone();
+            let sent=tokio::spawn(async move {
+                match frame["type"].as_str() {
+                    Some("bridge_kill")=>owner.stop().await,
+                    Some("bridge_restart")|Some("bridge_config")=>Err(invalid("Rebind required to change Claude launch options")),
+                    _=>owner.send(frame).await,
+                }
+            }).await;
+            match sent {
+                Ok(Ok(()))=>{},
+                Ok(Err(error))=>return Some(error.to_string()),
+                Err(_)=>return Some("Claude write outcome unknown".to_owned()),
+            }
+        }
+        None
+    };
+    let error = tokio::select! { _=write=>None, error=read=>error };
+    if let Some(error)=error {
+        let frame=json!({"type":"bridge_error","error":error});
+        let _=timeout(Duration::from_secs(10),output.send(Message::Text(frame.to_string().into()))).await;
+    }
+}
+
+async fn history(State(host): State<Host>, Path(id): Path<String>, Query(req): Query<HistoryQuery>) -> Response {
+    let Some(instance)=host.instance(&id,req.generation).await else {
+        return fail(StatusCode::CONFLICT,"Claude generation changed");
+    };
+    let Some(history)=instance.history.clone() else {
+        return fail(StatusCode::NOT_IMPLEMENTED,"Native transcript mapping not bound");
+    };
+    let (limit,state)={
+        let s=instance.stream.lock().await;
+        let live=s.live || !*instance.reaped.borrow();
+        (if live && !req.full { Some(history.offset) } else { None },s.bridge_state(history.offset))
+    };
+    match tokio::task::spawn_blocking(move || history.read(limit)).await {
+        Ok(Ok(entries))=>response(StatusCode::OK,json!({"success":true,"entries":entries,"state":state})),
+        _=>fail(StatusCode::CONFLICT,"Claude native transcript unreadable or exceeds preview limits"),
+    }
+}
+
 async fn stop(State(host): State<Host>, Path(id): Path<String>, Json(req): Json<Generation>) -> Response {
     let Some(instance) = host.instance(&id,req.generation).await else {
         return fail(StatusCode::CONFLICT,"Claude generation changed");
@@ -424,9 +613,109 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/local/claude/{id}/send",post(send))
         .route("/api/local/claude/{id}/events",get(events))
         .route("/api/local/claude/{id}/stop",post(stop))
+        .route("/api/local/claude/{id}/restart",post(restart))
+        .route("/api/local/claude/{id}/socket",get(socket))
+        .route("/api/local/claude/{id}/history",get(history))
         .route("/api/local/claude/{id}/forget",post(forget))
         .layer(DefaultBodyLimit::max(MAX_FRAME+256*1024))
         .with_state(host))
+}
+
+
+const MAX_HISTORY: u64 = 64 * 1024 * 1024;
+#[derive(Clone)]
+struct Transcript { dir:PathBuf, id:String, offset:u64 }
+impl Transcript {
+    fn bind(dir:&FsPath,id:&str,resume:bool)->io::Result<Self> {
+        if !dir.is_absolute() || !valid_session(id) { return Err(invalid("Invalid transcript mapping")); }
+        let dir=std::fs::canonicalize(dir)?;
+        if !dir.is_dir() { return Err(invalid("Claude transcript directory missing")); }
+        let mut h=Self{dir,id:id.into(),offset:0};
+        match h.open() {
+            Ok(file) if resume=>h.offset=file.metadata()?.len(),
+            Ok(_)=>return Err(invalid("Claude session already has a transcript; resume required")),
+            Err(e) if e.kind()==io::ErrorKind::NotFound && !resume=>{},
+            Err(e)=>return Err(e),
+        }
+        Ok(h)
+    }
+    fn open(&self)->io::Result<std::fs::File> {
+        // No symlink traversal for the transcript itself. The Android mapping is trusted;
+        // retain a canonical directory, not a caller-selected filename.
+        use std::os::unix::fs::OpenOptionsExt;
+        let file=std::fs::OpenOptions::new().read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(self.dir.join(format!("{}.jsonl",self.id)))?;
+        if !file.metadata()?.is_file() { return Err(invalid("Claude transcript is not a regular file")); }
+        Ok(file)
+    }
+    fn read(&self,limit:Option<u64>)->io::Result<Vec<Value>> {
+        if limit==Some(0) { return Ok(Vec::new()); }
+        let file=match self.open() {
+            Ok(file)=>file,
+            Err(e) if e.kind()==io::ErrorKind::NotFound && self.offset==0=>return Ok(Vec::new()),
+            Err(e)=>return Err(e),
+        };
+        let size=limit.unwrap_or(file.metadata()?.len());
+        if size>MAX_HISTORY { return Err(invalid("Claude transcript exceeds preview limit")); }
+        if file.metadata()?.len()<size { return Err(invalid("Claude transcript truncated")); }
+        use std::io::Read;
+        let mut bytes=Vec::new();
+        file.take(size).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != size { return Err(invalid("Claude transcript changed during read")); }
+        // While the native CLI is appending, ignore only the final incomplete record.
+        if bytes.last()!=Some(&b'\n') {
+            bytes.truncate(bytes.iter().rposition(|b| *b==b'\n').map_or(0,|i|i+1));
+        }
+        transcript_chain(&bytes)
+    }
+}
+
+fn transcript_chain(bytes:&[u8])->io::Result<Vec<Value>> {
+    struct Entry { parent:Option<String>, raw:Option<Value>, tool_result:bool }
+    let mut by_id=BTreeMap::<String,Entry>::new();
+    let mut order=Vec::new();
+    let mut leaf=None;
+    for line in bytes.split(|b| *b==b'\n').filter(|l| !l.is_empty()) {
+        if line.len()>MAX_FRAME { return Err(invalid("Claude history line exceeds limit")); }
+        let v:Value=serde_json::from_slice(line)?;
+        if v["isSidechain"]==true { continue; }
+        let Some(id)=v["uuid"].as_str().map(str::to_owned) else { continue };
+        if id.len()>512 || by_id.len()>=100_000 { return Err(invalid("Claude history graph exceeds limit")); }
+        let kind=v["type"].as_str().unwrap_or("");
+        let wanted=matches!(kind,"user"|"assistant"|"system");
+        if matches!(kind,"user"|"assistant") { leaf=Some(id.clone()); }
+        let parent=v["parentUuid"].as_str().or_else(||v["logicalParentUuid"].as_str()).map(str::to_owned);
+        let tool_result=kind=="user" && v["message"]["content"].as_array().is_some_and(|a|a.iter().any(|e|e["type"]=="tool_result"));
+        if !by_id.contains_key(&id) { order.push(id.clone()); }
+        by_id.insert(id,Entry{parent,raw:wanted.then_some(v),tool_result});
+    }
+    let mut ids=Vec::new();
+    let mut visited=BTreeSet::new();
+    while let Some(id)=leaf {
+        if !visited.insert(id.clone()) { return Err(invalid("Claude transcript parent cycle")); }
+        let Some(e)=by_id.get(&id) else { break };
+        leaf=e.parent.clone();
+        ids.push(id);
+    }
+    ids.reverse();
+    let mut siblings=BTreeMap::<String,Vec<String>>::new();
+    for id in order {
+        let e=&by_id[&id];
+        if !visited.contains(&id) && e.tool_result {
+            if let Some(parent)=e.parent.as_ref().filter(|p|visited.contains(*p)) {
+                siblings.entry(parent.clone()).or_default().push(id);
+            }
+        }
+    }
+    let mut result=Vec::new();
+    for id in ids {
+        if let Some(raw)=by_id.get_mut(&id).and_then(|e|e.raw.take()) { result.push(raw); }
+        for sibling in siblings.remove(&id).unwrap_or_default() {
+            if let Some(raw)=by_id.get_mut(&sibling).and_then(|e|e.raw.take()) { result.push(raw); }
+        }
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -446,6 +735,33 @@ mod tests {
         s.receive(json!({"type":"control_cancel_request","request_id":"b"}),100).unwrap();
         let cancelled = json!({"type":"control_response","response":{"request_id":"b","subtype":"success"}});
         assert!(s.admit(&cancelled).is_err());
+    }
+    #[test]
+    fn queued_prompts_finish_by_native_uuid_not_result() {
+        let mut s=Stream::new();
+        for id in ["one","two"] {
+            s.admit(&json!({"type":"user","uuid":id,"message":{"role":"user"}})).unwrap();
+        }
+        s.receive(json!({"type":"command_lifecycle","state":"started","command_uuid":"one"}),100).unwrap();
+        s.receive(json!({"type":"result"}),100).unwrap();
+        assert_eq!(s.pending_turns(),2);
+        s.receive(json!({"type":"command_lifecycle","state":"completed","command_uuid":"two"}),100).unwrap();
+        assert_eq!(s.pending_turns(),1);
+        assert!(s.admit(&json!({"type":"user","uuid":"two","message":{"role":"user"}})).is_err());
+        s.receive(json!({"type":"command_lifecycle","state":"cancelled","command_uuid":"one"}),100).unwrap();
+        assert_eq!(s.pending_turns(),0);
+    }
+    #[test]
+    fn history_follows_native_parent_graph() {
+        let bytes=br#"{"uuid":"u","type":"user","message":{"role":"user"}}
+{"uuid":"a","parentUuid":"u","type":"assistant"}
+{"uuid":"s","parentUuid":"a","type":"user","message":{"content":[{"type":"tool_result"}]}}
+{"uuid":"t","parentUuid":"a","type":"user","message":{"content":[{"type":"tool_result"}]}}
+{"uuid":"b","parentUuid":"t","type":"assistant"}
+{"uuid":"side","parentUuid":"b","type":"assistant","isSidechain":true}
+"#;
+        let history=transcript_chain(bytes).unwrap();
+        assert_eq!(history.iter().map(|v|v["uuid"].as_str().unwrap()).collect::<Vec<_>>(),vec!["u","a","s","t","b"]);
     }
     #[test]
     fn replay_window_does_not_reset_cursor() {
