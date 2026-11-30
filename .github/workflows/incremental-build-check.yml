@@ -27,6 +27,9 @@ jobs:
           set -euo pipefail
           test -f native/Cargo.toml
           test -f native/Cargo.lock
+          # Retired first-party bridge must not return through a branch merge.
+          test ! -e agy_ide_bridge
+          test -z "$(git ls-files -- 'agy_ide_bridge/**')"
           git submodule update --init --depth 1 termux-am
           git rev-parse HEAD
       - name: Shell and Python syntax
