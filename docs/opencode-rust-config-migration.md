@@ -72,3 +72,16 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 - https://github.com/anomalyco/opencode/blob/9cf20e4a1f1201d33a816c8c7913e605d5f332be/packages/core/src/tool/plugin/mcp-resource.ts
 - https://github.com/Eslamasabry/opencode-mobile-next/blob/e42a1425e14e3ea68c5cb3be73eef1c0db3ea085/native/protocol/oc2/src/commonMain/kotlin/io/github/eslamasabry/oc/protocol/oc2/live/Oc2Mcp.kt
 - https://github.com/Eslamasabry/opencode-mobile-next/blob/9aea530249b93798edb71cf8d08feb6c3f37643a/docs/opencode2-port-matrix.md
+
+
+## 阶段十五：项目级原生权限规则管理
+
+核对 OpenCode 当前官方 permission group、PermissionSaved schema/service/handler：GET /api/permission/saved 按当前 location 的 projectID 返回项目级已保存规则；PATCH /api/permission/saved/{id} 只允许修改 action/resource；DELETE /api/permission/saved/{id} 撤销。没有独立 create 路由，规则由审批时选择 always 写入；Config.Info.permissions 可读取，但当前公开 config.update 仅支持 shell，不能把全局/项目配置写入误作规则编辑接口。
+
+在 OpenCode 默认设置页保留原有 Ask/Auto/Default 会话权限模式，并增加项目级已保存规则面板。面板读取当前项目的 saved permissions，支持编辑操作/资源匹配和显式确认撤销；空 resource 显示为全部资源。没有 create 假入口，新增仍通过原生审批的 always 决策。修改/删除按当前服务代次绑定，响应失败或冲突保留原记录并提示。能力协商新增 permission.saved.list/update/remove，并核对列表/更新响应字段与 204 删除响应；旧版本缺失某项能力时禁用对应操作，不回退 Go/v1。未构建、未运行测试。
+
+参考：
+- https://github.com/anomalyco/opencode/blob/16b96db34f749c33aaac4d794c10a7da4d46b4f6/packages/protocol/src/groups/permission.ts
+- https://github.com/anomalyco/opencode/blob/29a31d0ca4b5f995ee500a9baa6988f0fcc88917/packages/schema/src/permission-saved.ts
+- https://github.com/anomalyco/opencode/blob/58cd16bb6c8472c9c31da247fcc4943100f6d11f/packages/core/src/permission/saved.ts
+- https://github.com/Eslamasabry/opencode-mobile-next/blob/48a5f946d7f8c74d477d7ed739557faa99345ae1/native/feature/servers/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/servers/ui/SavedPermissionsScreen.kt

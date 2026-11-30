@@ -372,6 +372,9 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             p.size == 3 && p[0] == "pty" && p[2] == "connect" && method == "GET" -> "pty.connect"
             p == listOf("mcp") && method == "GET" -> "mcp.list"
             p == listOf("mcp", "resource") && method == "GET" -> "mcp.resource.catalog"
+            p == listOf("permission", "saved") && method == "GET" -> "permission.saved.list"
+            p.size == 3 && p[0] == "permission" && p[1] == "saved" && method == "PATCH" -> "permission.saved.update"
+            p.size == 3 && p[0] == "permission" && p[1] == "saved" && method == "DELETE" -> "permission.saved.remove"
             p.size == 4 && p[0] == "experimental" && p[1] == "mcp" && method == "POST" ->
                 when (p[3]) {
                     "connect" -> "experimental.mcp.connect"
@@ -703,6 +706,40 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             }
             OpenCodeMcpResourceCatalog(resources, templates)
         }.onFailure { if (it is CancellationException) throw it }
+
+    data class OpenCodeSavedPermission(
+        val id: String, val projectId: String, val action: String, val resource: String
+    )
+
+    suspend fun savedPermissions(location: McpLocation): Result<List<OpenCodeSavedPermission>> =
+        get("/permission/saved", location).mapCatching { response ->
+            val entries = response.obj().a("data") ?: error("OpenCode 未返回已保存权限规则。")
+            require(entries.size <= 2000) { "已保存权限规则超过安全读取上限。" }
+            entries.mapIndexed { index, raw ->
+                val item = raw.obj() ?: error("权限规则 #${index + 1} 无效。")
+                OpenCodeSavedPermission(
+                    id = item.str("id")?.takeIf { it.isNotBlank() } ?: error("权限规则缺少 ID。"),
+                    projectId = item.str("projectID")?.takeIf { it.isNotBlank() } ?: error("权限规则缺少项目身份。"),
+                    action = item.str("action")?.takeIf { it.isNotBlank() } ?: error("权限规则缺少操作。"),
+                    resource = item.str("resource").orEmpty()
+                )
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun updateSavedPermission(
+        id: String, action: String, resource: String, location: McpLocation
+    ): Result<Unit> = api("PATCH", "/permission/saved/${segment(id)}", buildJsonObject {
+        put("action", kotlinx.serialization.json.JsonPrimitive(action))
+        put("resource", kotlinx.serialization.json.JsonPrimitive(resource))
+    }, location).mapCatching { response ->
+        val updated = response.obj().o("data") ?: error("OpenCode 未确认权限规则更新。")
+        check(updated.str("id") == id && updated.str("action") == action && updated.str("resource") == resource) {
+            "OpenCode 返回的权限规则与提交内容不一致。"
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun removeSavedPermission(id: String, location: McpLocation): Result<Unit> =
+        api("DELETE", "/permission/saved/${segment(id)}", location = location).map { }
 
     /** Runtime-only controls, deliberately distinct from persisted app assignments. */
     suspend fun setMcpConnected(name: String, enabled: Boolean, location: McpLocation): Result<Unit> =

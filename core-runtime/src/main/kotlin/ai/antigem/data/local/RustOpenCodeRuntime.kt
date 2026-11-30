@@ -61,6 +61,9 @@ object RustOpenCodeRuntime {
         Operation("/api/session/{sessionID}/message", "get", "session.message.list", true),
         Operation("/api/session/{sessionID}/permission", "get", "session.permission.list", true),
         Operation("/api/session/{sessionID}/permission/{requestID}/reply", "post", "session.permission.reply", true),
+        Operation("/api/permission/saved", "get", "permission.saved.list"),
+        Operation("/api/permission/saved/{id}", "patch", "permission.saved.update"),
+        Operation("/api/permission/saved/{id}", "delete", "permission.saved.remove"),
         Operation("/api/session/{sessionID}/context", "get", "session.context"),
         Operation("/api/session/{sessionID}/compact", "post", "session.compact"),
         Operation("/api/session/{sessionID}/inbox", "get", "session.inbox.list"),
@@ -130,7 +133,7 @@ object RustOpenCodeRuntime {
     private fun supportsPayload(document: JSONObject, op: Operation, endpoint: JSONObject): Boolean {
         if (op.id == "pty.connect") return endpoint.opt("x-websocket") == true
         if (op.id !in setOf("session.revert.stage", "session.inbox.update", "session.permission.reply",
-                "pty.create", "pty.update", "session.compact")) return true
+                "pty.create", "pty.update", "session.compact", "permission.saved.update")) return true
         val request = resolveSchema(document, endpoint.optJSONObject("requestBody")) ?: return false
         val body = resolveSchema(document,
             request.optJSONObject("content")?.optJSONObject("application/json")?.optJSONObject("schema")) ?: return false
@@ -160,6 +163,7 @@ object RustOpenCodeRuntime {
             "session.permission.reply" -> requires("decision") &&
                 acceptsValues(document, properties.optJSONObject("decision"), setOf("once", "always", "reject")) &&
                 acceptsType(document, properties.optJSONObject("message"), "string")
+            "permission.saved.update" -> type("action", "string") && type("resource", "string")
             else -> false
         }
     }
@@ -189,10 +193,25 @@ object RustOpenCodeRuntime {
     }
 
     /** Validate the actual response envelope before advertising the MCP catalog operations. */
+    private fun supportsSavedPermissionInfo(document: JSONObject, schema: JSONObject?): Boolean {
+        val fields = setOf("id", "projectID", "action", "resource")
+        return schemaHasProperties(document, schema, fields) &&
+            fields.all { acceptsType(document, schemaProperty(document, schema, it), "string") }
+    }
+
     private fun supportsResponse(document: JSONObject, op: Operation, endpoint: JSONObject): Boolean {
-        if (op.id !in setOf("mcp.list", "mcp.resource.catalog")) return true
+        if (op.id == "permission.saved.remove")
+            return endpoint.optJSONObject("responses")?.has("204") == true
+        if (op.id !in setOf("mcp.list", "mcp.resource.catalog", "permission.saved.list", "permission.saved.update"))
+            return true
         val root = responseBodySchema(document, endpoint) ?: return false
         val data = schemaProperty(document, root, "data") ?: return false
+        if (op.id == "permission.saved.list") {
+            if (!acceptsType(document, data, "array")) return false
+            return supportsSavedPermissionInfo(document, arrayItemSchema(document, data))
+        }
+        if (op.id == "permission.saved.update")
+            return acceptsType(document, data, "object") && supportsSavedPermissionInfo(document, data)
         if (op.id == "mcp.list") {
             if (!acceptsType(document, data, "array")) return false
             val item = arrayItemSchema(document, data) ?: return false
