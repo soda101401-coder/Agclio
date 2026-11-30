@@ -645,6 +645,14 @@ class CodexChatBackend(
             .sortedByDescending { it.updatedAt }
     }
 
+    /** Only native ancestry establishes ownership; a fork or a similar title is not a child. */
+    private fun nativeParentId(t: JsonObject?): String? {
+        val source = t.o("source").o("subAgent")
+        val spawn = source.o("threadSpawn") ?: source.o("thread_spawn")
+        return (t.str("parentThreadId") ?: spawn.str("parentThreadId") ?: spawn.str("parent_thread_id"))
+            ?.takeIf { it.isNotBlank() && it != "null" && it != t.str("id") }
+    }
+
     private fun conversationOf(t: JsonObject?, archived: Boolean): Conversation? {
         val id = t.str("id") ?: return null
         val cwd = t.str("cwd").orEmpty()
@@ -653,8 +661,9 @@ class CodexChatBackend(
             ?: t.str("preview")?.let { ai.antigem.data.remote.PromptExpansion.cleanTitle(it) }?.lines()?.firstOrNull { it.isNotBlank() }?.trim()?.let { if (it.length > 60) it.take(60) + "…" else it }
             ?: "New Chat"
         // a spawned sub-agent: {"source": {"subAgent": {"thread_spawn": {parent_thread_id, depth, agent_nickname, agent_role}}}}
-        val spawn = t.o("source").o("subAgent").o("thread_spawn")
-        val parent = (t.str("parentThreadId") ?: spawn.str("parent_thread_id"))?.takeIf { it.isNotBlank() }
+        val subAgent = t.o("source").o("subAgent")
+        val spawn = subAgent.o("threadSpawn") ?: subAgent.o("thread_spawn")
+        val parent = nativeParentId(t)
         return Conversation(
             id = id,
             title = title,
@@ -1181,7 +1190,7 @@ class CodexChatBackend(
     // ------------------------------------------------------------------ commands, skills
 
     /** What a "/" command opens in the app instead of being sent (the chat screen handles it). */
-    enum class AppCommand { MODEL_PICKER, SETTINGS, MCP, NEW_CHAT, GOAL, BACKGROUND_TERMINALS }
+    enum class AppCommand { MODEL_PICKER, SETTINGS, MCP, NEW_CHAT, GOAL, BACKGROUND_TERMINALS, SUBAGENTS }
 
     /** The app action of [text] ("/model", "/status"…), or null when it is not one. */
     fun appCommand(text: String): AppCommand? = when (text.trim().lowercase()) {
@@ -1189,6 +1198,7 @@ class CodexChatBackend(
         "/status", "/usage", "/limits", "/account", "/login", "/logout" -> AppCommand.SETTINGS
         "/mcp" -> AppCommand.MCP
         "/goal" -> AppCommand.GOAL
+        "/agents", "/subagents" -> AppCommand.SUBAGENTS
         "/ps", "/clean" -> AppCommand.BACKGROUND_TERMINALS
         "/new", "/clear" -> AppCommand.NEW_CHAT
         else -> null
@@ -1634,6 +1644,87 @@ class CodexChatBackend(
             put("threadId", threadId)
         }).getOrThrow()
         Unit
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    data class NativeChild(
+        val id: String, val title: String, val role: String?, val model: String?,
+        val status: String, val archived: Boolean
+    )
+    data class NativeChildInventory(val children: List<NativeChild>, val truncated: Boolean)
+    data class NativeChildHistory(val messages: List<ChatMessage>, val truncated: Boolean)
+
+    /** Read-only discovery independent of the sidebar's recent-thread limit. */
+    suspend fun nativeChildren(parentId: String): Result<NativeChildInventory> = runCatching {
+        requireCurrentCodexThread(parentId)
+        if (parentId !in createdSnapshot()) return@runCatching NativeChildInventory(emptyList(), false)
+        val children = linkedMapOf<String, NativeChild>()
+        var truncated = false
+        for (archived in listOf(false, true)) {
+            var cursor: String? = null
+            val seen = mutableSetOf<String>()
+            for (pageIndex in 0 until 10) {
+                val result = client.rpc("thread/list", buildJsonObject {
+                    put("limit", 100)
+                    put("archived", archived)
+                    put("sourceKinds", buildJsonArray { add(JsonPrimitive("subAgentThreadSpawn")) })
+                    cursor?.let { put("cursor", it) }
+                }).getOrThrow().obj()
+                requireCurrentCodexThread(parentId)
+                val page = result.a("data") ?: error("Invalid child thread list")
+                check(page.size <= 100) { "Unexpected child thread page size" }
+                for (thread in page.mapNotNull { it.obj() }) {
+                    if (nativeParentId(thread) != parentId) continue
+                    val child = conversationOf(thread, archived) ?: continue
+                    children[child.id] = NativeChild(child.id, child.title, child.subagentRole,
+                        child.modelId.takeIf { it.isNotBlank() }, thread.o("status").str("type") ?: "unknown", archived)
+                }
+                val next = result.str("nextCursor")
+                if (next.isNullOrBlank() || next == "null") break
+                check(seen.add(next)) { "Repeated child thread cursor" }
+                cursor = next
+                if (pageIndex == 9) truncated = true
+            }
+        }
+        NativeChildInventory(children.values.toList(), truncated)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    /** Hydrate a separate transcript; never attach/resume, send a turn, or replace the parent's transcript. */
+    suspend fun nativeChildHistory(parentId: String, childId: String): Result<NativeChildHistory> = runCatching {
+        requireCurrentCodexThread(parentId)
+        check(childId.isNotBlank() && childId != parentId)
+        val thread = client.rpc("thread/read", buildJsonObject {
+            put("threadId", childId)
+        }).getOrThrow().obj().o("thread")
+        check(thread.str("id") == childId && nativeParentId(thread) == parentId) {
+            "无法确认子 Agent 属于当前会话。"
+        }
+        val turns = mutableListOf<JsonObject>()
+        var cursor: String? = null
+        val seen = mutableSetOf<String>()
+        var truncated = false
+        for (pageIndex in 0 until 4) {
+            requireCurrentCodexThread(parentId)
+            val response = client.rpc("thread/turns/list", buildJsonObject {
+                put("threadId", childId)
+                put("limit", 30)
+                put("itemsView", "full")
+                put("sortDirection", "desc")
+                cursor?.let { put("cursor", it) }
+            }).getOrThrow().obj()
+            val page = response.a("data") ?: error("Invalid child history")
+            check(page.size <= 30)
+            turns.addAll(page.mapNotNull { it.obj() })
+            val next = response.str("nextCursor")
+            if (next.isNullOrBlank() || next == "null") break
+            check(seen.add(next)) { "Repeated child history cursor" }
+            cursor = next
+            if (pageIndex == 3) truncated = true
+        }
+        requireCurrentCodexThread(parentId)
+        val transcript = CodexTranscript(childId)
+        transcript.model = thread.str("model")
+        transcript.loadHistory(turns.asReversed(), thread.o("status").str("type") == "active")
+        NativeChildHistory(transcript.toChatMessages(childId, emptySet(), null), truncated)
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     private var skillsJob: Job? = null
@@ -2398,6 +2489,7 @@ class CodexChatBackend(
         /** Codex's own commands in the "/" menu of a Codex chat. */
         val BUILTIN_COMMANDS = listOf(
             ai.antigem.data.remote.SlashCommandItem("goal", "/goal", "原生持续目标、预算与进度管理", "app"),
+            ai.antigem.data.remote.SlashCommandItem("agents", "/agents", "查看原生子 Agent 及独立执行历史", "app"),
             ai.antigem.data.remote.SlashCommandItem("ps", "/ps", "查看和管理 Codex 原生后台终端", "app"),
             ai.antigem.data.remote.SlashCommandItem("compact", "/compact", "总结此前的对话以释放上下文", "command"),
             ai.antigem.data.remote.SlashCommandItem("review", "/review", "检查尚未提交的改动（或：/review 要检查什么）", "command"),

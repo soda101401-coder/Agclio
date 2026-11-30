@@ -521,6 +521,7 @@ fun ChatScreen(
         when (cmd) {
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MODEL_PICKER -> showModelSelector = true
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL -> showCodexGoal = true
+            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.SUBAGENTS -> nativeChildrenConversation = currentConv?.id
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS -> showCodexBackgroundTerminals = true
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.SETTINGS -> { openCodexSettings = true; showSettingsDialog = true }
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MCP -> {
@@ -1533,8 +1534,9 @@ fun ChatScreen(
         if (showCodexGoal && isCodexChat) {
             CodexGoalSheet(codexBackend, currentConv?.id.orEmpty()) { showCodexGoal = false }
         }
-        nativeChildrenConversation?.takeIf { it == currentConv?.id && isAgyAcpChat }?.let { conversationId ->
-            AgyNativeChildHistorySheet(viewModel.acpBackend, conversationId) { nativeChildrenConversation = null }
+        nativeChildrenConversation?.takeIf { it == currentConv?.id }?.let { conversationId ->
+            if (isAgyAcpChat) AgyNativeChildHistorySheet(viewModel.acpBackend, conversationId) { nativeChildrenConversation = null }
+            else if (isCodexChat) CodexNativeChildrenSheet(codexBackend, conversationId) { nativeChildrenConversation = null }
         }
         if (showNativeCliTerminal) {
             val activeAgent = currentConv?.agent ?: newChatAgent
@@ -1937,8 +1939,8 @@ fun ChatScreen(
             currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode) {
             { showNativeCliTerminal = true }
         } else null,
-        onOpenNativeChildren = if (!isReadOnlyChat && isAgyAcpChat && currentConv?.sessionId?.isNotBlank() == true &&
-            currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode) {
+        onOpenNativeChildren = if (!isReadOnlyChat && currentConv?.sessionId?.isNotBlank() == true &&
+            currentConv?.isCloud != true && (isCodexChat || (isAgyAcpChat && !AuthPreferences.currentRemoteMode))) {
             { nativeChildrenConversation = currentConv?.id }
         } else null,
         showAttachFromFiles = showAttachFromFiles,
