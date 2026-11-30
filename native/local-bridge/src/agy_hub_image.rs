@@ -1,0 +1,147 @@
+//! Stage a verified, private Hub executable without rewriting the shared CLI.
+//! Only direct ELF binaries are supported by this preparation. Runtime launch
+//! adapters must resolve and validate their own launcher/loader companion.
+use crate::agy_hub::prepare_framed_header;
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    os::unix::{
+        fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+        io::AsRawFd,
+    },
+    path::{Path, PathBuf},
+};
+
+const MAX_IMAGE: u64 = 512 * 1024 * 1024;
+
+fn private_directory(dir: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(dir)?;
+    if !dir.is_absolute() || dir.canonicalize()? != dir || !meta.is_dir()
+        || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
+        return Err(io::Error::other("Hub staging directory is not private"));
+    }
+    Ok(())
+}
+
+/// Stable OS lock across Rust host processes. The old Go manager does not
+/// participate, so the Android handoff must disable Go before acquiring it.
+/// Keep the file (not just its path) until the owned supervisor is reaped.
+pub(crate) struct HubLease(File);
+
+impl HubLease {
+    pub(crate) fn acquire(dir: &Path) -> io::Result<Self> {
+        private_directory(dir)?;
+        let file = OpenOptions::new().read(true).write(true).create(true)
+            .mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(dir.join("hub-owner.lock"))?;
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() }
+            || meta.mode() & 0o077 != 0 || meta.nlink() != 1 {
+            return Err(io::Error::other("Invalid Hub owner lock"));
+        }
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(file))
+    }
+}
+
+/// The source is never modified. A dedicated private staging directory must
+/// be supplied by the runtime/component adapter, together with the verified
+/// digest of the exact installed binary. Do not apply to a shell launcher.
+pub(crate) struct PrivateHubImage {
+    path: PathBuf,
+}
+
+impl PrivateHubImage {
+    pub(crate) fn prepare(
+        source: &Path, expected_sha256: &str, destination: &Path, token: &str,
+        _lease: &HubLease,
+    ) -> io::Result<Self> {
+        private_directory(destination)?;
+        if !source.is_absolute() || source.canonicalize()? != source
+            || expected_sha256.len() != 64
+            || !expected_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(io::Error::other("Invalid Hub binary identity"));
+        }
+        let mut input = OpenOptions::new().read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(source)?;
+        let meta = input.metadata()?;
+        if !meta.is_file() || meta.len() > MAX_IMAGE || meta.mode() & 0o111 == 0 {
+            return Err(io::Error::other("Unsupported Hub executable"));
+        }
+        let mut bytes = Vec::new();
+        (&mut input).take(MAX_IMAGE + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != meta.len() || !bytes.starts_with(b"\x7fELF")
+            || !hex::encode(Sha256::digest(&bytes)).eq_ignore_ascii_case(expected_sha256) {
+            return Err(io::Error::other("Hub binary content or digest changed"));
+        }
+        prepare_framed_header(&mut bytes, token)?;
+        // create_new never overwrites an existing image. The file is private
+        // and non-executable until fully written; no source mutation/rollback.
+        let path = destination.join("agy-hub");
+        let mut output = OpenOptions::new().write(true).create_new(true)
+            .mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&path)?;
+        let result = (|| {
+            output.write_all(&bytes)?;
+            output.sync_all()?;
+            output.set_permissions(fs::Permissions::from_mode(0o700))?;
+            output.sync_all()?;
+            File::open(destination)?.sync_all()?;
+            Ok::<(), io::Error>(())
+        })();
+        if let Err(error) = result {
+            let _ = fs::remove_file(&path);
+            return Err(error);
+        }
+        Ok(Self { path })
+    }
+
+    pub(crate) fn path(&self) -> &Path { &self.path }
+}
+
+impl Drop for PrivateHubImage {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lock_excludes_other_rust_owners_and_releases_on_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let lease = HubLease::acquire(dir.path()).unwrap();
+        assert!(HubLease::acquire(dir.path()).is_err());
+        drop(lease);
+        assert!(HubLease::acquire(dir.path()).is_ok());
+    }
+
+    #[test]
+    fn private_image_checks_digest_and_preserves_shared_source() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let source = dir.path().join("shared-agy");
+        let original = b"\x7fELF test x-codeium-csrf-token";
+        fs::write(&source, original).unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o700)).unwrap();
+        let lease = HubLease::acquire(dir.path()).unwrap();
+        assert!(PrivateHubImage::prepare(&source, &"0".repeat(64),
+            dir.path(), "abcdefghijkl", &lease).is_err());
+        let digest = hex::encode(Sha256::digest(original));
+        let image = PrivateHubImage::prepare(&source, &digest,
+            dir.path(), "abcdefghijkl", &lease).unwrap();
+        let path = image.path().to_owned();
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert!(fs::read(&path).unwrap().windows(20)
+            .any(|v| v == b"x-agabcdefghijkl_9qx"));
+        assert!(PrivateHubImage::prepare(&source, &digest,
+            dir.path(), "abcdefghijkl", &lease).is_err());
+        drop(image);
+        assert!(!path.exists());
+    }
+}

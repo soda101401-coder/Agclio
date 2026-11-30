@@ -1,6 +1,7 @@
 //! Staged native AGY Hub supervisor. Not yet exposed as a host route.
 //! Runtime Core owns the entire child tree; no Go process or second executor
 //! is involved. A launch frame is not proof of AGY readiness or identity.
+use crate::agy_hub_image::HubLease;
 use crate::agy_hub_owner::{Identity, owned_listeners};
 use serde::Deserialize;
 use serde_json::json;
@@ -115,10 +116,10 @@ impl HubManager {
     /// Staged internal entry point. The eventual caller must first complete
     /// security-header preparation and acquire the exclusive Hub owner lease.
     /// Never adopt or kill an already listening external process.
-    pub(crate) async fn start(&self, plan: HubLaunchPlan) -> io::Result<HubStatus> {
+    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease) -> io::Result<HubStatus> {
         let mut active = self.active.lock().await;
         if let Some(previous) = active.as_ref() {
-            if previous.done.borrow().is_none() {
+            if !matches!(*previous.done.borrow(), Some(HubPhase::Stopped | HubPhase::Exited(_))) {
                 return Err(io::Error::other("Previous AGY Hub has not been reaped"));
             }
         }
@@ -179,15 +180,20 @@ impl HubManager {
         let (stop, stop_rx) = watch::channel(false);
         let (done_tx, done) = watch::channel(None);
         tokio::spawn(async move {
+            // Hold the cross-host lease until the shared supervisor is reaped.
+            let _lease = lease;
             let phase = tokio::select! {
                 result = child.wait() => match result {
+                    Ok(status) if status.code() == Some(125) || status.code().is_none() => HubPhase::Failed,
                     Ok(status) => HubPhase::Exited(status.code().unwrap_or(-1)),
                     Err(_) => HubPhase::Failed,
                 },
                 _ = crate::wait_for_shutdown(stop_rx) => {
                     terminate(&mut child);
                     match child.wait().await {
-                        Ok(_) => HubPhase::Stopped,
+                        Ok(status) if status.code() == Some(143) => HubPhase::Stopped,
+                        Ok(status) if status.code() == Some(125) || status.code().is_none() => HubPhase::Failed,
+                        Ok(status) => HubPhase::Exited(status.code().unwrap_or(-1)),
                         Err(_) => HubPhase::Failed,
                     }
                 }
@@ -238,7 +244,11 @@ impl HubManager {
         timeout(STOP_TIMEOUT, done.wait_for(|value| value.is_some())).await
             .map_err(|_| io::Error::other("AGY Hub stop timed out"))?
             .map_err(|_| io::Error::other("AGY Hub supervisor lost"))?;
-        Ok(instance.status())
+        let status = instance.status();
+        if status.phase == HubPhase::Failed {
+            return Err(io::Error::other("AGY Hub cleanup unconfirmed"));
+        }
+        Ok(status)
     }
 }
 
