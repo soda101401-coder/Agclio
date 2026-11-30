@@ -3,6 +3,9 @@ package ai.antigem.ui.codex
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.openai.SiwcAccount
 import ai.antigem.data.agent.openai.SiwcAccounts
+import ai.antigem.data.agent.openai.SiwcWorkBudget
+import ai.antigem.data.agent.openai.SiwcWorkHistoryItem
+import ai.antigem.ui.components.TurnStatusPill
 import ai.antigem.data.agent.openai.SiwcDirectChat
 import ai.antigem.data.agent.openai.SiwcException
 import ai.antigem.data.agent.openai.SiwcInputLimits
@@ -47,12 +50,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
-/** Temporary tool-free chat using the existing composer, message and model choice components. */
+/** Work conversation using the existing composer, status, messages and model choice components. */
 @Composable
 fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val chat = remember(account.id) { SiwcDirectChat(SiwcAccounts.get(context), account, scope, context.applicationContext) }
+    val chat = remember(account.id) { SiwcDirectChat.get(context, account) }
     val messages by chat.messages.collectAsState()
     val models by chat.models.collectAsState()
     val modelId by chat.modelId.collectAsState()
@@ -66,12 +69,23 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     val mcpOptions by chat.mcpOptions.collectAsState()
     val mcpSelected by chat.mcpSelected.collectAsState()
     val mcpApproval by chat.approval.collectAsState()
+    val ready by chat.ready.collectAsState()
+    val runState by chat.runState.collectAsState()
+    val history by chat.history.collectAsState()
+    val historyBusy by chat.historyBusy.collectAsState()
+    val historyError by chat.historyError.collectAsState()
+    val currentId by chat.conversationId.collectAsState()
+    val budget by chat.budget.collectAsState()
+    val webSearch by chat.webSearch.collectAsState()
+    var showHistory by remember { mutableStateOf(false) }
+    var showWorkOptions by remember { mutableStateOf(false) }
+    var deleteRecord by remember { mutableStateOf<SiwcWorkHistoryItem?>(null) }
     var showMcp by remember { mutableStateOf(false) }
     var attachmentMenu by remember { mutableStateOf(false) }
     var preparing by remember { mutableStateOf(false) }
 
     fun prepare(uris: List<Uri>) {
-        if (preparing || streaming || uris.isEmpty()) return
+        if (!ready || historyBusy || preparing || streaming || uris.isEmpty()) return
         preparing = true
         scope.launch {
             try {
@@ -94,28 +108,39 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     val listState = rememberLazyListState()
     var modelSheet by remember { mutableStateOf(false) }
     var confirmNew by remember { mutableStateOf(false) }
-    var confirmClose by remember { mutableStateOf(false) }
-    LaunchedEffect(chat) { chat.refreshModels() }
-    LaunchedEffect(messages.size) {
+    LaunchedEffect(chat, ready) { if (ready) chat.refreshModels() }
+    LaunchedEffect(currentId, messages.size) {
         if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex)
     }
     val selection = models.firstOrNull { it.id == modelId }
     SettingsSubPage(title = stringResource(R.string.siwc_direct_chat), scrollContent = false,
-        onBack = { if (messages.isNotEmpty() || streaming || attachments.isNotEmpty() || preparing) confirmClose = true else onDismiss() }) {
-        DsSettingsGroup(1) {
-            DsSettingsRow(title = account.email ?: stringResource(R.string.siwc_registration),
+        onBack = onDismiss) {
+        DsSettingsGroup(3) { index ->
+            when (index) {
+            0 -> DsSettingsRow(title = account.email ?: stringResource(R.string.siwc_registration),
                 subtitle = stringResource(R.string.siwc_plan_enabled), icon = DsRoundedIcons.Account,
                 trailing = { DsButton(text = stringResource(R.string.siwc_direct_new), kind = DsButtonKind.TEXT,
-                    enabled = !streaming && !preparing, onClick = { if (messages.isNotEmpty() || attachments.isNotEmpty()) confirmNew = true else { chat.newConversation(); draft.clearText() } }) })
+                    enabled = ready && !streaming && !preparing && !historyBusy && !loading, onClick = { if (attachments.isNotEmpty()) confirmNew = true else { chat.newConversation(); draft.clearText() } }) })
+            1 -> DsSettingsRow(title = stringResource(R.string.siwc_work_history), icon = DsRoundedIcons.File,
+                showChevron = true, enabled = ready && !streaming && !preparing && !historyBusy && !loading,
+                onClick = { chat.refreshHistory(); showHistory = true })
+            else -> DsSettingsRow(title = stringResource(R.string.siwc_work_options), icon = DsRoundedIcons.Settings,
+                showChevron = true, enabled = ready && !streaming, onClick = { showWorkOptions = true })
+            }
+        }
+        TurnStatusPill(snapshot = runState)
+        historyError?.let { code ->
+            DsHintBanner(text = stringResource(R.string.siwc_error, code), tone = DsStatusTone.DANGER,
+                actionLabel = stringResource(R.string.siwc_work_history), onAction = { chat.refreshHistory(); showHistory = true })
         }
         if (messages.isEmpty()) {
             DsHintBanner(text = stringResource(R.string.siwc_direct_chat_temporary))
             DsHintBanner(text = stringResource(R.string.siwc_attachment_limits))
         }
-        if (loading) DsLoadingRow(label = stringResource(R.string.shared_tools_working))
+        if (loading || historyBusy || (!ready && error == null)) DsLoadingRow(label = stringResource(R.string.shared_tools_working))
         error?.let { code ->
             DsHintBanner(text = stringResource(R.string.siwc_error, code), tone = DsStatusTone.DANGER,
-                actionLabel = stringResource(R.string.agent_sheet_ui_refresh), onAction = { chat.refreshModels() })
+                actionLabel = stringResource(R.string.agent_sheet_ui_refresh), onAction = { if (!ready) chat.retryHistory() else chat.refreshModels() })
         }
         notice?.let {
             DsHintBanner(text = stringResource(if (it == SiwcDirectChat.Notice.STOPPED)
@@ -140,10 +165,10 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
             onSendMessage = { if (!preparing && chat.send(it)) draft.clearText() },
             attachments = attachments, isUploadingAttachment = preparing,
             onRemoveAttachment = chat::removeAttachment,
-            onAttachClick = { if (!streaming && !preparing) attachmentMenu = true },
+            onAttachClick = { if (ready && !historyBusy && !streaming && !preparing) attachmentMenu = true },
             isAttachmentMenuOpen = attachmentMenu,
             onStopStreaming = chat::stop,
-            isOnline = selection != null && !loading,
+            isOnline = ready && selection != null && !loading && !historyBusy,
             offlineMessage = stringResource(R.string.siwc_direct_select_model),
             modelAgent = AgentKind.CODEX,
             showAttachmentButton = !streaming, allowQueueWhileStreaming = false,
@@ -203,11 +228,43 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
         confirmLabel = stringResource(R.string.siwc_direct_new), dismissLabel = stringResource(R.string.accounts_ui_cancel),
         onConfirm = { confirmNew = false; chat.newConversation(); draft.clearText() },
         onDismiss = { confirmNew = false })
-    if (confirmClose) DsConfirmDialog(title = stringResource(R.string.siwc_direct_close),
-        message = stringResource(R.string.siwc_direct_close_confirm),
-        confirmLabel = stringResource(R.string.siwc_direct_close), dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = { confirmClose = false; chat.stop(); onDismiss() },
-        onDismiss = { confirmClose = false })
+    if (showWorkOptions) SettingsSubPage(title = stringResource(R.string.siwc_work_options), onBack = { showWorkOptions = false }) {
+        DsHintBanner(text = stringResource(R.string.siwc_work_budget_hint))
+        DsSettingsGroup(SiwcWorkBudget.entries.size) { index ->
+            val value = SiwcWorkBudget.entries[index]
+            DsSettingsRow(title = stringResource(when (value) {
+                SiwcWorkBudget.QUICK -> R.string.siwc_budget_quick
+                SiwcWorkBudget.WORK -> R.string.siwc_budget_work
+                SiwcWorkBudget.EXTENDED -> R.string.siwc_budget_extended
+            }), subtitle = stringResource(R.string.siwc_budget_limits, value.rounds, value.calls),
+                trailingText = if (budget == value) stringResource(R.string.siwc_selected) else null,
+                enabled = !streaming, onClick = { chat.selectBudget(value) })
+        }
+        DsSettingsGroup(1) {
+            DsSettingsRow(title = stringResource(R.string.siwc_web_search), subtitle = stringResource(R.string.siwc_web_search_hint),
+                trailing = { DsSwitch(checked = webSearch, enabled = !streaming, onCheckedChange = chat::setWebSearch) })
+        }
+    }
+    if (showHistory) SettingsSubPage(title = stringResource(R.string.siwc_work_history), onBack = { showHistory = false }) {
+        if (historyBusy) DsLoadingRow(label = stringResource(R.string.shared_tools_working))
+        if (!historyBusy && history.isEmpty()) DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.siwc_history_empty))
+        history.forEach { record ->
+            DsGroupedCard {
+                DsSettingsRow(title = if (record.unreadable) stringResource(R.string.siwc_history_unreadable, record.title) else record.title,
+                    subtitle = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(record.updatedAt)) + " · " + record.phase.defaultLabel(),
+                    showChevron = true, enabled = !record.unreadable && !historyBusy && !streaming,
+                    onClick = { chat.openHistory(record.id); draft.clearText(); showHistory = false })
+                DsSettingsRow(title = stringResource(R.string.siwc_history_delete), destructive = true, enabled = !historyBusy && !streaming,
+                    onClick = { deleteRecord = record })
+            }
+        }
+    }
+    deleteRecord?.let { record ->
+        DsConfirmDialog(title = stringResource(R.string.siwc_history_delete), message = record.title,
+            confirmLabel = stringResource(R.string.siwc_history_delete), dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true, onConfirm = { chat.deleteHistory(record.id); deleteRecord = null },
+            onDismiss = { deleteRecord = null })
+    }
 }
 
 /** Read only the URI chosen by the user; no bridge upload or local workspace reference. */
