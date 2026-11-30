@@ -47,8 +47,8 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     val jobs by LocalCliJobs.states.collectAsState()
     val installJob = jobs["agy"]
     val installing = installJob?.running == true
-    val managedInstall = LocalCliJobs.available(context) &&
-        RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC
+    val managedInstall = RuntimeEnvironments.supportsManagedAgy(context, runtime)
+    val hub by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
     var cliAvailable by remember(runtime.id) { mutableStateOf<Boolean?>(null) }
     var account by remember(runtime.id) { mutableStateOf<AcpChatBackend.AgyAcpAccount?>(null) }
     var operation by remember { mutableStateOf<Job?>(null) }
@@ -149,19 +149,36 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         account?.email?.let { email ->
             DsSettingsGroup(1) { DsSettingsRow(title = "当前账户", trailingText = email) }
         }
-        if (managedInstall && (cliAvailable == false || installing)) {
+        if (managedInstall) {
             DsSettingsGroup(1) {
-                DsSettingsRow(title = if (installing) "取消安装" else "安装 AGY CLI",
+                DsSettingsRow(title = if (installing) "取消下载" else if (cliAvailable == true) "更新 AGY CLI" else "安装 AGY CLI",
                     icon = if (installing) DsRoundedIcons.Stop else DsRoundedIcons.Download,
                     enabled = !busy && terminal == null,
                     onClick = {
                         if (installing) LocalCliJobs.cancel("agy")
-                        else if (LocalCliJobs.start(context, "agy", "install", refreshLegacyBinding = false) == null)
+                        else if (LocalCliJobs.start(context, "agy", if (cliAvailable == true) "update" else "install", refreshLegacyBinding = false) == null)
                             failure = "已有组件任务正在进行，请稍后重试。"
                     })
             }
         }
         if (managedInstall && !installing) {
+            val selected = releases?.active ?: LocalCliJobs.installedVersion(context, "agy")
+            DsSettingsGroup(2) { index ->
+                if (index == 0) DsSettingsRow(title = "已选 CLI 版本", trailingText = selected ?: "未安装")
+                else DsSettingsRow(title = "Hub 绑定版本", trailingText = hub.componentVersion ?: "未确认",
+                    subtitle = hub.lsVersion?.let { "语言服务 $it" } ?: "运行状态：${hub.phase.name}")
+            }
+            if (installJob?.activationPending == true || (hub.selected && selected != null && hub.componentVersion != selected)) {
+                DsSettingsGroup(1) {
+                    DsSettingsRow(title = "应用已选版本", subtitle = "结束 AGY 任务后重新绑定 Hub / ACP",
+                        enabled = !busy && terminal == null && !showQuotaTerminal,
+                        onClick = { run {
+                            backend.applySelectedAgyRelease(runtime.identity)
+                            LocalCliJobs.markAgyActivationApplied()
+                            account = backend.probeAgyAccount(verifySession = false)
+                        } })
+                }
+            }
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "管理已安装 CLI 版本", subtitle = "切换已校验的本地版本，不清除账户或历史",
                     icon = DsRoundedIcons.Settings, enabled = !busy && terminal == null && !showQuotaTerminal,
@@ -279,12 +296,13 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         agent = ai.antigem.domain.model.AgentKind.AGY, conversationId = null, workingDir = null,
         isFrontendTurnActive = false, onStopFrontendTurn = {}, onDismissAndRefresh = { showQuotaTerminal = false })
     confirmVersion?.let { version ->
-        DsConfirmDialog(title = "切换 AGY CLI", message = "切换到已安装的 $version。请先结束 AGY 任务并关闭外部终端；空闲 ACP 会话将重新连接。不会清除登录或历史。",
+        DsConfirmDialog(title = "切换 AGY CLI", message = "切换到已安装的 $version。请先结束 AGY 任务并关闭外部终端；空闲 ACP 会话将重新连接，受管 Hub 将重新绑定。不会清除登录或历史。",
             confirmLabel = "切换", dismissLabel = "取消", onConfirm = {
                 confirmVersion = null
                 run {
                     try {
                         backend.selectInstalledAgyVersion(version)
+                        LocalCliJobs.markAgyActivationApplied()
                         releases = LocalCliJobs.installedReleases(context, "agy")
                         account = backend.probeAgyAccount(verifySession = false)
                     } catch (cancelled: CancellationException) {

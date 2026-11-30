@@ -503,8 +503,20 @@ object RuntimeEnvironments {
         if (runtime is RuntimeEnvironment.Termux) RuntimeEnvironment.Termux(runtime.context, rust = true) else runtime
 
     /** Resolve a selected managed component in the bound guest; other runtimes retain native PATH lookup. */
-    fun resolveManagedCli(runtime: RuntimeEnvironment, id: String): String? =
-        (runtime as? RuntimeEnvironment.IndependentLinux)?.resolveManagedCli(id)
+    fun resolveManagedCli(runtime: RuntimeEnvironment, id: String): String? = when {
+        runtime is RuntimeEnvironment.IndependentLinux -> runtime.resolveManagedCli(id)
+        runtime is RuntimeEnvironment.Termux && id == "agy" -> {
+            if (SharedTools.configuredCliVersion(runtime.context, id) == null) null
+            else SharedTools.portableAgyBinary(runtime.context)?.absolutePath
+                ?: throw java.io.IOException("Selected AGY component is unavailable")
+        }
+        else -> null
+    }
+
+    fun supportsManagedAgy(context: Context, runtime: RuntimeEnvironment): Boolean =
+        LocalCliJobs.available(context) && runtime.isInstalled && runtime.supportsStdio &&
+            (runtime is RuntimeEnvironment.Termux ||
+                independentDistro(runtime)?.libc == RuntimeLibc.GLIBC)
 
     /** Translate only the app-owned project tree; remote and guest-private paths stay unchanged. */
     fun projectPathForCurrent(context: Context, path: String): String {

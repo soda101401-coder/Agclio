@@ -1468,6 +1468,12 @@ private fun AgyHubOwnerControls() {
         LocalServerManager.AgyHubPreviewPhase.FAILED, LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> DsStatusTone.WARNING
         else -> DsStatusTone.NEUTRAL
     })
+    state.componentVersion?.let {
+        Text("已绑定 AGY CLI：$it", style = AntiGemDesign.typography.rowSubtitle)
+    }
+    state.lsVersion?.let {
+        Text("原生语言服务：$it", style = AntiGemDesign.typography.rowSubtitle)
+    }
     if (available || state.selected) {
         DsActionGroup(actions = buildList {
             add(DsAction(if (state.selected) "重启 Rust Hub" else "启动 Rust Hub", { action = "restart" },

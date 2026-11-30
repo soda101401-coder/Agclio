@@ -232,10 +232,14 @@ async fn stop(State(host): State<Host>, Json(request): Json<Generation>) -> Resp
 
 async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
     match host.manager.probe(request.generation).await {
-        Ok(candidate) => reply(StatusCode::OK, json!({
-            "success": true, "generation": request.generation,
-            "csrfCandidate": candidate, "rpcReady": false
-        })),
+        Ok(candidate) => {
+            let (token, version) = candidate.map(|(token, version)| (Some(token), version))
+                .unwrap_or((None, None));
+            reply(StatusCode::OK, json!({
+                "success": true, "generation": request.generation,
+                "csrfCandidate": token, "lsVersion": version, "rpcReady": false
+            }))
+        },
         Err(_) => failure(StatusCode::SERVICE_UNAVAILABLE, "Hub listener ownership or CSRF is unconfirmed"),
     }
 }

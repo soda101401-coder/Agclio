@@ -752,7 +752,8 @@ class AgyChatBackend(
             if (!AuthPreferences.currentRemoteMode && ai.antigem.data.agent.acp.AcpChatBackend.get(application).sessions.value.values.any {
                 it.busy && it.transcript.provider.id == "agy"
             }) return@replyRunning true
-            _activeInstances.value.isNotEmpty() || _conversations.value.any { it.isRunning }
+            _activeInstances.value.isNotEmpty() || _conversations.value.any { it.isRunning || it.notFullyIdle || it.hasActivity } ||
+                _streamRun.value?.let { it.loopRunning || !it.fullyIdle } == true
         }
 
         backendScope.launch {
@@ -1651,6 +1652,10 @@ class AgyChatBackend(
 
     override fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) {
         if (content.isBlank() && _attachments.value.isEmpty()) return
+        if (!AuthPreferences.currentRemoteMode && ai.antigem.data.remote.AgyAccounts.versionChanging) {
+            android.widget.Toast.makeText(application, "AGY 正在切换版本，请稍后再试", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
 
         val state = systemConnectionState.value
         if (!state.canSend) {
