@@ -14,11 +14,8 @@ git -C "$source_dir" diff --quiet HEAD --
 make -C "$source_dir" CC="${CC:-aarch64-linux-gnu-gcc}" BUILD="$output/obj"
 launcher="$output/jniLibs/arm64-v8a/libcrest_chroot.so"
 install -D -m 0755 "$output/obj/chroot-ng" "$launcher"
-readelf -h "$launcher" | grep -q 'Machine:.*AArch64'
-if readelf -l "$launcher" | grep 'INTERP'; then
-    echo "Expected a freestanding launcher" >&2
-    exit 1
-fi
+# Reuse the existing freestanding ELF role and 16KB load-geometry contract.
+python3 "$(dirname "$0")/../native/runtime-core/verify_elf.py" "$launcher" --role loader
 install -m 0644 "$source_dir/LICENSE" "$output/LICENSE"
 install -m 0644 "$source_dir/NOTICE" "$output/NOTICE"
 install -D -m 0644 "$source_dir/LICENSE" "$output/assets/crest/LICENSE"
