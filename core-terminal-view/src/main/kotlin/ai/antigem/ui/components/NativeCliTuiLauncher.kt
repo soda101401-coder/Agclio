@@ -123,7 +123,8 @@ object NativeCliTuiLauncher {
         val cliCommand = when (agent) {
             AgentKind.CODEX -> {
                 val exe = bin ?: "codex"
-                if (trimmedId != null) "$exe resume ${shellQuote(trimmedId)}" else exe
+                val remote = trimmedServer?.let { " --remote ${shellQuote(it)}" }.orEmpty()
+                if (trimmedId != null) "$exe$remote resume ${shellQuote(trimmedId)}" else "$exe$remote"
             }
 
             AgentKind.OPENCODE -> buildString {
@@ -178,8 +179,8 @@ object NativeCliTuiLauncher {
         return try {
             val target = if (nativeOpenCode)
                 ai.antigem.data.local.RustOpenCodeRuntime.terminalTarget(context) else null
-            // Match the native backend's executable and runtime. This is a resume handoff,
-            // not a simultaneous app-server attachment.
+            // Match the native backend's executable and runtime. If explicitly enabled,
+            // join the same official server; otherwise preserve the resume handoff.
             val codex = if (nativeCodex)
                 ai.antigem.data.local.RustCodexRuntime.binding(context)
                     ?: error("Codex is not available in the selected runtime.")
@@ -191,7 +192,7 @@ object NativeCliTuiLauncher {
                 agent = agent,
                 sessionId = effectiveSessionId,
                 workingDir = codexDir ?: resolvedDir,
-                serverUrl = target?.serverUrl,
+                serverUrl = codex?.sharedServerUrl ?: target?.serverUrl,
                 binaryOverride = codex?.executable ?: target?.executable ?: binaryOverride
             )
             LocalTerminalManager.openDedicatedSession(

@@ -18,10 +18,22 @@ object RustCodexRuntime {
         val executable: String,
         val environment: Map<String, String>,
         internal val componentVersion: String?,
+        val sharedServerUrl: String? = null,
     )
 
     @Volatile private var active: Binding? = null
     @Volatile private var enabled = false
+
+    /** Opt-in until Android/PRoot socket interoperability is verified on real devices.
+     *  Changes apply on the next explicit restart or fresh binding, never mid-turn. */
+    fun sharedTuiRequested(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences("codex_runtime", Context.MODE_PRIVATE)
+            .getBoolean("shared_tui", false)
+
+    fun setSharedTuiRequested(context: Context, enabled: Boolean) {
+        context.applicationContext.getSharedPreferences("codex_runtime", Context.MODE_PRIVATE)
+            .edit().putBoolean("shared_tui", enabled).apply()
+    }
 
     fun configure(enabled: Boolean) {
         this.enabled = enabled
@@ -138,8 +150,26 @@ object RustCodexRuntime {
                             }
                         }
                     ?: return@withLock null
+                val shared = sharedTuiRequested(context)
+                val sharedSocket = if (shared) {
+                    val serverHelp = runtime.executeArgv(listOf(executable, "app-server", "--help"),
+                        timeoutSeconds = 8, environment = environment)
+                    val proxyHelp = runtime.executeArgv(listOf(executable, "app-server", "proxy", "--help"),
+                        timeoutSeconds = 8, environment = environment)
+                    val tuiHelp = runtime.executeArgv(listOf(executable, "--help"),
+                        timeoutSeconds = 8, environment = environment)
+                    check(CodexSharedTransport.supported(serverHelp, proxyHelp, tuiHelp)) {
+                        "此 Codex 版本不支持共享 TUI；请关闭共享模式后重启。"
+                    }
+                    CodexSharedTransport.socketPath(runtime.temporaryPath, java.util.UUID.randomUUID().toString())
+                } else null
+                val argv = if (sharedSocket == null) listOf(executable, "app-server")
+                    else CodexSharedTransport.argv(
+                        if (runtime is RuntimeEnvironment.Native) "/system/bin/sh" else "/bin/sh",
+                        executable, sharedSocket
+                    )
                 val plan = runtime.plan(RuntimeLaunchRequest(
-                    argv = listOf(executable, "app-server"), workingDirectory = home, environment = environment
+                    argv = argv, workingDirectory = home, environment = environment
                 ))
                 val codexHome = "$home/.codex"
                 val hostCodexHome = when (runtime) {
@@ -149,7 +179,8 @@ object RustCodexRuntime {
                 }
                 val session = LocalServerManager.ensureRustHost(context)
                 session.bindCodex(plan, executable, codexHome, hostCodexHome)
-                Binding(session, runtime, executable, environment, componentVersion).also { active = it }
+                Binding(session, runtime, executable, environment, componentVersion,
+                    sharedSocket?.let { "unix://$it" }).also { active = it }
             }
         }
 }

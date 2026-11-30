@@ -394,6 +394,27 @@ fun CodexSettingsScreen(
                     onClick = { scope.launch { reload() } }, enabled = !loading, loading = loading)
             }
             AgentCliPath(status?.binary)
+            if (managedLocal) {
+                var sharedRequested by remember { mutableStateOf(RustCodexRuntime.sharedTuiRequested(context)) }
+                var confirmShared by remember { mutableStateOf(false) }
+                Text("共享 App Server（实验）", style = AntiGemDesign.typography.rowTitle)
+                Text("官方 TUI 与图形界面连接同一服务。当前为可选模式，修改后须手动重启 Codex；仍保留停止当前轮次后接管的保护。",
+                    style = AntiGemDesign.typography.rowSubtitle)
+                DsButton(text = if (sharedRequested) "关闭共享模式" else "启用共享模式",
+                    kind = DsButtonKind.OUTLINE, enabled = !restarting && !jobRunning,
+                    onClick = { confirmShared = true })
+                if (confirmShared) DsConfirmDialog(
+                    title = if (sharedRequested) "关闭共享模式" else "启用共享模式",
+                    message = "仅保存下次启动的配置，不会立即重启或终止任务。若当前 CLI 不支持官方 Socket / Proxy，请关闭此模式。",
+                    confirmLabel = "保存", dismissLabel = "取消",
+                    onDismiss = { confirmShared = false },
+                    onConfirm = {
+                        confirmShared = false
+                        val next = !sharedRequested
+                        RustCodexRuntime.setSharedTuiRequested(context, next)
+                        sharedRequested = next
+                    })
+            }
             if (state == CodexState.NOT_INSTALLED) {
                 Spacer(Modifier.height(8.dp))
                 Text(
