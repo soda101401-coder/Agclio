@@ -69,6 +69,7 @@ import androidx.compose.ui.window.DialogProperties
 
 private enum class HandoffStage {
     CONFIRM_ACTIVE_TURN,
+    CONFIRM_AGY_FEEDBACK,
     RUNNING_TERMINAL
 }
 
@@ -98,11 +99,14 @@ fun NativeCliTerminalDialog(
         mutableStateOf(
             if (isFrontendTurnActive && capability.supportsSameSessionResume) {
                 HandoffStage.CONFIRM_ACTIVE_TURN
+            } else if (agent == AgentKind.AGY) {
+                HandoffStage.CONFIRM_AGY_FEEDBACK
             } else {
                 HandoffStage.RUNNING_TERMINAL
             }
         )
     }
+    var observeAgyStatusline by remember(agent, conversationId) { mutableStateOf(false) }
     var attachSameSession by remember(agent, conversationId) {
         mutableStateOf(canResumeSameSession)
     }
@@ -171,7 +175,8 @@ fun NativeCliTerminalDialog(
             sessionId = targetSessionId,
             workingDir = workingDir,
             binaryOverride = binaryOverride,
-            expectedCodexBindingId = expectedCodexBindingId
+            expectedCodexBindingId = expectedCodexBindingId,
+            observeAgyStatusline = observeAgyStatusline,
         )
         if (created != null) {
             if (dismissed) created.close() else ptySession = created
@@ -196,7 +201,7 @@ fun NativeCliTerminalDialog(
             onConfirm = {
                 onStopFrontendTurn()
                 attachSameSession = canResumeSameSession
-                stage = HandoffStage.RUNNING_TERMINAL
+                stage = if (agent == AgentKind.AGY) HandoffStage.CONFIRM_AGY_FEEDBACK else HandoffStage.RUNNING_TERMINAL
             },
             onDismiss = cleanupAndDismiss
         ) {
@@ -204,11 +209,26 @@ fun NativeCliTerminalDialog(
                 text = "仅以独立终端打开",
                 onClick = {
                     attachSameSession = false
-                    stage = HandoffStage.RUNNING_TERMINAL
+                    stage = if (agent == AgentKind.AGY) HandoffStage.CONFIRM_AGY_FEEDBACK else HandoffStage.RUNNING_TERMINAL
                 },
                 kind = DsButtonKind.OUTLINE,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+        return@DarkWorkspaceTheme
+    }
+
+    if (stage == HandoffStage.CONFIRM_AGY_FEEDBACK) {
+        DsConfirmDialog(
+            title = "AGY 原生状态反馈",
+            message = "仅本次终端接收官方 Statusline 状态，不发送模型请求、不修改全局配置。已配置的自定义状态栏保持原样；不支持时仍正常打开终端。",
+            confirmLabel = "启用并打开",
+            dismissLabel = "取消",
+            onConfirm = { observeAgyStatusline = true; stage = HandoffStage.RUNNING_TERMINAL },
+            onDismiss = cleanupAndDismiss
+        ) {
+            DsButton(text = "普通打开", kind = DsButtonKind.OUTLINE, modifier = Modifier.fillMaxWidth(),
+                onClick = { observeAgyStatusline = false; stage = HandoffStage.RUNNING_TERMINAL })
         }
         return@DarkWorkspaceTheme
     }
@@ -227,6 +247,23 @@ fun NativeCliTerminalDialog(
             false
         }
         val exitCode = activePty?.exitCode?.collectAsState()?.value
+        val feedbackLease = activePty?.nativeFeedback
+        var nativeSnapshot by remember(feedbackLease) {
+            mutableStateOf<ai.antigem.data.local.AgyStatuslineLease.Snapshot?>(null)
+        }
+        var fresh by remember(feedbackLease) { mutableStateOf(false) }
+        LaunchedEffect(feedbackLease, isExited) {
+            if (feedbackLease != null && !isExited) {
+                while (true) {
+                    feedbackLease.read()?.let { nativeSnapshot = it }
+                    fresh = nativeSnapshot?.isFresh() == true
+                    kotlinx.coroutines.delay(1_000)
+                }
+            } else {
+                fresh = false
+                nativeSnapshot = null
+            }
+        }
         val statusText = when {
             launchFailed -> "启动失败"
             isExited && exitCode == 0 -> "正常退出"
@@ -258,6 +295,29 @@ fun NativeCliTerminalDialog(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    if (agent == AgentKind.AGY && observeAgyStatusline && activePty != null && !isExited) {
+                        val snapshot = nativeSnapshot
+                        val model = snapshot?.objectValue("model")
+                        val status = snapshot?.text("agent_state")
+                        val tasks = snapshot?.count("task_count")
+                        val pending = snapshot?.count("pending_input_count")
+                        val subagents = snapshot?.payload?.optJSONArray("subagents")
+                        val running = subagents?.let { array ->
+                            (0 until array.length()).count { array.optJSONObject(it)?.optString("status") == "running" }
+                        }
+                        val summary = if (snapshot == null) {
+                            if (feedbackLease == null) "原生反馈未启用（环境、CLI 或原状态栏配置限制）" else "等待官方 Statusline"
+                        } else listOfNotNull(
+                            if (fresh) status ?: "状态未知" else "上次快照 · 实时状态未知",
+                            model?.optString("display_name")?.takeIf { it.isNotBlank() },
+                            model?.optString("effort")?.takeIf { it.isNotBlank() },
+                            running?.let { "子 Agent $it" }, tasks?.let { "后台任务 $it" },
+                            pending?.let { "排队 $it" },
+                            "会话 ${snapshot.nativeSessionId.take(8)}"
+                        ).joinToString(" · ")
+                        Text(summary, color = AppColors.editorText, fontSize = 11.sp,
+                            maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

@@ -116,7 +116,8 @@ object NativeCliTuiLauncher {
         sessionId: String?,
         workingDir: String?,
         serverUrl: String? = null,
-        binaryOverride: String? = null
+        binaryOverride: String? = null,
+        agySettings: String? = null,
     ): String {
         val trimmedId = sessionId?.trim()?.takeIf { isResumableSessionId(it) }
         val trimmedServer = serverUrl?.trim()?.takeIf { it.isNotEmpty() }
@@ -141,7 +142,9 @@ object NativeCliTuiLauncher {
 
             AgentKind.AGY -> {
                 val exe = bin ?: "agy"
-                if (trimmedId != null) "$exe --conversation ${shellQuote(trimmedId)}" else exe
+                val settings = agySettings?.let { " --settings ${shellQuote(it)}" }.orEmpty()
+                val resume = trimmedId?.let { " --conversation ${shellQuote(it)}" }.orEmpty()
+                "$exe$settings$resume"
             }
         }
 
@@ -163,7 +166,8 @@ object NativeCliTuiLauncher {
         sessionId: String?,
         workingDir: String?,
         binaryOverride: String? = null,
-        expectedCodexBindingId: String? = null
+        expectedCodexBindingId: String? = null,
+        observeAgyStatusline: Boolean = false,
     ): LocalPtySession? {
         val capability = capabilityFor(agent)
         if (!capability.supported) return null
@@ -187,12 +191,17 @@ object NativeCliTuiLauncher {
                 val codexDir = codex?.let {
                     ai.antigem.data.local.RustCodexRuntime.workingDirectory(context, it.runtime, workingDir)
                 }
+                val feedback = if (agent == AgentKind.AGY && observeAgyStatusline)
+                    ai.antigem.data.local.AgyStatuslineLease.prepare(context, binaryOverride, resolvedDir)
+                else null
+                try {
                 val launchCommand = buildLaunchCommand(
                     agent = agent,
                     sessionId = effectiveSessionId,
                     workingDir = codexDir ?: resolvedDir,
                     serverUrl = codex?.sharedServerUrl ?: target?.serverUrl,
-                    binaryOverride = codex?.executable ?: target?.executable ?: binaryOverride
+                    binaryOverride = codex?.executable ?: target?.executable ?: feedback?.executable ?: binaryOverride,
+                    agySettings = feedback?.settingsJson
                 )
                 return LocalTerminalManager.openDedicatedSession(
                     context = context,
@@ -201,9 +210,14 @@ object NativeCliTuiLauncher {
                     tmuxSessionName = "antigem_cli_${agent.name.lowercase()}_${System.currentTimeMillis() % 100000}",
                     workingDirectory = codexDir ?: resolvedDir,
                     command = launchCommand,
-                    localRuntime = codex?.runtime ?: target?.runtime,
-                    environment = codex?.environment ?: target?.environment.orEmpty()
+                    localRuntime = codex?.runtime ?: target?.runtime ?: feedback?.runtime,
+                    environment = codex?.environment ?: target?.environment.orEmpty(),
+                    nativeFeedback = feedback,
                 )
+                } catch (failure: Throwable) {
+                    feedback?.close()
+                    throw failure
+                }
             }
             if (expectedCodexBindingId != null) {
                 check(nativeCodex) { "Codex runtime has changed." }

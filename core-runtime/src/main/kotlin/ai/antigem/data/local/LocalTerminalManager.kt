@@ -73,7 +73,8 @@ class LocalPtySession(
     internal val persistentTerminalId: String? = null,
     restoringTerminal: Boolean = false,
     val hostTarget: HostTerminalTarget? = null,
-    initialEnvironment: Map<String, String> = emptyMap()
+    initialEnvironment: Map<String, String> = emptyMap(),
+    val nativeFeedback: AgyStatuslineLease? = null,
 ) : TerminalSessionClient {
     private val TAG = "AntiGemTerminal"
 
@@ -814,6 +815,7 @@ class LocalPtySession(
     fun notifySessionClosed(reason: String? = null) {
         if (_isExited.value) return
         _isExited.value = true
+        nativeFeedback?.close()
         Log.d(TAG, "[$id] notifySessionClosed: reason=$reason")
         val why = if (reason.isNullOrBlank()) "" else "\r\n\r\n\u001b[1;31m$reason\u001b[0m"
         if (!showExitNotice) {
@@ -1012,6 +1014,7 @@ class LocalPtySession(
     fun close() {
         Log.d(TAG, "[$id] Closing session...")
         sessionScope.cancel()
+        nativeFeedback?.close()
         try {
             sshChannel?.disconnect()
             jschSession?.disconnect()
@@ -1115,7 +1118,8 @@ object LocalTerminalManager {
         workingDirectory: String?,
         command: String,
         localRuntime: RuntimeEnvironment? = null,
-        environment: Map<String, String> = emptyMap()
+        environment: Map<String, String> = emptyMap(),
+        nativeFeedback: AgyStatuslineLease? = null,
     ): LocalPtySession {
         val app = context.applicationContext
         require(environment.isEmpty() || localRuntime is RuntimeEnvironment.Owned)
@@ -1137,6 +1141,7 @@ object LocalTerminalManager {
                 superviseOwnedTerminal = true,
                 runtime = localRuntime,
                 initialEnvironment = environment,
+                nativeFeedback = nativeFeedback,
                 initialCols = lastKnownCols,
                 initialRows = lastKnownRows,
                 initialWidthPx = lastKnownWidthPx,
