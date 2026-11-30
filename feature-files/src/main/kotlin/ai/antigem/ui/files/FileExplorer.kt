@@ -1357,9 +1357,11 @@ fun FileExplorer(
         FileExplorerDialog(
             stateKey = "destination",
             initialPath = path,
-            allowHomeDestination = req.side == ExplorerSide.BRIDGE && req.entries.all {
-                it.path.startsWith("/@agclio-guest/") || ai.antigem.data.local.RustPublicServices.isReadOnlyTermuxPath(it.path)
-            },
+            allowHomeDestination = req.side == ExplorerSide.BRIDGE && (
+                req.op != DestOp.EXTRACT || req.entries.all {
+                    it.path.startsWith("/@agclio-guest/") || ai.antigem.data.local.RustPublicServices.isReadOnlyTermuxPath(it.path)
+                }
+            ),
             // copy / move: the other tab is a destination too
             allowPhoneTab = phoneTab && req.op != DestOp.EXTRACT,
             initialSide = req.side,

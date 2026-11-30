@@ -312,6 +312,23 @@ fn validate_destination(root:&Path,prefix:&Path,path:&Path)->io::Result<()>{
     writable_path(root,prefix,shown.to_str().ok_or_else(||bad("invalid destination"))?,false)?;
     Ok(())
 }
+// The shared projects root is a distinct authority even when physically
+// nested inside native Termux HOME. Never use a common ancestor as a root.
+fn transfer_path(projects:&Path,home:&Path,prefix:&Path,input:&str,allow_root:bool)->io::Result<(PathBuf,bool)>{
+    let path=Path::new(input);
+    if path.starts_with(projects) {
+        let rel=relative(path,projects)?;
+        if !allow_root && rel.as_os_str().is_empty(){return Err(bad("shared projects root cannot be transferred"));}
+        // App-managed project attachments and internal temporary entries are
+        // not part of the cross-scope transfer surface.
+        if rel.components().next().is_some_and(|p|p.as_os_str()==".antigem") ||
+            rel.components().any(|p|p.as_os_str().to_str().is_some_and(|n|n.starts_with(".agclio-stage-")||n.starts_with(".agclio-save-")||n.starts_with(".agclio-upload-"))){
+            return Err(bad("managed project path cannot be transferred"));
+        }
+        return Ok((projects.join(rel),true));
+    }
+    Ok((writable_path(home,prefix,input,allow_root)?,false))
+}
 fn mutate_home(state:&FsState,headers:&HeaderMap,termux:bool,op:&str,mut body:Value,sender:Option<&ProgressSender>)->io::Result<Value>{
     if system_scope(headers)?.is_some(){return Err(bad("system directories are read-only"));}
     read_scope(state,headers,termux,|root,prefix|{
@@ -348,15 +365,30 @@ fn mutate_home(state:&FsState,headers:&HeaderMap,termux:bool,op:&str,mut body:Va
                 fs_actions::delete_sync(root,serde_json::from_value(body).map_err(io::Error::other)?)?
             }
             "transfer"=>{
-                map_sources(&mut body,root,prefix)?;
-                map_field(&mut body,"targetDir",root,prefix,true)?;
-                // Validate every original destination before the first transfer.
-                let dest=Path::new(body["targetDir"].as_str().ok_or_else(||bad("missing destination"))?);
-                for source in body["sources"].as_array().ok_or_else(||bad("missing sources"))? {
-                    let name=Path::new(source.as_str().ok_or_else(||bad("invalid source"))?).file_name().ok_or_else(||bad("invalid source name"))?;
-                    validate_destination(root,prefix,&dest.join(name))?;
+                let projects=state.projects_dir.canonicalize()?;
+                if projects!=state.projects_dir || !fs::symlink_metadata(&projects)?.is_dir(){return Err(bad("unsafe shared projects root"));}
+                let (dest,dest_shared)=transfer_path(&projects,root,prefix,body["targetDir"].as_str().ok_or_else(||bad("missing destination"))?,true)?;
+                let sources=body.get_mut("sources").and_then(Value::as_array_mut).ok_or_else(||bad("missing sources"))?;
+                if sources.is_empty()||sources.len()>1000{return Err(bad("invalid source count"));}
+                let mut source_shared=None;
+                let validate=|p:&Path|->io::Result<()>{
+                    if dest_shared {
+                        transfer_path(&projects,root,prefix,p.to_str().ok_or_else(||bad("invalid destination"))?,false)?;
+                        Ok(())
+                    } else {validate_destination(root,prefix,p)}
+                };
+                for source in sources {
+                    let (actual,shared)=transfer_path(&projects,root,prefix,source.as_str().ok_or_else(||bad("invalid source"))?,false)?;
+                    if source_shared.is_some_and(|old|old!=shared){return Err(bad("select files from one source scope"));}
+                    source_shared=Some(shared);
+                    let name=actual.file_name().ok_or_else(||bad("invalid source name"))?;
+                    validate(&dest.join(name))?;
+                    *source=json!(actual);
                 }
-                fs_actions::transfer_sync(root,serde_json::from_value(body).map_err(io::Error::other)?,sender,|p|validate_destination(root,prefix,p))?
+                let source_shared=source_shared.ok_or_else(||bad("missing sources"))?;
+                if source_shared && dest_shared{return Err(bad("use the shared project transfer endpoint"));}
+                body["targetDir"]=json!(dest);
+                fs_actions::transfer_sync(if source_shared{&projects}else{root},if dest_shared{&projects}else{root},serde_json::from_value(body).map_err(io::Error::other)?,sender,validate)?
             }
             "compress"=>{
                 map_sources(&mut body,root,prefix)?;
@@ -477,6 +509,19 @@ async fn write_home(state:FsState,op:String,headers:HeaderMap,body:Value,termux:
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn transfer_resolves_separate_home_and_shared_project_roots(){
+        let temp=tempfile::tempdir().unwrap();
+        let home=temp.path().canonicalize().unwrap();
+        let projects=home.join("projects");
+        fs::create_dir(&projects).unwrap();
+        let prefix=home.as_path();
+        assert_eq!(transfer_path(&projects,&home,prefix,projects.join("a").to_str().unwrap(),false).unwrap(),(projects.join("a"),true));
+        assert_eq!(transfer_path(&projects,&home,prefix,home.join("a").to_str().unwrap(),false).unwrap(),(home.join("a"),false));
+        assert!(transfer_path(&projects,&home,prefix,projects.to_str().unwrap(),false).is_err());
+        assert!(transfer_path(&projects,&home,prefix,projects.join(".antigem/uploads/a").to_str().unwrap(),false).is_err());
+        assert!(transfer_path(&projects,&home,prefix,home.join("storage/a").to_str().unwrap(),false).is_err());
+    }
     #[test]
     fn generated_home_destinations_cannot_publish_managed_entries(){
         let temp=tempfile::tempdir().unwrap();

@@ -571,16 +571,22 @@ object RustPublicServices {
         val buffer = Buffer()
         body.writeTo(buffer)
         val payload = JSONObject(buffer.readUtf8())
-        fun map(input: String): String {
-            if (marker == "guest") {
-                if (!input.startsWith("/@agclio-guest/")) throw IOException("暂不支持跨文件范围操作。")
-                return input
+        var homeInput: String? = null
+        fun map(input: String, allowRoot: Boolean = false): String {
+            val home = if (marker == "guest") {
+                input.takeIf { it.startsWith("/@agclio-guest/") }
+            } else if (marker.startsWith("termux:") && isReadOnlyTermuxPath(input)) {
+                termuxHomePath(context, input)
+            } else null
+            if (home != null) {
+                if (homeInput == null) homeInput = home
+                return home
             }
-            if (!marker.startsWith("termux:") || !isReadOnlyTermuxPath(input))
-                throw IOException("Termux HOME 环境已切换，或文件不属于此范围。")
-            return termuxHomePath(context, input)
+            if (operation == "transfer" && !input.startsWith("/@agclio-guest/"))
+                return projectPath(context, input, allowRoot)
+            throw IOException("HOME 所属环境已切换，或文件不属于此范围。")
         }
-        fun mapField(key: String): String = map(payload.getString(key)).also { payload.put(key, it) }
+        fun mapField(key: String): String = map(payload.getString(key), key == "targetDir").also { payload.put(key, it) }
         fun mapArray(key: String): String {
             val paths = payload.getJSONArray(key)
             if (paths.length() == 0) throw IOException("未选择文件。")
@@ -588,7 +594,7 @@ object RustPublicServices {
             payload.put(key, JSONArray(mapped))
             return mapped.first()
         }
-        val input = when (operation) {
+        when (operation) {
             "delete" -> mapArray("paths")
             "transfer" -> mapArray("sources").also { mapField("targetDir") }
             "compress" -> mapArray("sources").also { mapField("target") }
@@ -603,6 +609,7 @@ object RustPublicServices {
             }
             else -> mapField("path")
         }
+        val input = homeInput ?: throw IOException("缺少 HOME 路径。")
         val mapped = request.newBuilder().removeHeader("X-Agclio-Home-Mutation")
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
         return if (marker == "guest") guestExplorerRoute(context, mapped, operation, input)
