@@ -7,6 +7,8 @@ use std::{
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    time::SystemTime,
 };
 
 const MAX_PROCESSES: usize = 32768;
@@ -92,6 +94,95 @@ fn descendants(root: &Path, owner: Identity) -> io::Result<Vec<Identity>> {
     Ok(tree)
 }
 
+/// Private AGY daemon discovery records are an alternative to the proc
+/// network table on Android, but never an alternative to process identity.
+/// A record must be fresh for this launch, private, and name a live member
+/// of the captured supervisor tree. The caller still verifies native RPC.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Discovery {
+    pub token: String,
+    pub version: String,
+    process: Identity,
+    device: u64,
+    inode: u64,
+    modified: SystemTime,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DiscoveryRecord {
+    pid: u32,
+    http_port: u16,
+    csrf_token: String,
+    ls_version: String,
+}
+
+fn parse_discovery(bytes: &[u8], port: u16) -> io::Result<DiscoveryRecord> {
+    let record: DiscoveryRecord = serde_json::from_slice(bytes)
+        .map_err(|_| io::Error::other("Invalid native Hub discovery record"))?;
+    if record.pid == 0 || record.http_port != port ||
+        record.csrf_token.is_empty() || record.csrf_token.len() > 4096 ||
+        record.csrf_token.chars().any(|c| c.is_control() || c.is_whitespace()) ||
+        record.ls_version.is_empty() || record.ls_version.len() > 128 ||
+        !record.ls_version.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+_".contains(&b)) {
+        return Err(io::Error::other("Invalid native Hub discovery identity"));
+    }
+    Ok(record)
+}
+
+pub(crate) fn private_discovery(owner: Identity, home: &Path, port: u16,
+    launched: SystemTime) -> io::Result<Discovery> {
+    let proc = Path::new("/proc");
+    let tree = descendants(proc, owner)?;
+    let uid = unsafe { libc::geteuid() };
+    if home.canonicalize()? != home || fs::symlink_metadata(home)?.uid() != uid {
+        return Err(io::Error::other("Hub HOME identity changed"));
+    }
+    let mut selected: Option<Discovery> = None;
+    // Desktop AGY uses antigravity; CLI may scope discovery by app_data_dir.
+    // Neither path is accepted unless the actual native process wrote a fresh
+    // private record matching the selected port and supervisor descendants.
+    for app in ["antigravity", "antigravity-cli"] {
+        let directory = home.join(".gemini").join(app).join("daemon");
+        let path = directory.join(format!("hub_{port}.json"));
+        let mut file = match fs::OpenOptions::new().read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC).open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        if directory.canonicalize()? != directory {
+            return Err(io::Error::other("Redirected Hub discovery directory"));
+        }
+        let meta = file.metadata()?;
+        let modified = meta.modified()?;
+        if !meta.is_file() || meta.uid() != uid || meta.mode() & 0o077 != 0 ||
+            meta.nlink() != 1 || meta.len() > 64 * 1024 || modified < launched {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        (&mut file).take(64 * 1024 + 1).read_to_end(&mut bytes)?;
+        let after = fs::symlink_metadata(&path)?;
+        if bytes.len() as u64 != meta.len() || after.dev() != meta.dev() ||
+            after.ino() != meta.ino() || after.modified()? != modified ||
+            after.mode() != meta.mode() || after.uid() != uid || after.nlink() != 1 {
+            return Err(io::Error::other("Hub discovery changed while reading"));
+        }
+        let record = parse_discovery(&bytes, port)?;
+        let Some(process) = tree.iter().find(|id| id.pid == record.pid && **id != owner).copied() else { continue; };
+        if Identity::capture(process.pid)? != process || Identity::capture(owner.pid)? != owner {
+            return Err(io::Error::other("Hub discovery process changed"));
+        }
+        let candidate = Discovery { token: record.csrf_token, version: record.ls_version,
+            process, device: meta.dev(), inode: meta.ino(), modified };
+        if selected.is_some() {
+            return Err(io::Error::other("Ambiguous native Hub discovery"));
+        }
+        selected = Some(candidate);
+    }
+    selected.ok_or_else(|| io::Error::other("No fresh private native Hub discovery for this generation"))
+}
+
 /// Return all listeners for the port only when every visible listening
 /// socket belongs to the captured supervisor tree. No process is adopted
 /// or signalled here. Check again after the HTTP probe.
@@ -150,6 +241,15 @@ mod tests {
         assert!(listener_inodes(table, 1236).is_empty());
         assert_eq!(socket_inode(Path::new("socket:[12345]")), Some(12345));
         assert_eq!(socket_inode(Path::new("pipe:[12345]")), None);
+    }
+
+    #[test]
+    fn discovery_requires_exact_port_pid_and_token() {
+        let good = br#"{"pid":123,"httpPort":1235,"httpsPort":4321,"lsVersion":"2.34.0","csrfToken":"test-token"}"#;
+        assert!(parse_discovery(good, 1235).is_ok());
+        assert!(parse_discovery(good, 1236).is_err());
+        assert!(parse_discovery(br#"{"pid":0,"httpPort":1235,"lsVersion":"2.34.0","csrfToken":"test-token"}"#, 1235).is_err());
+        assert!(parse_discovery(br#"{"pid":123,"httpPort":1235,"lsVersion":"2.34.0","csrfToken":""}"#, 1235).is_err());
     }
 
     #[test]

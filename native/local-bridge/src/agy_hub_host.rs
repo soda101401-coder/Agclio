@@ -174,7 +174,7 @@ impl Host {
             plan.env.get("HOME").map(String::as_str) != account_home.to_str()) {
             return Err(io::Error::other("Unexpected native Hub HOME"));
         }
-        let account_scope = AccountScope::new(account_home)?;
+        let account_scope = AccountScope::new(account_home.clone())?;
         if guest_paths.is_some() && plan.argv.iter().filter(|arg| arg.as_str() == GUEST_IMAGE).count() != 1 {
             return Err(io::Error::other("Missing prepared guest image in runtime plan"));
         }
@@ -201,11 +201,11 @@ impl Host {
             return Err(io::Error::other("Bridge is stopping"));
         }
         let status = if let Some(record) = record.as_deref() {
-            self.manager.start(plan, lease, image, Some((GUEST_IMAGE, record))).await?
+            self.manager.start(plan, lease, image, Some((GUEST_IMAGE, record)), account_home).await?
         } else {
             plan.argv[image_arg_index] = image.path().to_str()
                 .ok_or_else(|| io::Error::other("Invalid Hub executable path"))?.to_owned();
-            self.manager.start(plan, lease, image, None).await?
+            self.manager.start(plan, lease, image, None, account_home).await?
         };
         *self.account_scope.lock().await = Some((status.generation, account_scope));
         Ok(status)

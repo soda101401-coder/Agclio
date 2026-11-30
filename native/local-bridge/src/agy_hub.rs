@@ -3,7 +3,7 @@
 //! is involved. A launch frame is not proof of AGY readiness or identity.
 use crate::agy_hub_image::{HubLease, PrivateHubImage};
 use crate::agy_hub_feedback::{self, Diagnostic, Feedback};
-use crate::agy_hub_owner::{Identity, owned_listeners};
+use crate::agy_hub_owner::{Identity, owned_listeners, private_discovery};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, atomic::{AtomicU64, Ordering}},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -79,6 +79,8 @@ struct Instance {
     generation: u64,
     port: u16,
     owner: Identity,
+    home: PathBuf,
+    launched: SystemTime,
     feedback: Arc<Mutex<Feedback>>,
     stop: watch::Sender<bool>,
     done: watch::Receiver<Option<HubPhase>>,
@@ -130,7 +132,7 @@ impl HubManager {
     /// Staged internal entry point. The eventual caller must first complete
     /// security-header preparation and acquire the exclusive Hub owner lease.
     /// Never adopt or kill an already listening external process.
-    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, mut image: PrivateHubImage, guest: Option<(&str, &Path)>) -> io::Result<HubStatus> {
+    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, mut image: PrivateHubImage, guest: Option<(&str, &Path)>, home: PathBuf) -> io::Result<HubStatus> {
         let mut active = self.active.lock().await;
         if let Some(previous) = active.as_ref() {
             if !matches!(*previous.done.borrow(), Some(HubPhase::Stopped | HubPhase::Exited(_))) {
@@ -161,6 +163,7 @@ impl HubManager {
         let mut command = Command::new(&self.core);
         command.args(["stdio-v1", &nonce, &parent.to_string()]);
         if let Some(directory) = &record { command.arg(directory); }
+        let launched = SystemTime::now();
         let mut child = command
             .current_dir(&plan.cwd)
             .env_clear()
@@ -257,7 +260,7 @@ impl HubManager {
             }
             done_tx.send_replace(Some(phase));
         });
-        let instance = Instance { generation, port: plan.port, owner, feedback, stop, done, _failed_owner: failed_owner };
+        let instance = Instance { generation, port: plan.port, owner, home, launched, feedback, stop, done, _failed_owner: failed_owner };
         let status = instance.status();
         *active = Some(instance);
         Ok(status)
@@ -310,12 +313,33 @@ impl HubManager {
         }
         let owner = instance.owner;
         let port = instance.port;
-        let before = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
-            .await.map_err(|_| io::Error::other("Hub ownership check stopped"))??;
-        let candidate = fetch_csrf_candidate(port).await?;
-        let after = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
-            .await.map_err(|_| io::Error::other("Hub ownership check stopped"))??;
-        if before != after || instance.done.borrow().is_some() || *instance.stop.borrow() {
+        let network = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
+            .await.map_err(|_| io::Error::other("Hub ownership check stopped"))?;
+        let candidate = match network {
+            Ok(before) => {
+                let candidate = fetch_csrf_candidate(port).await?;
+                let after = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
+                    .await.map_err(|_| io::Error::other("Hub ownership check stopped"))??;
+                if before != after { return Ok(None); }
+                candidate
+            }
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                // Android restricts proc network tables. Use the native
+                // private discovery contract, not an unauthenticated HTTP
+                // response or an arbitrary process with the same port.
+                let home = instance.home.clone();
+                let launched = instance.launched;
+                let record = tokio::task::spawn_blocking(move || {
+                    let first = private_discovery(owner, &home, port, launched)?;
+                    let second = private_discovery(owner, &home, port, launched)?;
+                    if first != second { return Err(io::Error::other("Hub discovery changed")); }
+                    Ok::<_, io::Error>(first)
+                }).await.map_err(|_| io::Error::other("Hub discovery check stopped"))??;
+                Some(record.token)
+            }
+            Err(error) => return Err(error),
+        };
+        if instance.done.borrow().is_some() || *instance.stop.borrow() {
             return Ok(None);
         }
         Ok(candidate)
