@@ -124,3 +124,5 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - https://github.com/agentclientprotocol/acp-tck
 
 已接入结构化事件投影、原生扩展管理、ACP 原生请求交接、历史工具回写、取消监管、根会话身份过滤、实时子会话注册与独立投影、子会话交互与原生控制、公共卡片、历史保留及相关回归测试源码。内置 AGY 实际聊天连接已声明 subagents 接收能力。下一步接入受控 Statusline/Hooks、完整 MCP 实时状态、额度与错误反馈、TUI 同会话交接。未构建、未运行测试、未完成真机验收；不宣称 AGY 全功能已完成。
+
+- ACP Hooks 接线：显式安装且启用原生观察插件后，仅官方 AGY 聊天进程注入私有 lease 环境；建立会话后读取有界事件环，按连接 revision、runtime、已核验账号、原生根会话及 ACP 已注册子会话过滤，序号去重。Hooks 不注册子会话、不授予权限、不修改工具结果。断开撤销实时标记、保留本次内存观测；重新连接使用新 lease。未核验账号不汇聚，ACP 是否实际触发 Hooks 待真机验证。

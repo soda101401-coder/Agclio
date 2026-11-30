@@ -5,6 +5,7 @@ import android.app.Application
 import android.net.Uri
 import android.util.Base64
 import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.AgyNativeFeedbackLease
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeLaunchRequest
@@ -102,6 +103,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val elicitations: List<Elicitation> = emptyList(),
         val nativeChildren: List<AcpNativeChildSession> = transcript.nativeChildrenHistory.map { it.disconnected() },
         val nativeSessionMessages: List<AcpSessionMessage> = transcript.nativeDirectedHistory,
+        val nativeHookEvents: List<AgyNativeFeedbackLease.HookEvent> = emptyList(),
+        val nativeHooksLive: Boolean = false,
     ) {
         val approval: Approval? get() = approvals.firstOrNull()
 
@@ -188,6 +191,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         var cachedChildren: List<AcpNativeChildSession> = emptyList()
         var cachedDirected: List<AcpSessionMessage> = emptyList()
         var childCheckpoint: Job? = null
+        var feedbackLease: AgyNativeFeedbackLease? = null
+        var feedbackJob: Job? = null
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -362,7 +367,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return LaunchConfig(command, environment)
     }
 
-    private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String, applyPermissionMode: Boolean = true): RuntimeStdioProcess {
+    private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String, applyPermissionMode: Boolean = true,
+        feedbackEnvironment: Map<String, String> = emptyMap()): RuntimeStdioProcess {
         require(provider.id == "agy" || !provider.usesManagedAgyAccount) {
             "AGY 账号仅使用官方内置 ACP Provider。"
         }
@@ -394,7 +400,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val opener = runCatching { selected.resolveExecutable("termux-open-url", directory, config.environment) }.getOrNull()
             if (opener != null) config.environment + ("BROWSER" to opener) else config.environment
         } else config.environment
-        return selected.start(RuntimeLaunchRequest(command, directory, environment))
+        return selected.start(RuntimeLaunchRequest(command, directory,
+            environment + if (provider.id == "agy") feedbackEnvironment else emptyMap()))
     }
 
     private fun cliRuntime(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String): RuntimeEnvironment {
@@ -1294,6 +1301,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun disconnect(id: String) {
         cancelApprovals(id)
         val executor = executors.remove(id) ?: return
+        executor.feedbackJob?.cancel()
+        executor.feedbackLease?.close()
+        change(id) { it.copy(nativeHooksLive = false) }
         executor.subagents = null
         executor.childCheckpoint?.cancel()
         change(id, persist = true) { it.copy(nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
@@ -1410,6 +1420,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val conversation = record.conversation
         if (record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
         val revision = ++executor.connectionRevision
+        executor.feedbackJob?.cancel()
+        executor.feedbackLease?.close()
+        executor.feedbackLease = null
+        change(id) { it.copy(nativeHooksLive = false, nativeHookEvents = emptyList()) }
         executor.subagents = null
         executor.childCheckpoint?.cancel()
         executor.childCheckpoint = null
@@ -1420,7 +1434,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val directory = resolveDirectory(selectedDirectory(conversation), runtime)
         val connection = withContext(NonCancellable + Dispatchers.IO) {
             executionUnavailable(runtime, record)?.let { error(it) }
-            val launch = launch(runtime, record.provider, selectedDirectory(conversation))
+            val feedback = if (record.provider.id == "agy")
+                AgyNativeFeedbackLease.open(app, runtime, requireHooks = true) else null
+            executor.feedbackLease = feedback
+            val launch = try {
+                launch(runtime, record.provider, selectedDirectory(conversation),
+                    feedbackEnvironment = feedback?.environment().orEmpty())
+            } catch (failure: Throwable) {
+                feedback?.close()
+                throw failure
+            }
             AcpConnection(
                 launch.process,
                 onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
@@ -1439,7 +1462,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 onDiagnostic = {},
                 terminateTree = launch::terminateTree,
                 onClosed = { scope.launch {
+                    feedback?.close()
                     if (executors[id] === executor && executor.connectionRevision == revision) {
+                        executor.feedbackJob?.cancel()
+                        executor.feedbackLease = null
+                        change(id) { it.copy(nativeHooksLive = false) }
                         ++executor.connectionRevision
                         cancelApprovals(id)
                         executor.subagents = null
@@ -1586,6 +1613,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             for (envelope in pendingUpdates + pendingLiveUpdates) {
                 if (acpEnvelopeHasSession(envelope, sessionId)) update(id, executor, envelope)
             }
+            startNativeHookObservation(id, executor, revision, sessionId, runtime.id)
             return client
         } catch (failure: Exception) {
             if (record.provider.id == "agy" && RuntimeEnvironments.current(app).id == runtime.id &&
@@ -1817,6 +1845,44 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
             } else state.turnPhase
             state.copy(transcript = next, turnPhase = phase)
+        }
+    }
+
+    /** Read-only, connection-local observations. Never register a child from a hook. */
+    private fun startNativeHookObservation(id: String, executor: Executor, revision: Long,
+        root: String, runtimeId: String) {
+        val lease = executor.feedbackLease ?: return
+        val account = stateOrNull(id)?.transcript?.accountIdentity ?: return
+        executor.feedbackJob = scope.launch {
+            try {
+                while (executors[id] === executor && executor.connectionRevision == revision &&
+                    executor.client?.isOpen == true) {
+                    val events = lease.readHooks()
+                    val current = stateOrNull(id) ?: break
+                    val record = current.transcript
+                    if (executors[id] !== executor || executor.connectionRevision != revision ||
+                        record.conversation.sessionId != root || record.accountIdentity != account ||
+                        record.authentication?.let { accountIdentity(it, true) } != account ||
+                        AuthPreferences.currentRemoteMode || RuntimeEnvironments.current(app).id != runtimeId ||
+                        !AgyNativeFeedbackLease.hooksEnabled(app, runtimeId)) break
+                    val known = current.nativeChildren.filter { it.connected }.map { it.sessionId }.toSet() + root
+                    val accepted = events.filter { it.nativeSessionId in known &&
+                        (it.fields.opt("rootConversationId") as? String)?.let { value -> value == root } != false }
+                    if (accepted.isNotEmpty()) {
+                        val merged = (current.nativeHookEvents + accepted).distinctBy { it.sequence }
+                            .sortedBy { it.sequence }.takeLast(48)
+                        if (merged.map { it.sequence } != current.nativeHookEvents.map { it.sequence } ||
+                            !current.nativeHooksLive) {
+                            change(id) { it.copy(nativeHookEvents = merged, nativeHooksLive = true) }
+                        }
+                    }
+                    delay(750)
+                }
+            } finally {
+                if (executors[id] === executor && executor.connectionRevision == revision) {
+                    change(id) { it.copy(nativeHooksLive = false) }
+                }
+            }
         }
     }
 
