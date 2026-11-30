@@ -143,7 +143,10 @@ impl HubManager {
             }
             Some(record.to_owned())
         } else {
-            if plan.argv.first().map(|arg| Path::new(arg)) != Some(image.path()) {
+            if plan.argv.iter().filter(|arg| Path::new(arg.as_str()) == image.path()).count() != 1 ||
+                (plan.argv.first().map(|arg| Path::new(arg)) != Some(image.path()) &&
+                 !(plan.argv.get(1).is_some_and(|arg| arg == "--library-path") &&
+                   plan.argv.get(3).map(|arg| Path::new(arg)) == Some(image.path()))) {
                 return Err(io::Error::other("Hub launch does not use the prepared image"));
             }
             None

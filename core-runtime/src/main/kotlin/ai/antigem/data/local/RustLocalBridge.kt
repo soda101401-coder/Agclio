@@ -96,6 +96,7 @@ object RustLocalBridge {
                     .put("cwd", plan.cwd.absolutePath).put("env", JSONObject(plan.env))
                     .put("port", plan.port))
                 .put("source_sha256", plan.digest).put("framed_token", plan.framedToken)
+                .put("image_arg_index", plan.imageArgIndex)
                 .apply {
                     plan.guest?.let { guest ->
                         put("guest", JSONObject().put("distro", guest.distro.container)
