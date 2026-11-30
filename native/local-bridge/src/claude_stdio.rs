@@ -1,5 +1,7 @@
 //! Staged Claude Code stream-json transport in the existing authenticated host.
 //! Runtime Core owns each process tree. The CLI owns tools, permissions and transcripts.
+#[path = "claude_control.rs"]
+mod control;
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, State},
     http::{header, StatusCode},
@@ -252,27 +254,24 @@ async fn terminate(child: &mut Child) -> io::Result<std::process::ExitStatus> {
     child.wait().await
 }
 
-impl Instance {
-    async fn start(core: &FsPath, id: &str, plan: Launch) -> io::Result<Self> {
-        let frame = plan.frame(id)?;
-        let history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
+async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8]) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,tokio::process::ChildStderr)> {
         let parent = std::process::id();
         let nonce = format!("{parent:032x}");
         let mut child = Command::new(core)
             .args(["stdio-v1", &nonce, &parent.to_string()])
-            .current_dir(&plan.cwd).env_clear()
+            .current_dir(cwd).env_clear()
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
             .kill_on_drop(true).spawn()?;
         let mut input = child.stdin.take().expect("piped input");
         let mut reader = BufReader::new(child.stdout.take().expect("piped output"));
-        let mut errors = child.stderr.take().expect("piped errors");
+        let errors = child.stderr.take().expect("piped errors");
         let startup = timeout(Duration::from_secs(3), async {
             let expected = format!("AGCLIO/1 {nonce} {parent}\n");
             let mut received = vec![0; expected.len()];
             reader.read_exact(&mut received).await?;
             if received != expected.as_bytes() { return Err(invalid("Runtime handshake mismatch")); }
             input.write_all(&(frame.len() as u32).to_be_bytes()).await?;
-            input.write_all(&frame).await?;
+            input.write_all(frame).await?;
             Ok::<(),io::Error>(())
         }).await;
         if !matches!(startup, Ok(Ok(()))) {
@@ -280,7 +279,18 @@ impl Instance {
             let _ = terminate(&mut child).await;
             return Err(invalid("Claude Runtime startup failed"));
         }
-        // Drain stderr without retaining credentials or private native output.
+        Ok((child,input,reader,errors))
+}
+
+impl Instance {
+    async fn start(core: &FsPath, id: &str, plan: Launch) -> io::Result<Self> {
+        let frame = plan.frame(id)?;
+        let history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
+        Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history).await
+    }
+
+    async fn spawn(core:&FsPath, cwd:PathBuf, frame:Vec<u8>, session_id:Option<String>, history:Option<Transcript>) -> io::Result<Self> {
+        let (mut child,input,mut reader,mut errors)=launch_runtime(core,&cwd,&frame).await?;
         let drain = tokio::spawn(async move {
             let mut buf = [0u8; 4096];
             while let Ok(n) = errors.read(&mut buf).await { if n == 0 { break; } }
@@ -289,7 +299,7 @@ impl Instance {
         let (done, reaped) = watch::channel(false);
         let (changed, _) = watch::channel(0);
         let mut stream = Stream::new();
-        stream.session_id = Some(id.to_owned());
+        stream.session_id = session_id;
         let instance = Self { generation:generation(), stream:Arc::new(Mutex::new(stream)),
             writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history };
         let owner = instance.clone();
@@ -328,7 +338,6 @@ impl Instance {
             }
             owner.notify();
             owner.stop.send_replace(true);
-            // Closing the output pipe is followed by explicit Runtime Core cleanup.
             drop(reader);
             let result = terminate(&mut child).await;
             drain.abort();
@@ -601,6 +610,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, shutdown: watch::Receiver<bool>,
 ) -> io::Result<Router<S>> {
     if !core.is_absolute() || !core.is_file() { return Err(invalid("Invalid Runtime Core")); }
+    let controls = control::routes(core.clone(),shutdown.clone());
     let host = Host { core:Arc::new(core), sessions:Arc::new(Mutex::new(BTreeMap::new())), shutdown };
     let owner = host.clone();
     tokio::spawn(async move {
@@ -618,7 +628,8 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/local/claude/{id}/history",get(history))
         .route("/api/local/claude/{id}/forget",post(forget))
         .layer(DefaultBodyLimit::max(MAX_FRAME+256*1024))
-        .with_state(host))
+        .with_state(host)
+        .merge(controls))
 }
 
 

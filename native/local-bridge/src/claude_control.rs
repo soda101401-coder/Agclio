@@ -1,0 +1,343 @@
+//! Claude-only management commands. Reuse the session transport and Runtime
+//! owned-tree handshake, without a persistent second service or model prompts.
+use super::*;
+use tokio::sync::Semaphore;
+use tokio::time::Instant;
+
+const CONTROL_TIMEOUT: Duration=Duration::from_secs(45);
+const LOGIN_TIMEOUT: Duration=Duration::from_secs(900);
+
+#[derive(Clone,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Plan {
+    argv_prefix:Vec<String>,
+    cwd:PathBuf,
+    env:BTreeMap<String,String>,
+}
+impl Plan {
+    fn frame(&self,args:&[&str])->io::Result<Vec<u8>> {
+        if !self.cwd.is_absolute()
+            || !self.argv_prefix.first().is_some_and(|p|FsPath::new(p).is_absolute())
+            || self.argv_prefix.iter().any(|p|p.contains('\0'))
+            || self.env.iter().any(|(k,v)|k.is_empty()||k.contains('=')||k.contains('\0')||v.contains('\0')) {
+            return Err(invalid("Invalid Claude management plan"));
+        }
+        let mut argv=self.argv_prefix.clone();
+        argv.extend(args.iter().map(|s|s.to_string()));
+        let frame=serde_json::to_vec(&json!({"argv":argv,"env":self.env,"owned_tree":true}))?;
+        if frame.len()>256*1024 { return Err(invalid("Claude management plan too large")); }
+        Ok(frame)
+    }
+    async fn control(&self,core:&FsPath)->io::Result<Instance> {
+        let frame=self.frame(&["-p","--input-format","stream-json","--output-format","stream-json",
+            "--verbose","--no-session-persistence","--setting-sources=user,project,local"])?;
+        Instance::spawn(core,self.cwd.clone(),frame,None,None).await
+    }
+}
+
+async fn request(proc:&Instance,body:Value,duration:Duration)->io::Result<Value> {
+    let id=format!("bridge_{}",generation());
+    let mut changed=proc.changed.subscribe();
+    let mut cursor=proc.stream.lock().await.next;
+    proc.send(json!({"type":"control_request","request_id":id,"request":body})).await?;
+    let result=timeout(duration,async {
+        loop {
+            {
+                let stream=proc.stream.lock().await;
+                if cursor<stream.first() { return Err(invalid("Claude control response replay gap")); }
+                for (seq,_,value) in stream.replay.iter().filter(|e|e.0>=cursor) {
+                    if value["type"]=="control_response" && value["response"]["request_id"]==id {
+                        let resp=&value["response"];
+                        return if resp["subtype"]=="success" {
+                            Ok(resp["response"].clone())
+                        } else { Err(invalid("Claude native control request rejected or unsupported")) };
+                    }
+                    // A management subprocess must never ask to execute a tool.
+                    if value["type"]=="control_request" {
+                        return Err(invalid("Unexpected Claude management control callback"));
+                    }
+                    let _=seq;
+                }
+                cursor=stream.next;
+                if !stream.live { return Err(invalid("Claude control process exited")); }
+            }
+            changed.changed().await.map_err(|_|invalid("Claude control process disconnected"))?;
+        }
+    }).await;
+    match result {
+        Ok(Ok(value))=>Ok(value),
+        Ok(Err(e))=>{proc.stop.send_replace(true);Err(e)}
+        Err(_)=>{proc.stop.send_replace(true);Err(invalid("Claude control request timed out"))}
+    }
+}
+
+async fn managed_request(proc:&Instance,shutdown:watch::Receiver<bool>,body:Value,duration:Duration)->io::Result<Value> {
+    tokio::select! {
+        result=request(proc,body,duration)=>result,
+        _=crate::wait_for_shutdown(shutdown)=>{
+            proc.stop.send_replace(true);
+            Err(invalid("Bridge stopping"))
+        }
+    }
+}
+
+#[derive(Clone)]
+struct ControlHost {
+    core:Arc<PathBuf>,
+    shutdown:watch::Receiver<bool>,
+    // At most one account mutation and no concurrent info/status queries during it.
+    gate:Arc<Semaphore>,
+    login:Arc<Mutex<Option<Login>>>,
+}
+
+struct Login {
+    id:u64,
+    method:String,
+    proc:Option<Instance>,
+    state:&'static str,
+    manual:String,
+    automatic:String,
+    started:Instant,
+    code_sent:bool,
+}
+impl Login {
+    fn value(&self)->Value {
+        json!({"login_id":self.id.to_string(),"method":self.method,"state":self.state,
+            "manual_url":if self.state=="pending" {self.manual.as_str()} else {""},
+            "automatic_url":if self.state=="pending" {self.automatic.as_str()} else {""}})
+    }
+}
+
+// Native authorization URLs are returned only to the authenticated local caller.
+fn oauth_url(v:&Value)->io::Result<String> {
+    let s=v.as_str().unwrap_or("");
+    if s.is_empty() { return Ok(String::new()); }
+    if s.len()>16384 { return Err(invalid("Claude authorization URL too long")); }
+    let parsed=url::Url::parse(s).map_err(|_|invalid("Invalid Claude authorization URL"))?;
+    if parsed.scheme()!="https" || !parsed.username().is_empty() || parsed.password().is_some()
+        || parsed.port().is_some_and(|p|p!=443)
+        || !matches!(parsed.host_str(),Some("claude.ai"|"claude.com"|"console.anthropic.com"|"platform.claude.com"|"auth.claude.ai"|"auth.anthropic.com")) {
+        return Err(invalid("Unexpected Claude authorization origin"));
+    }
+    Ok(s.to_owned())
+}
+
+async fn query(host:ControlHost,plan:Plan,kind:&str)->io::Result<Value> {
+    let _permit=host.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
+    if *host.shutdown.borrow() { return Err(invalid("Bridge stopping")); }
+    let proc=plan.control(&host.core).await?;
+    let result=async {
+        let init=managed_request(&proc,host.shutdown.clone(),json!({"subtype":"initialize"}),CONTROL_TIMEOUT).await?;
+        if !init.is_object() { return Err(invalid("Missing native Claude initialization object")); }
+        match kind {
+            "info"=>Ok(json!({"success":true,"info":init})),
+            "usage"=>{
+                let value=managed_request(&proc,host.shutdown.clone(),json!({"subtype":"get_usage"}),CONTROL_TIMEOUT).await?;
+                if !value.is_object() {return Err(invalid("Missing native usage response"));}
+                Ok(json!({"success":true,"usage":value}))
+            }
+            "mcp"=>{
+                let value=managed_request(&proc,host.shutdown.clone(),json!({"subtype":"mcp_status"}),CONTROL_TIMEOUT).await?;
+                let servers=value["mcpServers"].as_array().ok_or_else(||invalid("Missing native MCP status"))?;
+                Ok(json!({"success":true,"servers":servers}))
+            }
+            _=>Err(invalid("Unsupported Claude management query")),
+        }
+    }.await;
+    if let Err(error)=proc.stop().await {host.gate.close();return Err(error);}
+    result
+}
+
+async fn query_route(State(host):State<ControlHost>,Path(kind):Path<String>,Json(plan):Json<Plan>)->Response {
+    match tokio::spawn(async move {query(host,plan,&kind).await}).await {
+        Ok(Ok(value))=>response(StatusCode::OK,value),
+        Ok(Err(e))=>fail(StatusCode::CONFLICT,&e.to_string()),
+        _=>fail(StatusCode::CONFLICT,"Claude management request stopped"),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginStart { plan:Plan, method:String }
+
+async fn start_login(host:ControlHost,req:LoginStart)->io::Result<Value> {
+    if !matches!(req.method.as_str(),"claudeai"|"console") { return Err(invalid("Invalid Claude login method")); }
+    let permit=host.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
+    if *host.shutdown.borrow() { return Err(invalid("Bridge stopping")); }
+    let proc=req.plan.control(&host.core).await?;
+    let result=async {
+        managed_request(&proc,host.shutdown.clone(),json!({"subtype":"initialize"}),CONTROL_TIMEOUT).await?;
+        let auth=managed_request(&proc,host.shutdown.clone(),json!({"subtype":"claude_authenticate","loginWithClaudeAi":req.method!="console"}),CONTROL_TIMEOUT).await?;
+        let manual=oauth_url(&auth["manualUrl"])?;
+        let automatic=oauth_url(&auth["automaticUrl"])?;
+        if manual.is_empty() && automatic.is_empty() { return Err(invalid("Claude did not return an authorization URL")); }
+        Ok::<_,io::Error>((manual,automatic))
+    }.await;
+    let (manual,automatic)=match result {Ok(v)=>v,Err(e)=>{
+        if let Err(cleanup)=proc.stop().await {host.gate.close();return Err(cleanup);}
+        return Err(e)
+    }};
+    let id=generation();
+    let entry=Login{id,method:req.method,proc:Some(proc.clone()),state:"pending",manual,automatic,started:Instant::now(),code_sent:false};
+    let value=entry.value();
+    *host.login.lock().await=Some(entry);
+    tokio::spawn(async move {
+        let result=managed_request(&proc,host.shutdown.clone(),json!({"subtype":"claude_oauth_wait_for_completion"}),LOGIN_TIMEOUT).await;
+        let cleanup=proc.stop().await;
+        if let Some(login)=host.login.lock().await.as_mut().filter(|v|v.id==id) {
+            if login.state=="pending" {
+                login.state=if result.is_ok() && cleanup.is_ok() {"success"} else {"error"};
+            }
+            login.manual.clear();
+            login.automatic.clear();
+            login.proc.take();
+        }
+        if cleanup.is_err() { host.gate.close(); }
+        drop(permit);
+    });
+    Ok(json!({"success":true,"login":value}))
+}
+
+async fn login_start(State(host):State<ControlHost>,Json(req):Json<LoginStart>)->Response {
+    match tokio::spawn(start_login(host,req)).await {
+        Ok(Ok(value))=>response(StatusCode::OK,value),
+        Ok(Err(e))=>fail(StatusCode::CONFLICT,&e.to_string()),
+        _=>fail(StatusCode::CONFLICT,"Claude login startup stopped"),
+    }
+}
+
+async fn login_state(State(host):State<ControlHost>,Path(id):Path<u64>)->Response {
+    let state=host.login.lock().await;
+    match state.as_ref().filter(|v|v.id==id) {
+        Some(v)=>response(StatusCode::OK,json!({"success":true,"login":v.value()})),
+        None=>fail(StatusCode::NOT_FOUND,"Unknown Claude login"),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginCode { code:String }
+
+async fn submit_code(host:ControlHost,id:u64,code:String)->io::Result<Value> {
+    let (code,state)=code.trim().split_once('#').unwrap_or((code.trim(),""));
+    if code.is_empty() || code.len()>8192 || state.len()>8192 {return Err(invalid("Invalid Claude authorization code"));}
+    let proc={
+        let mut login=host.login.lock().await;
+        let entry=login.as_mut().filter(|v|v.id==id && v.state=="pending" && !v.code_sent && v.started.elapsed()<LOGIN_TIMEOUT)
+            .ok_or_else(||invalid("Claude login is expired, completed or already submitted"))?;
+        entry.code_sent=true;
+        entry.proc.clone().ok_or_else(||invalid("Claude login process missing"))?
+    };
+    managed_request(&proc,host.shutdown.clone(),json!({"subtype":"claude_oauth_callback","authorizationCode":code,"state":state}),Duration::from_secs(60)).await?;
+    let login=host.login.lock().await;
+    let entry=login.as_ref().filter(|v|v.id==id).ok_or_else(||invalid("Claude login changed"))?;
+    Ok(json!({"success":true,"login":entry.value()}))
+}
+
+async fn login_code(State(host):State<ControlHost>,Path(id):Path<u64>,Json(req):Json<LoginCode>)->Response {
+    match tokio::spawn(submit_code(host,id,req.code)).await {
+        Ok(Ok(v))=>response(StatusCode::OK,v),
+        Ok(Err(e))=>fail(StatusCode::CONFLICT,&e.to_string()),
+        _=>fail(StatusCode::CONFLICT,"Claude login callback stopped"),
+    }
+}
+
+async fn login_cancel(State(host):State<ControlHost>,Path(id):Path<u64>)->Response {
+    let proc={
+        let mut login=host.login.lock().await;
+        let Some(entry)=login.as_mut().filter(|v|v.id==id && v.state=="pending") else {
+            return fail(StatusCode::CONFLICT,"Claude login is not pending");
+        };
+        entry.state="cancelled";entry.manual.clear();entry.automatic.clear();
+        let Some(proc)=entry.proc.clone() else {return fail(StatusCode::CONFLICT,"Claude login process missing");};
+        proc
+    };
+    match proc.stop().await {
+        Ok(())=>response(StatusCode::OK,json!({"success":true})),
+        Err(_)=>fail(StatusCode::CONFLICT,"Claude login cleanup unconfirmed"),
+    }
+}
+
+// Official non-interactive CLI commands. Bounded stdout, discarded stderr,
+// actual native exit status, no model call or shell interpolation.
+async fn cli(host:&ControlHost,plan:&Plan,args:&[&str],deadline:Duration)->io::Result<(i32,Vec<u8>)> {
+    let frame=plan.frame(args)?;
+    let (mut child,input,reader,mut errors)=launch_runtime(&host.core,&plan.cwd,&frame).await?;
+    drop(input);
+    let drain=tokio::spawn(async move {
+        let mut buf=[0u8;4096];
+        while let Ok(n)=errors.read(&mut buf).await {if n==0 {break;}}
+    });
+    let mut bounded=reader.take(1024*1024+1);
+    let mut bytes=Vec::new();
+    let result=tokio::select! {
+        result=timeout(deadline,async {
+            bounded.read_to_end(&mut bytes).await?;
+            if bytes.len()>1024*1024 {return Err(invalid("Claude command output too large"));}
+            child.wait().await?.code().ok_or_else(||invalid("Claude command terminated by signal"))
+        })=>result.map_err(|_|invalid("Claude command timed out")).and_then(|r|r),
+        _=crate::wait_for_shutdown(host.shutdown.clone())=>Err(invalid("Bridge stopping")),
+    };
+    drop(bounded);
+    if result.is_err() {
+        if let Err(error)=terminate(&mut child).await {host.gate.close();drain.abort();return Err(error);}
+    }
+    drain.abort();
+    result.map(|code|(code,bytes))
+}
+
+async fn status_query(host:ControlHost,plan:Plan)->io::Result<Value> {
+    let _permit=host.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
+    if *host.shutdown.borrow() {return Err(invalid("Bridge stopping"));}
+    let (version,auth)=tokio::join!(
+        cli(&host,&plan,&["--version"],Duration::from_secs(15)),
+        cli(&host,&plan,&["auth","status"],Duration::from_secs(20)));
+    let (code,out)=version?;
+    if code!=0 {return Err(invalid("Claude version probe failed; installation unconfirmed"));}
+    let version=std::str::from_utf8(&out).map_err(|_|invalid("Invalid Claude version output"))?.trim();
+    if version.is_empty() || version.len()>512 {return Err(invalid("Invalid Claude version output"));}
+    let (code,out)=auth?;
+    if !matches!(code,0|1) {return Err(invalid("Claude authentication status failed"));}
+    let auth:Value=serde_json::from_slice(&out)?;
+    if !auth.is_object() {return Err(invalid("Invalid Claude authentication status"));}
+    Ok(json!({"success":true,"installed":true,"version":version,"auth":auth}))
+}
+
+async fn status_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Response {
+    match tokio::spawn(status_query(host,plan)).await {
+        Ok(Ok(v))=>response(StatusCode::OK,v),
+        Ok(Err(e))=>fail(StatusCode::CONFLICT,&e.to_string()),
+        _=>fail(StatusCode::CONFLICT,"Claude status query stopped"),
+    }
+}
+
+async fn logout_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Response {
+    // Do not mutate account state until Android explicitly hands off all active
+    // chat/TUI/Go owners. A standalone account query cannot prove that handoff.
+    let _=(host,plan);
+    fail(StatusCode::NOT_IMPLEMENTED,"Claude logout requires account owner handoff")
+}
+
+pub(super) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Receiver<bool>)->Router<S> {
+    let host=ControlHost{core:Arc::new(core),shutdown,gate:Arc::new(Semaphore::new(1)),login:Arc::new(Mutex::new(None))};
+    Router::new()
+        .route("/api/local/claude/control/query/{kind}",post(query_route))
+        .route("/api/local/claude/control/status",post(status_route))
+        .route("/api/local/claude/control/logout",post(logout_route))
+        .route("/api/local/claude/control/login",post(login_start))
+        .route("/api/local/claude/control/login/{id}",get(login_state).delete(login_cancel))
+        .route("/api/local/claude/control/login/{id}/code",post(login_code))
+        .layer(DefaultBodyLimit::max(256*1024))
+        .with_state(host)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_native_https_login_origins() {
+        assert!(oauth_url(&json!("https://claude.ai/oauth/authorize?state=x")).is_ok());
+        assert!(oauth_url(&json!("https://claude.ai.evil.invalid/oauth")).is_err());
+        assert!(oauth_url(&json!("http://claude.ai/oauth")).is_err());
+    }
+}
