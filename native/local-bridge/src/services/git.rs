@@ -570,7 +570,6 @@ pub async fn git_log(Query(q): Query<GitLogQuery>) -> Response {
 }
 
 #[derive(Deserialize)]
-#[derive(Deserialize)]
 pub struct GitCommitQuery {
     pub project: String,
     pub hash: String,

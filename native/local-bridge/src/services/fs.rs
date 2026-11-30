@@ -720,8 +720,6 @@ pub async fn content_search(State(state): State<FsState>, Query(q): Query<Conten
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct UploadReq {
     pub filename: String,
     pub base64_data: String,
@@ -866,7 +864,6 @@ pub async fn fs_stat(State(state): State<FsState>, Query(q): Query<PathQuery>) -
     Json(result).into_response()
 }
 
-#[derive(Deserialize)]
 #[derive(Deserialize)]
 pub struct MkdirReq {
     pub path: String,
