@@ -400,16 +400,16 @@ sealed class RuntimeEnvironment {
             command: String, timeoutSeconds: Long, workingDir: String?, customEnv: Map<String, String>?,
             onOutputLine: ((String) -> Unit)?
         ): LocalCommandResult = TermuxProcessEnvironment.executeCommand(
-            command, context, workingDir, customEnv, timeoutSeconds, onOutputLine
+            command, context, workingDir, customEnv, timeoutSeconds, onOutputLine, backend = stdio
         )
 
         override suspend fun executeScriptLive(
             scriptName: String, args: List<String>, onLogLine: (String) -> Unit
-        ): LocalCommandResult = TermuxProcessEnvironment.executeScriptLive(context, scriptName, args, onLogLine)
+        ): LocalCommandResult = TermuxProcessEnvironment.executeScriptLive(context, scriptName, args, onLogLine, backend = stdio)
 
         override suspend fun executeCommandLive(
             command: String, onOutput: (String) -> Unit
-        ): LocalCommandResult = TermuxProcessEnvironment.executeCommandLive(context, command, onOutput)
+        ): LocalCommandResult = TermuxProcessEnvironment.executeCommandLive(context, command, onOutput, backend = stdio)
     }
 
     internal class Ubuntu(val context: Context, val install: ChrootInstall?) : RuntimeEnvironment() {
