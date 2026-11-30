@@ -90,6 +90,30 @@ object LocalServerManager {
             current.port == value.port && current.framedHeader == value.framedHeader && current.csrf == value.csrf
     }
 
+    class AgyHubLoginAttempt internal constructor(
+        internal val rpc: AgyHubRpcBinding, internal val attempt: Long,
+    )
+
+    suspend fun beginAgyHubLogin(): AgyHubLoginAttempt = withContext(Dispatchers.IO) {
+        operationLock.withLock {
+            val rpc = checkNotNull(currentAgyHubRpcBinding()) { "Rust Hub RPC not verified" }
+            val binding = checkNotNull(agyHubPreviewBinding)
+            val attempt = binding.session.agyHubRequest("begin-login", rpc.generation).getLong("attempt")
+            check(attempt > 0 && isCurrentAgyHubRpcBinding(rpc))
+            AgyHubLoginAttempt(rpc, attempt)
+        }
+    }
+
+    suspend fun pollAgyHubLogin(attempt: AgyHubLoginAttempt): String? = withContext(Dispatchers.IO) {
+        operationLock.withLock {
+            check(isCurrentAgyHubRpcBinding(attempt.rpc)) { "Hub login binding changed" }
+            val binding = checkNotNull(agyHubPreviewBinding)
+            binding.session.agyHubLoginUrl(attempt.rpc.generation, attempt.attempt).also {
+                check(isCurrentAgyHubRpcBinding(attempt.rpc))
+            }
+        }
+    }
+
     private fun publishAgyHubPreview(phase: AgyHubPreviewPhase, binding: RustAgyHubRuntime.Binding? = null,
                                      rpc: AgyHubRpcBinding? = null) {
         agyHubRpcBinding = rpc

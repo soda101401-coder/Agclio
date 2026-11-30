@@ -179,6 +179,36 @@ class AgyBridgeService(
     /** The agy account changed (the bridge's watcher saw it, or the app switched it): re-check sign-in, quotas, models. */
     val agyAccountEvents: SharedFlow<Unit> = _agyAccountEvents.asSharedFlow()
 
+    private val loginFeedbackScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private var nativeLoginFeedback: kotlinx.coroutines.Job? = null
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun clearNativeLoginFeedback() {
+        nativeLoginFeedback?.cancel()
+        nativeLoginFeedback = null
+        _loginUrlEvents.resetReplayCache()
+    }
+
+    /** Only an explicit native Login RPC may arm login feedback. */
+    suspend fun beginNativeLoginFeedback() {
+        clearNativeLoginFeedback()
+        val attempt = LocalServerManager.beginAgyHubLogin()
+        nativeLoginFeedback = loginFeedbackScope.launch {
+            withTimeoutOrNull(120_000L) {
+                while (true) {
+                    val url = try { LocalServerManager.pollAgyHubLogin(attempt) }
+                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { return@withTimeoutOrNull }
+                    if (!url.isNullOrBlank()) {
+                        _loginUrlEvents.emit(url)
+                        return@withTimeoutOrNull
+                    }
+                    kotlinx.coroutines.delay(500)
+                }
+            }
+        }
+    }
+
     fun notifyAgyAccountChanged() {
         _agyAccountEvents.tryEmit(Unit)
     }
@@ -523,7 +553,7 @@ class AgyBridgeService(
                     when (root.optString("type")) {
                         "auth_login_url" -> {
                             val url = root.optString("url")
-                            if (url.isNotBlank()) {
+                            if (url.isNotBlank() && !LocalServerManager.ownsAgyHub()) {
                                 _loginUrlEvents.tryEmit(url)
                             }
                         }
@@ -1173,7 +1203,7 @@ class AgyBridgeService(
 
                         "auth_login_url" -> {
                             val url = root.optString("url")
-                            if (url.isNotBlank()) {
+                            if (url.isNotBlank() && !LocalServerManager.ownsAgyHub()) {
                                 _loginUrlEvents.tryEmit(url)
                                 trySend(AgyStreamEvent.LoginUrl(url))
                             }

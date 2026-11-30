@@ -368,6 +368,7 @@ class AgyChatBackend(
                             lastAuthCheckTimeMs = System.currentTimeMillis()
                             _isAuthBusy.value = false
                             _pendingLoginUrl.value = null
+                            agyBridgeService.clearNativeLoginFeedback()
                             _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_login_success))
                             refreshQuotas(force = true)
                             break
@@ -456,7 +457,7 @@ class AgyChatBackend(
         backendScope.launch {
             val hubUrl = AuthPreferences.currentHubUrl
             try {
-                agyHubClient.authLogout(hubUrl)
+                agyHubClient.authLogout(hubUrl).getOrThrow()
                 _agyAuthInfo.value = ai.antigem.data.remote.AgyHubClient.AgyAuthInfo(
                     status = ai.antigem.data.remote.AgyHubClient.AgyAuthStatus.UNAUTHENTICATED,
                     isLoggedIn = false

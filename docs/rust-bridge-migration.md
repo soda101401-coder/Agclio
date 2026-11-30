@@ -188,3 +188,5 @@ restore 预检旧树与当前树的 literal blob、权限和文件类型，先�
 新增 GET /api/memory/history/export（可选 chat_id）及 POST /api/memory/history/import，使用 agclio-history-v1 JSON 封装原会话 ID、旧 metadata、Markdown 原文及 SHA-1 内容完整性校验。只读已保存且未排除的历史，不包含账户凭据、原生会话数据库或 applied before-image；导入不恢复 Agent 原生会话、不重启自动注入。Rust 校验大小、身份、路径、校验值及重复，完全一致跳过，冲突/墓碑/孤立文件拒绝整批，现有数据不覆盖。复用既有事务、目录和 INDEX。上限 16 MiB/2048 条；已接入 Android 客户端方法及本地路由，尚未增加归档文件选择 UI，未构建测试。
 
 - 现有 AgyBridgeService 和两种 Wire transport 接入显式 Rust Hub 所有权：监控结果含 host/session generation、端口与已核实 RPC 凭据，Rust 选中时状态读取及请求使用该来源，不依赖 Go `hub_status` 或旧全局 CSRF；未确认或代次变化失败关闭。凭据不写全局缓存、不记录 token 片段。保留 Go WebSocket 的其他连接职责；当前 Rust 路径仍为内部显式预览，尚未提供用户入口。长流跨代取消、独立无 Go 时的监控、账户监听及登录事件接线仍待补齐。未构建、未测试。
+
+- 官方 CLI 文档明确原生浏览器认证、系统凭据、远程授权 URL 与 `/logout`；CodexBar 的账户匹配经验用于后续状态核实，不引入第三方 OAuth。Rust 登录反馈现由显式 Login 尝试 arm、同实例 attempt 一次性读取，旧启动日志/旧 Go 登录事件不再触发 Rust 认证页面。Android 复用现有 `loginUrlEvents`、原生 Login/AuthLogout RPC 和登录轮询；退出 RPC 失败不再假装成功。登录凭据保存和切换继续由现有实现负责，未修改账户文件。未构建、未测试。

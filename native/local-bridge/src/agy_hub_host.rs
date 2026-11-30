@@ -86,6 +86,13 @@ struct Generation {
     generation: u64,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginAttempt {
+    generation: u64,
+    attempt: u64,
+}
+
 fn reply(status: StatusCode, body: Value) -> Response {
     (status, [(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
 }
@@ -203,10 +210,19 @@ async fn diagnostics(State(host): State<Host>, Json(request): Json<Generation>) 
     }
 }
 
-async fn login_url(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
-    match host.manager.take_login_url(request.generation).await {
+async fn begin_login(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
+    match host.manager.begin_login(request.generation).await {
+        Ok(attempt) => reply(StatusCode::OK, json!({
+            "success": true, "generation": request.generation, "attempt": attempt
+        })),
+        Err(_) => failure(StatusCode::CONFLICT, "Hub login binding changed"),
+    }
+}
+
+async fn login_url(State(host): State<Host>, Json(request): Json<LoginAttempt>) -> Response {
+    match host.manager.take_login_url(request.generation, request.attempt).await {
         Ok(url) => reply(StatusCode::OK, json!({
-            "success": true, "generation": request.generation, "url": url
+            "success": true, "generation": request.generation, "attempt": request.attempt, "url": url
         })),
         Err(_) => failure(StatusCode::CONFLICT, "Hub generation changed"),
     }
@@ -232,6 +248,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/local/agy/hub/status", get(status))
         .route("/api/local/agy/hub/probe", post(probe))
         .route("/api/local/agy/hub/diagnostics", post(diagnostics))
+        .route("/api/local/agy/hub/begin-login", post(begin_login))
         .route("/api/local/agy/hub/login-url", post(login_url))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .with_state(host), cleanup))

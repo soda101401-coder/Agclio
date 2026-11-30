@@ -1,6 +1,9 @@
 package ai.antigem.data.remote.services
 
 import android.util.Log
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.remote.AgyBridgeService
+import kotlinx.coroutines.CancellationException
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient.AgyAuthInfo
 import ai.antigem.data.remote.AgyHubClient.AgyAuthStatus
@@ -26,12 +29,30 @@ class AgyAuthService {
 
     suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl): Result<AuthResult?> = withContext(Dispatchers.IO) {
         val req = LoginRequest(is_gcp_tos = false)
-        AgyLanguageService.Login().executeSafely(req).map { it.auth_result }
+        if (!LocalServerManager.ownsAgyHub()) return@withContext AgyLanguageService.Login().executeSafely(req).map { it.auth_result }
+        try {
+            AgyBridgeService.instance.beginNativeLoginFeedback()
+            // Login can wait on the browser; preserve native streaming client's
+            // existing timeout instead of the short unary management deadline.
+            AgyLanguageService.Login().executeSafely(req).map { it.auth_result }.also {
+                if (it.isFailure || it.getOrNull()?.has_valid_auth == true)
+                    AgyBridgeService.instance.clearNativeLoginFeedback()
+            }
+        } catch (cancelled: CancellationException) {
+            AgyBridgeService.instance.clearNativeLoginFeedback()
+            throw cancelled
+        } catch (failure: Exception) {
+            AgyBridgeService.instance.clearNativeLoginFeedback()
+            Result.failure(failure)
+        }
     }
 
     suspend fun authLogout(hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> = withContext(Dispatchers.IO) {
         val req = AuthLogoutRequest()
-        AgyLanguageService.AuthLogout().executeSafely(req).map { }
+        if (LocalServerManager.ownsAgyHub()) {
+            AgyBridgeService.instance.clearNativeLoginFeedback()
+            withAgyHub(hubUrl) { it.AuthLogout().execute(req); Unit }
+        } else AgyLanguageService.AuthLogout().executeSafely(req).map { }
     }
 
     suspend fun getAuthStatus(hubUrl: String = AuthPreferences.currentHubUrl): Result<Boolean> = withContext(Dispatchers.IO) {
