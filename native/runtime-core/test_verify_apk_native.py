@@ -30,6 +30,17 @@ class NativeInventoryTests(unittest.TestCase):
         self.assertTrue(any("libunexpected.so" in e for e in result["static_failures"]))
         self.assertTrue(any(r["role"] == "guest-go" for r in result["members"]))
 
+    def test_formal_inventory_rejects_retired_bridge_without_requiring_it(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as out:
+            out.writestr("assets/bin/agy_ide_bridge.sha256", "old")
+        with zipfile.ZipFile(buf) as apk:
+            result = audit(apk)
+        self.assertTrue(any("Retired local Go Bridge asset" in e for e in result["static_failures"]))
+        self.assertFalse(any("Missing or duplicate required member: assets/bin/agy_ide_bridge" in e
+                             for e in result["static_failures"]))
+        self.assertTrue(any("libagclio_codex_cloud.so" in e for e in result["static_failures"]))
+
     def test_stored_executable_is_not_extracted_packaging_contract(self):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as out:

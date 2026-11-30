@@ -33,7 +33,8 @@ GO = {
     "assets/bin/agy_ide_bridge.xz": "android-go",
     "assets/bin/agy_ide_bridge_linux.xz": "guest-go",
 }
-REQUIRED.update(GO)
+RETIRED_BRIDGE_ASSETS = set(GO) | {"assets/bin/agy_ide_bridge.sha256"}
+# Historical APKs can still be inspected explicitly; formal ARM64 APKs must not contain the retired bridge.
 MAX_ELF = 128 * 1024 * 1024
 GUEST_ARCHIVE = "assets/glibc-min-arm64.tar.xz"
 
@@ -249,7 +250,7 @@ def audit_symbols(rows, tables, checker, pending, failures):
     # may be provided by the real load context; never call them device failures.
 
 
-def audit(apk, expected=None, checker=None):
+def audit(apk, expected=None, checker=None, *, legacy_go=False, require_cloud=True):
     expected = expected or {}
     rows, failures, pending = [], [], []
     tables = {}
@@ -261,7 +262,13 @@ def audit(apk, expected=None, checker=None):
         if not checker.stubs.is_dir():
             pending.append(f"Exact ARM64 API {checker.api} stub directory unavailable; no implicit API substitution")
     names = apk.namelist()
-    for name in sorted(REQUIRED | set(expected)):
+    required = REQUIRED | set(expected)
+    if require_cloud:
+        required.add(ROOT + "libagclio_codex_cloud.so")
+    if not legacy_go:
+        for name in sorted(set(names) & RETIRED_BRIDGE_ASSETS):
+            failures.append(f"Retired local Go Bridge asset in APK: {name}")
+    for name in sorted(required):
         if names.count(name) != 1:
             failures.append(f"Missing or duplicate required member: {name}")
     for member in apk.infolist():
@@ -374,6 +381,8 @@ def main():
     parser.add_argument("--ndk", type=pathlib.Path, help="Existing local NDK; never downloads or builds")
     parser.add_argument("--api", type=int, help="Exact ARM64 stub API to compare, not targetSdk")
     parser.add_argument("--host-tag", default="linux-x86_64")
+    parser.add_argument("--legacy-go", action="store_true", help="Inspect historical APKs containing a local Go bridge")
+    parser.add_argument("--without-cloud", action="store_true", help="Inspect historical or explicitly incomplete APKs")
     args = parser.parse_args()
     if bool(args.ndk) != bool(args.api) or (args.api is not None and args.api < 21):
         parser.error("--ndk and --api >= 21 must be supplied together")
@@ -385,7 +394,7 @@ def main():
             parser.error("Invalid or duplicate --expect")
         expected[path] = pathlib.Path(file)
     with zipfile.ZipFile(args.apk) as apk:
-        result = audit(apk, expected, checker)
+        result = audit(apk, expected, checker, legacy_go=args.legacy_go, require_cloud=not args.without_cloud)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return bool(result["static_failures"])
 
