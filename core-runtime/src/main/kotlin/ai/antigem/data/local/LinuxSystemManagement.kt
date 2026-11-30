@@ -109,7 +109,7 @@ object LinuxSystemManagement {
         val runtime = RuntimeEnvironments.independentLinux(context, distro, policy)
         val handle = runtime.start(RuntimeLaunchRequest(argv, workingDirectory = "/", environment = mapOf("LC_ALL" to "C"),
             redirectErrorStream = true, owner = RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)))
-        val result = collectRuntimeCommand(handle, System.nanoTime(), timeout, trimOutput = true,
+        val result = collectRuntimeCommand(handle, System.nanoTime(), timeout, trimOutput = false,
             maxOutputBytes = 2 * 1024 * 1024) {}
         Observation(result.exitCode, result.output)
     }
@@ -157,6 +157,13 @@ object LinuxSystemManagement {
     suspend fun ports(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy) =
         read(context, distro, policy, listOf("/bin/sh", "-c",
             "if command -v ss >/dev/null 2>&1; then exec ss -H -lntup; elif command -v netstat >/dev/null 2>&1; then exec netstat -lntu; else echo 'Socket observations unavailable'; exit 127; fi"))
+
+    fun systemPaths(distro: LinuxTerminalRuntime): List<String> = listOf("/root", "/etc", "/var/log",
+        when (family(distro)) {
+            PackageFamily.APT -> "/etc/apt"
+            PackageFamily.APK -> "/etc/apk"
+            PackageFamily.RPM -> "/etc/yum.repos.d"
+        }, "/root/.config", "/opt/agclio")
 
     suspend fun startPackage(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
         action: Action, value: String): String = withContext(Dispatchers.IO) {

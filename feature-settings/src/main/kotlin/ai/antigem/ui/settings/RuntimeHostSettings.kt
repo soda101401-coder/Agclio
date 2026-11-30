@@ -118,7 +118,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             0 -> DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Terminal,
                 enabled = !busy, showChevron = false, onClick = { control { RuntimeHostClient.connect(app) } })
             1 -> DsSettingsRow(title = stringResource(R.string.runtime_host_stop_all), icon = DsRoundedIcons.Stop,
-                enabled = connected && !busy && (status?.activeCount ?: 0) > 0, showChevron = false,
+                enabled = connected && !busy && status?.sessions?.any { it.phase.active && it.packageAction == null && it.generation == status.generation } == true, showChevron = false,
                 onClick = { stoppingAll = status?.generation })
             else -> {
                 val choice = targets[index - 2]
@@ -148,9 +148,10 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             })
             DsSettingsGroup(1, containerColor = cardBg) {
                 DsSettingsRow(title = session.environment + " · " + session.executor,
-                    subtitle = "$kind · $label" + (session.exitCode?.let { " · exit=$it" } ?: ""),
+                    subtitle = listOfNotNull(kind, label, session.packageAction, session.packageName?.takeIf { it.isNotBlank() },
+                        session.exitCode?.let { "exit=$it" }).joinToString(" · "),
                     icon = if (session.phase.active) DsRoundedIcons.Stop else DsRoundedIcons.Terminal,
-                    enabled = connected && !busy && session.phase.active &&
+                    enabled = connected && !busy && session.phase.active && session.packageAction == null &&
                         session.phase != RuntimeHostPhase.STOPPING && session.generation == status.generation,
                     showChevron = false, onClick = { stoppingSession = session })
             }
@@ -269,7 +270,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             confirmLabel = stringResource(R.string.runtime_host_stop_one),
             dismissLabel = stringResource(R.string.linux_dns_cancel), destructive = true,
             confirmEnabled = connected && !busy && status != null && status.generation == session.generation &&
-                status.sessions.any { it.requestId == session.requestId && it.phase.active },
+                status.sessions.any { it.requestId == session.requestId && it.phase.active && it.packageAction == null },
             onDismiss = { stoppingSession = null }, onConfirm = {
                 stoppingSession = null
                 control { RuntimeHostClient.stop(app, session.requestId, session.generation) }

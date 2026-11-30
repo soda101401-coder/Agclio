@@ -1731,6 +1731,18 @@ object LocalTerminalManager {
         policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) =
         openLinuxHostTerminal(context, distro, policy, persistent = false)
 
+    /** Explicit guest directory entry. The existing service-owned PTY interprets
+     * cwd in the selected guest; never resolve an absolute link as a host path. */
+    fun openLinuxSystemDirectory(context: Context, distro: LinuxTerminalRuntime,
+        policy: LinuxExecPolicy, path: String) {
+        require(path in LinuxSystemManagement.systemPaths(distro))
+        managerScope.launch {
+            val app = context.applicationContext
+            if (!LinuxEnvironmentManager.installed(app, distro) || !LinuxEnvironmentManager.canExecute(app, policy)) return@launch
+            openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = policy), workingDir = path, persistent = true)
+        }
+    }
+
     /** Explicit persistent session; shares the same environment use lease as Agent stdio. */
     fun openPersistentLinuxTerminal(context: Context, distro: LinuxTerminalRuntime,
         policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) {

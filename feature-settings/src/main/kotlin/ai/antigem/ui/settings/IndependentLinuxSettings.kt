@@ -170,6 +170,8 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                     LinuxEnvironmentManager.maintain(context, distro, operation, expectedIdentity = identity)
                 }, onDismiss = { confirmation = null })
         }
+        LinuxSystemManagementSettings(cardBg, selected, openPolicy,
+            enabled = installed && !busy && !interrupted, onOpenTerminal = onOpenTerminal)
         LinuxEnvironmentBackupSettings(cardBg, selected, inspected,
             maintenanceBusy = selectedStatus?.phase?.busy == true,
             onBusyChanged = { active ->
