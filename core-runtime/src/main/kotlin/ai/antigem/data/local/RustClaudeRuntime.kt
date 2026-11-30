@@ -393,6 +393,46 @@ object RustClaudeRuntime {
         }
     }
 
+    /** Resume in an external TUI only after the previous managed CLI has
+     * confirmed cleanup. An idle prompt is not an exited process. */
+    suspend fun prepareNativeTuiHandoff(id: String) = withContext(Dispatchers.IO) {
+        val context = checkNotNull(app)
+        gate.withLock {
+            val runtime = checkNotNull(selected(context))
+            check(marker(context, id) != null && managerRetiredLocked(context)) {
+                "Claude 会话或本地管理器不可用。"
+            }
+            val host = LocalServerManager.ensureRustHost(context)
+            val prefs = ownerPrefs(context)
+            val previous = prefs.getString(id, null)
+            if (ownsChat(id)) check(previous == host.generation ||
+                priorCleanupConfirmed(context, id, previous)) {
+                "Claude 原 Host 清理未确认。"
+            }
+            val state = host.call("/api/local/claude/$id/binding")
+            if (state.optBoolean("exists")) {
+                check(!state.optBoolean("busy") && state.optInt("pendingTurns", -1) == 0) {
+                    "Claude 仍有待处理轮次，无法交接。"
+                }
+                if (!state.optBoolean("reaped")) {
+                    val receipt = host.call("/api/local/claude/$id/stop",
+                        JSONObject().put("generation", state.getLong("generation")))
+                    check(receipt.optBoolean("success") && receipt.optBoolean("reaped")) {
+                        "Claude 旧进程退出未确认。"
+                    }
+                }
+            } else if (previous == host.generation && prefs.contains(recordKey(id))) {
+                check(recordCleanupConfirmed(context, id, previous)) {
+                    "Claude 上次执行清理未确认。"
+                }
+            }
+            check(selected(context)?.identity == runtime.identity &&
+                LocalServerManager.isCurrentRustHost(host)) { "Claude 运行环境已切换。" }
+            bindings.remove(id)
+            Unit
+        }
+    }
+
     suspend fun recoverBinding(id: String): RustClaudeSessionBinding? = withContext(Dispatchers.IO) {
         val context = app ?: return@withContext null
         if (!ownsChat(id)) return@withContext null
