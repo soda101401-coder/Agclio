@@ -44,9 +44,10 @@ object RustCodexRuntime {
     fun managesLocal(context: Context): Boolean =
         enabled && !AuthPreferences.isRemoteEndpoint() && RustLocalBridge.packaged(context)
 
-    private fun selectedRuntime(context: Context): RuntimeEnvironment.Owned? {
+    private fun selectedRuntime(context: Context): RuntimeEnvironment? {
         if (!managesLocal(context)) return null
-        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.Owned ?: return null
+        val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(context))
+        if (runtime !is RuntimeEnvironment.Owned && runtime !is RuntimeEnvironment.Termux) return null
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
 
@@ -161,10 +162,14 @@ object RustCodexRuntime {
                 val path = defaults["PATH"].orEmpty()
                 val home = runtime.homePath
                 val environment = mapOf("PATH" to "$path:$home/.local/bin:$home/.npm-global/bin")
-                val nativeCodex = if (runtime is RuntimeEnvironment.Native) {
-                    SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
+                val nativeCodex = when (runtime) {
+                    is RuntimeEnvironment.Native -> SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
                         ?: LegacyCodexComponent.activeBinary(context)
-                } else null
+                    is RuntimeEnvironment.Termux -> SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
+                        ?: SharedTools.portableCodexBinary(context, RuntimeLibc.GLIBC)
+                        ?: LegacyCodexComponent.activeBinary(context)
+                    else -> null
+                }
                 val managedExecutable = (runtime as? RuntimeEnvironment.IndependentLinux)?.sharedCliPath("codex")
                 val executable = managedExecutable
                     ?: sequenceOf(nativeCodex?.absolutePath, "codex", "$home/.codex/packages/standalone/current/bin/codex")
@@ -174,11 +179,19 @@ object RustCodexRuntime {
                                 runtime.resolveExecutable(candidate, home, environment)
                             } catch (_: java.io.IOException) {
                                 null
+                            } catch (_: IllegalArgumentException) {
+                                null
                             }
                         }
                     ?: return@withLock null
                 val shared = sharedTuiRequested(context)
                 val sharedSocket = if (shared) {
+                    // The shared proxy script invokes the CLI directly; a glibc
+                    // loader is not inherited by its child commands.
+                    check(runtime !is RuntimeEnvironment.Termux ||
+                        !TermuxProcessEnvironment.isGlibcExecutable(java.io.File(executable))) {
+                        "Termux glibc Codex 暂不支持共享 TUI，请关闭共享模式后重启。"
+                    }
                     val serverHelp = runtime.executeArgv(listOf(executable, "app-server", "--help"),
                         timeoutSeconds = 8, environment = environment)
                     val proxyHelp = runtime.executeArgv(listOf(executable, "app-server", "proxy", "--help"),
@@ -198,24 +211,39 @@ object RustCodexRuntime {
                             check(tmp.canonicalFile == tmp.absoluteFile) { "Codex shared socket directory is not a direct guest path." }
                             java.io.File(root, socket.removePrefix("/")).absolutePath
                         }
-                        is RuntimeEnvironment.Native -> java.io.File(socket).canonicalPath
+                        is RuntimeEnvironment.Native, is RuntimeEnvironment.Termux -> java.io.File(socket).canonicalPath
+                        else -> error("Unsupported Codex runtime")
                     }
                     CodexSharedTransport.requireSocketPath(hostSocket)
                     socket
                 } else null
                 val argv = if (sharedSocket == null) listOf(executable, "app-server")
                     else CodexSharedTransport.argv(
-                        if (runtime is RuntimeEnvironment.Native) "/system/bin/sh" else "/bin/sh",
+                        if (runtime is RuntimeEnvironment.IndependentLinux) "/bin/sh" else "/system/bin/sh",
                         executable, sharedSocket
                     )
-                val plan = runtime.plan(RuntimeLaunchRequest(
-                    argv = argv, workingDirectory = home, environment = environment
-                ))
+                val plan = when (runtime) {
+                    is RuntimeEnvironment.Owned -> runtime.plan(RuntimeLaunchRequest(
+                        argv = argv, workingDirectory = home, environment = environment
+                    ))
+                    is RuntimeEnvironment.Termux -> {
+                        val cwd = java.io.File(home)
+                        val binary = TermuxProcessEnvironment.resolveStdioExecutable(context, argv.first(), cwd, environment)
+                        val glibc = TermuxProcessEnvironment.glibcStdioPlan(context, binary, argv.drop(1))
+                        val args = glibc?.argv ?: (listOf(binary.absolutePath) + argv.drop(1))
+                        val env = (TermuxProcessEnvironment.variables(context) + defaults + environment).toMutableMap()
+                        glibc?.sanitize(env)
+                        LocalPtyLaunch(args.first(), cwd.absolutePath, args.toTypedArray(),
+                            env.map { "${it.key}=${it.value}" }.toTypedArray())
+                    }
+                    else -> error("Unsupported Codex runtime")
+                }
                 val codexHome = "$home/.codex"
                 val hostCodexHome = when (runtime) {
                     is RuntimeEnvironment.IndependentLinux ->
                         java.io.File(LinuxEnvironmentManager.rootfs(context, runtime.distro), codexHome.removePrefix("/"))
-                    is RuntimeEnvironment.Native -> java.io.File(codexHome)
+                    is RuntimeEnvironment.Native, is RuntimeEnvironment.Termux -> java.io.File(codexHome)
+                    else -> error("Unsupported Codex runtime")
                 }
                 val session = LocalServerManager.ensureRustHost(context)
                 val generation = session.bindCodex(plan, executable, codexHome, hostCodexHome)
