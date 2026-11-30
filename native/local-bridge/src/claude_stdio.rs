@@ -506,6 +506,28 @@ impl Instance {
         }
     }
 
+    // Existing frontend's bridge_config model reference is metadata only.
+    // The real model change is the preceding native set_model control.
+    fn remember_model(&self,frame:&Value)->io::Result<()> {
+        if frame.as_object().is_none_or(|o|o.keys().any(|k|k!="type"&&k!="model")){
+            return Err(invalid("Rebind required to change Claude launch options"));
+        }
+        let requested=frame["model"].as_str().ok_or_else(||invalid("Missing Claude model reference"))?;
+        let Some((provider,model))=requested.strip_prefix('@').and_then(|v|v.split_once('/')) else {
+            return Err(invalid("Custom Claude model reference required"));
+        };
+        if provider.is_empty()||model.is_empty()||model.len()>512||model.chars().any(|c|c.is_whitespace()||c.is_control()){
+            return Err(invalid("Invalid Claude model reference"));
+        }
+        let h=self.history.as_ref().ok_or_else(||invalid("Claude transcript mapping missing"))?;
+        let root=h.dir.parent().and_then(FsPath::parent).ok_or_else(||invalid("Claude configuration mapping missing"))?;
+        let current=native_storage::session_model(root,&h.id)?;
+        if current.strip_prefix('@').and_then(|v|v.split_once('/')).map(|(p,_)|p)!=Some(provider){
+            return Err(invalid("Rebind required to switch Claude provider"));
+        }
+        native_storage::set_session_model(root,&h.id,requested)
+    }
+
     async fn restart_idle(&self) -> io::Result<()> {
         // Writer lock prevents a new prompt from being admitted between the idle check and stop.
         {
@@ -747,7 +769,8 @@ async fn serve_socket(socket: WebSocket, instance: Instance, mut cursor:u64) {
             let sent=tokio::spawn(async move {
                 match frame["type"].as_str() {
                     Some("bridge_kill")=>owner.stop().await,
-                    Some("bridge_restart")|Some("bridge_config")=>Err(invalid("Rebind required to change Claude launch options")),
+                    Some("bridge_restart")=>Err(invalid("Rebind required to change Claude launch options")),
+                    Some("bridge_config")=>owner.remember_model(&frame),
                     _=>owner.send(frame).await,
                 }
             }).await;

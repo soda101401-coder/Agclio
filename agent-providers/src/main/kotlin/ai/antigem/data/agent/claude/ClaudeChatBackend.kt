@@ -748,16 +748,27 @@ class ClaudeChatBackend(
     ) {
         backendScope.launch(worker) {
             if (socket == null) return@launch
-            if (!processLive || configureLive) send(ClaudeJson.encodeToString(spawn))
+            val id = attachedId ?: return@launch
+            val native = client.ownsRustChat(id)
+            // Rust spawn options are captured at explicit bind. Never send
+            // legacy configuration frames to an idle/stopped Rust process.
+            if (!native && (!processLive || configureLive)) send(ClaudeJson.encodeToString(spawn))
             if (!processLive || live == null) return@launch
             val reply = request(live, timeoutMs = 15_000)
+            if (attachedId != id) return@launch
             when {
                 reply == null -> _controlMessages.tryEmit("Claude Code 未确认${what}变更")
                 reply.subtype == "error" -> {
                     revert()
                     _controlMessages.tryEmit("Claude Code 拒绝了${what}变更：${reply.error ?: "未知错误"}")
                 }
-                else -> syncApplied()
+                else -> {
+                    // After native set_model succeeds, retain the provider/model
+                    // reference used for the next bind and offline history.
+                    if (native && configureLive && spawn.model?.startsWith("@") == true)
+                        send(ClaudeJson.encodeToString(spawn))
+                    syncApplied()
+                }
             }
         }
     }

@@ -133,3 +133,7 @@ Baseline `22db24f`. Independent Linux without an available compatibility bridge 
 ## Pre-build audit — native history and model contract
 
 Baseline `0d01010`. Correct Kotlin nativeManage block-body return; offline root histories now resolve UUID directly instead of requiring a visible sidebar row (new unsent chats return empty history). Clear stale custom provider association when launching an official model, using the existing catalog helper. No builds/tests/main merge.
+
+## Pre-build audit — live model controls
+
+Baseline `3af0099`. Existing Android controls no longer send legacy launch configuration to native Rust sockets before a live CLI control or on an inactive socket. A successful native custom-provider model change records only the same-provider model reference using the existing bridge_config frame; provider/environment switches still require rebind. No new process, route or feature. No build/test/main merge.
