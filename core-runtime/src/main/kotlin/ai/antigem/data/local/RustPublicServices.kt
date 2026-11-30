@@ -299,8 +299,17 @@ object RustPublicServices {
         if (homeMarker != null && homeMarker != "guest") validateTermuxMarker(context, homeMarker)
         val path = url.encodedPath
         if (attachment || publicFile) return attachmentRoute(context, request)
+            ?: throw IOException("Rust 附件服务不支持此请求。")
         if (git) return gitRoute(context, request)
-        if (explorer || rawFile) return explorerRoute(context, request)
+            ?: throw IOException("Rust Git 服务不支持此请求。")
+        if (explorer || rawFile) {
+            val routed = explorerRoute(context, request)
+            if (routed != null) return routed
+            // The transfer client also opens non-bridge media URLs. Never
+            // forward an unsupported local filesystem operation to Go.
+            if (path.startsWith("/api/fs/")) throw IOException("Rust 文件服务不支持此请求。")
+            return null
+        }
         if (ide && request.method == "GET") {
             val operation = when (path) {
                 "/api/file/read" -> "ide-read"
@@ -331,7 +340,11 @@ object RustPublicServices {
         if (scopedMutation) throw IOException("HOME 所属范围已切换。")
         val read = request.method == "GET" && path in reads
         val write = request.method == "POST" && path in writes
-        if (!read && !write) return null
+        if (!read && !write) {
+            // AGY Hub MCP projection is owned by the Hub integration.
+            if (path == "/api/mcp/config") return null
+            throw IOException("Rust IDE 服务不支持此请求。")
+        }
         val root = LocalEnvironmentManager.getProjectsDir(context).canonicalPath
         val target = url.newBuilder()
         val builder = request.newBuilder()
