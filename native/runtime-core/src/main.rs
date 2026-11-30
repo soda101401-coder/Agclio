@@ -2,6 +2,7 @@ mod process;
 mod pty;
 mod session;
 mod terminal;
+mod native_feedback;
 
 use process::{guard_parent, SupervisedChild};
 use serde::Deserialize;
@@ -118,6 +119,9 @@ fn install_signals() -> io::Result<()> {
 
 fn run() -> io::Result<i32> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|mode| mode == "native-feedback-v1") {
+        return native_feedback::run(&args[1..]);
+    }
     if args.first().is_some_and(|mode| mode == "terminal-v1") {
         return terminal::run(&args[1..]);
     }
