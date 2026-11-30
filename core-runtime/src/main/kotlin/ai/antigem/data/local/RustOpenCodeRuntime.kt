@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import java.io.IOException
 import java.net.InetAddress
@@ -114,6 +115,28 @@ object RustOpenCodeRuntime {
                 RuntimeEnvironments.current(context).identity != binding.runtime ||
                 !binding.host.isAlive || !binding.handle.process.isAlive) null
             else binding.connection
+        }
+    }
+
+    /** Native PTY socket tickets are single-use and scoped to the current process/location.
+     * HTTP remains on the authenticated Rust relay; WebSocket uses its exact private loopback
+     * endpoint because the HTTP relay deliberately strips Upgrade headers. No password export. */
+    suspend fun nativePtySocketRequest(context: Context, connection: Connection, id: String,
+        directory: String, ticket: String): Request = withContext(Dispatchers.IO) {
+        require(id.matches(Regex("pty_[A-Za-z0-9_-]{1,124}")))
+        require(directory.startsWith("/") && '\u0000' !in directory)
+        require(ticket.isNotBlank() && ticket.length <= 4096 && ticket.none(Char::isISOControl))
+        lock.withLock {
+            val binding = active ?: error("OpenCode server stopped")
+            check(binding.connection == connection && binding.host.isAlive && binding.handle.process.isAlive &&
+                managesLocal(context) && isAgentEnabled(context) &&
+                RuntimeEnvironments.current(context).identity == binding.runtime) { "OpenCode runtime changed" }
+            val endpoint = binding.terminal.serverUrl.toHttpUrl()
+            check(endpoint.host == "127.0.0.1" && endpoint.scheme == "http")
+            val url = endpoint.newBuilder().addPathSegments("api/pty").addPathSegment(id)
+                .addPathSegment("connect").addQueryParameter("location[directory]", directory)
+                .addQueryParameter("ticket", ticket).build()
+            Request.Builder().url(url).build()
         }
     }
 

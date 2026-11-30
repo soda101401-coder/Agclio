@@ -24,6 +24,13 @@ class OpenCodeNativePtyProbeTest {
         assertNull(OpenCodeNativePtyProbe.exit(reply(), "pty_other", "fixture"))
     }
 
+    @Test fun interactiveFixtureIsTimeBound() {
+        val p = OpenCodeNativePtyProbe.request("fixture", true)
+        val args = p["args"] as JsonArray
+        assertTrue((args[1] as JsonPrimitive).content.contains("timeout 25"))
+        assertTrue((args.last() as JsonPrimitive).content.contains("stty -echo"))
+    }
+
     @Test fun fixedFixtureDoesNotSupplyUserConfigOrSecrets() {
         val p = OpenCodeNativePtyProbe.request("fixture")
         assertEquals(JsonPrimitive("/bin/sh"), p["command"])

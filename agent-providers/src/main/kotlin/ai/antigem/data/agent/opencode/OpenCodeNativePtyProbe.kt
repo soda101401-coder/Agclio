@@ -22,10 +22,12 @@ data class OpenCodeNativePtyReport(
 internal object OpenCodeNativePtyProbe {
     private const val EXPECTED_EXIT = 23
 
-    fun request(title: String): JsonObject = buildJsonObject {
+    fun request(title: String, interactive: Boolean = false): JsonObject = buildJsonObject {
         put("title", title)
         put("command", "/bin/sh")
-        put("args", JsonArray(listOf("-c", "test -t 0 && test -t 1 && test \"${'$'}(printf agent | cat)\" = agent && exit 23; exit 9").map { JsonPrimitive(it) }))
+        val argv = if (interactive) listOf("-c", "exec timeout 25 /bin/sh -c \"${'$'}1\"", "agclio",
+            OpenCodeNativePtyTransport.fixture) else listOf("-c", "test -t 0 && test -t 1 && test \"${'$'}(printf agent | cat)\" = agent && exit 23; exit 9")
+        put("args", JsonArray(argv.map { JsonPrimitive(it) }))
     }
 
     fun identity(response: JsonElement, title: String): String? {
@@ -43,19 +45,27 @@ internal object OpenCodeNativePtyProbe {
     }
 
     suspend fun inspect(generation: String,
-        call: suspend (String, String, JsonObject?) -> JsonElement): OpenCodeNativePtyReport {
+        call: suspend (String, String, JsonObject?) -> JsonElement,
+        transport: (suspend (String, String) -> Boolean)? = null): OpenCodeNativePtyReport {
         val title = "agclio-probe-" + UUID.randomUUID()
         var id: String? = null
         var code: Int? = null
         var reason: String? = null
         var removed = false
         try {
-            val created = call("POST", "/pty", request(title))
+            val created = call("POST", "/pty", request(title, transport != null))
             id = identity(created, title)
             val owned = id
             if (owned == null) {
                 reason = "Native PTY creation outcome unconfirmed; not retried"
             } else {
+                if (transport != null) {
+                    val directory = ((created as? JsonObject)?.get("location") as? JsonObject)
+                        ?.get("directory")?.let { (it as? JsonPrimitive)?.takeIf { v -> v.isString }?.content }
+                    if (directory == null || !directory.startsWith("/") || !transport(owned, directory)) {
+                        error("Native PTY transport not confirmed")
+                    }
+                }
                 val deadline = System.nanoTime() + 8_000_000_000L
                 code = exit(created, owned, title)
                 while (code == null && System.nanoTime() < deadline) {
