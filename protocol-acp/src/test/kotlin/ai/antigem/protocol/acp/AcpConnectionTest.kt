@@ -264,6 +264,26 @@ class AcpConnectionTest {
     }
 
     @Test
+    fun subagentsAreOptInOnlyForTheSessionReceiver() = runBlocking {
+        for (enabled in listOf(false, true)) {
+            val expected = if (enabled) "\"subagents\":{}" else "\"clientCapabilities\":{}"
+            val process = shell("""
+                read -r init
+                case "${'$'}init" in
+                    *'$expected'*) ;;
+                    *) exit 19 ;;
+                esac
+                printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+                read -r done
+            """)
+            AcpConnection(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
+                val client = AcpClient.initialize(connection, supportsSubagents = enabled)
+                assertEquals(JsonPrimitive(1), client.initialization["protocolVersion"])
+            }
+        }
+    }
+
+    @Test
     fun nativeAgyPromptSteeringVersionIsConservative() {
         assertTrue(supportsNativeAgyPromptSteering("agy_acp_server_1.5.0"))
         assertTrue(supportsNativeAgyPromptSteering("v1.5.20"))

@@ -53,7 +53,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 | 会话管理 | 新建、已有会话 load/resume、应用本地归档/名称及记录；官方 session/list 分页读取已接入 AGY ACP 账号页的主动同步，导入到现有历史列表；session_info_update 标题与时间、current_mode_update 已接入 | 仅导入支持 load 且账号、环境与 cwd 可确认的会话；真实历史恢复待验收，fork/rewind/delete 与 conversations list/clean/compact 待核查，危险操作需确认，不将本地删除当原生删除 |
 | 上下文管理 | 实时窗口使用已映射；/compact、/context 只依据动态声明及原生返回 | 待核实压缩通知、阈值、详细 token 分类；不能用独立新会话的数据替代当前会话 |
 | 用户问答 | session/request_permission 保留；AGY 交互会话声明 elicitation.form，通过 elicitation/create 接入公共请求框架及单选、多选、文本、数字、布尔表单，提交前验证并按原请求返回 accept/decline/cancel | 不声明 URL 模式；暂不处理请求级表单或含 pattern 的 schema，拒绝不支持及凭据字段；真实 AGY ask_question 与后台取消待验收 |
-| Agent 与后台任务 | 现有工具输出与后台唤醒事件已接入 | 待查实际 subagent/task 协议、状态、日志、切换、取消；/agents、/tasks、/swarm board 原生 TUI 保底 |
+| Agent 与后台任务 | ACP 原生子会话接收、独立历史、交互、取消及公共卡片已接入；仅内置 AGY 聊天连接声明 subagents | 待编译、真实协议样本与真机验证；非子会话后台任务、Statusline/Hooks 及 TUI 专属能力继续核查 |
 | 配置与权限 | 复用现有运行环境、官方 Agent 设置与权限；删除客户端工具过滤及探测，不注入软件侧 MCP，仅使用原生配置 | 原生全局 settings.json 摘要及确认编辑已接入；逐项控件、作用域、实际权限效果与 CLI 加载待验证 |
 | 扩展 | 原生插件及 Skills/Rules/Hook 管理优先；SharedMcpManager 保留已有目录与 Hub 配置兼容，不向 AGY ACP 注入工具；插件 Agent 不作为应用功能执行路线 | 官方插件命令（Google 与合作伙伴市场）、全局及当前工作区 MCP、Skills/Rules/Hooks 标准路径和发现清单已接入；有效加载列表、逐项控件及实际运行状态待验收；保留用户私有设置 |
 | 文件与工作区 | ACP 工具路径、附件及文件差异，复用 IDE/Git 和工作区 | 待验收 /add-dir、/open、/codesearch、/diff、/artifact；原生审阅能力不等同于文件浏览 |
@@ -76,7 +76,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 
 本轮额外接入：官方 ACP --disable-telemetry 启动参数；按 embeddedContext 能力声明发送用户已选择的小型 UTF-8 文本附件为 ACP resource 内容块（总计 1 MiB，不能嵌入者仍沿用现有路径方式，未声称所有格式/环境可访问）；官方合作伙伴插件市场安装入口。参考 https://antigravity.google/docs/ide/extensions/acp/ 、https://agentclientprotocol.com/protocol/v1/content 、https://antigravity.google/docs/marketplace/ 。
 
-子 Agent：ACP v1 由 Client 声明可选 clientCapabilities.subagents；没有对应的 Agent 初始化能力字段。Agent 可通过首个 subagent_update 公开子会话，以父会话外层 ID 与子会话 update.sessionId 建立归属。已有严格根会话 ID 绑定、配置/用量按已绑定会话过滤和历史工具归属整改；ACP 子会话注册、实时独立事件、权限/问答及 session_message 投影尚未实现，所以不提前声明 capability，也不假定 AGY 当前版本会公开子会话。已额外接入独立于 ACP 子会话能力的本地只读子会话记录兼容入口：聊天附件操作菜单 → 子 Agent → 查看独立执行历史。它不调用 session/load、resume 或 prompt。子会话只能使用其实际声明的 cancel 控制，不能直接 session/load、resume 或 prompt。参考 https://agentclientprotocol.com/protocol/v1/subagents 。
+子 Agent：依据 ACP v1，Client 通过 `clientCapabilities.subagents: {}` 声明接收能力，Agent 通过 `subagent_update` 公开原生子会话，不存在对应的 Agent initialize capability。内置 AGY 实际聊天连接已接入注册、独立事件、权限/问答、会话间消息、引用卡片与受限取消；身份只由原生声明建立。账号探测和其他 ACP 客户端保持不声明。真实 AGY CLI 是否公开子会话及具体事件字段仍待真机验证。原生本地只读记录入口继续作为独立兼容来源。参考 https://agentclientprotocol.com/protocol/v1/subagents 。
 
 ## AGY 原生子会话记录只读兼容
 
@@ -85,9 +85,13 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - 只读读取已确认子会话的 `.system_generated/logs/transcript.jsonl` 或 transcript_full.jsonl，最多最近 64 KiB，区分截断及不可解析记录。限制身份扫描文件数量/大小，拒绝符号链接及歧义目录；当前路径检查为非原子 shell 检查，不声称能抵御并发路径置换。原生文件从不修改。
 - `AcpChatBackend.inspectAgyNativeChildren` 要求当前已连接的官方 AGY 根会话、确认账户及运行环境，读取前后核对连接版本、会话及账户，不支持未经验证的离线历史。前端 `AgyNativeChildHistorySheet` 复用公共底部面板，手动刷新列表及独立历史，显示原生存活/终止记录；ALIVE 不等于正在执行，实时活动仍未知。
 - 新增 `AgyNativeChildHistoryTest` 的身份关联、冲突、非法 ID、swarm action 与终止状态用例。上述 Kotlin 回归测试尚未执行；已在临时 Linux 合成目录进行独立 shell 冒烟检查（空列表、读取已关联记录、读取日志、64 KiB 截断、拒绝符号链接、拒绝歧义目录、拒绝超限记录，七项通过），未触发任何项目构建或 AGY 请求。AGY 1.5.18 真机验证仍未进行。该兼容来源是 T3 Code 的 `AntigravityChildWork.ts` 及其测试，不是官方稳定的文件协议。
-- ACP 实时子会话第一步：新增连接级 `AcpSubagentRegistry` 及回归测试源码，仅接受已知父会话的原生 `subagent_update` 注册，支持嵌套、拒绝重挂接及根 ID 复用；元数据按协议处理省略/清空/整体替换，只有 `capabilities.cancel` 为对象才记录取消能力。工具内容、历史记录和数字 ID 不授予执行身份。第二步补充 LOAD/RESUME/NEW/LIVE 的建立状态：LOAD 响应前重放的 state/capabilities 不成为实时授权；RESUME 响应成功前也不允许取消；失败清除连接级身份。新增 AcpSessionMessages，按外层会话与 messageId 独立投影 session_message/session_message_chunk，处理内容替换、追加、null 清空及参与者更新，不把父子消息当作用户提示。相应回归测试源码未执行。协议传输层新增 session/new/load/resume 成功响应的有序回调：在读循环完成请求等待者并读取下一条事件之前执行，避免 load 后的实时事件被误归历史；新增合成 stdio 顺序测试源码。注册与消息组件尚未接入聊天连接和 UI，因此当前仍不声明 subagents capability，不宣称实时能力已经可用。下一步接入连接生命周期、独立事件及历史投影、审批/问答与取消，再接入受控 Statusline/Hooks。不重复开发本地只读兼容入口。测试源码未执行。
+- 协议身份与消息：连接级 `AcpSubagentRegistry` 处理原生父子声明、嵌套、元数据 patch、能力撤销与 LOAD/RESUME/NEW/LIVE；`AcpSessionMessages` 根据外层 sessionId 与 messageId 独立投影消息，支持完整内容替换、增量、清空及参与者更新。子会话普通消息按各自原生 messageId 归并，迟到 chunk 和 toolCallId 更新只路由到所属会话。
 
-- 实际调用链整改：AcpChatBackend 已接入 transport 有序 setup 响应回调。LOAD 的响应后事件先按原顺序暂存，待原生 ID 确认与历史合并完成后进入实时 reducer；AGY RESUME 响应前的事件同样作为实时事件暂存，不写入 LOAD 回放。setup 失败丢弃暂存事件。根会话的后台消息可以在连接完成前的实时队列重放中正确进入后台消息投影。已接入连接级 AcpSubagentProjection，复用 AcpSubagentRegistry、AcpSessionMessages 和既有聊天事件 reducer：子会话独立有序条目、工具 ID、会话消息 ID、历史/实时 config 和 usage 分区；LOAD/RESUME/NEW 的连接边界及断开时撤销实时状态已接入。现有 AgyNativeChildHistorySheet 已接入 ACP 独立会话实时列表、子会话详情及根会话间消息，复用 SubagentActivityCard、ThinkingAccordion、PlanProgressCard、FileDiffCard；本地只读记录为独立来源，不自动合并。新增连接投影隔离和 LOAD/断开状态回归测试源码。原生权限与表单请求按注册的外层 sessionId 接收，公共审批/问答面板展示非根会话身份；原生 child cancel 由连接级当前 capability 复核后发送，并仅取消目标会话待处理请求；收到当前子会话 cancelled 状态时清理该子会话待处理请求。根取消及回合结束保留未确认停止的后代请求，根后台取消不依赖活跃 prompt。取消发送不冒充已停止。子会话普通消息按各自原生 messageId 映射，迟到 chunk 更新同一条目，新增跨会话相同 ID 与迟到 chunk 回归测试源码。根聊天与嵌套详情的 ACP 子 Agent 卡片已接入原生历史面板导航及独立状态快照，仅为已确认的子会话提供入口，不把 native ID 当应用 conversation ID；工具 session content 已接入现有事件 reducer，按 toolCallId 与已注册的 sessionId 生成/更新公共子 Agent 卡片；缺省 content 保留已有引用，显式数组替换引用。引用不授予身份、控制或实时状态。新增已知/未知引用、重复项及替换语义回归测试源码。传输层新增可选有序交互登记边界，主聊天权限与表单请求完成 Main 线程登记或拒绝后才继续读取下一条协议事件，不等待用户答复；取消/断开可清理已登记请求，保留 JSON-RPC 单次响应逻辑。新增合成 stdio 顺序回归测试源码。子会话及根会话间消息已接入现有原子 Transcript 持久化，流式快照合并写入，断开时保存；仅保存去除实时状态/能力的历史记录。恢复时以独立连接的原生声明重新授权；缺失子会话仍显示为断开，部分 LOAD 或 RESUME 产生的旧记录与当前记录分区保留，不猜测 chunk 边界或拼接两套历史。RESUME 不回放历史：同原生根、同已重新声明子会话/父会话下，恢复缓存的消息 ID、工具与会话间消息投影，后续明确 ID 的增量可更新原记录；不将缓存注册成连接身份。LOAD 仍使用独立回放，缺失与不完整历史单独保存。新增 RESUME 同一消息的迟到 chunk 及旧能力不得恢复的测试源码。历史分区已接入原生子会话详情，可切换此前快照与本次连接记录，不将历史未完成状态呈现为实时；会话间消息提供已知参与者导航，并显示原生文本、资源与媒体类型（媒体二进制不作自动加载）。取消请求先解决目标会话当时的待处理交互；只有收到当前 native cancelled 状态才把该子会话未完成工具的本地展示标为取消，并允许后续真实结果更新。AGY 根回合取消未确认时不因超时强杀整个进程（避免误杀未被取消的子会话）；连接关闭立即失效本次 revision，新连接 NEW 响应前事件按顺序暂存并按返回身份路由，AGY 审批不接受未绑定的根会话。仍需核对其余协议边界；保持 subagents 声明关闭。源码未编译，现有有序 stdio 回归测试未执行。
+- 连接边界：AcpChatBackend 接入 AcpConnection/AcpClient 有序 setup 回调和连接级 AcpSubagentProjection。NEW 响应前事件暂存并在返回根身份后路由；LOAD 响应前回放状态/能力无实时效力，响应后的事件按顺序进入实时 reducer；RESUME 无回放。setup 失败丢弃本次身份和授权，断开撤销实时状态并失效 revision。父会话回合结束仍可接收子会话更新和后台唤醒。
+- 前端：复用 AgyNativeChildHistorySheet、SubagentActivityCard、ThinkingAccordion、PlanProgressCard、FileDiffCard，展示独立消息、工具、计划、配置和用量；根会话及嵌套工具的 session content 仅对已注册子会话生成引用卡片并导航至原生详情，不将 native ID 当应用 conversation ID。content 缺省保留引用，显式数组替换引用。会话间消息保留实际参与者，提供已知子会话导航、文本/资源/媒体类型展示，不自动加载媒体二进制。原生本地文件兼容来源保持独立。
+- 原生交互及控制：权限与表单请求按外层 sessionId 登记，公共面板标明归属；传输层在 Main 线程登记或拒绝后才继续读取下一事件，不等待用户答复，保持 JSON-RPC 单次响应。仅在当前连接已声明 cancel capability 时发送 child cancel，处理目标待决请求；收到当前 cancelled 状态才更新其未完成工具的本地展示，允许后续真实结果修正。根回合取消不因超时强杀整个 AGY 进程，避免误杀其他子会话。禁止对子会话发送 prompt/load/resume/close 或更改配置。
+- 历史：复用既有原子 Transcript 存储，流式快照合并写入，断开保存，持久化记录去除实时状态及权限。RESUME 仅在本次原生重新声明同子会话及父会话后恢复缓存的消息索引、工具及会话间消息；LOAD 独立回放，缺失历史保持可见，不将不同来源的不完整序列强行拼接。此前快照与当前记录分别展示，不把历史状态当作实时活动。
+- 能力与验收：按官方 v1 声明条件进行源码复核，仅内置 AGY 实际聊天连接启用 clientCapabilities.subagents，认证、探测及其他 ACP 连接不声明。未实现的文件/终端等 Client 能力继续不声明。已新增注册、隔离、历史恢复、引用替换、交互顺序、取消状态与 initialize opt-in/opt-out 回归测试源码，修复了协议测试源码重复尾段，均未执行。实际 AGY 版本是否公开子会话、媒体完整预览及不完整 LOAD 的精确历史归并仍需验证。
 
 ## 原生反馈面与社区实现核查（2026-11-30）
 
@@ -117,4 +121,4 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - https://github.com/agentclientprotocol/agent-client-protocol/tree/main/docs/protocol/v1
 - https://github.com/agentclientprotocol/acp-tck
 
-已接入结构化事件投影及原生扩展管理源码，移除旧工具探测、静态目录及第三方过滤协议。ACP 原生请求交接、历史工具回写、取消监管、根会话身份过滤及对应回归测试源码已接入。子 Agent 原生记录的只读身份关联及独立历史入口已接入；ACP 实时子会话、Statusline/Hooks、完整 MCP 实时状态、完整额度统计及 TUI 同会话交接尚未完成。未构建、未运行测试、未完成真机验收；不宣称 AGY 全功能已完成。
+已接入结构化事件投影、原生扩展管理、ACP 原生请求交接、历史工具回写、取消监管、根会话身份过滤、实时子会话注册与独立投影、子会话交互与原生控制、公共卡片、历史保留及相关回归测试源码。内置 AGY 实际聊天连接已声明 subagents 接收能力。下一步接入受控 Statusline/Hooks、完整 MCP 实时状态、额度与错误反馈、TUI 同会话交接。未构建、未运行测试、未完成真机验收；不宣称 AGY 全功能已完成。

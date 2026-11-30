@@ -1453,7 +1453,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
         val client = try {
             currentCoroutineContext().ensureActive()
-            AcpClient.initialize(connection)
+            // Only the built-in AGY chat receiver owns the registry, transcript,
+            // interaction and restricted-control paths. Probes stay opt-out.
+            AcpClient.initialize(connection, supportsSubagents = record.provider.id == "agy")
         } catch (failure: Exception) {
             connection.close()
             throw failure
