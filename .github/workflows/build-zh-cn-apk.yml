@@ -7,6 +7,10 @@ on:
         description: Build an isolated on-device runtime test package
         type: boolean
         default: false
+      native_codex_cloud:
+        description: Include native Codex Cloud helper (requires reviewed Cargo.lock)
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
@@ -63,6 +67,16 @@ jobs:
           python3 native/local-bridge/go_parity.py native/local-bridge/target/debug/agclio-local-bridge "$RUNNER_TEMP/agclio-go-bridge-parity"
           bash native/local-bridge/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
 
+      - name: Build native Codex Cloud helper (explicit opt-in)
+        if: inputs.native_codex_cloud
+        run: |
+          set -euo pipefail
+          test -f native/codex-cloud/Cargo.lock || { echo "::error::Review and commit native/codex-cloud/Cargo.lock first"; exit 1; }
+          rustup toolchain install 1.99.1 --profile minimal --target aarch64-linux-android
+          export RUSTUP_TOOLCHAIN=1.99.1
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -92,6 +106,7 @@ jobs:
       - name: Build ARM64 debug APK
         env:
           ISOLATED_PREVIEW: ${{ inputs.isolated_preview }}
+          NATIVE_CODEX_CLOUD: ${{ inputs.native_codex_cloud }}
         run: |
           set -euo pipefail
           extra=()
@@ -100,7 +115,7 @@ jobs:
             extra+=(-PisolatedRuntimePreview=true)
             application_id=ai.antexec
           fi
-          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" "${extra[@]}"
+          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PrequireNativeCodexCloud="$NATIVE_CODEX_CLOUD" "${extra[@]}"
           apk=app/build/outputs/apk/debug/antiGem-debug.apk
           unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so
           for elf in app/build/proot/jniLibs/arm64-v8a/*.so; do
@@ -110,6 +125,10 @@ jobs:
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
           python3 native/runtime-core/verify_elf.py \
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_local_bridge.so" "$apk"
+          if [[ "$NATIVE_CODEX_CLOUD" == true ]]; then
+            python3 native/runtime-core/verify_elf.py \
+              "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so" "$apk"
+          fi
           badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
           grep -Fq "package: name='$application_id'" <<< "$badging"
           grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"

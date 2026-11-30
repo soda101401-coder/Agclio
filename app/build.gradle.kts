@@ -77,6 +77,12 @@ val rustRuntimeJniDir = providers.gradleProperty("rustRuntimeJniDir").orNull?.le
 }
 
 val rustCodexPackaged = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_local_bridge.so")?.isFile == true
+// The Cloud helper has its own upstream toolchain and release gate.
+val requireNativeCodexCloud = providers.gradleProperty("requireNativeCodexCloud").orElse("false").get().toBooleanStrict()
+require(!requireNativeCodexCloud || (rustCodexPackaged &&
+    rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_codex_cloud.so")?.isFile == true)) {
+    "-PrequireNativeCodexCloud=true requires the built ARM64 runtime core, local bridge and native Codex Cloud helper"
+}
 
 // One shared release keystore for CI and every local/agent checkout: an APK can only upgrade over the one
 // already installed when both the applicationId and the signing certificate match. Resolution order:
