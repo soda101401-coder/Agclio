@@ -233,3 +233,8 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 ### Git 错误结果收口（官方命令语义）
 - Git `branches`、`log`、commit details/content 不再把命令执行失败转成空列表或“commit not found”；只在 `rev-list @{upstream}` 明确报告无 upstream 时回退到本地未推送估算，其他错误透传。Git command 非零退出使用 422，执行器不可用使用 503；状态页解析错误并显示详细提示。固定 `LC_ALL/LANG=C`，使需识别的 Git 诊断保持稳定。
 - 官方依据：`git config get` 在键不存在时退出码 1，配置文件损坏/不可读属于其他错误；porcelain v1 保证脚本兼容，`-z` 对重命名路径使用 NUL 分隔。https://git-scm.com/docs/git-config https://git-scm.com/docs/git-status 。
+
+### 文件与 Git 兼容接口补充核查
+- `/api/tree`、`/api/file/read|save|patch|create|delete|rename|copy`、`/api/fs/browse|stat|search` 及 `/api/search` 内容检索均在 Rust 路由中保留；文件树、名称检索、内容检索、浏览和详情改用已打开目录 fd 遍历，拒绝符号链接目录递归。IDE 文件写入通过同目录临时文件、文件/目录 fsync 与原子发布；patch 使用读取哈希二次检查。旧文件 API 的 copy/rename 现在拒绝覆盖目标，避免隐式数据丢失。
+- Git 的 branches/log/commit details/content 不再把命令执行失败伪装为空列表或不存在的提交；命令退出失败返回 422，执行器不可用返回 503。状态页显示状态读取错误，并避免同一错误在轮询时反复弹出。
+- Termux HOME 目前是受身份校验的只读浏览/搜索/下载入口；其文件编辑、归档、移动/复制到共享项目，以及 `$PREFIX` 管理仍未开放。共享项目树的文件、IDE、Git、项目、附件与归档操作才是完整 Rust 公共写入范围。未构建、未运行测试。
