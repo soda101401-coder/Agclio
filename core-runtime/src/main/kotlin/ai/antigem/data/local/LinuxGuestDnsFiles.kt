@@ -33,7 +33,7 @@ internal object LinuxGuestDnsFiles {
             val parts = value.split('.')
             if (parts.size == 4 && parts.all { it.matches(Regex("[0-9]{1,3}")) && it.toInt() in 0..255 }) {
                 val octets = parts.map(String::toInt)
-                if (octets.all { it == 0 } || octets[0] >= 224 || octets[0] == 169 && octets[1] == 254)
+                if (octets[0] == 0 || octets[0] >= 224 || octets[0] == 169 && octets[1] == 254)
                     null else octets.joinToString(".")
             } else null
         }
@@ -89,7 +89,7 @@ internal object LinuxGuestDnsFiles {
         if (Files.notExists(path, NOFOLLOW_LINKS)) null else readBytes(path, limit).decodeToString()
     private fun managed(content: String) = Entry("file", encoded(content.toByteArray()))
     private fun receiptMatches(resolver: Entry, receipt: String?) =
-        resolver.kind == "file" && receipt != null && receipt.startsWith(HEADER) &&
+        resolver.kind == "file" && resolver.mode == "rw-r--r--" && receipt != null && receipt.startsWith(HEADER) &&
             resolver.payload == encoded(receipt.toByteArray())
 
     private fun publish(path: Path, value: Entry) {
@@ -154,10 +154,22 @@ internal object LinuxGuestDnsFiles {
         // For a previously absent file, CREATE_NEW preserves a concurrently
         // created guest file. Other replacements have same-UID race limitations.
         if (change.before.kind == "missing" && change.after.kind == "file") {
-            Files.write(p.resolver, bytes(change.after.payload), java.nio.file.StandardOpenOption.CREATE_NEW,
-                WRITE, NOFOLLOW_LINKS)
-            Files.setPosixFilePermissions(p.resolver, PosixFilePermissions.fromString(change.after.mode))
+            try {
+                java.nio.channels.FileChannel.open(p.resolver,
+                    setOf(java.nio.file.StandardOpenOption.CREATE_NEW, WRITE, NOFOLLOW_LINKS),
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString(change.after.mode))).use { channel ->
+                    val buffer = java.nio.ByteBuffer.wrap(bytes(change.after.payload))
+                    while (buffer.hasRemaining()) channel.write(buffer)
+                    channel.force(true)
+                }
+            } catch (failure: FileAlreadyExistsException) {
+                // No resolver bytes were written by this transaction. Do not
+                // strand a journal claiming a concurrent guest creation.
+                Files.deleteIfExists(p.journal)
+                throw failure
+            }
         } else publish(p.resolver, change.after)
+        require(entry(p.resolver) == change.after) { "Guest resolver changed before receipt publication" }
         finish(p, change)
     }
 
@@ -196,6 +208,8 @@ internal object LinuxGuestDnsFiles {
         if (owner != Result.MANAGED) return owner
         val next = content(servers)
         val current = entry(p.resolver)
+        if (!(current.kind == "missing" && metadata(p.receipt) == null || receiptMatches(current, metadata(p.receipt))))
+            return Result.GUEST_OWNED
         if (current == managed(next) && receiptMatches(current, metadata(p.receipt))) return Result.MANAGED
         // Preserve absence before the first automatic adoption too.
         if (current.kind == "missing" && !hasBackup(root)) writeMetadata(p.backup, current.encode())

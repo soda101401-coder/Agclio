@@ -133,6 +133,15 @@ class LinuxGuestDnsFilesTest {
         assertTrue(journal.exists())
     }
 
+    @Test fun permissionOnlyGuestEditRemainsOwnedByGuest() = withRoot { root ->
+        LinuxGuestDnsFiles.update(root, listOf("192.0.2.1"))
+        val resolver = root.resolve("etc/resolv.conf")
+        Files.setPosixFilePermissions(resolver.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))
+        assertEquals(LinuxGuestDnsFiles.Result.GUEST_OWNED, LinuxGuestDnsFiles.update(root, listOf("192.0.2.2")))
+        assertTrue(resolver.readText().contains("192.0.2.1"))
+        assertTrue(runCatching { LinuxGuestDnsFiles.restore(root) }.isFailure)
+    }
+
     @Test fun scopedAndUnspecifiedAddressesAreNotInjected() {
         assertEquals(listOf("192.0.2.1"), LinuxGuestDnsFiles.normalizeServers(
             listOf("fe80::1", "fe80::1%wlan0", "::", "0.0.0.0", "224.0.0.1", "192.0.2.1")))

@@ -79,6 +79,7 @@ internal object LinuxGuestDns {
         val editor = prefs(context).edit()
         if (value == null) editor.remove(distro.container) else editor.putString(distro.container, value)
         check(editor.commit()) { "Could not save DNS mode" }
+        bumpRevision()
     }
 
     private fun changed(context: Context, value: LinuxNetworkSnapshot) {
@@ -223,6 +224,8 @@ internal object LinuxGuestDns {
         tracked.add(distro)
         observe(app)
         val root = LinuxEnvironmentManager.rootfs(app, distro)
+        // A failed preference commit must not resume automatic writes after takeover.
+        save(app, distro, "guest")
         check(LinuxGuestDnsFiles.takeover(root, snapshot.directServers(manual)) ==
             LinuxGuestDnsFiles.Result.MANAGED) { "Unsafe resolver path" }
         save(app, distro, manual?.joinToString(","))

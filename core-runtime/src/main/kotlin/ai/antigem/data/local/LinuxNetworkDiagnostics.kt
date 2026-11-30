@@ -113,6 +113,8 @@ internal object LinuxNetworkDiagnostics {
             if (!state.network.directAllowed || state.configuration == LinuxDnsConfiguration.UNAVAILABLE ||
                 state.resolver in setOf(LinuxResolverStatus.MISSING, LinuxResolverStatus.BROKEN_LINK, LinuxResolverStatus.UNSAFE) ||
                 !LinuxGuestDns.isCurrent(target)) {
+                if (!LinuxGuestDns.isCurrent(target)) return@withContext LinuxNetworkReport(state.configuration,
+                    state.network, stale, stale, stale, stale)
                 val reason = LinuxNetworkObservation(LinuxNetworkCheck.SKIPPED, "Guest resolver or network policy not suitable")
                 return@withContext LinuxNetworkReport(state.configuration, state.network, a, aaaa, reason, reason)
             }
@@ -130,6 +132,8 @@ internal object LinuxNetworkDiagnostics {
             }
             val resolution = guest(guestDnsScript)
             val https = guest(httpsScript)
-            LinuxNetworkReport(state.configuration, state.network, a, aaaa, resolution, https)
+            if (!LinuxGuestDns.isCurrent(target)) LinuxNetworkReport(state.configuration, state.network,
+                stale, stale, stale, stale)
+            else LinuxNetworkReport(state.configuration, state.network, a, aaaa, resolution, https)
         }
 }
