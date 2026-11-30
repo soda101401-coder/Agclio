@@ -371,7 +371,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some(auth) = auth {
         let mut protected = Router::new()
             .route("/api/shutdown", any(request_shutdown))
-            .merge(components::ComponentsState::new(components_dir).routes());
+            .merge(components::ComponentsState::new(components_dir, server_managed).routes());
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));
         }

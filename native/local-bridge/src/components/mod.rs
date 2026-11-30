@@ -256,7 +256,7 @@ where
     } else if is_sdk_package(name) {
         vec![google_sdk_release(&client, name).await?]
     } else {
-        vec![latest_tool(&client, name).await?]
+        vec![latest_tool(&client, name, store.target_for(name)).await?]
     };
     if releases.is_empty() {
         return Err("empty release".to_owned());
@@ -278,7 +278,7 @@ where
 
     let key = Key {
         name: name.to_owned(),
-        target: TOOL_TARGET.to_owned(),
+        target: store.target_for(name).to_owned(),
         version: releases[0].version.clone(),
     };
     let dir = store.release_dir(&key).map_err(|e| e.to_string())?;
@@ -287,7 +287,7 @@ where
     if let Ok(marker) = fs::read_to_string(dir.join(".agclio-source-sha256")) {
         if marker.trim() == source_hash
             && require_component(name, &bin).is_ok()
-            && (!is_cli_tool(name) || validate_cli_elf(&bin).is_ok())
+            && (!is_cli_tool(name) || validate_cli_elf(&bin, &key.target).is_ok())
         {
             log(&format!("Reusing {name} {}", key.version));
             store.activate(&key).map_err(|e| e.to_string())?;
@@ -301,7 +301,7 @@ where
     let mut legacy_opencode = false;
     match fs::symlink_metadata(&dir) {
         Ok(_) => {
-            if name == "opencode" && validate_cli_elf(&bin).is_ok() {
+            if name == "opencode" && validate_cli_elf(&bin, &key.target).is_ok() {
                 legacy_opencode = true;
             } else {
                 return Err("existing unverified release; refusing overwrite".to_owned());
@@ -316,7 +316,7 @@ where
         for rel in &releases {
             download_and_extract(&client, &work, rel, &mut log, |archive| {
                 let res = if is_cli_tool(name) {
-                    extract_cli(name, rel, archive, &stage)
+                    extract_cli(name, rel, archive, &stage, &key.target)
                 } else if name == "rust" {
                     extract_rust(rel, archive, &stage)
                 } else if name == "android-build-tools" {
@@ -392,10 +392,10 @@ fn select_release(store: &Store, tool: &str, version: Option<&str>) -> io::Resul
     match version {
         Some(version) => store.activate(&Key {
             name: tool.to_owned(),
-            target: TOOL_TARGET.to_owned(),
+            target: store.target_for(tool).to_owned(),
             version: version.to_owned(),
         }),
-        None => store.deactivate(tool, TOOL_TARGET),
+        None => store.deactivate(tool, store.target_for(tool)),
     }
 }
 
@@ -407,6 +407,7 @@ fn inventory_payload(store: &Store) -> serde_json::Value {
         "success": true,
         "storeRoot": store.root.to_string_lossy(),
         "target": TOOL_TARGET,
+        "cliTarget": store.target_for("codex"),
         "components": components,
     })
 }
@@ -544,9 +545,9 @@ pub struct ComponentsState {
 }
 
 impl ComponentsState {
-    pub fn new(root: PathBuf) -> Self {
+    pub fn new(root: PathBuf, server_managed: bool) -> Self {
         Self {
-            store: Store::new(root),
+            store: if server_managed { Store::for_server(root) } else { Store::new(root) },
             jobs: Arc::new(Mutex::new(HashMap::new())),
         }
     }

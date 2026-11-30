@@ -201,7 +201,7 @@ fn elf_validation_rejects_non_elf_and_accepts_aarch64_static_elf() {
     let bad = tmp.path().join("not-elf");
     fs::write(&bad, b"#!/bin/sh\n").unwrap();
     fs::set_permissions(&bad, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(validate_cli_elf(&bad).is_err());
+    assert!(validate_cli_elf(&bad, TOOL_TARGET).is_err());
 
     // Minimal valid ELF64 LE AArch64 ET_DYN with 0 program headers
     let mut elf = [0u8; 64];
@@ -215,7 +215,28 @@ fn elf_validation_rejects_non_elf_and_accepts_aarch64_static_elf() {
     let good = tmp.path().join("aarch64-elf");
     fs::write(&good, &elf).unwrap();
     fs::set_permissions(&good, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(validate_cli_elf(&good).is_ok());
+    assert!(validate_cli_elf(&good, TOOL_TARGET).is_ok());
+    use crate::components::store::X64_CLI_TARGET;
+    assert!(validate_cli_elf(&good, X64_CLI_TARGET).is_err());
+    elf[18..20].copy_from_slice(&62u16.to_le_bytes()); // EM_X86_64
+    let x64 = tmp.path().join("x64-elf");
+    fs::write(&x64, &elf).unwrap();
+    fs::set_permissions(&x64, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(validate_cli_elf(&x64, X64_CLI_TARGET).is_ok());
+    assert!(validate_cli_elf(&x64, TOOL_TARGET).is_err());
+}
+
+#[test]
+fn server_cli_target_does_not_change_android_component_target() {
+    use crate::components::store::X64_CLI_TARGET;
+    let tmp = TempDir::new().unwrap();
+    let android = Store::new(tmp.path());
+    let server = Store::for_server(tmp.path());
+    for tool in ["codex", "claude", "opencode", "agy"] {
+        assert_eq!(android.target_for(tool), TOOL_TARGET);
+        assert_eq!(server.target_for(tool), if cfg!(all(target_os = "linux", target_arch = "x86_64")) { X64_CLI_TARGET } else { TOOL_TARGET });
+    }
+    assert_eq!(server.target_for("android-ndk-28"), TOOL_TARGET);
 }
 
 #[test]

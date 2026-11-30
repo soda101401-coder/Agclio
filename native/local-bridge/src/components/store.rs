@@ -7,6 +7,7 @@ use std::{
 };
 
 pub const TOOL_TARGET: &str = "linux-arm64";
+pub const X64_CLI_TARGET: &str = "linux-x64";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Key {
@@ -18,6 +19,7 @@ pub struct Key {
 #[derive(Clone, Debug)]
 pub struct Store {
     pub root: PathBuf,
+    cli_target: &'static str,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -194,7 +196,21 @@ pub fn require_component(name: &str, filename: &Path) -> io::Result<()> {
 
 impl Store {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self { root: root.into(), cli_target: TOOL_TARGET }
+    }
+
+    /// Keep the Android guest store ARM64; native server Agent executables
+    /// must instead match the server CPU.
+    pub fn for_server(root: impl Into<PathBuf>) -> Self {
+        let mut store = Self::new(root);
+        if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            store.cli_target = X64_CLI_TARGET;
+        }
+        store
+    }
+
+    pub fn target_for(&self, name: &str) -> &'static str {
+        if is_cli_tool(name) { self.cli_target } else { TOOL_TARGET }
     }
 
     pub fn path(&self, key: &Key) -> io::Result<PathBuf> {
@@ -337,7 +353,7 @@ impl Store {
     }
 
     pub fn inventory_tool(&self, tool: &str) -> ComponentInventory {
-        let target_dir = self.root.join(tool).join(TOOL_TARGET);
+        let target_dir = self.root.join(tool).join(self.target_for(tool));
         let cache_bytes = self.cache_bytes_for(tool);
         if checked_dir(&self.root).and_then(|_| checked_dir(&self.root.join(tool))).and_then(|_| checked_dir(&target_dir)).is_err() {
             return ComponentInventory { tool: tool.to_owned(), active: None, releases: vec![], bytes: 0, cache_bytes: 0 };

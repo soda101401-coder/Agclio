@@ -6,7 +6,7 @@ use crate::components::{
     },
     store::{
         entrypoint_for, is_cli_tool, is_valid_segment, is_valid_sha1, is_valid_sha256,
-        is_valid_sha512, require_executable, TOOL_TARGET,
+        is_valid_sha512, require_executable, TOOL_TARGET, X64_CLI_TARGET,
     },
 };
 use base64::Engine as _;
@@ -374,11 +374,29 @@ pub async fn github_tool(client: &Client, name: &str) -> Result<ToolRelease, Str
     parse_github_tool_release(name, repo, pattern, &body)
 }
 
-pub async fn cli_release(client: &Client, name: &str) -> Result<ToolRelease, String> {
+fn codex_cli_target(target: &str) -> Result<&'static str, String> {
+    match target {
+        TOOL_TARGET => Ok("aarch64-unknown-linux-musl"),
+        X64_CLI_TARGET => Ok("x86_64-unknown-linux-musl"),
+        _ => Err(format!("unsupported CLI target {target}")),
+    }
+}
+
+fn opencode_cli_target(target: &str) -> &str {
+    #[cfg(target_arch = "x86_64")]
+    if target == X64_CLI_TARGET && !std::arch::is_x86_feature_detected!("avx2") {
+        return "linux-x64-baseline";
+    }
+    target
+}
+
+pub async fn cli_release(client: &Client, name: &str, target: &str) -> Result<ToolRelease, String> {
+    let codex_target = codex_cli_target(target)?;
     match name {
         "agy" => {
-            const MANIFEST_URL: &str = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json";
-            let raw = tool_text(client, MANIFEST_URL).await?;
+            let arch = if target == X64_CLI_TARGET { "amd64" } else { "arm64" };
+            let manifest_url = format!("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_{arch}.json");
+            let raw = tool_text(client, &manifest_url).await?;
             #[derive(Deserialize)]
             struct AgyManifest {
                 #[serde(alias = "Version")]
@@ -408,7 +426,12 @@ pub async fn cli_release(client: &Client, name: &str) -> Result<ToolRelease, Str
                 prefix: String::new(),
             })
         }
-        "codex" => github_tool(client, "codex").await,
+        "codex" => {
+            let repo = "openai/codex";
+            let pattern = format!(r"^codex-package-{}\.tar\.gz$", regex::escape(codex_target));
+            let body = tool_text(client, &format!("https://api.github.com/repos/{repo}/releases/latest")).await?;
+            parse_github_tool_release(name, repo, &pattern, &body)
+        },
         "claude" => {
             const BASE: &str = "https://downloads.claude.ai/claude-code-releases";
             let version = tool_text(client, &format!("{BASE}/latest"))
@@ -431,14 +454,14 @@ pub async fn cli_release(client: &Client, name: &str) -> Result<ToolRelease, Str
                 .map_err(|e| format!("invalid Claude manifest: {e}"))?;
             let sha = manifest
                 .platforms
-                .get(TOOL_TARGET)
+                .get(target)
                 .map(|p| p.checksum.as_str())
                 .unwrap_or("");
             if !is_valid_sha256(sha) {
                 return Err("missing Claude publisher checksum".to_owned());
             }
             Ok(ToolRelease {
-                url: format!("{BASE}/{version}/{TOOL_TARGET}/claude"),
+                url: format!("{BASE}/{version}/{target}/claude"),
                 version,
                 sha: sha.to_owned(),
                 prefix: String::new(),
@@ -472,7 +495,7 @@ pub async fn cli_release(client: &Client, name: &str) -> Result<ToolRelease, Str
                 return Err("invalid OpenCode release metadata".to_owned());
             }
             pkg.push('-');
-            pkg.push_str(TOOL_TARGET);
+            pkg.push_str(opencode_cli_target(target));
             let encoded_pkg = pkg.replace('/', "%2F");
             let meta_url = format!(
                 "https://registry.npmjs.org/{encoded_pkg}/{}",
@@ -510,7 +533,7 @@ pub async fn cli_release(client: &Client, name: &str) -> Result<ToolRelease, Str
     }
 }
 
-pub fn extract_cli(name: &str, rel: &ToolRelease, archive: &Path, stage: &Path) -> io::Result<()> {
+pub fn extract_cli(name: &str, rel: &ToolRelease, archive: &Path, stage: &Path, target: &str) -> io::Result<()> {
     match name {
         "codex" => {
             unpack_tar_gz(archive, stage, "")?;
@@ -528,7 +551,7 @@ pub fn extract_cli(name: &str, rel: &ToolRelease, archive: &Path, stage: &Path) 
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
             let expected_ver = rel.version.strip_prefix("rust-v").unwrap_or(&rel.version);
             if metadata.version != expected_ver
-                || metadata.target != "aarch64-unknown-linux-musl"
+                || metadata.target != codex_cli_target(target).map_err(io::Error::other)?
                 || metadata.entrypoint != "bin/codex"
             {
                 return Err(io::Error::new(
@@ -589,7 +612,7 @@ pub fn extract_cli(name: &str, rel: &ToolRelease, archive: &Path, stage: &Path) 
             ))
         }
     }
-    validate_cli_elf(&stage.join(entrypoint_for(name)))
+    validate_cli_elf(&stage.join(entrypoint_for(name)), target)
 }
 
 pub fn stable_rust_version(manifest: &str) -> Result<String, String> {
@@ -1631,12 +1654,12 @@ pub fn extract_standard_tool(
     }
 }
 
-pub async fn latest_tool(client: &Client, name: &str) -> Result<ToolRelease, String> {
+pub async fn latest_tool(client: &Client, name: &str, target: &str) -> Result<ToolRelease, String> {
     if name == "codex-acp" {
         return codex_acp_release(client).await;
     }
     if is_cli_tool(name) {
-        return cli_release(client, name).await;
+        return cli_release(client, name, target).await;
     }
     if versioned_tool(name) {
         return resolve_tool_version(client, name, "").await;
