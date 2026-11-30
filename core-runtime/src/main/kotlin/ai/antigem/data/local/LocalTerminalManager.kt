@@ -1511,6 +1511,22 @@ object LocalTerminalManager {
     }
 
     suspend fun getOrCreateOrRestoreSessions(context: Context): List<LocalPtySession> {
+        return try {
+            restoreOrCreateSessions(context)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w(TAG, "Terminal restore or creation failed", failure)
+            if (_sessions.value.isEmpty()) {
+                _restoreStatus.value = failure.message?.takeIf { it.isNotBlank() } ?: "终端恢复失败"
+            }
+            _sessions.value
+        } finally {
+            _isSyncingTmux.value = false
+        }
+    }
+
+    private suspend fun restoreOrCreateSessions(context: Context): List<LocalPtySession> {
         Log.d(TAG, "[Manager] getOrCreateOrRestoreSessions called, existing count=${_sessions.value.size}")
         if (_sessions.value.isNotEmpty()) {
             return _sessions.value
@@ -1813,15 +1829,23 @@ object LocalTerminalManager {
         require(path in LinuxSystemManagement.systemPaths(distro))
         managerScope.launch {
             val app = context.applicationContext
-            if (!LinuxEnvironmentManager.installed(app, distro) || !LinuxEnvironmentManager.canExecute(app, policy)) return@launch
-            openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = policy), workingDir = path, persistent = true)
+            try {
+                check(LinuxEnvironmentManager.installed(app, distro)) { "Linux 环境未安装" }
+                check(LinuxEnvironmentManager.canExecute(app, policy)) { "当前 Linux 执行器不可用" }
+                check(RustProcessRuntime.packaged(app)) { "Rust 持久终端运行组件不可用" }
+                openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = policy), workingDir = path, persistent = true)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                if (_sessions.value.isEmpty()) _restoreStatus.value = failure.message ?: "终端启动未确认"
+                android.widget.Toast.makeText(app, failure.message ?: "终端启动未确认",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
         }
     }
 
     /** Explicit persistent session; shares the same environment use lease as Agent stdio. */
     fun openPersistentLinuxTerminal(context: Context, distro: LinuxTerminalRuntime,
         policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) {
-        if (!RustProcessRuntime.packaged(context.applicationContext)) return
         openLinuxHostTerminal(context, distro, policy, persistent = true)
     }
 
@@ -1829,8 +1853,10 @@ object LocalTerminalManager {
         policy: LinuxExecPolicy, persistent: Boolean) {
         managerScope.launch {
             val app = context.applicationContext
-            if (!LinuxEnvironmentManager.installed(app, distro) || !LinuxEnvironmentManager.canExecute(app, policy)) return@launch
             try {
+                check(LinuxEnvironmentManager.installed(app, distro)) { "Linux 环境未安装" }
+                check(LinuxEnvironmentManager.canExecute(app, policy)) { "当前 Linux 执行器不可用" }
+                check(!persistent || RustProcessRuntime.packaged(app)) { "Rust 持久终端运行组件不可用" }
                 openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = policy), persistent = persistent)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
