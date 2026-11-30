@@ -12,13 +12,13 @@ diff --git a/src/tracee/tracee.c b/src/tracee/tracee.c
 -
 -/**
 - * Read the Tgid, PPid and TracerPid fields of /proc/@pid/status.  This
- 	return (status == 0 || errno != ECHILD);
- }
- 
- static int attach_child(Tracee *parent, word_t clone_flags, pid_t pid, int event);
- 
- /**
-  * Read the Tgid, PPid and TracerPid fields of /proc/@pid/status.  This
++	return (status == 0 || errno != ECHILD);
++}
++
++static int attach_child(Tracee *parent, word_t clone_flags, pid_t pid, int event);
++
++/**
++ * Read the Tgid, PPid and TracerPid fields of /proc/@pid/status.  This
   * function returns -1 if they can't all be read, otherwise 0.
   */
  int read_proc_status_ids(pid_t pid, pid_t *tgid, pid_t *ppid, pid_t *tracer)
@@ -33,13 +33,13 @@ diff --git a/src/tracee/tracee.c b/src/tracee/tracee.c
 -			break;
 -		}
 -	}
- 				continue;
- 
- 			parent->pending_child = false;
- 			(void) attach_child(parent, parent->pending_clone_flags, child->pid, parent->pending_child_event);
- 			break;
- 		}
- 	}
++				continue;
++
++			parent->pending_child = false;
++			(void) attach_child(parent, parent->pending_clone_flags, child->pid, parent->pending_child_event);
++			break;
++		}
++	}
  }
  
  /**
@@ -65,25 +65,25 @@ diff --git a/src/tracee/tracee.c b/src/tracee/tracee.c
 -
 -	/* If the tracee calls clone(2) with the CLONE_VFORK flag,
 -	 * PTRACE_EVENT_VFORK will be delivered instead [...];
- 		return;
- 	}
- 
- 	(void) attach_child(parent, parent->pending_clone_flags, pid, parent->pending_child_event);
- }
- 
- /**
-  * Make new @parent's child inherit from it.  Depending on
-  * @clone_flags, some information are copied or shared.  This function
-  * returns -errno if an error occured, otherwise 0.
-  */
- int new_child(Tracee *parent, int event)
- {
- 	unsigned long pid = 0;
- 	word_t clone_flags = event == PTRACE_EVENT_VFORK ? CLONE_VFORK : 0;
- 	int status;
- 
- 	/* If the tracee calls clone(2) with the CLONE_VFORK flag,
- 	 * PTRACE_EVENT_VFORK will be delivered instead [...];
++		return;
++	}
++
++	(void) attach_child(parent, parent->pending_clone_flags, pid, parent->pending_child_event);
++}
++
++/**
++ * Make new @parent's child inherit from it.  Depending on
++ * @clone_flags, some information are copied or shared.  This function
++ * returns -errno if an error occured, otherwise 0.
++ */
++int new_child(Tracee *parent, int event)
++{
++	unsigned long pid = 0;
++	word_t clone_flags = event == PTRACE_EVENT_VFORK ? CLONE_VFORK : 0;
++	int status;
++
++	/* If the tracee calls clone(2) with the CLONE_VFORK flag,
++	 * PTRACE_EVENT_VFORK will be delivered instead [...];
  	 * otherwise if the tracee calls clone(2) with the exit signal
  	 * set to SIGCHLD, PTRACE_EVENT_FORK will be delivered [...]
  	 *
@@ -101,24 +101,24 @@ diff --git a/src/tracee/tracee.c b/src/tracee/tracee.c
 -
 -	/* A fork-like syscall that PRoot restarted in place of one the
 -	 * outer seccomp policy rejected (see
- 	status = fetch_regs(parent);
- 	if (status >= 0 && get_sysnum(parent, CURRENT) == PR_clone)
- 		clone_flags = peek_reg(parent, CURRENT, SYSARG_1);
- 	else if (status >= 0 && get_sysnum(parent, CURRENT) == PR_clone3) {
- 		/* Read the fixed-width flags, not a guest-sized word. The native
- 		 * event already distinguishes the exit signal and vfork cases. */
- 		uint64_t flags;
- 		if (peek_reg(parent, CURRENT, SYSARG_2) >= sizeof(flags)
- 		    && read_data(parent, &flags, peek_reg(parent, CURRENT, SYSARG_1), sizeof(flags)) == 0)
- 			clone_flags = (word_t) flags;
- 		else
- 			VERBOSE(parent, 1, "Could not read clone3 flags at child event");
- 	}
- 	if (event == PTRACE_EVENT_VFORK)
- 		clone_flags |= CLONE_VFORK;
- 
- 	/* A fork-like syscall that PRoot restarted in place of one the
- 	 * outer seccomp policy rejected (see
++	status = fetch_regs(parent);
++	if (status >= 0 && get_sysnum(parent, CURRENT) == PR_clone)
++		clone_flags = peek_reg(parent, CURRENT, SYSARG_1);
++	else if (status >= 0 && get_sysnum(parent, CURRENT) == PR_clone3) {
++		/* Read the fixed-width flags, not a guest-sized word. The native
++		 * event already distinguishes the exit signal and vfork cases. */
++		uint64_t flags;
++		if (peek_reg(parent, CURRENT, SYSARG_2) >= sizeof(flags)
++		    && read_data(parent, &flags, peek_reg(parent, CURRENT, SYSARG_1), sizeof(flags)) == 0)
++			clone_flags = (word_t) flags;
++		else
++			VERBOSE(parent, 1, "Could not read clone3 flags at child event");
++	}
++	if (event == PTRACE_EVENT_VFORK)
++		clone_flags |= CLONE_VFORK;
++
++	/* A fork-like syscall that PRoot restarted in place of one the
++	 * outer seccomp policy rejected (see
  	 * restart_syscall_after_seccomp()) can only be the clone(2) it
  	 * runs for fork(2).  */
  	parent->fork_rewritten_after_seccomp = parent->restore_original_regs_after_seccomp_event;
@@ -145,26 +145,26 @@ diff --git a/src/tracee/tracee.c b/src/tracee/tracee.c
 -{
 -	int ptrace_options;
 -	Tracee *child;
- 		VERBOSE(parent, 1, "vpid %" PRIu64 ": fork event without the child's pid",
- 			parent->vpid);
- 		parent->pending_child = true;
- 		parent->pending_clone_flags = clone_flags;
- 		parent->pending_child_event = event;
- 		parent->pending_child_sp = new_child_stack(parent);
- 		adopt_held_children();
- 		return 0;
- 	}
- 
- 	return attach_child(parent, clone_flags, (pid_t) pid, event);
- }
- 
- /**
-  * Register @pid as the new child of @parent, see new_child().
-  */
- static int attach_child(Tracee *parent, word_t clone_flags, pid_t pid, int event)
- {
- 	int ptrace_options;
- 	Tracee *child;
++		VERBOSE(parent, 1, "vpid %" PRIu64 ": fork event without the child's pid",
++			parent->vpid);
++		parent->pending_child = true;
++		parent->pending_clone_flags = clone_flags;
++		parent->pending_child_event = event;
++		parent->pending_child_sp = new_child_stack(parent);
++		adopt_held_children();
++		return 0;
++	}
++
++	return attach_child(parent, clone_flags, (pid_t) pid, event);
++}
++
++/**
++ * Register @pid as the new child of @parent, see new_child().
++ */
++static int attach_child(Tracee *parent, word_t clone_flags, pid_t pid, int event)
++{
++	int ptrace_options;
++	Tracee *child;
  	int status;
  
  	child = get_tracee(parent, pid, false);
@@ -182,16 +182,16 @@ diff --git a/src/tracee/tracee.c b/src/tracee/tracee.c
 -	if (parent->as_ptracee.ptracer != NULL
 -	    && (   (ptrace_options & parent->as_ptracee.options) != 0
 -		|| (clone_flags & CLONE_PTRACE) != 0)) {
- 
- 	/* Depending on how the new process is created, it may be
- 	 * automatically traced by the parent's tracer.  */
- 	/* Use the actual event rather than re-deriving it from clone flags. */
- 	ptrace_options = (event == PTRACE_EVENT_FORK ? PTRACE_O_TRACEFORK
- 			: event == PTRACE_EVENT_VFORK ? PTRACE_O_TRACEVFORK
- 			: PTRACE_O_TRACECLONE);
- 	if (parent->as_ptracee.ptracer != NULL
- 	    && (   (ptrace_options & parent->as_ptracee.options) != 0
- 		|| (clone_flags & CLONE_PTRACE) != 0)) {
++
++	/* Depending on how the new process is created, it may be
++	 * automatically traced by the parent's tracer.  */
++	/* Use the actual event rather than re-deriving it from clone flags. */
++	ptrace_options = (event == PTRACE_EVENT_FORK ? PTRACE_O_TRACEFORK
++			: event == PTRACE_EVENT_VFORK ? PTRACE_O_TRACEVFORK
++			: PTRACE_O_TRACECLONE);
++	if (parent->as_ptracee.ptracer != NULL
++	    && (   (ptrace_options & parent->as_ptracee.options) != 0
++		|| (clone_flags & CLONE_PTRACE) != 0)) {
  		attach_to_ptracer(child, parent->as_ptracee.ptracer);
  
  		/* All these flags are inheritable, no matter why this
@@ -210,15 +210,15 @@ diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
 -
 -	/* If true, syscall entry was handled by seccomp and next SIGTRAP | 0x80
 -	 * has to be ignored as it's same syscall entry */
- 	 * pending_clone_flags and starting with the stack pointer
- 	 * pending_child_sp, is then registered later (see new_child()).  */
- 	bool pending_child;
- 	word_t pending_clone_flags;
- 	int pending_child_event;
- 	word_t pending_child_sp;
- 
- 	/* If true, syscall entry was handled by seccomp and next SIGTRAP | 0x80
- 	 * has to be ignored as it's same syscall entry */
++	 * pending_clone_flags and starting with the stack pointer
++	 * pending_child_sp, is then registered later (see new_child()).  */
++	bool pending_child;
++	word_t pending_clone_flags;
++	int pending_child_event;
++	word_t pending_child_sp;
++
++	/* If true, syscall entry was handled by seccomp and next SIGTRAP | 0x80
++	 * has to be ignored as it's same syscall entry */
  	bool seccomp_already_handled_enter;
  
  	/* Whether the tracee itself requested the "no new privileges" flag
@@ -227,7 +227,7 @@ diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
  				bool only_with_pevent, word_t wait_options);
  extern bool has_ptracees(const Tracee *ptracer, pid_t pid, word_t wait_options);
 -extern int new_child(Tracee *parent, word_t clone_flags);
- extern int new_child(Tracee *parent, int event);
++extern int new_child(Tracee *parent, int event);
  extern int unshare_fs(Tracee *tracee, bool new_mount_ns);
  extern int read_proc_status_ids(pid_t pid, pid_t *tgid, pid_t *ppid, pid_t *tracer);
  extern Tracee *get_execve_tracee(Tracee *leader);
@@ -254,26 +254,26 @@ diff --git a/src/tracee/event.c b/src/tracee/event.c
 -
 -		case SIGTRAP | PTRACE_EVENT_VFORK_DONE << 8:
 -		case SIGTRAP | PTRACE_EVENT_EXEC  << 8:
- 			break;
- 		}
- 
- 		case SIGTRAP | PTRACE_EVENT_VFORK << 8:
- 			signal = 0;
- 			(void) new_child(tracee, PTRACE_EVENT_VFORK);
- 			break;
- 
- 		case SIGTRAP | PTRACE_EVENT_FORK << 8:
- 			signal = 0;
- 			(void) new_child(tracee, PTRACE_EVENT_FORK);
- 			break;
- 
- 		case SIGTRAP | PTRACE_EVENT_CLONE << 8:
- 			signal = 0;
- 			(void) new_child(tracee, PTRACE_EVENT_CLONE);
- 			break;
- 
- 		case SIGTRAP | PTRACE_EVENT_VFORK_DONE << 8:
- 		case SIGTRAP | PTRACE_EVENT_EXEC  << 8:
++			break;
++		}
++
++		case SIGTRAP | PTRACE_EVENT_VFORK << 8:
++			signal = 0;
++			(void) new_child(tracee, PTRACE_EVENT_VFORK);
++			break;
++
++		case SIGTRAP | PTRACE_EVENT_FORK << 8:
++			signal = 0;
++			(void) new_child(tracee, PTRACE_EVENT_FORK);
++			break;
++
++		case SIGTRAP | PTRACE_EVENT_CLONE << 8:
++			signal = 0;
++			(void) new_child(tracee, PTRACE_EVENT_CLONE);
++			break;
++
++		case SIGTRAP | PTRACE_EVENT_VFORK_DONE << 8:
++		case SIGTRAP | PTRACE_EVENT_EXEC  << 8:
  		case SIGTRAP | PTRACE_EVENT_EXIT  << 8:
  			signal = 0;
  			if (tracee->last_restart_how) {

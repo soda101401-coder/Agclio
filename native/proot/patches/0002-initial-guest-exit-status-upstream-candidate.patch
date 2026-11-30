@@ -6,8 +6,8 @@ diff --git a/src/tracee/event.c b/src/tracee/event.c
  }
  
 -static int last_exit_status = -1;
- /* Helpers cannot overwrite the initial guest's result. */
- static int initial_guest_exit_status = -1;
++/* Helpers cannot overwrite the initial guest's result. */
++static int initial_guest_exit_status = -1;
  
  /**
   * Check if this instance of PRoot can *technically* handle @tracee.
@@ -16,7 +16,7 @@ diff --git a/src/tracee/event.c b/src/tracee/event.c
  /**
   * Wait then handle any event from any tracee.  This function returns
 - * the exit status of the last terminated program.
-  * the exit status of the initial guest program.
++ * the exit status of the initial guest program.
   */
  int event_loop()
  {
@@ -25,7 +25,7 @@ diff --git a/src/tracee/event.c b/src/tracee/event.c
  	}
  
 -	return last_exit_status;
- 	return initial_guest_exit_status < 0 ? EXIT_FAILURE : initial_guest_exit_status;
++	return initial_guest_exit_status < 0 ? EXIT_FAILURE : initial_guest_exit_status;
  }
  
  /**
@@ -37,11 +37,11 @@ diff --git a/src/tracee/event.c b/src/tracee/event.c
 -		VERBOSE(tracee, 1,
 -			"vpid %" PRIu64 ": exited with status %d",
 -			tracee->vpid, last_exit_status);
- 		if (tracee->vpid == 1)
- 			initial_guest_exit_status = WEXITSTATUS(tracee_status);
- 		VERBOSE(tracee, 1,
- 			"vpid %" PRIu64 ": exited with status %d",
- 			tracee->vpid, WEXITSTATUS(tracee_status));
++		if (tracee->vpid == 1)
++			initial_guest_exit_status = WEXITSTATUS(tracee_status);
++		VERBOSE(tracee, 1,
++			"vpid %" PRIu64 ": exited with status %d",
++			tracee->vpid, WEXITSTATUS(tracee_status));
  		terminate_tracee(tracee);
  	}
  	else if (WIFSIGNALED(tracee_status)) {
@@ -61,10 +61,10 @@ diff --git a/src/tracee/event.c b/src/tracee/event.c
 -		 * job doesn't make a shell script fail.  */
 -		if (tracee->vpid == 1 && !were_all_tracees_killed())
 -			last_exit_status = 128 + WTERMSIG(tracee_status);
- 		/* Retain upstream's distinction between guest signals and
- 		 * tracer-wide fatal cleanup. Only the initial guest sets the result. */
- 		if (tracee->vpid == 1 && !were_all_tracees_killed())
- 			initial_guest_exit_status = 128 + WTERMSIG(tracee_status);
++		/* Retain upstream's distinction between guest signals and
++		 * tracer-wide fatal cleanup. Only the initial guest sets the result. */
++		if (tracee->vpid == 1 && !were_all_tracees_killed())
++			initial_guest_exit_status = 128 + WTERMSIG(tracee_status);
  
  		terminate_tracee(tracee);
  	}

@@ -80,7 +80,7 @@
     {
       "id": "0001",
       "file": "0001-scoped-link2symlink-upstream-candidate.patch",
-      "sha256": "b63a90cfbb4362bb3d648392b842d927752abd417d2831714b609a3a5da06aa3",
+      "sha256": "05fc75baab350a6b1b98d34f869cebad0520c5b497b49436c03a228b87e029aa",
       "base": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
       "order": 1,
       "requires": [],
@@ -97,7 +97,7 @@
     {
       "id": "0002",
       "file": "0002-initial-guest-exit-status-upstream-candidate.patch",
-      "sha256": "3994a16c2bfd11f3ea549c1a74629c937d9e39003e0b63a35d0bf853e2e1995d",
+      "sha256": "0c65d348c05451d9e5b9f845b888224c2e947ebbbdc2d65e81538332ebacc3c8",
       "base": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
       "order": 2,
       "requires": [],
@@ -146,7 +146,7 @@
     {
       "id": "0005",
       "file": "0005-unix-socket-address-length-upstream-candidate.patch",
-      "sha256": "b0c3d2518e3769ab8b7606d65989af2042e87a2b782f48de8ad0805df8f7a71d",
+      "sha256": "82d650b1dcf777c4eb6fc20e31d8ac0b247b2367c04cdcc977a5a1dfe2f8a600",
       "base": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
       "order": 5,
       "requires": [],
@@ -195,7 +195,7 @@
     {
       "id": "0008",
       "file": "0008-openat2-resolution-upstream-candidate.patch",
-      "sha256": "7ada42e92669940c24175fddafa99370b38df19fb2b866cf6971307bc69eba6c",
+      "sha256": "2626ff9e0ad2aaec406b49f1dfb6ce268719c207a8c3ea7b8d55a4cb25656533",
       "base": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
       "order": 8,
       "requires": [],
@@ -228,7 +228,7 @@
     {
       "id": "0010",
       "file": "0010-native-child-event-upstream-candidate.patch",
-      "sha256": "440186ae3690dc978d9aa669c212c053986da1505c280c16971008e3fec1be55",
+      "sha256": "f9a2e21cd3264bda9d98e85858cbb794695a5f47e01d5d28e86a260f31e05375",
       "base": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
       "order": 10,
       "requires": [],
