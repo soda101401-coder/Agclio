@@ -334,4 +334,8 @@
     <string name="claude_chat_controls_plan_suffix">"%1$s plan"</string>
     <string name="claude_chat_controls_current_session_five_hour">"Current session (5-hour)"</string>
     <string name="claude_chat_controls_this_week_all_models">"This week (all models)"</string>
+    <string name="claude_system_ripgrep">Use system ripgrep</string>
+    <string name="claude_system_ripgrep_detail">Official compatibility option (USE_BUILTIN_RIPGREP=0). Install ripgrep in Claude’s runtime first; verify with claude doctor. Turning off removes this override.</string>
+    <string name="claude_system_ripgrep_custom">Nonstandard native value; edit the original settings if needed.</string>
+    <string name="claude_system_ripgrep_unsaved">Save or reload the JSON editor before changing this option.</string>
 </resources>

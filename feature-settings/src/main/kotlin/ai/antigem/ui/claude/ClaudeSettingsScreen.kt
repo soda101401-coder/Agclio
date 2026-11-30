@@ -1256,6 +1256,29 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
 
     Hint(stringResource(R.string.claude_settings_screen_every_claude_code_setting_lives_here_permissions))
     AgentCliPath(path, title = "配置文件路径")
+    val snapshot = settings
+    if (snapshot != null) {
+        val env = snapshot["env"]
+        val current = (env as? JsonObject)?.get("USE_BUILTIN_RIPGREP")
+        val supported = (env == null || env is JsonObject) &&
+            (current == null || current == JsonPrimitive("0") || current == JsonPrimitive("1"))
+        val clean = text == prettyJson.encodeToString(JsonObject.serializer(), snapshot)
+        SettingsContentCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    SectionTitle(stringResource(R.string.claude_system_ripgrep))
+                    Hint(stringResource(R.string.claude_system_ripgrep_detail))
+                }
+                DsSwitch(
+                    checked = current == JsonPrimitive("0"),
+                    enabled = supported && clean && error == null,
+                    onCheckedChange = { deps.config.setSystemRipgrep(snapshot, it) }
+                )
+            }
+            if (!supported) Hint(stringResource(R.string.claude_system_ripgrep_custom))
+            else if (!clean) Hint(stringResource(R.string.claude_system_ripgrep_unsaved))
+        }
+    }
     error?.let { Text(it, color = QuotaRed, style = AntiGemDesign.typography.rowSubtitle) }
     DsTextField(
         value = text,

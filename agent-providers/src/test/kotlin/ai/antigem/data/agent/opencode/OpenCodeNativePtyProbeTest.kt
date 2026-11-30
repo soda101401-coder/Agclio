@@ -3,6 +3,7 @@ package ai.antigem.data.agent.opencode
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
+import okio.ByteString.Companion.toByteString
 
 class OpenCodeNativePtyProbeTest {
     private fun reply(status: String = "exited", code: JsonElement = JsonPrimitive(23)) = buildJsonObject {
@@ -25,7 +26,7 @@ class OpenCodeNativePtyProbeTest {
     }
 
     @Test fun nativeCursorMustBeTypedAndNonNegative() {
-        fun frame(json: String) = okio.ByteString.of(*(byteArrayOf(0) + json.toByteArray()))
+        fun frame(json: String) = (byteArrayOf(0) + json.toByteArray()).toByteString()
         assertEquals(42L, OpenCodeNativePtyTransport.cursor(frame("""{"cursor":42}""")))
         assertNull(OpenCodeNativePtyTransport.cursor(frame("""{"cursor":"42"}""")))
         assertNull(OpenCodeNativePtyTransport.cursor(frame("""{"cursor":-1}""")))

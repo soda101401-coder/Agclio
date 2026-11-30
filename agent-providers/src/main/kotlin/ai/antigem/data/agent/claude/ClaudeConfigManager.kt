@@ -110,6 +110,14 @@ class ClaudeConfigManager(
         saveSettings(next)
     }
 
+    /** Official system ripgrep override. Never infer compatibility from its presence
+     * or modify another env entry. Reject stale/malformed settings snapshots. */
+    fun setSystemRipgrep(expected: JsonObject, enabled: Boolean) {
+        if (_settings.value != expected) return
+        val next = ClaudeToolSettings.systemRipgrep(expected, enabled) ?: return
+        if (next != expected) saveSettings(next)
+    }
+
     fun stringValue(key: String): String? = (_settings.value?.get(key) as? JsonPrimitive)?.contentOrNull
 
     /** permissions.allow / deny / ask */

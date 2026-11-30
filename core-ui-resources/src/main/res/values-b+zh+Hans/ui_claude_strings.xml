@@ -334,4 +334,8 @@
     <string name="claude_chat_controls_plan_suffix">"%1$s 套餐"</string>
     <string name="claude_chat_controls_current_session_five_hour">"当前周期（5 小时）"</string>
     <string name="claude_chat_controls_this_week_all_models">"本周（全部模型）"</string>
+    <string name="claude_system_ripgrep">使用系统 ripgrep</string>
+    <string name="claude_system_ripgrep_detail">官方兼容选项（USE_BUILTIN_RIPGREP=0）。请先在 Claude 的运行环境安装 ripgrep，再通过 claude doctor 核验。关闭时移除此覆盖。</string>
+    <string name="claude_system_ripgrep_custom">存在非标准原生配置，请按需编辑原文件。</string>
+    <string name="claude_system_ripgrep_unsaved">请先保存或重新加载 JSON 编辑器。</string>
 </resources>
