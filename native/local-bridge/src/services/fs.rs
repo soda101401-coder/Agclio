@@ -565,55 +565,73 @@ fn explorer_search_limit() -> usize { 300 }
 fn default_search_limit() -> usize { 100 }
 
 pub async fn file_search(State(state): State<FsState>, Query(q): Query<SearchQuery>) -> Response {
-    let root = match shared_project_path(&state.projects_dir, q.path.as_deref().map(Path::new).unwrap_or(&state.projects_dir)) {
-        Ok(p) if p.is_dir() => p,
-        _ => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid shared project directory"}))).into_response(),
+    let project_root = match state.projects_dir.canonicalize() {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     };
-    let needle = q.query.trim().to_lowercase();
-    let max_results = q.limit.clamp(1, 2000);
-    let include_hidden = q.hidden == Some(1);
-    let files_only = q.files == Some(1);
-    let result = tokio::task::spawn_blocking(move || {
-        let mut results = Vec::new();
-        let mut stack = vec![root.clone()];
-        let mut visited = 0usize;
-        let mut truncated = false;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let root = q.path.as_deref().map(PathBuf::from).unwrap_or_else(|| project_root.clone());
+    if let Err(error) = super::fs_actions::open_directory(&project_root,&root) {
+        return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response();
+    }
+    let needle=q.query.trim().to_lowercase();
+    let max_results=q.limit.clamp(1,2000);
+    let include_hidden=q.hidden==Some(1);
+    let files_only=q.files==Some(1);
+    let result=tokio::task::spawn_blocking(move || {
+        let mut results=Vec::new();
+        let mut stack=vec![root.clone()];
+        let mut visited=0usize;
+        let mut truncated=false;
+        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(8);
         if !needle.is_empty() {
-            'walk: while let Some(dir) = stack.pop() {
-                if shared_project_path(&root, &dir).is_err() { continue; }
-                let Ok(entries) = fs::read_dir(&dir) else { continue };
+            'walk: while let Some(dir)=stack.pop() {
+                let fd=match super::fs_actions::open_directory(&project_root,&dir) {
+                    Ok(fd)=>fd,
+                    Err(_) if dir!=root=>continue,
+                    Err(_)=>break,
+                };
+                let base=fd_path(&fd);
+                let Ok(entries)=fs::read_dir(&base) else {continue};
                 for entry in entries.flatten() {
-                    visited += 1;
-                    if visited > 100_000 || std::time::Instant::now() >= deadline || results.len() >= max_results {
-                        truncated = true;
+                    if visited>=100_000 || std::time::Instant::now()>=deadline || results.len()>=max_results {
+                        truncated=true;
                         break 'walk;
                     }
-                    let path = entry.path();
-                    let name = entry.file_name().to_string_lossy().into_owned();
-                    if !include_hidden && name.starts_with('.') { continue; }
-                    let Ok(meta) = fs::symlink_metadata(&path) else { continue; };
-                    if meta.is_dir() && !matches!(name.as_str(), ".git" | ".gradle" | "node_modules" | "target" | "build") {
-                        stack.push(path.clone());
+                    visited+=1;
+                    let name=entry.file_name();
+                    let Some(label)=name.to_str() else {continue};
+                    if !include_hidden && label.starts_with('.') {continue}
+                    let entry_path=base.join(&name);
+                    let Ok(meta)=fs::symlink_metadata(&entry_path) else {continue};
+                    let display=dir.join(&name);
+                    let is_dir=meta.is_dir() && !meta.file_type().is_symlink();
+                    if is_dir && !matches!(label,".git"|".gradle"|"node_modules"|"target"|"build") {
+                        stack.push(display.clone());
                     }
-                    let matched = if needle.contains('/') {
-                        path.strip_prefix(&root).map(|p| p.to_string_lossy().to_lowercase().contains(&needle)).unwrap_or(false)
-                    } else { name.to_lowercase().contains(&needle) };
-                    if matched && (!files_only || !meta.is_dir()) {
-                        if let Some(node) = node_from_path(&path) { results.push(node); }
+                    let matched=if needle.contains('/') {
+                        display.strip_prefix(&root).map(|p|p.to_string_lossy().to_lowercase().contains(&needle)).unwrap_or(false)
+                    } else {label.to_lowercase().contains(&needle)};
+                    if matched && (!files_only || !is_dir) {
+                        if let Some(mut node)=node_from_path(&entry_path) {
+                            node.path=display.to_string_lossy().into_owned();
+                            results.push(node);
+                        }
                     }
                 }
             }
         }
-        results.sort_by(|a,b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-        (results, truncated)
+        results.sort_by(|a,b|b.is_dir.cmp(&a.is_dir).then_with(||a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        (results,truncated)
     }).await;
     match result {
-        Ok((items, truncated)) => Json(json!({"success": true, "items": items, "truncated": truncated})).into_response(),
-        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"success": false, "error": "search interrupted"}))).into_response(),
+        Ok((items,truncated))=>Json(json!({"success":true,"items":items,"truncated":truncated})).into_response(),
+        Err(_)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":"search interrupted"}))).into_response(),
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadReq
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadReq {
@@ -699,71 +717,70 @@ pub struct PathQuery {
 }
 
 pub async fn fs_browse(State(state): State<FsState>, Query(q): Query<PathQuery>) -> Response {
-    let dir = q
-        .path
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| state.projects_dir.clone());
-    let dir = match shared_project_path(&state.projects_dir, &dir) {
-        Ok(dir) if dir.is_dir() => dir,
-        _ => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid shared project directory"}))).into_response(),
+    let root=match state.projects_dir.canonicalize(){Ok(root)=>root,Err(error)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+    let dir=q.path.filter(|s|!s.trim().is_empty()).map(PathBuf::from).unwrap_or_else(||root.clone());
+    let fd=match super::fs_actions::open_directory(&root,&dir) {
+        Ok(fd)=>fd,
+        Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     };
-    let entries = match fs::read_dir(&dir) {
-        Ok(e) => e,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": e.to_string()})),
-            )
-                .into_response()
-        }
+    let base=fd_path(&fd);
+    let entries=match fs::read_dir(&base) {
+        Ok(entries)=>entries,
+        Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     };
-    let mut items: Vec<FsItemNode> = entries
-        .flatten()
-        .filter_map(|e| node_from_path(&e.path()))
-        .collect();
-    items.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
-    let parent = dir.parent().filter(|p| p.starts_with(&state.projects_dir))
-        .map(|p| p.to_string_lossy().into_owned());
-    let home = &state.projects_dir;
+    let mut items:Vec<FsItemNode>=entries.flatten().filter_map(|entry|{
+        let name=entry.file_name();
+        let mut node=node_from_path(&base.join(&name))?;
+        node.path=dir.join(&name).to_string_lossy().into_owned();
+        Some(node)
+    }).collect();
+    items.sort_by(|a,b|b.is_dir.cmp(&a.is_dir).then_with(||a.name.cmp(&b.name)));
+    let parent=dir.parent().filter(|p|p.starts_with(&root)).map(|p|p.to_string_lossy().into_owned());
     Json(json!({
-        "success": true,
-        "path": dir.to_string_lossy(),
-        "parent": parent,
-        "currentPath": dir.to_string_lossy(),
-        "parentPath": parent,
-        "homePath": home.to_string_lossy(),
-        "directories": items.iter().filter(|item| item.is_dir).collect::<Vec<_>>(),
-        "items": items,
-    }))
-    .into_response()
+        "success":true,"path":dir.to_string_lossy(),"parent":parent,"currentPath":dir.to_string_lossy(),
+        "parentPath":parent,"homePath":root.to_string_lossy(),
+        "directories":items.iter().filter(|item|item.is_dir).collect::<Vec<_>>(),"items":items
+    })).into_response()
 }
 
+pub async fn fs_stat
 pub async fn fs_stat(State(state): State<FsState>, Query(q): Query<PathQuery>) -> Response {
-    let Some(p) = q.path else { return StatusCode::BAD_REQUEST.into_response(); };
-    let path = match shared_project_path(&state.projects_dir, Path::new(&p)) {
-        Ok(path) => path,
-        Err(e) => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": e.to_string()}))).into_response(),
+    let Some(input)=q.path else{return StatusCode::BAD_REQUEST.into_response()};
+    let root=match state.projects_dir.canonicalize(){Ok(root)=>root,Err(error)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+    let path=PathBuf::from(input);
+    let (meta,node)=if path==root {
+        let fd=match super::fs_actions::open_directory(&root,&root){Ok(fd)=>fd,Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+        let meta=match fd.metadata(){Ok(meta)=>meta,Err(error)=>return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+        let Some(mut node)=node_from_path(&root) else{return StatusCode::NOT_FOUND.into_response()};
+        node.path=root.to_string_lossy().into_owned();
+        (meta,node)
+    } else {
+        let (parent,_,name)=match super::fs_stream::parent_and_name(&root,&path) {
+            Ok(value)=>value,
+            Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+        };
+        let entry=fd_path(&parent).join(OsStr::from_bytes(name.as_bytes()));
+        let meta=match fs::symlink_metadata(&entry){Ok(meta)=>meta,Err(error)=>return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+        let Some(mut node)=node_from_path(&entry) else{return StatusCode::NOT_FOUND.into_response()};
+        node.path=path.to_string_lossy().into_owned();
+        (meta,node)
     };
-    let Some(node) = node_from_path(&path) else { return StatusCode::NOT_FOUND.into_response(); };
-    let meta = match fs::symlink_metadata(&path) {
-        Ok(m) => m,
-        Err(_) => return StatusCode::NOT_FOUND.into_response(),
-    };
-    let mode = meta.permissions().mode() & 0o777;
-    let mut result = serde_json::to_value(&node).unwrap_or_else(|_| json!({}));
-    if let Some(obj) = result.as_object_mut() {
-        obj.insert("success".into(), json!(true));
-        obj.insert("modeOctal".into(), json!(format!("{mode:04o}")));
-        obj.insert("mime".into(), json!(if meta.is_dir() { "inode/directory" } else { guess_mime(&path) }));
-        obj.insert("readable".into(), json!(mode & 0o400 != 0));
-        obj.insert("writable".into(), json!(mode & 0o200 != 0));
-        obj.insert("executable".into(), json!(!meta.is_dir() && mode & 0o100 != 0));
-        obj.insert("partial".into(), json!(meta.is_dir()));
+    let mode=meta.permissions().mode()&0o777;
+    let mut result=serde_json::to_value(&node).unwrap_or_else(|_|json!({}));
+    if let Some(obj)=result.as_object_mut(){
+        obj.insert("success".into(),json!(true));
+        obj.insert("modeOctal".into(),json!(format!("{mode:04o}")));
+        obj.insert("mime".into(),json!(if meta.is_dir(){"inode/directory"}else{guess_mime(&path)}));
+        obj.insert("readable".into(),json!(mode&0o400!=0));
+        obj.insert("writable".into(),json!(mode&0o200!=0));
+        obj.insert("executable".into(),json!(!meta.is_dir()&&mode&0o100!=0));
+        obj.insert("partial".into(),json!(meta.is_dir()));
     }
     Json(result).into_response()
 }
 
+#[derive(Deserialize)]
+pub struct MkdirReq
 #[derive(Deserialize)]
 pub struct MkdirReq {
     pub path: String,
