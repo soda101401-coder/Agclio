@@ -112,6 +112,7 @@ fun GitSourceControlView(
 
     // Error / Detailed Output Modal State
     var executionError by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var lastStatusError by remember { mutableStateOf<String?>(null) }
 
     fun refreshGitData() {
         val projPath = activeProject?.path ?: return
@@ -119,13 +120,19 @@ fun GitSourceControlView(
             val s = GitApiClient.getStatus(projPath)
             status = s
             if (!s?.error.isNullOrBlank()) {
-                executionError = Pair("Git status read failed", s?.error ?: "Git status read failed")
+                val error = s?.error ?: "Git status read failed"
+                if (lastStatusError != error && executionError == null) {
+                    executionError = Pair("Git status read failed", error)
+                }
+                lastStatusError = error
                 branches = emptyList()
                 commitLogs = emptyList()
             } else if (s != null && s.isGitRepo) {
+                lastStatusError = null
                 branches = GitApiClient.getBranches(projPath)
                 commitLogs = GitApiClient.getLog(projPath, 20)
             } else {
+                lastStatusError = null
                 branches = emptyList()
                 commitLogs = emptyList()
             }
