@@ -167,3 +167,5 @@ APP Memory 请求已接入既有公共路由分发，页面从首次加载到编
 - 独立 Linux Hub 预览宿主增加 guest 绑定契约：从应用已存在的发行版 rootfs 和 runtime-stdio 执行记录推导路径，独立核实 guest ELF 源、私有目录和代次；保持原 Crest/PRoot 外层启动参数，只使用固定 guest 私有 Hub 镜像路径，不再假设 argv[0] 是 AGY。复用 Runtime Core 原生 `stdio-v1` 持久记录，只有外层回收凭据、退出码与 inactive lease 一致才确认 guest 停止并清理共享 blocker。Android 仍需接入此 guest 契约、使用既有 LinuxEnvironmentLease 持久票据，暂未开放 Linux 生产切换。未构建、未测试。
 
 Checkpoint 手动删除已接通 standalone：按 ID/时间/全部选择，记录及待删引用列表通过同一持久化事务发布；引用删除和 Git GC 可在下一次打开对象库时续接，删除前核对不与现存记录冲突。全部删除清空公开快照记录但保留空仓库及旧 last/index 引用，实际剩余空间如实返回；未迁移自动保留策略和完整目录回收。恢复及 Host Git 绑定仍未开放。新增删除后保留后续快照 fixture，未构建或执行。
+
+- Android guest 预览接线复用 `IndependentLinux.plan`、`prepareManagedAgy`/`resolveManagedCli`、共享组件投影和 `LinuxEnvironmentLease`：固定 guest 私有 ELF 路径，保留 Crest/PRoot 真实 host argv，绑定前创建并 arm 原生 stdio 票据。终止须由 `inspectStdio` 核实外层回收、inactive lease、退出码及版本，未确认则保留票据。可在已确认 Go 的 Crest 环境进行交接；没有已启动 Go 的独立 Linux 只在旧 Bridge 不可达且 Hub 端口空闲时允许显式预览，恢复不强制启动旧 Go。仅支持 glibc 直接 guest ELF，仍未接入正式 UI/RPC；旧 Go 的 Linux guest 启动不使用 Termux 共享 flock，依赖现有 Linux 运行票据和 Android 串行交接，未实测。未构建、未测试。

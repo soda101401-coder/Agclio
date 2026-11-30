@@ -49,6 +49,7 @@ object LocalServerManager {
     private var rustHostPaused = false
     // Guarded by operationLock. Uncertain handoff keeps Go Hub suppressed.
     private var agyHubPreviewPort: Int? = null
+    private var agyHubPreviewHadLegacy = false
     private var agyHubPreviewBinding: RustAgyHubRuntime.Binding? = null
     private var agyHubPreviewObserver: Job? = null
 
@@ -768,6 +769,7 @@ object LocalServerManager {
             check(!AuthPreferences.currentRemoteMode)
             stopAgyHubPreviewLocked()
             agyHubPreviewPort = null
+            agyHubPreviewHadLegacy = false
             // Stop the compatibility bridge before changing its endpoint.
             val previousUrl = activeBridgeUrl
             if (previousUrl != null || detachedRuntime != null || _serverSession.value != null) {
@@ -803,33 +805,45 @@ object LocalServerManager {
                 check(ai.antigem.domain.model.AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(context))
                 val runtime = RuntimeEnvironments.current(context)
                 val bridge = runtime.bridgeRuntime() ?: error("Local compatibility bridge unavailable")
-                check(bridge is LocalBridgeRuntime.Foreground && runtime is RuntimeEnvironment.Termux)
+                check(bridge is LocalBridgeRuntime.Foreground &&
+                    (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux))
                 val uri = java.net.URI(AuthPreferences.currentHubUrl)
                 check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost") && uri.port > 0)
-                RustAgyHubRuntime.executable(runtime, bridge.executables.agy)
+                if (runtime is RuntimeEnvironment.Termux) RustAgyHubRuntime.executable(runtime, bridge.executables.agy)
                 val host = ensureRustHost(context)
                 check("agy-hub-preview" in host.capabilities)
                 val existingUrl = activeBridgeUrl
-                check(existingUrl != null && _serverSession.value != null &&
-                    _status.value is LocalServerStatus.Running) { "Start the tracked local Go bridge first" }
+                val hadLegacy = existingUrl != null && _serverSession.value != null &&
+                    _status.value is LocalServerStatus.Running
+                if (!hadLegacy) {
+                    check(runtime is RuntimeEnvironment.IndependentLinux &&
+                        existingUrl == null && _serverSession.value == null &&
+                        !bridgeStillUp(AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/health") &&
+                        RustAgyHubRuntime.portAvailable(uri.port)) { "Local Go bridge ownership is not confirmed" }
+                }
 
+                agyHubPreviewHadLegacy = hadLegacy
                 agyHubPreviewPort = uri.port
                 _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.STARTING)
                 withContext(NonCancellable) {
-                    stopServerInternal()
-                    check(withTimeoutOrNull(5_000L) {
-                        while (bridgeStillUp("$existingUrl/api/health") ||
-                            !RustAgyHubRuntime.portAvailable(uri.port)) delay(250)
-                        true
-                    } == true) { "Old Go Hub or bridge has not stopped" }
-                    forceKillAll()
+                    if (hadLegacy) {
+                        stopServerInternal()
+                        check(withTimeoutOrNull(5_000L) {
+                            while (bridgeStillUp("$existingUrl/api/health") ||
+                                !RustAgyHubRuntime.portAvailable(uri.port)) delay(250)
+                            true
+                        } == true) { "Old Go Hub or bridge has not stopped" }
+                        forceKillAll()
+                    }
                     check(RuntimeEnvironments.current(context).identity == runtime.identity &&
                         !AuthPreferences.isRemoteEndpoint()) { "Runtime changed during Hub handoff" }
-                    startServerInternal(context, forceRestart = true)
-                    check(withTimeoutOrNull(10_000L) {
-                        while (!bridgeHealthy("$existingUrl/api/health")) delay(250)
-                        true
-                    } == true) { "Compatibility bridge without Hub did not start" }
+                    if (hadLegacy) {
+                        startServerInternal(context, forceRestart = true)
+                        check(withTimeoutOrNull(10_000L) {
+                            while (!bridgeHealthy("$existingUrl/api/health")) delay(250)
+                            true
+                        } == true) { "Compatibility bridge without Hub did not start" }
+                    }
                     check(RustAgyHubRuntime.portAvailable(uri.port)) { "Hub port occupied after Go restart" }
                     val plan = RustAgyHubRuntime.plan(context, runtime, bridge.executables.agy, uri.port)
                     RustAgyHubRuntime.bind(host, plan).also {
@@ -868,6 +882,7 @@ object LocalServerManager {
                         else -> null
                     }
                     if (terminal != null) {
+                        if (terminal == AgyHubPreviewPhase.FAILED) binding.plan.abandon()
                         mayRecover = terminal == AgyHubPreviewPhase.EXITED && verified && !retryUsed &&
                             status?.optString("phase") == "exited" &&
                             status.has("exitCode") && !status.isNull("exitCode") &&
@@ -936,9 +951,13 @@ object LocalServerManager {
         check(RustAgyHubRuntime.portAvailable(previous.plan.port))
         val runtime = RuntimeEnvironments.current(context)
         val bridge = runtime.bridgeRuntime() ?: error("Local compatibility bridge unavailable")
-        check(bridge is LocalBridgeRuntime.Foreground && runtime is RuntimeEnvironment.Termux)
+        check(bridge is LocalBridgeRuntime.Foreground &&
+            (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux))
         val plan = RustAgyHubRuntime.plan(context, runtime, bridge.executables.agy, previous.plan.port)
-        check(!unchangedBinary || plan.digest == previous.plan.digest) { "AGY CLI changed during recovery" }
+        if (unchangedBinary && plan.digest != previous.plan.digest) {
+            plan.abandon()
+            error("AGY CLI changed during recovery")
+        }
         return RustAgyHubRuntime.bind(previous.session, plan).also {
             agyHubPreviewBinding = it
             _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.STARTING, it.generation)
@@ -972,6 +991,7 @@ object LocalServerManager {
         if (binding != null && binding.session.isAlive) {
             binding.stop()
         } else {
+            binding?.plan?.abandon()
             val host = rustHost
             if (host?.isAlive == true && "agy-hub-preview" in host.capabilities) {
                 val status = host.agyHubStatus()
@@ -996,9 +1016,11 @@ object LocalServerManager {
             if (agyHubPreviewPort == null) return@withLock
             withContext(NonCancellable) {
                 stopAgyHubPreviewLocked()
-                stopServerInternal()
+                val hadLegacy = agyHubPreviewHadLegacy
+                if (hadLegacy) stopServerInternal()
                 agyHubPreviewPort = null
-                startServerInternal(context, forceRestart = true)
+                agyHubPreviewHadLegacy = false
+                if (hadLegacy) startServerInternal(context, forceRestart = true)
             }
         }
     }
@@ -1020,6 +1042,18 @@ object LocalServerManager {
 
     private suspend fun restartLocalLocked(context: Context) {
         val preview = agyHubPreviewBinding
+        if (preview != null && !agyHubPreviewHadLegacy) {
+            stopAgyHubPreviewLocked()
+            try {
+                recoverAgyHubPreviewLocked(context, preview, unchangedBinary = false).also {
+                    observeAgyHubPreview(context.applicationContext, it)
+                }
+            } catch (failure: Exception) {
+                _agyHubPreviewStatus.value = AgyHubPreviewStatus(AgyHubPreviewPhase.FAILED)
+                throw failure
+            }
+            return
+        }
         _status.value = LocalServerStatus.Starting
         stopServerInternal()
         delay(200)

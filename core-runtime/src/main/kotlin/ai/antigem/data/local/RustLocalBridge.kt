@@ -94,7 +94,14 @@ object RustLocalBridge {
                 .put("plan", JSONObject().put("argv", JSONArray(plan.argv))
                     .put("cwd", plan.cwd.absolutePath).put("env", JSONObject(plan.env))
                     .put("port", plan.port))
-                .put("source_sha256", plan.digest).put("framed_token", plan.framedToken))
+                .put("source_sha256", plan.digest).put("framed_token", plan.framedToken)
+                .apply {
+                    plan.guest?.let { guest ->
+                        put("guest", JSONObject().put("distro", guest.distro.container)
+                            .put("source", guest.source.absolutePath)
+                            .put("execution_id", guest.executionId))
+                    }
+                })
                 .getLong("generation").also { require(it > 0) }
         }
 

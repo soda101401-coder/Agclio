@@ -21,7 +21,54 @@ internal object RustAgyHubRuntime {
         val port: Int,
         val digest: String,
         val framedToken: String,
-    )
+        val guest: Guest? = null,
+    ) {
+        fun abandon() { guest?.close() }
+    }
+
+    /** Existing Linux execution ticket survives a lost HTTP reply or app
+     * process. It is never deleted on the basis of port availability. */
+    class Guest(
+        private val context: Context,
+        val distro: LinuxTerminalRuntime,
+        val source: File,
+        private val executor: String,
+        private val lease: LinuxEnvironmentLease.Use,
+    ) {
+        val executionId = RustTerminalRuntime.newId()
+        private var completed = false
+
+        fun arm() {
+            RustTerminalRuntime.createStdioRecord(context, executionId)
+            lease.arm("stdio", executionId, executor)
+        }
+
+        fun observe(status: JSONObject) {
+            if (completed) return
+            val phase = status.optString("phase")
+            if (phase == "failed") {
+                close()
+                return
+            }
+            if (phase !in setOf("stopped", "exited")) return
+            val code = if (phase == "stopped") 143 else status.getInt("exitCode")
+            val record = RustTerminalRuntime.inspectStdio(context, executionId)
+            val confirmed = record != null && record.id == executionId &&
+                record.cleanupConfirmed && record.leaseInactive && record.revision >= 3 &&
+                record.transport == "stdio-v1" && record.exitCode == code && code != 125 &&
+                (record.phase == RuntimeExecutionPhase.CANCELLED && code == 143 ||
+                    record.phase == RuntimeExecutionPhase.EXITED && code in 0..127)
+            lease.complete(confirmed)
+            completed = true
+            check(confirmed) { "Linux Hub cleanup not attested" }
+        }
+
+        fun close() {
+            if (completed) return
+            lease.close()
+            completed = true
+        }
+    }
 
     class Binding(
         val session: RustLocalBridge.Session,
@@ -57,9 +104,11 @@ internal object RustAgyHubRuntime {
 
         fun status(): JSONObject = session.agyHubStatus().also {
             check(it.optLong("generation", -1L) == generation) { "Hub binding changed" }
+            plan.guest?.observe(it)
         }
         fun probe(): JSONObject = session.agyHubRequest("probe", generation)
         fun stop() = session.agyHubRequest("stop", generation).also {
+            plan.guest?.observe(it)
             check(it.optString("phase") in setOf("stopped", "exited")) { "Hub stop not confirmed" }
         }
     }
@@ -91,6 +140,7 @@ internal object RustAgyHubRuntime {
     /** Resolve and fingerprint after Go stops (its shutdown can unpatch the binary). */
     fun plan(context: Context, runtime: RuntimeEnvironment, name: String, port: Int): Plan {
         require(port in 1..65535)
+        if (runtime is RuntimeEnvironment.IndependentLinux) return linuxPlan(context, runtime, name, port)
         val source = executable(runtime, name)
         val home = File(runtime.homePath).canonicalFile
         val defaults = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
@@ -113,6 +163,11 @@ internal object RustAgyHubRuntime {
                 add("--add-dir="+directory.canonicalPath)
             }
         }
+        return Plan(runtime.identity, args, home, env, port, fingerprint(source),
+            AuthPreferences.getInstance(context).getSecurityTokenSync())
+    }
+
+    private fun fingerprint(source: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         source.inputStream().use { input ->
             val buffer = ByteArray(128 * 1024)
@@ -122,9 +177,64 @@ internal object RustAgyHubRuntime {
                 digest.update(buffer, 0, count)
             }
         }
-        val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        return Plan(runtime.identity, args, home, env, port, hash,
-            AuthPreferences.getInstance(context).getSecurityTokenSync())
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    private fun privateDirectory(root: File, relative: String): File {
+        var directory = root
+        for (segment in relative.split('/')) {
+            directory = File(directory, segment)
+            check(directory.canonicalFile == directory) { "Redirected Hub guest directory" }
+            if (!directory.exists()) {
+                Files.createDirectory(directory.toPath(),
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+            }
+            check(directory.isDirectory && directory.canonicalFile == directory)
+        }
+        return directory
+    }
+
+    private fun linuxPlan(context: Context, runtime: RuntimeEnvironment.IndependentLinux,
+                          name: String, port: Int): Plan {
+        check(runtime.isInstalled && runtime.supportsStdio && runtime.distro.libc == RuntimeLibc.GLIBC)
+        val lease = LinuxEnvironmentLease.use(context, runtime.distro)
+        try {
+            val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
+            val guestSource = runtime.prepareManagedAgy() ?: runtime.resolveManagedCli("agy")
+                ?: runtime.resolveExecutable(name.ifBlank { "agy" }, runtime.homePath)
+            check(guestSource.startsWith("/"))
+            val source = File(root, guestSource.removePrefix("/")).canonicalFile
+            check(source.toPath().startsWith(root.toPath()) && source.isFile && source.canExecute())
+            val elf = RuntimeElf.read(source) ?: error("Linux Hub requires a direct guest ELF")
+            check(elf.abi in Build.SUPPORTED_ABIS && (elf.interpreter == null || elf.libc == runtime.distro.libc))
+            val home = runtime.homePath
+            check(home == "/root") { "Unsupported Hub guest HOME" }
+            privateDirectory(root, "root/.antigem/agy-hub-preview")
+            privateDirectory(root, "root/.antigem/uploads")
+            privateDirectory(root, "root/.antigem/memory")
+            val env = runtime.processEnvironmentDefaults() + mapOf(
+                "HOME" to home, "USERPROFILE" to home,
+                "AGY_ENABLE_HUB" to "1", "ANTIGRAVITY_VSCODE_HOST" to "1",
+                "ANTIGRAVITY_AUTH_SUCCESS_APP" to "vscode", "CI" to "1",
+                "AGY_NO_UPDATE_PROMPT" to "1", "AGY_CLI_DISABLE_AUTO_UPDATE" to "true",
+                "DEBIAN_FRONTEND" to "noninteractive"
+            )
+            val guestImage = "/root/.antigem/agy-hub-preview/agy-hub"
+            val args = listOf(guestImage, "--hub", "--hub-port=$port", "--app_data_dir=antigravity-cli",
+                "--add-dir="+runtime.projectsPath, "--add-dir=$home/.antigem/uploads",
+                "--add-dir=$home/.antigem/memory")
+            val launch = runtime.plan(RuntimeLaunchRequest(args, home, env))
+            val hostArgv = listOf(launch.executable) + launch.args.drop(1)
+            check(hostArgv.count { it == guestImage } == 1) { "Guest executor plan does not contain Hub image" }
+            val executor = checkNotNull(runtime.executorSelection().executor).id
+            val guest = Guest(context.applicationContext, runtime.distro, source, executor, lease)
+            return Plan(runtime.identity, hostArgv, File(launch.cwd), launch.environment.associate {
+                it.substringBefore('=') to it.substringAfter('=')
+            }, port, fingerprint(source), AuthPreferences.getInstance(context).getSecurityTokenSync(), guest)
+        } catch (failure: Exception) {
+            lease.close()
+            throw failure
+        }
     }
 
     fun portAvailable(port: Int): Boolean = try {
@@ -135,6 +245,13 @@ internal object RustAgyHubRuntime {
         true
     } catch (_: java.io.IOException) { false }
 
-    fun bind(session: RustLocalBridge.Session, plan: Plan): Binding =
-        Binding(session, session.bindAgyHub(plan), plan)
+    fun bind(session: RustLocalBridge.Session, plan: Plan): Binding {
+        try {
+            plan.guest?.arm()
+            return Binding(session, session.bindAgyHub(plan), plan)
+        } catch (failure: Exception) {
+            plan.abandon()
+            throw failure
+        }
+    }
 }
