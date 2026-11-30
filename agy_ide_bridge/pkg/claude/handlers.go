@@ -37,7 +37,6 @@ var upgrader = websocket.Upgrader{
 //	POST   /api/claude/sessions/{id}/fork       {"new_id", "title"} copy the chat under a new id
 //	DELETE /api/claude/sessions/{id}            delete transcript (and stop the process)
 //	GET    /api/claude/session?id=..&since=..   WebSocket: NDJSON relay to the session's process
-//	GET    /api/claude/voice?language=en        WebSocket: dictation relay (16 kHz PCM in, transcripts out)
 //	POST   /api/claude/auth/login               start OAuth login {"method":"claudeai"|"console"}
 //	GET    /api/claude/auth/login/{id}          login state; POST …/code {"code"}; DELETE cancels
 //	GET    /api/claude/usage[?refresh=1]        plan limits & cost (`get_usage`)
@@ -56,8 +55,6 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "handoff_v1": m.rustHandoffEnabled()})
 	case path == "/session":
 		m.serveSessionWS(w, r)
-	case path == "/voice":
-		m.serveVoiceWS(w, r)
 	case path == "/auth/login" || strings.HasPrefix(path, "/auth/login/"):
 		m.handleLogin(w, r, strings.TrimPrefix(strings.TrimPrefix(path, "/auth/login"), "/"))
 	case path == "/usage" && r.Method == http.MethodGet:
