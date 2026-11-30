@@ -213,8 +213,27 @@ object MemoryBridgeClient {
             }
 
     /** Removes every saved chat (they are not saved again; new chats are). Returns how many. */
-    suspend fun historyClear(scope: String = storageScope()): Result<Int> =
-        post("/history/clear", JSONObject(), scope = scope).mapCatching { it["removed"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: error("Missing deletion count") }
+    suspend fun historyClear(scope: String = storageScope(), expected: List<HistoryChat>? = null): Result<Int> {
+        val local = scope.startsWith("local:")
+        val body = runCatching {
+            JSONObject().apply {
+                if (local) {
+                    val chats = requireNotNull(expected) { "请先核对要清除的历史列表。" }
+                    require(chats.all { it.chatId.isNotBlank() && it.file.isNotBlank() && it.size >= 0 } &&
+                        chats.map { it.chatId }.toSet().size == chats.size) { "Invalid history inventory" }
+                    put("expected", JSONObject().apply {
+                        chats.forEach { chat -> put(chat.chatId, JSONObject()
+                            .put("file", chat.file).put("updated", chat.updated).put("size", chat.size)) }
+                    })
+                }
+            }
+        }.getOrElse { return Result.failure(it) }
+        return post("/history/clear", body, syncClient, scope).mapCatching {
+            val count = it["removed"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: error("Missing deletion count")
+            require(count >= 0 && (!local || count == expected?.size)) { "Unexpected history deletion count" }
+            count
+        }
+    }
 
     /** Rust owns serialization and import validation. Android only moves the archive bytes. */
     suspend fun historyExport(chatId: String? = null, scope: String = storageScope()): Result<String> =
@@ -261,6 +280,13 @@ object MemoryBridgeClient {
         if (!canUndoLegacyBlock(scope) || !scope.startsWith("local:"))
             return Result.failure(IllegalStateException("记忆存储环境已切换。"))
         return post("/undo/preview", JSONObject().put("key", key), syncClient, scope).mapCatching {
+            val raw = (it["preview"] as? JsonObject)?.get("changes") as? kotlinx.serialization.json.JsonArray
+                ?: error("Missing memory undo changes")
+            require(raw.all { row -> row is JsonObject && listOf("current", "previous").all { name ->
+                val value = row[name]
+                value == kotlinx.serialization.json.JsonNull ||
+                    (value as? kotlinx.serialization.json.JsonPrimitive)?.isString == true
+            } }) { "Incomplete memory undo preview" }
             val preview = it.field<UndoPreview>("preview") ?: error("Missing memory undo preview")
             require(preview.token.matches(Regex("[0-9a-f]{64}")) &&
                 preview.changes.isNotEmpty() && preview.changes.all { file -> file.id.isNotBlank() } &&
