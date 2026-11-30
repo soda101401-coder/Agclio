@@ -1,0 +1,98 @@
+package ai.antigem.ui.chat
+
+import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CodexBackgroundTerminalsSheet(
+    backend: CodexChatBackend, conversationId: String, onDismiss: () -> Unit
+) {
+    key(conversationId) {
+        val scope = rememberCoroutineScope()
+        var terminals by remember { mutableStateOf<List<CodexChatBackend.NativeBackgroundTerminal>?>(null) }
+        var busy by remember { mutableStateOf(false) }
+        var notice by remember { mutableStateOf<String?>(null) }
+        var selected by remember { mutableStateOf<CodexChatBackend.NativeBackgroundTerminal?>(null) }
+        var confirmAll by remember { mutableStateOf(false) }
+        suspend fun reload() {
+            backend.nativeBackgroundTerminals(conversationId).onSuccess { terminals = it }.onFailure {
+                terminals = null
+                notice = it.message ?: "当前服务未提供后台终端列表"
+            }
+        }
+        fun operation(action: suspend () -> Unit) {
+            if (busy) return
+            busy = true
+            scope.launch {
+                try { notice = null; action() } finally { busy = false }
+            }
+        }
+        LaunchedEffect(backend, conversationId) { operation { reload() } }
+        DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("后台终端", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
+                        onClick = { operation { reload() } })
+                }
+                Text("仅显示当前 Codex 会话由官方核心管理的后台进程，不影响应用的独立终端。",
+                    style = AntiGemDesign.typography.rowSubtitle)
+                notice?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
+                if (!busy && terminals?.isEmpty() == true) Text("没有运行中的后台终端", style = AntiGemDesign.typography.rowSubtitle)
+                terminals.orEmpty().forEach { terminal ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SelectionContainer { Text(terminal.command, style = AntiGemDesign.typography.rowTitle) }
+                        Text(terminal.cwd, style = AntiGemDesign.typography.rowSubtitle)
+                        Text(listOfNotNull("Codex ID: ${terminal.processId}",
+                            terminal.osPid?.let { "PID: $it" },
+                            terminal.cpuPercent?.let { "CPU: $it%" },
+                            terminal.rssKb?.let { "RSS: $it KB" }).joinToString(" · "),
+                            style = AntiGemDesign.typography.rowSubtitle)
+                        DsButton(text = "终止此进程", kind = DsButtonKind.OUTLINE,
+                            enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { selected = terminal })
+                    }
+                }
+                DsButton(text = "清理全部后台终端", kind = DsButtonKind.OUTLINE,
+                    enabled = !busy && terminals?.isNotEmpty() == true,
+                    modifier = Modifier.fillMaxWidth(), onClick = { confirmAll = true })
+            }
+        }
+        selected?.let { terminal ->
+            DsConfirmDialog(title = "终止后台终端", message = terminal.command, confirmLabel = "终止", dismissLabel = "取消",
+                destructive = true, confirmEnabled = !busy, onDismiss = { selected = null }, onConfirm = {
+                    selected = null
+                    operation {
+                        backend.terminateNativeBackgroundTerminal(conversationId, terminal).onSuccess { terminated ->
+                            reload()
+                            if (!terminated) notice = "进程未被终止，可能已退出。"
+                        }.onFailure { notice = it.message ?: "终止失败，请刷新确认" }
+                    }
+                })
+        }
+        if (confirmAll) DsConfirmDialog(title = "清理当前会话的所有后台终端",
+            message = "由 Codex 清理此会话的后台进程，包括刚启动的后台任务。",
+            confirmLabel = "清理", dismissLabel = "取消", destructive = true, confirmEnabled = !busy,
+            onDismiss = { confirmAll = false }, onConfirm = {
+                confirmAll = false
+                operation {
+                    backend.cleanNativeBackgroundTerminals(conversationId).onSuccess { reload() }
+                        .onFailure { notice = it.message ?: "清理失败，请刷新确认" }
+                }
+            })
+    }
+}

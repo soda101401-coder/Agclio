@@ -302,6 +302,7 @@ fun ChatScreen(
     }
     var showNativeCliTerminal by remember { mutableStateOf(false) }
     var showCodexGoal by remember { mutableStateOf(false) }
+    var showCodexBackgroundTerminals by remember { mutableStateOf(false) }
     val activeRunState by viewModel.activeRunState.collectAsState()
     val activeContextState by viewModel.activeContextState.collectAsState()
     val activeSessionUsage by viewModel.activeSessionUsage.collectAsState()
@@ -519,6 +520,7 @@ fun ChatScreen(
         when (cmd) {
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MODEL_PICKER -> showModelSelector = true
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL -> showCodexGoal = true
+            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS -> showCodexBackgroundTerminals = true
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.SETTINGS -> { openCodexSettings = true; showSettingsDialog = true }
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MCP -> {
                 codexSettingsPage = ai.antigem.ui.codex.CodexSettingsPage.MCP
@@ -1524,6 +1526,9 @@ fun ChatScreen(
         }
     ) {
         ai.antigem.ui.agents.BridgeVersionDialog()
+        if (showCodexBackgroundTerminals && isCodexChat) {
+            CodexBackgroundTerminalsSheet(codexBackend, currentConv?.id.orEmpty()) { showCodexBackgroundTerminals = false }
+        }
         if (showCodexGoal && isCodexChat) {
             CodexGoalSheet(codexBackend, currentConv?.id.orEmpty()) { showCodexGoal = false }
         }

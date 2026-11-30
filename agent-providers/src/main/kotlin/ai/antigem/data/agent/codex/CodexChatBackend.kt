@@ -1181,7 +1181,7 @@ class CodexChatBackend(
     // ------------------------------------------------------------------ commands, skills
 
     /** What a "/" command opens in the app instead of being sent (the chat screen handles it). */
-    enum class AppCommand { MODEL_PICKER, SETTINGS, MCP, NEW_CHAT, GOAL }
+    enum class AppCommand { MODEL_PICKER, SETTINGS, MCP, NEW_CHAT, GOAL, BACKGROUND_TERMINALS }
 
     /** The app action of [text] ("/model", "/status"…), or null when it is not one. */
     fun appCommand(text: String): AppCommand? = when (text.trim().lowercase()) {
@@ -1189,6 +1189,7 @@ class CodexChatBackend(
         "/status", "/usage", "/limits", "/account", "/login", "/logout" -> AppCommand.SETTINGS
         "/mcp" -> AppCommand.MCP
         "/goal" -> AppCommand.GOAL
+        "/ps", "/clean" -> AppCommand.BACKGROUND_TERMINALS
         "/new", "/clear" -> AppCommand.NEW_CHAT
         else -> null
     }
@@ -1568,6 +1569,69 @@ class CodexChatBackend(
         client.rpc("remoteControl/client/revoke", buildJsonObject {
             put("environmentId", environmentId)
             put("clientId", clientId)
+        }).getOrThrow()
+        Unit
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    data class NativeBackgroundTerminal(
+        val itemId: String, val processId: String, val command: String, val cwd: String,
+        val osPid: Long?, val cpuPercent: Double?, val rssKb: Long?
+    )
+
+    private fun requireCurrentCodexThread(threadId: String) {
+        val current = store.currentConversation.value
+        check(current?.agent == AgentKind.CODEX && current.id == threadId && wantedId == threadId) {
+            "当前 Codex 会话已切换，请重新打开管理面板。"
+        }
+    }
+
+    /** Native thread-owned background sessions only; do not resume stored history merely to list processes. */
+    suspend fun nativeBackgroundTerminals(threadId: String): Result<List<NativeBackgroundTerminal>> = runCatching {
+        requireCurrentCodexThread(threadId)
+        if (threadId !in createdSnapshot()) return@runCatching emptyList()
+        val values = linkedMapOf<String, NativeBackgroundTerminal>()
+        val seen = mutableSetOf<String>()
+        var cursor: String? = null
+        repeat(10) {
+            val response = client.rpc("thread/backgroundTerminals/list", buildJsonObject {
+                put("threadId", threadId)
+                put("limit", 100)
+                cursor?.let { put("cursor", it) }
+            }).getOrThrow().obj()
+            requireCurrentCodexThread(threadId)
+            val page = response.a("data") ?: error("Invalid background terminal response")
+            check(page.size <= 100)
+            for (entry in page.mapNotNull { it.obj() }) {
+                val processId = entry.str("processId") ?: continue
+                val itemId = entry.str("itemId") ?: continue
+                values[processId] = NativeBackgroundTerminal(itemId, processId, entry.str("command").orEmpty(),
+                    entry.str("cwd").orEmpty(), entry.long("osPid"),
+                    entry.str("cpuPercent")?.toDoubleOrNull(), entry.long("rssKb"))
+            }
+            val next = response.str("nextCursor")
+            if (next.isNullOrBlank() || next == "null") return@runCatching values.values.toList()
+            check(seen.add(next)) { "Repeated background terminal cursor" }
+            cursor = next
+        }
+        error("Background terminal discovery exceeded 10 pages")
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    suspend fun terminateNativeBackgroundTerminal(threadId: String, terminal: NativeBackgroundTerminal): Result<Boolean> = runCatching {
+        val current = nativeBackgroundTerminals(threadId).getOrThrow().singleOrNull {
+            it.processId == terminal.processId && it.itemId == terminal.itemId && it.command == terminal.command
+        } ?: error("后台终端已经结束或发生变化。")
+        requireCurrentCodexThread(threadId)
+        client.rpc("thread/backgroundTerminals/terminate", buildJsonObject {
+            put("threadId", threadId)
+            put("processId", current.processId)
+        }).getOrThrow().obj().str("terminated")?.toBooleanStrictOrNull() ?: error("Invalid termination response")
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    suspend fun cleanNativeBackgroundTerminals(threadId: String): Result<Unit> = runCatching {
+        requireCurrentCodexThread(threadId)
+        check(threadId in createdSnapshot()) { "当前会话尚未创建" }
+        client.rpc("thread/backgroundTerminals/clean", buildJsonObject {
+            put("threadId", threadId)
         }).getOrThrow()
         Unit
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
@@ -2334,6 +2398,7 @@ class CodexChatBackend(
         /** Codex's own commands in the "/" menu of a Codex chat. */
         val BUILTIN_COMMANDS = listOf(
             ai.antigem.data.remote.SlashCommandItem("goal", "/goal", "原生持续目标、预算与进度管理", "app"),
+            ai.antigem.data.remote.SlashCommandItem("ps", "/ps", "查看和管理 Codex 原生后台终端", "app"),
             ai.antigem.data.remote.SlashCommandItem("compact", "/compact", "总结此前的对话以释放上下文", "command"),
             ai.antigem.data.remote.SlashCommandItem("review", "/review", "检查尚未提交的改动（或：/review 要检查什么）", "command"),
             ai.antigem.data.remote.SlashCommandItem("plan", "/plan", "计划模式：动手前先规划（或：/plan 任务）", "command"),
