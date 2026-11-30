@@ -845,19 +845,21 @@ internal fun ChatComposerArea(
                                     onSelect = { codexBackend.selectEffort(e) }
                                 )
                             }
-                            permissionOptions = ai.antigem.data.agent.codex.CodexPreferences.MODES.map { m ->
+                            val nativeMode = ai.antigem.data.agent.codex.CodexPreferences.nativeProfileId(mode)
+                            permissionOptions = (ai.antigem.data.agent.codex.CodexPreferences.MODES +
+                                listOfNotNull(mode.takeIf { nativeMode != null })).map { m ->
                                 val label = when (m) {
                                     ai.antigem.data.agent.codex.CodexPreferences.MODE_READ_ONLY -> "只读"
                                     ai.antigem.data.agent.codex.CodexPreferences.MODE_ASK -> "手动"
                                     ai.antigem.data.agent.codex.CodexPreferences.MODE_AUTO -> "自动"
                                     ai.antigem.data.agent.codex.CodexPreferences.MODE_FULL -> "完全授权"
-                                    else -> m
+                                    else -> ai.antigem.data.agent.codex.CodexPreferences.nativeProfileId(m) ?: m
                                 }
                                 ComposerPermissionOption(
                                     id = m,
                                     label = label,
                                     selected = m == mode,
-                                    onSelect = { codexBackend.setPermissionMode(m) }
+                                    onSelect = { if (m != mode) codexBackend.setPermissionMode(m) }
                                 )
                             }
                         }

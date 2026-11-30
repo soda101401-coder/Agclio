@@ -1,0 +1,76 @@
+package ai.antigem.ui.codex
+
+import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexPreferences
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.*
+import ai.antigem.ui.settings.SettingsContentCard
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
+    val scope = rememberCoroutineScope()
+    val mode by backend.permissionMode.collectAsState()
+    val selected = CodexPreferences.nativeProfileId(mode)
+    var profiles by remember { mutableStateOf<List<CodexChatBackend.NativePermissionProfile>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<CodexChatBackend.NativePermissionProfile?>(null) }
+    suspend fun reload() {
+        busy = true
+        failure = null
+        try {
+            backend.nativePolicy().onSuccess {
+                profiles = it.profiles
+                if (it.profiles == null) failure = it.diagnostics.joinToString("\n").ifBlank { "此版本未提供原生权限配置" }
+            }.onFailure { profiles = null; failure = it.message ?: "无法读取权限配置" }
+        } finally { busy = false }
+    }
+    LaunchedEffect(backend) { reload() }
+    SettingsContentCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("官方权限配置", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+            DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
+                onClick = { scope.launch { reload() } })
+        }
+        Text("与上方通用模式互斥。选择应用于后续新会话和手动发送的轮次；队列继承当前会话权限。配置由服务端按工作区解析，审批保留按需询问。",
+            style = AntiGemDesign.typography.rowSubtitle)
+        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        selected?.let { Text("当前选择：$it", style = AntiGemDesign.typography.rowSubtitle) }
+        if (!busy && profiles?.isEmpty() == true)
+            Text("没有可用的原生权限配置", style = AntiGemDesign.typography.rowSubtitle)
+        profiles.orEmpty().forEach { profile ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(profile.id, style = AntiGemDesign.typography.rowTitle)
+                    profile.description?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                    if (!profile.allowed) Text("受管理策略限制", style = AntiGemDesign.typography.rowSubtitle)
+                }
+                DsButton(text = if (selected == profile.id) "已选择" else "选择",
+                    kind = DsButtonKind.OUTLINE, enabled = !busy && profile.allowed && selected != profile.id,
+                    onClick = { pending = profile })
+            }
+        }
+    }
+    pending?.let { profile ->
+        DsConfirmDialog(title = "选择官方权限配置", message = profile.id + "。后续发送时使用服务端配置，不再附加旧沙箱参数。",
+            confirmLabel = "选择", dismissLabel = "取消", confirmEnabled = !busy,
+            onDismiss = { pending = null }, onConfirm = {
+                pending = null
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            failure = null
+                            backend.setNativePermissionProfile(profile.id).onFailure { failure = it.message ?: "无法选择配置" }
+                        } finally { busy = false }
+                    }
+                }
+            })
+    }
+}

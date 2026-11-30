@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -37,6 +38,7 @@ class CodexPreferences(context: Context) {
     }
 
     fun setPermissionMode(mode: String) {
+        require(mode in MODES || nativeProfileId(mode) != null) { "Unknown Codex permission mode" }
         prefs.edit().putString(KEY_MODE, mode).apply()
         _permissionMode.value = mode
     }
@@ -56,6 +58,26 @@ class CodexPreferences(context: Context) {
         const val MODE_FULL = "full"
 
         val MODES = listOf(MODE_READ_ONLY, MODE_ASK, MODE_AUTO, MODE_FULL)
+        private const val NATIVE_PREFIX = "native:"
+        fun nativeMode(profileId: String): String {
+            require(profileId.isNotBlank())
+            return NATIVE_PREFIX + profileId
+        }
+        fun nativeProfileId(mode: String): String? = mode.takeIf { it.startsWith(NATIVE_PREFIX) }
+            ?.removePrefix(NATIVE_PREFIX)?.takeIf { it.isNotBlank() }
+
+        /** Named profiles and legacy sandbox overrides are mutually exclusive in the official protocol. */
+        fun putPermissionParams(builder: JsonObjectBuilder, mode: String, forTurn: Boolean) = with(builder) {
+            val profile = nativeProfileId(mode)
+            if (profile != null) {
+                put("permissions", profile)
+                // Do not inherit a prior full-access never-ask override.
+                put("approvalPolicy", "on-request")
+            } else {
+                put("approvalPolicy", approvalPolicy(mode))
+                if (forTurn) put("sandboxPolicy", sandboxPolicy(mode)) else put("sandbox", sandboxMode(mode))
+            }
+        }
 
         /** `approvalPolicy` of a mode (thread/start, turn/start). */
         fun approvalPolicy(mode: String): String = when (mode) {

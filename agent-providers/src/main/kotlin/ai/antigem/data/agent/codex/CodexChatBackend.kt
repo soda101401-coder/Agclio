@@ -896,6 +896,8 @@ class CodexChatBackend(
             if (attachedId != conv.id) switchTo(conv.id)
             val isNew = conv.id !in createdSnapshot()
             val busy = !isNew && transcript.isTurnActive
+            // Freeze the user's permission choice across thread/start and turn/start.
+            val requestedMode = prefs.permissionMode.value
             val notes = mutableListOf<String>()
             val inputs = mutableListOf<JsonObject>()
             for (a in atts) attachmentInput(a, workspacePath(updated).orEmpty(), inputs, notes)
@@ -929,12 +931,11 @@ class CodexChatBackend(
             if (isNew) {
                 localConversations[conv.id] = updated
                 publishConversations()
-                val mode = prefs.permissionMode.value
+                val mode = requestedMode
                 val r = client.rpc("thread/start", buildJsonObject {
                     executionDirectory(updated)?.let { put("cwd", it) }
                     _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
-                    put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
-                    put("sandbox", CodexPreferences.sandboxMode(mode))
+                    CodexPreferences.putPermissionParams(this, mode, forTurn = false)
                     put("serviceName", "AntiGem")
                 })
                 val tid = r.getOrNull().obj().o("thread").str("id")
@@ -952,7 +953,7 @@ class CodexChatBackend(
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { transcript.model = it }
             // project checkpoint (when on): the files right before Codex gets the message
             val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text)
-            val mode = prefs.permissionMode.value
+            val mode = requestedMode
             val r = client.rpc("turn/start", buildJsonObject {
                 put("threadId", threadId)
                 if (canChangeWorkingDirectory()) executionDirectory(updated)?.let { put("cwd", it) }
@@ -962,8 +963,7 @@ class CodexChatBackend(
                 _effort.value.takeIf { it.isNotBlank() }?.let { put("effort", it) }
                 // the model's thinking comes as a summary only when asked for: the chat shows it as the thinking block
                 put("summary", "detailed")
-                put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
-                put("sandboxPolicy", CodexPreferences.sandboxPolicy(mode))
+                CodexPreferences.putPermissionParams(this, mode, forTurn = true)
                 collaborationMode()?.let { put("collaborationMode", it) }
             })
             if (r.isFailure) fail(clientId, "Codex 没有接收这条消息", r.exceptionOrNull())
@@ -1185,7 +1185,18 @@ class CodexChatBackend(
     }
 
     /** Applies to the chat's next message (every turn carries the mode) and to new chats. */
-    fun setPermissionMode(mode: String) = prefs.setPermissionMode(mode)
+    fun setPermissionMode(mode: String) {
+        if (mode in CodexPreferences.MODES) prefs.setPermissionMode(mode)
+    }
+
+    /** Select only a server-advertised profile; never replace a rejected profile with a weaker sandbox. */
+    suspend fun setNativePermissionProfile(id: String): Result<Unit> = runCatching {
+        check(!_isStreaming.value) { "请在当前轮次结束后切换权限配置。" }
+        val profile = nativePolicy().getOrThrow().profiles?.singleOrNull { it.id == id && it.allowed }
+            ?: error("当前服务或工作区未允许此权限配置。")
+        check(!_isStreaming.value) { "请在当前轮次结束后切换权限配置。" }
+        prefs.setPermissionMode(CodexPreferences.nativeMode(profile.id))
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     // ------------------------------------------------------------------ commands, skills
 
@@ -1840,8 +1851,7 @@ class CodexChatBackend(
         val r = client.rpc("thread/start", buildJsonObject {
             executionDirectory(conv)?.let { put("cwd", it) }
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
-            put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
-            put("sandbox", CodexPreferences.sandboxMode(mode))
+            CodexPreferences.putPermissionParams(this, mode, forTurn = false)
             put("serviceName", "AntiGem")
         })
         val tid = r.getOrNull().obj().o("thread").str("id")

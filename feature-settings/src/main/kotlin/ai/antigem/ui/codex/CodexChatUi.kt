@@ -133,7 +133,7 @@ fun codexModeLabel(mode: String): String = when (mode) {
     CodexPreferences.MODE_READ_ONLY -> stringResource(R.string.agent_permission_read_only)
     CodexPreferences.MODE_ASK -> stringResource(R.string.agent_permission_ask_first)
     CodexPreferences.MODE_FULL -> stringResource(R.string.agent_permission_full_access)
-    else -> stringResource(R.string.adb_connect_screen_auto)
+    else -> CodexPreferences.nativeProfileId(mode) ?: stringResource(R.string.adb_connect_screen_auto)
 }
 
 @Composable
@@ -141,7 +141,8 @@ fun codexModeDescription(mode: String): String = when (mode) {
     CodexPreferences.MODE_READ_ONLY -> stringResource(R.string.agent_permission_reads_the_project_asks_before_changing_files_or_running_an)
     CodexPreferences.MODE_ASK -> stringResource(R.string.agent_permission_edits_files_in_the_project_asks_before_running_commands_ex)
     CodexPreferences.MODE_FULL -> stringResource(R.string.agent_permission_no_sandbox_and_no_questions_codex_can_change_anything_and)
-    else -> stringResource(R.string.agent_permission_codex_s_default_edits_and_runs_commands_inside_the_project)
+    else -> if (CodexPreferences.nativeProfileId(mode) != null) "由 Codex 原生权限配置决定"
+        else stringResource(R.string.agent_permission_codex_s_default_edits_and_runs_commands_inside_the_project)
 }
 
 @Composable

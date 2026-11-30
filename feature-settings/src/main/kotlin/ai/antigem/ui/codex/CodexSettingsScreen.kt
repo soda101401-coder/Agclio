@@ -384,6 +384,7 @@ fun CodexSettingsScreen(
         if (page == CodexSettingsPage.PERMISSIONS) {
             AgentModeSetting(CodexPreferences.MODES, mode, { codexModeLabel(it) },
                 { codexModeDescription(it) }, { backend.setPermissionMode(it) })
+            CodexPermissionProfilesPanel(backend)
         }
 
         // ---- server
