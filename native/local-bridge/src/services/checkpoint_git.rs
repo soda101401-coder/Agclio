@@ -897,6 +897,29 @@ pub(super) fn cleanup_projects(state:&SharedStoreState,settings:&Value)->Result<
     }
     Ok(json!({"pruned":pruned,"errors":errors}))
 }
+// A maintenance marker is advisory only: settings and records remain the
+// source of truth. Write it after the sweep so an interruption is retryable.
+// The caller already holds the selected HOME's persistence lock.
+pub(super) fn cleanup_if_due(state:&SharedStoreState,settings:&Value)->Result<Option<Value>>{
+    const MARKER:&str=".antigem_bridge/checkpoints/rust-cleanup.json";
+    let policy=json!({
+        "retention_days":settings["retention_days"],
+        "max_per_chat":settings["max_per_chat"],
+        "max_project_mb":settings["max_project_mb"]
+    });
+    let at=now();
+    if let Some(previous)=read_json(&state.home_dir,MARKER)?{
+        let failed=previous["result"]["errors"].as_array().is_none_or(|v|!v.is_empty());
+        let interval=if failed{600_000}else{43_200_000};
+        let elapsed=at.saturating_sub(previous["time"].as_i64().unwrap_or(0));
+        if previous["policy"]==policy&&elapsed>=0&&elapsed<interval{
+            return Ok(if failed{Some(previous["result"].clone())}else{None});
+        }
+    }
+    let result=cleanup_projects(state,settings)?;
+    write(&state.home_dir,MARKER,Some(&encode(&json!({"time":at,"policy":policy,"result":result}))?))?;
+    Ok(Some(result))
+}
 pub(super) fn dispatch(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     let started=Instant::now();let time=now();
     let project=project_path(state,need(body,"project")?)?;
@@ -1002,9 +1025,13 @@ mod tests{
         project.close().unwrap();
         let mut policy=settings(&state).unwrap();
         policy["max_per_chat"]=json!(1);
-        let cleanup=cleanup_projects(&state,&policy).unwrap();
+        let cleanup=cleanup_if_due(&state,&policy).unwrap().unwrap();
         assert_eq!(cleanup["errors"],json!([]));
         assert_eq!(cleanup["pruned"],1);
+        assert!(cleanup_if_due(&state,&policy).unwrap().is_none());
+        // A changed policy triggers another pass without waiting 12 hours.
+        policy["retention_days"]=json!(1);
+        assert!(cleanup_if_due(&state,&policy).unwrap().is_some());
         let store=Store::open_storage(&state,p.to_str().unwrap().to_owned(),policy).unwrap();
         assert!(store.find(first_id).is_err());
         assert!(store.find(second_id).is_ok());
