@@ -62,4 +62,21 @@
     <string name="siwc_work_instructions_hint">Private to this conversation; sent as official Responses instructions on each request. Do not include credentials. No other project or runtime context is sent automatically.</string>
     <string name="siwc_work_instructions_save">Save instructions</string>
     <string name="siwc_artifact_pdf">Export text as PDF</string>
+    <string name="siwc_projects">Projects</string>
+    <string name="siwc_project_none">Independent conversation</string>
+    <string name="siwc_project_scope">Projects keep related conversations, shared instructions and explicitly added artifact versions together. Enable plan and artifacts to let the model read project sources. No automatic access to other chats or device folders.</string>
+    <string name="siwc_project_create">Create project</string>
+    <string name="siwc_project_edit">Edit project</string>
+    <string name="siwc_project_name">Project name</string>
+    <string name="siwc_project_instructions">Shared project instructions</string>
+    <string name="siwc_project_source_count">%1$d shared sources</string>
+    <string name="siwc_project_new_chat">New conversation in project</string>
+    <string name="siwc_project_start_confirm">Start a new conversation? Saved history is retained; unsent draft and attachments are discarded.</string>
+    <string name="siwc_project_promote">Add version to project sources</string>
+    <string name="siwc_project_promoted">This version is available to other conversations in this project.</string>
+    <string name="siwc_project_history_only">Only this project</string>
+    <string name="siwc_project_delete">Delete empty project</string>
+    <string name="siwc_project_delete_hint">A project can be deleted only when it has no saved conversations and is not active. Shared source copies will be deleted.</string>
+    <string name="siwc_project_remove_source">Remove shared source</string>
+    <string name="siwc_project_remove_hint">Remove this source from future project tool access? Previously sent copies in chat history are not erased.</string>
 </resources>

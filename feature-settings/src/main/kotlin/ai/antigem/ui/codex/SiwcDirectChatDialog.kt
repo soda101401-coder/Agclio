@@ -89,6 +89,12 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     val plan by chat.plan.collectAsState()
     val artifacts by chat.artifacts.collectAsState()
     val workInstructions by chat.workInstructions.collectAsState()
+    val projects by chat.projects.collectAsState()
+    val projectId by chat.projectId.collectAsState()
+    val projectsAvailable by chat.projectsAvailable.collectAsState()
+    val activeProject = projects.firstOrNull { it.id == projectId }
+    var showProjects by remember { mutableStateOf(false) }
+    var projectOnlyHistory by remember(projectId) { mutableStateOf(projectId != null) }
     var showInstructions by remember { mutableStateOf(false) }
     var instructionsDraft by remember { mutableStateOf("") }
     var showArtifacts by remember { mutableStateOf(false) }
@@ -159,7 +165,7 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     val selection = models.firstOrNull { it.id == modelId }
     SettingsSubPage(title = stringResource(R.string.siwc_direct_chat), scrollContent = false,
         onBack = onDismiss) {
-        DsSettingsGroup(4) { index ->
+        DsSettingsGroup(5) { index ->
             when (index) {
             0 -> DsSettingsRow(title = account.email ?: stringResource(R.string.siwc_registration),
                 subtitle = stringResource(R.string.siwc_plan_enabled), icon = DsRoundedIcons.Account,
@@ -171,6 +177,10 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
             2 -> DsSettingsRow(title = stringResource(R.string.siwc_artifacts), icon = DsRoundedIcons.File,
                 trailingText = artifacts.size.toString(), showChevron = true, enabled = ready && !historyBusy,
                 onClick = { showArtifacts = true })
+            3 -> DsSettingsRow(title = stringResource(R.string.siwc_projects),
+                subtitle = activeProject?.name ?: stringResource(R.string.siwc_project_none),
+                icon = DsRoundedIcons.File, showChevron = true, enabled = ready && !streaming && !historyBusy && !preparing && !loading && projectsAvailable,
+                onClick = { showProjects = true })
             else -> DsSettingsRow(title = stringResource(R.string.siwc_work_options), icon = DsRoundedIcons.Settings,
                 showChevron = true, enabled = ready && !streaming, onClick = { showWorkOptions = true })
             }
@@ -290,6 +300,9 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
         confirmLabel = stringResource(R.string.siwc_prepare_continuation), dismissLabel = stringResource(R.string.accounts_ui_cancel),
         onConfirm = { confirmContinuation = false; chat.prepareContinuation()?.let { prompt -> draft.edit { replace(0, length, prompt) } } },
         onDismiss = { confirmContinuation = false })
+    if (showProjects) SiwcWorkProjectsPage(chat, onDismiss = { showProjects = false }, onStarted = {
+        draft.clearText(); showProjects = false
+    })
     if (showWorkOptions) SettingsSubPage(title = stringResource(R.string.siwc_work_options), onBack = { showWorkOptions = false }) {
         DsHintBanner(text = stringResource(R.string.siwc_work_budget_hint))
         DsSettingsGroup(SiwcWorkBudget.entries.size) { index ->
@@ -343,6 +356,12 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
                         })
                     } catch (_: Exception) { exporting = null; exportError = true }
                 })
+            if (activeProject != null && artifacts.any { it.id == artifact.id }) {
+                DsButton(text = stringResource(R.string.siwc_project_promote), kind = DsButtonKind.TEXT,
+                    enabled = !streaming && !historyBusy && !loading && activeProject.sources.none { it.id == artifact.id },
+                    onClick = { chat.promoteArtifact(artifact.id) })
+                if (activeProject.sources.any { it.id == artifact.id }) DsHintBanner(text = stringResource(R.string.siwc_project_promoted))
+            }
             if (artifact.mimeType in setOf("text/plain", "text/markdown")) {
                 DsButton(text = stringResource(R.string.siwc_artifact_pdf), kind = DsButtonKind.TEXT,
                     enabled = exporting == null && !exportWriting, onClick = {
@@ -368,11 +387,18 @@ fun SiwcDirectChatDialog(account: SiwcAccount, onDismiss: () -> Unit) {
     }
     if (showHistory) SettingsSubPage(title = stringResource(R.string.siwc_work_history), onBack = { showHistory = false }) {
         if (historyBusy) DsLoadingRow(label = stringResource(R.string.shared_tools_working))
-        if (!historyBusy && history.isEmpty()) DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.siwc_history_empty))
-        history.forEach { record ->
+        if (projectId != null) DsSettingsGroup(1) {
+            DsSettingsRow(title = stringResource(R.string.siwc_project_history_only), trailing = {
+                DsSwitch(checked = projectOnlyHistory, onCheckedChange = { projectOnlyHistory = it })
+            })
+        }
+        val shownHistory = history.filter { !projectOnlyHistory || it.projectId == projectId }
+        if (!historyBusy && shownHistory.isEmpty()) DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.siwc_history_empty))
+        shownHistory.forEach { record ->
             DsGroupedCard {
                 DsSettingsRow(title = if (record.unreadable) stringResource(R.string.siwc_history_unreadable, record.title) else record.title,
-                    subtitle = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(record.updatedAt)) + " · " + record.phase.defaultLabel(),
+                    subtitle = listOfNotNull(projects.firstOrNull { it.id == record.projectId }?.name,
+                        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(record.updatedAt)), record.phase.defaultLabel()).joinToString(" · "),
                     showChevron = true, enabled = !record.unreadable && !historyBusy && !streaming,
                     onClick = { chat.openHistory(record.id); draft.clearText(); showHistory = false })
                 DsSettingsRow(title = stringResource(R.string.siwc_history_delete), destructive = true, enabled = !historyBusy && !streaming,

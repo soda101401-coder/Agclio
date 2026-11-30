@@ -62,4 +62,21 @@
     <string name="siwc_work_instructions_hint">仅属于当前会话，每次请求通过官方 instructions 参数发送。请勿填入凭据，不会自动读取其他项目或运行环境的上下文。</string>
     <string name="siwc_work_instructions_save">保存指令</string>
     <string name="siwc_artifact_pdf">导出文本 PDF</string>
+    <string name="siwc_projects">项目</string>
+    <string name="siwc_project_none">独立会话</string>
+    <string name="siwc_project_scope">项目组织相关会话、公共指令及主动加入的成果版本。启用计划与成果后，模型可读取项目资料。不自动访问其他对话或设备目录。</string>
+    <string name="siwc_project_create">创建项目</string>
+    <string name="siwc_project_edit">编辑项目</string>
+    <string name="siwc_project_name">项目名称</string>
+    <string name="siwc_project_instructions">项目公共指令</string>
+    <string name="siwc_project_source_count">%1$d 份共享资料</string>
+    <string name="siwc_project_new_chat">在项目内新建对话</string>
+    <string name="siwc_project_start_confirm">新建对话？已保存历史会保留，未发送的草稿与附件将丢弃。</string>
+    <string name="siwc_project_promote">加入项目资料</string>
+    <string name="siwc_project_promoted">该版本可供同一项目中的其他会话使用。</string>
+    <string name="siwc_project_history_only">仅当前项目</string>
+    <string name="siwc_project_delete">删除空项目</string>
+    <string name="siwc_project_delete_hint">仅允许删除没有已保存会话且非当前活动的项目。项目共享资料副本将被删除。</string>
+    <string name="siwc_project_remove_source">移除共享资料</string>
+    <string name="siwc_project_remove_hint">移除后不再提供给未来的项目工具调用；已经发送到会话历史中的副本不会被删除。</string>
 </resources>

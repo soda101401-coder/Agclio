@@ -39,7 +39,8 @@ internal data class SiwcWorkSnapshot(
     val budget: SiwcWorkBudget = SiwcWorkBudget.QUICK,
     val notice: SiwcDirectChat.Notice? = null,
     val plan: List<PlanStepItem> = emptyList(),
-    val artifacts: List<SiwcWorkArtifact> = emptyList()
+    val artifacts: List<SiwcWorkArtifact> = emptyList(),
+    val projectId: String? = null
 ) {
     /** In-flight external operations are never resubmitted on restore. */
     fun recovered(): SiwcWorkSnapshot {
@@ -65,7 +66,7 @@ internal data class SiwcWorkSnapshot(
 }
 
 data class SiwcWorkHistoryItem(val id: String, val title: String, val updatedAt: Long, val phase: AgentRunPhase,
-    val unreadable: Boolean = false)
+    val unreadable: Boolean = false, val projectId: String? = null)
 
 /** Same atomic snapshot approach as ACP, with a separate Keystore key and account-bound AAD.
  * Never persist OAuth tokens, server credentials, enabled tools, or pending approvals.
@@ -91,25 +92,33 @@ internal class SiwcWorkStore(context: Context, accountId: String) {
             messages = snapshot.messages.map { message -> message.copy(attachments = message.attachments.map {
                 it.copy(base64 = null)
             }) })).encodeToByteArray()
-        require(data.size <= MAX_BYTES)
+        writeEncrypted(file(id), aad(id), data, MAX_BYTES)
+    }
+
+    private fun writeEncrypted(target: AtomicFile, associatedData: ByteArray, data: ByteArray, maxBytes: Int) {
+        check(directory.isDirectory || directory.mkdirs())
+        require(data.size <= maxBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key(true))
-        cipher.updateAAD(aad(id))
+        cipher.updateAAD(associatedData)
         check(cipher.iv.size == 12)
         val bytes = byteArrayOf(1) + cipher.iv + cipher.doFinal(data)
-        val target = file(id)
         val out = target.startWrite()
         try { out.write(bytes); target.finishWrite(out) }
         catch (failure: Exception) { target.failWrite(out); throw failure }
     }
 
-    private fun read(id: String): SiwcWorkSnapshot {
-        val bytes = file(id).openRead().use { it.readNBytes(MAX_BYTES + 30) }
-        require(bytes.size in 29..MAX_BYTES + 29 && bytes[0] == 1.toByte())
+    private fun readEncrypted(target: AtomicFile, associatedData: ByteArray, maxBytes: Int): String {
+        val bytes = target.openRead().use { it.readNBytes(maxBytes + 30) }
+        require(bytes.size in 29..maxBytes + 29 && bytes[0] == 1.toByte())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, bytes.copyOfRange(1, 13)))
-        cipher.updateAAD(aad(id))
-        val snapshot = json.decodeFromString(SiwcWorkSnapshot.serializer(), cipher.doFinal(bytes.copyOfRange(13, bytes.size)).decodeToString())
+        cipher.updateAAD(associatedData)
+        return cipher.doFinal(bytes.copyOfRange(13, bytes.size)).decodeToString()
+    }
+
+    private fun read(id: String): SiwcWorkSnapshot {
+        val snapshot = json.decodeFromString(SiwcWorkSnapshot.serializer(), readEncrypted(file(id), aad(id), MAX_BYTES))
         require(snapshot.conversation.id == id)
         return snapshot.recovered()
     }
@@ -122,7 +131,8 @@ internal class SiwcWorkStore(context: Context, accountId: String) {
         ids().map { id ->
             try {
                 val snapshot = read(id)
-                SiwcWorkHistoryItem(id, snapshot.conversation.title, snapshot.conversation.updatedAt, snapshot.run.phase)
+                SiwcWorkHistoryItem(id, snapshot.conversation.title, snapshot.conversation.updatedAt, snapshot.run.phase,
+                    projectId = snapshot.projectId)
             } catch (_: Exception) {
                 SiwcWorkHistoryItem(id, id.take(8), file(id).baseFile.lastModified(), AgentRunPhase.FAILED, unreadable = true)
             }
@@ -130,8 +140,26 @@ internal class SiwcWorkStore(context: Context, accountId: String) {
     }
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { file(id).delete() }
 
+    private val projectFile get() = AtomicFile(File(directory, "projects.enc"))
+    private val projectAad get() = "Agclio SIWC Work projects v1:$account".encodeToByteArray()
+
+    suspend fun loadProjects(): List<SiwcWorkProject> = withContext(Dispatchers.IO) {
+        val raw = try { readEncrypted(projectFile, projectAad, MAX_PROJECT_BYTES) }
+        catch (missing: java.io.FileNotFoundException) {
+            if (projectFile.baseFile.exists() || File(projectFile.baseFile.path + ".bak").exists()) throw missing
+            return@withContext emptyList()
+        }
+        json.decodeFromString(SiwcWorkProjectCatalog.serializer(), raw).projects.also(SiwcProjectPolicy::validate)
+    }
+    suspend fun saveProjects(projects: List<SiwcWorkProject>) = withContext(Dispatchers.IO) {
+        SiwcProjectPolicy.validate(projects)
+        val data = json.encodeToString(SiwcWorkProjectCatalog.serializer(), SiwcWorkProjectCatalog(projects)).encodeToByteArray()
+        writeEncrypted(projectFile, projectAad, data, MAX_PROJECT_BYTES)
+    }
+
     private companion object {
         const val MAX_BYTES = 64 * 1024 * 1024
+        const val MAX_PROJECT_BYTES = 16 * 1024 * 1024
         const val ALIAS = "agclio-siwc-work-v1"
         @Synchronized fun key(create: Boolean): SecretKey {
             val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

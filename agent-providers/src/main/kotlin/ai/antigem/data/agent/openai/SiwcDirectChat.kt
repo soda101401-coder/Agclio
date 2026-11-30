@@ -118,6 +118,69 @@ class SiwcDirectChat private constructor(
     val artifacts = _artifacts.asStateFlow()
     private val _workInstructions = MutableStateFlow("")
     val workInstructions = _workInstructions.asStateFlow()
+    private val _projects = MutableStateFlow<List<SiwcWorkProject>>(emptyList())
+    val projects = _projects.asStateFlow()
+    private val _projectId = MutableStateFlow<String?>(null)
+    val projectId = _projectId.asStateFlow()
+    private val _projectsAvailable = MutableStateFlow(false)
+    val projectsAvailable = _projectsAvailable.asStateFlow()
+
+    private fun canChangeProject() = _ready.value && _projectsAvailable.value && !_streaming.value && !_historyBusy.value && !_loading.value
+
+    private fun mutateProjects(change: (List<SiwcWorkProject>) -> List<SiwcWorkProject>) {
+        if (!canChangeProject()) return
+        _historyBusy.value = true
+        scope.launch {
+            try {
+                val next = change(_projects.value)
+                disk.saveProjects(next)
+                _projects.value = next
+                _historyError.value = null
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { _historyError.value = "project_save_failed" }
+            finally { _historyBusy.value = false }
+        }
+    }
+    fun saveProject(id: String?, name: String, instructions: String) {
+        mutateProjects { old ->
+            val title = name.trim()
+            require(title.length in 1..80 && instructions.length <= 12_000)
+            if (id == null) old + SiwcWorkProject(java.util.UUID.randomUUID().toString(), title, instructions.trim())
+            else {
+                require(old.any { it.id == id })
+                old.map { if (it.id == id) it.copy(name = title, instructions = instructions.trim()) else it }
+            }
+        }
+    }
+    fun startProjectChat(id: String?) {
+        if (!canChangeProject() || (id != null && _projects.value.none { it.id == id })) return
+        resetConversation(id)
+    }
+    fun promoteArtifact(artifactId: String) {
+        val id = _projectId.value ?: return
+        val artifact = _artifacts.value.singleOrNull { it.id == artifactId } ?: return
+        mutateProjects { old -> old.map { if (it.id == id) SiwcProjectPolicy.promote(it, artifact) else it } }
+    }
+    fun removeProjectSource(id: String, sourceId: String) {
+        mutateProjects { old -> old.map { if (it.id == id) it.copy(sources = it.sources.filterNot { source -> source.id == sourceId }) else it } }
+    }
+    fun deleteProject(id: String) {
+        if (!canChangeProject()) return
+        _historyBusy.value = true
+        scope.launch {
+            try {
+                // Fail closed on unreadable history: never silently orphan a private conversation.
+                require(disk.list().none { it.unreadable || it.projectId == id })
+                require(_projectId.value != id)
+                val next = _projects.value.filterNot { it.id == id }
+                disk.saveProjects(next)
+                _projects.value = next
+                _historyError.value = null
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { _historyError.value = "project_delete_blocked" }
+            finally { _historyBusy.value = false }
+        }
+    }
 
     /** User-authored instructions, scoped to this conversation. Never import runtime facts or other accounts. */
     fun saveWorkInstructions(value: String) {
@@ -160,6 +223,11 @@ class SiwcDirectChat private constructor(
         if (_historyBusy.value || _ready.value) return
         _historyBusy.value = true
         scope.launch {
+            try {
+                _projects.value = disk.loadProjects()
+                _projectsAvailable.value = true
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { _historyError.value = "project_restore_failed" }
             try { disk.latest()?.let(::restore) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { _historyError.value = "history_restore_failed" }
@@ -173,6 +241,7 @@ class SiwcDirectChat private constructor(
     private fun restore(snapshot: SiwcWorkSnapshot) {
         conversation = snapshot.conversation
         _conversationId.value = conversation.id
+        _projectId.value = snapshot.projectId
         completed.clear(); completed.addAll(snapshot.completed)
         store.messages.value = snapshot.withPreviewBytes()
         store.attachments.value = emptyList()
@@ -247,7 +316,7 @@ class SiwcDirectChat private constructor(
     private suspend fun checkpoint() {
         try {
             disk.save(SiwcWorkSnapshot(conversation, store.messages.value, completed.toList(), _runState.value,
-                _modelId.value, _effort.value, _budget.value, _notice.value, _plan.value, _artifacts.value))
+                _modelId.value, _effort.value, _budget.value, _notice.value, _plan.value, _artifacts.value, _projectId.value))
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { throw SiwcException("history_save_failed") }
     }
@@ -319,8 +388,9 @@ class SiwcDirectChat private constructor(
         if (!_ready.value || _streaming.value || _historyBusy.value || _loading.value) return
         resetConversation()
     }
-    private fun resetConversation() {
+    private fun resetConversation(project: String? = _projectId.value) {
         conversation = Conversation(agent = AgentKind.CODEX)
+        _projectId.value = project
         _conversationId.value = conversation.id
         _runState.value = AgentRunSnapshot.IDLE
         _webSearch.value = false
@@ -348,7 +418,13 @@ class SiwcDirectChat private constructor(
         val selectedMcp = _mcpSelected.value
         val taskBudget = _budget.value
         val useWorkTools = _workTools.value
-        val instructions = _workInstructions.value.takeIf { it.isNotBlank() }
+        val project = _projectId.value?.let { id -> _projects.value.singleOrNull { it.id == id } }
+        if (_projectId.value != null && (!_projectsAvailable.value || project == null)) {
+            _error.value = "project_context_unavailable"; return false
+        }
+        val instructions = SiwcProjectPolicy.instructions(project, _workInstructions.value)
+        // Freeze the authorized project source versions for this turn, never scan other chats.
+        val projectSources = project?.sources.orEmpty()
         val useWebSearch = _webSearch.value && selectedMcp.isEmpty()
         if (useWebSearch && completed.any { item -> item.responseItems.any { it.text("type") == "function_call" && it.text("namespace") != SiwcWorkTools.NAMESPACE } }) {
             _error.value = "web_search_requires_separate_chat"; return false
@@ -395,7 +471,7 @@ class SiwcDirectChat private constructor(
                 if (selectedMcp.isNotEmpty()) phase(AgentRunPhase.CALLING_MCP, 0)
                 val namespaces = (if (selectedMcp.isEmpty()) emptyList() else mcp.discover(selectedMcp)) +
                     (if (useWebSearch) listOf(buildJsonObject { put("type", "web_search") }) else emptyList()) +
-                    (if (useWorkTools) listOf(SiwcWorkTools.namespace()) else emptyList())
+                    (if (useWorkTools) listOf(SiwcWorkTools.namespace(project != null)) else emptyList())
                 var rounds = 0
                 while (true) {
                     phase(AgentRunPhase.WAITING_MODEL, seenCalls.size)
@@ -442,6 +518,8 @@ class SiwcDirectChat private constructor(
                                     "update_plan" -> { _plan.value = SiwcWorkTools.plan(args); "Plan updated." }
                                     "list_artifacts" -> SiwcWorkTools.listArtifacts(args, _artifacts.value)
                                     "read_artifact" -> SiwcWorkTools.readArtifact(args, _artifacts.value)
+                                    "list_project_sources" -> if (project == null) "No project selected." else SiwcWorkTools.listArtifacts(args, projectSources)
+                                    "read_project_source" -> if (project == null) "No project selected." else SiwcWorkTools.readArtifact(args, projectSources)
                                     "create_artifact" -> {
                                         val artifact = SiwcWorkTools.artifact(args, _artifacts.value)
                                         _artifacts.value = _artifacts.value + artifact
