@@ -26,6 +26,7 @@ object RustClaudeRuntime {
     private val gate = Mutex()
     private val claimedChats = ConcurrentHashMap.newKeySet<String>()
     private val bindings = ConcurrentHashMap<String, RustClaudeSessionBinding>()
+    private val revisions = mutableMapOf<String, Pair<String, JSONObject>>()
 
     internal fun initialize(context: Context) { app = context.applicationContext }
 
@@ -241,6 +242,123 @@ object RustClaudeRuntime {
                 state.getLong("bufferStartSeq")).also { bindings[id] = it }
         }
     }
+
+    /**
+     * Existing management pages use the existing Rust control/storage routes.
+     * Null means the local Rust runtime is not selected, never a failed write.
+     */
+    suspend fun manage(operation: String, cwd: String? = null, args: JSONObject = JSONObject()): String? =
+        withContext(Dispatchers.IO) {
+            val context = app ?: return@withContext null
+            if (selected(context) == null) return@withContext null
+            gate.withLock {
+                val runtime = selected(context) ?: return@withLock null
+                val host = LocalServerManager.ensureRustHost(context)
+                check("claude-stream-preview" in host.capabilities && LocalServerManager.isCurrentRustHost(host))
+                val home = File(runtime.homePath).canonicalFile
+                val config = File(home, ".claude")
+                check(config.isDirectory || config.mkdirs())
+                check(config.canonicalFile == config.absoluteFile)
+                val configBody = JSONObject().put("config_dir", config.absolutePath)
+                fun workspace(): File {
+                    val p = if (cwd.isNullOrBlank()) File(runtime.projectsPath) else File(cwd)
+                    require(p.isAbsolute && p.isDirectory)
+                    return p.canonicalFile
+                }
+                fun plan(): JSONObject {
+                    val dir = if (cwd.isNullOrBlank()) home else workspace()
+                    val env = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
+                    val executable = TermuxProcessEnvironment.resolveStdioExecutable(context,
+                        runtime.bridgeRuntime()?.executables?.claude.orEmpty().ifBlank { RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN }, dir, env)
+                    check(!TermuxProcessEnvironment.isGlibcExecutable(executable))
+                    return JSONObject().put("argv_prefix", JSONArray(listOf(executable.absolutePath)))
+                        .put("cwd", dir.absolutePath).put("env", JSONObject(env))
+                }
+                fun remember(key: String, value: JSONObject): JSONObject =
+                    value.also { revisions[key] = host.generation to it }
+                fun prior(key: String): JSONObject = revisions[key]?.takeIf { it.first == host.generation }?.second
+                    ?: error("配置版本已变化，请重新加载后保存。")
+                fun patch(old: JSONObject, next: JSONObject): JSONObject {
+                    val out = JSONObject()
+                    for (key in old.keys()) if (!next.has(key)) out.put(key, JSONObject.NULL)
+                    for (key in next.keys()) {
+                        val a = old.opt(key)
+                        val b = next.get(key)
+                        if (a is JSONObject && b is JSONObject) {
+                            val p = patch(a, b)
+                            if (p.length() > 0) out.put(key, p)
+                        } else if (!old.has(key) || a.toString() != b.toString()) out.put(key, b)
+                    }
+                    return out
+                }
+                fun historyRequest(catalog: JSONObject, id: String): JSONObject {
+                    val rows = catalog.getJSONArray("sessions")
+                    val row = (0 until rows.length()).map { rows.getJSONObject(it) }.singleOrNull {
+                        it.optString("id") == id
+                    } ?: error("Claude 会话不存在或身份不唯一。")
+                    return JSONObject().put("config_dir", config.absolutePath)
+                        .put("project", row.getString("project"))
+                        .put("session", if (row.optBoolean("subagent")) row.getString("root_session_id") else id)
+                        .apply { if (row.optBoolean("subagent")) put("agent", id) }
+                }
+                val result = when (operation) {
+                    "settings" -> remember("settings", host.call("/api/local/claude/control/settings/read", configBody))
+                    "save-settings" -> {
+                        val old = prior("settings")
+                        val desired = args.getJSONObject("settings")
+                        host.call("/api/local/claude/control/settings/patch", configBody
+                            .put("expected_revision", old.getString("revision"))
+                            .put("patch", patch(old.getJSONObject("settings"), desired))).also {
+                            remember("settings", JSONObject().put("revision", it.getString("revision")).put("settings", desired))
+                        }
+                    }
+                    "plugins" -> host.call("/api/local/claude/control/plugins", plan(), 200)
+                    "plugin" -> {
+                        val action = args.getString("action")
+                        require(action in setOf("install", "uninstall", "enable", "disable", "update", "marketplace-add", "marketplace-remove", "marketplace-update"))
+                        host.call("/api/local/claude/control/plugins/$action", args.getJSONObject("body").put("plan", plan()), 320)
+                    }
+                    "mcp-add", "mcp-remove" -> {
+                        val scope = args.optString("scope").ifBlank { "user" }
+                        val body = JSONObject().put("plan", plan()).put("name", args.getString("name")).put("scope", scope)
+                        if (operation == "mcp-add") {
+                            val transport = args.optString("transport", "stdio")
+                            val value = JSONObject().put("type", transport)
+                            if (transport == "stdio") value.put("command", args.getString("command"))
+                                .put("args", args.optJSONArray("args") ?: JSONArray()).put("env", args.optJSONObject("env") ?: JSONObject())
+                            else value.put("url", args.getString("url")).put("headers", args.optJSONObject("headers") ?: JSONObject())
+                            body.put("config", value)
+                        }
+                        val action = if (operation == "mcp-add") "add" else "remove"
+                        host.call("/api/local/claude/control/mcp/$action", body, 80)
+                    }
+                    "memory", "save-memory" -> {
+                        val scope = args.getString("scope")
+                        val dir = if (scope == "user") config else workspace()
+                        val body = JSONObject().put("directory", dir.absolutePath).put("scope", scope)
+                        val key = "memory:" + scope + ":" + dir.absolutePath
+                        if (operation == "memory") remember(key, host.call("/api/local/claude/storage/memory", body))
+                        else host.call("/api/local/claude/storage/memory", body.put("expected_revision", prior(key).getString("revision"))
+                            .put("content", args.getString("content"))).also { remember(key, it) }
+                    }
+                    "history-list" -> host.call("/api/local/claude/history/list", configBody)
+                    "offline-history" -> {
+                        val catalog = host.call("/api/local/claude/history/list", configBody)
+                        host.call("/api/local/claude/history/read", historyRequest(catalog, args.getString("id")))
+                    }
+                    "archive" -> {
+                        val catalog = host.call("/api/local/claude/history/list", configBody)
+                        val body = historyRequest(catalog, args.getString("id"))
+                        require(!body.has("agent"))
+                        host.call("/api/local/claude/history/archive", body.put("archived", args.getBoolean("archived"))
+                            .put("expected_revision", catalog.getString("archiveRevision")))
+                    }
+                    else -> error("Unknown Claude management operation")
+                }
+                check(LocalServerManager.isCurrentRustHost(host) && selected(context)?.identity == runtime.identity)
+                result.toString()
+            }
+        }
 
     /**
      * Null means the legacy route is still the selected owner. Once a Rust
