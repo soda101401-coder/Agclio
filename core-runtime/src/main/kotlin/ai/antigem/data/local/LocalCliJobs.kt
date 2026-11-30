@@ -120,7 +120,7 @@ object LocalCliJobs {
         .request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
         .body(data.toString().toResponseBody("application/json".toMediaType())).build()
 
-    /** Only exact local management endpoints. Remote/unsupported requests continue to Go. */
+    /** Only exact local management endpoints. Remote requests keep the server protocol. */
     fun handle(request: Request): Response? {
         val context = app ?: return null
         if (AuthPreferences.isRemoteEndpoint()) return null
@@ -131,7 +131,11 @@ object LocalCliJobs {
         if (path.size != 4 || path[0] != "api" || path[2] != "cli" || path[1] !in supportedAgents) return null
         val agent = path[1]
         val action = path[3]
-        if (!available(context)) return null
+        val recognized = (request.method == "GET" && action == "job") ||
+            (request.method == "POST" && action in setOf("install", "update", "cancel"))
+        if (!recognized) return null
+        if (!available(context)) return response(request, JSONObject().put("success", false)
+            .put("error", "本地组件管理器不可用，请检查运行环境。"))
         if (request.method == "GET" && action == "job") {
             val job = synchronized(lock) { jobs[agent] }
             return response(request, JSONObject().put("success", true).put("job", job?.json() ?: JSONObject.NULL))
@@ -187,6 +191,7 @@ object LocalCliJobs {
             // its next use. Do not restart the unrelated legacy Go service.
             if (agent == "codex" && RustCodexRuntime.managesLocal(context)) return
             if (agent == "opencode" && RustOpenCodeRuntime.managesLocal(context)) return
+            if (agent == "claude" && RustClaudeRuntime.managesLocal()) return
             val runtime = RuntimeEnvironments.current(context)
             if ((changed || action == "install") && !AuthPreferences.isRemoteEndpoint() &&
                 runtime.identity == origin && canRebind(context, runtime, agent)) {
