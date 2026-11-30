@@ -70,9 +70,10 @@ internal fun McpSettingsScreen(
         val projectPath = project?.path?.takeIf { it.isNotBlank() }
         var workspace by remember(projectPath) { mutableStateOf(false) }
         Column(Modifier.fillMaxSize()) {
-            DsSlidingSelector(options = listOf(DsSegmentOption(false, "全局"), DsSegmentOption(true, "当前工作区")),
+            DsSlidingSelector(options = listOf(DsSegmentOption(false, "全局"),
+                DsSegmentOption(true, "当前工作区", enabled = projectPath != null)),
                 selected = workspace, onSelect = { if (!it || projectPath != null) workspace = it },
-                equalWidth = true, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                equalWidth = true, modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp))
             Box(Modifier.weight(1f)) {
                 AgyNativeConfigScreen(ai.antigem.data.agent.agy.AgyNativeConfigKind.MCP,
                     ai.antigem.data.agent.agy.AgyNativeConfigTarget(ai.antigem.data.agent.agy.AgyNativeConfigKind.MCP,

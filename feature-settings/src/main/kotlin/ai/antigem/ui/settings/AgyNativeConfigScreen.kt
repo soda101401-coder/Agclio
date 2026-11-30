@@ -98,18 +98,24 @@ internal fun AgyNativeConfigScreen(
                     DsSettingsGroup(entries.size) { index ->
                         val entry = entries[index]
                         if (kind == AgyNativeConfigKind.MCP) {
-                            DsSettingsRow(title = entry.name, subtitle = entry.detail,
-                                expanded = expandedServer == entry.name, onClick = {
-                                    expandedServer = if (expandedServer == entry.name) null else entry.name
-                                })
-                            DsExpandableContent(expanded = expandedServer == entry.name) {
-                                AgyNativeMcpFieldRows(state, entry.name, !busy && draft == state.text) { selectedField = it }
-                                AgyNativeMcpCachePanel(state, entry.name, !busy)
+                            Column(Modifier.fillMaxWidth()) {
+                                DsSettingsRow(title = entry.name, subtitle = entry.detail,
+                                    expanded = expandedServer == entry.name, onClick = {
+                                        expandedServer = if (expandedServer == entry.name) null else entry.name
+                                    })
+                                DsExpandableContent(expanded = expandedServer == entry.name) {
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        AgyNativeMcpFieldRows(state, entry.name, !busy && draft == state.text) { selectedField = it }
+                                        AgyNativeMcpCachePanel(state, entry.name, !busy)
+                                    }
+                                }
                             }
                         } else DsSettingsRow(title = entry.name, subtitle = entry.detail)
                     }
                 } else if (kind == AgyNativeConfigKind.MCP) {
-                    DsHintBanner(text = "该作用域的配置中没有 MCP 服务器。其他来源不在此列表中。")
+                    DsEmptyState(icon = DsRoundedIcons.Mcp, title = "当前作用域没有 MCP 服务器",
+                        subtitle = "其他来源不在此列表中。", kind = DsEmptyStateKind.INLINE)
                 }
                 if (kind == AgyNativeConfigKind.SETTINGS && entries != null) {
                     DsSectionHeader("原生权限与执行策略 · 全局")
@@ -117,9 +123,8 @@ internal fun AgyNativeConfigScreen(
                     val fields = remember(state) { runCatching {
                         ai.antigem.data.agent.agy.nativeAgyPermissionFields(state.text)
                     }.getOrDefault(emptyList()) }
-                    DsGroupedCard {
-                        AgyNativeFieldRows(fields, !busy && draft == state.text) { selectedField = it }
-                    }
+                    if (fields.isEmpty()) DsHintBanner(text = "无法读取结构化权限字段，请核对原文件。", tone = DsStatusTone.WARNING)
+                    else AgyNativeFieldRows(fields, !busy && draft == state.text) { selectedField = it }
                 }
                 DsGroupedCard {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
