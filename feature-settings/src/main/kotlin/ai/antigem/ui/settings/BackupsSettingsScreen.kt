@@ -1196,13 +1196,10 @@ private fun ProjectsBackupRestorePage(
                                     ScriptExecutionInfo(
                                         title = context.getString(R.string.settings_projects_restore_script),
                                         scriptName = "restore_projects",
-                                        args = listOf(zipPath, conflictStrategy, if (useCustomRestoreDir) customRestoreDir.trim() else "")
+                                        args = listOf(zipPath, conflictStrategy, if (useCustomRestoreDir) customRestoreDir.trim() else "") +
+                                            validProjects.map { normalizeProjectPath(it.path, homeDir) }
                                     )
                                 )
-                                scope.launch(Dispatchers.IO) {
-                                    delay(1500)
-                                    IdeDaemonManager.loadProjects()
-                                }
                             },
                             modifier = Modifier.fillMaxWidth(),
                             kind = if (conflictStrategy == "overwrite") DsButtonKind.DANGER else DsButtonKind.PRIMARY,
@@ -1260,11 +1257,12 @@ private fun ScriptExecutionDialog(
                 }
             }
             val result = try {
-                if (info.scriptName == "backup_projects") {
+                if (info.scriptName in setOf("backup_projects", "restore_projects")) {
                     val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.appRuntime(context))
+                    val command = if (info.scriptName == "backup_projects") "project-backup" else "project-restore"
                     runtime.executeArgvLive(
                         listOf(ai.antigem.data.local.RustLocalBridge.componentExecutable(context).absolutePath,
-                            "project-backup") + info.args,
+                            command) + info.args,
                         onLine = { line -> kotlinx.coroutines.withContext(Dispatchers.Main.immediate) { onLine(line) } },
                     )
                 } else RuntimeEnvironments.appRuntime(context).executeScriptLive(info.scriptName, info.args, onLine)
@@ -1283,6 +1281,9 @@ private fun ScriptExecutionDialog(
             exitCode = result.exitCode
             durationMs = result.durationMs
             isRunning = false
+            if (info.scriptName == "restore_projects") {
+                withContext(Dispatchers.IO) { IdeDaemonManager.loadProjects() }
+            }
         }
     }
 

@@ -568,7 +568,7 @@ androidComponents {
             from(rootProject.layout.projectDirectory.dir("scripts")) {
                 include(
                     "backup_bootstrap.sh", "backup_chats.sh", "restore_chats.sh",
-                    "restore_projects.sh", "paseo-team.sh",
+                    "paseo-team.sh",
                 )
                 rename { it.removeSuffix(".sh") }
                 into("bin")

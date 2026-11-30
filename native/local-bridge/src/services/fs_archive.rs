@@ -278,7 +278,6 @@ fn unpack_zip(root: &File, input: File, project: bool, budget: &mut Budget<'_>) 
 
 // Restore will use a private Stage, never an existing project directory.
 // The caller must validate link targets again relative to each restored root.
-#[allow(dead_code)]
 pub(super) fn unpack_project_zip(root: &File, input: File) -> io::Result<()> {
     unpack_zip(root, input, true, &mut Budget::new(None))
 }

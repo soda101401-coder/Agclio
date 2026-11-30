@@ -134,6 +134,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         std::process::exit(code);
     }
 
+    if args.first().map(String::as_str) == Some("project-restore") {
+        if let Err(error) = services::project_backup::run_restore(&args[1..]) {
+            eprintln!("Project restore failed: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
     if args.first().map(String::as_str) == Some("project-backup") {
         if let Err(error) = services::project_backup::run(&args[1..]) {
             eprintln!("Project backup failed: {error}");
