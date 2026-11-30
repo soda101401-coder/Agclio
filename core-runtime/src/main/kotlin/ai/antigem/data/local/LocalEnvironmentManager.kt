@@ -1822,12 +1822,12 @@ $builtInCase            |    *)
 
             log("Running verification test command in shell...")
             val testRes = executeCommand(
-                command = "echo 'GEMINI_LOCAL_TOOLS_OK' && pwd && which bash",
+                command = "command -v bash && bash -c 'pwd && echo GEMINI_LOCAL_TOOLS_OK'",
                 context = appContext
             )
             log("Verification output: ${testRes.output.trim()}")
 
-            if (!testRes.output.contains("GEMINI_LOCAL_TOOLS_OK")) {
+            if (testRes.exitCode != 0 || !testRes.output.lineSequence().any { it.trim() == "GEMINI_LOCAL_TOOLS_OK" }) {
                 val errorMsg = appContext.getString(R.string.notification_rootfs_verify_shell_failed, testRes.output)
                 log("❌ $errorMsg")
                 if (swappedFromBackup && rollbackPrefixSwap(prefixDir, backupDir)) {
