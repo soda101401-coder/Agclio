@@ -335,8 +335,11 @@ mod tests{
         assert!(app_process_executable(Some(Path::new("/system/bin/app_process64"))));
         assert!(app_process_executable(Some(Path::new("/system/bin/app_process32"))));
         assert!(!app_process_executable(Some(Path::new("/data/local/tmp/agent"))));
-        assert!(executable_matches(Some(Path::new("/bin/sh")), Path::new("/bin/sh")));
-        assert!(!executable_matches(Some(Path::new("/bin/sh")), Path::new("/bin/false")));
+        let shell = Path::new("/bin/sh");
+        let canonical_shell = shell.canonicalize().unwrap();
+        let other = std::env::current_exe().unwrap().canonicalize().unwrap();
+        assert!(executable_matches(Some(shell), &canonical_shell));
+        assert!(!executable_matches(Some(shell), &other));
     }
     #[test]
     fn process_stat_distinguishes_zombies_and_preserves_identity(){

@@ -1240,6 +1240,7 @@ mod tests{
         let undo=restore["result"]["undo_id"].as_str().unwrap();
         let undo_result=dispatch(&state,"restore",&json!({"project":project,"id":undo})).unwrap();
         assert_eq!(undo_result["result"]["errors"],json!([]));
+        let undo_of_undo=undo_result["result"]["undo_id"].as_str().unwrap();
         assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"after
 ");
         assert_eq!(fs::read_to_string(p.join("ignored.txt")).unwrap(),"private");
@@ -1257,6 +1258,7 @@ mod tests{
         assert_eq!(latest["result"]["pruned"],1);
         assert!(dispatch(&state,"preview",&json!({"project":project,"id":second_id})).is_err());
         assert!(dispatch(&state,"preview",&json!({"project":project,"id":undo})).is_ok());
+        assert!(dispatch(&state,"preview",&json!({"project":project,"id":undo_of_undo})).is_ok());
         // Simulate a Go incremental index and its extra reachability root.
         let store=Store::open(&state,project.to_str().unwrap().to_owned(),settings(&state).unwrap(),false).unwrap();
         let latest_id=latest["result"]["checkpoint"]["id"].as_str().unwrap();
@@ -1280,7 +1282,9 @@ mod tests{
         store.validate_live_refs().unwrap();
         drop(store);
         let all=dispatch(&state,"delete",&json!({"project":project,"all":true})).unwrap();
-        assert_eq!(all["result"]["deleted"],2);
+        // Each restore creates an undo checkpoint, including the restore of
+        // the original undo. Both remain alongside the latest chat checkpoint.
+        assert_eq!(all["result"]["deleted"],3);
         assert!(!legacy_index.exists());
         assert!(!dir.exists());
         assert_eq!(all["result"]["size_after"],0);
