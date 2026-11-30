@@ -301,6 +301,7 @@ fun ChatScreen(
         }
     }
     var showNativeCliTerminal by remember { mutableStateOf(false) }
+    var nativeChildrenConversation by remember(currentConv?.id) { mutableStateOf<String?>(null) }
     var showCodexGoal by remember { mutableStateOf(false) }
     var showCodexBackgroundTerminals by remember { mutableStateOf(false) }
     val activeRunState by viewModel.activeRunState.collectAsState()
@@ -1532,6 +1533,9 @@ fun ChatScreen(
         if (showCodexGoal && isCodexChat) {
             CodexGoalSheet(codexBackend, currentConv?.id.orEmpty()) { showCodexGoal = false }
         }
+        nativeChildrenConversation?.takeIf { it == currentConv?.id && isAgyAcpChat }?.let { conversationId ->
+            AgyNativeChildHistorySheet(viewModel.acpBackend, conversationId) { nativeChildrenConversation = null }
+        }
         if (showNativeCliTerminal) {
             val activeAgent = currentConv?.agent ?: newChatAgent
             val detectedBinary = when (activeAgent) {
@@ -1932,6 +1936,10 @@ fun ChatScreen(
         onOpenNativeCli = if (!isReadOnlyChat && !isPaseoChat && (currentConv?.acpProvider == null || isAgyAcpChat) &&
             currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode) {
             { showNativeCliTerminal = true }
+        } else null,
+        onOpenNativeChildren = if (!isReadOnlyChat && isAgyAcpChat && currentConv?.sessionId?.isNotBlank() == true &&
+            currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode) {
+            { nativeChildrenConversation = currentConv?.id }
         } else null,
         showAttachFromFiles = showAttachFromFiles,
         onOpenAttachFromFiles = { showAttachFromFiles = true },
