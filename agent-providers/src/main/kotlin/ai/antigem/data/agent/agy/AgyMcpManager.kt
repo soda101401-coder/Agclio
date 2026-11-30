@@ -24,6 +24,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -74,12 +75,19 @@ class AgyMcpManager(
     private val _installingCascadePluginId = MutableStateFlow<String?>(null)
     val installingCascadePluginId: StateFlow<String?> = _installingCascadePluginId.asStateFlow()
 
+    private var loadMcpJob: Job? = null
     fun loadMcpServers() {
-        backendScope.launch {
+        loadMcpJob?.cancel()
+        loadMcpJob = backendScope.launch { loadMcpServersNow() }
+    }
+
+    private suspend fun loadMcpServersNow(): Boolean {
             _isMcpLoading.value = true
             _mcpErrorMessage.value = null
+            _mcpServers.value = emptyList()
+            val hubUrl = AuthPreferences.currentHubUrl
+            val bridgeUrl = AuthPreferences.currentBridgeHttpUrl
             try {
-                val hubUrl = AuthPreferences.currentHubUrl
 
                 // 1. Fetch live states from AGY daemon
                 val liveResult = agyHubClient.getMcpServerStates(hubUrl)
@@ -102,7 +110,7 @@ class AgyMcpManager(
                             while (keys.hasNext()) {
                                 val serverName = keys.next()
                                 val sObj = serversObj.optJSONObject(serverName) ?: continue
-                                val existing = liveList.find { it.name.equals(serverName, ignoreCase = true) }
+                                val existing = liveList.find { it.name == serverName }
                                 val disabled = sObj.optBoolean("disabled", false)
 
                                 val command = sObj.optString("command", "")
@@ -145,7 +153,7 @@ class AgyMcpManager(
                                         ai.antigem.domain.model.McpServerState(
                                             name = serverName,
                                             spec = parsedSpec,
-                                            status = if (disabled) "DISABLED" else "MCP_SERVER_STATUS_STOPPED",
+                                            status = "MCP_SERVER_STATUS_UNKNOWN",
                                             isEnabled = !disabled
                                         )
                                     )
@@ -168,20 +176,21 @@ class AgyMcpManager(
                     _mcpErrorMessage.value = "无法连接 Antigravity 守护进程（$hubUrl）：$fetchError"
                 }
 
-                // If daemon RPC failed and no servers found, preserve existing cached servers if available
-                if (liveList.isEmpty() && fetchError != null && _mcpServers.value.isNotEmpty()) {
-                    Log.w("ChatViewModel", "Retaining ${_mcpServers.value.size} cached MCP servers due to fetch failure")
-                } else {
-                    // Stable alphabetical sorting by name (case-insensitive) to prevent jumping
-                    _mcpServers.value = liveList.sortedBy { it.name.lowercase() }
+                currentCoroutineContext().ensureActive()
+                check(AuthPreferences.currentHubUrl == hubUrl && AuthPreferences.currentBridgeHttpUrl == bridgeUrl) {
+                    "Hub 已切换，请刷新。"
                 }
+                _mcpServers.value = liveList.sortedBy { it.name.lowercase() }
+                return liveResult.isSuccess
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                Log.e("ChatViewModel", "loadMcpServers error: ${e.message}", e)
+                _mcpServers.value = emptyList()
                 _mcpErrorMessage.value = e.message
+                return false
             } finally {
                 _isMcpLoading.value = false
             }
-        }
     }
 
     fun refreshMcpServers(targetServer: String? = null) {
@@ -195,10 +204,14 @@ class AgyMcpManager(
                 val res = agyHubClient.refreshMcpServers(hubUrl)
                 if (res.isFailure) {
                     val err = res.exceptionOrNull()?.message ?: "刷新失败"
+                    _mcpServers.value = emptyList()
                     _mcpErrorMessage.value = "守护进程刷新出错（$hubUrl）：$err"
+                    return@launch
                 }
                 delay(600)
-                loadMcpServers()
+                if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+                loadMcpJob?.cancel()
+                if (!loadMcpServersNow()) return@launch
                 if (targetServer != null) {
                     val s = _mcpServers.value.find { it.name.equals(targetServer, ignoreCase = true) }
                     if (s != null && !s.error.isNullOrBlank()) {
@@ -227,7 +240,14 @@ class AgyMcpManager(
             val hubUrl = AuthPreferences.currentHubUrl
 
             // 1. Call daemon ToggleMcpServer
-            agyHubClient.toggleMcpServer(serverName, enabled, hubUrl)
+            val bridgeUrl = AuthPreferences.currentBridgeHttpUrl
+            val response = agyHubClient.toggleMcpServer(serverName, enabled, hubUrl)
+            if (response.isFailure || AuthPreferences.currentHubUrl != hubUrl ||
+                AuthPreferences.currentBridgeHttpUrl != bridgeUrl) {
+                _mcpErrorMessage.value = "未确认当前 Hub 的 MCP 启停结果。"
+                loadMcpServers()
+                return@launch
+            }
 
             // 2. Persist disabled state in mcp_config.json
             try {
@@ -243,18 +263,8 @@ class AgyMcpManager(
                 Log.w("ChatViewModel", "Failed to update disabled flag in mcp_config.json: ${e.message}")
             }
 
-            // 3. Update local state with stable sort
-            _mcpServers.value = _mcpServers.value.map {
-                if (it.name.equals(serverName, ignoreCase = true)) {
-                    val updatedSpec = it.spec?.copy(disabled = !enabled)
-                    it.copy(
-                        spec = updatedSpec,
-                        isEnabled = enabled,
-                        status = if (!enabled) "DISABLED" else it.status
-                    )
-                } else it
-            }.sortedBy { it.name.lowercase() }
-            _mcpStatusMessage.value = if (enabled) "Enabled '$serverName'" else "Disabled '$serverName'"
+            // Re-read the native RPC; do not fabricate a connection state.
+            loadMcpServers()
         }
     }
 

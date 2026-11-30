@@ -140,3 +140,5 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - 原生 MCP 缓存：按官方默认 CLI 数据路径只读 instructions.md 及 name/description/parameters 工具 JSON；按配置指纹及运行环境前后核对，拒绝缓存目录组件和文件符号链接，限制总大小/文件数量，非原子路径检查。仅已配置服务器可手动读取；未发现不等于无工具，缓存发现不等于连接或当前可调用。RimZ 观察 initialize 失败时旧缓存可能保留。自定义 data dir 未接入。提供独立原生 /mcp、/permissions 终端查看入口，不自动发命令，不冒充当前 ACP 会话。未构建或真机验证。
 
 - 原生 MCP 字段与权限控件：全局/当前工作区 MCP 页按服务器编辑 disabled、enabledTools、disabledTools、timeoutSeconds、stdio command/args/env/cwd、HTTP url/headers/ADC/OAuth、tools.<name>.eager/background。结构化字段写入使用单成员 patch；数组/映射在字段级 JSON 编辑，OAuth 按子键编辑，摘要隐藏认证内容，默认不写 eager；未知字段保留。原生 settings 全局权限按 deny/ask/allow 列表编辑 action(target)，新规则只校验基本语法，不实现匹配与权限裁决；保留已有未知规则。支持执行模式、工具权限、沙箱、非工作区访问、Artifact 审阅、AI Credits 设置，显式确认写入；Project/Shared 权限实际合并及编辑留给 /permissions。未构建、未运行测试或真机验收。
+
+- Hub 兼容状态：MCP 三个 RPC 改为当前 Hub 地址及同次 bridge 状态返回的 CSRF 绑定，防止旧 lazy gRPC Client 固定地址；目标变更/认证未知时失败，不重定向或套用到 ACP。Hub 返回状态与配置来源分离，配置项无实际 RPC 状态时 UNKNOWN；刷新失败不显示旧实时状态，工具列表非连接证据，启停先核对 RPC 后重新读取。不能仅凭 Hub URL 证明本机 ACP 进程或账号相同；Hub 旧持久配置写入路径仍保留，未重写其独立实现。

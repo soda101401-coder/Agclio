@@ -340,13 +340,13 @@ private fun McpSubScreen(
 
                 val statusTone = when {
                     !server.isEnabled -> DsStatusTone.NEUTRAL
-                    server.status.contains("RUNNING", ignoreCase = true) || server.status.contains("OK", ignoreCase = true) || server.tools.isNotEmpty() -> DsStatusTone.SUCCESS
+                    server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("RUNNING", "OK", "CONNECTED") -> DsStatusTone.SUCCESS
                     server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> DsStatusTone.DANGER
                     else -> DsStatusTone.WARNING
                 }
                 val statusLabel = when {
                     !server.isEnabled -> "已停用"
-                    server.status.contains("RUNNING", ignoreCase = true) || server.status.contains("OK", ignoreCase = true) || server.tools.isNotEmpty() -> "就绪"
+                    server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("RUNNING", "OK", "CONNECTED") -> "就绪"
                     server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> "错误"
                     else -> when (server.status.removePrefix("MCP_SERVER_STATUS_").uppercase()) {
                         "RUNNING" -> "运行中"
