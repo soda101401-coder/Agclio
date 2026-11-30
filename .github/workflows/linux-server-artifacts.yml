@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [staging/go-free-apk-packaging]
-    paths: ['.github/workflows/linux-server-artifacts.yml']
+    paths: ['.github/workflows/linux-server-artifacts.yml', 'native/local-bridge/smoke.py']
 permissions:
   contents: read
 jobs:

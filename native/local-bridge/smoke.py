@@ -94,6 +94,7 @@ def opencode_proxy(binary, token):
     args = ["--token-file", str(token)]
     password = token.with_name("opencode-password")
     password.write_text("fixture-password\n")
+    password.chmod(0o600)
     headers = {"X-AgABCD01234567_9QX": "1"}
     with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as upstream:
         worker = Thread(target=upstream.serve_forever)
@@ -182,6 +183,7 @@ def shutdown_during_stream(binary, token):
 
     password = token.with_name("idle-stream-password")
     password.write_text("fixture-password")
+    password.chmod(0o600)
     auth = {"X-AgABCD01234567_9QX": "1"}
     with ThreadingHTTPServer(("127.0.0.1", 0), IdleStream) as upstream:
         worker = Thread(target=upstream.serve_forever)
@@ -412,6 +414,15 @@ for line in sys.stdin:
             cli_target.mkdir(parents=True)
             (cli_target / "active").write_text("../invalid\n")
             assert subprocess.run(native_command, capture_output=True, timeout=20).returncode == 1
+            import shutil
+            fixture_cli = cli_target / "fixture" / "bin" / "codex"
+            fixture_cli.parent.mkdir(parents=True)
+            shutil.copyfile(binary, fixture_cli)
+            fixture_cli.chmod(0o700)
+            (fixture_cli.parent.parent / ".agclio-source-sha256").write_text("a" * 64 + "\n")
+            (cli_target / "active").write_text("fixture\n")
+            result = subprocess.run(native_command, capture_output=True, text=True, check=True, timeout=20)
+            assert Path(result.stdout.strip()) == fixture_cli
             assert post("/api/components/install", {"tool": "codex", "action": "invalid"})[0] == 400
             assert component_command("node", "--select=../bad", check=False).returncode != 0
             assert cli_inventory()["active"] == "v1.0.0"
@@ -541,8 +552,34 @@ def main(binary):
     print("Rust bridge smoke checks passed")
 
 
+def server_managed_lifecycle(binary):
+    """Linux service ownership is independent of Android's stdin parent pipe."""
+    with tempfile.TemporaryDirectory() as directory:
+        token = Path(directory) / "token"
+        token.write_text("Abcd01234567")
+        token.chmod(0o600)
+        auth = {"X-AgABCD01234567_9QX": "1"}
+        with start(binary, "--server-managed", "--token-file", str(token),
+                   "--home-dir", directory) as (port, process):
+            process.stdin.close()
+            assert request(port, "/api/status")[0] == 401
+            status, _, body = request(port, "/api/status", auth)
+            info = json.loads(body)
+            assert status == 200 and info["backend"] == "rust"
+            assert info["pid"] == process.pid and "server-managed-v1" in info["capabilities"]
+            status, _, body = request(port, "/api/components/inventory", auth)
+            assert status == 200 and json.loads(body)["success"]
+            assert request(port, "/api/shutdown", method="POST")[0] == 401
+            assert process.poll() is None
+            status, _, body = request(port, "/api/shutdown", auth, method="POST")
+            assert status == 200 and json.loads(body)["success"]
+            assert process.wait(timeout=3) == 0
+    print("Native server-managed lifecycle passed")
+
+
 if __name__ == "__main__":
     main(sys.argv[1])
+    server_managed_lifecycle(sys.argv[1])
     if len(sys.argv) >= 3:
         host_codex_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
     if len(sys.argv) == 4:
