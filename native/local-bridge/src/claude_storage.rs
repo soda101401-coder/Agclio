@@ -12,7 +12,7 @@ fn root(path:&FsPath)->io::Result<PathBuf>{
     if !p.is_dir(){return Err(invalid("Native directory missing"));}
     Ok(p)
 }
-fn file_bytes(path:&FsPath)->io::Result<Option<Vec<u8>>>{
+pub(super) fn file_bytes(path:&FsPath)->io::Result<Option<Vec<u8>>>{
     let f=match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(path){
         Ok(f)=>f,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(None),Err(e)=>return Err(e)
     };
@@ -21,10 +21,10 @@ fn file_bytes(path:&FsPath)->io::Result<Option<Vec<u8>>>{
     if bytes.len() as u64>LIMIT{return Err(invalid("Native data exceeds limit"));}
     Ok(Some(bytes))
 }
-fn revision(bytes:Option<&[u8]>)->String{
+pub(super) fn revision(bytes:Option<&[u8]>)->String{
     bytes.map(|v|hex::encode(Sha256::digest(v))).unwrap_or_else(||"missing".into())
 }
-fn write_revision(path:&FsPath,expected:&str,bytes:&[u8])->io::Result<String>{
+pub(super) fn write_revision(path:&FsPath,expected:&str,bytes:&[u8])->io::Result<String>{
     if bytes.len() as u64>LIMIT{return Err(invalid("Native data exceeds limit"));}
     if revision(file_bytes(path)?.as_deref())!=expected{return Err(invalid("Native file revision changed"));}
     let dir=path.parent().ok_or_else(||invalid("Native parent missing"))?;
@@ -40,7 +40,7 @@ fn write_revision(path:&FsPath,expected:&str,bytes:&[u8])->io::Result<String>{
     if result.is_err(){let _=std::fs::remove_file(&temp);}
     result
 }
-fn catalog(dir:&FsPath)->io::Result<(Value,String)>{
+pub(super) fn catalog(dir:&FsPath)->io::Result<(Value,String)>{
     let bytes=file_bytes(&dir.join("agy_providers.json"))?;
     let mut value:Value=match &bytes{
         Some(b)=>serde_json::from_slice(b)?,
@@ -186,6 +186,18 @@ async fn provider_change(State(host):State<Host>,Json(req):Json<Change>)->Respon
         }).await.map_err(|_|invalid("Provider save stopped"))?
     }).await;
     outcome(result)
+}
+pub(super) fn session_model(dir:&FsPath,id:&str)->io::Result<String>{
+    Ok(catalog(dir)?.0["sessions"][id].as_str().unwrap_or("").to_owned())
+}
+pub(super) fn set_session_model(dir:&FsPath,id:&str,model:&str)->io::Result<()>{
+    let (mut v,rev)=catalog(dir)?;
+    let sessions=v["sessions"].as_object_mut().ok_or_else(||invalid("Invalid provider associations"))?;
+    if sessions.get(id).and_then(Value::as_str).unwrap_or("")==model{return Ok(());}
+    if model.is_empty(){sessions.remove(id);}else{sessions.insert(id.into(),json!(model));}
+    let mut bytes=serde_json::to_vec_pretty(&v)?;bytes.push(b'\n');
+    write_revision(&dir.join("agy_providers.json"),&rev,&bytes)?;
+    Ok(())
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

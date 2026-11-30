@@ -110,38 +110,7 @@ object RustClaudeRuntime {
                         bindings.remove(id)
                     }
                 } else {
-                    val legacy = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-                    val uri = java.net.URI(legacy)
-                    check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost", "::1"))
-                    check(LocalServerManager.status.value is LocalServerStatus.Running)
-                    val token = AuthPreferences.currentFramedHeader
-                    val http = RuntimeBridgeHooks.fastHttpClient().newBuilder().proxy(java.net.Proxy.NO_PROXY)
-                        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
-                    val probe = Request.Builder().url("$legacy/api/claude/session-owner").header(token, "true").build()
-                    val supported = http.newCall(probe).execute().use { resp ->
-                        if (resp.code == 404) false else {
-                            check(resp.isSuccessful)
-                            JSONObject(resp.body?.string().orEmpty()).optBoolean("handoff_v1")
-                        }
-                    }
-                    // Older Go binaries retain their existing owner. Never fall
-                    // back after an actual handoff request (including timeout).
-                    if (!supported) return@withLock false
-                    check(prefs.edit().putString(id, host.generation).commit())
-                    claimedChats.add(id)
-                    val request = Request.Builder().url("$legacy/api/claude/sessions/$id/handoff")
-                        .header(token, "true").post("{}".toRequestBody("application/json".toMediaType())).build()
-                    val owner = http.newCall(request).execute().use { resp ->
-                        check(resp.isSuccessful) { "Claude Go 所有权交接失败；未发送消息。" }
-                        JSONObject(resp.body?.string().orEmpty()).optString("owner")
-                    }
-                    if (owner == "go" && marker(context, id)?.exists() == false) {
-                        check(prefs.edit().remove(id).commit())
-                        claimedChats.remove(id)
-                        return@withLock false
-                    }
-                    check(owner == "rust") { "Claude 所有权交接未确认。" }
-                    check(marker(context, id)?.isDirectory == true) { "Rust 所有权标记未确认。" }
+                    if (!claimLocked(context, host, id)) return@withLock false
                 }
                 check(marker(context, id)?.isDirectory == true) { "Rust 所有权标记未确认。" }
                 check(LocalServerManager.isCurrentRustHost(host) && selected(context) != null)
@@ -149,6 +118,43 @@ object RustClaudeRuntime {
                 true
             }
         }
+    }
+
+    private fun claimLocked(context: Context, host: RustLocalBridge.Session, id: String): Boolean {
+        val prefs = ownerPrefs(context)
+        val legacy = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        val uri = java.net.URI(legacy)
+        check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost", "::1"))
+        check(LocalServerManager.status.value is LocalServerStatus.Running)
+        val token = AuthPreferences.currentFramedHeader
+        val http = RuntimeBridgeHooks.fastHttpClient().newBuilder().proxy(java.net.Proxy.NO_PROXY)
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+        val probe = Request.Builder().url("$legacy/api/claude/session-owner").header(token, "true").build()
+        val supported = http.newCall(probe).execute().use { resp ->
+            if (resp.code == 404) false else {
+                check(resp.isSuccessful)
+                JSONObject(resp.body?.string().orEmpty()).optBoolean("handoff_v1")
+            }
+        }
+        // Older Go binaries retain their existing owner. Never fall
+        // back after an actual handoff request (including timeout).
+        if (!supported) return false
+        check(prefs.edit().putString(id, host.generation).commit())
+        claimedChats.add(id)
+        val request = Request.Builder().url("$legacy/api/claude/sessions/$id/handoff")
+            .header(token, "true").post("{}".toRequestBody("application/json".toMediaType())).build()
+        val owner = http.newCall(request).execute().use { resp ->
+            check(resp.isSuccessful) { "Claude Go 所有权交接失败；未发送消息。" }
+            JSONObject(resp.body?.string().orEmpty()).optString("owner")
+        }
+        if (owner == "go" && marker(context, id)?.exists() == false) {
+            check(prefs.edit().remove(id).commit())
+            claimedChats.remove(id)
+            return false
+        }
+        check(owner == "rust") { "Claude 所有权交接未确认。" }
+        check(marker(context, id)?.isDirectory == true) { "Rust 所有权标记未确认。" }
+        return true
     }
 
     fun chatBinding(id: String): RustClaudeSessionBinding? {
@@ -419,6 +425,25 @@ object RustClaudeRuntime {
                     "offline-history" -> {
                         val catalog = host.call("/api/local/claude/history/list", configBody)
                         host.call("/api/local/claude/history/read", historyRequest(catalog, args.getString("id")))
+                    }
+                    "rename", "delete", "fork", "rewind" -> {
+                        val id = args.getString("id")
+                        check(ownsChat(id) && marker(context, id)?.isDirectory == true)
+                        val previous = ownerPrefs(context).getString(id, null)
+                        check(previous == host.generation || previous != null && retiredHosts(context).getBoolean(previous, false)) {
+                            "Claude 原 Host 清理未确认，无法修改历史。"
+                        }
+                        val body = JSONObject().put("config_dir", config.absolutePath).put("session", id)
+                        for (key in listOf("title", "before", "new_id")) if (args.has(key)) body.put(key, args.getString(key))
+                        if (operation == "fork") {
+                            val destination = args.getString("new_id")
+                            check(!ownsChat(destination) && claimLocked(context, host, destination)) {
+                                "Claude 分叉目标所有权交接失败。"
+                            }
+                        }
+                        host.call("/api/local/claude/history/mutate/$operation", body, 30).also {
+                            if (operation == "rewind" || operation == "delete") bindings.remove(id)
+                        }
                     }
                     "archive" -> {
                         val catalog = host.call("/api/local/claude/history/list", configBody)

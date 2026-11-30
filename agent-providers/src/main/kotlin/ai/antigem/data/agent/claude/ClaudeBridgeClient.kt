@@ -147,8 +147,12 @@ class ClaudeBridgeClient(
         return get("/sessions/$sessionId/history" + if (full) "?full=1" else "")
     }
 
+    private suspend fun nativeHistoryMutation(id: String, operation: String, args: org.json.JSONObject = org.json.JSONObject()): Result<BridgeSimpleResponse>? =
+        if (!RustClaudeRuntime.ownsChat(id)) null else nativeManage<BridgeSimpleResponse>(operation, args = args.put("id", id))
+            ?: unsupportedRustMutation<BridgeSimpleResponse>(id)
+
     suspend fun rename(sessionId: String, title: String): Result<BridgeSimpleResponse> =
-        unsupportedRustMutation<BridgeSimpleResponse>(sessionId) ?: post("/sessions/$sessionId/title", ClaudeJson.encodeToString(ClaudeTitleRequest(title)))
+        nativeHistoryMutation(sessionId, "rename", org.json.JSONObject().put("title", title)) ?: post("/sessions/$sessionId/title", ClaudeJson.encodeToString(ClaudeTitleRequest(title)))
 
     /** Archives / unarchives a chat (the bridge keeps the list; the transcript is untouched). */
     suspend fun archive(sessionId: String, archived: Boolean): Result<BridgeSimpleResponse> =
@@ -160,14 +164,14 @@ class ClaudeBridgeClient(
 
     /** Cuts the chat right before the prompt [beforeUuid]; the next message continues from there. */
     suspend fun rewind(sessionId: String, beforeUuid: String): Result<BridgeSimpleResponse> =
-        unsupportedRustMutation<BridgeSimpleResponse>(sessionId) ?: post("/sessions/$sessionId/rewind", ClaudeJson.encodeToString(ClaudeRewindRequest(beforeUuid)))
+        nativeHistoryMutation(sessionId, "rewind", org.json.JSONObject().put("before", beforeUuid)) ?: post("/sessions/$sessionId/rewind", ClaudeJson.encodeToString(ClaudeRewindRequest(beforeUuid)))
 
     /** Copies the chat under [newId] (written to disk right away). */
     suspend fun fork(sessionId: String, newId: String, title: String): Result<BridgeSimpleResponse> =
-        unsupportedRustMutation<BridgeSimpleResponse>(sessionId) ?: post("/sessions/$sessionId/fork", ClaudeJson.encodeToString(ClaudeForkRequest(newId, title)))
+        nativeHistoryMutation(sessionId, "fork", org.json.JSONObject().put("new_id", newId).put("title", title)) ?: post("/sessions/$sessionId/fork", ClaudeJson.encodeToString(ClaudeForkRequest(newId, title)))
 
     suspend fun delete(sessionId: String): Result<BridgeSimpleResponse> =
-        unsupportedRustMutation<BridgeSimpleResponse>(sessionId) ?: call(Request.Builder().url(url("/sessions/$sessionId")).delete().build())
+        nativeHistoryMutation(sessionId, "delete") ?: call(Request.Builder().url(url("/sessions/$sessionId")).delete().build())
 
     suspend fun usage(refresh: Boolean = false): Result<ClaudeUsageResponse> =
         rustRead<ClaudeUsageResponse>("usage") ?: get(if (refresh) "/usage?refresh=1" else "/usage")

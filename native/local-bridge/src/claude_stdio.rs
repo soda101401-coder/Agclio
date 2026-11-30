@@ -338,11 +338,16 @@ impl Instance {
             plan.env.extend(env);
             Some(overlay)
         } else {None};
+        let pending=native_history::pending_launch(&mut plan,id)?;
         let frame = plan.frame(id,overlay.as_ref().map(|v|v.guest.as_str()))?;
         if plan.fork_from.is_some() || plan.resume_session_at.is_some() {
             native_history::validate_resume(&plan,id)?;
         }
-        let history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
+        if let Some((marker,at))=&pending {
+            if at.is_empty(){native_history::backup_first_prompt(&plan,id,marker)?;}
+        }
+        let mut history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
+        if let (Some(h),Some((marker,at)))=(&mut history,pending){h.cut=Some(at);h.rewind_marker=Some(marker);}
         let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay).await?;
         instance.attachments=plan.attachments;
         Ok(instance)
@@ -434,7 +439,19 @@ impl Instance {
         self.stream.lock().await.admit(&frame)?;
         self.notify();
         match timeout(Duration::from_secs(10), pipe.write_all(&bytes)).await {
-            Ok(Ok(())) => Ok(()),
+            Ok(Ok(())) => {
+                if frame["type"]=="user" {
+                    if let Some(path)=self.history.as_ref().and_then(|h|h.rewind_marker.as_ref()) {
+                        match std::fs::remove_file(path) {
+                            Ok(())=>{},Err(e) if e.kind()==io::ErrorKind::NotFound=>{},Err(_)=>{
+                                self.stop.send_replace(true);
+                                return Err(invalid("Claude prompt written but rewind marker cleanup failed; do not retry automatically"));
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            },
             _ => {
                 // An incomplete write has unknown outcome. Never retry a prompt or approval.
                 self.stop.send_replace(true);
@@ -716,8 +733,9 @@ async fn history(State(host): State<Host>, Path(id): Path<String>, Query(req): Q
         let live=s.live || !*instance.reaped.borrow();
         (if live && !req.full { Some(history.offset) } else { None },s.bridge_state(history.offset))
     };
+    let model_ref=history.dir.parent().and_then(FsPath::parent).and_then(|root|native_storage::session_model(root,&id).ok()).unwrap_or_default();
     match tokio::task::spawn_blocking(move || history.read(limit)).await {
-        Ok(Ok(entries))=>response(StatusCode::OK,json!({"success":true,"entries":entries,"state":state})),
+        Ok(Ok(entries))=>response(StatusCode::OK,json!({"success":true,"entries":entries,"state":state,"model_ref":model_ref})),
         _=>fail(StatusCode::CONFLICT,"Claude native transcript unreadable or exceeds preview limits"),
     }
 }
@@ -775,13 +793,13 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
 
 const MAX_HISTORY: u64 = 64 * 1024 * 1024;
 #[derive(Clone)]
-struct Transcript { dir:PathBuf, id:String, offset:u64 }
+struct Transcript { dir:PathBuf, id:String, offset:u64, cut:Option<String>, rewind_marker:Option<PathBuf> }
 impl Transcript {
     fn bind(dir:&FsPath,id:&str,resume:bool)->io::Result<Self> {
         if !dir.is_absolute() || !valid_session(id) { return Err(invalid("Invalid transcript mapping")); }
         let dir=std::fs::canonicalize(dir)?;
         if !dir.is_dir() { return Err(invalid("Claude transcript directory missing")); }
-        let mut h=Self{dir,id:id.into(),offset:0};
+        let mut h=Self{dir,id:id.into(),offset:0,cut:None,rewind_marker:None};
         match h.open() {
             Ok(file) if resume=>h.offset=file.metadata()?.len(),
             Ok(_)=>return Err(invalid("Claude session already has a transcript; resume required")),
@@ -807,11 +825,12 @@ impl Transcript {
             Err(e) if e.kind()==io::ErrorKind::NotFound && self.offset==0=>return Ok(Vec::new()),
             Err(e)=>return Err(e),
         };
-        read_transcript(file,limit,false)
+        let cut=if limit.is_some(){self.cut.as_deref()}else if self.rewind_marker.as_ref().is_some_and(|p|p.exists()){self.cut.as_deref()}else{None};
+        read_transcript_cut(file,limit,false,cut)
     }
 }
 
-fn read_transcript(file:std::fs::File,limit:Option<u64>,sidechain:bool)->io::Result<Vec<Value>> {
+fn read_transcript_cut(file:std::fs::File,limit:Option<u64>,sidechain:bool,cut:Option<&str>)->io::Result<Vec<Value>> {
         let size=limit.unwrap_or(file.metadata()?.len());
         if size>MAX_HISTORY { return Err(invalid("Claude transcript exceeds preview limit")); }
         if file.metadata()?.len()<size { return Err(invalid("Claude transcript truncated")); }
@@ -823,13 +842,16 @@ fn read_transcript(file:std::fs::File,limit:Option<u64>,sidechain:bool)->io::Res
         if bytes.last()!=Some(&b'\n') {
             bytes.truncate(bytes.iter().rposition(|b| *b==b'\n').map_or(0,|i|i+1));
         }
-        transcript_chain_mode(&bytes,sidechain)
+        transcript_chain_cut(&bytes,sidechain,cut)
 }
 
 #[cfg(test)]
 fn transcript_chain(bytes:&[u8])->io::Result<Vec<Value>> { transcript_chain_mode(bytes,false) }
 
 fn transcript_chain_mode(bytes:&[u8],sidechain:bool)->io::Result<Vec<Value>> {
+    transcript_chain_cut(bytes,sidechain,None)
+}
+fn transcript_chain_cut(bytes:&[u8],sidechain:bool,cut:Option<&str>)->io::Result<Vec<Value>> {
     struct Entry { parent:Option<String>, raw:Option<Value>, tool_result:bool }
     let mut by_id=BTreeMap::<String,Entry>::new();
     let mut order=Vec::new();
@@ -847,6 +869,11 @@ fn transcript_chain_mode(bytes:&[u8],sidechain:bool)->io::Result<Vec<Value>> {
         let tool_result=kind=="user" && v["message"]["content"].as_array().is_some_and(|a|a.iter().any(|e|e["type"]=="tool_result"));
         if !by_id.contains_key(&id) { order.push(id.clone()); }
         by_id.insert(id,Entry{parent,raw:wanted.then_some(v),tool_result});
+    }
+    if let Some(cut)=cut {
+        if cut.is_empty(){return Ok(Vec::new());}
+        if !by_id.contains_key(cut){return Err(invalid("Claude rewind checkpoint missing"));}
+        leaf=Some(cut.to_owned());
     }
     let mut ids=Vec::new();
     let mut visited=BTreeSet::new();
@@ -920,6 +947,17 @@ mod tests {
 "#;
         let history=transcript_chain(bytes).unwrap();
         assert_eq!(history.iter().map(|v|v["uuid"].as_str().unwrap()).collect::<Vec<_>>(),vec!["u","a","s","t","b"]);
+    }
+    #[test]
+    fn rewind_cut_preserves_native_parent_chain() {
+        let bytes=br#"{"uuid":"u","type":"user"}
+{"uuid":"a","parentUuid":"u","type":"assistant"}
+{"uuid":"b","parentUuid":"a","type":"user"}
+"#;
+        let cut=transcript_chain_cut(bytes,false,Some("a")).unwrap();
+        assert_eq!(cut.len(),2);
+        assert!(transcript_chain_cut(bytes,false,Some("")).unwrap().is_empty());
+        assert!(transcript_chain_cut(bytes,false,Some("missing")).is_err());
     }
     #[test]
     fn replay_window_does_not_reset_cursor() {
