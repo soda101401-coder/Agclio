@@ -32,20 +32,25 @@ import kotlinx.coroutines.delay
 @Composable
 fun LocalServerOutputDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val remote = AuthPreferences.currentRemoteMode
+    val preferences = remember(context) { AuthPreferences.getInstance(context) }
+    val remote by preferences.observeRemoteMode().collectAsState(initial = AuthPreferences.currentRemoteMode)
+    val bridgeUrl by preferences.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
+    val hubUrl by preferences.agyHubUrl.collectAsState(initial = AuthPreferences.currentHubUrl)
+    val external = remember(remote, bridgeUrl, hubUrl) { AuthPreferences.isRemoteEndpoint() }
+    val local = !external
     val remoteStatus by LocalServerManager.status.collectAsState()
     val hostStatus by LocalServerManager.rustHostStatus.collectAsState()
     val hub by LocalServerManager.agyHubPreviewStatus.collectAsState()
-    val status = if (remote) remoteStatus else hostStatus
+    val status = if (external) remoteStatus else hostStatus
     val remoteLog by RemoteServerManager.log.collectAsState()
     val sshState by RemoteServerManager.sshState.collectAsState()
     val connection = LocalServerManager.rustHostConnection()
-    var inventory by remember(remote, connection.generation) { mutableStateOf<NativeServiceInventory?>(null) }
-    var confirmStop by remember(remote, connection.generation) { mutableStateOf(false) }
-    LaunchedEffect(remote, hostStatus, connection.generation) {
+    var inventory by remember(local, connection.generation) { mutableStateOf<NativeServiceInventory?>(null) }
+    var confirmStop by remember(local, connection.generation) { mutableStateOf(false) }
+    LaunchedEffect(remote, local, bridgeUrl, hubUrl, hostStatus, connection.generation) {
         while (true) {
             if (remote) RemoteServerManager.refreshLog(context)
-            else {
+            else if (local) {
                 val result = LocalServerManager.nativeServiceInventory()
                 ensureActive()
                 inventory = result
@@ -63,6 +68,7 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
     }
     val observed = inventory?.takeIf { it.hostGeneration != null && it.hostGeneration == connection.generation }
     val content = if (remote) remoteLog.ifBlank { "SSH：${sshState.message}\n\n还没有日志。" }
+    else if (!local) "当前连接为外部服务，不能使用本地宿主控制。"
     else buildString {
         appendLine("Rust Bridge · $statusText")
         connection.generation?.let { appendLine("宿主代次：$it") }
@@ -94,8 +100,9 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                     }
                     Column(Modifier.weight(1f)) {
                         Text(if (remote) stringResource(R.string.local_server_output_dialog_server_logs_ssh)
-                            else "本地运行服务", style = AntiGemDesign.typography.rowTitle)
-                        DsStatusPill(label = if (status is LocalServerStatus.Error) "错误" else statusText, tone = tone, lifecycleDot = true)
+                            else if (local) "本地运行服务" else "外部服务", style = AntiGemDesign.typography.rowTitle)
+                        DsStatusPill(label = if (!local && !remote) "外部连接" else if (status is LocalServerStatus.Error) "错误" else statusText,
+                            tone = if (!local && !remote) DsStatusTone.NEUTRAL else tone, lifecycleDot = true)
                     }
                     DsIconButton(icon = DsRoundedIcons.Copy,
                         label = stringResource(R.string.local_server_output_dialog_copy_log),
@@ -104,15 +111,17 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                                 as? android.content.ClipboardManager
                             clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Service diagnostics", content))
                         }, modifier = Modifier.size(AntiGemDesign.sizes.touchTarget))
-                    if (status is LocalServerStatus.Running || status is LocalServerStatus.Starting) {
+                    if ((local || remote) && (status is LocalServerStatus.Running || status is LocalServerStatus.Starting)) {
                         DsIconButton(icon = DsRoundedIcons.Stop,
                             label = stringResource(R.string.local_server_output_dialog_stop_server),
-                            onClick = { if (remote) LocalServerManager.stopServer() else confirmStop = true },
+                            onClick = { if (remote && AuthPreferences.currentRemoteMode) LocalServerManager.stopServer()
+                                else if (local && !AuthPreferences.isRemoteEndpoint()) confirmStop = true },
                             modifier = Modifier.size(AntiGemDesign.sizes.touchTarget), tint = AppColors.danger)
-                    } else {
+                    } else if (local || remote) {
                         DsIconButton(icon = DsRoundedIcons.Play,
                             label = stringResource(R.string.local_server_output_dialog_start_server),
-                            onClick = { if (remote) LocalServerManager.restartServer(context) else LocalServerManager.startRustHost(context) },
+                            onClick = { if (remote && AuthPreferences.currentRemoteMode) LocalServerManager.restartServer(context)
+                                else if (local && !AuthPreferences.isRemoteEndpoint()) LocalServerManager.startRustHost(context) },
                             enabled = status !is LocalServerStatus.Stopping,
                             modifier = Modifier.size(AntiGemDesign.sizes.touchTarget))
                     }
@@ -131,6 +140,8 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                             }
                         }
                     }
+                } else if (!local) {
+                    DsHintBanner(text = content)
                 } else {
                     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
@@ -169,13 +180,14 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
             }
         }
     }
-    if (confirmStop && !remote) DsConfirmDialog(title = "停止本地运行服务",
+    if (confirmStop && local) DsConfirmDialog(title = "停止本地运行服务",
         message = "停止 Rust 宿主及其受管服务可能中断正在运行的任务，请先结束任务。",
         confirmLabel = "停止", dismissLabel = "取消", destructive = true,
         confirmEnabled = status is LocalServerStatus.Running || status is LocalServerStatus.Starting,
         onDismiss = { confirmStop = false }, onConfirm = {
             confirmStop = false
-            if (status is LocalServerStatus.Running || status is LocalServerStatus.Starting) LocalServerManager.stopRustHost()
+            if (!AuthPreferences.isRemoteEndpoint() && connection.generation == LocalServerManager.rustHostConnection().generation &&
+                (status is LocalServerStatus.Running || status is LocalServerStatus.Starting)) LocalServerManager.stopRustHost()
         })
 }
 

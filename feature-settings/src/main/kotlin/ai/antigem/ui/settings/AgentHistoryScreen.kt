@@ -32,6 +32,7 @@ import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.label
+import ai.antigem.ui.components.observedPersistenceStorageScope
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -61,7 +62,14 @@ private const val HISTORY_EDIT_LIMIT = 300_000
  */
 @Composable
 fun AgentHistoryScreen() {
-    val storageScope = remember { MemoryBridgeClient.storageScope() }
+    val storageScope = observedPersistenceStorageScope()
+    key(storageScope) {
+        AgentHistoryScopedScreen(storageScope)
+    }
+}
+
+@Composable
+private fun AgentHistoryScopedScreen(storageScope: String) {
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val scope = rememberCoroutineScope()
@@ -88,12 +96,12 @@ fun AgentHistoryScreen() {
     val archiveFailure = stringResource(R.string.agclio_history_archive_failed)
     val archiveDone = stringResource(R.string.agclio_history_export_complete)
     val archiveLocked = archiveBusy || archivePicking || pendingImport != null || clearing || confirmClear || open != null
-    val historyReady = !loading && loadError == null
+    val historyReady = !loading && loadError == null && storageScope == MemoryBridgeClient.storageScope()
     val exportArchive = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         archivePicking = false
         val payload = archiveExportText
         archiveExportText = null
-        if (uri != null && payload != null) {
+        if (uri != null && payload != null && storageScope == MemoryBridgeClient.storageScope()) {
             archiveBusy = true
             scope.launch {
                 try {
@@ -111,7 +119,7 @@ fun AgentHistoryScreen() {
     }
     val importArchive = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         archivePicking = false
-        pendingImport = uri
+        pendingImport = uri.takeIf { storageScope == MemoryBridgeClient.storageScope() }
     }
 
     LaunchedEffect(changes, reload) {

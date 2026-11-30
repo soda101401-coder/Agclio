@@ -79,10 +79,7 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
  */
 @Composable
 fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (() -> Unit)? = null, onOpenCodexMemory: (() -> Unit)? = null) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    val storageScope = remember(runtime.id) { MemoryBridgeClient.storageScope() }
+    val storageScope = ai.antigem.ui.components.observedPersistenceStorageScope()
     key(storageScope) {
         AgentMemoryScopedScreen(storageScope, onOpenHistory, onOpenClaudeMemory, onOpenCodexMemory)
     }

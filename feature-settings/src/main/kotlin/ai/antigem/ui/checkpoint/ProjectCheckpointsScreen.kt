@@ -53,6 +53,9 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.label
+import ai.antigem.ui.components.observedPersistenceStorageScope
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
@@ -72,8 +75,15 @@ import ai.antigem.ui.designsystem.DsEmptyStateKind
  */
 @Composable
 fun ProjectCheckpointsScreen(onBack: () -> Unit) {
+    val storage = observedPersistenceStorageScope()
+    key(storage) {
+        ProjectCheckpointsScopedScreen(storage, onBack)
+    }
+}
+
+@Composable
+private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val storage = remember { ProjectCheckpoints.storageScope() }
     val settings by ProjectCheckpoints.settings.collectAsState()
     val changes by ProjectCheckpoints.changes.collectAsState()
     var projects by remember { mutableStateOf<List<CheckpointProjectInfo>?>(null) }
@@ -158,7 +168,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                         Triple(CheckpointSettings.MODE_SELECTED, stringResource(R.string.workspace_checkpoint_selected), stringResource(R.string.workspace_checkpoint_selected_summary)),
                         Triple(CheckpointSettings.MODE_ALL, stringResource(R.string.workspace_checkpoint_all), stringResource(R.string.workspace_checkpoint_all_summary))
                     )
-                    SettingsRadioGroup(
+                    if (s != null) SettingsRadioGroup(
                         options = policies,
                         selected = policies.firstOrNull { it.first == mode } ?: policies.first(),
                         title = { it.second },
@@ -239,8 +249,8 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                                 val p = list[index]
                                 ProjectCard(
                                         p = p,
-                                        mode = mode,
-                                        onToggle = { on -> scope.launch { ProjectCheckpoints.setDecision(p.path, if (on) "on" else "off", storage).onFailure(::toastError) } },
+                                        mode = s?.mode,
+                                        onToggle = { on -> if (s != null) scope.launch { ProjectCheckpoints.setDecision(p.path, if (on) "on" else "off", storage).onFailure(::toastError) } },
                                         onHistory = { historyFor = p },
                                         onClean = { cleanFor = p },
                                         onDeleteAll = { deleteAllFor = p }
@@ -334,13 +344,14 @@ private fun ChoiceRow(title: String, current: Int, options: List<Pair<Int, Strin
 
 @Composable
 private fun ProjectCard(
-    p: CheckpointProjectInfo, mode: String,
+    p: CheckpointProjectInfo, mode: String?,
     onToggle: (Boolean) -> Unit, onHistory: () -> Unit, onClean: () -> Unit, onDeleteAll: () -> Unit
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val (status, color) = when {
-        p.tracked -> "正在保存检查点" to AppColors.success
         !p.exists -> "找不到文件夹" to AppColors.danger
+        mode == null -> "检查点设置未确认" to AppColors.warning
+        p.tracked -> "正在保存检查点" to AppColors.success
         mode == CheckpointSettings.MODE_OFF -> "检查点已关闭" to muted
         !p.isGit -> "不是 git 仓库" to AppColors.warning
         else -> "此项目已关闭" to muted
@@ -359,22 +370,23 @@ private fun ProjectCard(
                 Text(p.name, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(p.path, fontSize = 11.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            SettingsSwitch(checked = switchOn, enabled = mode != CheckpointSettings.MODE_OFF && p.exists, onCheckedChange = onToggle)
+            if (mode != null) SettingsSwitch(checked = switchOn, enabled = mode != CheckpointSettings.MODE_OFF && p.exists, onCheckedChange = onToggle)
         }
         Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(color))
-            Spacer(Modifier.width(6.dp))
-            Text(status, fontSize = 12.sp, color = color, fontWeight = FontWeight.Medium)
-            if (p.hasData) {
-                Text(
-                    "  ·  ${p.count} 个检查点 · ${formatBytes(p.sizeBytes)}" +
-                        if (p.lastTime > 0) " · ${formatCheckpointTime(p.lastTime)}" else "",
-                    fontSize = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-            }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            DsStatusPill(label = status, tone = when (color) {
+                AppColors.success -> DsStatusTone.SUCCESS
+                AppColors.danger -> DsStatusTone.DANGER
+                AppColors.warning -> DsStatusTone.WARNING
+                else -> DsStatusTone.NEUTRAL
+            })
+            if (p.hasData) Text(
+                "${p.count} 个检查点 · ${formatBytes(p.sizeBytes)}" +
+                    if (p.lastTime > 0) " · ${formatCheckpointTime(p.lastTime)}" else "",
+                style = MaterialTheme.typography.bodySmall, color = muted
+            )
         }
-        if (!p.isGit && p.exists && mode != CheckpointSettings.MODE_OFF) {
+        if (!p.isGit && p.exists && mode != null && mode != CheckpointSettings.MODE_OFF) {
             Spacer(Modifier.height(4.dp))
             Text(stringResource(R.string.project_checkpoints_screen_run_git_init_in_this_folder_to), fontSize = 11.5.sp, color = muted)
         }

@@ -11,7 +11,6 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.ensureActive
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.theme.AntiGemDesign
@@ -117,11 +116,8 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     val key = remember(body) { MemoryBridgeClient.blockKey(body) }
     val enabled by AgentMemory.enabled.collectAsState()
     val changes by AgentMemory.changes.collectAsState()
-    val context = LocalContext.current
-    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    val storageScope = remember(key) { MemoryBridgeClient.storageScope() }
-    val currentScope = remember(runtime.id, changes) { MemoryBridgeClient.storageScope() }
+    val currentScope = observedPersistenceStorageScope()
+    val storageScope = remember(key) { currentScope }
     val scopeMatches = storageScope == currentScope && MemoryBridgeClient.canUndoLegacyBlock(storageScope)
     var status by remember(key) { mutableStateOf<MemoryBridgeClient.Applied?>(null) }
     var asked by remember(key) { mutableStateOf(false) }
