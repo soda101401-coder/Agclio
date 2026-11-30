@@ -143,6 +143,13 @@ class CodexChatBackend(
 
     private val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
     override val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
+    data class NativeServiceTier(val id: String, val name: String, val description: String)
+    data class NativeServiceTierChoice(val conversationId: String, val modelId: String, val tierId: String)
+    private val _nativeServiceTiers = MutableStateFlow<Map<String, List<NativeServiceTier>>>(emptyMap())
+    val nativeServiceTiers: StateFlow<Map<String, List<NativeServiceTier>>> = _nativeServiceTiers.asStateFlow()
+    private val _nativeServiceTierChoice = MutableStateFlow<NativeServiceTierChoice?>(null)
+    val nativeServiceTierChoice: StateFlow<NativeServiceTierChoice?> = _nativeServiceTierChoice.asStateFlow()
+
     private val _modelsError = MutableStateFlow<String?>(null)
     val modelsError: StateFlow<String?> = _modelsError.asStateFlow()
     private val _isRefreshingModels = MutableStateFlow(false)
@@ -297,6 +304,8 @@ class CodexChatBackend(
 
     /** Leaves the chat on screen (another agent's chat opens). */
     override fun detach() {
+        _nativeServiceTierChoice.value = null
+        _nativeServiceTiers.value = emptyMap()
         wantedId = null
         _isStreaming.value = false
         _isLoadingConversation.value = false
@@ -580,6 +589,7 @@ class CodexChatBackend(
                             )
                         }
                         _availableModels.value = list
+                        refreshNativeServiceTiers(raw)
                         _modelsError.value = if (list.isEmpty()) "没有可用的模型：请在 设置 → Codex 里登录 Codex。" else null
                         val cur = _selectedModelId.value
                         if (cur.isBlank() || list.none { it.id == cur }) {
@@ -591,7 +601,10 @@ class CodexChatBackend(
                         }
                         syncEfforts()
                     }
-                    .onFailure { _modelsError.value = it.message }
+                    .onFailure {
+                        _nativeServiceTiers.value = emptyMap()
+                        _modelsError.value = it.message
+                    }
             } finally {
                 _isRefreshingModels.value = false
             }
@@ -687,6 +700,7 @@ class CodexChatBackend(
     // ------------------------------------------------------------------ AgentChatBackend
 
     override fun startNewChat() {
+        _nativeServiceTierChoice.value = null
         val id = "codex-new-" + UUID.randomUUID()
         _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } }
             ?: _availableModels.value.firstOrNull { it.isDefault }?.id ?: _selectedModelId.value
@@ -781,6 +795,7 @@ class CodexChatBackend(
     }
 
     override fun selectConversation(id: String) {
+        _nativeServiceTierChoice.value = null
         val conv = _conversations.value.find { it.id == id }
             ?: Conversation(id = id, title = "Codex 聊天", sessionId = id, agent = AgentKind.CODEX)
         store.currentConversation.value = conv
@@ -898,6 +913,9 @@ class CodexChatBackend(
             val busy = !isNew && transcript.isTurnActive
             // Freeze the user's permission choice across thread/start and turn/start.
             val requestedMode = prefs.permissionMode.value
+            val requestedTier = _nativeServiceTierChoice.value?.takeIf {
+                it.conversationId == conv.id && it.modelId == _selectedModelId.value
+            }
             val notes = mutableListOf<String>()
             val inputs = mutableListOf<JsonObject>()
             for (a in atts) attachmentInput(a, workspacePath(updated).orEmpty(), inputs, notes)
@@ -963,9 +981,12 @@ class CodexChatBackend(
                 _effort.value.takeIf { it.isNotBlank() }?.let { put("effort", it) }
                 // the model's thinking comes as a summary only when asked for: the chat shows it as the thinking block
                 put("summary", "detailed")
+                requestedTier?.let { put("serviceTierForTurn", it.tierId) }
                 CodexPreferences.putPermissionParams(this, mode, forTurn = true)
                 collaborationMode()?.let { put("collaborationMode", it) }
             })
+            if (r.isSuccess && requestedTier != null)
+                _nativeServiceTierChoice.compareAndSet(requestedTier, null)
             if (r.isFailure) fail(clientId, "Codex 没有接收这条消息", r.exceptionOrNull())
             // the chat knows the message by its turn id once Codex has it
             else if (checkpoint != null) r.getOrNull().obj().o("turn").str("id")?.let { turnId ->
@@ -1143,11 +1164,56 @@ class CodexChatBackend(
     // ------------------------------------------------------------------ chat controls
 
     override fun selectModel(modelId: String) {
+        if (_selectedModelId.value != modelId) _nativeServiceTierChoice.value = null
         _selectedModelId.value = modelId
         prefs.setModel(modelId)
         syncEfforts()
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
         store.currentConversation.value = conv.copy(modelId = modelId)
+    }
+
+    /** Match official TUI catalog/feature/managed-policy constraints; no automatic paid-tier selection. */
+    private suspend fun refreshNativeServiceTiers(models: List<JsonObject>) {
+        val advertised = models.filter { it.a("serviceTiers") != null }
+        if (advertised.isEmpty()) {
+            _nativeServiceTiers.value = emptyMap()
+            return
+        }
+        val flags = nativeFeatures().getOrNull()?.associate { it.name to it.enabled }
+        val policy = client.rpc("configRequirements/read")
+        if (policy.isFailure || flags == null) {
+            _nativeServiceTiers.value = emptyMap()
+            return
+        }
+        val response = policy.getOrThrow().obj()
+        val required = response.o("requirements").o("featureRequirements")
+        val fast = flags["fast_mode"] == true && required.str("fast_mode") != "false"
+        val ultra = flags["ultrafast_mode"] == true && required.str("ultrafast_mode") != "false" &&
+            (response.str("supportsIndependentSpeedModes") == "true" || required.str("fast_mode") != "false")
+        _nativeServiceTiers.value = advertised.mapNotNull { model ->
+            val id = model.str("id") ?: return@mapNotNull null
+            val tiers = model.a("serviceTiers").orEmpty().mapNotNull { item ->
+                val raw = item.obj()
+                val tier = raw.str("id") ?: return@mapNotNull null
+                val allowed = when (tier) { "flex" -> true; "ultrafast" -> ultra; else -> fast }
+                if (!allowed || tier == "default") null else NativeServiceTier(tier,
+                    raw.str("name") ?: tier, raw.str("description").orEmpty())
+            }.distinctBy { it.id }
+            id to tiers
+        }.toMap()
+    }
+
+    /** One explicit manual turn, scoped to this conversation and model. Null follows server defaults. */
+    fun selectNativeServiceTier(tier: String?) {
+        if (tier == null) {
+            _nativeServiceTierChoice.value = null
+            return
+        }
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
+        val model = _selectedModelId.value
+        val options = _nativeServiceTiers.value[model] ?: return
+        if (tier != "default" && options.none { it.id == tier }) return
+        _nativeServiceTierChoice.value = NativeServiceTierChoice(conv.id, model, tier)
     }
 
     /** Switches the model of any chat (open or not); applies to its next message. */
