@@ -252,16 +252,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         acp: (ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T,
     ): StateFlow<T> {
         val nativeFlows = listOf(agy, claude, openCode, codex)
-        return store.currentConversation.flatMapLatest { conversation ->
-            val id = conversation?.id
+        return store.currentConversation.map { conversation ->
+            // Native flows already follow their own focused chat. Only a change of
+            // owner, native backend or ACP session requires a new subscription.
+            val owner = backendRegistry.ownerOf(conversation)
+            Triple(owner, backendRegistry.nativeIndex(conversation?.agent),
+                conversation?.id?.takeIf { owner == AgentBackendRegistry.Owner.ACP })
+        }.distinctUntilChanged().flatMapLatest { (owner, index, id) ->
             when {
-                conversation?.acpProvider != null && id != null ->
+                owner == AgentBackendRegistry.Owner.ACP ->
                     acpBackend.sessions.map { sessions ->
-                        val session = sessions[id]
+                        val session = id?.let(sessions::get)
                         if (session != null) acp(session) else acpFallback
                     }
-                conversation?.paseo == true && paseo != null -> paseo
-                else -> nativeFlows[backendRegistry.nativeIndex(conversation?.agent)]
+                owner == AgentBackendRegistry.Owner.PASEO && paseo != null -> paseo
+                else -> nativeFlows[index]
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, agy.value)
     }
@@ -1067,8 +1072,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     /** Messages sent while the agent was working, waiting to be delivered (queued-messages card). */
     val queuedMessages = routed(agyBackend.queuedMessages, claudeBackend.queuedMessages, noQueued, codexBackend.queuedMessages, paseoBackend.queuedMessages, acpFallback = emptyList(), acp = { emptyList() })
-    fun sendQueuedNow(id: String) { if (isAcpActive) return; if (isCodexActive) codexBackend.sendQueuedNow(id) else if (isClaudeActive) claudeBackend.sendQueuedNow(id) else if (!isOpenCodeActive) agyBackend.sendQueuedNow(id) }
-    fun deleteQueued(id: String) { if (isAcpActive) return; if (isCodexActive) codexBackend.deleteQueued(id) else if (!isClaudeActive && !isOpenCodeActive) agyBackend.deleteQueued(id) }
+    fun sendQueuedNow(id: String) { if (isAcpActive || isPaseoActive) return; if (isCodexActive) codexBackend.sendQueuedNow(id) else if (isClaudeActive) claudeBackend.sendQueuedNow(id) else if (!isOpenCodeActive) agyBackend.sendQueuedNow(id) }
+    fun deleteQueued(id: String) { if (isAcpActive || isPaseoActive) return; if (isCodexActive) codexBackend.deleteQueued(id) else if (!isClaudeActive && !isOpenCodeActive) agyBackend.deleteQueued(id) }
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {
         if (isAcpActive) { refreshChatControlQuota(); return }
         if (isCodexActive) {
@@ -1087,7 +1092,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun rejectTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String? = null) = if (isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.rejectTool(toolCall, reason) else if (isOpenCodeActive) openCodeBackend.rejectTool(toolCall, reason) else if (isClaudeActive) claudeBackend.rejectTool(toolCall, reason) else agyBackend.rejectTerminalTool(toolCall, messageId, reason)
     fun approveAllPendingTools(list: List<PendingToolApproval>) = if (isAcpActive || isPaseoActive) Unit else if (isCodexActive) list.forEach { codexBackend.approveTool(it.toolCall) } else if (isOpenCodeActive) list.forEach { openCodeBackend.approveTool(it.toolCall) } else if (isClaudeActive) list.forEach { claudeBackend.approveTool(it.toolCall) } else agyBackend.approveAllPendingTools(list)
     fun rejectAllPendingTools(list: List<PendingToolApproval>, reason: String? = null) = if (isAcpActive || isPaseoActive) Unit else if (isCodexActive) list.forEach { codexBackend.rejectTool(it.toolCall, reason) } else if (isOpenCodeActive) list.forEach { openCodeBackend.rejectTool(it.toolCall, reason) } else if (isClaudeActive) list.forEach { claudeBackend.rejectTool(it.toolCall, reason) } else agyBackend.rejectAllPendingTools(list, reason)
-    fun terminateRunningTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) = if (isAcpActive) stopStreaming() else if (isCodexActive) codexBackend.stopStreaming() else if (isOpenCodeActive) openCodeBackend.stopStreaming() else if (isClaudeActive) claudeBackend.stopStreaming() else agyBackend.terminateRunningTerminalTool(toolCall, messageId)
+    fun terminateRunningTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) =
+        if (isAcpActive || isPaseoActive || isCodexActive || isOpenCodeActive || isClaudeActive) stopStreaming()
+        else agyBackend.terminateRunningTerminalTool(toolCall, messageId)
     fun proceedAfterTermination(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, userInstructions: String?) {
         if (isAcpActive || isPaseoActive || isClaudeActive || isOpenCodeActive || isCodexActive) {
             store.terminatedToolDialog.value = null
