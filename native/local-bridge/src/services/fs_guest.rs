@@ -4,7 +4,7 @@ use super::{fs::{FsState, FsItemNode, node_from_path, guess_mime},
     fs_archive,
     fs_stream::{open_regular, stream_file, parent_and_name},
     mcp_memory::{SharedStoreState, persistence_scope::with_memory_scope}};
-use axum::{extract::{Query, State, Path as Route}, http::HeaderMap, response::Response, Json};
+use axum::{body::Body, extract::{Query, State, Path as Route}, http::HeaderMap, response::Response, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{fs::{self, File}, io, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{PermissionsExt, MetadataExt}}},
@@ -367,6 +367,46 @@ fn mutate_home(state:&FsState,headers:&HeaderMap,termux:bool,op:&str,mut body:Va
         map_result(&mut result,root,prefix);
         Ok(result)
     })
+}
+pub async fn upload(State(state):State<FsState>,Query(q):Query<super::fs_stream::UploadQuery>,headers:HeaderMap,body:Body)->Response{
+    upload_home(state,q,headers,body,false).await
+}
+pub async fn upload_termux(State(state):State<FsState>,Query(q):Query<super::fs_stream::UploadQuery>,headers:HeaderMap,body:Body)->Response{
+    upload_home(state,q,headers,body,true).await
+}
+async fn upload_home(state:FsState,mut q:super::fs_stream::UploadQuery,headers:HeaderMap,body:Body,termux:bool)->Response{
+    // Keep the existing process-scoped POSIX lease and mutex on one blocking
+    // worker for the complete streaming upload. Dropping the HTTP future
+    // closes the cancellation channel, dropping the pending upload before
+    // the worker releases the lease.
+    let runtime=tokio::runtime::Handle::current();
+    let (cancel,mut cancelled)=tokio::sync::oneshot::channel::<()>();
+    let result=tokio::task::spawn_blocking(move||{
+        if system_scope(&headers)?.is_some(){return Err(bad("system directories are read-only"));}
+        read_scope(&state,&headers,termux,|root,prefix|{
+            q.path=writable_path(root,prefix,&q.path,false)?.to_str().ok_or_else(||bad("invalid upload path"))?.to_owned();
+            let upload_headers=headers.clone();
+            runtime.block_on(async {
+                tokio::select! {
+                    biased;
+                    _ = &mut cancelled => Err(io::Error::new(io::ErrorKind::Interrupted,"upload cancelled")),
+                    response = super::fs_stream::upload_under(root,Some(prefix),q,upload_headers,body,|p|validate_destination(root,prefix,p)) => Ok(response),
+                }
+            })
+        })
+    }).await;
+    drop(cancel);
+    match result {
+        Ok(Ok(response))=>response,
+        Ok(Err(e))=>result_response(Err(e)),
+        Err(e)=>result_response(Err(io::Error::other(e.to_string()))),
+    }
+}
+pub async fn save_ide(State(state):State<FsState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    write_home(state,"ide-save".into(),headers,body,false).await
+}
+pub async fn save_ide_termux(State(state):State<FsState>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    write_home(state,"ide-save".into(),headers,body,true).await
 }
 pub async fn write(State(state):State<FsState>,Route(op):Route<String>,headers:HeaderMap,Json(body):Json<Value>)->Response{
     write_home(state,op,headers,body,false).await

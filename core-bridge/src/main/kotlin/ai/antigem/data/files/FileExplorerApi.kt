@@ -415,7 +415,9 @@ object FileExplorerApi {
         targetPath: String,
         conflict: String = "rename",
         onProgress: (Long) -> Unit = {}
-    ): FsResult = withContext(Dispatchers.IO) {
+    ): FsResult {
+        val marker = ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(targetPath))
+        return withContext(Dispatchers.IO) {
         val job = coroutineContext[kotlinx.coroutines.Job]
         val body = object : RequestBody() {
             override fun contentType() = OCTET
@@ -437,7 +439,8 @@ object FileExplorerApi {
             }
         }
         try {
-            val req = Request.Builder().url("$base/api/fs/upload?path=${enc(targetPath)}&conflict=$conflict").post(body).build()
+            val req = Request.Builder().url("$base/api/fs/upload?path=${enc(targetPath)}&conflict=$conflict")
+                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }.post(body).build()
             val call = transferClient.newCall(req)
             suspendCancellableCoroutine { cont ->
                 cont.invokeOnCancellation { call.cancel() }
@@ -462,6 +465,7 @@ object FileExplorerApi {
             throw e
         } catch (e: Exception) {
             FsResult(false, error = e.message ?: "上传失败")
+        }
         }
     }
 

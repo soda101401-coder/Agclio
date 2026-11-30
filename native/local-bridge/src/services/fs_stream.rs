@@ -188,7 +188,7 @@ impl Pending {
 
 #[derive(Deserialize)]
 pub struct UploadQuery {
-    path: String,
+    pub(super) path: String,
     #[serde(default = "default_conflict")]
     conflict: String,
 }
@@ -226,12 +226,20 @@ fn upload_parent(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CStri
 }
 
 pub async fn upload(State(state): State<FsState>, Query(q): Query<UploadQuery>, headers: HeaderMap, body: Body) -> Response {
+    upload_under(&state.projects_dir, None, q, headers, body, |_| Ok(())).await
+}
+
+pub(super) async fn upload_under(root: &Path, prefix: Option<&Path>, q: UploadQuery, headers: HeaderMap, body: Body,
+    validate_target: impl Fn(&Path) -> io::Result<()>) -> Response {
     if !matches!(q.conflict.as_str(), "rename" | "overwrite" | "fail") {
         return fail(StatusCode::BAD_REQUEST, "invalid conflict policy");
     }
     let expected = headers.get(header::CONTENT_LENGTH).and_then(|h| h.to_str().ok()).and_then(|h| h.parse::<u64>().ok());
     if expected.is_some_and(|n| n > MAX_UPLOAD) { return fail(StatusCode::PAYLOAD_TOO_LARGE, "upload exceeds limit"); }
-    let (dir, shown, name) = match upload_parent(&state.projects_dir, Path::new(&q.path)) {
+    let target = Path::new(&q.path);
+    if let Err(e) = validate_target(target) { return fail(StatusCode::BAD_REQUEST, &e.to_string()); }
+    let parent = if prefix.is_some() { parent_and_name(root, target) } else { upload_parent(root, target) };
+    let (dir, shown, name) = match parent {
         Ok(v) => v,
         Err(e) => return fail(StatusCode::BAD_REQUEST, &e.to_string()),
     };
@@ -255,6 +263,9 @@ pub async fn upload(State(state): State<FsState>, Query(q): Query<UploadQuery>, 
     if let Err(e) = file.sync_all().await { return fail(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()); }
     drop(file);
     let mut published = name;
+    if let Err(e) = validate_target(&shown.join(OsStr::from_bytes(published.as_bytes()))) {
+        return fail(StatusCode::BAD_REQUEST, &e.to_string());
+    }
     let result = match q.conflict.as_str() {
         "overwrite" => pending.replace(&published),
         "fail" => pending.link(&published),
@@ -266,6 +277,9 @@ pub async fn upload(State(state): State<FsState>, Query(q): Query<UploadQuery>, 
             for i in 2..=10_000 {
                 if !matches!(&result, Err(e) if e.kind() == io::ErrorKind::AlreadyExists) { break; }
                 published = CString::new(format!("{stem} ({i}){extension}")).unwrap();
+                if let Err(e) = validate_target(&shown.join(OsStr::from_bytes(published.as_bytes()))) {
+                    return fail(StatusCode::BAD_REQUEST, &e.to_string());
+                }
                 result = pending.link(&published);
             }
             result
@@ -276,5 +290,11 @@ pub async fn upload(State(state): State<FsState>, Query(q): Query<UploadQuery>, 
         return fail(status, &e.to_string());
     }
     let path = shown.join(OsStr::from_bytes(published.as_bytes()));
-    Json(json!({"success": true, "path": path.to_string_lossy(), "size": total})).into_response()
+    let displayed = if let Some(prefix) = prefix {
+        match path.strip_prefix(root) {
+            Ok(rel) => prefix.join(rel),
+            Err(_) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "upload destination outside HOME"),
+        }
+    } else { path };
+    Json(json!({"success": true, "path": displayed.to_string_lossy(), "size": total})).into_response()
 }

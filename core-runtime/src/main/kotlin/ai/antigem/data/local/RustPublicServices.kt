@@ -384,7 +384,7 @@ object RustPublicServices {
         if (operation != "roots" && (input == null || input != prefix && !input.startsWith(prefix + "/"))) {
             throw IOException("Linux 文件所属环境已切换，请重新打开文件管理器。")
         }
-        val mutation = request.method == "POST" && operation in homeMutations && systemScope == null
+        val mutation = request.method == "POST" && (operation in homeMutations || operation == "upload") && systemScope == null
         if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list","ide-read")))
             throw IOException("此 Linux 文件范围不支持该操作。")
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
@@ -443,7 +443,7 @@ object RustPublicServices {
     }
 
     private fun termuxHomeRoute(context: Context, request: Request, operation: String, input: String?): Request {
-        val mutation = request.method == "POST" && operation in homeMutations
+        val mutation = request.method == "POST" && (operation in homeMutations || operation == "upload")
         if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw","archive-list","ide-read")))
             throw IOException("此 Termux 文件范围不支持该操作。")
         val root = termuxHomeRoot(context)
@@ -518,6 +518,18 @@ object RustPublicServices {
         val path = request.url.encodedPath
         val inputPath = request.url.queryParameter("dir") ?: request.url.queryParameter("path")
         val homeMarker = request.header("X-Agclio-Home-Mutation")
+        if (homeMarker != null && path == "/api/fs/upload" && request.method == "POST") {
+            val input = inputPath ?: throw IOException("缺少上传路径。")
+            val clean = request.newBuilder().removeHeader("X-Agclio-Home-Mutation").build()
+            return when (homeMarker) {
+                "guest" -> guestExplorerRoute(context, clean, "upload", input)
+                "termux" -> {
+                    if (!isReadOnlyTermuxPath(input)) throw IOException("Termux HOME 环境已切换。")
+                    termuxHomeRoute(context, clean, "upload", input)
+                }
+                else -> throw IOException("无效 HOME 范围。")
+            }
+        }
         if (homeMarker != null) return scopedHomeMutation(context, request, path.removePrefix("/api/fs/"), homeMarker)
         if (request.method in setOf("GET", "HEAD") &&
             (inputPath?.startsWith("/@agclio-guest/") == true ||
