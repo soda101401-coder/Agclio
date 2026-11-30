@@ -58,7 +58,7 @@ class AgyProjectService {
     suspend fun fetchAllSkills(hubUrl: String = AuthPreferences.currentHubUrl): Result<List<SkillItem>> =
         withContext(Dispatchers.IO) {
             val req = GetAllSkillsRequest()
-            AgyLanguageService.GetAllSkills().executeSafely(req).map { res ->
+            withAgyHub(hubUrl) { it.GetAllSkills().execute(req) }.map { res ->
                 res.skills.mapNotNull { spec ->
                     if (spec.name.isNotBlank()) {
                         SkillItem(

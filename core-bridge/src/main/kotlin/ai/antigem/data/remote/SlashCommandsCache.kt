@@ -1,107 +1,150 @@
 package ai.antigem.data.remote
 
-import android.util.Log
+import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.remote.services.AgyProjectService
+import ai.antigem.data.remote.services.withAgyHub
+import com.squareup.wire.GrpcException
+import com.squareup.wire.GrpcStatus
+import exa.language_server_pb.GetSlashCommandsRequest
+import exa.language_server_pb.GetAllSkillsRequest
+import exa.language_server_pb.SlashCommandDefinition
+import exa.language_server_pb.SlashCommandType
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** Native Hub command discovery. ACP has a separate negotiated command list. */
 object SlashCommandsCache {
-    private const val TAG = "SlashCommandsCache"
-    private val mutex = Mutex()
-    private var inMemoryCache: List<SlashCommandItem>? = null
-
-    // Standard built-in Antigravity slash commands
-    val BUILTIN_COMMANDS = listOf(
-        SlashCommandItem("goal", "/goal", "Run a long-running task overnight and be extra thorough until the goal is achieved", "command"),
-        SlashCommandItem("schedule", "/schedule", "Schedule a one-shot timer or recurring cron job", "command"),
-        SlashCommandItem("plan", "/plan", "Create an implementation plan before taking action", "command"),
-        SlashCommandItem("grill-me", "/grill-me", "Interactive interview to resolve design decisions and align on approach", "command"),
-        SlashCommandItem("teamwork-preview", "/teamwork-preview", "Coordinate a team of autonomous agents working together", "command"),
-        SlashCommandItem("learn", "/learn", "Persist custom setup and learned behaviors for future tasks", "command"),
-        SlashCommandItem("boost", "/boost", "Deep thinking, strategic planning, and verification for complex tasks", "command"),
-        SlashCommandItem("terminal", "/terminal", "Open terminal session or execute local shell commands", "command"),
-        SlashCommandItem("ide", "/ide", "Open the code editor IDE", "command")
+    data class Scope(
+        val hubUrl: String,
+        val cascadeId: String = "",
+        val workspaceUri: String = "",
+        val projectId: String = "",
     )
-    private val BUILTIN_COMMANDS_SORTED get() = BUILTIN_COMMANDS.sortedBy { it.name.lowercase() }
 
-    private val _commands = kotlinx.coroutines.flow.MutableStateFlow(BUILTIN_COMMANDS_SORTED)
-    /** Antigravity's "/" menu: its skills (from the hub) and built-in commands; updated by every fetch. */
-    val commands: kotlinx.coroutines.flow.StateFlow<List<SlashCommandItem>> = _commands
+    enum class Source { NATIVE, LEGACY, UNAVAILABLE }
+    data class Snapshot(val scope: Scope? = null, val items: List<SlashCommandItem> = emptyList(),
+                        val source: Source = Source.UNAVAILABLE)
+    private data class Key(val scope: Scope, val host: String?, val generation: Long?,
+                           val accountRevision: Long, val executionRevision: Long, val bridge: String)
+    private val mutex = Mutex()
+    @Volatile private var selectedScope: Scope? = null
+    private var key: Key? = null
+    private var fetchedAt = 0L
+    private val revision = java.util.concurrent.atomic.AtomicLong()
+    private val _snapshot = MutableStateFlow(Snapshot())
+    val snapshot = _snapshot.asStateFlow()
+    private val _commands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
+    val commands = _commands.asStateFlow()
 
-    /**
-     * Returns cached slash commands & skills immediately from RAM.
-     * When cache is empty, queries the gRPC AGY Hub API (/exa.language_server_pb.LanguageServerService/GetAllSkills),
-     * merges skills and built-in slash commands, and caches the result in RAM.
-     */
-    suspend fun getCommands(
-        hubUrl: String = AuthPreferences.currentHubUrl,
-        forceRefresh: Boolean = false
-    ): List<SlashCommandItem> {
-        // Fast-path: RAM Cache hit (0ms)
-        if (!forceRefresh && inMemoryCache != null && inMemoryCache!!.isNotEmpty()) {
-            return inMemoryCache!!
+    // Compatibility suggestions only when the actual RPC reports UNIMPLEMENTED.
+    // These are documented CLI commands, not a claim that older Hub versions implement each one.
+    val BUILTIN_COMMANDS = listOf(
+        SlashCommandItem("goal", "/goal", "Work towards a long-running goal", "command"),
+        SlashCommandItem("plan", "/plan", "Plan before making changes", "command"),
+        SlashCommandItem("grill-me", "/grill-me", "Clarify design decisions", "command"),
+        SlashCommandItem("learn", "/learn", "Save learned behavior", "command"),
+        SlashCommandItem("boost", "/boost", "Deep reasoning and verification", "command")
+    )
+
+    private fun binding(scope: Scope): Key? {
+        if (scope.hubUrl != AuthPreferences.currentHubUrl) return null
+        val rpc = LocalServerManager.currentAgyHubRpcBinding()
+        if (LocalServerManager.ownsAgyHub() && rpc == null) return null
+        return Key(scope, rpc?.hostGeneration, rpc?.generation,
+            LocalServerManager.agyHubPreviewStatus.value.accountRevision,
+            AgyAccounts.executionGeneration, AuthPreferences.currentBridgeHttpUrl)
+    }
+
+    internal fun mapDefinition(value: SlashCommandDefinition): SlashCommandItem? {
+        val info = value.info ?: return null
+        val name = info.name.trim().removePrefix("/")
+        if (name.isEmpty() || name.any { it.isWhitespace() || it == '/' || it.isISOControl() }) return null
+        val type = when (info.type) {
+            SlashCommandType.SLASH_COMMAND_TYPE_SYSTEM -> "command"
+            SlashCommandType.SLASH_COMMAND_TYPE_SKILL -> "skill"
+            else -> return null
+        }
+        return SlashCommandItem(name, "/$name", value.description.ifBlank { value.title }, type,
+            info.plugin?.name?.takeIf { it.isNotBlank() }, info.definition_path,
+            value.arguments.joinToString(" ") { arg ->
+                if (arg.required) "<"+arg.name+">" else "["+arg.name+"]"
+            })
+    }
+
+    private fun unsupported(failure: Throwable?): Boolean =
+        generateSequence(failure) { it.cause }.take(8).any {
+            it is GrpcException && it.grpcStatus == GrpcStatus.UNIMPLEMENTED
         }
 
+    suspend fun getCommands(hubUrl: String = AuthPreferences.currentHubUrl,
+                            forceRefresh: Boolean = false, scope: Scope? = null): List<SlashCommandItem> {
+        val selected = scope ?: selectedScope?.takeIf { it.hubUrl == hubUrl } ?: Scope(hubUrl)
+        require(selected.hubUrl == hubUrl)
+        if (selectedScope != selected) {
+            selectedScope = selected
+            revision.incrementAndGet()
+            _snapshot.value = Snapshot(selected)
+            _commands.value = emptyList()
+        }
+        val requestRevision = revision.get()
         return mutex.withLock {
-            if (!forceRefresh && inMemoryCache != null && inMemoryCache!!.isNotEmpty()) {
-                return@withLock inMemoryCache!!
+            if (selectedScope != selected || revision.get() != requestRevision) return@withLock emptyList()
+            val origin = binding(selected)
+            if (origin == null) {
+                _snapshot.value = Snapshot(selected)
+                _commands.value = emptyList()
+                return@withLock emptyList()
             }
-
-            val items = mutableListOf<SlashCommandItem>()
-            val seenNames = mutableSetOf<String>()
-            var fetched = false
-
-            // 1. Fetch live skills from AGY Hub gRPC API (GetAllSkills)
-            try {
-                val skillResult = AgyProjectService.instance.fetchAllSkills(hubUrl)
-                if (skillResult.isSuccess) {
-                    val hubSkills = skillResult.getOrThrow()
-                    fetched = true
-                    for (s in hubSkills) {
-                        if (seenNames.add(s.name.lowercase())) {
-                            val cleanDesc = s.description.trim().lines().firstOrNull { it.isNotBlank() } ?: s.description.trim()
-                            items.add(
-                                SlashCommandItem(
-                                    name = s.name,
-                                    command = "/${s.name}",
-                                    description = cleanDesc,
-                                    type = "skill",
-                                    pluginName = s.pluginName,
-                                    path = s.path
-                                )
-                            )
+            if (!forceRefresh && key == origin &&
+                android.os.SystemClock.elapsedRealtime() - fetchedAt < 30_000L) return@withLock _snapshot.value.items
+            val native = withAgyHub(hubUrl) { client ->
+                client.GetSlashCommands().execute(GetSlashCommandsRequest(
+                    cascade_id = selected.cascadeId,
+                    workspace_uris = listOf(selected.workspaceUri).filter { it.isNotBlank() && selected.projectId.isBlank() },
+                    project_id = selected.projectId,
+                    enable_personal = true
+                )).commands.mapNotNull(::mapDefinition)
+            }
+            val result = when {
+                native.isSuccess -> Snapshot(selected, native.getOrThrow(), Source.NATIVE)
+                unsupported(native.exceptionOrNull()) -> {
+                    // Old Hub: only discovered skills + documented compatibility menu.
+                    val legacy = withAgyHub(hubUrl) { client ->
+                        client.GetAllSkills().execute(GetAllSkillsRequest()).skills.mapNotNull { spec ->
+                            spec.name.trim().takeIf { it.isNotEmpty() && it.none(Char::isWhitespace) }?.let { name ->
+                                SlashCommandItem(name, "/$name", spec.description, "skill",
+                                    spec.plugin_name.takeIf { it.isNotBlank() }, spec.path)
+                            }
                         }
                     }
+                    if (legacy.isSuccess) Snapshot(selected, legacy.getOrThrow() + BUILTIN_COMMANDS, Source.LEGACY)
+                    else Snapshot(selected)
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "GetAllSkills RPC failed: ${e.message}")
+                else -> Snapshot(selected)
             }
-
-            // 2. Add built-in slash commands (only skills the hub reports are listed: none are made up)
-            for (cmd in BUILTIN_COMMANDS) {
-                if (seenNames.add(cmd.name.lowercase())) {
-                    items.add(cmd)
-                }
-            }
-
-            items.sortBy { it.name.lowercase() }
-            // a failed fetch is not kept, so the next one asks the hub again
-            if (fetched) inMemoryCache = items
-            _commands.value = items
-            items
+            if (revision.get() != requestRevision || selectedScope != selected || binding(selected) != origin)
+                return@withLock emptyList()
+            val normalized = result.copy(items = result.items.distinctBy { it.command.lowercase() }.sortedBy { it.name.lowercase() })
+            key = origin.takeIf { normalized.source != Source.UNAVAILABLE }
+            fetchedAt = android.os.SystemClock.elapsedRealtime()
+            _snapshot.value = normalized
+            _commands.value = normalized.items
+            normalized.items
         }
     }
 
-    /** Asks the hub again (skills or plugins were added or removed, or the "/" menu opened). */
-    suspend fun refresh(hubUrl: String = AuthPreferences.currentHubUrl): List<SlashCommandItem> = getCommands(hubUrl, forceRefresh = true)
+    suspend fun refresh(hubUrl: String = AuthPreferences.currentHubUrl, scope: Scope? = null): List<SlashCommandItem> =
+        getCommands(hubUrl, forceRefresh = true, scope = scope)
 
-    fun getCachedSync(): List<SlashCommandItem> {
-        return inMemoryCache ?: BUILTIN_COMMANDS_SORTED
-    }
+    fun getCachedSync(): List<SlashCommandItem> =
+        _snapshot.value.takeIf { value -> value.scope?.let { binding(it) } == key }?.items.orEmpty()
 
     fun clearCache() {
-        inMemoryCache = null
+        revision.incrementAndGet()
+        _snapshot.value = Snapshot(selectedScope)
+        _commands.value = emptyList()
+        key = null
     }
 }
-

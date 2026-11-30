@@ -737,7 +737,24 @@ fun ChatScreen(
     val isConversationsLoading by viewModel.isConversationsLoading.collectAsState()
     val hasReceivedInitialSync by viewModel.hasReceivedInitialSync.collectAsState()
 
-    val allSlashCommands by ai.antigem.data.remote.SlashCommandsCache.commands.collectAsState()
+    val agySlashScope = ai.antigem.data.remote.SlashCommandsCache.Scope(
+        agyHubUrl,
+        cascadeId = currentConv?.id.orEmpty().takeIf {
+            currentConv?.title != "New Chat" && conversations.any { conv -> conv.id == it }
+        }.orEmpty(),
+        workspaceUri = currentConv?.workspaceUri.orEmpty().let {
+            if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
+        },
+        projectId = currentConv?.cloudProjectId.orEmpty()
+    )
+    val agySlashSnapshot by ai.antigem.data.remote.SlashCommandsCache.snapshot.collectAsState()
+    val allSlashCommands = agySlashSnapshot.items.takeIf { agySlashSnapshot.scope == agySlashScope }.orEmpty()
+    val agyAccountRevision by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
+    LaunchedEffect(agySlashScope, isAgyChat, systemConnectionState.isHubOnline, agyAccountRevision.accountRevision, agyAccountRevision.generation) {
+        if (isAgyChat && systemConnectionState.isHubOnline) {
+            ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = agySlashScope)
+        }
+    }
     val codexSlashCommands by codexBackend.slashCommands.collectAsState()
     val openCodeSlashCommands by openCodeBackend.slashCommands.collectAsState()
     val paseoSlashCommands by viewModel.paseoBackend.slashCommands.collectAsState()
@@ -771,7 +788,6 @@ fun ChatScreen(
 
     LaunchedEffect(agyHubUrl, systemConnectionState) {
         if (systemConnectionState.isHubOnline) {
-            ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl)
             val curId = currentConv?.id
             val isExisting = currentConv != null && currentConv?.title != "New Chat" && conversations.any { it.id == currentConv?.id }
             if (!curId.isNullOrBlank() && curId != "new" && isExisting && messages.isEmpty()) {

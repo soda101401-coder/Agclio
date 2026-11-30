@@ -200,3 +200,7 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 | 禁用门槛 | ACP/Hub 与 TUI 同会话接管 | native ID、账号、runtime、cwd、profile、跨模式兼容、后台/子会话/待决交互、单一控制权及退出后原生 load 全部通过方可开放；独立 TUI 手动恢复不提供全局互斥 |
 
 当前会话 MCP 实际连接及可调用、完整上下文分类及压缩事件、模型请求明细、非默认数据目录、Project/Shared 权限及高级原生会话操作，按上文边界保留官方入口或未知状态，不追加模拟实现。
+
+## Hub 原生命令发现补充
+
+- 官方 CLI Reference 与 Slash commands overview 确认命令、Skills、工作区作用域；仓库 Wire 契约 `GetSlashCommands` 提供 cascade_id、workspace_uris、project_id、enable_personal 和结构化命令参数。现有 Hub `/` 菜单改用该原生 RPC，不通过 prompt 探测，不注入 custom_agent_spec；按真实会话/工作区/云项目及账户与宿主代次隔离缓存，复用公共菜单。成功空结果不补造命令；仅实际 UNIMPLEMENTED 时兼容 `GetAllSkills` 和有限官方文档命令，认证/网络错误不冒充可用。ACP 动态命令保持原路径。未构建、未测试；当前 CLI 实际支持及云项目作用域待真机验收。
