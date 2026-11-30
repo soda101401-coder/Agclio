@@ -611,7 +611,9 @@ object IdeApiClient {
 
     suspend fun getMcpConfig(): String? = withContext(Dispatchers.IO) {
         try {
-            val req = Request.Builder().url("$baseUrl/api/mcp/config").get().build()
+            val req = Request.Builder().url("$baseUrl/api/mcp/config")
+                .tag(ai.antigem.data.local.RustPublicServices.IdeRequest::class.java, ai.antigem.data.local.RustPublicServices.IdeRequest)
+                .get().build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
                     val body = resp.body?.string() ?: return@use null
@@ -645,6 +647,7 @@ object IdeApiClient {
             }.toString()
             val req = Request.Builder()
                 .url("$baseUrl/api/mcp/config")
+                .tag(ai.antigem.data.local.RustPublicServices.IdeRequest::class.java, ai.antigem.data.local.RustPublicServices.IdeRequest)
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(req).execute().use { resp ->

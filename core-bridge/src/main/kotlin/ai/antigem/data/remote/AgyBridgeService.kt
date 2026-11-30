@@ -417,22 +417,24 @@ class AgyBridgeService(
     private var currentHubError: String? = null
 
     fun recomputeSystemConnectionState() {
-        val bridgeOnline = if (LocalServerManager.ownsAgyHub()) {
-            val host = LocalServerManager.rustHostConnection()
-            host.generation != null && host.status is ai.antigem.data.local.LocalServerStatus.Running
+        val localOwned = LocalServerManager.ownsAgyHub()
+        val host = if (localOwned) LocalServerManager.rustHostConnection() else null
+        val bridgeOnline = if (localOwned) {
+            host != null && host.generation != null && host.status is ai.antigem.data.local.LocalServerStatus.Running
         } else isBridgeConnected
         if (!bridgeOnline) {
             _systemConnectionState.value = SystemConnectionState.Offline
             return
         }
-        val hasCsrf = if (LocalServerManager.ownsAgyHub()) LocalServerManager.currentAgyHubRpcBinding() != null
+        val hasCsrf = if (localOwned) LocalServerManager.currentAgyHubRpcBinding() != null
             else AgyCsrfManager.instance.token.isNotBlank()
         _systemConnectionState.value = SystemConnectionState.Connected(
             hubStatus = currentHubStatus,
             error = currentHubError,
             isAuth = currentAuthState,
             isAuthChecking = currentAuthChecking,
-            hasCsrfToken = hasCsrf
+            hasCsrfToken = hasCsrf,
+            bridgeUrl = if (localOwned) host?.baseUrl.orEmpty() else AuthPreferences.currentBridgeHttpUrl
         )
     }
 
@@ -740,6 +742,11 @@ class AgyBridgeService(
                         if (state.loggedIn != null) currentAuthChecking = false
                         applyHubStatus(current)
                         val bridgeOnline = _systemConnectionState.value.isBridgeOnline
+                        if (bridgeOnline && previousBridgeOnline != true) {
+                            BridgeInfo.refreshVersion()
+                        } else if (!bridgeOnline && previousBridgeOnline == true) {
+                            BridgeInfo.reset()
+                        }
                         _connectionState.value = when {
                             !bridgeOnline -> BridgeConnectionState.OFFLINE_ERROR
                             current.status == "online" -> BridgeConnectionState.CONNECTED_READY

@@ -58,6 +58,7 @@ fun CustomSystemPromptDialog(
     var dynamicServerPrompt by remember { mutableStateOf<String?>(activeSystemPrompt) }
 
     LaunchedEffect(conversationId, workspaceDir) {
+        if (!AuthPreferences.isRemoteEndpoint()) return@LaunchedEffect
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val wsParam = java.net.URLEncoder.encode(workspaceDir ?: "", "UTF-8")

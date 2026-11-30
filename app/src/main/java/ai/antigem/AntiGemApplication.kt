@@ -14,6 +14,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         val client = okhttp3.OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val req = chain.request()
+                ai.antigem.data.local.RustPublicServices.route(req)?.let { return@addInterceptor chain.proceed(it) }
                 val bridge = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
                 val sameServer = bridge != null && req.url.host == bridge.host && req.url.port == bridge.port
                 chain.proceed(

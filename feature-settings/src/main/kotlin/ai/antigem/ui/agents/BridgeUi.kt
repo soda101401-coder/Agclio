@@ -107,6 +107,16 @@ fun BridgeVersionDialog() {
 @Composable
 fun BridgeVersionLine(modifier: Modifier = Modifier) {
     val bridge by BridgeInfo.version.collectAsState()
+    val hostStatus by LocalServerManager.rustHostStatus.collectAsState()
+    val remote = AuthPreferences.isRemoteEndpoint()
+    LaunchedEffect(remote, hostStatus) {
+        if (!remote) {
+            if (hostStatus is ai.antigem.data.local.LocalServerStatus.Running) BridgeInfo.refreshVersion()
+            else BridgeInfo.reset()
+        } else {
+            BridgeInfo.refreshVersionIfUnknown()
+        }
+    }
     val b = bridge
     val (text, color) = when {
         b == null -> stringResource(R.string.main_ui_bridge_version_not_connected) to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)

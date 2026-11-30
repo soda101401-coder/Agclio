@@ -360,21 +360,27 @@ object IdeDaemonManager {
     suspend fun checkHealthAndReconnect(isSilent: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         val previousStatus = _status.value
         val isHealthy = IdeApiClient.checkHealth()
+        val rustActive = RustPublicServices.active()
+        val displayEndpoint = if (rustActive) {
+            LocalServerManager.rustHostConnection().baseUrl
+                ?.removePrefix("http://")?.removePrefix("https://")
+                ?: "本地 Rust 宿主"
+        } else {
+            AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
+        }
         if (isHealthy) {
             _status.value = DaemonStatus.RUNNING
-            val ep = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
-            _statusMessage.value = if (RustPublicServices.active()) "本地 Rust 公共服务运行中" else "运行于 $ep"
+            _statusMessage.value = if (rustActive) "本地 Rust 公共服务运行中" else "运行于 $displayEndpoint"
             if (previousStatus != DaemonStatus.RUNNING) {
-                log("✅ Unified Bridge & IDE Daemon is online on ${AuthPreferences.currentBridgeHttpUrl}!")
+                log("✅ Unified Bridge & IDE Daemon is online on $displayEndpoint!")
                 _serverReconnectedEvent.tryEmit(Unit)
             }
             true
         } else {
             _status.value = DaemonStatus.ERROR
-            val ep = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
-            _statusMessage.value = "服务器离线（$ep）"
+            _statusMessage.value = if (rustActive) "本地 Rust 公共服务离线" else "服务器离线（$displayEndpoint）"
             if (!isSilent || previousStatus == DaemonStatus.RUNNING) {
-                log("❌ Server is offline on ${AuthPreferences.currentBridgeHttpUrl}/api/health")
+                log("❌ Server is offline on $displayEndpoint")
             }
             false
         }
@@ -388,9 +394,15 @@ object IdeDaemonManager {
         pass: String = ""
     ): Boolean = withContext(Dispatchers.IO) {
         _status.value = DaemonStatus.STARTING
-        val ep = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
+        val ep = if (RustPublicServices.active()) {
+            LocalServerManager.rustHostConnection().baseUrl
+                ?.removePrefix("http://")?.removePrefix("https://")
+                ?: "本地 Rust 宿主"
+        } else {
+            AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
+        }
         _statusMessage.value = "Checking $ep..."
-        log("Checking HTTP healthcheck at ${AuthPreferences.currentBridgeHttpUrl}/api/health...")
+        log("Checking HTTP healthcheck at $ep...")
         checkHealthAndReconnect(isSilent = false)
     }
 }

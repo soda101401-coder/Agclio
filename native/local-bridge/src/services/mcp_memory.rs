@@ -107,32 +107,52 @@ fn write_mcp_config(path: &Path, value: &Value) -> io::Result<()> {
 
 pub async fn mcp_config(
     State(state): State<SharedStoreState>,
+    headers: axum::http::HeaderMap,
     method: Method,
     body: Option<Json<Value>>,
 ) -> Response {
     if method != Method::GET && method != Method::POST {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
-    let (path, current) = match read_mcp_config(&state) {
-        Ok(value) => value,
-        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": "Cannot read existing MCP configuration"}))).into_response(),
+    let decoded = if method == Method::POST {
+        let Some(Json(body)) = body else {
+            return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Missing JSON body"}))).into_response();
+        };
+        match decode_mcp_config(body) {
+            Ok(value) => Some(value),
+            Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Invalid MCP configuration"}))).into_response(),
+        }
+    } else {
+        None
     };
-    if method == Method::GET {
-        return Json(json!({"success": true, "path": path, "content": current.to_string(), "config": current})).into_response();
-    }
-    let Some(Json(body)) = body else {
-        return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Missing JSON body"}))).into_response();
+    let scoped_request = headers.contains_key("x-agclio-persistence-environment");
+    let run = move |store: &SharedStoreState| -> Result<Value, (StatusCode, &'static str)> {
+        let (path, current) = read_mcp_config(store)
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Cannot read existing MCP configuration"))?;
+        if let Some(value) = decoded {
+            // Never mirror writes across independent primary/legacy configurations.
+            write_mcp_config(&path, &value)
+                .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Cannot save MCP configuration"))?;
+            Ok(json!({"success": true, "path": path}))
+        } else {
+            Ok(json!({"success": true, "path": path, "content": current.to_string(), "config": current}))
+        }
     };
-    let value = match decode_mcp_config(body) {
-        Ok(value) => value,
-        Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Invalid MCP configuration"}))).into_response(),
+    let result = if scoped_request {
+        tokio::task::spawn_blocking(move || {
+            persistence_scope::with_scope(&state, &headers, false, |scoped| {
+                run(scoped).map_err(|(_, msg)| io::Error::other(msg))
+            })
+        })
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "MCP configuration task stopped".to_owned()))
+        .and_then(|inner| inner.map_err(|err| (StatusCode::CONFLICT, err.to_string())))
+    } else {
+        run(&state).map_err(|(code, msg)| (code, msg.to_owned()))
     };
-    // Never mirror writes across independent primary/legacy configurations.
-    match write_mcp_config(&path, &value) {
-        Ok(()) => Json(json!({"success": true, "path": path})).into_response(),
-        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": "Cannot save MCP configuration"}))).into_response(),
+    match result {
+        Ok(payload) => Json(payload).into_response(),
+        Err((code, error)) => (code, Json(json!({"success": false, "error": error}))).into_response(),
     }
 }
 

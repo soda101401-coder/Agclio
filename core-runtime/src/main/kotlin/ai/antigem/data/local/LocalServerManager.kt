@@ -943,7 +943,8 @@ object LocalServerManager {
                         AgyHubPreviewPhase.READY
                     } else {
                         misses++
-                        if (misses >= 3) AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
+                        val missLimit = if (verified) 3 else 30
+                        if (misses >= missLimit) AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
                     }
                     publishAgyHubPreview(next, binding, rpc)
                     next
