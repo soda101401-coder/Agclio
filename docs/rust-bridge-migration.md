@@ -253,3 +253,6 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 
 ### Git 原生远程操作实时输出
 - Push/Pull 在原 HTTP 接口通过 `Accept: application/x-ndjson` 协商原生 stdout/stderr 输出与最终结果；`--progress` 强制 Git 在非 TTY 输出真实进度，保留 push.autoSetupRemote 及用户配置。捕获既有 runtime generation/binding，复用 stdio-v1 监管、并发读双流、有界输出、600s 超时及 SIGTERM 清理；连接关闭触发同一清理流程，不另建执行器。Android 使用独立无响应体日志的流式 transport、现有 Git 结果窗口和取消操作，旧 Go/远端客户端 JSON 不变。取消不代表撤销远端已完成的 push 或 pull，需刷新核对。输出按 CR/LF 分割，超长行分片，UI 保留最近 24k 字符，不持久化。参考 https://git-scm.com/docs/git-push https://git-scm.com/docs/git-pull https://docs.rs/tokio/latest/tokio/sync/mpsc/struct.Sender.html 。未构建、未运行测试。
+
+### HOME 基础文件操作
+- Guest/Termux HOME 复用共享文件服务同步 create/rename/chmod/delete，沿用原环境身份、Guest use.lock、描述符路径与批量校验，返回原虚拟路径而非宿主路径。系统 scope 保持只读；应用管理目录、共享 projects、storage 与嵌套 mount 拒绝变更。请求显式标记 HOME 所属环境，不降级 Go。仅支持基础创建、重命名、权限和删除；HOME 内复制/归档、上传、IDE 写入及跨 scope 移动仍未接通。用户配置文件修改需注意运行中的 Agent；租约阻止维护替换而非隔离所有 Agent 写入。未构建、未运行测试。

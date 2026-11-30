@@ -144,16 +144,27 @@ object FileExplorerApi {
         }
     }
 
-    private suspend fun post(path: String, body: JSONObject): Pair<Int, JSONObject?> = withContext(Dispatchers.IO) {
+    private suspend fun post(path: String, body: JSONObject): Pair<Int, JSONObject?> {
+        val inputs = when (path) {
+            "/api/fs/new" -> listOf(body.optString("dir"))
+            "/api/fs/rename", "/api/fs/chmod" -> listOf(body.optString("path"))
+            "/api/fs/delete" -> body.optJSONArray("paths")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }.orEmpty()
+            else -> emptyList()
+        }
+        val marker = ai.antigem.data.local.RustPublicServices.homeMutationMarker(inputs)
+        return withContext(Dispatchers.IO) {
         try {
-            val req = Request.Builder().url("$base$path").post(body.toString().toRequestBody(JSON)).build()
+            val req = Request.Builder().url("$base$path").apply {
+                if (marker != null) header("X-Agclio-Home-Mutation", marker)
+            }.post(body.toString().toRequestBody(JSON)).build()
             client.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string()
                 resp.code to (runCatching { JSONObject(raw ?: "") }.getOrNull() ?: JSONObject().put("error", errorOf(resp.code, raw)))
             }
         } catch (e: Exception) {
             Log.w(TAG, "POST $path failed: ${e.message}")
-            0 to JSONObject().put("error", "IDE 桥接不可达。请确认它正在运行。")
+            0 to JSONObject().put("error", if (marker != null) e.message ?: "HOME 文件操作失败" else "IDE 桥接不可达。请确认它正在运行。")
+        }
         }
     }
 

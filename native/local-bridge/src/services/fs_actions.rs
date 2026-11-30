@@ -35,27 +35,31 @@ fn checked(rc: libc::c_int) -> io::Result<()> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewReq { dir: String, name: String, is_dir: bool }
-pub async fn create(State(state): State<FsState>, Json(req): Json<NewReq>) -> Response {
-    result_response((|| {
+pub(super) fn create_sync(root: &Path, req: NewReq) -> io::Result<serde_json::Value> {
+    (|| {
         let name = valid_name(&req.name)?;
         let target = Path::new(&req.dir).join(OsStr::from_bytes(name.as_bytes()));
-        let (parent, shown, name) = parent_and_name(&state.projects_dir, &target)?;
+        let (parent, shown, name) = parent_and_name(root, &target)?;
         if req.is_dir {
             checked(unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o755) })?;
         } else {
             open_at(&parent, OsStr::from_bytes(name.as_bytes()), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o644)?;
         }
         Ok(json!({"success": true, "path": shown.join(OsStr::from_bytes(name.as_bytes())).to_string_lossy()}))
-    })())
+    })()
 }
 
+
+pub async fn create(State(state): State<FsState>, Json(req): Json<NewReq>) -> Response {
+    result_response(create_sync(&state.projects_dir, req))
+}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenameReq { path: String, new_name: String }
-pub async fn rename(State(state): State<FsState>, Json(req): Json<RenameReq>) -> Response {
-    result_response((|| {
+pub(super) fn rename_sync(root: &Path, req: RenameReq) -> io::Result<serde_json::Value> {
+    (|| {
         let target = valid_name(&req.new_name)?;
-        let (parent, shown, source) = parent_and_name(&state.projects_dir, Path::new(&req.path))?;
+        let (parent, shown, source) = parent_and_name(root, Path::new(&req.path))?;
         if source != target {
             // RENAME_NOREPLACE prevents replacement even if a second process creates
             // the destination between validation and the operation.
@@ -67,24 +71,32 @@ pub async fn rename(State(state): State<FsState>, Json(req): Json<RenameReq>) ->
             fs::symlink_metadata(format!("/proc/self/fd/{}/{}", parent.as_raw_fd(), source.to_string_lossy()))?;
         }
         Ok(json!({"success": true, "path": shown.join(OsStr::from_bytes(target.as_bytes())).to_string_lossy()}))
-    })())
+    })()
 }
 
+
+pub async fn rename(State(state): State<FsState>, Json(req): Json<RenameReq>) -> Response {
+    result_response(rename_sync(&state.projects_dir, req))
+}
 #[derive(Deserialize)]
 pub struct ChmodReq { path: String, mode: String }
-pub async fn chmod(State(state): State<FsState>, Json(req): Json<ChmodReq>) -> Response {
-    result_response((|| {
+pub(super) fn chmod_sync(root: &Path, req: ChmodReq) -> io::Result<serde_json::Value> {
+    (|| {
         let mode = u32::from_str_radix(req.mode.trim(), 8).map_err(|_| bad("invalid octal mode"))?;
         if mode > 0o777 { return Err(bad("special permission bits are not supported")); }
-        let (parent, _, name) = parent_and_name(&state.projects_dir, Path::new(&req.path))?;
+        let (parent, _, name) = parent_and_name(root, Path::new(&req.path))?;
         let file = open_at(&parent, OsStr::from_bytes(name.as_bytes()), libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
         let meta = file.metadata()?;
         if !meta.is_file() && !meta.is_dir() { return Err(bad("not a regular file or directory")); }
         checked(unsafe { libc::fchmod(file.as_raw_fd(), mode as libc::mode_t) })?;
         Ok(json!({"success": true}))
-    })())
+    })()
 }
 
+
+pub async fn chmod(State(state): State<FsState>, Json(req): Json<ChmodReq>) -> Response {
+    result_response(chmod_sync(&state.projects_dir, req))
+}
 #[derive(Deserialize)]
 pub struct DeleteReq { paths: Vec<String> }
 
@@ -106,16 +118,13 @@ pub(super) fn remove_entry(parent: &File, name: &OsStr, depth: usize, budget: &m
         Err(e) => Err(e),
     }
 }
-pub async fn delete(State(state): State<FsState>, Json(req): Json<DeleteReq>) -> Response {
-    if req.paths.is_empty() || req.paths.len() > 1000 {
-        return result_response(Err(bad("invalid number of selected paths")));
-    }
-    let result = tokio::task::spawn_blocking(move || {
+pub(super) fn delete_sync(root: &Path, req: DeleteReq) -> io::Result<serde_json::Value> {
+    if req.paths.is_empty() || req.paths.len() > 1000 { return Err(bad("invalid number of selected paths")); }
         let mut results = Vec::with_capacity(req.paths.len());
         let mut failed = 0;
         let mut budget = 100_000usize;
         for source in req.paths {
-            let result = parent_and_name(&state.projects_dir, Path::new(&source)).and_then(|(parent, _, name)| {
+            let result = parent_and_name(root, Path::new(&source)).and_then(|(parent, _, name)| {
                 remove_entry(&parent, OsStr::from_bytes(name.as_bytes()), 0, &mut budget)
             });
             match result {
@@ -126,10 +135,14 @@ pub async fn delete(State(state): State<FsState>, Json(req): Json<DeleteReq>) ->
                 }
             }
         }
-        json!({"success": failed == 0, "failed": failed, "results": results})
-    }).await;
-    result_response(result.map_err(|e| io::Error::other(e.to_string())))
+        Ok(json!({"success": failed == 0, "failed": failed, "results": results}))
 }
+
+pub async fn delete(State(state): State<FsState>, Json(req): Json<DeleteReq>) -> Response {
+    let result = tokio::task::spawn_blocking(move || delete_sync(&state.projects_dir, req)).await;
+    result_response(result.map_err(|e| io::Error::other(e.to_string())).and_then(|r|r))
+}
+
 
 static STAGE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 

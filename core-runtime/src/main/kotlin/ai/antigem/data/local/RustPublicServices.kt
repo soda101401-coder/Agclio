@@ -227,10 +227,17 @@ object RustPublicServices {
         }
         val guestAlias = (explorer || rawFile) && listOf("dir", "path").any { request.url.queryParameter(it)?.startsWith("/@agclio-guest/") == true }
         if (guestAlias && (AuthPreferences.isRemoteEndpoint() || !managesLocal(context))) throw IOException("Local guest path is no longer available")
-        if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
-        val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull() ?: return null
+        val scopedMutation = explorer && request.header("X-Agclio-Home-Mutation") != null
+        if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) {
+            if (scopedMutation) throw IOException("HOME 所属环境已切换。")
+            return null
+        }
+        val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
         val url = request.url
-        if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port) return null
+        if (configured == null || configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port) {
+            if (scopedMutation) throw IOException("HOME 所属连接已切换。")
+            return null
+        }
         val path = url.encodedPath
         if (attachment || publicFile) return attachmentRoute(context, request)
         if (git) return gitRoute(context, request)
@@ -369,8 +376,9 @@ object RustPublicServices {
         if (operation != "roots" && (input == null || input != prefix && !input.startsWith(prefix + "/"))) {
             throw IOException("Linux 文件所属环境已切换，请重新打开文件管理器。")
         }
-        if (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw"))
-            throw IOException("Linux 文件当前只支持浏览、搜索和下载。")
+        val mutation = request.method == "POST" && operation in homeMutations && systemScope == null
+        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw")))
+            throw IOException("此 Linux 文件范围不支持该操作。")
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
         val session = host(context)
         check(RuntimeEnvironments.current(context).identity == runtime.identity &&
@@ -427,8 +435,9 @@ object RustPublicServices {
     }
 
     private fun termuxHomeRoute(context: Context, request: Request, operation: String, input: String?): Request {
-        if (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw"))
-            throw IOException("Termux HOME 当前仅开放只读访问。")
+        val mutation = request.method == "POST" && operation in homeMutations
+        if (!mutation && (request.method !in setOf("GET","HEAD") || operation !in setOf("roots","browse","stat","search","raw")))
+            throw IOException("此 Termux 文件范围不支持该操作。")
         val root = termuxHomeRoot(context)
         fun identity(): String {
             val stat = android.system.Os.stat(root.absolutePath)
@@ -448,9 +457,52 @@ object RustPublicServices {
             .header(session.authHeaderName, "1").header("X-Agclio-Termux-Home-Identity", before).build()
     }
 
+    private val homeMutations = setOf("new", "rename", "chmod", "delete")
+
+    /** Explicit local-only request marker, captured before dispatch. */
+    fun homeMutationMarker(paths: List<String>): String? {
+        if (paths.any { it.startsWith("/@agclio-guest/") }) return "guest"
+        if (paths.any(::isReadOnlyTermuxPath)) return "termux"
+        return null
+    }
+
+    private fun scopedHomeMutation(context: Context, request: Request, operation: String, marker: String): Request {
+        if (operation !in homeMutations) throw IOException("此 HOME 操作尚不支持。")
+        val body = request.body ?: throw IOException("缺少文件操作参数。")
+        if (body.contentLength() > 2 * 1024 * 1024) throw IOException("请求内容过大。")
+        val buffer = Buffer()
+        body.writeTo(buffer)
+        val payload = JSONObject(buffer.readUtf8())
+        fun map(input: String): String {
+            if (marker == "guest") {
+                if (!input.startsWith("/@agclio-guest/")) throw IOException("暂不支持跨文件范围操作。")
+                return input
+            }
+            if (marker != "termux" || !isReadOnlyTermuxPath(input))
+                throw IOException("Termux HOME 环境已切换，或文件不属于此范围。")
+            return termuxHomePath(context, input)
+        }
+        val input = if (operation == "delete") {
+            val paths = payload.getJSONArray("paths")
+            if (paths.length() == 0) throw IOException("未选择文件。")
+            val mapped = (0 until paths.length()).map { map(paths.getString(it)) }
+            payload.put("paths", JSONArray(mapped))
+            mapped.first()
+        } else {
+            val key = if (operation == "new") "dir" else "path"
+            map(payload.getString(key)).also { payload.put(key, it) }
+        }
+        val mapped = request.newBuilder().removeHeader("X-Agclio-Home-Mutation")
+            .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
+        return if (marker == "guest") guestExplorerRoute(context, mapped, operation, input)
+        else termuxHomeRoute(context, mapped, operation, input)
+    }
+
     private fun explorerRoute(context: Context, request: Request): Request? {
         val path = request.url.encodedPath
         val inputPath = request.url.queryParameter("dir") ?: request.url.queryParameter("path")
+        val homeMarker = request.header("X-Agclio-Home-Mutation")
+        if (homeMarker != null) return scopedHomeMutation(context, request, path.removePrefix("/api/fs/"), homeMarker)
         if (request.method in setOf("GET", "HEAD") &&
             (inputPath?.startsWith("/@agclio-guest/") == true ||
                 path == "/api/fs/roots" && RuntimeEnvironments.current(context) is RuntimeEnvironment.IndependentLinux)) {

@@ -1,9 +1,9 @@
-//! Read-only local HOME explorer; guest uses the existing persistence lease, Termux uses its native HOME identity.
+//! Scoped local HOME explorer; system scopes remain read-only.
 use super::{fs::{FsState, FsItemNode, node_from_path, guess_mime},
-    fs_actions::{open_directory, result_response},
+    fs_actions::{self, open_directory, result_response},
     fs_stream::{open_regular, stream_file, parent_and_name},
     mcp_memory::{SharedStoreState, persistence_scope::with_memory_scope}};
-use axum::{extract::{Query, State, Path as Route}, http::HeaderMap, response::Response};
+use axum::{extract::{Query, State, Path as Route}, http::HeaderMap, response::Response, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{fs::{self, File}, io, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{PermissionsExt, MetadataExt}}},
@@ -228,9 +228,113 @@ async fn read_home(state:FsState,op:String,q:GuestQuery,headers:HeaderMap,termux
     })).await;
     result_response(result.map_err(|e|io::Error::other(e.to_string())).and_then(|r|r))
 }
+// Protect application-owned storage and the separately managed shared project
+// mount. HOME is not authority to mutate these subtrees. System scope writes
+// are intentionally not supported by this endpoint.
+fn protected_home_path(rel: &Path) -> bool {
+    rel.components().next().is_some_and(|part| match part {
+        Component::Normal(name) => matches!(name.to_str(),
+            Some(".antigem" | ".agclio" | "projects" | "storage" | ".agclio-runtime" | ".agclio-stage")),
+        _ => true,
+    }) || rel.components().any(|part| part.as_os_str().to_str().is_some_and(|n| n.starts_with(".agclio-stage-")))
+}
+fn writable_path(root:&Path,prefix:&Path,input:&str,allow_root:bool)->io::Result<PathBuf>{
+    let rel=relative(Path::new(input),prefix)?;
+    if (!allow_root && rel.as_os_str().is_empty()) || protected_home_path(&rel) {
+        return Err(bad("managed HOME path is read-only; use the corresponding management page or shared workspace"));
+    }
+    let target=root.join(rel);
+    // A recursive delete must not traverse another mounted filesystem or
+    // bind mount, even one with the same device number.
+    for line in fs::read_to_string("/proc/self/mountinfo")?.lines() {
+        let encoded=line.split_ascii_whitespace().nth(4).ok_or_else(||bad("mountinfo unavailable"))?;
+        let decoded=encoded.replace("\\040"," ").replace("\\011","\t").replace("\\012","\n").replace("\\134","\\");
+        let mount=Path::new(&decoded);
+        if mount != root && mount.starts_with(root) && (target.starts_with(mount) || mount.starts_with(&target)) {
+            return Err(bad("mounted HOME subtree; use the runtime terminal"));
+        }
+    }
+    Ok(target)
+}
+fn map_field(value:&mut Value,key:&str,root:&Path,prefix:&Path,allow_root:bool)->io::Result<()>{
+    let input=value.get(key).and_then(Value::as_str).ok_or_else(||bad("missing HOME path"))?;
+    let target=writable_path(root,prefix,input,allow_root)?;
+    value[key]=json!(target);
+    Ok(())
+}
+fn map_result(value:&mut Value,root:&Path,prefix:&Path){
+    if let Some(obj)=value.as_object_mut(){
+        for (key,v) in obj.iter_mut(){
+            if matches!(key.as_str(),"path"|"source"|"target"|"targetDir"){
+                if let Some(p)=v.as_str().and_then(|p|Path::new(p).strip_prefix(root).ok()){
+                    *v=json!(prefix.join(p));
+                }
+            }else{map_result(v,root,prefix);}
+        }
+    } else if let Some(items)=value.as_array_mut(){for item in items{map_result(item,root,prefix);}}
+}
+fn mutate_home(state:&FsState,headers:&HeaderMap,termux:bool,op:&str,mut body:Value)->io::Result<Value>{
+    if system_scope(headers)?.is_some(){return Err(bad("system directories are read-only"));}
+    read_scope(state,headers,termux,|root,prefix|{
+        let mut result=match op {
+            "new"=>{
+                let name=body.get("name").and_then(Value::as_str).ok_or_else(||bad("missing name"))?.trim();
+                if name.is_empty() || name.contains('/') || name.contains('\\') || matches!(name,"."|".."){return Err(bad("invalid name"));}
+                let dir=body.get("dir").and_then(Value::as_str).ok_or_else(||bad("missing directory"))?;
+                let target=Path::new(dir).join(name);
+                writable_path(root,prefix,target.to_str().ok_or_else(||bad("invalid path"))?,false)?;
+                map_field(&mut body,"dir",root,prefix,true)?;
+                fs_actions::create_sync(root,serde_json::from_value(body).map_err(io::Error::other)?)?
+            }
+            "rename"=>{
+                let path=body.get("path").and_then(Value::as_str).ok_or_else(||bad("missing path"))?;
+                let name=body.get("newName").and_then(Value::as_str).ok_or_else(||bad("missing name"))?.trim();
+                if name.is_empty() || name.contains('/') || name.contains('\\') || matches!(name,"."|".."){return Err(bad("invalid name"));}
+                let target=Path::new(path).with_file_name(name);
+                writable_path(root,prefix,target.to_str().ok_or_else(||bad("invalid path"))?,false)?;
+                map_field(&mut body,"path",root,prefix,false)?;
+                fs_actions::rename_sync(root,serde_json::from_value(body).map_err(io::Error::other)?)?
+            }
+            "chmod"=>{
+                map_field(&mut body,"path",root,prefix,false)?;
+                fs_actions::chmod_sync(root,serde_json::from_value(body).map_err(io::Error::other)?)?
+            }
+            "delete"=>{
+                let paths=body.get_mut("paths").and_then(Value::as_array_mut).ok_or_else(||bad("missing paths"))?;
+                if paths.is_empty()||paths.len()>1000{return Err(bad("invalid selected paths"));}
+                // Validate the full batch before any destructive operation.
+                for path in paths.iter_mut(){
+                    *path=json!(writable_path(root,prefix,path.as_str().ok_or_else(||bad("invalid path"))?,false)?);
+                }
+                fs_actions::delete_sync(root,serde_json::from_value(body).map_err(io::Error::other)?)?
+            }
+            _=>return Err(bad("unsupported HOME mutation")),
+        };
+        map_result(&mut result,root,prefix);
+        Ok(result)
+    })
+}
+pub async fn write(State(state):State<FsState>,Route(op):Route<String>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    write_home(state,op,headers,body,false).await
+}
+pub async fn write_termux(State(state):State<FsState>,Route(op):Route<String>,headers:HeaderMap,Json(body):Json<Value>)->Response{
+    write_home(state,op,headers,body,true).await
+}
+async fn write_home(state:FsState,op:String,headers:HeaderMap,body:Value,termux:bool)->Response{
+    let result=tokio::task::spawn_blocking(move||mutate_home(&state,&headers,termux,&op,body)).await;
+    result_response(result.map_err(|e|io::Error::other(e.to_string())).and_then(|r|r))
+}
+
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn managed_paths_are_not_home_mutations(){
+        for path in [".antigem/memory", ".agclio/runtime", "projects/a", "storage/downloads", "a/.agclio-stage-1-2"] {
+            assert!(protected_home_path(Path::new(path)));
+        }
+        assert!(!protected_home_path(Path::new("documents/report.txt")));
+    }
     #[test]
     fn system_scopes_reject_arbitrary_directory_and_missing_identity(){
         let mut headers = HeaderMap::new();
