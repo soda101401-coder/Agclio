@@ -67,6 +67,19 @@ fun GitSourceControlView(
     onOpenFileDiff: (filePath: String, isStaged: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Reset pending confirmations, commit details and async work on a project
+    // change instead of applying an old repository's paths to the new one.
+    key(activeProject?.path, ai.antigem.data.local.RustPublicServices.gitConnectionScope()) {
+        GitSourceControlContent(activeProject, onOpenFileDiff, modifier)
+    }
+}
+
+@Composable
+private fun GitSourceControlContent(
+    activeProject: ProjectItem?,
+    onOpenFileDiff: (filePath: String, isStaged: Boolean) -> Unit,
+    modifier: Modifier
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -1062,7 +1075,8 @@ fun GitSourceControlView(
                 val projPath = activeProject?.path ?: return@DsConfirmDialog
                 scope.launch {
                     isOperating = true
-                    GitApiClient.discard(projPath, listOf(filePath))
+                    if (!GitApiClient.discard(projPath, listOf(filePath)))
+                        executionError = Pair("丢弃失败", "无法丢弃选中的文件改动，请刷新仓库。")
                     refreshGitData()
                     isOperating = false
                 }
@@ -1084,7 +1098,8 @@ fun GitSourceControlView(
                 val projPath = activeProject?.path ?: return@DsConfirmDialog
                 scope.launch {
                     isOperating = true
-                    GitApiClient.discard(projPath, emptyList())
+                    if (!GitApiClient.discard(projPath, emptyList()))
+                        executionError = Pair("丢弃失败", "无法丢弃未暂存改动，请刷新仓库。")
                     refreshGitData()
                     isOperating = false
                 }
@@ -1107,7 +1122,8 @@ fun GitSourceControlView(
                 val untrackedPaths = status?.untrackedFiles?.map { it.path } ?: emptyList()
                 scope.launch {
                     isOperating = true
-                    if (untrackedPaths.isNotEmpty()) GitApiClient.discard(projPath, untrackedPaths)
+                    if (untrackedPaths.isNotEmpty() && !GitApiClient.discard(projPath, untrackedPaths))
+                        executionError = Pair("删除失败", "部分未跟踪文件可能未删除，请刷新仓库。")
                     refreshGitData()
                     isOperating = false
                 }

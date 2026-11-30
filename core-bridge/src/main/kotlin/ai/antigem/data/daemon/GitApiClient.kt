@@ -130,12 +130,18 @@ object GitApiClient {
     fun supportsLiveRemote(): Boolean =
         ai.antigem.data.local.RustPublicServices.active() && !AuthPreferences.isRemoteEndpoint()
 
+    private fun gitRequest(): Request.Builder = Request.Builder()
+        .tag(ai.antigem.data.local.RustPublicServices.GitConnection::class.java,
+            ai.antigem.data.local.RustPublicServices.GitConnection(ai.antigem.data.local.RustPublicServices.gitConnectionScope()))
+        .tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+            ai.antigem.data.local.RustPublicServices.EditorRequest(ai.antigem.data.local.RustPublicServices.editorConnectionScope()))
+
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
     suspend fun getStatus(projectPath: String): GitStatusResponse? = withContext(Dispatchers.IO) {
         try {
             val enc = URLEncoder.encode(projectPath, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/status?project=$enc")
                 .get()
                 .build()
@@ -182,7 +188,7 @@ object GitApiClient {
                 put("project", projectPath)
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/init")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -205,7 +211,7 @@ object GitApiClient {
     suspend fun getConfig(projectPath: String): GitConfig? = withContext(Dispatchers.IO) {
         try {
             val enc = URLEncoder.encode(projectPath, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/config?project=$enc")
                 .get()
                 .build()
@@ -245,7 +251,7 @@ object GitApiClient {
                 put("isGlobal", isGlobal)
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/config")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -285,7 +291,7 @@ object GitApiClient {
     suspend fun getBranches(projectPath: String): List<GitBranchInfo> = withContext(Dispatchers.IO) {
         try {
             val enc = URLEncoder.encode(projectPath, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/branches?project=$enc")
                 .get()
                 .build()
@@ -326,7 +332,7 @@ object GitApiClient {
                 put("create", create)
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/checkout")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -349,7 +355,7 @@ object GitApiClient {
                 put("paths", JSONArray(paths))
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/stage")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -372,7 +378,7 @@ object GitApiClient {
                 put("paths", JSONArray(paths))
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/unstage")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -395,7 +401,7 @@ object GitApiClient {
                 put("paths", JSONArray(paths))
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/discard")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -422,7 +428,7 @@ object GitApiClient {
                 put("message", message)
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/commit")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -458,7 +464,7 @@ object GitApiClient {
 
     private suspend fun remoteAction(operation: String, projectPath: String, onOutput: ((String) -> Unit)?): GitActionResult {
         if (onOutput != null && !supportsLiveRemote()) return GitActionResult(false, error = "运行环境已切换。")
-        val request = Request.Builder().apply {
+        val request = gitRequest().apply {
             if (onOutput != null) header("Accept", "application/x-ndjson")
         }
             .url("$baseUrl/api/git/$operation")
@@ -509,7 +515,7 @@ object GitApiClient {
                 put("message", message)
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/stash")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -531,7 +537,7 @@ object GitApiClient {
                 put("project", projectPath)
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/stash/pop")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -553,7 +559,7 @@ object GitApiClient {
             val encFile = URLEncoder.encode(filePath, "UTF-8")
             val url = "$baseUrl/api/git/diff?project=$encProj&file=$encFile&staged=$staged"
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url(url)
                 .get()
                 .build()
@@ -580,7 +586,7 @@ object GitApiClient {
     suspend fun getLog(projectPath: String, limit: Int = 20, skip: Int = 0): List<GitCommitLog> = withContext(Dispatchers.IO) {
         try {
             val enc = URLEncoder.encode(projectPath, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/log?project=$enc&limit=$limit&skip=$skip")
                 .get()
                 .build()
@@ -620,7 +626,7 @@ object GitApiClient {
         try {
             val encProj = URLEncoder.encode(projectPath, "UTF-8")
             val encHash = URLEncoder.encode(hash, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/commit/details?project=$encProj&hash=$encHash")
                 .get()
                 .build()
@@ -662,7 +668,7 @@ object GitApiClient {
             val encProj = URLEncoder.encode(projectPath, "UTF-8")
             val encHash = URLEncoder.encode(hash, "UTF-8")
             val encFile = URLEncoder.encode(filePath, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/commit/diff?project=$encProj&hash=$encHash&file=$encFile")
                 .get()
                 .build()
@@ -684,7 +690,7 @@ object GitApiClient {
             val encProj = URLEncoder.encode(projectPath, "UTF-8")
             val encHash = URLEncoder.encode(hash, "UTF-8")
             val encFile = URLEncoder.encode(filePath, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/commit/content?project=$encProj&hash=$encHash&file=$encFile")
                 .get()
                 .build()

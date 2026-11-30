@@ -23,6 +23,20 @@ object RustPublicServices {
     object IdeRequest
     data class EditorRequest(val scope: String)
     object GitRequest
+    data class GitConnection(val scope: String)
+    fun gitConnectionScope(): String {
+        val connection = editorConnectionScope()
+        if (AuthPreferences.isRemoteEndpoint()) return connection
+        val context = app ?: return "$connection:unavailable"
+        val runtime = RuntimeEnvironments.current(context)
+        val home = runCatching { persistenceHomeIdentity(context, runtime) }.getOrDefault("unavailable")
+        return "$connection:${runtime.id}:$home"
+    }
+
+    private fun validateGitConnection(request: Request) {
+        val scope = request.tag(GitConnection::class.java) ?: return
+        if (scope.scope != gitConnectionScope()) throw IOException("Git 所属连接或运行环境已切换，请刷新仓库。")
+    }
     object ExplorerRequest
     data class MemoryRequest(val scope: String)
     data class CheckpointRequest(val scope: String)
@@ -252,6 +266,7 @@ object RustPublicServices {
     /** Returns null only when the route is not owned by this service. */
     fun route(request: Request): Request? {
         validateEditorConnection(request)
+        validateGitConnection(request)
         val ide = request.tag(IdeRequest::class.java) != null
         val git = request.tag(GitRequest::class.java) != null
         val explorer = request.tag(ExplorerRequest::class.java) != null
@@ -805,12 +820,15 @@ object RustPublicServices {
                 check(managesLocal(context) && RuntimeEnvironments.current(context).identity == identity) {
                     "运行环境已切换，请重试。"
                 }
+                validateGitConnection(request)
                 val generation = session.call("/api/local/git/bind", payload).getString("generation")
+                validateGitConnection(request)
                 session to generation
             }
         } catch (e: CancellationException) { throw e }
           catch (e: Exception) { throw IOException(e.message ?: "Git 运行环境不可用，请安装 Git 工具。", e) }
         val (session, generation) = binding
+        validateGitConnection(request)
         val address = session.baseUrl.toHttpUrl()
         return builder.url(url.scheme(address.scheme).host(address.host).port(address.port).build())
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
