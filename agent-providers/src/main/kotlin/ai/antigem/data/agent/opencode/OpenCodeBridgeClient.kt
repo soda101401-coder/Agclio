@@ -187,10 +187,29 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val path = request.url.encodedPath
         val native = usesRustRuntime()
         val direct = binding != null || (native && (path == "/api/opencode/x" || path.startsWith("/api/opencode/x/")))
-        if (native && !direct && (path == "/api/opencode/mcp" ||
-                path.startsWith("/api/opencode/mcp/") || path == "/api/opencode/custom-providers" ||
-                path.startsWith("/api/opencode/custom-providers/"))) {
-            requireSettingsCompatibility()
+        if (native && !direct) {
+            val relative = path.removePrefix("/api/opencode")
+            val segments = request.url.pathSegments.drop(2)
+            val id = segments.getOrNull(1).orEmpty()
+            val action = when {
+                relative == "/mcp" && request.method == "GET" -> "mcp.list"
+                segments.size == 2 && segments.first() == "mcp" && request.method == "PUT" -> "mcp.put"
+                segments.size == 2 && segments.first() == "mcp" && request.method == "DELETE" -> "mcp.delete"
+                relative == "/custom-providers" && request.method == "GET" -> "providers.list"
+                relative == "/custom-providers" && request.method == "POST" -> "providers.add"
+                segments.size == 2 && segments.first() == "custom-providers" && request.method == "PUT" -> "providers.update"
+                segments.size == 2 && segments.first() == "custom-providers" && request.method == "DELETE" -> "providers.delete"
+                else -> null
+            }
+            if (action != null) {
+                val body = request.body?.let {
+                    val buffer = okio.Buffer()
+                    it.writeTo(buffer)
+                    org.json.JSONObject(buffer.readUtf8())
+                }
+                return@withContext RustOpenCodeRuntime.config(nativeContext(), action, id, body).toString()
+            }
+            if (relative == "/custom-providers/fetch-models") requireSettingsCompatibility()
         }
         val call = if (direct) nativeHttp.newCall(directRequest(request, binding ?: nativeSession()))
             else client.newCall(request)
@@ -208,21 +227,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 error(msg.ifBlank { "HTTP ${resp.code}" })
             }
             text
-        }
-    }
-
-    /** Saved configuration is authoritative. Reload the exact running native
-     * generation, without starting a server just for settings management. */
-    private suspend fun reloadNativeConfig() {
-        if (!usesRustRuntime()) return
-        val binding = RustOpenCodeRuntime.activeConnection(nativeContext()) ?: return
-        try {
-            execute(Request.Builder().url(url("/x/location/reload"))
-                .post("{}".toRequestBody(jsonType)).build(), binding)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            throw java.io.IOException("配置已保存，但 OpenCode 尚未重新加载；请重启 OpenCode 后检查。", failure)
         }
     }
 
@@ -510,13 +514,11 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp/$name"))
             .put(OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build())).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "Could not add the MCP server")
-        reloadNativeConfig()
     }
 
     suspend fun removeMcp(name: String): Result<Unit> = runCatching {
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp/$name")).delete().build())).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "Could not remove the MCP server")
-        reloadNativeConfig()
     }
 
     /** Adds (or replaces) a remote MCP server for every OpenCode chat. */
@@ -529,7 +531,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp/$name"))
             .put(OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build())).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "Could not add the MCP server")
-        reloadNativeConfig()
     }
 
     suspend fun customProviders(): Result<List<OpenCodeCustomProvider>> = runCatching {
@@ -545,14 +546,12 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         else Request.Builder().url(url("/custom-providers/${p.id}")).put(body).build()
         val r = OpenCodeJson.decodeFromString<CustomProviderResponse>(execute(req))
         if (!r.success) error(r.error ?: "无法保存提供商")
-        reloadNativeConfig()
         r.provider ?: p
     }
 
     suspend fun deleteCustomProvider(id: String): Result<Unit> = runCatching {
         val r = OpenCodeJson.decodeFromString<SimpleResponse>(execute(Request.Builder().url(url("/custom-providers/$id")).delete().build()))
         if (!r.success) error(r.error ?: "无法移除提供商")
-        reloadNativeConfig()
     }
 
     /** Saves a file on the server (the bridge's `/api/upload`: `<project>/.gemini/attachments`); its path there. */

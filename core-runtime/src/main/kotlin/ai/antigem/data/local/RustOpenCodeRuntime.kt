@@ -17,6 +17,8 @@ import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.json.JSONException
 import java.io.IOException
@@ -29,8 +31,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Independent OpenCode process, supervised by the selected Rust runtime.
  * The shared host forwards the native HTTP/SSE protocol to a private endpoint.
- * The legacy bridge may retain configuration-only endpoints; it does not
- * own the local OpenCode execution process in this runtime.
+ * The Rust host owns the local overlay; the legacy bridge remains a remote
+ * compatibility path and temporarily supplies model capability discovery.
  */
 object RustOpenCodeRuntime {
     private val lock = Mutex()
@@ -106,32 +108,44 @@ object RustOpenCodeRuntime {
         } catch (_: IOException) { null }
     }
 
-    /**
-     * Keep the existing app-managed overlay, separate from the user's native
-     * config. Even a fresh installation needs the same overlay path from the
-     * first start, so a later settings change can be reloaded without changing
-     * the server's launch environment.
-     */
-    private suspend fun prepareConfig(runtime: RuntimeEnvironment.IndependentLinux): String {
-        val command = """
-            set -e
-            umask 077
-            cd .antigem_bridge/opencode 2>/dev/null || {
-                mkdir -p .antigem_bridge/opencode
-                cd .antigem_bridge/opencode
-            }
-            if [ ! -f opencode.json ]; then
-                test ! -e custom_providers.json && test ! -e mcp_servers.json || exit 42
-                (set -C; printf '%s\n' '{}' > opencode.json)
-            fi
-        """.trimIndent()
-        val result = runtime.executeCommand(command, timeoutSeconds = 15, workingDir = runtime.homePath)
-        check(result.exitCode == 0) {
-            if (result.exitCode == 42) "已有 OpenCode 配置数据，但生成的配置文件缺失；请先恢复该配置。"
-            else "无法准备 OpenCode 配置文件。"
+    /** Same per-guest Go-format files, now owned by the authenticated Rust host.
+     * Hold the runtime selection lock and guest lease across persistence and reload. */
+    private fun configLocked(context: Context, runtime: RuntimeEnvironment.IndependentLinux,
+        host: RustLocalBridge.Session, action: String, id: String = "", value: JSONObject? = null): JSONObject {
+        check("opencode-config-v1" in host.capabilities) { "Rust host lacks OpenCode config support" }
+        return LinuxEnvironmentLease.use(context, runtime.distro).use {
+            host.call("/api/local/opencode/config", JSONObject()
+                .put("distro", runtime.distro.container).put("action", action)
+                .put("id", id).put("value", value ?: JSONObject.NULL))
         }
-        return "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
     }
+
+    suspend fun config(context: Context, action: String, id: String = "", value: JSONObject? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                val runtime = selected(context)
+                val host = LocalServerManager.ensureRustHost(context)
+                val result = configLocked(context, runtime, host, action, id, value)
+                if (action !in setOf("providers.list", "mcp.list")) {
+                    val binding = active?.takeIf { it.runtime == runtime.identity && it.host == host &&
+                        it.host.isAlive && it.handle.process.isAlive }
+                    if (binding != null) {
+                        try {
+                            val request = Request.Builder()
+                                .url(host.baseUrl + "/api/opencode/x/location/reload")
+                                .header(host.authHeaderName, "1")
+                                .header("X-Agclio-OpenCode-Generation", binding.connection.generation)
+                                .post("{}".toRequestBody("application/json".toMediaType())).build()
+                            healthClient.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
+                                .newCall(request).execute().use { check(it.isSuccessful) }
+                        } catch (failure: Exception) {
+                            throw IOException("配置已保存，但 OpenCode 尚未重新加载；请重启 OpenCode 后检查。", failure)
+                        }
+                    }
+                }
+                result
+            }
+        }
 
     /** Inspect the current binding without starting or replacing a process. */
     suspend fun activeConnection(context: Context): Connection? = withContext(Dispatchers.IO) {
@@ -233,8 +247,9 @@ object RustOpenCodeRuntime {
             }
             val executable = resolve(runtime, version) ?: error(if (version != null)
                 "已选 OpenCode 版本无法投影到 PRoot；请检查组件和运行环境。" else "请先安装 OpenCode CLI。")
-            val configPath = prepareConfig(runtime)
             val host = LocalServerManager.ensureRustHost(app)
+            configLocked(app, runtime, host, "prepare")
+            val configPath = "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
             check("opencode-proxy" in host.capabilities) { "Rust host lacks OpenCode proxy support" }
             val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
             val password = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }

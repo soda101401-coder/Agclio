@@ -15,6 +15,7 @@ mod legacy_go;
 mod legacy_ws;
 mod loopback_proxy;
 mod opencode_proxy;
+mod opencode_config;
 mod server_info;
 mod services;
 #[cfg(test)]
@@ -334,7 +335,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         ]);
     }
     if host_core.is_some() {
-        capabilities.extend(["codex-stdio", "codex-dynamic-binding", "git-runtime-binding"]);
+        capabilities.extend(["codex-stdio", "codex-dynamic-binding", "git-runtime-binding", "opencode-config-v1"]);
         if env::var_os("AGCLIO_SHARED_MCP_CATALOG").is_some() { capabilities.push("shared-mcp-catalog-v1"); }
         if agy_hub_preview.is_some() { capabilities.push("agy-hub-preview"); }
         if claude_preview { capabilities.push("claude-stream-preview"); }
@@ -354,6 +355,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .merge(components::ComponentsState::new(components_dir).routes());
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));
+        }
+        if host_core.is_some() {
+            protected = protected.merge(opencode_config::routes(home_dir.clone()));
         }
         if let Some(go) = legacy_go {
             protected = protected.merge(go.routes());

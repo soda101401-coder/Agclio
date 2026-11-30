@@ -42,7 +42,7 @@ const startTimeout = 45 * time.Second
 type Manager struct {
 	components   components.Store
 	endpointFile string
-	configOnly   bool // Rust owns the local OpenCode process; retain only compatibility settings.
+	configOnly   bool // Rust owns local execution and config; retain model discovery compatibility.
 
 	HomeDir      string
 	WorkspaceDir string
@@ -519,9 +519,8 @@ func (m *Manager) Call(ctx context.Context, method, path string, body interface{
 //	*    /api/opencode/x/{path}           relayed to OpenCode's /api/{path} (SSE included: /x/event)
 func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/opencode")
-	if m.configOnly && !(path == "/status" || path == "/mcp" ||
-		strings.HasPrefix(path, "/mcp/") || path == "/custom-providers" ||
-		strings.HasPrefix(path, "/custom-providers/")) {
+	if m.configOnly && !(path == "/status" ||
+		(path == "/custom-providers/fetch-models" && r.Method == http.MethodPost)) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
 			"success": false, "error": "OpenCode execution is owned by the Rust runtime",
 		})
