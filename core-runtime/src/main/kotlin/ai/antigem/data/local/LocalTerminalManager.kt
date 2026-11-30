@@ -184,9 +184,13 @@ class LocalPtySession(
     private var debouncedInfoJob: Job? = null
 
     init {
-        require(initialEnvironment.isEmpty() || (!isSsh && this.runtime is RuntimeEnvironment.Owned)) {
-            "Dedicated environment overrides require an owned local runtime"
+        require(initialEnvironment.isEmpty() || (!isSsh && (this.runtime is RuntimeEnvironment.Owned ||
+            (this.runtime is RuntimeEnvironment.Termux && executionId != null && persistentTerminalId == null)))) {
+            "Dedicated environment overrides require a supervised local runtime"
         }
+        require(initialEnvironment.all { (name, value) ->
+            name.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) && '\u0000' !in value
+        }) { "Invalid dedicated terminal environment" }
         Log.d(
             TAG,
             "[$id] Initializing session: name=$name, isSsh=$isSsh, winIdx=$tmuxWindowIndex, paneId=$initialPaneId, dir=$workingDirectory"
@@ -258,7 +262,13 @@ class LocalPtySession(
                     workingDirectory, initialEnvironment))
                 else -> activeRuntime.ptyLaunch(
                     workingDirectory.takeIf { initialWorkingDir != null }, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
-                )
+                ).let { base ->
+                    if (activeRuntime is RuntimeEnvironment.Termux && initialEnvironment.isNotEmpty()) {
+                        base.copy(environment = (base.environment.filterNot {
+                            it.substringBefore('=') in initialEnvironment
+                        } + initialEnvironment.map { (key, value) -> "$key=$value" }).toTypedArray())
+                    } else base
+                }
             }
             val launch = executionId?.let {
                 if (activeRuntime is RuntimeEnvironment.Owned) RustTerminalRuntime.launchOwned(context, baseLaunch, it, environmentLease?.supervisorUseLock())
@@ -1479,7 +1489,8 @@ object LocalTerminalManager {
         nativeFeedback: AgyStatuslineLease? = null,
     ): LocalPtySession {
         val app = context.applicationContext
-        require(environment.isEmpty() || localRuntime is RuntimeEnvironment.Owned)
+        require(environment.isEmpty() || localRuntime is RuntimeEnvironment.Owned ||
+            (localRuntime is RuntimeEnvironment.Termux && RustProcessRuntime.packaged(app)))
         val ssh = if (localRuntime == null) SshPtyEnvironment.selected(app) else null
         val runtime = localRuntime ?: if (ssh == null) withContext(Dispatchers.IO) {
             RuntimeEnvironments.current(app)
