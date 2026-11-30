@@ -139,14 +139,20 @@ object RustPublicServices {
 
     private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest, checkpoint: Boolean = false): Request? {
         if (tag.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
-        if (AuthPreferences.isRemoteEndpoint() || !managesPersistence(context)) return null
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        if (!managesPersistence(context)) {
+            // Memory must never fall through to the legacy local bridge. The shared
+            // persistence owner still controls admission until the handoff is complete.
+            if (checkpoint) return null
+            throw IOException("Rust 记忆存储尚未取得本地所有权，请完成运行环境交接后重试。")
+        }
         val runtime = RuntimeEnvironments.current(context)
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
         if (!termux && distro == null) throw IOException("当前环境不支持 Rust 历史存储。")
         val operation = request.url.encodedPath.removePrefix(if (checkpoint) "/api/checkpoints/" else "/api/memory/")
         val reads = if (checkpoint) setOf("settings", "project", "projects", "history") else setOf("list", "search", "applied", "history/list", "history/get", "history/export")
-        val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete", "restore") else setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import")
+        val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete", "restore") else setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import", "undo/preview", "undo")
         if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
             throw IOException(if (checkpoint) "此检查点操作尚未开放。" else "此旧版自动记忆操作已停用。")
         if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")

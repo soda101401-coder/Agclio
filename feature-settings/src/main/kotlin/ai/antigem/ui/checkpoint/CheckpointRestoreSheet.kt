@@ -50,6 +50,7 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,15 +88,18 @@ fun CheckpointRestoreSheet(
     onRestoreChat: (() -> Unit)? = null,
     agentBusy: Boolean = false,
     otherRunningChats: Int = 0,
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    storage: String = checkpoint.storageScope ?: ProjectCheckpoints.storageScope()
 ) {
     val scope = rememberCoroutineScope()
-    var state by remember { mutableStateOf<SheetState>(SheetState.Loading) }
+    val boundStorage = remember(projectPath, checkpoint.id) { storage }
+    val latestChatRestore by rememberUpdatedState(onRestoreChat)
+    var state by remember(projectPath, checkpoint.id, boundStorage) { mutableStateOf<SheetState>(SheetState.Loading) }
     var mode by remember { mutableStateOf(if (onRestoreChat != null) RestoreMode.CHAT_AND_FILES else RestoreMode.FILES) }
     var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(checkpoint.id, reload) {
+    LaunchedEffect(projectPath, checkpoint.id, boundStorage, reload) {
         state = SheetState.Loading
-        state = ProjectCheckpoints.preview(projectPath, checkpoint.id).fold(
+        state = ProjectCheckpoints.preview(projectPath, checkpoint.id, boundStorage).fold(
             onSuccess = { SheetState.Ready(it) },
             onFailure = { SheetState.Failed(it.message ?: "无法比较文件") }
         )
@@ -128,7 +132,7 @@ fun CheckpointRestoreSheet(
                 }
                 is SheetState.Ready -> {
                     val pv = s.preview
-                    PreviewBody(projectPath, checkpoint, pv, files = mode.files)
+                    PreviewBody(projectPath, checkpoint, pv, files = mode.files, storage = boundStorage)
                     if (agentBusy) {
                         Spacer(Modifier.height(10.dp))
                         Notice(DsRoundedIcons.Warning, AppColors.danger, "智能体还在这个对话里工作。请先停止它，再还原。")
@@ -181,16 +185,20 @@ fun CheckpointRestoreSheet(
                         primaryEnabled = !agentBusy && (!mode.files || otherRunningChats == 0) && !nothingToRestore,
                         onPrimary = {
                             val chosen = mode
+                            if (boundStorage != ProjectCheckpoints.storageScope()) {
+                                state = SheetState.Failed("检查点所属环境已切换，请重新打开。")
+                                return@DsActionPair
+                            }
                             if (!chosen.files) {
-                                onRestoreChat?.invoke()
+                                latestChatRestore?.invoke()
                                 onDismiss()
                                 return@DsActionPair
                             }
                             state = SheetState.Working
                             scope.launch {
-                                ProjectCheckpoints.restore(projectPath, checkpoint.id).fold(
+                                ProjectCheckpoints.restore(projectPath, checkpoint.id, boundStorage).fold(
                                     onSuccess = { res ->
-                                        if (chosen.chat && res.errors.isEmpty()) onRestoreChat?.invoke()
+                                        if (chosen.chat && res.errors.isEmpty() && boundStorage == ProjectCheckpoints.storageScope()) latestChatRestore?.invoke()
                                         // Partial file restore never implies successful chat rollback.
                                         state = SheetState.Done(res, if (res.errors.isNotEmpty() && chosen.chat) RestoreMode.FILES else chosen)
                                     },
@@ -200,7 +208,7 @@ fun CheckpointRestoreSheet(
                         }
                     )
                 }
-                is SheetState.Done -> DoneBody(s, projectPath, onDismiss, onUndone = { state = SheetState.Undone }, onUndoing = { state = SheetState.Working },
+                is SheetState.Done -> DoneBody(s, projectPath, boundStorage, scope, !agentBusy && otherRunningChats == 0, onDismiss, onUndone = { state = SheetState.Undone }, onUndoing = { state = SheetState.Working },
                     onUndoFailed = { state = SheetState.Failed(it) })
                 SheetState.Undone -> {
                     Notice(DsRoundedIcons.Success, AppColors.success, "已撤销还原：文件恢复到了还原前的样子。")
@@ -262,7 +270,7 @@ private fun checkpointTone(color: Color): DsStatusTone = when (color) {
 }
 
 @Composable
-private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: CheckpointPreview, files: Boolean) {
+private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: CheckpointPreview, files: Boolean, storage: String) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     if (!files) {
         Notice(DsRoundedIcons.About, AppColors.info,
@@ -282,7 +290,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                 pv.files.forEachIndexed { i, f ->
                     if (i > 0) DsHairlineDivider()
-                    FileRow(projectPath, cp.id, f)
+                    key(projectPath, cp.id, storage, f.path) { FileRow(projectPath, cp.id, f, storage) }
                 }
             }
         }
@@ -326,7 +334,7 @@ private fun CountChip(icon: ImageVector, color: Color, text: String) {
 }
 
 @Composable
-private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFileChange) {
+private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFileChange, storage: String) {
     var open by remember { mutableStateOf(false) }
     var diff by remember { mutableStateOf<String?>(null) }
     var diffError by remember { mutableStateOf<String?>(null) }
@@ -337,7 +345,7 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
     }
     LaunchedEffect(open) {
         if (open && diff == null && !f.binary) {
-            ProjectCheckpoints.diff(projectPath, checkpointId, f.path).fold({ diff = it }, { diffError = it.message })
+            ProjectCheckpoints.diff(projectPath, checkpointId, f.path, storage).fold({ diff = it }, { diffError = it.message })
         }
     }
     val name = f.path.substringAfterLast('/')
@@ -410,10 +418,9 @@ internal fun DiffBlock(diff: String) {
 
 @Composable
 private fun DoneBody(
-    s: SheetState.Done, projectPath: String, onDismiss: () -> Unit,
+    s: SheetState.Done, projectPath: String, storage: String, scope: CoroutineScope, canUndo: Boolean, onDismiss: () -> Unit,
     onUndone: () -> Unit, onUndoing: () -> Unit, onUndoFailed: (String) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
     val r = s.result
     val parts = listOfNotNull(
         r.modified.takeIf { it > 0 }?.let { "$it 个已还原" },
@@ -421,8 +428,9 @@ private fun DoneBody(
         r.deleted.takeIf { it > 0 }?.let { "$it 个已移除" }
     )
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(56.dp).clip(CircleShape).background(AppColors.success.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            Icon(DsRoundedIcons.Success, null, tint = AppColors.success, modifier = Modifier.size(32.dp))
+        val tone = if (r.errors.isEmpty()) AppColors.success else AppColors.warning
+        Box(Modifier.size(56.dp).clip(CircleShape).background(tone.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            Icon(if (r.errors.isEmpty()) DsRoundedIcons.Success else DsRoundedIcons.Warning, null, tint = tone, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.height(10.dp))
         Text(if (r.errors.isEmpty()) stringResource(R.string.checkpoint_restore_sheet_files_restored) else stringResource(R.string.checkpoint_restore_sheet_files_restored_with_problems), fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -432,7 +440,7 @@ private fun DoneBody(
         )
         if (s.mode.chat) {
             Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.checkpoint_restore_sheet_the_chat_went_back_too_the_message), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("已发起对话回退，实际结果以 Agent 返回为准。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (r.errors.isNotEmpty()) {
@@ -442,13 +450,15 @@ private fun DoneBody(
     Spacer(Modifier.height(16.dp))
     val undo = r.undoId
     if (undo != null) {
+        if (!canUndo) Notice(DsRoundedIcons.Warning, AppColors.warning, "项目仍有任务运行，请停止后撤销。")
         DsActionPair(
             secondaryLabel = if (s.mode.chat) stringResource(R.string.checkpoint_restore_sheet_undo_files) else stringResource(R.string.checkpoint_restore_sheet_undo_restore),
             primaryLabel = stringResource(R.string.browser_screen_done),
+            secondaryEnabled = canUndo,
             onSecondary = {
                 onUndoing()
                 scope.launch {
-                    ProjectCheckpoints.restore(projectPath, undo).fold(
+                    ProjectCheckpoints.restore(projectPath, undo, storage).fold(
                         { result -> if (result.errors.isEmpty()) onUndone() else onUndoFailed(result.errors.joinToString("\n")) },
                         { onUndoFailed(it.message ?: "无法撤销") }
                     )

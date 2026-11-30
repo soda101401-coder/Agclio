@@ -156,7 +156,9 @@ impl Registration {
                 lease_inactive: false,
             },
         };
-        registration.save()?;
+        // Registration must be durable before the startup handshake allows
+        // Android to publish its execution ticket.
+        write_snapshot(&registration.directory, &registration.snapshot, true)?;
         Ok(registration)
     }
 
@@ -165,6 +167,10 @@ impl Registration {
         self.snapshot.exit_code = exit_code;
         self.snapshot.revision += 1;
         self.save()
+    }
+
+    pub fn environment_bound(&self) -> bool {
+        self._environment_use.is_some()
     }
 
     pub fn directory(&self) -> &Path {

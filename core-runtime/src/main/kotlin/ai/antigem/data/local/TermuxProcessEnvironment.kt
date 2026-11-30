@@ -275,10 +275,10 @@ internal object TermuxProcessEnvironment {
         command: String,
         onLogLine: (String) -> Unit
     ): LocalCommandResult = withContext(Dispatchers.IO) {
-        // This entry point also starts caller-owned services such as the Paseo daemon.
-        // Preserve their process ownership while sharing the command lifecycle.
+        // Long-lived services use their explicit foreground Runtime owner.
+        // Ordinary live commands may not detach an untracked child tree.
         runLiveCommand(context, listOf(liveShell(context), "-c", command), System.nanoTime(),
-            backendOwned = false, onLogLine = onLogLine)
+            backendOwned = true, onLogLine = onLogLine)
     }
 
     private fun liveShell(context: Context): String {

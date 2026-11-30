@@ -58,10 +58,21 @@ internal object LinuxEnvironmentLease {
         val root = context.noBackupFilesDir.canonicalFile
         val base = File(root, "linux-environment-leases-v1")
         val env = File(base, environment)
-        for (dir in listOf(base, env)) {
-            if (!dir.mkdir() && !Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS))
-                throw IOException("Unsafe environment lease directory")
-            require(dir.canonicalFile == dir.absoluteFile) { "Unsafe environment lease path" }
+        // Serialize new directory publication with Rust's global restore gate.
+        // Existing directories are pinned by their own owner/use locks, so the
+        // root admission file is never held for the lifetime of a task.
+        synchronized(lock) {
+            if (!base.mkdir() && !Files.isDirectory(base.toPath(), NOFOLLOW_LINKS))
+                throw IOException("Unsafe environment lease root")
+            require(base.canonicalFile == base.absoluteFile)
+            if (Files.notExists(env.toPath(), NOFOLLOW_LINKS)) {
+                acquire(File(root, "linux-environment-admission-v1.lock"), true).use {
+                    if (!env.mkdir() && !Files.isDirectory(env.toPath(), NOFOLLOW_LINKS))
+                        throw IOException("Unsafe environment lease directory")
+                }
+            }
+            require(Files.isDirectory(env.toPath(), NOFOLLOW_LINKS) &&
+                env.canonicalFile == env.absoluteFile) { "Unsafe environment lease path" }
         }
         return env
     }

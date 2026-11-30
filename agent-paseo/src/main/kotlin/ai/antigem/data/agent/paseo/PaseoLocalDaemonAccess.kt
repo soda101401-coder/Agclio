@@ -5,6 +5,10 @@ import android.os.SystemClock
 import android.util.Log
 import ai.antigem.data.local.AppRuntimeProcesses
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimeLaunchRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -217,14 +221,6 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         else -> 4
     }
 
-    private suspend fun waitForDaemon(expectedHome: File): RunningDaemon {
-        repeat(30) {
-            discoverRunningDaemon(expectedHome)?.let { return it }
-            delay(500)
-        }
-        error("Paseo Daemon 启动命令已完成，但未发现匹配的本机进程锁")
-    }
-
     private fun connectionFor(daemon: RunningDaemon): Connection {
         val credential = readCredential(daemon)
         return Connection(daemon.endpoint, PaseoAuthMode.LOCAL_CREDENTIAL, credential, daemon.home.absolutePath,
@@ -389,18 +385,42 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         if (File(paseoHome, "config.json").isFile) {
             configuredTarget(readConfig(paseoHome))
         }
-        val homeArgument = shellQuote(paseoHome.absolutePath)
         val cli = findPaseoCli()
             ?: error("未找到 Paseo CLI，请在 Paseo 设置中下载本机服务。")
-        val command = "PASEO_HOME=$homeArgument node ${shellQuote(cli.absolutePath)} daemon start --home $homeArgument --timeout 90"
-        val result = runtime.executeCommandLive(command)
-        if (result.exitCode != 0) {
-            val detail = result.output.lineSequence().lastOrNull { it.isNotBlank() }
-            error(detail ?: "Paseo Daemon 启动失败")
+        val selected = runtime
+        val startedAt = SystemClock.elapsedRealtime()
+        // Same official foreground mode as the independent Linux launcher.
+        // No detached daemon creation outside Runtime Core's owned tree.
+        val handle = withContext(Dispatchers.IO) {
+            selected.start(RuntimeLaunchRequest(
+                listOf("node", cli.absolutePath, "daemon", "run", "--home", paseoHome.absolutePath),
+                workingDirectory = selected.homePath,
+                environment = mapOf("PASEO_HOME" to paseoHome.absolutePath),
+                redirectErrorStream = true))
         }
-        val lockWaitStarted = SystemClock.elapsedRealtime()
-        return waitForDaemon(paseoHome).also {
-            Log.i("PaseoStartup", "Daemon CLI ready in ${result.durationMs} ms; process lock verified in ${SystemClock.elapsedRealtime() - lockWaitStarted} ms")
+        var started = false
+        try {
+            handle.process.outputStream.close()
+            outputScope.launch {
+                runCatching { handle.process.inputStream.use { stream ->
+                    val buffer = ByteArray(8192)
+                    while (stream.read(buffer) >= 0) Unit
+                } }
+            }
+            repeat(180) {
+                discoverRunningDaemon(paseoHome)?.let {
+                    if (File(paseoHome, "local-credential").isFile && handle.process.isAlive) {
+                        started = true
+                        Log.i("PaseoStartup", "Owned daemon ready in ${SystemClock.elapsedRealtime() - startedAt} ms")
+                        return it
+                    }
+                }
+                check(handle.process.isAlive) { "Paseo Daemon 提前退出，请检查 daemon.log。" }
+                delay(500)
+            }
+            error("Paseo Daemon 启动后未发现匹配的进程锁和本机凭据。")
+        } finally {
+            if (!started) handle.terminateTree()
         }
     }
 
@@ -436,6 +456,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
 
     private companion object {
         val startupMutex = Mutex()
+        val outputScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
     private fun normalizeTarget(value: String) = value.replace("localhost", "127.0.0.1")

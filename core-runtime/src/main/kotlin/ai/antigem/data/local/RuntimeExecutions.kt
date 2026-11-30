@@ -112,7 +112,13 @@ internal class RuntimeExecutionRegistry(private val completedLimit: Int = 128) {
         synchronized(lock) {
             if (closing) throw IOException("Runtime is shutting down")
         }
-        val handle = RuntimeExecutionHandle(UUID.randomUUID(), launch(), recordId, runtimeId, owner)
+        val process = launch()
+        val nativeId = process.persistedId
+        if (recordId != null && nativeId != null && nativeId != recordId) {
+            process.terminateTree()
+            throw IOException("Runtime registration identity mismatch")
+        }
+        val handle = RuntimeExecutionHandle(UUID.randomUUID(), process, nativeId ?: recordId, runtimeId, owner)
         val accepted = synchronized(lock) {
             if (closing) false else {
                 reapFinished()

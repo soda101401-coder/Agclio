@@ -122,9 +122,31 @@ fn project_path(state: &SharedStoreState, input: &str) -> Result<String> {
     };
     path.to_str().map(str::to_owned).ok_or_else(|| invalid("invalid project path encoding"))
 }
+// Match the former Go memory search tokenizer and weighting. Simple Unicode
+// lowercase preserves the character positions used for history snippets.
+fn search_lower(value: &str) -> String {
+    value.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect()
+}
 fn words(value: &str) -> BTreeSet<String> {
-    value.to_lowercase().split(|c: char| !c.is_alphanumeric())
-        .filter(|s| s.chars().count() >= 3).map(str::to_owned).collect()
+    const STOP: &str = "the and for are but not you your yours with this that these those from have has had was were
+        will would can could should shall may might must into onto about above below over under again then than them they
+        their there here what when where which who whom why how all any both each few more most other some such only own
+        same too very just also our ours its it's let lets i'm don't doesn't didn't can't won't please want need make
+        made like use used using get got does did doing done been being now new one two out off yes okay thanks hey
+        hello hii tell show give take see look way thing things something anything everything want wants";
+    let stop: BTreeSet<&str> = STOP.split_whitespace().collect();
+    search_lower(value).split(|c: char| !c.is_alphanumeric())
+        .filter(|s| s.chars().count() >= 3 && !stop.contains(s))
+        .map(|s| {
+            if s.len() > 5 {
+                for suffix in ["ing", "ies", "es", "ed", "s"] {
+                    if let Some(base) = s.strip_suffix(suffix) {
+                        if base.len() >= 4 { return base.to_owned(); }
+                    }
+                }
+            }
+            s.to_owned()
+        }).collect()
 }
 pub(super) fn memory_read(state: &SharedStoreState, route: &str, query: &HashMap<String, String>) -> Result<Value> {
     let saved = history_state(state)?;
@@ -166,19 +188,19 @@ pub(super) fn memory_read(state: &SharedStoreState, route: &str, query: &HashMap
             let mut memories: Vec<_> = collect_memories(&state.memory_root())?.into_iter()
                 .filter(|m| m.scope == "global" || matches_project(&m.project))
                 .filter_map(|m| {
-                    let head = words(&format!("{} {}", m.file, m.description));
+                    let head = words(&format!("{} {}", m.file.strip_suffix(".md").unwrap_or(&m.file), m.description));
                     let body = words(&m.text);
                     let score: usize = terms.iter().map(|w| if head.contains(w) { 3 }
                         else if body.contains(w) { 1 } else { 0 }).sum();
                     (score > 0).then_some((score, m))
                 }).collect();
-            memories.sort_by_key(|(score, m)| (std::cmp::Reverse(*score), std::cmp::Reverse(m.updated)));
+            memories.sort_by_key(|(score, m)| (std::cmp::Reverse(*score), m.scope != "project", std::cmp::Reverse(m.updated), m.id.clone()));
             let mut history = Vec::new();
             if !terms.is_empty() {
                 for (id, entry) in &saved.chats {
                     if saved.excluded.contains_key(id) || !matches_project(&entry.project) { continue; }
                     let text = fs::read_to_string(chat_file(state, entry)?)?;
-                    let lower = text.to_lowercase();
+                    let lower = search_lower(&text);
                     let score: usize = terms.iter().map(|w| lower.matches(w.as_str()).count()).sum();
                     if score == 0 { continue; }
                     // Locate the snippet in the same Unicode string that was searched; no byte slicing.
@@ -272,6 +294,14 @@ pub(super) fn checkpoint_lookup(state: &SharedStoreState, body: &Value) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn memory_search_matches_legacy_stemming_and_stop_words() {
+        assert_eq!(words("Please running tests updated projects the"), BTreeSet::from([
+            "runn".to_owned(), "tests".to_owned(), "updat".to_owned(), "project".to_owned()
+        ]));
+        assert_eq!(words("the and please"), BTreeSet::new());
+        assert_eq!(search_lower("İ测试"), "i测试");
+    }
     #[test]
     fn reads_existing_history_without_changing_state() {
         let home = tempfile::tempdir().unwrap();

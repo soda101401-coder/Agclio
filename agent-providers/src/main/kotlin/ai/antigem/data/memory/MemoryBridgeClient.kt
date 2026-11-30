@@ -213,8 +213,27 @@ object MemoryBridgeClient {
             }
 
     /** Removes every saved chat (they are not saved again; new chats are). Returns how many. */
-    suspend fun historyClear(scope: String = storageScope()): Result<Int> =
-        post("/history/clear", JSONObject(), scope = scope).mapCatching { it["removed"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: error("Missing deletion count") }
+    suspend fun historyClear(scope: String = storageScope(), expected: List<HistoryChat>? = null): Result<Int> {
+        val local = scope.startsWith("local:")
+        val body = runCatching {
+            JSONObject().apply {
+                if (local) {
+                    val chats = requireNotNull(expected) { "请先核对要清除的历史列表。" }
+                    require(chats.all { it.chatId.isNotBlank() && it.file.isNotBlank() && it.size >= 0 } &&
+                        chats.map { it.chatId }.toSet().size == chats.size) { "Invalid history inventory" }
+                    put("expected", JSONObject().apply {
+                        chats.forEach { chat -> put(chat.chatId, JSONObject()
+                            .put("file", chat.file).put("updated", chat.updated).put("size", chat.size)) }
+                    })
+                }
+            }
+        }.getOrElse { return Result.failure(it) }
+        return post("/history/clear", body, syncClient, scope).mapCatching {
+            val count = it["removed"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: error("Missing deletion count")
+            require(count >= 0 && (!local || count == expected?.size)) { "Unexpected history deletion count" }
+            count
+        }
+    }
 
     /** Rust owns serialization and import validation. Android only moves the archive bytes. */
     suspend fun historyExport(chatId: String? = null, scope: String = storageScope()): Result<String> =
@@ -239,11 +258,56 @@ object MemoryBridgeClient {
 
     // ------------------------------------------------------------------ the chip
 
-    suspend fun applied(key: String): Result<Applied> =
-        get("/applied?key=${enc(key)}").mapCatching { it.field<Applied>("applied") ?: Applied(key = key) }
+    private fun decodeApplied(response: JsonObject, key: String): Applied {
+        val record = response.field<Applied>("applied") ?: error("Missing applied memory record")
+        require(record.key == key) { "Applied memory identity mismatch" }
+        return record
+    }
 
-    suspend fun undo(key: String): Result<Applied> =
-        post("/undo", JSONObject().put("key", key)).mapCatching { it.field<Applied>("applied") ?: Applied(key = key) }
+    suspend fun applied(key: String, scope: String = storageScope()): Result<Applied> =
+        get("/applied?key=${enc(key)}", scope).mapCatching { decodeApplied(it, key) }
+
+    @Serializable
+    data class UndoFile(val id: String, val current: String?, val previous: String?)
+
+    @Serializable
+    data class UndoPreview(val token: String, val changes: List<UndoFile>)
+
+    fun canUndoLegacyBlock(scope: String): Boolean =
+        scope == storageScope()
+
+    suspend fun previewUndo(key: String, scope: String): Result<UndoPreview> {
+        if (!canUndoLegacyBlock(scope) || !scope.startsWith("local:"))
+            return Result.failure(IllegalStateException("记忆存储环境已切换。"))
+        return post("/undo/preview", JSONObject().put("key", key), syncClient, scope).mapCatching {
+            val raw = (it["preview"] as? JsonObject)?.get("changes") as? kotlinx.serialization.json.JsonArray
+                ?: error("Missing memory undo changes")
+            require(raw.all { row -> row is JsonObject && listOf("current", "previous").all { name ->
+                val value = row[name]
+                value == kotlinx.serialization.json.JsonNull ||
+                    (value as? kotlinx.serialization.json.JsonPrimitive)?.isString == true
+            } }) { "Incomplete memory undo preview" }
+            val preview = it.field<UndoPreview>("preview") ?: error("Missing memory undo preview")
+            require(preview.token.matches(Regex("[0-9a-f]{64}")) &&
+                preview.changes.isNotEmpty() && preview.changes.all { file -> file.id.isNotBlank() } &&
+                preview.changes.map { file -> file.id }.toSet().size == preview.changes.size) {
+                "Invalid memory undo preview"
+            }
+            preview
+        }
+    }
+
+    suspend fun undo(key: String, scope: String = storageScope(), token: String? = null): Result<Applied> {
+        if (!canUndoLegacyBlock(scope) || (scope.startsWith("local:") && token.isNullOrBlank()))
+            return Result.failure(IllegalStateException("请重新预览并确认记忆撤销。"))
+        val body = JSONObject().put("key", key)
+        if (token != null) body.put("token", token)
+        return post("/undo", body, syncClient, scope).mapCatching {
+            decodeApplied(it, key).also { record ->
+                require(record.found && record.undone) { "Memory undo not confirmed" }
+            }
+        }
+    }
 
     /** The key the bridge files a memory block under: sha1 of its text without \r, trimmed. */
     fun blockKey(body: String): String =
@@ -309,6 +373,12 @@ object MemoryBridgeClient {
 
     suspend fun search(query: String, project: String? = null, scope: String = storageScope()): Result<SearchResult> =
         get("/search?q=${enc(query)}" + (project?.let { "&project=${enc(it)}" } ?: ""), scope).mapCatching {
-            SearchResult(it.field<List<Memory>>("memories").orEmpty(), it.field<List<HistoryHit>>("history").orEmpty())
+            val memories = it.field<List<Memory>>("memories") ?: error("Missing memory search results")
+            val history = it.field<List<HistoryHit>>("history") ?: error("Missing history search results")
+            require(memories.all { memory -> memory.id.isNotBlank() } &&
+                memories.map { memory -> memory.id }.toSet().size == memories.size) { "Invalid memory search identities" }
+            require(history.all { hit -> hit.chatId.isNotBlank() } &&
+                history.map { hit -> hit.chatId }.toSet().size == history.size) { "Invalid history search identities" }
+            SearchResult(memories, history)
         }
 }

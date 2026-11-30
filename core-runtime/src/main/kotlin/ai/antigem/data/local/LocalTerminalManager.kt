@@ -132,7 +132,7 @@ class LocalPtySession(
     val externalEmulator: Boolean get() = serviceOwned || externalTransport != null
     val executionId: String? = if (externalTransport != null) null else if (hostedSession != null) hostedSession.executionId else if (RustProcessRuntime.packaged(context) && (this.runtime is RuntimeEnvironment.Owned ||
         (this.runtime is RuntimeEnvironment.Termux && !bridgeLog &&
-            (superviseOwnedTerminal || (runtimeTerminal && TermuxStdioBackends.rustSelected(context)))))
+            (superviseOwnedTerminal || TermuxStdioBackends.rustSelected(context))))
     ) RustTerminalRuntime.newId() else null
 
     val terminalSession: TerminalSession

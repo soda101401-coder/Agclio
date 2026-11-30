@@ -70,6 +70,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ProjectCheckpointsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val storage = remember { ProjectCheckpoints.storageScope() }
     val settings by ProjectCheckpoints.settings.collectAsState()
     val changes by ProjectCheckpoints.changes.collectAsState()
     var projects by remember { mutableStateOf<List<CheckpointProjectInfo>?>(null) }
@@ -81,15 +82,15 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
     var deleteAllFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(Unit) { ProjectCheckpoints.refreshSettings() }
+    LaunchedEffect(refresh) { ProjectCheckpoints.refreshSettings(storage).onFailure { loadError = it.message ?: "无法读取检查点设置" } }
     LaunchedEffect(changes, refresh) {
-        ProjectCheckpoints.projects().fold({ projects = it; loadError = null }, { loadError = it.message ?: "桥接服务没有响应" })
+        ProjectCheckpoints.projects(storage).fold({ projects = it; loadError = null }, { projects = null; loadError = it.message ?: "桥接服务没有响应" })
     }
 
     val openHistory = historyFor
     if (openHistory != null) {
         BackHandler { historyFor = null }
-        CheckpointHistory(project = openHistory, onBack = { historyFor = null }, onClean = { cleanFor = openHistory }, onDeleteAll = { deleteAllFor = openHistory })
+        CheckpointHistory(project = openHistory, storage = storage, onBack = { historyFor = null }, onClean = { cleanFor = openHistory }, onDeleteAll = { deleteAllFor = openHistory })
     } else {
         val s = settings
         val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -155,7 +156,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                         },
                         enabled = s != null
                     ) { (value) ->
-                        if (value != mode) scope.launch { ProjectCheckpoints.updateSettings(mode = value).onFailure(::toastError) }
+                        if (value != mode) scope.launch { ProjectCheckpoints.updateSettings(mode = value, storage = storage).onFailure(::toastError) }
                     }
                     Text(
                         stringResource(R.string.project_checkpoints_screen_checkpoints_work_in_git_projects_only_a),
@@ -174,19 +175,19 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                         Column(Modifier.padding(vertical = 6.dp)) {
                             if (storageLimits) {
                                 ChoiceRow("每个项目占用空间", s.maxProjectMb, listOf(200 to "200 MB", 500 to "500 MB", 1024 to "1 GB", 2048 to "2 GB", 0 to "不限制")) {
-                                    scope.launch { ProjectCheckpoints.updateSettings(maxProjectMb = it).onFailure(::toastError) }
+                                    scope.launch { ProjectCheckpoints.updateSettings(maxProjectMb = it, storage = storage).onFailure(::toastError) }
                                 }
                                 DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
                                 ChoiceRow("跳过大于此大小的文件", s.maxFileMb, listOf(5 to "5 MB", 20 to "20 MB", 50 to "50 MB", 100 to "100 MB")) {
-                                    scope.launch { ProjectCheckpoints.updateSettings(maxFileMb = it).onFailure(::toastError) }
+                                    scope.launch { ProjectCheckpoints.updateSettings(maxFileMb = it, storage = storage).onFailure(::toastError) }
                                 }
                             } else {
                                 ChoiceRow(stringResource(R.string.settings_checkpoint_duration), s.retentionDays, listOf(7 to "7 天", 30 to "30 天", 90 to "90 天", 0 to "从不")) {
-                                    scope.launch { ProjectCheckpoints.updateSettings(retentionDays = it).onFailure(::toastError) }
+                                    scope.launch { ProjectCheckpoints.updateSettings(retentionDays = it, storage = storage).onFailure(::toastError) }
                                 }
                                 DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
                                 ChoiceRow(stringResource(R.string.settings_checkpoint_per_chat), s.maxPerChat, listOf(50 to "50", 100 to "100", 200 to "200", 0 to "不限制")) {
-                                    scope.launch { ProjectCheckpoints.updateSettings(maxPerChat = it).onFailure(::toastError) }
+                                    scope.launch { ProjectCheckpoints.updateSettings(maxPerChat = it, storage = storage).onFailure(::toastError) }
                                 }
                                 DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
                                 SettingsDetailRow(stringResource(R.string.settings_checkpoint_storage), onClick = { storageLimits = true })
@@ -220,7 +221,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                                 ProjectCard(
                                         p = p,
                                         mode = mode,
-                                        onToggle = { on -> scope.launch { ProjectCheckpoints.setDecision(p.path, if (on) "on" else "off").onFailure(::toastError) } },
+                                        onToggle = { on -> scope.launch { ProjectCheckpoints.setDecision(p.path, if (on) "on" else "off", storage).onFailure(::toastError) } },
                                         onHistory = { historyFor = p },
                                         onClean = { cleanFor = p },
                                         onDeleteAll = { deleteAllFor = p }
@@ -258,7 +259,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
         CleanOldDialog(p, onDismiss = { cleanFor = null }) { days ->
             cleanFor = null
             scope.launch {
-                ProjectCheckpoints.delete(p.path, olderThanDays = days).fold(
+                ProjectCheckpoints.delete(p.path, olderThanDays = days, storage = storage).fold(
                     { r -> AppToastHelper.showToast("已删除 ${r.deleted} 个检查点 · 释放 ${formatBytes((r.sizeBefore - r.sizeAfter).coerceAtLeast(0))}", ChatToastType.SUCCESS) },
                     ::toastError
                 )
@@ -279,7 +280,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                 deleteAllFor = null
                 if (historyFor?.path == p.path) historyFor = null
                 scope.launch {
-                    ProjectCheckpoints.delete(p.path, all = true, forget = forget).fold(
+                    ProjectCheckpoints.delete(p.path, all = true, forget = forget, storage = storage).fold(
                         { AppToastHelper.showToast("${p.name} 的所有检查点已删除", ChatToastType.SUCCESS) }, ::toastError
                     )
                 }
@@ -394,14 +395,14 @@ private fun CleanOldDialog(p: CheckpointProjectInfo, onDismiss: () -> Unit, onPi
 
 /** One project's checkpoints, newest first: tap one to see what it would change and restore it (files only). */
 @Composable
-private fun CheckpointHistory(project: CheckpointProjectInfo, onBack: () -> Unit, onClean: () -> Unit, onDeleteAll: () -> Unit) {
+private fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, onBack: () -> Unit, onClean: () -> Unit, onDeleteAll: () -> Unit) {
     val scope = rememberCoroutineScope()
     val changes by ProjectCheckpoints.changes.collectAsState()
     var items by remember { mutableStateOf<List<CheckpointSummary>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<CheckpointSummary?>(null) }
     LaunchedEffect(project.path, changes) {
-        ProjectCheckpoints.history(project.path).fold({ items = it; error = null }, { error = it.message })
+        ProjectCheckpoints.history(project.path, storage = storage).fold({ items = it; error = null }, { items = null; error = it.message ?: "无法读取检查点历史" })
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
@@ -430,10 +431,11 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, onBack: () -> Unit
         CheckpointRestoreSheet(
             projectPath = project.path,
             checkpoint = cp,
+            storage = storage,
             onDismiss = { open = null },
             onDelete = {
                 open = null
-                scope.launch { ProjectCheckpoints.delete(project.path, ids = listOf(cp.id)).onFailure(::toastError) }
+                scope.launch { ProjectCheckpoints.delete(project.path, ids = listOf(cp.id), storage = storage).onFailure(::toastError) }
             }
         )
     }

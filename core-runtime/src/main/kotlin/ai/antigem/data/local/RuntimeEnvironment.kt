@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 interface RuntimeStdioProcess {
+    /** Native registration identity, when this transport is supervised. */
+    val persistedId: String? get() = null
     val process: Process
     fun terminateTree()
 }

@@ -82,6 +82,11 @@ fn unpublished_ticket(name:&str)->bool{
         if matches!(i,8|13|18|23){b==b'-'}else{b.is_ascii_digit()||matches!(b,b'a'..=b'f')})
 }
 fn exclusive_leases(lease_root:&Path,selected:&str)->io::Result<Vec<fs::File>>{
+    // Pin publication of new environment directories before enumerating.
+    // Android takes a shared lock on this exact inode while publishing a
+    // directory. The lock remains held until the restore worker returns.
+    let parent=lease_root.parent().ok_or_else(||invalid("missing lease root parent"))?;
+    let admission=lock_file(parent,"linux-environment-admission-v1.lock",true)?;
     let mut ids=std::collections::BTreeSet::new();
     ids.insert(selected.to_owned());
     for entry in fs::read_dir(lease_root)?{
@@ -90,7 +95,7 @@ fn exclusive_leases(lease_root:&Path,selected:&str)->io::Result<Vec<fs::File>>{
         if (id!="termux"&&!distro(&id))||!entry.file_type()?.is_dir(){return Err(invalid("invalid environment lease directory"));}
         ids.insert(id);
     }
-    let mut held=Vec::new();
+    let mut held=vec![admission];
     for id in ids{
         let dir=lease_root.join(&id);
         direct_directory(&dir)?;
@@ -112,10 +117,23 @@ fn exclusive_leases(lease_root:&Path,selected:&str)->io::Result<Vec<fs::File>>{
     Ok(held)
 }
 
+/// Shared admission for native public-service work that can mutate the
+/// shared project without an Android environment record. The owner must hold
+/// this guard until all supervised children have exited, including on errors.
+/// Checkpoint Git already runs under the outer exclusive scope; never nest it.
+pub(in crate::services) fn acquire_shared_project_use()->io::Result<Option<fs::File>>{
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){return Ok(None);}
+    let root=PathBuf::from(std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
+        .ok_or_else(||invalid("persistence lease root not configured"))?);
+    let parent=root.parent().ok_or_else(||invalid("missing lease root parent"))?;
+    direct_directory(parent)?;
+    Ok(Some(lock_file(parent,"linux-environment-admission-v1.lock",false)?))
+}
+
 // Older persistent tmux servers are not owned by a Runtime Core record.
 // Do not allow a cross-environment restore while the known socket remains.
-// An absent socket alone is not cleanup proof; Termux restore remains gated
-// until persistent server lifetime is itself supervised.
+// An absent socket alone is not cleanup proof; also check visible same-UID
+// processes after acquiring the global and per-environment locks.
 fn check_legacy_tmux(base:&Path)->io::Result<()>{
     let socket=base.join("usr/tmp/agclio-pty.sock");
     match fs::symlink_metadata(socket){
@@ -123,6 +141,62 @@ fn check_legacy_tmux(base:&Path)->io::Result<()>{
         Err(e) if e.kind()==io::ErrorKind::NotFound=>Ok(()),
         Err(e)=>Err(e),
     }
+}
+
+// Legacy detached processes may outlive their socket and the application
+// upgrade. After taking every execution lease, independently inspect visible
+// same-UID processes. Never signal them or infer cleanup from missing sockets.
+#[cfg(target_os="android")]
+fn check_unowned_processes(base:&Path)->io::Result<()>{
+    let app=base.canonicalize()?.parent().and_then(Path::file_name)
+        .and_then(|n|n.to_str()).ok_or_else(||invalid("missing application identity"))?.to_owned();
+    let uid=unsafe{libc::geteuid()};
+    let self_pid=std::process::id();
+    for entry in fs::read_dir("/proc")?{
+        let entry=entry?;
+        let Some(pid)=entry.file_name().to_str().and_then(|n|n.parse::<u32>().ok()) else{continue;};
+        if pid==self_pid{continue;}
+        let path=entry.path();
+        let meta=match fs::metadata(&path){
+            Ok(meta)=>meta,
+            Err(e) if e.kind()==io::ErrorKind::NotFound=>continue,
+            Err(e)=>return Err(e),
+        };
+        if meta.uid()!=uid{continue;}
+        let cmd=match fs::read(path.join("cmdline")){
+            Ok(cmd)=>cmd,
+            Err(e) if e.kind()==io::ErrorKind::NotFound=>continue,
+            Err(_)=>return Err(io::Error::new(io::ErrorKind::WouldBlock,"cannot verify same-UID process ownership; retry after stopping local tasks")),
+        };
+        let first=cmd.split(|b|*b==0).next().unwrap_or_default();
+        let title=std::str::from_utf8(first).unwrap_or("");
+        let app_process=title==app || title.strip_prefix(&app).is_some_and(|rest|rest.starts_with(':'));
+        if app_process{
+            // Android app-process exe can be inaccessible under SELinux.
+            // If it is readable it must agree with the JVM identity.
+            if let Ok(exe)=fs::read_link(path.join("exe")){
+                if !matches!(exe.file_name().and_then(|n|n.to_str()),Some("app_process"|"app_process32"|"app_process64")){
+                    return Err(io::Error::new(io::ErrorKind::WouldBlock,format!("unowned local process {pid}; stop local tasks before restoring")));
+                }
+            }
+            continue;
+        }
+        if !path.exists(){continue;}
+        return Err(io::Error::new(io::ErrorKind::WouldBlock,format!("unowned local process {pid}; stop local tasks before restoring")));
+    }
+    Ok(())
+}
+#[cfg(not(target_os="android"))]
+fn check_unowned_processes(_base:&Path)->io::Result<()>{Ok(())}
+
+/// Exclusive restoration admission for the Android-hosted shared worktree.
+/// Keep the returned guards alive through the complete mutation and child
+/// cleanup. Standalone remote bridges retain their independent contract.
+pub(in crate::services) fn acquire_restore(lease_root:&Path,selected:&str,base:&Path)->io::Result<Vec<fs::File>>{
+    let guards=exclusive_leases(lease_root,selected)?;
+    check_legacy_tmux(base)?;
+    check_unowned_processes(base)?;
+    Ok(guards)
 }
 
 pub(in crate::services) fn with_memory_scope<T>(state:&SharedStoreState,headers:&HeaderMap,action:impl FnOnce(&SharedStoreState)->io::Result<T>)->io::Result<T>{
@@ -136,11 +210,6 @@ pub(in crate::services) fn with_scope<T>(state:&SharedStoreState,headers:&Header
     let id=headers.get(HEADER).and_then(|v|v.to_str().ok())
         .filter(|v|*v=="termux"||distro(v)).ok_or_else(||invalid("explicit persistence environment required"))?;
     let _guard=ENVIRONMENT_GATE.lock().map_err(|_|io::Error::other("environment gate poisoned"))?;
-    // Reads and writes now share the Termux lease too. Restore still needs
-    // the remaining direct Agent hosts and detached PTYs to be coordinated.
-    if id=="termux" && restore{
-        return Err(io::Error::new(io::ErrorKind::Unsupported,"Termux checkpoint restore requires execution ownership coordination"));
-    }
     let lease_root=PathBuf::from(std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
         .ok_or_else(||io::Error::other("persistence lease root not configured"))?);
     direct_directory(&lease_root)?;
@@ -149,9 +218,8 @@ pub(in crate::services) fn with_scope<T>(state:&SharedStoreState,headers:&Header
     // Shared reads/writes exclude maintenance. Restore excludes all known
     // independent runtime sessions and stale execution tickets as well.
     // These guards are retained past HTTP cancellation, until worker return.
-    let _leases=if restore{exclusive_leases(&lease_root,id)?}
+    let _leases=if restore{acquire_restore(&lease_root,id,&state.home_dir)?}
         else{vec![lock_file(&lease_dir,"use.lock",false)?]};
-    if restore{check_legacy_tmux(&state.home_dir)?;}
     check_maintenance(&lease_root,id)?;
     let home=guest_home(&state.home_dir,id)?;
     let meta=fs::metadata(&home)?;
@@ -182,12 +250,14 @@ mod tests{
     #[test]
     fn linux_restore_conflicts_with_termux_execution_lease(){
         let temp=tempfile::tempdir().unwrap();
-        let root=temp.path().canonicalize().unwrap();
+        let root=temp.path().canonicalize().unwrap().join("leases");
+        fs::create_dir(&root).unwrap();
         for id in ["termux","agclio-test"]{fs::create_dir(root.join(id)).unwrap();}
         let running=lock_file(&root.join("termux"),"use.lock",false).unwrap();
         assert_eq!(exclusive_leases(&root,"agclio-test").unwrap_err().kind(),io::ErrorKind::WouldBlock);
         drop(running);
         let held=exclusive_leases(&root,"agclio-test").unwrap();
+        assert_eq!(lock_file(root.parent().unwrap(),"linux-environment-admission-v1.lock",false).unwrap_err().kind(),io::ErrorKind::WouldBlock);
         assert_eq!(lock_file(&root.join("termux"),"use.lock",false).unwrap_err().kind(),io::ErrorKind::WouldBlock);
         drop(held);
         assert!(lock_file(&root.join("termux"),"use.lock",false).is_ok());

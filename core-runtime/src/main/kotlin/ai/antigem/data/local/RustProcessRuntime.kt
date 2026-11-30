@@ -75,7 +75,7 @@ internal object RustProcessRuntime {
         }
         val process = startSupervisor(context, workingDir, redirectErrorStream, record,
             if (terminalSize == null) "stdio-v1" else "pty-v1")
-        val handle = RustStdioProcess(process)
+        val handle = RustStdioProcess(process, recordId)
         try {
             // Admission happens after the supervisor handshake, before any CLI can launch.
             beforeLaunch?.invoke()
@@ -158,7 +158,7 @@ internal object RustProcessRuntime {
     }
 }
 
-private class RustStdioProcess(override val process: Process) : RuntimeStdioProcess {
+private class RustStdioProcess(override val process: Process, override val persistedId: String?) : RuntimeStdioProcess {
     private val terminated = AtomicBoolean()
 
     override fun terminateTree() {

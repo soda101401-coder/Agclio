@@ -223,8 +223,15 @@ pub(super) async fn run_owned_live(binding: Arc<Binding>, dir: &str, args: &[&st
     argv.extend(["-C".to_owned(), guest.to_string_lossy().into_owned()]);
     argv.extend(args.iter().map(|v| (*v).to_owned()));
     let deadline = if args.iter().any(|arg| matches!(*arg, "push" | "pull" | "fetch")) { 600 } else { 90 };
-    let (ok,stdout,stderr)=run_raw(&binding,argv,b"",deadline,16*1024*1024,sender).await?;
-    Ok((ok,String::from_utf8_lossy(&stdout).into_owned(),String::from_utf8_lossy(&stderr).into_owned()))
+    // A cancelled HTTP future must not release project admission while its
+    // child is still running. Checkpoint Git uses checkpoint_raw under its
+    // existing outer restore guard, so does not enter this shared gate.
+    let sender=sender.cloned();
+    tokio::spawn(async move {
+        let _admission=super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
+        let (ok,stdout,stderr)=run_raw(&binding,argv,b"",deadline,16*1024*1024,sender.as_ref()).await?;
+        Ok((ok,String::from_utf8_lossy(&stdout).into_owned(),String::from_utf8_lossy(&stderr).into_owned()))
+    }).await.map_err(|e|io::Error::other(format!("Git runtime owner stopped: {e}")))?
 }
 
 /// Reusable supervised stdio runner for Git plumbing (including NUL input

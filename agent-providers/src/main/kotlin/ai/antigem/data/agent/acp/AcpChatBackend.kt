@@ -22,6 +22,7 @@ import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.agent.AgentChatControlBackend
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.checkpoint.ProjectCheckpoints
 import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
@@ -1117,6 +1118,19 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         require(blocks.isNotEmpty()) { "请输入消息或选择受支持的附件" }
         checkAccount(id)
         executionUnavailable(id)?.let { error(it) }
+        val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text,
+            attachments = prepared.map { it.copy(base64 = null) })
+        val checkpointStorage = ProjectCheckpoints.storageScope()
+        val checkpointEligible = !AuthPreferences.isRemoteEndpoint() && current.runtimeId == RuntimeEnvironments.current(app).id &&
+            ProjectCheckpoints.mayCheckpoint(current.conversation.workspaceUri)
+        val checkpointUser = if (checkpointEligible) {
+            ProjectCheckpoints.beforeTurn(current.conversation.agent, id, current.conversation.workspaceUri,
+                user.id, text, storage = checkpointStorage)
+            user.copy(checkpointKey = user.id)
+        } else user
+        currentCoroutineContext().ensureActive()
+        checkAccount(id)
+        executionUnavailable(id)?.let { error(it) }
         change(id, persist = true) {
             val conversation = it.transcript.conversation
             // A native wake may have emitted narration while attachments were prepared.
@@ -1131,7 +1145,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     updatedAt = System.currentTimeMillis(),
                 ),
                 messages = history + listOf(
-                    ChatMessage(conversationId = id, role = MessageRole.USER, content = text, attachments = prepared.map { it.copy(base64 = null) }),
+                    checkpointUser,
                     ChatMessage(conversationId = id, role = MessageRole.ASSISTANT, content = "", isStreaming = true),
                 ),
             ))
@@ -1260,6 +1274,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 executionUnavailable(id)?.let { error(it) }
                 check(executors[id] === executor && executor.turn === turn && turn?.isActive == true &&
                     executor.cancel?.isActive != true && state(id).generating) { "当前回合已结束，请重新发送" }
+                val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text)
+                val checkpointStorage = ProjectCheckpoints.storageScope()
+                val checkpointEligible = !AuthPreferences.isRemoteEndpoint() && session.transcript.runtimeId == RuntimeEnvironments.current(app).id &&
+                    ProjectCheckpoints.mayCheckpoint(conversation.workspaceUri)
                 if (chain != null) {
                     check(executor.nativePromptChain === chain && chain.start(content)) { "当前回合已结束，请重新发送" }
                 } else {
@@ -1270,11 +1288,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         else -> error("Agent 未确认追加指令")
                     }
                 }
+                val checkpointUser = if (checkpointEligible) {
+                    ProjectCheckpoints.beforeTurnInBackground(conversation.agent, id, conversation.workspaceUri,
+                        user.id, text, storage = checkpointStorage)
+                    user.copy(checkpointKey = user.id)
+                } else user
                 change(id, persist = true) { current ->
                     val messages = current.transcript.messages
-                    val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text)
                     val withUser = if (messages.lastOrNull()?.role == MessageRole.ASSISTANT)
-                        messages.dropLast(1) + user + messages.last() else messages + user
+                        messages.dropLast(1) + checkpointUser + messages.last() else messages + checkpointUser
                     current.copy(transcript = current.transcript.copy(messages = withUser))
                 }
             } catch (cancelled: CancellationException) {
