@@ -483,6 +483,15 @@ object LocalServerManager {
     fun hasServerScript(context: Context): Boolean =
         RuntimeEnvironments.current(context).bridgeRuntime()?.isAvailable() == true
 
+    /** Launch permission is separate from evidence that an old owner may still exist. */
+    private fun canStartLegacyBridge(context: Context): Boolean =
+        when (RuntimeEnvironments.current(context)) {
+            is RuntimeEnvironment.Termux -> TermuxBridgeAssets.hasPackagedBridge(context)
+            is RuntimeEnvironment.IndependentLinux, is RuntimeEnvironment.Ubuntu ->
+                ai.antigem.data.local.chroot.ChrootManager.hasLinuxBridgeAsset(context)
+            else -> false
+        } && hasServerScript(context)
+
     /**
      * Standalone Termux admission. Do not infer legacy retirement from an HTTP
      * timeout, a 404 or merely a missing executable. Also exclude an active
@@ -707,13 +716,13 @@ object LocalServerManager {
                 // Unrelated compatibility services are optional, never a Hub prerequisite.
                 val others = ai.antigem.data.agent.AgentPreferences.enabledSync(context)
                     .any { it != ai.antigem.domain.model.AgentKind.AGY }
-                if ((others || activeBridgeUrl != null) && hasServerScript(context)) {
+                if ((others || activeBridgeUrl != null) && canStartLegacyBridge(context)) {
                     startServerInternal(context, forceRestart)
                 }
                 return
             }
             if (agyHubPreviewPort != null) stopLocalAgyHubLocked()
-            if (hasServerScript(context)) {
+            if (canStartLegacyBridge(context)) {
                 startServerInternal(context, forceRestart)
             } else {
                 check(nativeAvailable) { "Rust local bridge is unavailable in this APK" }
@@ -742,13 +751,7 @@ object LocalServerManager {
         }
 
         val runtime = environment.bridgeRuntime() ?: return
-        val packaged = when (environment) {
-            is RuntimeEnvironment.Termux -> TermuxBridgeAssets.hasPackagedBridge(appContext)
-            is RuntimeEnvironment.IndependentLinux, is RuntimeEnvironment.Ubuntu ->
-                ai.antigem.data.local.chroot.ChrootManager.hasLinuxBridgeAsset(appContext)
-            else -> false
-        }
-        check(packaged) { "当前 APK 不包含旧本地 Bridge，禁止启动残留可执行文件。" }
+        check(canStartLegacyBridge(appContext)) { "当前 APK 不包含旧本地 Bridge，禁止启动残留可执行文件。" }
         if (environment.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && !runtime.isAvailable()) {
             _status.value = LocalServerStatus.Error("独立 Linux 执行器或 Linux Go Bridge 不可用。")
             return

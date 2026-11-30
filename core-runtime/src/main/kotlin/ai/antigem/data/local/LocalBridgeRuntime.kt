@@ -135,7 +135,7 @@ private class UbuntuBridgeRuntime(
             )
         }
 
-    override fun isAvailable() = install != null
+    override fun isAvailable() = install != null && ChrootManager.hasLinuxBridgeAsset(context)
 
     override suspend fun prepare(): DetachedBridgePreparation {
         val result = ChrootManager.start(context, install = install, withBridge = true)
