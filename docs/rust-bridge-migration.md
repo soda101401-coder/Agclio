@@ -267,3 +267,5 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 - 云端项目列表、详情、改名、删除、GitHub 资源及预览端口统一使用账户绑定 RPC；列表与详情共用原绑定，预热重试限定同账户与同 Hub 的只读操作，切换后拒绝发布旧列表。改名/删除校验原生云端项目身份，保留错误原因供现有 UI 解释。不新增功能，未构建、未测试。
 
 - 认证收口：Go/远程兼容登录、退出及状态改用同一绑定 transport；登录/退出仍允许预期身份变化，认证详情的 GetAuthStatus、GetUserStatus、GetLocalUserInfo 在同一严格账户绑定内读取，空认证响应不再当作未登录。MCP 状态、授权、启停及历史 diff 读取采用严格账户绑定；OkHttp 在请求前和响应头后核验连接，绑定失败以 IOException 传播。未构建、未测试。
+
+- 插件 RPC 收口：目录、已安装插件、Skills、Google 插件安装/卸载与文件写入改用账户绑定；安装/卸载后的 MCP 刷新复用原连接。旧 Cascade MCP 配置安装不再复用跨会话缓存路径、向多路径重复写入或在读取失败时以空 JSON 覆盖；Rust/远程禁用本地 IDE 配置写入。仍保留旧手工安装入口供后续与原生 CLI/配置管理核对，远程无可确认配置 URI 时失败关闭。官方 Marketplace 文档：https://antigravity.google/docs/marketplace?tab=cli 。未构建、未测试。
