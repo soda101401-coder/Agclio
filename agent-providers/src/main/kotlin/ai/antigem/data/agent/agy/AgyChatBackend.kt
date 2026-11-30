@@ -219,9 +219,10 @@ class AgyChatBackend(
     fun checkBridgeHealth() {
         backendScope.launch(Dispatchers.IO) {
             val bridgeUrl = authPrefs.agyBridgeHttpUrl.firstOrNull() ?: AuthPreferences.currentBridgeHttpUrl
-            val reachable = if (ai.antigem.data.local.LocalServerManager.ownsAgyHub())
-                ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding() != null
-            else ai.antigem.data.remote.AgyBridgeService.instance.checkServerHealth(bridgeUrl)
+            val reachable = if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
+                val host = ai.antigem.data.local.LocalServerManager.rustHostConnection()
+                host.generation != null && host.status is ai.antigem.data.local.LocalServerStatus.Running
+            } else ai.antigem.data.remote.AgyBridgeService.instance.checkServerHealth(bridgeUrl)
             _isBridgeOnline.value = reachable
         }
     }
@@ -676,13 +677,16 @@ class AgyChatBackend(
                     val wsUrl = AuthPreferences.currentBridgeWsUrl
                     agyBridgeService.monitorHubStatus(wsUrl).collect { status ->
                         // the bridge answers: learn its version (the app warns when it differs from the app's)
-                        if (!ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
+                        val native = ai.antigem.data.local.LocalServerManager.ownsAgyHub()
+                        if (!native) {
                             ai.antigem.data.remote.BridgeInfo.refreshVersionIfUnknown()
+                        } else {
+                            _isBridgeOnline.value = systemConnectionState.value.isBridgeOnline
                         }
                         when (status.status) {
                             "online" -> {
                                 _isServerOnline.value = true
-                                _isBridgeOnline.value = true
+                                if (!native) _isBridgeOnline.value = true
                                 _conversationError.value = null
                                 syncAgyConversations(force = true)
                                 val curConv = _currentConversation.value
@@ -699,7 +703,7 @@ class AgyChatBackend(
                             }
                             "starting" -> {
                                 _isServerOnline.value = false
-                                _isBridgeOnline.value = true
+                                if (!native) _isBridgeOnline.value = true
                                 _conversationError.value = null
                                 _isConversationsLoading.value = true
                             }
@@ -710,7 +714,7 @@ class AgyChatBackend(
                             }
                             "stopped" -> {
                                 _isServerOnline.value = false
-                                _isBridgeOnline.value = true
+                                if (!native) _isBridgeOnline.value = true
                                 if (_conversations.value.any { it.isRunning }) {
                                     _conversations.value = _conversations.value.map { if (it.isRunning) it.copy(isRunning = false) else it }
                                 }

@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -243,8 +243,11 @@ class AgyBridgeService(
     private var currentHubError: String? = null
 
     fun recomputeSystemConnectionState() {
-        if (!isBridgeConnected && !(LocalServerManager.ownsAgyHub() &&
-                LocalServerManager.rustHostConnection().status is ai.antigem.data.local.LocalServerStatus.Running)) {
+        val bridgeOnline = if (LocalServerManager.ownsAgyHub()) {
+            val host = LocalServerManager.rustHostConnection()
+            host.generation != null && host.status is ai.antigem.data.local.LocalServerStatus.Running
+        } else isBridgeConnected
+        if (!bridgeOnline) {
             _systemConnectionState.value = SystemConnectionState.Offline
             return
         }
@@ -535,28 +538,37 @@ class AgyBridgeService(
      * the Go websocket. Handoff cancels the obsolete monitor. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun monitorHubStatus(wsUrl: String = AuthPreferences.currentBridgeWsUrl): Flow<AgyHubStatus> =
-        LocalServerManager.agyHubPreviewStatus
-            .map { LocalServerManager.ownsAgyHub() }.distinctUntilChanged()
+        combine(LocalServerManager.agyHubPreviewStatus, LocalServerManager.rustHostStatus) { _, _ ->
+            LocalServerManager.ownsAgyHub()
+        }.distinctUntilChanged()
             .flatMapLatest { selected ->
                 if (!selected) monitorLegacyHubStatus(wsUrl) else flow {
                     var previousRevision: Long? = null
                     var previousStatus: AgyHubStatus? = null
-                    LocalServerManager.agyHubPreviewStatus.collect { state ->
+                    var previousBridgeOnline: Boolean? = null
+                    combine(LocalServerManager.agyHubPreviewStatus, LocalServerManager.rustHostStatus) { state, _ ->
+                        state
+                    }.collect { state ->
                         if (!LocalServerManager.ownsAgyHub()) return@collect
                         val current = rustHubStatus() ?: return@collect
                         currentAuthState = state.loggedIn == true
                         if (state.loggedIn == true) clearNativeLoginFeedback()
                         if (state.loggedIn != null) currentAuthChecking = false
-                        _connectionState.value = if (current.status == "online")
-                            BridgeConnectionState.CONNECTED_READY else BridgeConnectionState.CONNECTING
                         applyHubStatus(current)
+                        val bridgeOnline = _systemConnectionState.value.isBridgeOnline
+                        _connectionState.value = when {
+                            !bridgeOnline -> BridgeConnectionState.OFFLINE_ERROR
+                            current.status == "online" -> BridgeConnectionState.CONNECTED_READY
+                            else -> BridgeConnectionState.CONNECTING
+                        }
                         if (previousRevision != null && previousRevision != state.accountRevision) {
                             AgyAccounts.onNativeAccountChanged()
                             notifyAgyAccountChanged()
                         }
                         previousRevision = state.accountRevision
-                        if (previousStatus != current) {
+                        if (previousStatus != current || previousBridgeOnline != bridgeOnline) {
                             previousStatus = current
+                            previousBridgeOnline = bridgeOnline
                             emit(current)
                         }
                     }
