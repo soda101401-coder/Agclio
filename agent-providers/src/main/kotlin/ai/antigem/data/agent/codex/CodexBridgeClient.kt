@@ -217,6 +217,26 @@ class CodexBridgeClient(
         decodeRpcReply(reply)
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
+    /** Explicit local Linux diagnostic, not a turn or an alternative Agent tool executor.
+     * The native server applies its configured permissions; never retry a failed dispatch. */
+    suspend fun inspectNativeToolExecution(workingDirectory: String? = null): CodexNativeToolReport {
+        val app = requireNotNull(context) { "A local Codex context is required" }
+        check(usesRustRuntime()) { "Native tool probe requires the local Rust Codex runtime" }
+        val binding = requireNotNull(captureLocalBinding()) { "Local Codex is unavailable" }
+        require(binding.runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX) {
+            "Native tool probe requires independent Linux"
+        }
+        val cwd = withContext(Dispatchers.IO) {
+            RustCodexRuntime.workingDirectory(app, binding.runtime, workingDirectory)
+        }
+        val response = rpc("command/exec", CodexNativeToolProbe.params(cwd),
+            timeoutMs = CodexNativeToolProbe.RPC_TIMEOUT_MS, binding = binding)
+        return response.fold(
+            onSuccess = { CodexNativeToolProbe.parse(binding.generation, it) },
+            onFailure = { CodexNativeToolProbe.failure(binding.generation, it) }
+        )
+    }
+
     /** Read-only RPC on an already leased local binding. Never reroute or restart the host. */
     internal suspend fun readOnBinding(binding: RustCodexRuntime.Binding, method: String,
         params: JsonElement, timeoutMs: Long): JsonElement = withContext(Dispatchers.IO) {
