@@ -958,9 +958,9 @@ cmd__mount() {
 }
 
 cmd__bridge_run() {
-    bridge_identity=$(process_identity "$") || die "cannot record Bridge identity"
+    bridge_identity=$(process_identity "$$") || die "cannot record Bridge identity"
     printf '%s\n' "$bridge_identity" > "$RUN/bridge.identity" || die "cannot save Bridge identity"
-    echo $ > "$RUN/bridge.pid" || die "cannot save Bridge PID"
+    echo $$ > "$RUN/bridge.pid" || die "cannot save Bridge PID"
     leave_app_cgroup
     read_conf
     pre=$(ns_prefix) || exit 1
