@@ -1265,7 +1265,13 @@ private fun ScriptExecutionDialog(
                     "restore_chats" -> "chat-restore"
                     else -> null
                 }
-                if (command != null) {
+                if (command == "project-restore" || command == "chat-restore") {
+                    onLine("Waiting for exclusive restore admission...")
+                    ai.antigem.data.local.RustPublicServices.restoreArchive(context,
+                        if (command == "project-restore") "project" else "chat", info.args).also { restored ->
+                        restored.output.lineSequence().filter { it.isNotBlank() }.forEach(onLine)
+                    }
+                } else if (command != null) {
                     val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.appRuntime(context))
                     runtime.executeArgvLive(
                         listOf(ai.antigem.data.local.RustLocalBridge.componentExecutable(context).absolutePath,
@@ -1303,6 +1309,7 @@ private fun ScriptExecutionDialog(
         exitCode = exitCode,
         logs = logs,
         onDismiss = onDismiss,
+        canStop = info.scriptName !in setOf("restore_projects", "restore_chats"),
         onStop = {
             executionJob?.cancel()
             isRunning = false
@@ -1389,7 +1396,8 @@ private fun ExecutionStatusDialog(
     exitCode: Int?,
     logs: List<String>,
     onDismiss: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    canStop: Boolean = true,
 ) {
     var logsExpanded by remember { mutableStateOf(false) }
     DsContentDialog(
@@ -1453,6 +1461,7 @@ private fun ExecutionStatusDialog(
                 DsButton(
                     text = stringResource(if (isRunning) R.string.settings_dialog_stop_execution else R.string.browser_screen_done),
                     onClick = if (isRunning) onStop else onDismiss,
+                    enabled = !isRunning || canStop,
                     modifier = Modifier.fillMaxWidth(),
                     kind = if (isRunning) DsButtonKind.DANGER else DsButtonKind.PRIMARY
                 )

@@ -146,6 +146,33 @@ object RustPublicServices {
         return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
     }
 
+    /** Archives replace user data, so use the same exclusive native
+     * persistence worker as checkpoint restore, without a shared child lease.
+     * A restore is not reported cancelled while the worker can still write. */
+    suspend fun restoreArchive(context: Context, kind: String, args: List<String>): LocalCommandResult =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            require(kind == "project" || kind == "chat")
+            check(!AuthPreferences.isRemoteEndpoint()) { "Switch to a local connection before restoring Termux data." }
+            val runtime = RuntimeEnvironments.appRuntime(context)
+            check(runtime.isInstalled) { "Termux is not installed." }
+            val identity = persistenceHomeIdentity(context, runtime)
+            val started = System.nanoTime()
+            val session = LocalServerManager.ensureRustHost(context)
+            check("archive-restore-idle-v1" in session.capabilities) { "Rust host lacks exclusive archive restore." }
+            LinuxEnvironmentLease.prepareSharedRestore(context)
+            check(!AuthPreferences.isRemoteEndpoint() &&
+                persistenceHomeIdentity(context, runtime) == identity) { "Termux HOME changed; reopen restore settings." }
+            val result = session.call("/api/local/archive/restore",
+                JSONObject().put("kind", kind).put("args", JSONArray(args)),
+                timeoutSeconds = 0L, headers = mapOf(
+                    "x-agclio-persistence-environment" to "termux",
+                    "x-agclio-persistence-home-identity" to identity,
+                ))
+            val lines = result.optJSONArray("lines") ?: JSONArray()
+            val output = (0 until lines.length()).map { lines.getString(it) }.joinToString("\n")
+            LocalCommandResult(0, output, elapsedRuntimeMillis(started))
+        }
+
     private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest, checkpoint: Boolean = false): Request? {
         if (tag.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
         if (AuthPreferences.isRemoteEndpoint()) return null

@@ -138,6 +138,7 @@ impl PublicServices {
         let checkpoint_binding_router=Router::new()
             .route("/api/local/checkpoint/git/bind",post(git_runtime::GitRuntime::bind_checkpoint)).with_state(checkpoint_runtime);
         let shared_router = Router::new()
+            .route("/api/local/archive/restore", post(mcp_memory::archive_restore))
             .route("/api/mcp/config", any(mcp_memory::mcp_config))
             .route("/api/memory/{*route}", any(mcp_memory::memory_dispatch)
                 .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))

@@ -501,7 +501,7 @@ fn publish_restore(prepared: &PreparedRestore, overwrite: bool) -> io::Result<()
 }
 
 fn restore(home: &Path, temp: &Path, input: &Path, strategy: &str, custom: Option<&Path>,
-    approved: &[PathBuf], stamp: &str) -> io::Result<()> {
+    approved: &[PathBuf], stamp: &str) -> io::Result<Vec<String>> {
     if !matches!(strategy, "bak" | "overwrite") { return Err(invalid("Invalid conflict strategy")); }
     let input = input.canonicalize()?;
     let temp = temp.canonicalize()?;
@@ -530,13 +530,9 @@ fn restore(home: &Path, temp: &Path, input: &Path, strategy: &str, custom: Optio
     }
     for item in &prepared {
         publish_restore(item, strategy == "overwrite")?;
-        println!("Restored: {}", item.destination.display());
     }
-    for item in plan {
-        println!("RESTORED_PROJECT:{}:{}", item.destination.display(), item.name);
-    }
-    println!("STATUS_SUCCESS");
-    Ok(())
+    Ok(plan.into_iter().map(|item|
+        format!("RESTORED_PROJECT:{}:{}", item.destination.display(), item.name)).collect())
 }
 
 const CHAT_EXCLUDES: &[&str] = &["*.sock", "*/cache/*", "*/.cache/*", "*/log/*",
@@ -572,7 +568,7 @@ fn secure_chat_data(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn restore_chats(home: &Path, input: &Path, password: Option<&str>, stamp: &str) -> io::Result<()> {
+fn restore_chats(home: &Path, input: &Path, password: Option<&str>, stamp: &str) -> io::Result<Vec<String>> {
     let destination = home.join(".gemini");
     let input = input.canonicalize()?;
     if input.starts_with(&destination) { return Err(invalid("Archive is inside AGY data")); }
@@ -600,9 +596,7 @@ fn restore_chats(home: &Path, input: &Path, password: Option<&str>, stamp: &str)
     publish_restore(&prepared, false)?;
     // New directories are created with private modes; the old state stays
     // under its timestamped sibling name, including on publication failure.
-    println!("AGY data restored to {}", prepared.destination.display());
-    println!("STATUS_SUCCESS");
-    Ok(())
+    Ok(vec![format!("AGY data restored to {}", prepared.destination.display())])
 }
 
 // Keep the same usr/home layout consumed by the Termux ZIP installer.
@@ -671,23 +665,52 @@ pub(crate) fn run_chats(args: &[String], restore: bool) -> io::Result<()> {
     let default = format!("/sdcard/Download/Antigem/backups/agy_chats_backup_{stamp}.zip");
     let value = args.first().filter(|s| !s.is_empty());
     if restore {
+        require_standalone_restore()?;
         let input = value.ok_or_else(|| invalid("ZIP path required"))?;
-        return restore_chats(&home, Path::new(input), password, &stamp);
+        for line in restore_chats(&home, Path::new(input), password, &stamp)? { println!("{line}"); }
+        println!("STATUS_SUCCESS");
+        return Ok(());
     }
     let output = PathBuf::from(value.map(String::as_str).unwrap_or(&default));
     let output = if output.is_absolute() { output } else { env::current_dir()?.join(output) };
     backup_chats(&home, &output, password)
 }
 
+// Android terminal commands own shared execution leases. Never bypass
+// exclusive restore admission from a terminal that is itself still running.
+fn require_standalone_restore() -> io::Result<()> {
+    if cfg!(target_os = "android") {
+        return Err(io::Error::new(io::ErrorKind::WouldBlock,
+            "Stop local tasks and restore from Agclio backup settings."));
+    }
+    Ok(())
+}
+
+// The authenticated local host passes an identity-checked Termux HOME
+// under the existing exclusive persistence scope. No guest process is needed.
+pub(super) fn restore_scoped(home: &Path, temp: &Path, kind: &str, args: &[String]) -> io::Result<Vec<String>> {
+    let input = args.first().filter(|s| !s.is_empty()).ok_or_else(|| invalid("ZIP path required"))?;
+    let stamp = chrono::Utc::now().format("%Y-%m-%d-%H-%M-%S").to_string();
+    match kind {
+        "chat" if args.len() <= 2 => restore_chats(home, Path::new(input),
+            args.get(1).filter(|s| !s.is_empty()).map(String::as_str), &stamp),
+        "project" if args.len() <= 1003 => {
+            let strategy = args.get(1).map(String::as_str).unwrap_or("bak");
+            let custom = args.get(2).filter(|s| !s.is_empty()).map(Path::new);
+            let approved = args.get(3..).unwrap_or_default().iter().map(PathBuf::from).collect::<Vec<_>>();
+            restore(home, temp, Path::new(input), strategy, custom, &approved, &stamp)
+        }
+        _ => Err(invalid("Invalid restore operation")),
+    }
+}
+
 pub(crate) fn run_restore(args: &[String]) -> io::Result<()> {
+    require_standalone_restore()?;
     let home = PathBuf::from(env::var_os("HOME").ok_or_else(|| invalid("HOME is required"))?);
     let temp = PathBuf::from(env::var_os("TMPDIR").unwrap_or_else(|| env::temp_dir().into_os_string()));
-    let input = args.first().filter(|s| !s.is_empty()).ok_or_else(|| invalid("ZIP path required"))?;
-    let strategy = args.get(1).map(String::as_str).unwrap_or("bak");
-    let custom = args.get(2).filter(|s| !s.is_empty()).map(Path::new);
-    let approved = args.get(3..).unwrap_or_default().iter().map(PathBuf::from).collect::<Vec<_>>();
-    let stamp = chrono::Utc::now().format("%Y-%m-%d-%H-%M-%S").to_string();
-    restore(&home, &temp, Path::new(input), strategy, custom, &approved, &stamp)
+    for line in restore_scoped(&home, &temp, "project", args)? { println!("{line}"); }
+    println!("STATUS_SUCCESS");
+    Ok(())
 }
 
 pub(crate) fn run(args: &[String]) -> io::Result<()> {

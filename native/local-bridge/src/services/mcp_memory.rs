@@ -310,6 +310,36 @@ fn persistence_reply(result: io::Result<Value>) -> Response {
     }
 }
 
+// This operation runs in the authenticated native host, not a Termux
+// child holding its own shared use.lock. Keep admission until the blocking
+// worker returns even if the HTTP client disconnects.
+pub(super) async fn archive_restore(
+    State(state): State<SharedStoreState>,
+    headers: axum::http::HeaderMap,
+    Json(request): Json<Value>,
+) -> Response {
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none() ||
+        headers.get("x-agclio-persistence-environment").and_then(|v| v.to_str().ok()) != Some("termux") {
+        return persistence_reply(Err(io::Error::new(io::ErrorKind::InvalidInput,
+            "Local Termux restore scope required")));
+    }
+    persistence_reply(tokio::task::spawn_blocking(move || {
+        persistence_scope::with_scope(&state, &headers, true, |scoped| {
+            let kind = request.get("kind").and_then(Value::as_str)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing restore kind"))?;
+            let args: Vec<String> = serde_json::from_value(request.get("args").cloned().unwrap_or(Value::Null))
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Invalid restore arguments"))?;
+            let home = &scoped.home_dir;
+            let temp = home.parent().ok_or_else(|| io::Error::other("Missing Termux files root"))?.join("usr/tmp");
+            if kind == "project" && (!fs::symlink_metadata(&temp)?.is_dir() || temp.canonicalize()? != temp) {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "Unsafe Termux staging directory"));
+            }
+            let lines = super::project_backup::restore_scoped(home, &temp, kind, &args)?;
+            Ok(json!({"success": true, "lines": lines}))
+        })
+    }).await.unwrap_or_else(|e| Err(io::Error::other(e))))
+}
+
 fn pending(domain: &str, route: &str) -> Response {
     (StatusCode::NOT_IMPLEMENTED, Json(json!({
         "success": false, "error": format!("{domain}/{route} migration incomplete"),
