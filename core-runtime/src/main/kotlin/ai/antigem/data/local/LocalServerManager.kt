@@ -1106,7 +1106,20 @@ object LocalServerManager {
             // A concurrent Codex poll must not bind the old runtime again
             // between stopping the process and saving the new selection.
             RustCodexRuntime.applyRuntimeSelection {
-                RustOpenCodeRuntime.applyRuntimeSelection { RustClaudeRuntime.applyRuntimeSelection(apply) }
+                RustOpenCodeRuntime.applyRuntimeSelection {
+                    RustClaudeRuntime.applyRuntimeSelection {
+                        // Retire the authenticated public host only after all
+                        // native Agent gates have stopped their old bindings.
+                        // Keeping it paused through preference publication
+                        // prevents background polls from reacquiring the old
+                        // generation or retaining a guest-scoped writer.
+                        rustHostLock.withLock {
+                            rustHostPaused = true
+                            stopRustHostLocked()
+                        }
+                        apply()
+                    }
+                }
             }
         }
     }
