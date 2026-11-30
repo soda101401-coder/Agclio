@@ -53,6 +53,18 @@ object LinuxEnvironmentManager {
     /** null restores automatic DNS; existing guest-owned configuration is never adopted implicitly. */
     fun setDnsServers(context: Context, distro: LinuxTerminalRuntime, servers: List<String>?): LinuxDnsState =
         LinuxGuestDns.configure(context, distro, servers)
+
+    fun refreshDns(context: Context, distro: LinuxTerminalRuntime) = LinuxGuestDns.prepare(context, distro)
+    fun useGuestDns(context: Context, distro: LinuxTerminalRuntime) = LinuxGuestDns.guest(context, distro)
+    fun takeOverDns(context: Context, distro: LinuxTerminalRuntime, servers: List<String>? = null) =
+        LinuxGuestDns.takeover(context, distro, servers)
+    fun restoreDns(context: Context, distro: LinuxTerminalRuntime) = LinuxGuestDns.restore(context, distro)
+    fun unregisterDns(distro: LinuxTerminalRuntime) = LinuxGuestDns.unregister(distro)
+    fun stopDnsObservation() = LinuxGuestDns.stop()
+
+    suspend fun inspectNetwork(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): LinuxNetworkReport =
+        LinuxNetworkDiagnostics.inspect(context, distro, policy)
+
     private val http = OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS).build()
     private const val MAX_COMPRESSED = 200L * 1024 * 1024

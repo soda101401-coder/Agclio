@@ -6,84 +6,229 @@ import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
+import java.nio.file.Paths
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
+import java.nio.file.attribute.PosixFilePermissions
+import java.util.Base64
 
-/** Guest resolver ownership is proven by an exact last-written receipt outside rootfs.
- * A modified or pre-existing file belongs to the guest; it must not be overwritten.
- * Callers serialize updates. This is data protection, not isolation from same-UID guests.
- */
+/** Exact receipt and recovery journal outside rootfs. All writers are serialized
+ * by LinuxGuestDns. Not an isolation boundary against a same-UID guest. */
 internal object LinuxGuestDnsFiles {
-    private const val MAX_BYTES = 4096
+    private const val MAX_BYTES = 65536
     private const val HEADER = "# Agclio managed resolver\n"
     internal enum class Result { MANAGED, GUEST_OWNED, UNSAFE_PATH }
+    internal enum class Resolver { MISSING, FILE, LINK, BROKEN_LINK, SYSTEMD_STUB, UNSAFE }
 
     fun normalizeServers(input: List<String>): List<String> = input.mapNotNull { raw ->
         val value = raw.trim()
         if (':' in value && value.matches(Regex("[0-9a-fA-F:.]+"))) {
             runCatching {
                 val address = InetAddress.getByName(value)
-                address.hostAddress?.takeUnless { address.isLinkLocalAddress || '%' in it }
+                address.hostAddress?.takeUnless { address.isLinkLocalAddress || address.isAnyLocalAddress ||
+                    address.isMulticastAddress || '%' in it }
             }.getOrNull()
         } else {
             val parts = value.split('.')
-            if (parts.size == 4 && parts.all { it.matches(Regex("[0-9]{1,3}")) && it.toInt() in 0..255 })
-                parts.joinToString(".") { it.toInt().toString() } else null
+            if (parts.size == 4 && parts.all { it.matches(Regex("[0-9]{1,3}")) && it.toInt() in 0..255 }) {
+                val octets = parts.map(String::toInt)
+                if (octets.all { it == 0 } || octets[0] >= 224 || octets[0] == 169 && octets[1] == 254)
+                    null else octets.joinToString(".")
+            } else null
         }
     }.distinct().take(3)
 
-    private fun readSmall(path: Path): String? {
-        if (!Files.isRegularFile(path, NOFOLLOW_LINKS) || Files.size(path) > MAX_BYTES) return null
-        val data = Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(MAX_BYTES + 1) }
-        return if (data.size <= MAX_BYTES) data.decodeToString() else null
-    }
-
-    private fun paths(root: File): Pair<Path, Path>? {
+    private data class Locations(val resolver: Path, val receipt: Path, val journal: Path, val backup: Path)
+    private fun paths(root: File): Locations? {
         val parent = root.parentFile ?: return null
         val base = parent.parentFile ?: return null
         val etc = File(root, "etc")
         if (listOf(base, parent, root, etc).any { !Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }) return null
-        return etc.toPath().resolve("resolv.conf") to parent.toPath().resolve("android-resolver-owner")
+        // Android's app data directory itself may have an alias. Only trust
+        // the fixed environment hierarchy below its canonical base.
+        val canonicalBase = base.canonicalFile
+        val canonicalParent = parent.canonicalFile
+        val canonicalRoot = root.canonicalFile
+        if (canonicalParent != File(canonicalBase, parent.name) ||
+            canonicalRoot != File(canonicalParent, root.name) ||
+            etc.canonicalFile != File(canonicalRoot, "etc")) return null
+        val env = canonicalParent.toPath()
+        return Locations(etc.canonicalFile.toPath().resolve("resolv.conf"), env.resolve("android-resolver-owner"),
+            env.resolve("android-resolver-pending"), env.resolve("android-resolver-original"))
     }
 
-    fun ownership(root: File): Result {
-        val (resolver, receipt) = paths(root) ?: return Result.UNSAFE_PATH
-        if (!Files.exists(resolver, NOFOLLOW_LINKS) && !Files.exists(receipt, NOFOLLOW_LINKS)) return Result.MANAGED
-        val previous = readSmall(receipt) ?: return Result.GUEST_OWNED
-        val actual = readSmall(resolver) ?: return Result.GUEST_OWNED
-        return if (previous.startsWith(HEADER) && previous == actual) Result.MANAGED else Result.GUEST_OWNED
+    // Missing, regular bytes+mode, or symlink target itself. Never follow the link
+    // when backing up, replacing or restoring. Metadata must be a regular file.
+    private data class Entry(val kind: String, val payload: String = "", val mode: String = "rw-r--r--") {
+        fun encode() = kind + ":" + mode + ":" + payload
+        companion object {
+            fun decode(value: String): Entry {
+                val pieces = value.split(':', limit = 3)
+                require(pieces.size == 3 && pieces[0] in setOf("missing", "file", "link"))
+                PosixFilePermissions.fromString(pieces[1])
+                Base64.getDecoder().decode(pieces[2])
+                return Entry(pieces[0], pieces[2], pieces[1])
+            }
+        }
     }
+    private fun encoded(bytes: ByteArray) = Base64.getEncoder().encodeToString(bytes)
+    private fun bytes(value: String) = Base64.getDecoder().decode(value)
+    private fun readBytes(path: Path, limit: Int = MAX_BYTES): ByteArray {
+        require(Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) <= limit) { "Unsafe resolver metadata" }
+        return Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(limit + 1) }
+            .also { require(it.size <= limit) }
+    }
+    private fun entry(path: Path): Entry = when {
+        Files.notExists(path, NOFOLLOW_LINKS) -> Entry("missing")
+        Files.isSymbolicLink(path) -> Entry("link", encoded(Files.readSymbolicLink(path).toString().toByteArray()))
+        else -> Entry("file", encoded(readBytes(path)), PosixFilePermissions.toString(
+            Files.getPosixFilePermissions(path, NOFOLLOW_LINKS)))
+    }
+    private fun metadata(path: Path, limit: Int = 256 * 1024): String? =
+        if (Files.notExists(path, NOFOLLOW_LINKS)) null else readBytes(path, limit).decodeToString()
+    private fun managed(content: String) = Entry("file", encoded(content.toByteArray()))
+    private fun receiptMatches(resolver: Entry, receipt: String?) =
+        resolver.kind == "file" && receipt != null && receipt.startsWith(HEADER) &&
+            resolver.payload == encoded(receipt.toByteArray())
 
-    private fun atomicWrite(path: Path, value: String, guestReadable: Boolean = false) {
+    private fun publish(path: Path, value: Entry) {
+        if (value.kind == "missing") { Files.deleteIfExists(path); return }
         val temp = Files.createTempFile(path.parent, ".agclio-dns-", ".tmp")
         try {
-            Files.writeString(temp, value)
-            if (guestReadable) Files.setPosixFilePermissions(temp,
-                java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"))
+            when (value.kind) {
+                "link" -> {
+                    Files.delete(temp)
+                    Files.createSymbolicLink(temp, Paths.get(bytes(value.payload).decodeToString()))
+                }
+                "file" -> {
+                    Files.write(temp, bytes(value.payload))
+                    Files.setPosixFilePermissions(temp, PosixFilePermissions.fromString(value.mode))
+                    java.nio.channels.FileChannel.open(temp, WRITE, NOFOLLOW_LINKS).use { it.force(true) }
+                }
+                else -> error("Invalid resolver entry")
+            }
             Files.move(temp, path, ATOMIC_MOVE, REPLACE_EXISTING)
         } finally { Files.deleteIfExists(temp) }
     }
+    private fun writeMetadata(path: Path, value: String?) {
+        require(Files.notExists(path, NOFOLLOW_LINKS) || Files.isRegularFile(path, NOFOLLOW_LINKS)) {
+            "Unsafe resolver metadata path"
+        }
+        publish(path, if (value == null) Entry("missing") else Entry("file", encoded(value.toByteArray()), "rw-------"))
+    }
+
+    // A pending record is written before replacement. Only exact before/after
+    // entries can be recovered. Unknown guest modifications are never overwritten.
+    private data class Change(val before: Entry, val after: Entry, val receipt: String?, val restore: Boolean) {
+        fun encode() = listOf("v1", before.encode(), after.encode(),
+            receipt?.let { encoded(it.toByteArray()) } ?: "-", if (restore) "restore" else "update").joinToString("\n")
+        companion object {
+            fun decode(value: String): Change {
+                val lines = value.split('\n')
+                require(lines.size == 5 && lines[0] == "v1" && lines[4] in setOf("restore", "update"))
+                return Change(Entry.decode(lines[1]), Entry.decode(lines[2]),
+                    lines[3].takeUnless { it == "-" }?.let { bytes(it).decodeToString() }, lines[4] == "restore")
+            }
+        }
+    }
+    private fun finish(p: Locations, change: Change) {
+        writeMetadata(p.receipt, change.receipt)
+        if (change.restore) Files.deleteIfExists(p.backup)
+        Files.deleteIfExists(p.journal)
+    }
+    private fun recover(p: Locations): Boolean {
+        val pending = metadata(p.journal) ?: return true
+        val change = Change.decode(pending)
+        when (entry(p.resolver)) {
+            change.after -> finish(p, change)
+            change.before -> Files.deleteIfExists(p.journal)
+            else -> return false
+        }
+        return true
+    }
+    private fun transact(p: Locations, change: Change) {
+        require(entry(p.resolver) == change.before) { "Guest resolver changed" }
+        writeMetadata(p.journal, change.encode())
+        require(entry(p.resolver) == change.before) { "Guest resolver changed during update" }
+        // For a previously absent file, CREATE_NEW preserves a concurrently
+        // created guest file. Other replacements have same-UID race limitations.
+        if (change.before.kind == "missing" && change.after.kind == "file") {
+            Files.write(p.resolver, bytes(change.after.payload), java.nio.file.StandardOpenOption.CREATE_NEW,
+                WRITE, NOFOLLOW_LINKS)
+            Files.setPosixFilePermissions(p.resolver, PosixFilePermissions.fromString(change.after.mode))
+        } else publish(p.resolver, change.after)
+        finish(p, change)
+    }
+
+    fun ownership(root: File): Result {
+        val p = paths(root) ?: return Result.UNSAFE_PATH
+        if (!recover(p)) return Result.GUEST_OWNED
+        val current = entry(p.resolver)
+        val previous = metadata(p.receipt)
+        return if (current.kind == "missing" && previous == null ||
+            receiptMatches(current, previous)) Result.MANAGED else Result.GUEST_OWNED
+    }
+
+    fun resolver(root: File): Resolver {
+        val p = paths(root) ?: return Resolver.UNSAFE
+        return when {
+            Files.notExists(p.resolver, NOFOLLOW_LINKS) -> Resolver.MISSING
+            Files.isSymbolicLink(p.resolver) -> {
+                val target = LinuxRootfsIdentity.resolve(root, "/etc/resolv.conf")
+                if (target == null || !target.isFile) Resolver.BROKEN_LINK
+                else if (target.absolutePath.startsWith(root.canonicalPath + "/run/systemd/resolve/"))
+                    Resolver.SYSTEMD_STUB else Resolver.LINK
+            }
+            Files.isRegularFile(p.resolver, NOFOLLOW_LINKS) -> Resolver.FILE
+            else -> Resolver.UNSAFE
+        }
+    }
+
+    fun hasBackup(root: File): Boolean = paths(root)?.let {
+        Files.isRegularFile(it.backup, NOFOLLOW_LINKS)
+    } ?: false
+    private fun content(servers: List<String>) = HEADER + normalizeServers(servers).joinToString("") { "nameserver $it\n" }
 
     fun update(root: File, servers: List<String>): Result {
-        val (resolver, receipt) = paths(root) ?: return Result.UNSAFE_PATH
+        val p = paths(root) ?: return Result.UNSAFE_PATH
         val owner = ownership(root)
         if (owner != Result.MANAGED) return owner
-        val content = HEADER + normalizeServers(servers).joinToString("") { "nameserver $it\n" }
-        val previous = readSmall(receipt)
-        if (previous == null) {
-            // Never replace a guest resolver that appeared since the ownership check.
-            try { Files.writeString(resolver, content, CREATE_NEW, WRITE, NOFOLLOW_LINKS) }
-            catch (_: FileAlreadyExistsException) { return Result.GUEST_OWNED }
-        } else {
-            if (previous == content) return Result.MANAGED
-            if (ownership(root) != Result.MANAGED) return Result.GUEST_OWNED
-            atomicWrite(resolver, content, guestReadable = true)
-        }
-        // If the process stops between these writes the next run conservatively
-        // treats the resolver as guest-owned, instead of overwriting unknown data.
-        atomicWrite(receipt, content)
+        val next = content(servers)
+        val current = entry(p.resolver)
+        if (current == managed(next) && receiptMatches(current, metadata(p.receipt))) return Result.MANAGED
+        // Preserve absence before the first automatic adoption too.
+        if (current.kind == "missing" && !hasBackup(root)) writeMetadata(p.backup, current.encode())
+        try { transact(p, Change(current, managed(next), next, false)) }
+        catch (_: FileAlreadyExistsException) { return Result.GUEST_OWNED }
         return Result.MANAGED
+    }
+
+    fun takeover(root: File, servers: List<String>): Result {
+        val p = paths(root) ?: return Result.UNSAFE_PATH
+        require(recover(p)) { "Unresolved resolver transaction; preserve guest changes" }
+        val current = entry(p.resolver)
+        if (!receiptMatches(current, metadata(p.receipt))) {
+            val saved = metadata(p.backup)
+            if (saved == null) writeMetadata(p.backup, current.encode())
+            else require(current == Entry.decode(saved)) {
+                "Guest resolver has changed since the original backup; preserve both before another takeover"
+            }
+        }
+        val next = content(servers)
+        transact(p, Change(current, managed(next), next, false))
+        return Result.MANAGED
+    }
+
+    /** Restore only an unmodified managed file; never overwrite guest edits. */
+    fun restore(root: File) {
+        val p = requireNotNull(paths(root)) { "Unsafe resolver directory" }
+        require(recover(p)) { "Unresolved resolver transaction" }
+        val original = Entry.decode(requireNotNull(metadata(p.backup)) { "No original resolver backup" })
+        val current = entry(p.resolver)
+        require(receiptMatches(current, metadata(p.receipt)) || current == original) {
+            "Guest modified resolver; restore refused"
+        }
+        transact(p, Change(current, original, null, true))
     }
 }

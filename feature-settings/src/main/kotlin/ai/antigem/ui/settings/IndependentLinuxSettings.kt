@@ -83,6 +83,9 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                     }
                 })
         }
+        IndependentLinuxNetworkSettings(cardBg, LinuxTerminalRuntime.entries.filter {
+            LinuxEnvironmentManager.installed(context, it)
+        })
         if (targets.isNotEmpty()) {
             Text(stringResource(R.string.linux_tool_probe_title),
                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)

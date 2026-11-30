@@ -57,4 +57,84 @@ class LinuxGuestDnsFilesTest {
             listOf("dns.example", "192.0.2.1", "192.0.2.1", "256.0.0.1", "fe80::1%wlan0", "1.1.1.1\nsearch bad")))
         Files.delete(root.resolve("etc").toPath())
     }
+
+    @Test fun explicitTakeoverAndRestoreBrokenAbsoluteLink() = withRoot { root ->
+        val resolver = root.resolve("etc/resolv.conf").toPath()
+        val link = java.nio.file.Paths.get("/run/systemd/resolve/stub-resolv.conf")
+        Files.createSymbolicLink(resolver, link)
+        assertEquals(LinuxGuestDnsFiles.Resolver.BROKEN_LINK, LinuxGuestDnsFiles.resolver(root))
+        assertEquals(LinuxGuestDnsFiles.Result.MANAGED, LinuxGuestDnsFiles.takeover(root, listOf("192.0.2.1")))
+        assertFalse(Files.isSymbolicLink(resolver))
+        assertTrue(LinuxGuestDnsFiles.hasBackup(root))
+        LinuxGuestDnsFiles.restore(root)
+        assertTrue(Files.isSymbolicLink(resolver))
+        assertEquals(link, Files.readSymbolicLink(resolver))
+        assertFalse(LinuxGuestDnsFiles.hasBackup(root))
+    }
+
+    @Test fun originalBytesAndModeRestoredAndGuestEditsProtected() = withRoot { root ->
+        val resolver = root.resolve("etc/resolv.conf")
+        val original = byteArrayOf(0x23, 0x20, 0xff.toByte(), 10)
+        resolver.writeBytes(original)
+        Files.setPosixFilePermissions(resolver.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))
+        LinuxGuestDnsFiles.takeover(root, listOf("192.0.2.1"))
+        val managed = resolver.readBytes()
+        resolver.appendText("# guest edit\n")
+        assertTrue(runCatching { LinuxGuestDnsFiles.restore(root) }.isFailure)
+        resolver.writeBytes(managed)
+        LinuxGuestDnsFiles.restore(root)
+        assertArrayEquals(original, resolver.readBytes())
+        assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(resolver.toPath())))
+    }
+
+    @Test fun secondTakeoverDoesNotDestroyNewGuestEdits() = withRoot { root ->
+        val resolver = root.resolve("etc/resolv.conf").apply { writeText("original\n") }
+        LinuxGuestDnsFiles.takeover(root, listOf("192.0.2.1"))
+        resolver.writeText("new guest configuration\n")
+        assertTrue(runCatching { LinuxGuestDnsFiles.takeover(root, listOf("192.0.2.2")) }.isFailure)
+        assertEquals("new guest configuration\n", resolver.readText())
+        assertTrue(LinuxGuestDnsFiles.hasBackup(root))
+    }
+
+    @Test fun originalAbsentCanBeRestored() = withRoot { root ->
+        LinuxGuestDnsFiles.update(root, listOf("192.0.2.1"))
+        LinuxGuestDnsFiles.restore(root)
+        assertFalse(root.resolve("etc/resolv.conf").exists())
+    }
+
+    @Test fun unsafeMetadataPreventsWrite() = withRoot { root ->
+        val original = root.resolve("etc/resolv.conf").apply { writeText("guest\n") }
+        val host = root.parentFile.resolve("outside").apply { writeText("keep") }
+        val backup = root.parentFile.resolve("android-resolver-original")
+        Files.createSymbolicLink(backup.toPath(), host.toPath())
+        assertTrue(runCatching { LinuxGuestDnsFiles.takeover(root, listOf("192.0.2.1")) }.isFailure)
+        assertEquals("guest\n", original.readText())
+        assertEquals("keep", host.readText())
+        Files.delete(backup.toPath())
+    }
+
+    @Test fun pendingReceiptRecoveryDoesNotReplaceUnknownGuestEdit() = withRoot { root ->
+        val resolver = root.resolve("etc/resolv.conf")
+        val before = "# Agclio managed resolver\nnameserver 192.0.2.1\n"
+        val after = "# Agclio managed resolver\nnameserver 192.0.2.2\n"
+        fun b64(value: String) = java.util.Base64.getEncoder().encodeToString(value.toByteArray())
+        fun entry(value: String) = "file:rw-r--r--:" + b64(value)
+        LinuxGuestDnsFiles.update(root, listOf("192.0.2.1"))
+        val journal = root.parentFile.resolve("android-resolver-pending")
+        val record = listOf("v1", entry(before), entry(after), b64(after), "update").joinToString("\n")
+        journal.writeText(record)
+        resolver.writeText(after)
+        assertEquals(LinuxGuestDnsFiles.Result.MANAGED, LinuxGuestDnsFiles.ownership(root))
+        assertFalse(journal.exists())
+        journal.writeText(record)
+        resolver.writeText("user data\n")
+        assertEquals(LinuxGuestDnsFiles.Result.GUEST_OWNED, LinuxGuestDnsFiles.update(root, listOf("192.0.2.3")))
+        assertEquals("user data\n", resolver.readText())
+        assertTrue(journal.exists())
+    }
+
+    @Test fun scopedAndUnspecifiedAddressesAreNotInjected() {
+        assertEquals(listOf("192.0.2.1"), LinuxGuestDnsFiles.normalizeServers(
+            listOf("fe80::1", "fe80::1%wlan0", "::", "0.0.0.0", "224.0.0.1", "192.0.2.1")))
+    }
 }

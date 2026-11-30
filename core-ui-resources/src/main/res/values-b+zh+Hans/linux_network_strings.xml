@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linux_dns_title">网络与 DNS</string>
+    <string name="linux_dns_auto">Android 自动 DNS</string>
+    <string name="linux_dns_manual">手动 DNS</string>
+    <string name="linux_dns_guest">Guest 自主管理</string>
+    <string name="linux_dns_unknown">未知或不可用</string>
+    <string name="linux_dns_offline">无默认网络</string>
+    <string name="linux_dns_unvalidated">网络尚未验证</string>
+    <string name="linux_dns_validated">Android 已验证互联网连接</string>
+    <string name="linux_dns_blocked">网络访问受限</string>
+    <string name="linux_dns_details">配置：%1$s · Resolver：%2$s · Private DNS：%3$s · DNS：%4$s</string>
+    <string name="linux_dns_listener">默认网络监听不可用。</string>
+    <string name="linux_dns_policy">当前 Android DNS 策略无法通过 Guest 直连 DNS 保证。未启用系统转发端点。</string>
+    <string name="linux_dns_takeover">修复 / 接管 resolver</string>
+    <string name="linux_dns_restore">恢复原有 resolver</string>
+    <string name="linux_dns_inspect">运行网络诊断</string>
+    <string name="linux_dns_confirm">确认</string>
+    <string name="linux_dns_cancel">取消</string>
+    <string name="linux_dns_restore_hint">仅在不会丢失 Guest 修改时，恢复保存的原始文件或符号链接。</string>
+    <string name="linux_dns_takeover_hint">明确授权接管 resolver，先保存原始文件或链接，不跟随链接写入。</string>
+    <string name="linux_dns_change_hint">修改应用托管的 resolver；不保证正在运行的程序立即重新解析。</string>
+    <string name="linux_dns_manual_input">输入一至三个 IPv4/IPv6 数字地址，以逗号分隔</string>
+    <string name="linux_dns_probe_boundary">系统 DNS、Guest 解析和 HTTPS 是独立检测，仅代表本次观察到的网络。</string>
+</resources>

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,148 +18,280 @@ enum class LinuxDnsMode { AUTO, MANUAL, GUEST, UNAVAILABLE }
 data class LinuxDnsState(
     val mode: LinuxDnsMode,
     val servers: List<String> = emptyList(),
-    /** Presence of a default network, not proof of Internet access. */
     val defaultNetworkPresent: Boolean? = null,
-    val diagnostic: String? = null
+    val diagnostic: String? = null,
+    val network: LinuxNetworkSnapshot = LinuxNetworkSnapshot(),
+    val listening: Boolean = false,
+    val configuration: LinuxDnsConfiguration = LinuxDnsConfiguration.UNKNOWN,
+    val resolver: LinuxResolverStatus = LinuxResolverStatus.UNKNOWN,
+    val originalSaved: Boolean = false,
+    val requestedServers: List<String> = emptyList()
 )
 
-/** Android owns network observation; no DNS policy is imposed on the host. */
+/** App-context observer. Session/service ownership can later be moved without
+ * changing resolver files or selecting a different execution backend. */
 internal object LinuxGuestDns {
     private val lock = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val tracked = mutableSetOf<LinuxTerminalRuntime>()
     private val _states = MutableStateFlow<Map<LinuxTerminalRuntime, LinuxDnsState>>(emptyMap())
     val states = _states.asStateFlow()
-    private var registered = false
+    private var callback: ConnectivityManager.NetworkCallback? = null
+    private var manager: ConnectivityManager? = null
     private var network: Network? = null
-    private var snapshot = Snapshot(null)
+    private var snapshot = LinuxNetworkSnapshot()
+    private var refreshQueued = false
+    private var revision = 0L
+    private val _revisions = MutableStateFlow(0L)
+    val revisions = _revisions.asStateFlow()
+    private fun bumpRevision() {
+        revision++
+        _revisions.value = revision
+    }
 
-    private data class Snapshot(
-        val present: Boolean?,
-        val servers: List<String> = emptyList(),
-        val strictPrivateDns: Boolean = false
-    )
-
-    private fun snapshot(network: Network?, properties: LinkProperties?): Snapshot {
-        if (network == null) return Snapshot(false)
-        return Snapshot(true, LinuxGuestDnsFiles.normalizeServers(
-            properties?.dnsServers.orEmpty().mapNotNull { it.hostAddress }
-        ), properties?.privateDnsServerName != null)
+    private fun caps(s: LinuxNetworkSnapshot, n: Network, c: NetworkCapabilities): LinuxNetworkSnapshot {
+        val transports = buildSet {
+            if (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) add(LinuxNetworkTransport.WIFI)
+            if (c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) add(LinuxNetworkTransport.CELLULAR)
+            if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) add(LinuxNetworkTransport.VPN)
+            if (c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) add(LinuxNetworkTransport.ETHERNET)
+            if (isEmpty()) add(LinuxNetworkTransport.OTHER)
+        }
+        return s.capabilities(n.networkHandle, c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED), transports)
+    }
+    private fun links(s: LinuxNetworkSnapshot, n: Network, p: LinkProperties): LinuxNetworkSnapshot {
+        val raw = p.dnsServers.mapNotNull { it.hostAddress }
+        val addresses = LinuxGuestDnsFiles.normalizeServers(raw)
+        val privateDns = when {
+            p.privateDnsServerName != null -> LinuxPrivateDns.STRICT
+            p.isPrivateDnsActive -> LinuxPrivateDns.OPPORTUNISTIC
+            else -> LinuxPrivateDns.OFF
+        }
+        return s.links(n.networkHandle, addresses, privateDns, p.interfaceName, p.nat64Prefix?.toString(),
+            p.linkAddresses.any { it.address is java.net.Inet4Address },
+            p.linkAddresses.any { it.address is java.net.Inet6Address && !it.address.isLinkLocalAddress },
+            raw.count { LinuxGuestDnsFiles.normalizeServers(listOf(it)).isEmpty() })
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences("independent-linux-dns", Context.MODE_PRIVATE)
+    private fun setting(context: Context, distro: LinuxTerminalRuntime) = prefs(context).getString(distro.container, null)
+    private fun save(context: Context, distro: LinuxTerminalRuntime, value: String?) {
+        val editor = prefs(context).edit()
+        if (value == null) editor.remove(distro.container) else editor.putString(distro.container, value)
+        check(editor.commit()) { "Could not save DNS mode" }
+    }
+
+    private fun changed(context: Context, value: LinuxNetworkSnapshot) {
+        if (snapshot == value) return
+        snapshot = value
+        bumpRevision()
+        scheduleRefresh(context)
+    }
+
+    private fun seed(cm: ConnectivityManager) {
+        // Only outside callbacks; verify the default did not change while sampling.
+        try {
+            val n = cm.activeNetwork
+            var next = if (n == null) LinuxNetworkSnapshot(present = false)
+                else LinuxNetworkSnapshot().available(n.networkHandle)
+            if (n != null) {
+                cm.getNetworkCapabilities(n)?.let { next = caps(next, n, it) }
+                cm.getLinkProperties(n)?.let { next = links(next, n, it) }
+            }
+            if (cm.activeNetwork != n) { network = null; snapshot = LinuxNetworkSnapshot() }
+            else { network = n; snapshot = next }
+        } catch (_: Exception) { network = null; snapshot = LinuxNetworkSnapshot() }
+        bumpRevision()
+    }
 
     private fun observe(context: Context) {
+        // Once registered, callbacks are authoritative; never overwrite their
+        // ordered state by querying ConnectivityManager on every launch.
+        if (callback != null) return
         val cm = context.getSystemService(ConnectivityManager::class.java)
-        if (cm == null) { snapshot = Snapshot(null); return }
-        if (!registered) {
-            try {
-                cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(value: Network) = synchronized(lock) {
-                        network = value
-                        snapshot = Snapshot(true)
-                        // Link properties follow on current Android. Do not query
-                        // ConnectivityManager synchronously inside the callback.
-                    }
-
-                    override fun onLinkPropertiesChanged(value: Network, properties: LinkProperties) {
-                        synchronized(lock) {
-                            if (network != value) return
-                            snapshot = snapshot(value, properties)
-                            scheduleRefresh(context)
-                        }
-                    }
-
-                    override fun onLost(value: Network) {
-                        synchronized(lock) {
-                            if (network != value) return
-                            network = null
-                            snapshot = Snapshot(false)
-                            scheduleRefresh(context)
-                        }
-                    }
-                })
-                registered = true
-            } catch (error: Exception) {
-                Log.w("LinuxGuestDns", "Default network observation unavailable", error)
+        if (cm == null) { network = null; snapshot = LinuxNetworkSnapshot(); bumpRevision(); return }
+        manager = cm
+        val listener = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(value: Network) = synchronized(lock) {
+                if (callback !== this) return@synchronized
+                network = value
+                changed(context, snapshot.available(value.networkHandle))
+            }
+            override fun onCapabilitiesChanged(value: Network, capabilities: NetworkCapabilities) = synchronized(lock) {
+                if (callback !== this || network != value) return@synchronized
+                changed(context, caps(snapshot, value, capabilities))
+            }
+            override fun onLinkPropertiesChanged(value: Network, properties: LinkProperties) = synchronized(lock) {
+                if (callback !== this || network != value) return@synchronized
+                changed(context, links(snapshot, value, properties))
+            }
+            override fun onBlockedStatusChanged(value: Network, blocked: Boolean) = synchronized(lock) {
+                if (callback !== this || network != value) return@synchronized
+                changed(context, snapshot.blocked(value.networkHandle, blocked))
+            }
+            override fun onLost(value: Network) = synchronized(lock) {
+                if (callback !== this || network != value) return@synchronized
+                network = null
+                changed(context, snapshot.lost(value.networkHandle))
             }
         }
-        // Initial launch can precede the callback; outside callbacks a snapshot
-        // query is allowed. All disk updates and callback snapshots share the lock.
         try {
-            network = cm.activeNetwork
-            snapshot = snapshot(network, network?.let { cm.getLinkProperties(it) })
+            callback = listener
+            cm.registerDefaultNetworkCallback(listener)
         } catch (error: Exception) {
-            snapshot = Snapshot(null)
-            Log.w("LinuxGuestDns", "Default network snapshot unavailable", error)
+            callback = null
+            Log.w("LinuxGuestDns", "Default network observation unavailable", error)
         }
+        seed(cm)
+    }
+
+    private fun prune(context: Context) {
+        tracked.retainAll(tracked.filter { LinuxEnvironmentManager.installed(context, it) }.toSet())
+        _states.value = _states.value.filterKeys { it in tracked }
+        if (tracked.isEmpty()) stopLocked()
+    }
+    private fun stopLocked() {
+        val old = callback
+        callback = null
+        if (old != null) runCatching { manager?.unregisterNetworkCallback(old) }
+        manager = null
+        network = null
+        snapshot = LinuxNetworkSnapshot()
+        bumpRevision()
+    }
+    fun unregister(distro: LinuxTerminalRuntime) = synchronized(lock) {
+        tracked.remove(distro)
+        _states.value = _states.value - distro
+        if (tracked.isEmpty()) stopLocked()
+    }
+    fun stop() = synchronized(lock) {
+        tracked.clear()
+        _states.value = emptyMap()
+        stopLocked()
     }
 
     private fun scheduleRefresh(context: Context) {
+        if (refreshQueued) return
+        refreshQueued = true
         scope.launch {
             synchronized(lock) {
-                val installed = tracked.filter { LinuxEnvironmentManager.installed(context, it) }
-                tracked.retainAll(installed.toSet())
-                _states.value = _states.value.filterKeys { it in tracked }
-                installed.forEach { refresh(context, it) }
+                refreshQueued = false
+                prune(context)
+                // No captured DNS snapshot: the disk write always sees the latest
+                // serialized event and current per-environment setting.
+                tracked.toList().forEach { refresh(context, it) }
             }
         }
     }
 
     fun prepare(context: Context, distro: LinuxTerminalRuntime): LinuxDnsState = synchronized(lock) {
         val app = context.applicationContext
+        prune(app)
+        require(LinuxEnvironmentManager.installed(app, distro)) { "Linux environment not installed" }
         tracked.add(distro)
         observe(app)
         refresh(app, distro)
     }
 
-    fun configure(context: Context, distro: LinuxTerminalRuntime, servers: List<String>?): LinuxDnsState =
-        synchronized(lock) {
-            val app = context.applicationContext
-            require(LinuxEnvironmentManager.installed(app, distro)) { "Linux environment not installed" }
-            require(LinuxGuestDnsFiles.ownership(LinuxEnvironmentManager.rootfs(app, distro)) ==
-                LinuxGuestDnsFiles.Result.MANAGED) { "Guest owns its resolver configuration; preserve it" }
-            val normalized = servers?.let {
-                require(it.isNotEmpty() && it.size <= 3 &&
-                    it.all { address -> LinuxGuestDnsFiles.normalizeServers(listOf(address)).isNotEmpty() }) {
-                    "Provide one to three numeric IPv4/IPv6 DNS addresses"
-                }
-                LinuxGuestDnsFiles.normalizeServers(it)
-            }
-            val editor = prefs(app).edit()
-            if (normalized == null) editor.remove(distro.container)
-            else editor.putString(distro.container, normalized.joinToString(","))
-            check(editor.commit()) { "Could not save DNS mode" }
-            prepare(app, distro)
-        }
+    private fun normalize(servers: List<String>?): List<String>? = servers?.let {
+        require(it.isNotEmpty() && it.size <= 3 && it.all { address ->
+            LinuxGuestDnsFiles.normalizeServers(listOf(address)).isNotEmpty()
+        }) { "Provide one to three numeric IPv4/IPv6 DNS addresses" }
+        LinuxGuestDnsFiles.normalizeServers(it)
+    }
+
+    fun configure(context: Context, distro: LinuxTerminalRuntime, servers: List<String>?): LinuxDnsState = synchronized(lock) {
+        val app = context.applicationContext
+        require(LinuxEnvironmentManager.installed(app, distro)) { "Linux environment not installed" }
+        require(LinuxGuestDnsFiles.ownership(LinuxEnvironmentManager.rootfs(app, distro)) ==
+            LinuxGuestDnsFiles.Result.MANAGED) { "Guest owns resolver; explicit takeover required" }
+        save(app, distro, normalize(servers)?.joinToString(","))
+        prepare(app, distro)
+    }
+
+    fun guest(context: Context, distro: LinuxTerminalRuntime): LinuxDnsState = synchronized(lock) {
+        require(LinuxEnvironmentManager.installed(context, distro)) { "Linux environment not installed" }
+        save(context, distro, "guest")
+        prepare(context, distro)
+    }
+
+    /** Explicit user operation. Save original bytes/link first, then adopt. */
+    fun takeover(context: Context, distro: LinuxTerminalRuntime, servers: List<String>?): LinuxDnsState = synchronized(lock) {
+        val app = context.applicationContext
+        require(LinuxEnvironmentManager.installed(app, distro)) { "Linux environment not installed" }
+        val manual = normalize(servers)
+        tracked.add(distro)
+        observe(app)
+        val root = LinuxEnvironmentManager.rootfs(app, distro)
+        check(LinuxGuestDnsFiles.takeover(root, snapshot.directServers(manual)) ==
+            LinuxGuestDnsFiles.Result.MANAGED) { "Unsafe resolver path" }
+        save(app, distro, manual?.joinToString(","))
+        refresh(app, distro)
+    }
+
+    fun restore(context: Context, distro: LinuxTerminalRuntime): LinuxDnsState = synchronized(lock) {
+        require(LinuxEnvironmentManager.installed(context, distro)) { "Linux environment not installed" }
+        // Persist Guest mode first so even an interrupted restore cannot
+        // automatically adopt an originally absent resolver again.
+        save(context, distro, "guest")
+        LinuxGuestDnsFiles.restore(LinuxEnvironmentManager.rootfs(context, distro))
+        prepare(context, distro)
+    }
+
+    internal data class QueryTarget(val network: Network, val revision: Long)
+    fun prepareInspection(context: Context, distro: LinuxTerminalRuntime): Pair<LinuxDnsState, QueryTarget?> =
+        synchronized(lock) { prepare(context, distro) to queryTarget() }
+    fun queryTarget(): QueryTarget? = synchronized(lock) {
+        network?.takeIf { callback != null && snapshot.present == true && snapshot.blocked == false }?.let { QueryTarget(it, revision) }
+    }
+    fun isCurrent(target: QueryTarget): Boolean = synchronized(lock) {
+        network == target.network && revision == target.revision
+    }
 
     private fun refresh(context: Context, distro: LinuxTerminalRuntime): LinuxDnsState {
+        val root = LinuxEnvironmentManager.rootfs(context, distro)
         val result = try {
-            val manual = prefs(context).getString(distro.container, null)?.split(',')
-            val addresses = if (snapshot.strictPrivateDns) emptyList()
-                else manual ?: snapshot.servers
-            val mode = if (manual == null) LinuxDnsMode.AUTO else LinuxDnsMode.MANUAL
-            when (LinuxGuestDnsFiles.update(LinuxEnvironmentManager.rootfs(context, distro), addresses)) {
-                LinuxGuestDnsFiles.Result.MANAGED -> LinuxDnsState(
-                    mode, addresses, snapshot.present,
-                    when {
-                        snapshot.strictPrivateDns -> "Strict Android Private DNS: direct guest DNS unavailable; Android resolver forwarding required"
-                        snapshot.present == false -> "No default network"
-                        addresses.isEmpty() -> "No supported DNS addresses"
-                        !registered -> "Default network callback unavailable; refresh on launch only"
-                        else -> null
-                    }
-                )
-                LinuxGuestDnsFiles.Result.GUEST_OWNED -> LinuxDnsState(LinuxDnsMode.GUEST,
-                    defaultNetworkPresent = snapshot.present,
-                    diagnostic = "Existing or modified guest resolver preserved (including symbolic links)")
-                LinuxGuestDnsFiles.Result.UNSAFE_PATH -> LinuxDnsState(LinuxDnsMode.UNAVAILABLE,
-                    defaultNetworkPresent = snapshot.present, diagnostic = "Guest resolver directory is missing or unsafe")
+            val stored = setting(context, distro)
+            val guest = stored == "guest"
+            val manual = stored?.takeUnless { guest }?.split(',')?.let(LinuxGuestDnsFiles::normalizeServers)
+            val addresses = snapshot.directServers(manual)
+            val mode = if (guest) LinuxDnsMode.GUEST else if (manual == null) LinuxDnsMode.AUTO else LinuxDnsMode.MANUAL
+            val outcome = if (guest) LinuxGuestDnsFiles.Result.GUEST_OWNED else LinuxGuestDnsFiles.update(root, addresses)
+            val resolver = LinuxResolverStatus.valueOf(LinuxGuestDnsFiles.resolver(root).name)
+            val diagnostic = when {
+                outcome == LinuxGuestDnsFiles.Result.UNSAFE_PATH -> "Guest resolver directory is missing or unsafe"
+                resolver == LinuxResolverStatus.BROKEN_LINK -> "Broken guest resolver symbolic link; explicit repair available"
+                outcome == LinuxGuestDnsFiles.Result.GUEST_OWNED && !snapshot.directAllowed ->
+                    "Guest resolver preserved; Android DNS policy is not enforced inside guest programs"
+                outcome == LinuxGuestDnsFiles.Result.GUEST_OWNED -> "Guest resolver preserved"
+                snapshot.present == false -> "No default network"
+                snapshot.blocked == true -> "Android reports network access blocked"
+                snapshot.privateDns == LinuxPrivateDns.STRICT -> "Strict Private DNS: direct DNS disabled; Guest system resolver transport unavailable"
+                snapshot.privateDns == LinuxPrivateDns.OPPORTUNISTIC -> "Encrypted Android DNS active; Guest system resolver transport unavailable"
+                LinuxNetworkTransport.VPN in snapshot.transports -> "VPN DNS policy: direct DNS disabled; Guest system resolver transport unavailable"
+                !snapshot.capabilitiesKnown || !snapshot.linkKnown -> "Network DNS policy not yet known"
+                callback == null -> "Network listener unavailable; direct DNS disabled without ordered policy updates"
+                snapshot.blocked == null -> "Waiting for Android network access status"
+                addresses.isEmpty() -> "No supported DNS addresses"
+                else -> null
             }
+            LinuxDnsState(
+                when (outcome) {
+                    LinuxGuestDnsFiles.Result.MANAGED -> mode
+                    LinuxGuestDnsFiles.Result.GUEST_OWNED -> LinuxDnsMode.GUEST
+                    LinuxGuestDnsFiles.Result.UNSAFE_PATH -> LinuxDnsMode.UNAVAILABLE
+                }, if (outcome == LinuxGuestDnsFiles.Result.MANAGED) addresses else emptyList(),
+                snapshot.present, diagnostic, snapshot, callback != null,
+                when (outcome) {
+                    LinuxGuestDnsFiles.Result.MANAGED -> LinuxDnsConfiguration.WRITTEN
+                    LinuxGuestDnsFiles.Result.GUEST_OWNED -> LinuxDnsConfiguration.GUEST
+                    LinuxGuestDnsFiles.Result.UNSAFE_PATH -> LinuxDnsConfiguration.UNAVAILABLE
+                }, resolver, LinuxGuestDnsFiles.hasBackup(root), manual.orEmpty())
         } catch (error: Exception) {
             Log.w("LinuxGuestDns", "Guest DNS update failed", error)
             LinuxDnsState(LinuxDnsMode.UNAVAILABLE, defaultNetworkPresent = snapshot.present,
-                diagnostic = error.message ?: "Guest DNS update failed")
+                diagnostic = error.message ?: "Guest DNS update failed", network = snapshot, listening = callback != null,
+                configuration = LinuxDnsConfiguration.UNAVAILABLE)
         }
         _states.value = _states.value + (distro to result)
         return result

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linux_dns_title">Network and DNS</string>
+    <string name="linux_dns_auto">Android automatic DNS</string>
+    <string name="linux_dns_manual">Manual DNS</string>
+    <string name="linux_dns_guest">Guest-managed DNS</string>
+    <string name="linux_dns_unknown">Unknown / unavailable</string>
+    <string name="linux_dns_offline">No default network</string>
+    <string name="linux_dns_unvalidated">Network not validated</string>
+    <string name="linux_dns_validated">Internet validated by Android</string>
+    <string name="linux_dns_blocked">Network access blocked</string>
+    <string name="linux_dns_details">Configuration: %1$s · Resolver: %2$s · Private DNS: %3$s · Servers: %4$s</string>
+    <string name="linux_dns_listener">Default network listener unavailable.</string>
+    <string name="linux_dns_policy">Android DNS policy is not available to Guest direct DNS. No system forwarding endpoint is enabled.</string>
+    <string name="linux_dns_takeover">Repair / take over resolver</string>
+    <string name="linux_dns_restore">Restore original resolver</string>
+    <string name="linux_dns_inspect">Run network diagnostics</string>
+    <string name="linux_dns_confirm">Confirm</string>
+    <string name="linux_dns_cancel">Cancel</string>
+    <string name="linux_dns_restore_hint">Restore saved bytes or symbolic link only if no guest edits would be lost.</string>
+    <string name="linux_dns_takeover_hint">Explicitly replace the resolver entry after saving its original file or link. Never write through a symlink.</string>
+    <string name="linux_dns_change_hint">Change the application-managed resolver. This does not guarantee that running programs reload DNS.</string>
+    <string name="linux_dns_manual_input">One to three numeric IPv4/IPv6 addresses, separated by commas</string>
+    <string name="linux_dns_probe_boundary">System DNS, Guest resolution and HTTPS are separate checks. Results reflect the observed network only.</string>
+</resources>

@@ -379,6 +379,7 @@ object RuntimeEnvironments {
     fun initialize(context: Context) = ChrootManager.init(context.applicationContext)
 
     fun onAppExit(context: Context) {
+        LinuxGuestDns.stop()
         RuntimeExecutions.onAppExit()
         current(context).onAppExit()
     }
