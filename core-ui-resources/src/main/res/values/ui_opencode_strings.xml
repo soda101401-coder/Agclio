@@ -62,4 +62,8 @@
     <string name="open_code_pty_remove">Terminate and remove</string>
     <string name="open_code_pty_remove_hint">OpenCode will terminate and remove this specific terminal, including its retained history.</string>
     <string name="open_code_pty_unconfirmed">PTY state or operation outcome could not be confirmed. Refresh before taking further action.</string>
+    <string name="open_code_pty_create">New native terminal</string>
+    <string name="open_code_pty_open">Open terminal</string>
+    <string name="open_code_pty_detach">Detach</string>
+    <string name="open_code_pty_attached">Native terminal connected</string>
 </resources>

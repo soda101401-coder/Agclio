@@ -62,4 +62,8 @@
     <string name="open_code_pty_remove">终止并删除</string>
     <string name="open_code_pty_remove_hint">由 OpenCode 终止并删除此终端及保留的历史。</string>
     <string name="open_code_pty_unconfirmed">无法确认终端状态或操作结果，请刷新后再操作。</string>
+    <string name="open_code_pty_create">新建原生终端</string>
+    <string name="open_code_pty_open">打开终端</string>
+    <string name="open_code_pty_detach">断开连接</string>
+    <string name="open_code_pty_attached">原生终端已连接</string>
 </resources>

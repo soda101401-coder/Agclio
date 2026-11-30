@@ -5,6 +5,13 @@ import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodePtyInfo
 import ai.antigem.data.agent.opencode.OpenCodePtyManager
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.data.local.LocalPtySession
+import ai.antigem.ui.components.LocalTerminalContent
+import androidx.compose.foundation.background
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
 import androidx.compose.foundation.layout.*
@@ -21,6 +28,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var terminal by remember { mutableStateOf<LocalPtySession?>(null) }
     var directory by remember { mutableStateOf("") }
     var manager by remember { mutableStateOf<OpenCodePtyManager?>(null) }
     var entries by remember { mutableStateOf<List<OpenCodePtyInfo>?>(null) }
@@ -53,6 +62,16 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
         }
     }
 
+    fun open(current: OpenCodePtyManager, item: OpenCodePtyInfo) {
+        check(terminal == null)
+        terminal = LocalPtySession(
+            id = "opencode-" + current.generation + "-" + item.id,
+            initialTitle = item.title, context = context,
+            initialWorkingDir = item.cwd, showExitNotice = false,
+            externalTransport = current.transport(item)
+        )
+    }
+
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.open_code_pty_title),
@@ -73,6 +92,14 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
         }, label = stringResource(R.string.open_code_pty_directory), singleLine = true)
         manager?.let { current ->
             Text(current.directory, style = AntiGemDesign.typography.rowSubtitle)
+            DsButton(text = stringResource(R.string.open_code_pty_create), kind = DsButtonKind.OUTLINE,
+                modifier = Modifier.fillMaxWidth(), enabled = !loading && terminal == null,
+                onClick = { operation {
+                    val created = current.create()
+                    // Open the confirmed ID, not a guessed session from the list.
+                    entries = current.list()
+                    open(current, created)
+                } })
         }
         if (error) DsHintBanner(text = failed, tone = DsStatusTone.WARNING)
         if (entries?.isEmpty() == true) Text(stringResource(R.string.open_code_pty_empty),
@@ -92,11 +119,30 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
                     DsButton(text = stringResource(R.string.open_code_pty_rename), kind = DsButtonKind.OUTLINE,
                         enabled = !loading && manager != null, onClick = { title = item.title; renaming = item })
                 }
+                if (item.running) DsButton(text = stringResource(R.string.open_code_pty_open), kind = DsButtonKind.OUTLINE,
+                    modifier = Modifier.fillMaxWidth(), enabled = !loading && manager != null && terminal == null,
+                    onClick = {
+                        val current = manager
+                        if (current != null) operation { open(current, item) }
+                    })
                 DsButton(text = stringResource(R.string.open_code_pty_remove), kind = DsButtonKind.OUTLINE,
                     modifier = Modifier.fillMaxWidth(), enabled = !loading && manager != null,
                     onClick = { selected = item })
             }
         }
+    }
+
+    terminal?.let { session ->
+        // LocalPtySession.close() cancels the attachment only. Explicit native
+        // remove remains the sole destructive operation in the inventory.
+        DisposableEffect(session) { onDispose { session.close() } }
+        val detach = {
+            session.close()
+            terminal = null
+            val current = manager
+            if (current != null) operation { entries = current.list() }
+        }
+        OpenCodeAttachedTerminal(session, detach)
     }
 
     renaming?.let { item ->
@@ -134,3 +180,38 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
             })
     }
 }
+
+@Composable
+private fun OpenCodeAttachedTerminal(session: LocalPtySession, onDetach: () -> Unit) =
+    ai.antigem.theme.DarkWorkspaceTheme {
+        val status by session.hostStatus.collectAsState()
+        val title by session.title.collectAsState()
+        val exited by session.isExited.collectAsState()
+        val exitCode by session.exitCode.collectAsState()
+        Dialog(onDismissRequest = onDetach, properties = DialogProperties(
+            usePlatformDefaultWidth = false, decorFitsSystemWindows = false
+        )) {
+            Column(Modifier.fillMaxSize().background(AppColors.terminalBg)) {
+                Column(Modifier.fillMaxWidth().background(AppColors.editorBg)
+                    .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, style = AntiGemDesign.typography.rowTitle,
+                            color = AppColors.editorText, modifier = Modifier.weight(1f))
+                        DsButton(text = stringResource(R.string.open_code_pty_detach),
+                            kind = DsButtonKind.TEXT, onClick = onDetach)
+                    }
+                    Text(listOfNotNull(
+                        if (exited) stringResource(R.string.runtime_local_execution_exited) else null,
+                        status, exitCode?.let { "exit=$it" }
+                    ).joinToString(" · ").ifBlank { stringResource(R.string.open_code_pty_attached) },
+                        style = AntiGemDesign.typography.rowSubtitle, color = AppColors.editorText)
+                }
+                DsHairlineDivider()
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LocalTerminalContent(onClose = onDetach, customSession = session,
+                        showFloatingPill = false, backgroundColor = AppColors.terminalBg,
+                        showSessionHeader = false, focusScreenMode = null, showKeyboardOnOpen = true)
+                }
+            }
+        }
+    }
