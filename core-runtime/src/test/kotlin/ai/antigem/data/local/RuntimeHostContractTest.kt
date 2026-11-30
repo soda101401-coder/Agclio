@@ -25,6 +25,27 @@ class RuntimeHostContractTest {
         assertEquals("56789abc", tail.toString())
     }
 
+    @Test fun outputTailPreservesSplitUtf8AndDoesNotSplitSurrogates() {
+        val tail = RuntimeHostTail(4)
+        val encoded = "命令😀完成".toByteArray(Charsets.UTF_8)
+        for (byte in encoded) tail.append(byteArrayOf(byte), 1)
+        tail.finish()
+        assertEquals("😀完成", tail.toString())
+        tail.append("!")
+        assertEquals("完成!", tail.toString())
+    }
+
+    @Test fun incompleteUtf8IsNotRenderedUntilStreamEnds() {
+        val tail = RuntimeHostTail()
+        val bytes = "中".toByteArray(Charsets.UTF_8)
+        tail.append(bytes, 1)
+        assertEquals("", tail.toString())
+        tail.finish()
+        assertEquals("\uFFFD", tail.toString())
+        tail.finish()
+        assertEquals("\uFFFD", tail.toString())
+    }
+
     @Test fun activePhasesKeepServiceOwnership() {
         assertEquals(setOf(RuntimeHostPhase.STARTING, RuntimeHostPhase.RUNNING, RuntimeHostPhase.STOPPING),
             RuntimeHostPhase.entries.filter { it.active }.toSet())

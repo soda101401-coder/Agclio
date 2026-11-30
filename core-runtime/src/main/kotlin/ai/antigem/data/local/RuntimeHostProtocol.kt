@@ -2,6 +2,9 @@ package ai.antigem.data.local
 
 import android.os.Bundle
 import java.io.Serializable
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
 import java.util.UUID
 
 /** Private, versioned Messenger control plane. Start Intent is the Android
@@ -80,10 +83,47 @@ internal class RuntimeHostRequests(private val capacity: Int = RuntimeHostProtoc
 
 /** Bounded tail by characters; never accumulate a full transcript or one unbounded line. */
 internal class RuntimeHostTail(private val limit: Int = RuntimeHostProtocol.MAX_TAIL) {
+    init { require(limit > 0) }
     private val value = StringBuilder()
+    private val decoder = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPLACE)
+        .onUnmappableCharacter(CodingErrorAction.REPLACE)
+    private var pending = ByteArray(0)
+    private var finished = false
+
     fun append(text: String) {
-        value.append(text.takeLast(limit))
-        if (value.length > limit) value.delete(0, value.length - limit)
+        value.append(text)
+        if (value.length > limit) {
+            var cut = value.length - limit
+            // Keep the retained suffix on a Unicode code point boundary.
+            if (Character.isHighSurrogate(value[cut - 1]) && Character.isLowSurrogate(value[cut])) cut++
+            value.delete(0, cut)
+        }
     }
+
+    /** Only retain an incomplete UTF-8 sequence between reads, not the full byte stream. */
+    fun append(bytes: ByteArray, count: Int) {
+        require(count in 0..bytes.size)
+        check(!finished)
+        decode(pending + bytes.copyOf(count), end = false)
+    }
+
+    fun finish() {
+        if (finished) return
+        finished = true
+        decode(pending, end = true)
+    }
+
+    private fun decode(bytes: ByteArray, end: Boolean) {
+        val input = ByteBuffer.wrap(bytes)
+        // UTF-8 never produces more UTF-16 units than the number of input bytes.
+        val output = CharBuffer.allocate(bytes.size.coerceAtLeast(1))
+        decoder.decode(input, output, end).let { check(it.isUnderflow) }
+        if (end) decoder.flush(output).let { check(it.isUnderflow) }
+        pending = ByteArray(input.remaining()).also { input.get(it) }
+        output.flip()
+        append(output.toString())
+    }
+
     override fun toString() = value.toString()
 }

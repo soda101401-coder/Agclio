@@ -231,7 +231,7 @@ class RuntimeHostService : Service() {
                 val available = input.available()
                 if (available <= 0) { delay(25); continue }
                 val count = input.read(buffer, 0, minOf(available, buffer.size))
-                if (count > 0) tail.append(String(buffer, 0, count, Charsets.UTF_8))
+                if (count > 0) tail.append(buffer, count)
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - lastUpdate >= 500) {
                     lastUpdate = now
@@ -273,6 +273,7 @@ class RuntimeHostService : Service() {
                 runCatching { p.errorStream.close() }
                 runCatching { p.outputStream.close() }
             }
+            tail.finish()
             val output = tail.toString()
             val finished = entry.session.copy(phase = outcome, exitCode = code, detail = detail, outputTail = output,
                 executionId = handle?.persistedId ?: entry.session.executionId)
