@@ -1620,6 +1620,7 @@ fun ChatScreen(
                 verifySameSessionHandoff = when (activeAgent) {
                     ai.antigem.domain.model.AgentKind.CODEX -> { threadId -> viewModel.codexBackend.verifyNativeTuiHandoff(threadId) }
                     ai.antigem.domain.model.AgentKind.OPENCODE -> { sessionId -> viewModel.openCodeBackend.verifyNativeTuiHandoff(sessionId) }
+                    ai.antigem.domain.model.AgentKind.CLAUDE -> { sessionId -> viewModel.claudeBackend.verifyNativeTuiHandoff(sessionId) }
                     else -> null
                 }
             )
