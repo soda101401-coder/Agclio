@@ -166,11 +166,15 @@ internal object TermuxProcessEnvironment {
                 backend.start(app, argv, cwd, environment, true)
             }
         }
-        // Installation and repair may execute before a complete prefix exists.
-        if (context != null && directory != null &&
-            LocalEnvironmentManager.isTermuxInstalled(context) && TermuxStdioBackends.rustSelected(context)
-        ) {
-            return startStdioProcess(context, argv, directory, environment, redirectErrorStream = true)
+        // Bootstrap commands need process-tree cleanup and the shared Termux
+        // execution lease even before HOME/PREFIX has been fully installed.
+        // Only callers without an Android context and unsupported development
+        // ABIs retain the direct process launcher.
+        if (context != null && TermuxStdioBackends.rustSelected(context)) {
+            val cwd = directory ?: context.filesDir.takeUnless {
+                LocalEnvironmentManager.isTermuxInstalled(context)
+            } ?: throw java.io.IOException("Termux working directory is unavailable")
+            return startStdioProcess(context, argv, cwd, environment, redirectErrorStream = true)
         }
         return RuntimeExecutions.start {
             val builder = ProcessBuilder(argv).directory(directory).redirectErrorStream(true)
