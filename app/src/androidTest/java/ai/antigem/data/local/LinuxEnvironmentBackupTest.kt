@@ -59,8 +59,12 @@ class LinuxEnvironmentBackupTest {
         File(root, "bin/sh").setExecutable(true)
         File(root, "usr/bin/env").setExecutable(true)
         File(env, "image").writeText(distro.image + "\n")
-        File(env, "android-resolver-policy").writeText("guest")
-        File(root, "etc/resolv.conf").writeText("nameserver 192.0.2.53\n")
+        File(env, "android-resolver-policy").writeText("192.0.2.53")
+        val resolver = "# Agclio managed resolver\nnameserver 192.0.2.53\n"
+        File(root, "etc/resolv.conf").writeText(resolver)
+        File(env, "android-resolver-owner").writeText(resolver)
+        val original = java.util.Base64.getEncoder().encodeToString("nameserver 192.0.2.1\n".toByteArray())
+        File(env, "android-resolver-original").writeText("file:rw-r--r--:$original")
         File(root, "var/lib/dpkg/status").writeText("Package: example\n")
         File(root, "root/user").writeText("user home")
         File(root, "opt/agclio/kernel-cli/projected").writeText("regenerable")
@@ -91,8 +95,11 @@ class LinuxEnvironmentBackupTest {
         LinuxEnvironmentBackups.restore(app, imported.id, distro, identity) {}
         assertEquals("user home", File(root, "root/user").readText())
         assertEquals("Package: example\n", File(root, "var/lib/dpkg/status").readText())
-        assertEquals("nameserver 192.0.2.53\n", File(root, "etc/resolv.conf").readText())
-        assertEquals("guest", File(root.parentFile, "android-resolver-policy").readText())
+        val resolver = "# Agclio managed resolver\nnameserver 192.0.2.53\n"
+        assertEquals(resolver, File(root, "etc/resolv.conf").readText())
+        assertEquals(resolver, File(root.parentFile, "android-resolver-owner").readText())
+        assertTrue(File(root.parentFile, "android-resolver-original").readText().startsWith("file:rw-r--r--:"))
+        assertEquals("192.0.2.53", File(root.parentFile, "android-resolver-policy").readText())
         assertTrue(File(root, "bin/sh").canExecute())
         assertEquals("/root/user", Files.readSymbolicLink(File(root, "root/symbolic").toPath()).toString())
         assertEquals("UTF-8 and PAX", File(root, "root/文件-" + "long".repeat(35)).readText())
@@ -157,6 +164,21 @@ class LinuxEnvironmentBackupTest {
         assertTrue(result.isFailure)
         assertEquals("keep current", File(root, "root/user").readText())
         assertEquals(identity, LinuxEnvironmentManager.inspectEnvironment(app, distro).identity)
+    }
+
+    @Test fun activeUseLockRejectsColdBackupAndRestore() = isolated { app, _ ->
+        val root = fixture(app)
+        val info = LinuxEnvironmentBackups.create(app, distro) {}
+        val identity = LinuxEnvironmentManager.inspectEnvironment(app, distro).identity
+        val lock = File(app.noBackupFilesDir, "linux-environment-leases-v1/${distro.container}/use.lock")
+        java.nio.channels.FileChannel.open(lock.toPath(), java.nio.file.StandardOpenOption.READ,
+            java.nio.file.StandardOpenOption.WRITE).use { channel ->
+            channel.lock(0L, Long.MAX_VALUE, true).use {
+                assertTrue(runCatching { LinuxEnvironmentBackups.create(app, distro) {} }.isFailure)
+                assertTrue(runCatching { LinuxEnvironmentBackups.restore(app, info.id, distro, identity) {} }.isFailure)
+            }
+        }
+        assertEquals("user home", File(root, "root/user").readText())
     }
 
     @Test fun nonportableLinkBackingRefusesBackup() = isolated { app, _ ->
