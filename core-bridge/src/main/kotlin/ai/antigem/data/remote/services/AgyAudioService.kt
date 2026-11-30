@@ -19,7 +19,6 @@ import okio.ByteString.Companion.decodeBase64
  */
 class AgyAudioService {
     companion object {
-        private const val TAG = "AgyAudioService"
         val instance by lazy { AgyAudioService() }
     }
 
