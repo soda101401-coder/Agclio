@@ -375,6 +375,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             p.size == 2 && p[0] == "pty" && method == "DELETE" -> "pty.remove"
             p.size == 3 && p[0] == "pty" && p[2] == "connect-token" && method == "POST" -> "pty.connect.token"
             p.size == 3 && p[0] == "pty" && p[2] == "connect" && method == "GET" -> "pty.connect"
+            p == listOf("experimental", "session", "import") && method == "POST" -> "experimental.session.import"
             p == listOf("mcp") && method == "GET" -> "mcp.list"
             p == listOf("mcp", "resource") && method == "GET" -> "mcp.resource.catalog"
             p == listOf("permission", "saved") && method == "GET" -> "permission.saved.list"
@@ -762,6 +763,27 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
         verifyLocation(location)
         text
+    }.onFailure { if (it is CancellationException) throw it }
+
+    internal suspend fun importNativeSession(
+        info: JsonObject, messages: kotlinx.serialization.json.JsonArray, destination: String, location: McpLocation
+    ): Result<String> = runCatching {
+        check(location.native && location.connection?.operations?.contains("experimental.session.import") == true) {
+            "当前原生 OpenCode 版本未声明兼容的会话导入接口。"
+        }
+        val id = info.str("id") ?: error("归档缺少会话 ID。")
+        require(destination.startsWith("/") && '\u0000' !in destination)
+        val payload = buildJsonObject {
+            put("info", info)
+            put("messages", messages)
+            put("location", buildJsonObject { put("directory", JsonPrimitive(destination)) })
+        }
+        require(payload.toString().toByteArray(Charsets.UTF_8).size <= 16 * 1024 * 1024) { "导入请求超过 16 MiB 上限。" }
+        val result = post("/experimental/session/import", payload, location).getOrThrow().obj().o("data")
+        check(result.str("id") == id && result.o("location").str("directory") == destination) {
+            "导入后的会话或目标位置尚未确认，请刷新历史检查，不要直接重试。"
+        }
+        id
     }.onFailure { if (it is CancellationException) throw it }
 
     /** Runtime-only controls, deliberately distinct from persisted app assignments. */

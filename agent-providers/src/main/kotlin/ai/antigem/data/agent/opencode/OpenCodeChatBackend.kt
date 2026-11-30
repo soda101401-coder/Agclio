@@ -1277,6 +1277,52 @@ class OpenCodeChatBackend(
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
+    /** The reviewed payload and destination remain bound to one native generation. */
+    class NativeImportReview internal constructor(
+        val id: String, val title: String, val messageCount: Int, val parentId: String?,
+        val directory: String, val carriesPermissions: Boolean,
+        internal val info: JsonObject, internal val messages: kotlinx.serialization.json.JsonArray,
+        internal val location: OpenCodeBridgeClient.McpLocation
+    ) {
+        internal val submitted = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+
+    private fun nativeImportDirectory(): String? = defaultWorkspaceUri().removePrefix("file://")
+        .takeIf { it.startsWith("/") }
+        ?.let { ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(application, it) }
+
+    suspend fun prepareNativeImport(text: String): Result<NativeImportReview> = withContext(worker) {
+        runCatching {
+            val location = client.mcpLocation(null)
+            check(location.native && location.connection?.operations?.contains("experimental.session.import") == true) {
+                "当前 OpenCode 版本不支持原生会话导入。"
+            }
+            val directory = nativeImportDirectory() ?: error("请先通过现有工作区入口选择目标项目。")
+            require(text.toByteArray(Charsets.UTF_8).size <= 16 * 1024 * 1024) { "归档超过 16 MiB 上限。" }
+            val root = OpenCodeJson.parseToJsonElement(text).obj() ?: error("不是 OpenCode JSON 归档。")
+            val data = if (root.containsKey("data")) root.o("data") ?: error("归档 data 无效。") else root
+            val info = data.o("info") ?: error("归档缺少会话信息。")
+            val messages = data.a("messages") ?: error("归档缺少原生消息。")
+            val id = info.str("id")?.takeIf { it.isNotBlank() } ?: error("归档缺少会话 ID。")
+            require(messages.all { it is JsonObject }) { "归档包含无效消息记录。" }
+            client.verifyLocation(location)
+            check(nativeImportDirectory() == directory) { "目标工作区已切换，请重新选择文件。" }
+            NativeImportReview(id, info.str("title").orEmpty(), messages.size, info.str("parentID"),
+                directory, info["permissions"] != null && info["permissions"] != JsonNull, info, messages, location)
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    suspend fun confirmNativeImport(review: NativeImportReview): Result<String> = withContext(worker) {
+        runCatching {
+            client.verifyLocation(review.location)
+            check(nativeImportDirectory() == review.directory) { "目标工作区已切换，请重新审阅。" }
+            check(review.submitted.compareAndSet(false, true)) { "该审阅已经提交，请先刷新原生历史。" }
+            val id = client.importNativeSession(review.info, review.messages, review.directory, review.location).getOrThrow()
+            scheduleRefresh()
+            id
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
     /** Messages of a chat that is not open (export / share from the sidebar). */
     suspend fun loadMessages(id: String): List<ChatMessage> {
         val scope = client.mcpLocation(null)

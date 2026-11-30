@@ -169,7 +169,8 @@ fun ChatHistoryDrawer(
     onOpenPaseoSettings: () -> Unit = {},
     onNewTeamChat: () -> Unit = {},
     showExitConfirmDialog: Boolean = false,
-    onDismissExit: () -> Unit = {}
+    onDismissExit: () -> Unit = {},
+    onImportOpenCode: (() -> Unit)? = null
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var advancedQuery by remember { mutableStateOf<String?>(null) }
@@ -550,6 +551,10 @@ fun ChatHistoryDrawer(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (!teamsOnly && !showArchived &&
+                                agentFilter == ai.antigem.domain.model.AgentKind.OPENCODE && onImportOpenCode != null) {
+                                DsIconButton(DsRoundedIcons.Add, "导入 OpenCode 会话", onClick = onImportOpenCode)
+                            }
                             if (teamsOnly) {
                                 DsIconButton(DsRoundedIcons.Refresh, stringResource(R.string.agclio_team_refresh), onClick = onRefreshTeams)
                             } else DrawerFilter(

@@ -89,3 +89,7 @@ Agclio 在设置页展示原生资源与 URI 模板，提供 URI 复制；资源
 ## 阶段十六：原生会话 JSON 导出与公共分享隔离
 
 复用历史菜单及 ConversationExportHelper。依据当前官方 [Session API](https://github.com/anomalyco/opencode/blob/dev/packages/protocol/src/groups/session.ts)、[SessionTransfer](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/session/transfer.ts) 与社区 [导出验证](https://github.com/Eslamasabry/opencode-mobile-next/blob/master/docs/verification/export-beta-18600.md)，接入 GET /api/experimental/session/{sessionID}/export，operationId 为 experimental.session.export（不是旧 beta 路径）。核对 sanitize query 及 data.info/messages，绑定原生会话列表所在服务代次，限制响应 16 MiB，保留完整官方 envelope。脱敏与原始 JSON 分别明确确认，脱敏文件名不包含原始标题；不宣称可恢复工作区、快照或子会话树。公共 Markdown/HTML/分享收到非 AGY 会话时不再回退 AGY Hub/Go 归档，即使历史读取失败或空列表；AGY 原路径保留。复用 Downloads 写入并处理流失败及 pending 文件清理。未构建、未运行测试。原生导入及跨项目移动仍待目标选择与原生状态核验。
+
+## 阶段十七：原生会话导入
+
+按 [官方 SessionTransfer](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/session/transfer.ts)、[协议](https://github.com/anomalyco/opencode/blob/dev/packages/protocol/src/groups/session.ts) 与 [社区双服务验证](https://github.com/Eslamasabry/opencode-mobile-next/blob/master/docs/verification/import-beta-18600.md) 接入 POST /api/experimental/session/import。复用现有历史过滤器、SAF 文件选择、工作区项目入口与确认组件；OpenCode 历史筛选下新增导入。接受官方 data envelope 或裸 info/messages，保留原生字段和 ID，16 MiB 上限，审阅目标为当前选中项目的运行环境路径，提交前再核对目标和服务代次。提示父会话先导入、权限配置可信来源、脱敏不可还原及工作区文件/快照不随导入恢复。由官方服务负责冲突、解码及事务；不复制数据库、不自动生成 ID、不自动重试、不切换正在使用的聊天。响应身份和位置核验后刷新原生历史。未构建、未运行测试，跨项目移动另处理。
