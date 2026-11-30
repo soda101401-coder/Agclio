@@ -33,7 +33,8 @@ internal class LinuxMaintenanceTransaction private constructor(
         private fun safeDir(file: File): Path {
             val p = file.absoluteFile.toPath()
             require(file.canonicalFile == file.absoluteFile) { "Unsafe maintenance directory" }
-            if (!Files.exists(p, NOFOLLOW_LINKS)) Files.createDirectory(p)
+            if (!Files.exists(p, NOFOLLOW_LINKS)) try { Files.createDirectory(p) }
+            catch (_: java.nio.file.FileAlreadyExistsException) { /* concurrent distro setup */ }
             require(Files.isDirectory(p, NOFOLLOW_LINKS)) { "Unsafe maintenance directory" }
             return p
         }
@@ -65,7 +66,7 @@ internal class LinuxMaintenanceTransaction private constructor(
         }
 
         fun begin(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation): LinuxMaintenanceTransaction {
-            require(operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE))
+            require(operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR))
             val parent = parent(context)
             val journal = journal(context, distro)
             require(Files.notExists(journal, NOFOLLOW_LINKS)) { "Interrupted maintenance; recover first" }
@@ -74,7 +75,7 @@ internal class LinuxMaintenanceTransaction private constructor(
             val txn = LinuxMaintenanceTransaction(parent, journal, distro, UUID.randomUUID().toString(),
                 operation, old, null, "PREPARING")
             txn.persist()
-            if (operation != LinuxMaintenanceOperation.DELETE) {
+            if (operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET)) {
                 Files.createDirectory(txn.stage)
                 Os.chmod(txn.stage.toString(), 448)
                 txn.candidateIdentity = identity(txn.stage)
@@ -91,7 +92,7 @@ internal class LinuxMaintenanceTransaction private constructor(
             val id = j.getString("id")
             require(UUID.fromString(id).toString() == id)
             val op = LinuxMaintenanceOperation.valueOf(j.getString("operation"))
-            require(op in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE))
+            require(op in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR))
             val phase = j.getString("phase")
             require(phase in setOf("PREPARING", "READY", "COMMITTED"))
             fun key(name: String): String? = if (j.isNull(name)) null else j.getString(name).also {
@@ -100,8 +101,8 @@ internal class LinuxMaintenanceTransaction private constructor(
             val old = key("old")
             val candidate = key("candidate")
             require((op == LinuxMaintenanceOperation.INSTALL) == (old == null))
-            require(op != LinuxMaintenanceOperation.DELETE || candidate == null)
-            require(phase == "PREPARING" || op == LinuxMaintenanceOperation.DELETE || candidate != null)
+            require(op !in setOf(LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR) || candidate == null)
+            require(phase == "PREPARING" || op in setOf(LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR) || candidate != null)
             return LinuxMaintenanceTransaction(parent(context), journal, distro, id, op, old, candidate, phase)
         }
     }
@@ -128,6 +129,13 @@ internal class LinuxMaintenanceTransaction private constructor(
     /** Cancellation is checked by the installer before this non-suspending boundary. */
     fun publish(remove: (Path) -> Unit) {
         require(phase == "PREPARING" && identity(destination) == oldIdentity)
+        if (operation == LinuxMaintenanceOperation.REPAIR) {
+            // Idempotent, non-destructive repair never moves the guest.
+            phase = "COMMITTED"
+            persist()
+            recover(remove)
+            return
+        }
         if (operation != LinuxMaintenanceOperation.DELETE) {
             require(candidateIdentity != null && identity(stage) == candidateIdentity)
         }
@@ -151,6 +159,12 @@ internal class LinuxMaintenanceTransaction private constructor(
         require(live == null || live == oldIdentity || live == candidateIdentity)
         require(staged == null || staged == candidateIdentity && candidateIdentity != null)
         require(saved == null || saved == oldIdentity && oldIdentity != null)
+        if (operation == LinuxMaintenanceOperation.REPAIR) {
+            require(live == oldIdentity && staged == null && saved == null) { "Repair environment identity changed" }
+            Files.delete(journal)
+            syncDirectory(journal.parent)
+            return
+        }
         if (phase == "COMMITTED") {
             require(live == candidateIdentity && staged == null) { "Committed environment identity mismatch" }
             if (live != null) {

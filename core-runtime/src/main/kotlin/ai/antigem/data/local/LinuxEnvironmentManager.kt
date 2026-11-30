@@ -158,9 +158,6 @@ object LinuxEnvironmentManager {
                         if (operation == LinuxMaintenanceOperation.RECOVER) {
                             if (LinuxMaintenanceTransaction.pending(app, distro))
                                 LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage)
-                        } else if (operation == LinuxMaintenanceOperation.REPAIR) {
-                            require(!LinuxMaintenanceTransaction.pending(app, distro)) { "Recover interrupted maintenance first" }
-                            repairManaged(app, distro)
                         } else {
                             if (operation != LinuxMaintenanceOperation.INSTALL) {
                                 require(LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) ==
@@ -168,7 +165,12 @@ object LinuxEnvironmentManager {
                             }
                             val txn = LinuxMaintenanceTransaction.begin(app, distro, operation)
                             try {
-                                if (operation != LinuxMaintenanceOperation.DELETE) provision(app, distro, txn.stage)
+                                when (operation) {
+                                    LinuxMaintenanceOperation.REPAIR -> repairManaged(app, distro)
+                                    LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET -> provision(app, distro, txn.stage)
+                                    LinuxMaintenanceOperation.DELETE -> Unit
+                                    LinuxMaintenanceOperation.RECOVER -> error("Unexpected recovery operation")
+                                }
                                 currentCoroutineContext().ensureActive()
                                 update(distro, LinuxInstallStatus(LinuxInstallPhase.MAINTAINING))
                                 txn.publish(::deleteStage)
