@@ -63,11 +63,11 @@ object RustLocalBridge {
             ownedOpenCodeEndpoint?.delete()
         }
 
-        internal fun codexRunning(): Boolean =
-            call("/api/codex/status").optBoolean("running")
+        internal fun codexRunning(generation: Long): Boolean =
+            call("/api/codex/status").let { it.optBoolean("running") && it.optLong("generation", -1L) == generation }
 
-        internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File) {
-            call("/api/local/codex/bind", JSONObject()
+        internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File): Long {
+            return call("/api/local/codex/bind", JSONObject()
                 .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
                 .put("cwd", plan.cwd)
                 .put("env", JSONObject(plan.environment.associate {
@@ -75,6 +75,7 @@ object RustLocalBridge {
                 }))
                 .put("label", executable)
                 .put("rollout", JSONObject().put("guest", guestHome).put("host", hostHome.absolutePath)))
+                .getLong("generation").also { require(it > 0) }
         }
 
         internal fun stopCodex() {

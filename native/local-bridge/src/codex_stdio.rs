@@ -209,6 +209,8 @@ fn control_rpc(method: &str) -> bool {
 }
 
 impl Codex {
+    pub(crate) fn generation(&self) -> u64 { self.generation }
+
     pub(crate) async fn start(
         core: &str,
         plan: LaunchPlan,
@@ -556,7 +558,7 @@ pub(crate) fn protocol_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
 async fn status(Extension(codex): Extension<Codex>) -> Json<Value> {
     let session = codex.inner.lock().await;
     Json(
-        json!({"success": true, "installed": true, "running": session.running, "binary": codex.binary.as_ref()}),
+        json!({"success": true, "installed": true, "running": session.running, "generation": codex.generation(), "binary": codex.binary.as_ref()}),
     )
 }
 

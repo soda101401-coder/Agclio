@@ -19,6 +19,7 @@ object RustCodexRuntime {
         val environment: Map<String, String>,
         internal val componentVersion: String?,
         val sharedServerUrl: String? = null,
+        val generation: Long,
         val bindingId: String = java.util.UUID.randomUUID().toString(),
     )
 
@@ -121,7 +122,7 @@ object RustCodexRuntime {
                 val current = active ?: error("Codex is not running. Open Codex first.")
                 check(current.runtime.identity == selectedRuntime(context)?.identity &&
                     current.componentVersion == SharedTools.portableCliVersion(context, "codex") &&
-                    current.session.isAlive && current.session.codexRunning()) {
+                    current.session.isAlive && current.session.codexRunning(current.generation)) {
                     "Codex runtime binding changed. Reopen Codex and refresh."
                 }
                 action(current)
@@ -141,7 +142,7 @@ object RustCodexRuntime {
                 active?.let { binding ->
                     if (runtime != null && binding.runtime.identity == runtime.identity &&
                         binding.componentVersion == componentVersion &&
-                        binding.session.isAlive && !restart && binding.session.codexRunning()) return@withLock binding
+                        binding.session.isAlive && !restart && binding.session.codexRunning(binding.generation)) return@withLock binding
                     if (binding.session.isAlive) binding.session.stopCodex()
                     active = null
                 }
@@ -208,9 +209,9 @@ object RustCodexRuntime {
                     is RuntimeEnvironment.Native -> java.io.File(codexHome)
                 }
                 val session = LocalServerManager.ensureRustHost(context)
-                session.bindCodex(plan, executable, codexHome, hostCodexHome)
+                val generation = session.bindCodex(plan, executable, codexHome, hostCodexHome)
                 Binding(session, runtime, executable, environment, componentVersion,
-                    sharedSocket?.let { "unix://$it" }).also { active = it }
+                    sharedSocket?.let { "unix://$it" }, generation).also { active = it }
             }
         }
 }

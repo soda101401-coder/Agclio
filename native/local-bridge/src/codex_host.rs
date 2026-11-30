@@ -30,7 +30,7 @@ impl Host {
         Ok(())
     }
 
-    async fn bind(&self, plan: LaunchPlan) -> io::Result<()> {
+    async fn bind(&self, plan: LaunchPlan) -> io::Result<u64> {
         let _operation = self.operations.lock().await;
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
@@ -42,8 +42,9 @@ impl Host {
             codex.stop().await?;
             return Err(io::Error::other("Bridge is stopping"));
         }
+        let generation = codex.generation();
         *self.active.lock().await = Some(codex);
-        Ok(())
+        Ok(generation)
     }
 
     async fn stop(&self) -> io::Result<()> {
@@ -62,8 +63,11 @@ fn outcome(result: io::Result<()>) -> (StatusCode, Json<Value>) {
 
 async fn bind(State(host): State<Host>, Json(plan): Json<LaunchPlan>) -> (StatusCode, Json<Value>) {
     // A disconnected Android request must not cancel a partially started process.
-    outcome(tokio::spawn(async move { host.bind(plan).await }).await
-        .unwrap_or_else(|_| Err(io::Error::other("Codex binding task stopped"))))
+    match tokio::spawn(async move { host.bind(plan).await }).await
+        .unwrap_or_else(|_| Err(io::Error::other("Codex binding task stopped"))) {
+        Ok(generation) => (StatusCode::OK, Json(json!({"success": true, "generation": generation}))),
+        Err(error) => outcome(Err(error)),
+    }
 }
 
 async fn stop(State(host): State<Host>) -> (StatusCode, Json<Value>) {
@@ -73,6 +77,19 @@ async fn stop(State(host): State<Host>) -> (StatusCode, Json<Value>) {
 
 async fn select(State(host): State<Host>, mut request: Request, next: Next) -> Response {
     let current = host.active.lock().await.clone();
+    // Optional for legacy callers, required by the current direct Android client.
+    // Check against the captured instance, not a second read of the active binding.
+    if let Some(expected) = request.headers().get("x-agclio-codex-generation") {
+        let matches = expected.to_str().ok().and_then(|value| value.parse::<u64>().ok())
+            .zip(current.as_ref().map(Codex::generation))
+            .is_some_and(|(expected, actual)| expected == actual);
+        if !matches {
+            return (StatusCode::CONFLICT, Json(json!({
+                "success": false, "error": "Codex binding changed; reconnect before retrying",
+                "outcome": "notDispatched", "codex_unavailable": true
+            }))).into_response();
+        }
+    }
     if let Some(codex) = current {
         request.extensions_mut().insert(codex);
         return next.run(request).await;

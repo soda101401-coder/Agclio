@@ -2,7 +2,6 @@ package ai.antigem.data.agent.codex
 
 import ai.antigem.data.local.RustBridgeRelay
 import ai.antigem.data.local.RustCodexRuntime
-import ai.antigem.data.local.RustLocalBridge
 import android.content.Context
 
 import ai.antigem.data.agent.opencode.bool
@@ -129,18 +128,20 @@ class CodexBridgeClient(
                     "当前运行环境不可用，请先安装或选择支持 Codex 的运行环境。"
                 }
             }
-            RustCodexRuntime.session(it, restart)
+            RustCodexRuntime.binding(it, restart)
         }
     }
 
-    private suspend fun directOrRequireInstalled(restart: Boolean = false): RustLocalBridge.Session? =
+    private suspend fun directOrRequireInstalled(restart: Boolean = false): RustCodexRuntime.Binding? =
         direct(restart).also { if (it == null && usesRustRuntime()) error("请先安装 Codex CLI") }
 
-    private fun directRequest(request: Request, session: RustLocalBridge.Session): Request {
+    private fun directRequest(request: Request, binding: RustCodexRuntime.Binding): Request {
+        val session = binding.session
         val target = session.baseUrl.toHttpUrl()
         return request.newBuilder()
             .url(request.url.newBuilder().scheme(target.scheme).host(target.host).port(target.port).build())
             .header(session.authHeaderName, "1")
+            .header("x-agclio-codex-generation", binding.generation.toString())
             .build()
     }
 
@@ -216,6 +217,7 @@ class CodexBridgeClient(
         val session = binding.session
         val request = Request.Builder().url(session.baseUrl + "/api/codex/rpc")
             .header(session.authHeaderName, "1")
+            .header("x-agclio-codex-generation", binding.generation.toString())
             .post(CodexJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build()
         directClient.newBuilder().callTimeout(timeoutMs + 2_000, TimeUnit.MILLISECONDS).build()
             .newCall(request).execute().use { response ->
@@ -392,9 +394,10 @@ class CodexBridgeClient(
     suspend fun upload(fileName: String, base64: String, projectPath: String): Result<String> = runCatching {
         val local = directOrRequireInstalled()
         if (local != null) {
-            val target = local.baseUrl.toHttpUrl().newBuilder()
+            val target = local.session.baseUrl.toHttpUrl().newBuilder()
                 .encodedPath("/api/codex/attachment").addQueryParameter("filename", fileName).build()
-            val request = Request.Builder().url(target).header(local.authHeaderName, "1")
+            val request = Request.Builder().url(target).header(local.session.authHeaderName, "1")
+                .header("x-agclio-codex-generation", local.generation.toString())
                 .post(android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
                     .toRequestBody("application/octet-stream".toMediaType())).build()
             val json = CodexJson.parseToJsonElement(execute(request, directClient)).obj()
