@@ -362,9 +362,24 @@ object SharedTools {
         elf == null || (elf.abi == "arm64-v8a" && (elf.interpreter == null || elf.libc == libc))
     }.getOrDefault(false)
 
+    /** Match the actual binding implementation before looking at the inventory. */
+    internal fun componentMappingFailure(libc: RuntimeLibc, policy: LinuxExecPolicy,
+        requirements: LinuxExecutorRequirements): String? {
+        if (requirements.sharedTools.isEmpty() && !requirements.sharedSdk) return null
+        if (libc != RuntimeLibc.GLIBC) return "Shared components require a glibc guest"
+        if (requirements.sharedSdk && policy != LinuxExecPolicy.DEFAULT)
+            return "SDK requires Crest read-only mounts"
+        val unmappable = requirements.sharedTools.filter {
+            it.sdkData || (policy == LinuxExecPolicy.KERNEL_EXEC && it !in kernelProjectionTools)
+        }
+        return if (unmappable.isEmpty()) null
+            else "Shared components cannot be mapped by this executor: " + unmappable.joinToString { it.id }
+    }
+
     /** Read-only inventory check; never project, download or assemble during selection. */
     internal fun missingRequirements(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
         requirements: LinuxExecutorRequirements): String? {
+        componentMappingFailure(distro.libc, policy, requirements)?.let { return it }
         if (requirements.sharedTools.isEmpty() && !requirements.sharedSdk) return null
         val store = root(context)
         val missing = requirements.sharedTools.filter { tool ->
@@ -372,7 +387,6 @@ object SharedTools {
         }
         if (missing.isNotEmpty()) return "Missing or incompatible shared components: " + missing.joinToString { it.id }
         if (requirements.sharedSdk) {
-            if (policy != LinuxExecPolicy.DEFAULT) return "SDK requires Crest read-only mounts"
             val active = SharedTool.entries.mapNotNull { tool ->
                 activeRelease(store, tool)?.takeIf { tool.sdkData || compatibleTool(it, tool, distro.libc) }?.let { tool to it }
             }.toMap()
