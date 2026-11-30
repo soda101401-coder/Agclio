@@ -84,7 +84,9 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 for (child in liveChildren) {
                     SubagentActivityCard(child.toActivity(), onOpenChild = { liveChildId = it })
                 }
-                session?.nativeSessionMessages.orEmpty().forEach { AcpDirectedMessageCard(it) }
+                session?.nativeSessionMessages.orEmpty().forEach { message ->
+                    AcpDirectedMessageCard(message, liveChildren, onOpenChild = { liveChildId = it })
+                }
                 Text("本地记录（独立兼容来源）", style = AntiGemDesign.typography.rowTitle)
             }
             Text("只读本地记录 · 不启动或修改会话", style = AntiGemDesign.typography.rowSubtitle)
@@ -187,6 +189,7 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
     val scope = rememberCoroutineScope()
     var sending by remember(child.sessionId) { mutableStateOf(false) }
     var cancellationStatus by remember(child.sessionId) { mutableStateOf<String?>(null) }
+    var selectedHistory by remember(child.sessionId) { mutableStateOf<Int?>(null) }
     SubagentActivityCard(child.toActivity())
     val canCancel = child.connected && (child.metadata["capabilities"] as? JsonObject)?.get("cancel") is JsonObject
     if (canCancel) DsButton(text = "取消子会话当前工作", kind = DsButtonKind.OUTLINE,
@@ -209,8 +212,14 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
     cancellationStatus?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
     Text("会话：${child.sessionId}", style = AntiGemDesign.typography.rowSubtitle)
     Text("父会话：${child.parentId}", style = AntiGemDesign.typography.rowSubtitle)
-    child.metadata.field("cwd")?.let { Text("工作目录：$it", style = AntiGemDesign.typography.rowSubtitle) }
-    child.metadata["additionalDirectories"]?.let { Text("附加目录：$it", style = AntiGemDesign.typography.rowSubtitle) }
+    Text("工作目录：${child.metadata.field("cwd") ?: "继承父会话"}", style = AntiGemDesign.typography.rowSubtitle)
+    val dirs = child.metadata["additionalDirectories"] as? JsonArray
+    Text("附加目录：${dirs?.let { if (it.isEmpty()) "无" else it.joinToString("\n") { value -> (value as? JsonPrimitive)?.contentOrNull.orEmpty() } } ?: "继承父会话"}",
+        style = AntiGemDesign.typography.rowSubtitle)
+    ((child.metadata["state"] as? JsonObject)?.get("error") as? JsonObject)?.let { error ->
+        Text(error.field("message") ?: error.toString(), color = MaterialTheme.colorScheme.error,
+            style = AntiGemDesign.typography.rowSubtitle)
+    }
     if (child.currentUpdates.isNotEmpty() || child.historicalUpdates.isNotEmpty()) {
         DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -225,11 +234,29 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
             }
         }
     }
-    Text("独立会话记录 · 工具状态为最后一次原生报告", style = AntiGemDesign.typography.rowTitle)
-    if (child.entries.isEmpty()) Text("Agent 尚未公开执行记录。", style = AntiGemDesign.typography.rowSubtitle)
-    child.entries.forEach { entry ->
+    if (child.priorTranscripts.isNotEmpty()) {
+        Text("历史快照（原生回放可能不完整，不与当前记录强行合并）", style = AntiGemDesign.typography.rowSubtitle)
+        for (index in child.priorTranscripts.indices) {
+            DsButton(text = if (selectedHistory == index) "收起历史快照 ${index + 1}" else "查看历史快照 ${index + 1}",
+                kind = DsButtonKind.OUTLINE, modifier = Modifier.fillMaxWidth(),
+                onClick = { selectedHistory = if (selectedHistory == index) null else index })
+        }
+        selectedHistory?.let {
+            DsButton(text = "返回本次连接记录", kind = DsButtonKind.OUTLINE,
+                modifier = Modifier.fillMaxWidth(), onClick = { selectedHistory = null })
+        }
+    }
+    val archived = selectedHistory?.let { child.priorTranscripts.getOrNull(it) }
+    val entries = archived ?: child.entries
+    val historical = archived != null || !child.connected
+    val state = (child.metadata["state"] as? JsonObject)?.field("state")
+    val confirmedActive = !historical && state in setOf("running", "requires_action")
+    Text(if (historical) "历史会话记录 · 非实时状态" else "本次连接记录 · 工具状态为最后一次原生报告",
+        style = AntiGemDesign.typography.rowTitle)
+    if (entries.isEmpty()) Text("此记录没有可展示的执行步骤。", style = AntiGemDesign.typography.rowSubtitle)
+    entries.forEach { entry ->
         when (entry) {
-            is AcpNativeChildEntry.Directed -> AcpDirectedMessageCard(entry.message)
+            is AcpNativeChildEntry.Directed -> AcpDirectedMessageCard(entry.message, children, onOpenChild)
             is AcpNativeChildEntry.Message -> {
                 val message = entry.message
                 key(message.id) {
@@ -255,9 +282,9 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
                     message.structuredBlocks.forEach { block ->
                         when (block) {
                             is StructuredBlock.PlanProgress -> PlanProgressCard(block.copy(
-                                status = if (child.connected) block.status else ExecutionState.UNKNOWN))
+                                status = if (!block.status.isActive || confirmedActive) block.status else ExecutionState.UNKNOWN))
                             is StructuredBlock.FileDiff -> FileDiffCard(block.copy(
-                                status = if (child.connected) block.status else ExecutionState.UNKNOWN))
+                                status = if (!block.status.isActive || confirmedActive) block.status else ExecutionState.UNKNOWN))
                             is StructuredBlock.SubagentActivity -> {
                                 val linked = children.firstOrNull { it.sessionId == block.childConversationId }
                                 val display = linked?.toActivity() ?: block.copy(status = ExecutionState.UNKNOWN)
@@ -273,16 +300,34 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
 }
 
 @Composable
-private fun AcpDirectedMessageCard(message: AcpSessionMessage) {
+private fun AcpDirectedMessageCard(message: AcpSessionMessage, children: List<AcpNativeChildSession>,
+    onOpenChild: (String) -> Unit) {
     DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("会话间消息", style = AntiGemDesign.typography.rowTitle)
-            Text("${message.fields.field("senderSessionId") ?: "发送方未知"} → ${message.fields.field("recipientSessionId") ?: "接收方未知"}",
-                style = AntiGemDesign.typography.rowSubtitle)
+            val sender = message.fields.field("senderSessionId")
+            val recipient = message.fields.field("recipientSessionId")
+            Text("${sender ?: "发送方未知"} → ${recipient ?: "接收方未知"}", style = AntiGemDesign.typography.rowSubtitle)
+            for ((label, id) in listOf("发送方" to sender, "接收方" to recipient)) {
+                val participant = children.firstOrNull { it.sessionId == id }
+                if (participant != null) DsButton(text = "$label · ${participant.metadata.field("title") ?: participant.sessionId}",
+                    kind = DsButtonKind.TEXT, modifier = Modifier.fillMaxWidth(),
+                    onClick = { onOpenChild(participant.sessionId) })
+            }
             (message.fields["content"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().forEach { content ->
                 val type = content.field("type") ?: "unknown"
-                Text(if (type == "text") content.field("text").orEmpty() else "[$type]",
-                    style = MaterialTheme.typography.bodyMedium)
+                val resource = content["resource"] as? JsonObject
+                val text = when (type) {
+                    "text" -> content.field("text").orEmpty()
+                    "resource" -> listOfNotNull(resource?.field("uri"), resource?.field("mimeType"),
+                        resource?.field("text")).joinToString("\n").ifBlank { "[嵌入资源]" }
+                    "resource_link" -> listOfNotNull(content.field("name"), content.field("uri"),
+                        content.field("description"), content.field("mimeType")).joinToString("\n").ifBlank { "[资源链接]" }
+                    "image" -> "[图片 · ${content.field("mimeType") ?: "未知格式"}]"
+                    "audio" -> "[音频 · ${content.field("mimeType") ?: "未知格式"}]"
+                    else -> "[原生内容类型：$type]"
+                }
+                Text(text, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
