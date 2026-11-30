@@ -64,6 +64,17 @@ object RustCodexRuntime {
         }
     }
 
+    // Component identity belongs to the selected execution environment, not the
+    // glibc store alone. A broken active index must still invalidate a binding.
+    private fun componentVersion(context: Context, runtime: RuntimeEnvironment?): String? = when (runtime) {
+        is RuntimeEnvironment.Termux -> SharedTools.configuredCliVersion(context, "codex")
+        is RuntimeEnvironment.IndependentLinux -> if (runtime.distro.libc == RuntimeLibc.GLIBC)
+            SharedTools.configuredCliVersion(context, "codex") else null
+        is RuntimeEnvironment.Native -> SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
+            ?.parentFile?.parentFile?.name
+        else -> null
+    }
+
     fun canRun(context: Context): Boolean = selectedRuntime(context) != null
 
     /** Non-starting snapshot for operation/permission scope checks. The Rust
@@ -144,7 +155,7 @@ object RustCodexRuntime {
                 check(managesLocal(context) && isAgentEnabled(context)) { "Local Codex is unavailable." }
                 val current = active ?: error("Codex is not running. Open Codex first.")
                 check(current.runtime.identity == selectedRuntime(context)?.identity &&
-                    current.componentVersion == SharedTools.portableCliVersion(context, "codex") &&
+                    current.componentVersion == componentVersion(context, current.runtime) &&
                     current.session.isAlive && current.session.codexRunning(current.generation)) {
                     "Codex runtime binding changed. Reopen Codex and refresh."
                 }
@@ -162,7 +173,7 @@ object RustCodexRuntime {
                 check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
                 val runtime = selectedRuntime(context)
                 if (runtime != null) requireRetiredBridge(context, runtime)
-                val componentVersion = SharedTools.portableCliVersion(context, "codex")
+                val componentVersion = componentVersion(context, runtime)
                 active?.let { binding ->
                     if (runtime != null && binding.runtime.identity == runtime.identity &&
                         binding.componentVersion == componentVersion &&
@@ -179,18 +190,16 @@ object RustCodexRuntime {
                 val nativeCodex = when (runtime) {
                     is RuntimeEnvironment.Native -> SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
                         ?: LegacyCodexComponent.activeBinary(context)
-                    is RuntimeEnvironment.Termux -> SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
-                        ?: SharedTools.portableCodexBinary(context, RuntimeLibc.GLIBC)
-                        ?: LegacyCodexComponent.activeBinary(context)
+                    is RuntimeEnvironment.Termux -> {
+                        val release = SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
+                            ?: SharedTools.portableCodexBinary(context, RuntimeLibc.GLIBC)
+                        if (componentVersion != null && release?.parentFile?.parentFile?.name != componentVersion)
+                            throw java.io.IOException("Selected Codex component is unavailable in Termux")
+                        release ?: LegacyCodexComponent.activeBinary(context)
+                    }
                     else -> null
                 }
                 val managedExecutable = (runtime as? RuntimeEnvironment.IndependentLinux)?.resolveManagedCli("codex")
-                if (runtime is RuntimeEnvironment.Termux &&
-                    SharedTools.configuredCliVersion(context, "codex") != null &&
-                    SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC) == null &&
-                    SharedTools.portableCodexBinary(context, RuntimeLibc.GLIBC) == null) {
-                    throw java.io.IOException("Selected Codex component is unavailable in Termux")
-                }
                 val executable = managedExecutable
                     ?: sequenceOf(nativeCodex?.absolutePath, "codex", "$home/.codex/packages/standalone/current/bin/codex")
                         .filterNotNull()
