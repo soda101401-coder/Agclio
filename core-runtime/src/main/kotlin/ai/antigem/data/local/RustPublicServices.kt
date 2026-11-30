@@ -293,7 +293,7 @@ object RustPublicServices {
             if (operation != null && input != null) {
                 if (input.startsWith("/@agclio-guest/")) return guestExplorerRoute(context, request, operation, input)
                 if (isReadOnlyTermuxPath(input) && input != "~" && !input.startsWith("~/"))
-                    return termuxHomeRoute(context, request, operation, input)
+                    return termuxHomeRoute(context, request, operation, input, homeMarker)
             }
         }
         if (ide && scopedMutation && request.method == "POST") {
