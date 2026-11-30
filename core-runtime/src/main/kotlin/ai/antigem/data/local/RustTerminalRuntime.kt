@@ -110,8 +110,14 @@ internal object RustTerminalRuntime {
             return result.exitCode == 0 && result.output.trim() in setOf("on", "off")
         }
         if (!Files.notExists(socket.toPath(), NOFOLLOW_LINKS)) {
-            check(responds()) { "Existing persistent terminal server could not be confirmed" }
-            return
+            if (responds()) return
+            // Recover only a genuinely stale socket with exclusive admission.
+            // Preserve active or unknown legacy sessions and all user files.
+            LinuxEnvironmentLease.recoverTermuxTickets(runtime.context)
+            LinuxEnvironmentLease.maintenanceDirectory(
+                LinuxEnvironmentLease.prepareTermuxPersistenceLease(runtime.context)).use {
+                recoverStaleTmuxSocket(runtime.context)
+            }
         }
         val request = RuntimeHostClient.startTermuxTmux(runtime.context)
         val ready = kotlinx.coroutines.withTimeoutOrNull(10_000) {
@@ -126,6 +132,25 @@ internal object RustTerminalRuntime {
             false
         }
         check(ready == true) { "tmux startup is unconfirmed; inspect the runtime task before retrying" }
+    }
+
+    private fun recoverStaleTmuxSocket(context: Context) {
+        val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute)
+            ?: throw IOException("Rust terminal kernel is unavailable")
+        val process = ProcessBuilder(binary.absolutePath, "tmux-recover-socket-v1",
+            context.filesDir.canonicalPath).redirectErrorStream(true).apply { environment().clear() }.start()
+        try {
+            if (!process.waitFor(3, TimeUnit.SECONDS))
+                throw IOException("Persistent terminal socket recovery timed out")
+            if (process.exitValue() != 0)
+                throw IOException("Existing persistent terminal server could not be safely recovered: " +
+                    process.inputStream.readNBytes(512).decodeToString().trim())
+        } finally {
+            if (process.isAlive) process.destroy()
+            process.inputStream.close()
+            process.errorStream.close()
+            process.outputStream.close()
+        }
     }
 
     fun persistentAvailable(runtime: RuntimeEnvironment): Boolean =

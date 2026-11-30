@@ -194,8 +194,20 @@ fn check_unowned_processes(_base:&Path)->io::Result<()>{Ok(())}
 /// cleanup. Standalone remote bridges retain their independent contract.
 pub(in crate::services) fn acquire_restore(lease_root:&Path,selected:&str,base:&Path)->io::Result<Vec<fs::File>>{
     let guards=exclusive_leases(lease_root,selected)?;
-    check_legacy_tmux(base)?;
     check_unowned_processes(base)?;
+    if let Err(error)=check_legacy_tmux(base){
+        if error.kind()!=io::ErrorKind::WouldBlock{return Err(error);}
+        // All execution locks remain held. Reuse Runtime Core's exact
+        // socket inode and process validation; do not unlink blindly.
+        let core=std::env::var_os("AGCLIO_RUNTIME_CORE")
+            .ok_or_else(||invalid("runtime core is unavailable"))?;
+        let status=std::process::Command::new(core)
+            .arg("tmux-recover-socket-v1").arg(base)
+            .env_clear().stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status()?;
+        if !status.success(){return Err(error);}
+        check_legacy_tmux(base)?;
+    }
     Ok(guards)
 }
 
