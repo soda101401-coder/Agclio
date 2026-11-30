@@ -395,22 +395,33 @@ object TermuxRelocation {
             |relocate_deb() {
             |    work=${'$'}(mktemp -d "${'$'}TMP/antigem-deb.XXXXXX") || return 1
             |    if ! dpkg-deb -R "${'$'}1" "${'$'}work/pkg"; then rm -rf "${'$'}work"; return 1; fi
-            |    # already for ${'$'}NEW (or nothing of ${'$'}OLD in it): left as it is
-            |    if [ ! -d "${'$'}work/pkg/data/data/${'$'}OLD" ] && ! grep -rqF "${'$'}OLD" "${'$'}work/pkg" 2>/dev/null; then
-            |        rm -rf "${'$'}work"; return 0
+            |    # A package may need adaptation only in symlink targets.
+            |    find "${'$'}work/pkg" -type l > "${'$'}work/links" || { rm -rf "${'$'}work"; return 1; }
+            |    link_change=0
+            |    while IFS= read -r l; do
+            |        t=${'$'}(readlink "${'$'}l") || { rm -rf "${'$'}work"; return 1; }
+            |        case "${'$'}t" in *"${'$'}OLD"*) link_change=1; break ;; esac
+            |    done < "${'$'}work/links"
+            |    if [ "${'$'}link_change" = 0 ] && [ ! -d "${'$'}work/pkg/data/data/${'$'}OLD" ]; then
+            |        grep -rqF "${'$'}OLD" "${'$'}work/pkg" 2>/dev/null
+            |        case "${'$'}?" in 1) rm -rf "${'$'}work"; return 0 ;; 0) ;; *) rm -rf "${'$'}work"; return 1 ;; esac
             |    fi
             |    echo "AntiGem: adapting ${'$'}{1##*/} for ${'$'}NEW"
             |    if [ -d "${'$'}work/pkg/data/data/${'$'}OLD" ]; then
             |        mv "${'$'}work/pkg/data/data/${'$'}OLD" "${'$'}work/pkg/data/data/${'$'}NEW" || { rm -rf "${'$'}work"; return 1; }
             |    fi
-            |    grep -rlF "${'$'}OLD" "${'$'}work/pkg" 2>/dev/null > "${'$'}work/files"
+            |    grep -rlF "${'$'}OLD" "${'$'}work/pkg" > "${'$'}work/files"
+            |    case "${'$'}?" in 0|1) ;; *) rm -rf "${'$'}work"; return 1 ;; esac
             |    while IFS= read -r f; do
             |        case "${'$'}f" in $skipped) continue ;; esac
             |        [ -L "${'$'}f" ] && continue
-            |        [ -w "${'$'}f" ] || chmod u+w "${'$'}f"
-            |        sed -i "${'$'}SED_PROG" "${'$'}f" || { rm -rf "${'$'}work"; return 1; }
+            |        # Keep the extracted inode (including hardlinks) and restore its original permissions.
+            |        mode=${'$'}(stat -c '%a' "${'$'}f") || { rm -rf "${'$'}work"; return 1; }
+            |        sed "${'$'}SED_PROG" "${'$'}f" > "${'$'}work/rewritten" &&
+            |            chmod u+w "${'$'}f" && cat "${'$'}work/rewritten" > "${'$'}f" &&
+            |            chmod "${'$'}mode" "${'$'}f" || { rm -rf "${'$'}work"; return 1; }
             |    done < "${'$'}work/files"
-            |    find "${'$'}work/pkg" -type l > "${'$'}work/links"
+            |    find "${'$'}work/pkg" -type l > "${'$'}work/links" || { rm -rf "${'$'}work"; return 1; }
             |    while IFS= read -r l; do
             |        t=${'$'}(readlink "${'$'}l")
             |        case "${'$'}t" in
@@ -419,8 +430,9 @@ object TermuxRelocation {
             |    done < "${'$'}work/links"
             |    # md5sums (dpkg --verify, debsums) describe the rewritten files
             |    if [ -f "${'$'}work/pkg/DEBIAN/md5sums" ]; then
-            |        ( cd "${'$'}work/pkg" && cut -c35- DEBIAN/md5sums | xargs -r -d '\n' md5sum ) > "${'$'}work/md5sums" &&
-            |            mv -f "${'$'}work/md5sums" "${'$'}work/pkg/DEBIAN/md5sums"
+            |        cut -c35- "${'$'}work/pkg/DEBIAN/md5sums" > "${'$'}work/checksum-paths" &&
+            |            ( cd "${'$'}work/pkg" && xargs -r -d '\n' md5sum -- < "${'$'}work/checksum-paths" ) > "${'$'}work/md5sums" &&
+            |            mv -f "${'$'}work/md5sums" "${'$'}work/pkg/DEBIAN/md5sums" || { rm -rf "${'$'}work"; return 1; }
             |    fi
             |    chmod 0755 "${'$'}work/pkg/DEBIAN"
             |    for s in preinst postinst prerm postrm config; do
