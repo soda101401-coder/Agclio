@@ -181,11 +181,16 @@ object RustPublicServices {
         if (checkpoint && operation == "restore") {
             if ("checkpoint-restore-idle-v1" !in session.capabilities)
                 throw IOException("Rust 宿主缺少安全恢复能力。")
-            // Prepare all known lease directories before Rust takes exclusive
-            // owner/use locks; otherwise a new distro could create its lease
-            // directory during restore and bypass the enumeration.
-            LinuxEnvironmentLease.prepareTermuxPersistenceLease(context)
-            LinuxTerminalRuntime.entries.forEach { LinuxEnvironmentLease.preparePersistenceLease(context, it) }
+            // Reuse Runtime Core's attested ticket recovery before the request.
+            // The Rust worker still takes exclusive leases and checks ownership;
+            // this preflight does not authorize a restore or bypass active tasks.
+            try {
+                LinuxEnvironmentLease.prepareSharedRestore(context)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                throw IOException("无法确认所有本地执行已结束：${failure.message ?: "请停止任务并重试"}", failure)
+            }
         }
         val address = session.baseUrl.toHttpUrl()
         val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
