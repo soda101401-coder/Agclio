@@ -13,6 +13,7 @@
 ```text
 agclio-local-bridge \
   --port <0|1..65535> \
+  [--server-managed] \
   [--token-file <ABS_PATH>] \
   [--home-dir <ABS_PATH>] \
   [--workspace-dir <ABS_PATH>] \
@@ -25,7 +26,9 @@ agclio-local-bridge \
 - Android 宿主额外设置 `AGCLIO_RUNTIME_CORE`，并通过 `/api/local/codex/bind` 和 `/api/local/codex/stop` 动态管理 Codex 子绑定；宿主不随 Agent 切换退出。该模式不能与 legacy relay 或固定 Codex launch plan 同时使用。
 - 未传入 `--legacy-go-port` 时自动进入 `mode = "standalone"`，所有公共服务、组件管理与事件总线均由 Rust 进程本地直接提供。
 - 环境变量 `AGCLIO_BRIDGE_READY_NONCE`（32 位十六进制）用于父进程防重放校验。
-- 生命周期绑定：监听 `stdin` EOF（父进程管道断开自动退出）、`SIGTERM`/`SIGINT` 以及 `POST /api/shutdown`（750ms 优雅关闭上限）。
+- 默认生命周期绑定：监听 `stdin` EOF（父进程管道断开自动退出）、`SIGTERM`/`SIGINT` 以及 `POST /api/shutdown`（750ms HTTP 优雅关闭上限）。
+- Linux 服务管理器可显式传入 `--server-managed`，此时忽略 stdin EOF，由服务管理器监督前台进程；保留信号和鉴权关闭，要求 `--token-file`，仍只监听回环地址。就绪及状态能力包含 `server-managed-v1`。Android 不使用此选项。
+- 该选项只解决远程进程生命周期，不代表旧 SSH Agent 管理、Hub 状态和全部远程业务协议已迁移。验收前继续保留旧远程服务。
 
 ### 1.2 就绪消息（Stdout 单行 JSON）
 

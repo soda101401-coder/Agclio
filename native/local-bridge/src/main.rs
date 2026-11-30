@@ -139,6 +139,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
+    let mut server_managed = false;
     let mut port_arg: Option<String> = None;
     let mut token_file: Option<PathBuf> = None;
     let mut opencode_endpoint_file: Option<PathBuf> = None;
@@ -154,6 +155,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--server-managed" => {
+                server_managed = true;
+                i += 1;
+            }
             "--port" if i + 1 < args.len() => {
                 port_arg = Some(args[i + 1].clone());
                 i += 2;
@@ -200,7 +205,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             _ => {
                 return Err(format!(
-                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE]) (unexpected arg: {})",
+                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--server-managed] [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE]) (unexpected arg: {})",
                     args[i]
                 )
                 .into());
@@ -211,6 +216,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let Some(port) = port_arg else {
         return Err("missing required --port argument".into());
     };
+    // An externally supervised server must never expose unauthenticated business routes.
+    if server_managed && token_file.is_none() {
+        return Err("--server-managed requires --token-file".into());
+    }
     let auth = match token_file {
         Some(path) => Some(auth::Auth::from_file(&path)?),
         None => None,
@@ -259,13 +268,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let (shutdown_requested, shutdown) = watch::channel(false);
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
-    let parent_closed = shutdown_requested.clone();
-    std::thread::Builder::new()
-        .name("parent-pipe".to_owned())
-        .spawn(move || {
-            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
-            parent_closed.send_replace(true);
-        })?;
+    // Android owns the stdin pipe. A Linux service manager instead owns the
+    // foreground process and may provide /dev/null as stdin.
+    if !server_managed {
+        let parent_closed = shutdown_requested.clone();
+        std::thread::Builder::new()
+            .name("parent-pipe".to_owned())
+            .spawn(move || {
+                let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+                parent_closed.send_replace(true);
+            })?;
+    }
     let signals = shutdown_requested.clone();
     tokio::spawn(async move {
         tokio::select! {
@@ -298,6 +311,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "component-tool",
         "version-repo",
     ];
+    if server_managed {
+        capabilities.push("server-managed-v1");
+    }
     capabilities.extend([
         "projects",
         "files",
