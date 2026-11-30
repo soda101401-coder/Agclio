@@ -256,3 +256,7 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 
 ### HOME 文件操作与编辑
 - Guest/Termux HOME 复用共享文件服务的 create/rename/chmod/delete、transfer、compress/extract、archive-list、IDE 文件读取/保存及流式上传，沿用环境身份、Guest use.lock、描述符路径与批量校验。复制/归档保持原 JSON/NDJSON 进度和取消协议；IDE 保持原哈希冲突与原子保存协议；上传复用临时文件、长度限制和冲突策略，并在同一阻塞工作线程持有租约，HTTP 取消关闭传输。Guest 返回虚拟路径。所有新生成的发布目标也须通过 HOME 保护检查。系统 scope 保持只读；应用管理目录、共享 projects、storage、内部临时名称与嵌套 mount 不开放 HOME 写入。普通项目/附件选择器仍限定共享工作区；HOME 内操作的目标选择器允许 HOME。跨 scope 复制/移动、IDE patch、完整 HOME 项目树及系统管理仍未接通。用户配置文件修改需注意运行中的 Agent；租约阻止维护替换而非隔离所有 Agent 写入。未构建、未运行测试。
+
+### Termux 公共持久化兼容路径
+
+Rust Host 支持固定 app-private home、HOME inode/dev 核对和 Termux 原生 env/Git 监督执行，保留 native 项目路径/hash；无 Go 且显式选择 Rust Termux 后端时可路由 Memory/历史及 Checkpoint 非恢复操作。Termux 不参与独立 Linux 排他执行租约，故不虚构安全恢复能力：Termux 有 Go 的生产路径继续保留旧恢复服务，未开启 Go 禁用开关。无 Go Termux restore 明确拒绝，待实际统一执行所有权验收。原生 Memory 并行开发的 provenance/revision 校验保留。未构建、未运行测试。

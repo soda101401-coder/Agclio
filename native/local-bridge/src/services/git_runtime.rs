@@ -86,14 +86,15 @@ impl GitRuntime {
         };
         // Termux sees the same host project tree. Checkpoint bindings retain
         // the existing Guest-only storage contract.
-        let native_root = plan.persistence.is_none() &&
+        let native_root = plan.persistence.as_ref().is_none_or(|p|p.environment=="termux") &&
             state.root.canonicalize().map(|root| root == Path::new(&plan.guest_root)).unwrap_or(false);
         if !core.is_absolute() || !Path::new(&plan.cwd).is_absolute() ||
             !plan.argv.first().is_some_and(|p| Path::new(p).is_absolute()) ||
             !(plan.guest_root == "/opt/agclio/projects" || native_root) ||
             plan.argv.iter().any(|v| v.contains('\0')) ||
             plan.env.iter().any(|(k,v)| k.is_empty() || k.contains('=') || k.contains('\0') || v.contains('\0')) ||
-            plan.persistence.as_ref().is_some_and(|p| !p.environment.starts_with("agclio-") ||
+            plan.persistence.as_ref().is_some_and(|p| (p.environment!="termux"&&!p.environment.starts_with("agclio-")) ||
+                (p.environment=="termux" && !native_root) || (p.environment!="termux" && plan.guest_root!="/opt/agclio/projects") ||
                 p.environment.len()>80 || !p.environment.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-') ||
                 p.home_identity.split_once(':').is_none_or(|(d,i)| d.parse::<u64>().is_err()||i.parse::<u64>().is_err()) ||
                 !Path::new(&p.git).is_absolute() || p.git.contains('\0')) {

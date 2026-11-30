@@ -45,9 +45,13 @@ object RustPublicServices {
     // The persistence owner/lease contract is still Linux-specific. Never
     // infer persistence ownership from public file service availability.
     private fun managesPersistence(context: Context): Boolean =
-        LocalServerManager.rustHostAvailable(context) &&
-            RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context)) != null &&
-            !LocalServerManager.hasServerScript(context)
+        LocalServerManager.rustHostAvailable(context) && !LocalServerManager.hasServerScript(context) &&
+            when (val runtime = RuntimeEnvironments.current(context)) {
+                is RuntimeEnvironment.IndependentLinux -> runtime.isInstalled
+                is RuntimeEnvironment.Termux -> runtime.isInstalled && TermuxStdioBackends.rustSelected(context) &&
+                    TermuxStdioBackends.rustPackaged(context)
+                else -> false
+            }
 
     fun active(): Boolean = app?.let(::managesLocal) == true
 
@@ -101,15 +105,20 @@ object RustPublicServices {
         if (AuthPreferences.isRemoteEndpoint()) return "remote:$endpoint"
         val runtime = context?.let { RuntimeEnvironments.current(it) }
         val rust = context?.let(::managesPersistence) == true
-        val identity = if (rust && context != null && runtime is RuntimeEnvironment.IndependentLinux)
+        val identity = if (rust && context != null && runtime != null)
             runCatching { persistenceHomeIdentity(context, runtime) }.getOrDefault("unavailable")
         else ""
         return "local:$endpoint:${runtime?.id.orEmpty()}:$rust:$identity"
     }
 
-    private fun persistenceHomeIdentity(context: Context, runtime: RuntimeEnvironment.IndependentLinux): String {
-        val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
-        val home = File(root, "root")
+    private fun persistenceHomeIdentity(context: Context, runtime: RuntimeEnvironment): String {
+        val home = when (runtime) {
+            is RuntimeEnvironment.IndependentLinux -> File(LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile, "root")
+            is RuntimeEnvironment.Termux -> File(context.filesDir.canonicalFile, "home").also {
+                if (File(runtime.homePath).canonicalFile != it) throw IOException("Termux HOME 不匹配。")
+            }
+            else -> throw IOException("不支持此存储环境。")
+        }
         if (home.canonicalFile != home || !home.isDirectory) throw IOException("无法确认历史存储目录。")
         val stat = android.system.Os.stat(home.absolutePath)
         return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
@@ -118,25 +127,32 @@ object RustPublicServices {
     private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest, checkpoint: Boolean = false): Request? {
         if (tag.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
         if (AuthPreferences.isRemoteEndpoint() || !managesPersistence(context)) return null
-        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
-            ?: throw IOException("当前环境不支持 Rust 历史存储。")
+        val runtime = RuntimeEnvironments.current(context)
+        val distro = RuntimeEnvironments.independentDistro(runtime)
+        val termux = runtime is RuntimeEnvironment.Termux
+        if (!termux && distro == null) throw IOException("当前环境不支持 Rust 历史存储。")
         val operation = request.url.encodedPath.removePrefix(if (checkpoint) "/api/checkpoints/" else "/api/memory/")
         val reads = if (checkpoint) setOf("settings", "project", "projects", "history") else setOf("list", "search", "applied", "history/list", "history/get", "history/export")
         val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete", "restore") else setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import")
         if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
             throw IOException(if (checkpoint) "此检查点操作尚未开放。" else "此旧版自动记忆操作已停用。")
         if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")
-        val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
-        val home = LinuxSystemBindings.guestIdentity(root, emptyMap()).getValue("HOME")
-        if (home != "/root" || !File(root, "root").isDirectory || File(root, "root").canonicalFile != File(root, "root"))
-            throw IOException("无法确认独立 Linux 的历史存储目录。")
+        if (distro != null) {
+            val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
+            val home = LinuxSystemBindings.guestIdentity(root, emptyMap()).getValue("HOME")
+            if (home != "/root" || !File(root, "root").isDirectory || File(root, "root").canonicalFile != File(root, "root"))
+                throw IOException("无法确认独立 Linux 的历史存储目录。")
+            LinuxEnvironmentLease.preparePersistenceLease(context, distro)
+        }
         val homeIdentity = persistenceHomeIdentity(context, runtime)
-        LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
+        val environment = distro?.container ?: "termux"
         val session = host(context)
         if ((if (checkpoint) "checkpoint-runtime-scope-v1" else "memory-runtime-scope-v1") !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
         if (tag.scope != memoryScope() || !tag.scope.endsWith(":$homeIdentity") || !managesPersistence(context))
             throw IOException("历史存储环境已切换，请重试。")
+        if (termux && "termux-persistence-scope-v1" !in session.capabilities) throw IOException("Rust 宿主缺少 Termux 存储能力。")
         if (checkpoint && operation == "restore") {
+            if (termux) throw IOException("Termux 文件恢复仍需要运行时所有权协调，请使用兼容服务。")
             if ("checkpoint-restore-idle-v1" !in session.capabilities)
                 throw IOException("Rust 宿主缺少安全恢复能力。")
             // Prepare all known lease directories before Rust takes exclusive
@@ -149,7 +165,8 @@ object RustPublicServices {
         val builder = request.newBuilder()
         if (checkpoint) {
             // Keep the legacy guest project identity for storage hashing.
-            fun guest(value: String): String = RuntimeEnvironments.projectPathForRuntime(context, runtime, value)
+            fun guest(value: String): String = if (termux) projectPath(context, value, false)
+                else RuntimeEnvironments.projectPathForRuntime(context, runtime, value)
             if (request.method == "GET") {
                 for (key in listOf("path", "project")) request.url.queryParameter(key)?.let { target.setQueryParameter(key, guest(it)) }
             } else {
@@ -167,14 +184,28 @@ object RustPublicServices {
                     runBlocking(Dispatchers.IO) {
                         val git = runtime.resolveExecutable("git", runtime.homePath)
                         val env = runtime.resolveExecutable("env", runtime.homePath)
-                        val plan = runtime.plan(RuntimeLaunchRequest(listOf(env), runtime.homePath,
-                            mapOf("GIT_TERMINAL_PROMPT" to "0", "LC_ALL" to "C")))
-                        session.call("/api/local/checkpoint/git/bind", JSONObject()
-                            .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
-                            .put("cwd", plan.cwd)
-                            .put("env", JSONObject(plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }))
-                            .put("guest_root", LinuxEnvironmentManager.GUEST_PROJECTS)
-                            .put("persistence", JSONObject().put("environment", runtime.distro.container)
+                        val overrides = mapOf("GIT_TERMINAL_PROMPT" to "0", "LC_ALL" to "C")
+                        val payload = when (runtime) {
+                            is RuntimeEnvironment.IndependentLinux -> {
+                                val plan = runtime.plan(RuntimeLaunchRequest(listOf(env), runtime.homePath, overrides))
+                                JSONObject()
+                                    .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
+                                    .put("cwd", plan.cwd)
+                                    .put("env", JSONObject(plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }))
+                                    .put("guest_root", LinuxEnvironmentManager.GUEST_PROJECTS)
+                            }
+                            is RuntimeEnvironment.Termux -> {
+                                check(!TermuxProcessEnvironment.isGlibcExecutable(File(git)) &&
+                                    !TermuxProcessEnvironment.isGlibcExecutable(File(env))) { "请选择 Termux 原生 Git 和 env。" }
+                                JSONObject().put("argv", JSONArray(listOf(env)))
+                                    .put("cwd", runtime.homePath)
+                                    .put("env", JSONObject(TermuxProcessEnvironment.variables(context) + overrides))
+                                    .put("guest_root", File(runtime.projectsPath).canonicalPath)
+                            }
+                            else -> throw IOException("不支持此检查点运行环境。")
+                        }
+                        session.call("/api/local/checkpoint/git/bind", payload
+                            .put("persistence", JSONObject().put("environment", environment)
                                 .put("home_identity", homeIdentity).put("git", git))).getString("generation")
                     }
                 } catch (e: CancellationException) { throw e }
@@ -187,7 +218,7 @@ object RustPublicServices {
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization").removeHeader("Cookie")
             .header(session.authHeaderName, "1")
-            .header("X-Agclio-Persistence-Environment", runtime.distro.container)
+            .header("X-Agclio-Persistence-Environment", environment)
             .header("X-Agclio-Persistence-Home-Identity", homeIdentity).build()
     }
 

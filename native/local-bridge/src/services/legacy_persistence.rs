@@ -96,7 +96,7 @@ fn chat_value(state: &SharedStoreState, id: &str, entry: &ChatEntry) -> Result<V
 fn project_path(state: &SharedStoreState, input: &str) -> Result<String> {
     let input = input.trim().strip_prefix("file://").unwrap_or(input.trim()).trim();
     if input.is_empty() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "missing project")); }
-    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() {
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() && state.home_dir.parent().is_some_and(|p|p.file_name()==Some(std::ffi::OsStr::new("rootfs"))) {
         let guest = if input == "~" { "/root".to_owned() }
             else if let Some(tail) = input.strip_prefix("~/") { format!("/root/{tail}") }
             else { input.to_owned() };

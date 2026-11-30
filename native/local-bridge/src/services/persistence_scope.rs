@@ -22,8 +22,9 @@ fn distro(value:&str)->bool {
         value.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-')
 }
 fn guest_home(base:&Path,id:&str)->io::Result<PathBuf>{
-    if !distro(id){return Err(invalid("invalid persistence environment"));}
     let mut path=base.canonicalize()?;
+    if id=="termux"{path.push("home");direct_directory(&path)?;return Ok(path);}
+    if !distro(id){return Err(invalid("invalid persistence environment"));}
     for part in ["linux-runtimes",id,"rootfs","root"]{
         path.push(part);
         direct_directory(&path)?;
@@ -109,11 +110,23 @@ pub(in crate::services) fn with_scope<T>(state:&SharedStoreState,headers:&Header
         return action(state);
     }
     let id=headers.get(HEADER).and_then(|v|v.to_str().ok())
-        .filter(|v|distro(v)).ok_or_else(||invalid("explicit persistence environment required"))?;
+        .filter(|v|*v=="termux"||distro(v)).ok_or_else(||invalid("explicit persistence environment required"))?;
     let _guard=ENVIRONMENT_GATE.lock().map_err(|_|io::Error::other("environment gate poisoned"))?;
     let lease_root=PathBuf::from(std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
         .ok_or_else(||io::Error::other("persistence lease root not configured"))?);
     direct_directory(&lease_root)?;
+    if id=="termux" {
+        // Termux has no independent Linux execution lease. Never advertise
+        // exclusive restore safety for its uncoordinated external processes.
+        if restore{return Err(io::Error::new(io::ErrorKind::Unsupported,"Termux checkpoint restore requires execution ownership coordination"));}
+        let home=guest_home(&state.home_dir,id)?;
+        let meta=fs::metadata(&home)?;
+        let identity=format!("{}:{}",meta.dev(),meta.ino());
+        if headers.get(IDENTITY).and_then(|v|v.to_str().ok())!=Some(identity.as_str()){
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"persistence HOME was replaced; reopen the page"));
+        }
+        return action(&SharedStoreState{home_dir:home});
+    }
     let lease_dir=lease_root.join(id);
     direct_directory(&lease_dir)?;
     // Shared reads/writes exclude maintenance. Restore excludes all known

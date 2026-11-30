@@ -8,7 +8,7 @@ use std::{io::Read, process::{Command, Stdio}, os::unix::process::CommandExt, ti
 // Never consult a mutable global Git plan or the Android host PATH here.
 use crate::services::git_runtime::Binding;
 use std::{cell::RefCell,sync::Arc};
-struct HostCheckpoint{binding:Arc<Binding>,home:PathBuf,shared:PathBuf,handle:tokio::runtime::Handle}
+struct HostCheckpoint{binding:Arc<Binding>,home:PathBuf,shared:PathBuf,termux:bool,handle:tokio::runtime::Handle}
 thread_local!{static HOST:RefCell<Option<HostCheckpoint>>=const{RefCell::new(None)};}
 pub(in crate::services::mcp_memory) fn checkpoint_scope<T>(
     state:&SharedStoreState,binding:Option<Arc<Binding>>,environment:Option<&str>,identity:Option<&str>,
@@ -24,7 +24,7 @@ pub(in crate::services::mcp_memory) fn checkpoint_scope<T>(
         if slot.borrow().is_some(){return Err(invalid("nested checkpoint binding"));}
         struct Clear<'a>(&'a RefCell<Option<HostCheckpoint>>);
         impl Drop for Clear<'_>{fn drop(&mut self){self.0.replace(None);}}
-        slot.replace(Some(HostCheckpoint{binding,home,shared,handle:tokio::runtime::Handle::current()}));
+        slot.replace(Some(HostCheckpoint{binding,home,shared,termux:environment==Some("termux"),handle:tokio::runtime::Handle::current()}));
         let _clear=Clear(slot);
         action()
     })
@@ -47,13 +47,19 @@ pub(super) fn project_disk(project:&str)->Result<PathBuf>{
     if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){return Ok(PathBuf::from(project));}
     HOST.with(|slot|{
         let h=slot.borrow();let h=h.as_ref().ok_or_else(||input("checkpoint Git binding required"))?;
-        let relative=Path::new(project).strip_prefix("/opt/agclio/projects")
+        let prefix=if h.termux{h.shared.as_path()}else{Path::new("/opt/agclio/projects")};
+        let relative=Path::new(project).strip_prefix(prefix)
             .map_err(|_|io::Error::new(io::ErrorKind::Unsupported,"checkpoint project is outside the shared workspace"))?;
         if relative.as_os_str().is_empty(){return Err(input("select a project, not the shared workspace root"));}
         direct_path(&h.shared,relative)
     })
 }
 fn guest_path(h:&HostCheckpoint,path:&Path)->Result<String>{
+    if h.termux{
+        let root=if path.starts_with(&h.home){&h.home}else if path.starts_with(&h.shared){&h.shared}else{return Err(input("checkpoint path outside bound HOME/workspace"));};
+        direct_path(root,path.strip_prefix(root).map_err(io::Error::other)?)?;
+        return path.to_str().map(str::to_owned).ok_or_else(||input("invalid native Git path"));
+    }
     let (root,guest)=if path.starts_with(&h.home){(&h.home,"/root")}
         else if path.starts_with(&h.shared){(&h.shared,"/opt/agclio/projects")}
         else{return Err(input("checkpoint path outside bound HOME/workspace"));};
