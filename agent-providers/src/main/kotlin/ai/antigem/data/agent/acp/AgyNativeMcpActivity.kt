@@ -41,7 +41,7 @@ internal fun observeAgyMcpUpdate(before: List<AgyNativeMcpCall>, sessionId: Stri
     } else if (status in setOf("cancelled", "canceled")) "原生取消" else null
     val call = AgyNativeMcpCall(sessionId, id, old?.nativeName ?: found!!.first,
         found?.second ?: old?.server, found?.third ?: old?.tool,
-        status, now, diagnostic ?: old?.diagnostic?.takeIf { status == old.status })
+        status, now, diagnostic ?: old?.diagnostic?.takeIf { status == old?.status })
     return (before.filterNot { it.nativeSessionId == sessionId && it.toolId == id } + call).takeLast(128)
 }
 

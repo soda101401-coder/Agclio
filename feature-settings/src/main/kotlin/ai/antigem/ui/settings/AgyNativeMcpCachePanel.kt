@@ -91,17 +91,19 @@ private fun AgyMcpReadOnlyDialog(title: String, notice: String, onDismiss: () ->
 
 /** Reuse the native MCP page; these are bounded usage observations, never connection badges. */
 @Composable
-internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: String?) {
+internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: String?,
+    configuredServers: Set<String> = emptySet()) {
     val context = LocalContext.current
     val backend = remember(context) { ai.antigem.data.agent.acp.AcpChatBackend.get(context.applicationContext as android.app.Application) }
     val sessions by backend.sessions.collectAsState()
     val account by backend.agyAcpAccount.collectAsState()
-    val records = remember(sessions, account, snapshot, server) {
+    val records = remember(sessions, account, snapshot, server, configuredServers) {
         backend.mcpUseObservations(snapshot.runtimeId, snapshot.target.workspace).filter {
-            if (server == null) it.call.server == null || it.call.tool == null else it.call.server == server && it.call.tool != null
+            if (server == null) it.call.server !in configuredServers || it.call.tool == null
+            else it.call.server == server && it.call.tool != null
         }.take(24)
     }
-    DsSectionHeader(if (server == null) "未确认服务器归属的原生 MCP 调用" else "实际工具调用观测",
+    DsSectionHeader(if (server == null) "其他来源或归属未确认的 MCP 调用" else "实际工具调用观测",
         subtitle = "按账号、环境及会话区分 · 连接和当前可调用状态未知")
     if (records.isEmpty()) {
         Text("暂无可确认的调用记录，不代表工具未使用或服务器未连接。", style = MaterialTheme.typography.bodySmall)
@@ -119,7 +121,8 @@ internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: Str
             else -> "状态未知"
         }
         Column(Modifier.fillMaxWidth()) {
-            DsSettingsRow(title = call.tool ?: call.nativeName,
+            DsSettingsRow(title = if (server == null && call.server != null && call.tool != null)
+                call.server + "/" + call.tool else call.tool ?: call.nativeName,
                 subtitle = listOf(status, call.source, java.time.Instant.ofEpochMilli(call.observedAtMs).toString()).joinToString(" · "))
             Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(observation.conversationTitle + " · " + call.nativeSessionId,

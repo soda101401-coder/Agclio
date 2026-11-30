@@ -159,175 +159,26 @@ done
 printf 'BASE:%s\n' "${'$'}base"
 parent="${'$'}base/${'$'}root/.system_generated"
 safe_dir "${'$'}parent" || exit 41
-if [ "${'mode" = tasks ]; then
-  safe_dir "@parent/logs" || exit 41
-  file="@parent/logs/transcript_full.jsonl"
-  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
-    file="@parent/logs/transcript.jsonl"
-  fi
-  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
+if [ "${'$'}mode" = tasks ]; then
+  if [ ! -e "${'$'}parent/logs" ] && [ ! -L "${'$'}parent/logs" ]; then
     printf 'MISSING\n'
     exit 0
   fi
-  safe_file "@file" || exit 41
-  size=@(wc -c < "@file")
-  truncated=0
-  [ "@size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "@truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}mode" = tasks ]; then
-  safe_dir "${'parent/logs" || exit 41
-  file="@parent/logs/transcript_full.jsonl"
-  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
-    file="@parent/logs/transcript.jsonl"
+  safe_dir "${'$'}parent/logs" || exit 41
+  file="${'$'}parent/logs/transcript_full.jsonl"
+  if [ ! -e "${'$'}file" ] && [ ! -L "${'$'}file" ]; then
+    file="${'$'}parent/logs/transcript.jsonl"
   fi
-  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
+  if [ ! -e "${'$'}file" ] && [ ! -L "${'$'}file" ]; then
     printf 'MISSING\n'
     exit 0
   fi
-  safe_file "@file" || exit 41
-  size=@(wc -c < "@file")
+  safe_file "${'$'}file" || exit 41
+  size=${'$'}(wc -c < "${'$'}file")
   truncated=0
-  [ "@size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "@truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}parent/logs" || exit 41
-  file="${'parent/logs/transcript_full.jsonl"
-  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
-    file="@parent/logs/transcript.jsonl"
-  fi
-  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
-    printf 'MISSING\n'
-    exit 0
-  fi
-  safe_file "@file" || exit 41
-  size=@(wc -c < "@file")
-  truncated=0
-  [ "@size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "@truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}parent/logs/transcript_full.jsonl"
-  if [ ! -e "${'file" ] && [ ! -L "@file" ]; then
-    file="@parent/logs/transcript.jsonl"
-  fi
-  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
-    printf 'MISSING\n'
-    exit 0
-  fi
-  safe_file "@file" || exit 41
-  size=@(wc -c < "@file")
-  truncated=0
-  [ "@size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "@truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}file" ] && [ ! -L "${'file" ]; then
-    file="@parent/logs/transcript.jsonl"
-  fi
-  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
-    printf 'MISSING\n'
-    exit 0
-  fi
-  safe_file "@file" || exit 41
-  size=@(wc -c < "@file")
-  truncated=0
-  [ "@size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "@truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}file" ]; then
-    file="${'parent/logs/transcript.jsonl"
-  fi
-  if [ ! -e "@file" ] && [ ! -L "@file" ]; then
-    printf 'MISSING\n'
-    exit 0
-  fi
-  safe_file "@file" || exit 41
-  size=@(wc -c < "@file")
-  truncated=0
-  [ "@size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "@truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}parent/logs/transcript.jsonl"
-  fi
-  if [ ! -e "${'file" ] && [ ! -L "@file" ]; then
-    printf 'MISSING\n'
-    exit 0
-  fi
-  safe_file "@file" || exit 41
-  size=@(wc -c < "@file")
-  truncated=0
-  [ "@size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "@truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}file" ] && [ ! -L "${'file" ]; then
-    printf 'MISSING\n'
-    exit 0
-  fi
-  safe_file "@file" || exit 41
-  size=@(wc -c < "@file")
-  truncated=0
-  [ "@size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "@truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}file" ]; then
-    printf 'MISSING\n'
-    exit 0
-  fi
-  safe_file "${'file" || exit 41
-  size=@(wc -c < "@file")
-  truncated=0
-  [ "@size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "@truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}file" || exit 41
-  size=${'(wc -c < "@file")
-  truncated=0
-  [ "@size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "@truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}(wc -c < "${'file")
-  truncated=0
-  [ "@size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "@truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}file")
-  truncated=0
-  [ "${'size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "@truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}size" -le 65536 ] || truncated=1
-  printf 'LOG:%s:' "${'truncated"
-  tail -c 65536 "@file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}truncated"
-  tail -c 65536 "${'file" | base64 | tr -d '\n'
-  printf '\nEND\n'
-  exit 0
-fi}file" | base64 | tr -d '\n'
+  [ "${'$'}size" -le 65536 ] || truncated=1
+  printf 'LOG:%s:' "${'$'}truncated"
+  tail -c 65536 "${'$'}file" | base64 | tr -d '\n'
   printf '\nEND\n'
   exit 0
 fi

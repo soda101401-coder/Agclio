@@ -284,6 +284,29 @@ class AcpConnectionTest {
     }
 
     @Test
+    fun forkRequiresAdvertisedObjectAndSendsNativeSessionOptions() = runBlocking {
+        for (advertised in listOf(false, true)) {
+            val capability = if (advertised) """{"fork":{}}""" else """{"fork":null}"""
+            val process = shell("""
+                read -r init
+                printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":$capability}}}'
+                read -r request
+                case "@request" in
+                    *'"method":"session/fork"'*'"sessionId":"source"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"forked"}}' ;;
+                    *) exit 13 ;;
+                esac
+                read -r done
+            """.replace('@', '$'))
+            AcpConnection(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
+                val client = AcpClient.initialize(connection)
+                assertEquals(advertised, client.canForkSession)
+                if (advertised) assertEquals(JsonPrimitive("forked"), client.forkSession("source", "/workspace")["sessionId"])
+                else assertTrue(runCatching { client.forkSession("source", "/workspace") }.isFailure)
+            }
+        }
+    }
+
+    @Test
     fun nativeAgyPromptSteeringVersionIsConservative() {
         assertTrue(supportsNativeAgyPromptSteering("agy_acp_server_1.5.0"))
         assertTrue(supportsNativeAgyPromptSteering("v1.5.20"))

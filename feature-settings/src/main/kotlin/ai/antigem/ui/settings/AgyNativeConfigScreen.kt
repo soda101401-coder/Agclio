@@ -117,7 +117,8 @@ internal fun AgyNativeConfigScreen(
                     DsEmptyState(icon = DsRoundedIcons.Mcp, title = "当前作用域没有 MCP 服务器",
                         subtitle = "其他来源不在此列表中。", kind = DsEmptyStateKind.INLINE)
                 }
-                if (kind == AgyNativeConfigKind.MCP) AgyNativeMcpUsePanel(state, null)
+                if (kind == AgyNativeConfigKind.MCP) AgyNativeMcpUsePanel(state, null,
+                    configuredServers = entries.orEmpty().map { it.name }.toSet())
                 if (kind == AgyNativeConfigKind.SETTINGS && entries != null) {
                     DsSectionHeader("原生权限与执行策略 · 全局")
                     DsHintBanner(text = "Deny > Ask > Allow；实际匹配与 Project/Shared 规则合并由 AGY 执行。")

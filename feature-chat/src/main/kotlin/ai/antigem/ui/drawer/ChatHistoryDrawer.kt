@@ -1439,7 +1439,7 @@ private fun ChatHistoryItemRow(
                 )
                 if (claudeActions != null) {  // every agent: AGY renames go to the daemon annotations
                     DsActionItem(
-                        text = { Text(stringResource(R.string.agy_cloud_ui_rename)) },
+                        text = { Text(if (conv.acpProvider != null) "修改本地标题" else stringResource(R.string.agy_cloud_ui_rename)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = DsRoundedIcons.Edit,

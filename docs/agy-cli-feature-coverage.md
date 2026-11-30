@@ -48,6 +48,8 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 | 推理与任务命令 | /plan、/goal、/grill-me、/boost、/btw、/learn、/schedule、/swarm、/teamwork、/run-workflow、/browser、/agy-customizations、/antigravity-guide | 按实际 ACP 命令及能力逐一接入；需要终端专属面板的保留真实终端入口；不能自行模拟调度、团队或浏览器 |
 | 交互与外观 | 官方 TUI 的 /help、/config、/keybindings、/statusline、/title、/copy、/voice、/feedback、/changelog、/remote-control、/exit、全屏/编辑快捷键 | 现有 Android 同义操作优先复用；终端专属配置及操作保留 TUI，前端缺失能力必须明确标记；远程控制、语音、信用额度等另按实际原生接口核实 |
 
+- 原生精细会话管理：ACP RFD session/fork（https://github.com/agentclientprotocol/agent-client-protocol/blob/main/docs/rfds/session-fork.mdx）按实际 agentCapabilities.sessionCapabilities.fork 对象开放；本应用一会话一执行器，额外要求 close/load 以释放新分叉再加载真实历史，不复制本地历史，不传 AGY MCP，不发 prompt。只对当前连接、目录和归属确认且无待决交互的会话开放，AGY 额外要求原生全部空闲。源会话不变；失败不重试，不直接接管未释放的分叉。Orca #38833 的 1.5.1 实测无 fork 且跨模式并行会覆盖历史，不采用隐藏 TUI；实际 AGY 新版能力待验收。重命名仍是本地标题，原生 rename/rewind 仅通过当前声明命令或独立官方 TUI，不猜测 RPC；Hub 原有管理链路不变。未构建/测试。
+
 ## ACP 原生子会话
 
 子 Agent：依据 ACP v1，Client 通过 `clientCapabilities.subagents: {}` 声明接收能力，Agent 通过 `subagent_update` 公开原生子会话，不存在对应的 Agent initialize capability。内置 AGY 实际聊天连接已接入注册、独立事件、权限/问答、会话间消息、引用卡片与受限取消；身份只由原生声明建立。账号探测和其他 ACP 客户端保持不声明。真实 AGY CLI 是否公开子会话及具体事件字段仍待真机验证。原生本地只读记录入口继续作为独立兼容来源。参考 https://agentclientprotocol.com/protocol/v1/subagents 。
@@ -84,11 +86,13 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 
 - ACP Hooks 接线：显式安装且启用原生观察插件后，仅官方 AGY 聊天进程注入私有 lease 环境；建立会话后读取有界事件环，按连接 revision、runtime、已核验账号、原生根会话及 ACP 已注册子会话过滤，序号去重。Hooks 不注册子会话、不授予权限、不修改工具结果。断开撤销实时标记、保留本次内存观测；重新连接使用新 lease。未核验账号不汇聚，ACP 是否实际触发 Hooks 待真机验证。
 
-- 公共运行快照：AGY ACP 仅统计当前连接的已注册且明确 running/requires_action 子会话（去重），根工具只接受实时 in_progress/结束通知，不重用历史 RUNNING；审批/问答优先，主回合与后台分离，Stop.fullyIdle 仅作为新鲜且不早于 ACP 活动的辅助证据。未知全部空闲保持 null，idle 不产生成功结果；断连撤销实时证据。子会话数为已知下界，非完整枚举保证，后台任务总数 ACP 尚未知。Hooks 30s 无更新标记过期，不推断结束。
+- 公共运行快照：AGY ACP 仅统计当前连接的已注册且明确 running/requires_action 子会话（去重），根工具只接受实时 in_progress/结束通知，不重用历史 RUNNING；审批/问答优先，主回合与后台分离，Stop.fullyIdle 仅作为新鲜且不早于 ACP 活动的辅助证据。未知全部空闲保持 null，idle 不产生成功结果；断连撤销实时证据。子会话数为已知下界，非完整枚举保证，后台任务总数 ACP 尚未知；有界原生记录及 Hook 可提供独立任务身份与结束观测。Hooks 30s 无更新标记过期，不推断结束。
 
 - TUI 原生快照展示补齐：使用公共 AgentRunSnapshot 映射独立 TUI 状态（不并入 ACP 会话），展开可查看上下文窗口、累计/本次 token、缓存、全部额度组（含第三方、重置/禁用字段）、审批及版本。原生省略字段在本实现保守显示未知，显式 0 保留；过期快照不产生实时运行状态。Hooks 只展示同原生根会话、带账号快照后的观测，未建立子会话身份则不混入。
 
 - TUI Hook 时间门槛：在原生会话 ID 或账号发生变化时才建立新身份时间边界；不随每次 Statusline 更新而清除同一身份下的早期 Hook 观测。仍不反向推断首次身份确认之前的事件。
+
+- 后台任务精细反馈：复用既有账号/runtime/连接检查及只读原生记录目录，按固定 RimZ transcript fixture 的 MODEL/GENERIC/RUNNING 启动行（step 与 native task ID 一致）、SYSTEM/SYSTEM_MESSAGE 的 sender 与 TaskId 一致的结束/取消行，读取根会话最近 64 KiB，仅投影身份、时间和生命周期，不持久化命令、路径或输出。PostToolUse manage_task 只提取 Action 与同会话 TaskId；run_command 完成仅关联已发现任务。独立任务列表复用子 Agent 面板，支持手动刷新和 Hooks 更新；原生 /tasks 控制保留独立终端，未发现直接 ACP list/status/kill/send_input RPC。旧 RUNNING、task_count、fullyIdle 不证明具体任务状态。未构建或测试。
 
 ## 原生扩展、MCP 与权限
 
@@ -113,6 +117,8 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 - 非标准字段：非标准原生字段（含未知枚举、非字符串权限列表）禁用结构化编辑，保留原文件编辑入口，避免默认值替换导致权限变化。新增 JSONC 局部更新、注释保留、重复键拒绝、非标准权限规则回归用例源码，未运行。
 
 官方定义：https://antigravity.google/docs/settings?tab=cli 、https://antigravity.google/docs/mcp?tab=cli 、https://antigravity.google/docs/permissions?tab=cli 、https://antigravity.google/docs/cli/headless/ 、https://antigravity.google/docs/customization-discovery?tab=cli 。
+
+- MCP 实际调用反馈：官方 Lazy call_mcp_tool 仅按 ServerName/ToolName 识别，Eager mcp_<server>_<tool> 组合名不盲拆（归属未确认单列）。Hook 原生 PostToolUse 保存经过筛选的标识及结束/错误；ACP 仅接收当前连接、已归属根/子会话的准确 native title 与工具 ID/status，后续更新按 sessionId+toolCallId 合并，LOAD 不进入实时观测。Settings 复用原生缓存页面展示实际调用、最近观测时间、原生失败及会话归属，按当前核验账号/runtime/工作区筛选；不持久化新采集的参数与输出。配置/缓存/使用记录/当前连接四类证据分别展示；未找到 AGY ACP 实时 MCP 查询或 reload 专用契约，官方 /mcp 面板保留实时状态及手动 reload，Hub RPC 不混用。已修复原 MCP 缓存 shell 字符串损坏，原路径及大小限制保持。未构建或测试。
 
 ## 额度、Token、上下文与原生错误
 
@@ -147,9 +153,9 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 | 接入类别 | 数量 | 官方命令 | 已有接入及剩余边界 |
 | --- | ---: | --- | --- |
 | 前端存在对应入口或原生数据 | 12 | /clear、/model、/effort、/logout、/resume、/usage、/context、/copy、/config、/permissions、/plugin、/diff | ACP 新建、选择、认证、历史同步及统计；插件管理支持两家官方目录，配置与权限使用 settings.json。上下文、差异、复制仅已有对应组件，不宣称完全等同 TUI 面板；退出账号能力取决于实际协议声明；自动 /usage 受版本白名单限制。 |
-| 原生扩展配置部分覆盖 | 3 | /skills、/hooks、/mcp | 现有原生文件管理；缓存工具详情已接入，缺有效加载清单与实时连接；动态命令或 TUI 查看。 |
+| 原生扩展配置部分覆盖 | 3 | /skills、/hooks、/mcp | 现有原生文件管理；缓存工具详情及实际调用观测已接入，缺有效加载清单与实时连接；动态命令或 TUI 查看。 |
 | 动态命令候选（按服务器声明） | 13 | /agy-customizations、/antigravity-guide、/boost、/browser、/btw、/compact、/goal、/grill-me、/learn、/plan、/schedule、/swarm、/teamwork | 已有动态菜单和发送链路；未逐命令实测，不另写调度器、团队编排或浏览器。/plan 有 ACP 计划事件；压缩、后台执行、浏览器结果及调度状态仍需专项验收。 |
-| 原生会话及工作区缺口 | 5 | /add-dir、/fork、/rename、/rewind、/open | 当前仅本地标题编辑、工作区绑定及普通文件入口，不等于原生重命名、分叉、回退或多目录。优先查实际 ACP 声明/Hub 会话契约；回退不得自动执行。 |
+| 原生会话及工作区缺口 | 5 | /add-dir、/fork、/rename、/rewind、/open | 公共 ACP 分叉按 fork/close/load 声明开放；本地标题、工作区绑定及文件入口不等于原生重命名、回退或多目录。优先查实际 ACP 声明/Hub 会话契约；回退不得自动执行。 |
 | TUI 专属或尚缺结构化面板 | 15 | /agents、/artifact、/changelog、/codesearch、/credits、/exit、/feedback、/help、/keybindings、/remote-control、/statusline、/tasks、/swarm board、/title、/voice | 独立原生终端提供官方操作入口，但同会话交接未验收；逐项判断 Hub 是否能提供真实数据、否则开放原生 TUI。 |
 
 未列在上述官方 Core slash commands 表中的独立命令和能力（例如 /run-workflow、projects、远程 Agent、headless 和 ACP 参数）另按官方专题文档登记，不混入 48 行计数。
@@ -176,21 +182,15 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 | 优先级 | 验收域 | 通过条件 |
 | --- | --- | --- |
 | P0 | 1.5.18 自动额度查询 | 独立获准的设备验收中核实默认账号/profile、slash dispatch、SUCCESS command usage、num_turns=0、零 token、无模型调用/新增会话/Hook/Statusline；证据不足继续 TUI，不扩大白名单 |
-| P0 | ACP 基础与原生身份 | 登录、认证失败、API key、模型/档位、会话新建、list/load/resume、cwd、历史同步、账号/runtime 隔离 |
+| P0 | ACP 基础与原生身份 | 登录、认证失败、API key、模型/档位、会话新建、list/load/resume、声明 fork/close/load 的原生分叉、cwd、历史同步、账号/runtime 隔离 |
 | P0 | 消息、工具及交互 | 文本/思考/附件、plan/diff、工具结果、审批/问答、prompt 追加、取消、迟到结果；不自动重发或强杀其他子任务 |
-| P0 | 子会话与后台状态 | NEW/LOAD/RESUME、嵌套、ID 隔离、权限/问答归属、引用、取消、后台唤醒及 fullyIdle；历史与实时分离 |
+| P0 | 子会话与后台状态 | NEW/LOAD/RESUME、嵌套、ID 隔离、权限/问答归属、引用、取消、后台唤醒及 fullyIdle；任务身份、step/TaskId 关联、Hook 终止及历史与实时分离 |
 | P0 | 错误反馈及隐私 | RPC、Stop、正常包装失败、迟到/重复、全部终止原因、取消、结构化及旧字符串错误、额度/429/403、恢复时间；快照无自由文本、凭据或工具参数 |
 | P1 | 额度及统计 | 全部额度组、第三方、停用、重置、过期、绝对量、AI Credits；完整/部分/零 Token、上下文压缩及模型请求粒度 |
-| P1 | MCP 与权限 | 全局/工作区分配、启停、同步/取消、外部修改、JSONC、冲突回滚、工具加载、四种真实状态、Lazy/Eager、原生权限及 Hub/ACP 分离 |
+| P1 | MCP 与权限 | 全局/工作区分配、启停、同步/取消、外部修改、JSONC、冲突回滚、工具加载、实际调用时间/错误、配置/缓存/使用/连接四类证据、Lazy/Eager、原生权限及 Hub/ACP 分离 |
 | P1 | Termux Statusline/Hooks | --settings 合并、profile、原命令、异常/超限输入、退出码、插件生命周期、实际触发、会话归属与全局配置不变 |
 | P1 | 扩展与官方命令 | 插件、Skills/Rules/Hooks、Agent 定义、48 项命令逐一按能力核验；危险操作须确认 |
 | 环境门槛 | 独立 Linux 反馈 | 等运行环境验收；验证现有 Rust guest 兼容产物、受控路径和 Crest/PRoot 执行能力，未验证前不启用 |
 | 禁用门槛 | ACP/Hub 与 TUI 同会话接管 | native ID、账号、runtime、cwd、profile、跨模式兼容、后台/子会话/待决交互、单一控制权及退出后原生 load 全部通过方可开放；独立 TUI 手动恢复不提供全局互斥 |
 
 当前会话 MCP 实际连接及可调用、完整上下文分类及压缩事件、模型请求明细、非默认数据目录、Project/Shared 权限及高级原生会话操作，按上文边界保留官方入口或未知状态，不追加模拟实现。
-
-- 原生精细会话管理：ACP RFD session/fork（https://github.com/agentclientprotocol/agent-client-protocol/blob/main/docs/rfds/session-fork.mdx）按实际 agentCapabilities.sessionCapabilities.fork 对象开放；本应用一会话一执行器，额外要求 close/load 以释放新分叉再加载真实历史，不复制本地历史，不传 AGY MCP，不发 prompt。只对当前连接、目录和归属确认且无待决交互的会话开放，AGY 额外要求原生全部空闲。源会话不变；失败不重试，不直接接管未释放的分叉。Orca #38833 的 1.5.1 实测无 fork 且跨模式并行会覆盖历史，不采用隐藏 TUI；实际 AGY 新版能力待验收。重命名仍是本地标题，原生 rename/rewind 仅通过当前声明命令或独立官方 TUI，不猜测 RPC；Hub 原有管理链路不变。未构建/测试。
-
-- 后台任务精细反馈：复用既有账号/runtime/连接检查及只读原生记录目录，按固定 RimZ transcript fixture 的 MODEL/GENERIC/RUNNING 启动行（step 与 native task ID 一致）、SYSTEM/SYSTEM_MESSAGE 的 sender 与 TaskId 一致的结束/取消行，读取根会话最近 64 KiB，仅投影身份、时间和生命周期，不持久化命令、路径或输出。PostToolUse manage_task 只提取 Action 与同会话 TaskId；run_command 完成仅关联已发现任务。独立任务列表复用子 Agent 面板，支持手动刷新和 Hooks 更新；原生 /tasks 控制保留独立终端，未发现直接 ACP list/status/kill/send_input RPC。旧 RUNNING、task_count、fullyIdle 不证明具体任务状态。未构建或测试。
-
-- MCP 实际调用反馈：官方 Lazy call_mcp_tool 仅按 ServerName/ToolName 识别，Eager mcp_<server>_<tool> 组合名不盲拆（归属未确认单列）。Hook 原生 PostToolUse 保存经过筛选的标识及结束/错误；ACP 仅接收当前连接、已归属根/子会话的准确 native title 与工具 ID/status，后续更新按 sessionId+toolCallId 合并，LOAD 不进入实时观测。Settings 复用原生缓存页面展示实际调用、最近观测时间、原生失败及会话归属，按当前核验账号/runtime/工作区筛选；不持久化新采集的参数与输出。配置/缓存/使用记录/当前连接四类证据分别展示；未找到 AGY ACP 实时 MCP 查询或 reload 专用契约，官方 /mcp 面板保留实时状态及手动 reload，Hub RPC 不混用。已修复原 MCP 缓存 shell 字符串损坏，原路径及大小限制保持。未构建或测试。
