@@ -57,6 +57,7 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
             }
         }
     }
+    AgyNativeMcpUsePanel(snapshot, server)
     detail?.let { tool ->
         AgyMcpReadOnlyDialog(title = tool.name, notice = "历史缓存 · 当前连接及权限未知", onDismiss = { detail = null }) {
             SelectionContainer { Text(tool.description ?: "未返回说明", style = MaterialTheme.typography.bodyMedium) }
@@ -84,6 +85,50 @@ private fun AgyMcpReadOnlyDialog(title: String, notice: String, onDismiss: () ->
                 content()
             }
             DsButton(text = "关闭", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** Reuse the native MCP page; these are bounded usage observations, never connection badges. */
+@Composable
+internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: String?) {
+    val context = LocalContext.current
+    val backend = remember(context) { ai.antigem.data.agent.acp.AcpChatBackend.get(context.applicationContext as android.app.Application) }
+    val sessions by backend.sessions.collectAsState()
+    val account by backend.agyAcpAccount.collectAsState()
+    val records = remember(sessions, account, snapshot, server) {
+        backend.mcpUseObservations(snapshot.runtimeId, snapshot.target.workspace).filter {
+            if (server == null) it.call.server == null || it.call.tool == null else it.call.server == server && it.call.tool != null
+        }.take(24)
+    }
+    DsSectionHeader(if (server == null) "未确认服务器归属的原生 MCP 调用" else "实际工具调用观测",
+        subtitle = "按账号、环境及会话区分 · 连接和当前可调用状态未知")
+    if (records.isEmpty()) {
+        Text("暂无可确认的调用记录，不代表工具未使用或服务器未连接。", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    DsSettingsGroup(records.size) { index ->
+        val observation = records[index]
+        val call = observation.call
+        val status = when (call.status) {
+            "pending" -> "原生待执行"
+            "in_progress" -> if (observation.connected) "最近报告运行中" else "历史运行记录 · 当前未知"
+            "completed" -> "原生已完成"
+            "failed" -> "原生失败"
+            "cancelled", "canceled" -> "原生取消"
+            else -> "状态未知"
+        }
+        Column(Modifier.fillMaxWidth()) {
+            DsSettingsRow(title = call.tool ?: call.nativeName,
+                subtitle = listOf(status, call.source, java.time.Instant.ofEpochMilli(call.observedAtMs).toString()).joinToString(" · "))
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(observation.conversationTitle + " · " + call.nativeSessionId,
+                    style = MaterialTheme.typography.bodySmall)
+                Text(listOfNotNull(call.toolId, call.stepIdx?.let { "step $it" },
+                    if (observation.connected) "所属 ACP 连接有效" else "已断开 · 仅历史").joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall)
+                call.diagnostic?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
         }
     }
 }

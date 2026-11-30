@@ -109,6 +109,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val nativeSessionMessages: List<AcpSessionMessage> = transcript.nativeDirectedHistory,
         val nativeHookEvents: List<AgyNativeFeedbackLease.HookEvent> = emptyList(),
         val nativeHooksLive: Boolean = false,
+        val nativeMcpCalls: List<AgyNativeMcpCall> = emptyList(),
         val nativeRootTools: Map<String, String> = emptyMap(),
         val nativeActivityAtMs: Long = 0L,
     ) {
@@ -874,6 +875,25 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         stateOrNull(conversationId)?.connected == true,
     )?.controls?.let { controls ->
         if (executionUnavailable(conversationId) == null) controls else controls.copy(canSend = false)
+    }
+
+    /** Settings may show observed calls only for the currently verified account/runtime.
+     * Workspace scope is an exact match, not proof of which configuration supplied the tool. */
+    fun mcpUseObservations(runtimeId: String, workspace: String?): List<AgyMcpUseObservation> {
+        val account = agyAcpAccount.value?.takeIf { it.runtimeId == runtimeId &&
+            it.state == "authenticated" && it.verifiedSession }?.email ?: return emptyList()
+        if (AuthPreferences.currentRemoteMode || RuntimeEnvironments.current(app).id != runtimeId) return emptyList()
+        return sessions.value.values.asSequence().filter { state ->
+            val record = state.transcript
+            record.provider.id == "agy" && record.runtimeId == runtimeId && record.accountIdentity == account &&
+                (workspace == null || selectedDirectory(record.conversation) == workspace ||
+                    record.nativeSessionDirectory == workspace)
+        }.flatMap { state ->
+            val record = state.transcript
+            mergeAgyMcpHookCalls(state.nativeMcpCalls, state.nativeHookEvents).asSequence().map {
+                AgyMcpUseObservation(record.conversation.sessionId, record.conversation.title, it, state.connected)
+            }
+        }.sortedByDescending { it.call.observedAtMs }.take(128).toList()
     }
 
     override fun quotas(conversationId: String): kotlinx.coroutines.flow.Flow<ai.antigem.data.agent.AgentQuotaStatus?> =
@@ -1681,7 +1701,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         executor.feedbackJob?.cancel()
         executor.feedbackLease?.close()
         executor.feedbackLease = null
-        change(id) { it.copy(nativeHooksLive = false, nativeHookEvents = emptyList(),
+        change(id) { it.copy(nativeHooksLive = false, nativeHookEvents = emptyList(), nativeMcpCalls = emptyList(),
             nativeRootTools = emptyMap(), nativeActivityAtMs = 0L) }
         executor.subagents = null
         executor.childCheckpoint?.cancel()
@@ -2010,6 +2030,19 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
         val params = envelope.obj("params")
         val update = params?.obj("update")
+        val nativeSession = params?.str("sessionId")
+        if (envelope.str("method") == "session/update" && update != null && nativeSession != null &&
+            executor.client?.isOpen == true && !executor.restoring &&
+            executor.pendingLiveSessionUpdates == null && executor.pendingSessionUpdates == null) {
+            change(id) { state ->
+                val record = state.transcript
+                if (record.provider.id != "agy" || record.accountIdentity == null ||
+                    record.authentication?.let { accountIdentity(it, true) } != record.accountIdentity ||
+                    record.runtimeId != RuntimeEnvironments.current(app).id || AuthPreferences.currentRemoteMode ||
+                    (nativeSession != record.conversation.sessionId && executor.subagents?.registry?.child(nativeSession) == null)) state
+                else state.copy(nativeMcpCalls = observeAgyMcpUpdate(state.nativeMcpCalls, nativeSession, update, System.currentTimeMillis()))
+            }
+        }
         // Child identity and messages must be reduced on arrival, before the
         // root setup buffer; announcements must precede later child requests.
         if (executor.subagents?.accept(envelope) == true) {
