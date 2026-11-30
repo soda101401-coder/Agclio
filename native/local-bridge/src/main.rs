@@ -1,5 +1,7 @@
 mod auth;
 mod codex_attachment;
+mod codex_cloud;
+mod runtime_stdio;
 mod codex_stdio;
 mod codex_host;
 mod claude_stdio;
@@ -231,6 +233,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         (None, None, None) => None,
         _ => return Err("invalid OpenCode upstream arguments".into()),
     };
+    // Only the explicitly configured server binary may run Cloud commands.
+    let cloud_direct = if server_managed { codex_stdio_arg.clone() } else { None };
     let direct_codex = match (codex_stdio_arg, codex_plan_arg) {
         (Some((core, exe)), None) => Some((core, codex_stdio::LaunchPlan::direct(&exe))),
         (None, Some((core, plan))) => Some((core, codex_stdio::LaunchPlan::read(&plan))),
@@ -344,6 +348,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let mut codex_error = None;
     let mut direct_codex_cleanup = None;
+    let mut cloud_cleanup = None;
     let mut agy_hub_cleanup = None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
@@ -373,6 +378,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     capabilities.push("codex-stdio");
                     direct_codex_cleanup = Some(codex.clone());
                     protected = protected.merge(codex.routes());
+                    if let Some((core, binary)) = cloud_direct {
+                        let cloud = codex_cloud::Cloud::new(core, binary, shutdown.clone())?;
+                        protected = protected.merge(cloud.clone().routes());
+                        cloud_cleanup = Some(cloud);
+                        capabilities.push("codex-cloud-cli-v1");
+                    }
                     let stop_bridge = shutdown_requested.clone();
                     let bridge_exited = shutdown.clone();
                     tokio::spawn(async move {
@@ -443,6 +454,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // HTTP stream teardown is independent of an owned Hub tree's cleanup.
     // A fast server exit must not abort the supervisor's stop task.
     shutdown_requested.send_replace(true);
+    if let Some(cloud) = cloud_cleanup {
+        cloud.wait_idle().await;
+    }
     if let Some(codex) = direct_codex_cleanup {
         // The fixed-plan Linux service must wait for the Runtime supervisor,
         // not just the HTTP listener, before reporting process exit.
