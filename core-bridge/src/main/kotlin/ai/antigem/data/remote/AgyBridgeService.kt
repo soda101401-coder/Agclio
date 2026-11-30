@@ -1256,6 +1256,15 @@ class AgyBridgeService(
                     Result.success(emptyList())
                 else Result.failure(IllegalStateException("Rust Hub RPC is not ready"))
             }
+            if (RemoteServerManager.usesManagedRustAgy() &&
+                httpBaseUrl.trimEnd('/') == AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) {
+                // The remote fixed Hub also has no per-conversation Go process pool.
+                // Actual running conversations are projected by the native summaries stream.
+                return@withContext if (awaitHubReady() && RemoteServerManager.usesManagedRustAgy() &&
+                    httpBaseUrl.trimEnd('/') == AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))
+                    Result.success(emptyList())
+                else Result.failure(IllegalStateException("Rust Hub RPC is not ready"))
+            }
             try {
                 if (!awaitBridgeReady()) {
                     return@withContext Result.failure(Exception("IDE 桥接离线"))

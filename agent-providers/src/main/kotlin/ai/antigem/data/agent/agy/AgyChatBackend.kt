@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient
+import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChatAttachment
@@ -844,7 +845,7 @@ class AgyChatBackend(
     fun terminateInstance(conversationId: String) {
         backendScope.launch {
             val httpUrl = AuthPreferences.currentBridgeHttpUrl
-            val ok = if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
+            val ok = if (ai.antigem.data.local.LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) {
                 val result = agyHubClient.cancelCascadeInvocation(conversationId, AuthPreferences.currentHubUrl)
                 result.onFailure { uiHooks.onErrorMessage(it.message ?: "AGY task cancellation failed") }.isSuccess
             } else agyBridgeService.terminateInstance(conversationId, httpUrl)
@@ -1112,7 +1113,7 @@ class AgyChatBackend(
             } else ""
             _currentConversation.value = conv.copy(workspaceUri = uri)
         }
-        if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) return
+        if (ai.antigem.data.local.LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) return
         backendScope.launch {
             val httpUrl = AuthPreferences.currentBridgeHttpUrl
             val model = _selectedModelId.value.ifBlank { _availableModels.value.firstOrNull()?.id ?: "" }

@@ -52,7 +52,7 @@ class ClaudeChatBackend(
     private val backendScope: CoroutineScope,
     private val store: ChatSessionStore,
     private val prefs: ClaudePreferences,
-    private val client: ClaudeBridgeClient = ClaudeBridgeClient(),
+    private val client: ClaudeBridgeClient = ClaudeBridgeClient(context = application),
     private val uiHooks: ai.antigem.data.agent.AgentUiHooks = ai.antigem.data.agent.AgentUiHooks.NoOp
 ) : AgentChatBackend {
 
