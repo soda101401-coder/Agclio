@@ -615,8 +615,9 @@ object RustOpenCodeRuntime {
             val version = componentVersion(context, runtime)
             val binary = resolve(runtime, version)
             val binding = active
-            val running = binding != null && binding.runtime == runtime.identity &&
-                binding.componentVersion == version && binding.host.isAlive && binding.handle.process.isAlive
+            val running = binding != null && binary != null && binding.runtime == runtime.identity &&
+                binding.executable == binary && binding.componentVersion == version &&
+                LocalServerManager.isCurrentRustHost(binding.host) && binding.host.isAlive && binding.handle.process.isAlive
             val reported = if (running && binding != null) probeVersion(binding.terminal.serverUrl,
                 checkNotNull(binding.terminal.environment["OPENCODE_PASSWORD"])) else null
             val healthy = running && reported != null && reported == binding?.serverVersion

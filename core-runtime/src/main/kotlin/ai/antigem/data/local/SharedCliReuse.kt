@@ -200,8 +200,10 @@ internal object SharedCliReuse {
                 else SharedTools.hasPortableCli(context, name)
                 if (managed) continue
                 for (source in sources) {
-                    val sourceLease = if (source == null) null else
-                        (runCatching { LinuxEnvironmentLease.use(context, source) }.getOrNull() ?: continue)
+                    val sourceLease = runCatching {
+                        if (source == null) LinuxEnvironmentLease.useTermux(context)
+                        else LinuxEnvironmentLease.use(context, source)
+                    }.getOrNull() ?: continue
                     try {
                         val sourceHome = if (source == null) LocalEnvironmentManager.getHomeDir(context)
                             else if (LinuxEnvironmentManager.installed(context, source))
@@ -221,7 +223,7 @@ internal object SharedCliReuse {
                             copyExecutable(file, dest, RuntimeLibc.GLIBC)
                         }
                         if (present(dest)) break
-                    } finally { sourceLease?.close() }
+                    } finally { sourceLease.close() }
                 }
             } catch (failure: Exception) {
                 // Reuse is optional; a failed migration must not prevent the existing runtime from launching.

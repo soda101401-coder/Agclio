@@ -200,7 +200,12 @@ object RustCodexRuntime {
                     else -> null
                 }
                 val managedExecutable = (runtime as? RuntimeEnvironment.IndependentLinux)?.resolveManagedCli("codex")
-                val executable = managedExecutable
+                val selectedHostExecutable = if (runtime is RuntimeEnvironment.Termux && componentVersion != null)
+                    runtime.resolveExecutable(checkNotNull(nativeCodex).absolutePath, home, environment)
+                else if (runtime is RuntimeEnvironment.Native && componentVersion != null)
+                    runtime.resolveExecutable(checkNotNull(nativeCodex).absolutePath, home, environment)
+                else null
+                val executable = managedExecutable ?: selectedHostExecutable
                     ?: sequenceOf(nativeCodex?.absolutePath, "codex", "$home/.codex/packages/standalone/current/bin/codex")
                         .filterNotNull()
                         .firstNotNullOfOrNull { candidate ->
