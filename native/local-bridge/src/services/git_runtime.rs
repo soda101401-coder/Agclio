@@ -139,7 +139,8 @@ async fn run_owned(binding: Arc<Binding>, dir: &str, args: &[&str]) -> io::Resul
     let mut writer = child.stdin.take().ok_or_else(|| io::Error::other("Git startup pipe missing"))?;
     let mut reader = child.stdout.take().ok_or_else(|| io::Error::other("Git stdout pipe missing"))?;
     let stderr = child.stderr.take().ok_or_else(|| io::Error::other("Git stderr pipe missing"))?;
-    let result = timeout(Duration::from_secs(90), async {
+    let deadline = if args.iter().any(|arg| matches!(*arg, "push" | "pull" | "fetch")) { 600 } else { 90 };
+    let result = timeout(Duration::from_secs(deadline), async {
         let expected = format!("AGCLIO/1 {nonce} {parent}\n");
         let mut handshake = vec![0; expected.len()];
         timeout(Duration::from_secs(3), reader.read_exact(&mut handshake)).await??;

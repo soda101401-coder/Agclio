@@ -3,6 +3,8 @@ package ai.antigem.data.daemon
 import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -104,7 +106,8 @@ object GitApiClient {
                     .tag(ai.antigem.data.local.RustPublicServices.GitRequest::class.java,
                         ai.antigem.data.local.RustPublicServices.GitRequest).build()
                 if (ai.antigem.data.local.RustPublicServices.active()) {
-                    chain.withReadTimeout(110, TimeUnit.SECONDS).proceed(tagged)
+                    val seconds = if (tagged.url.encodedPath in setOf("/api/git/push", "/api/git/pull")) 620 else 110
+                    chain.withReadTimeout(seconds, TimeUnit.SECONDS).proceed(tagged)
                 } else chain.proceed(tagged)
             })
         }.retryOnConnectionFailure(false).build()
@@ -421,59 +424,41 @@ object GitApiClient {
         return pushDetailed(projectPath).success
     }
 
-    suspend fun pushDetailed(projectPath: String): GitActionResult = withContext(Dispatchers.IO) {
-        try {
-            val payload = JSONObject().apply {
-                put("project", projectPath)
-            }.toString()
+    suspend fun pushDetailed(projectPath: String): GitActionResult =
+        remoteAction("push", projectPath)
 
-            val request = Request.Builder()
-                .url("$baseUrl/api/git/push")
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
+    suspend fun pull(projectPath: String): Boolean = pullDetailed(projectPath).success
 
-            client.newCall(request).execute().use { response ->
-                val bodyStr = response.body?.string().orEmpty()
-                val json = try { JSONObject(bodyStr) } catch (_: Exception) { JSONObject() }
-                GitActionResult(
-                    success = response.isSuccessful && json.optBoolean("success", true),
-                    output = json.optString("output", ""),
-                    error = json.optString("error", if (!response.isSuccessful) "Push failed with code ${response.code}" else "")
-                )
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "push failed: ${e.message}")
-            GitActionResult(success = false, error = e.message ?: "Push network error")
-        }
-    }
+    suspend fun pullDetailed(projectPath: String): GitActionResult =
+        remoteAction("pull", projectPath)
 
-    suspend fun pull(projectPath: String): Boolean {
-        return pullDetailed(projectPath).success
-    }
+    private suspend fun remoteAction(operation: String, projectPath: String): GitActionResult {
+        val request = Request.Builder()
+            .url("$baseUrl/api/git/$operation")
+            .post(JSONObject().put("project", projectPath).toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        val call = client.newCall(request)
+        return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (cont.isActive) cont.resume(GitActionResult(success = false, error = e.message ?: "$operation failed"))
+                }
 
-    suspend fun pullDetailed(projectPath: String): GitActionResult = withContext(Dispatchers.IO) {
-        try {
-            val payload = JSONObject().apply {
-                put("project", projectPath)
-            }.toString()
-
-            val request = Request.Builder()
-                .url("$baseUrl/api/git/pull")
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                val bodyStr = response.body?.string().orEmpty()
-                val json = try { JSONObject(bodyStr) } catch (_: Exception) { JSONObject() }
-                GitActionResult(
-                    success = response.isSuccessful && json.optBoolean("success", true),
-                    output = json.optString("output", ""),
-                    error = json.optString("error", if (!response.isSuccessful) "Pull failed with code ${response.code}" else "")
-                )
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "pull failed: ${e.message}")
-            GitActionResult(success = false, error = e.message ?: "Pull network error")
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val result = try {
+                        response.use {
+                            val json = JSONObject(it.body?.string().orEmpty())
+                            val ok = it.isSuccessful && json.optBoolean("success", false)
+                            GitActionResult(success = ok, output = json.optString("output"),
+                                error = json.optString("error").ifBlank { if (ok) "" else "$operation failed (" + it.code + ")" })
+                        }
+                    } catch (e: Exception) {
+                        GitActionResult(success = false, error = e.message ?: "Invalid Git response")
+                    }
+                    if (cont.isActive) cont.resume(result)
+                }
+            })
         }
     }
 

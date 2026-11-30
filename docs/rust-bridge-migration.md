@@ -160,3 +160,6 @@ APP Memory 请求已接入既有公共路由分发，页面从首次加载到编
 ### Checkpoint：独立 Git 对象库实际快照与预览
 
 新增 Rust standalone turn/preview/diff：沿用旧 SHA-1 项目目录、git 对象库、refs/antigem/cp/<id> holder tree、records.json 和消息 key，使用独立临时索引，不写用户 Git index/分支；保留嵌套仓库单位、忽略规则、超限文件记录、late/mid_turn 及其他会话提示。Git 指令参照官方 https://git-scm.com/docs/git-update-index 和 https://git-scm.com/docs/git-ls-files 。为防误删，保留旧引用，暂不自动清理；超过容量/每会话数量上限明确拒绝新快照。预览生成临时索引及不可达对象但不修改工作区。当前独立 Git 执行只适用 standalone；Android Host 仍待 guest Git、HOME、project 三者绑定，恢复和删除未开放。新旧索引策略及全局忽略、filemode/ignoreCase、嵌套 worktree 细节尚未验收；未构建、未运行 fixture。
+
+### Git 旧功能契约补齐
+- `origin` 不存在时调用原生 `git remote add`，存在则 set-url；首次 push 使用原生 push.autoSetupRemote 默认行为（尊重显式用户配置，不修改持久配置）。未推送历史和无 upstream 的计数使用 rev-list，首次提交的 changedFiles 使用 --root/-z 并解析 rename/copy；新文件 diff、未出生分支的 unstage 接入 Git 原生命令。限定提交 hash 及字面路径匹配。push/pull 使用 600s Rust / 620s Android 超时，Android coroutine 取消对应 HTTP Call；服务端断开后的进程树回收仍需运行时验证。暂未实现流式 push/pull 日志及 discard untracked 完整兼容。参考 https://git-scm.com/docs/git-config 与 https://git-scm.com/docs/git-diff-tree 。未构建、未运行测试。

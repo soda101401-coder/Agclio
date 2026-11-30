@@ -39,6 +39,9 @@ struct GitCommitLog {
 }
 
 async fn run_git(dir: &str, args: &[&str]) -> Result<(bool, String, String), String> {
+    let mut literal_args = vec!["--literal-pathspecs"];
+    literal_args.extend_from_slice(args);
+    let args = literal_args.as_slice();
     if let Some(result) = super::git_runtime::run_bound(dir, args).await {
         return result;
     }
@@ -47,6 +50,7 @@ async fn run_git(dir: &str, args: &[&str]) -> Result<(bool, String, String), Str
         .arg(dir)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .kill_on_drop(true)
         .output()
         .await
         .map_err(|e| format!("failed to execute git: {e}"))?;
@@ -172,6 +176,12 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
         }
     }
 
+    let unpushed_count = if tracking.is_empty() && !branch_out.starts_with("## No commits yet on ") {
+        match run_git(&q.project, &["rev-list", "--count", "HEAD", "--not", "--remotes"]).await {
+            Ok((true, out, _)) => out.trim().parse::<i64>().unwrap_or(0),
+            other => return action_response(other),
+        }
+    } else { i64::from(ahead) };
     let (_, stash_out, _) = run_git(&q.project, &["stash", "list"])
         .await
         .unwrap_or((false, String::new(), String::new()));
@@ -182,7 +192,7 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
         "tracking": tracking,
         "ahead": ahead,
         "behind": behind,
-        "unpushedCount": ahead,
+        "unpushedCount": unpushed_count,
         "stagedFiles": staged_files,
         "unstagedFiles": unstaged_files,
         "untrackedFiles": untracked_files,
@@ -313,8 +323,16 @@ pub async fn git_config_set(Json(req): Json<GitSetConfigReq>) -> Response {
             }
         }
     }
-    if let Some(url) = req.remote_url {
-        match run_git(&req.project, &["remote", "set-url", "origin", &url]).await {
+    if let Some(url) = req.remote_url.filter(|url| !url.trim().is_empty()) {
+        if url.starts_with('-') || url.chars().any(char::is_control) {
+            return action_response(Err("invalid remote URL".into()));
+        }
+        let remotes = match run_git(&req.project, &["remote"]).await {
+            Ok((true, out, _)) => out,
+            other => return action_response(other),
+        };
+        let operation = if remotes.lines().any(|name| name == "origin") { "set-url" } else { "add" };
+        match run_git(&req.project, &["remote", operation, "origin", &url]).await {
             Ok((true, _, _)) => {},
             other => return action_response(other),
         }
@@ -375,14 +393,20 @@ pub async fn git_stage(Json(req): Json<GitActionReq>) -> Response {
 }
 
 pub async fn git_unstage(Json(req): Json<GitActionReq>) -> Response {
-    if req.paths.is_empty() {
-        return action_response(run_git(&req.project, &["reset", "HEAD"]).await);
+    let mut paths: Vec<&str> = req.paths.iter().map(String::as_str).collect();
+    if paths.is_empty() { paths.push("."); }
+    let mut args = vec!["restore", "--staged", "--"];
+    args.extend(paths.iter().copied());
+    let result = run_git(&req.project, &args).await;
+    if matches!(&result, Ok((true, _, _))) { return action_response(result); }
+    match run_git(&req.project, &["rev-parse", "--verify", "HEAD"]).await {
+        Ok((false, _, _)) => {
+            let mut args = vec!["rm", "--cached", "-r", "--ignore-unmatch", "--"];
+            args.extend(paths);
+            action_response(run_git(&req.project, &args).await)
+        }
+        _ => action_response(result),
     }
-    let mut args = vec!["reset", "HEAD", "--"];
-    for p in &req.paths {
-        args.push(p.as_str());
-    }
-    action_response(run_git(&req.project, &args).await)
 }
 
 pub async fn git_discard(Json(req): Json<GitActionReq>) -> Response {
@@ -408,7 +432,14 @@ pub async fn git_commit(Json(req): Json<GitActionReq>) -> Response {
 }
 
 pub async fn git_push(Json(req): Json<GitActionReq>) -> Response {
-    action_response(run_git(&req.project, &["push"]).await)
+    // Do not overwrite explicit user settings or persist application defaults.
+    let setting = run_git(&req.project, &["config", "--get", "push.autoSetupRemote"]).await;
+    let args: &[&str] = match setting {
+        Ok((true, _, _)) => &["push"],
+        Ok((false, out, err)) if out.is_empty() && err.is_empty() => &["-c", "push.autoSetupRemote=true", "push"],
+        other => return action_response(other),
+    };
+    action_response(run_git(&req.project, args).await)
 }
 
 pub async fn git_pull(Json(req): Json<GitActionReq>) -> Response {
@@ -437,7 +468,7 @@ pub struct GitDiffQuery {
 }
 
 pub async fn git_diff(Query(q): Query<GitDiffQuery>) -> Response {
-    let mut args = vec!["diff"];
+    let mut args = vec!["diff", "--no-ext-diff", "--no-textconv"];
     if q.staged {
         args.push("--cached");
     }
@@ -445,9 +476,33 @@ pub async fn git_diff(Query(q): Query<GitDiffQuery>) -> Response {
         args.push("--");
         args.push(&q.path);
     }
-    let (_, diff, _) = run_git(&q.project, &args)
-        .await
-        .unwrap_or((false, String::new(), String::new()));
+    let mut diff = match run_git(&q.project, &args).await {
+        Ok((true, diff, _)) => diff,
+        other => return action_response(other),
+    };
+    if diff.is_empty() && !q.staged && !q.path.is_empty() {
+        let path = Path::new(&q.path);
+        let safe = !path.is_absolute() && path.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
+        if safe {
+            let untracked = match run_git(&q.project, &["ls-files", "--others", "--exclude-standard", "--", &q.path]).await {
+                Ok((true, out, _)) => !out.is_empty(),
+                other => return action_response(other),
+            };
+            let root = Path::new(&q.project).canonicalize().ok();
+            let file = Path::new(&q.project).join(path);
+            let valid = root.as_ref().is_some_and(|root| {
+                file.canonicalize().ok().as_ref() == Some(&root.join(path)) &&
+                    std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file())
+            });
+            if untracked && valid {
+                match run_git(&q.project, &["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--", "/dev/null", &q.path]).await {
+                    Ok((true, out, _)) => diff = out,
+                    Ok((false, out, err)) if !out.is_empty() && err.is_empty() => diff = out,
+                    other => return action_response(other),
+                }
+            }
+        }
+    }
     let additions = diff
         .lines()
         .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
@@ -495,6 +550,16 @@ pub async fn git_log(Query(q): Query<GitLogQuery>) -> Response {
     )
     .await
     .unwrap_or((false, String::new(), String::new()));
+    let unpushed = if out.is_empty() { String::new() } else {
+        match run_git(&q.project, &["rev-list", "@{upstream}..HEAD"]).await {
+            Ok((true, hashes, _)) => hashes,
+            _ => match run_git(&q.project, &["rev-list", "HEAD", "--not", "--remotes"]).await {
+                Ok((true, hashes, _)) => hashes,
+                other => return action_response(other),
+            },
+        }
+    };
+    let unpushed: std::collections::HashSet<&str> = unpushed.lines().collect();
     let mut logs = Vec::new();
     for line in out.lines() {
         let parts: Vec<&str> = line.split('\x1f').collect();
@@ -505,7 +570,7 @@ pub async fn git_log(Query(q): Query<GitLogQuery>) -> Response {
                 author: parts[2].to_owned(),
                 date: parts[3].to_owned(),
                 message: parts[4].to_owned(),
-                is_unpushed: false,
+                is_unpushed: unpushed.contains(parts[0]),
             });
         }
     }
@@ -520,7 +585,15 @@ pub struct GitCommitQuery {
     pub path: String,
 }
 
+fn valid_commit_hash(hash: &str) -> bool {
+    (4..=64).contains(&hash.len()) && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+fn invalid_commit() -> Response {
+    (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid commit hash"}))).into_response()
+}
+
 pub async fn git_commit_details(Query(q): Query<GitCommitQuery>) -> Response {
+    if !valid_commit_hash(&q.hash) { return invalid_commit(); }
     let (_, meta, _) = run_git(
         &q.project,
         &["show", "-s", "--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%b", &q.hash],
@@ -535,21 +608,25 @@ pub async fn git_commit_details(Query(q): Query<GitCommitQuery>) -> Response {
         )
             .into_response();
     }
-    let (_, files_out, _) = run_git(
+    let files_out = match run_git(
         &q.project,
-        &["diff-tree", "--no-commit-id", "--name-status", "-r", &q.hash],
-    )
-    .await
-    .unwrap_or((false, String::new(), String::new()));
-    let changed_files: Vec<serde_json::Value> = files_out
-        .lines()
-        .filter_map(|line| {
-            let mut it = line.split('\t');
-            let status = it.next()?.chars().next()?.to_string();
-            let path = it.next()?;
-            Some(json!({"path": path, "status": status}))
-        })
-        .collect();
+        &["diff-tree", "--no-commit-id", "--name-status", "--root", "-r", "-z", "-M", &q.hash],
+    ).await {
+        Ok((true, out, _)) => out,
+        other => return action_response(other),
+    };
+    let mut changed_files = Vec::new();
+    let mut fields = files_out.split_terminator('\0');
+    while let Some(status) = fields.next() {
+        let Some(code) = status.chars().next() else { break; };
+        let Some(path) = fields.next() else { break; };
+        if matches!(code, 'R' | 'C') {
+            let Some(new_path) = fields.next() else { break; };
+            changed_files.push(json!({"path": new_path, "oldPath": path, "status": code.to_string()}));
+        } else {
+            changed_files.push(json!({"path": path, "status": code.to_string()}));
+        }
+    }
     Json(json!({
         "hash": parts[0],
         "shortHash": parts[1],
@@ -563,18 +640,20 @@ pub async fn git_commit_details(Query(q): Query<GitCommitQuery>) -> Response {
 }
 
 pub async fn git_commit_diff(Query(q): Query<GitCommitQuery>) -> Response {
-    let mut args = vec!["show", "--format=", &q.hash];
+    if !valid_commit_hash(&q.hash) { return invalid_commit(); }
+    let mut args = vec!["show", "--format=", "--no-ext-diff", "--no-textconv", &q.hash];
     if !q.path.is_empty() {
         args.push("--");
         args.push(&q.path);
     }
-    let (_, diff, _) = run_git(&q.project, &args)
-        .await
-        .unwrap_or((false, String::new(), String::new()));
-    Json(json!({"success": true, "diff": diff})).into_response()
+    match run_git(&q.project, &args).await {
+        Ok((true, diff, _)) => Json(json!({"success": true, "diff": diff})).into_response(),
+        other => action_response(other),
+    }
 }
 
 pub async fn git_commit_content(Query(q): Query<GitCommitQuery>) -> Response {
+    if !valid_commit_hash(&q.hash) { return invalid_commit(); }
     let spec = format!("{}:{}", q.hash, q.path);
     let (ok, content, err) = run_git(&q.project, &["show", &spec])
         .await
