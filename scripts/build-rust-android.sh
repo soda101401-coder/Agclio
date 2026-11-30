@@ -3,18 +3,24 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ $# != 2 || $2 != /* ]]; then
-    echo "Usage: $0 {runtime-core|local-bridge|codex-cloud} /absolute/path/to/jniLibs" >&2
+    echo "Usage: $0 {core|runtime-core|local-bridge|codex-cloud} /absolute/path/to/jniLibs" >&2
     exit 2
 fi
 case "$1" in
-    runtime-core) library=libagclio_runtime_core.so ;;
-    local-bridge) library=libagclio_local_bridge.so ;;
-    codex-cloud) library=libagclio_codex_cloud.so ;;
+    core)
+        # Before the workspace migration is merged, retain the two standalone builds.
+        if [[ ! -f "$root/native/Cargo.toml" ]]; then
+            bash "$0" runtime-core "$2"
+            exec bash "$0" local-bridge "$2"
+        fi
+        components=(runtime-core local-bridge); directory="$root/native" ;;
+    runtime-core|local-bridge|codex-cloud)
+        components=("$1"); directory="$root/native/$1" ;;
     *) echo "Unknown native component: $1" >&2; exit 2 ;;
 esac
 component="$1"
-output="$2/arm64-v8a/$library"
-cd "$root/native/$component"
+jni_dir="$2/arm64-v8a"
+cd "$directory"
 : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the Linux x86_64 Android NDK}"
 toolchain=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$root/rust-toolchain.toml")
 test -n "$toolchain"
@@ -47,18 +53,23 @@ if [[ -n "${AGCLIO_NATIVE_JOBS:-}" ]]; then
 fi
 # Optional, never download a compiler cache as part of an APK build.
 if [[ "${AGCLIO_USE_SCCACHE:-0}" == 1 && -z "${RUSTC_WRAPPER:-}" ]]; then
-    export RUSTC_WRAPPER="$(command -v sccache)" || exit 2
-    test -n "$RUSTC_WRAPPER" || { echo "Install sccache or disable AGCLIO_USE_SCCACHE" >&2; exit 2; }
+    RUSTC_WRAPPER=$(command -v sccache) || { echo "Install sccache or disable AGCLIO_USE_SCCACHE" >&2; exit 2; }
+    export RUSTC_WRAPPER
     export CARGO_INCREMENTAL=0
 fi
 printf '[native] %s target=%s workspace=%s\n' "$component" "$target" "$workspace"
 started=$SECONDS
-cargo +"$toolchain" build --locked --release --target "$target" --package "agclio-$component"
+packages=()
+for item in "${components[@]}"; do packages+=(--package "agclio-$item"); done
+cargo +"$toolchain" build --locked --release --target "$target" "${packages[@]}"
 printf '[native] %s Cargo completed in %ss\n' "$component" "$((SECONDS-started))"
-binary="$target_dir/$target/release/agclio-$component"
-python3 "$root/native/runtime-core/verify_elf.py" "$binary"
-# Preserve timestamps of unchanged inputs so downstream Gradle tasks stay incremental.
-if [[ ! -f "$output" ]] || ! cmp -s "$binary" "$output"; then
-    install -D -m 0755 "$binary" "$output"
-fi
-sha256sum "$output"
+for item in "${components[@]}"; do
+    binary="$target_dir/$target/release/agclio-$item"
+    output="$jni_dir/libagclio_${item//-/_}.so"
+    python3 "$root/native/runtime-core/verify_elf.py" "$binary"
+    # Preserve timestamps of unchanged inputs so downstream Gradle tasks stay incremental.
+    if [[ ! -f "$output" || ! -x "$output" ]] || ! cmp -s "$binary" "$output"; then
+        install -D -m 0755 "$binary" "$output"
+    fi
+    sha256sum "$output"
+done
