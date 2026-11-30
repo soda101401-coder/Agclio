@@ -164,6 +164,10 @@ fn app_process_executable(path: Option<&Path>) -> bool {
         .is_some_and(|name| matches!(name, "app_process" | "app_process32" | "app_process64"))
 }
 
+fn executable_matches(path: Option<&Path>, expected: &Path) -> bool {
+    path.and_then(|value| value.canonicalize().ok()).is_some_and(|value| value == expected)
+}
+
 #[cfg(any(target_os="android",test))]
 fn process_stat(stat:&str)->io::Result<(&str,u32,u64)>{
     let fields=stat.rsplit_once(')').ok_or_else(||invalid("invalid process stat"))?.1;
@@ -192,11 +196,14 @@ fn check_unowned_processes(base:&Path)->io::Result<()>{
     let mut ancestor=unsafe{libc::getppid()} as u32;
     for _ in 0..8{
         if ancestor<=1 || ancestors.contains(&ancestor){break;}
-        let cmd=fs::read(format!("/proc/{ancestor}/cmdline"))?;
+        let process=PathBuf::from(format!("/proc/{ancestor}"));
+        let executable=fs::read_link(process.join("exe")).ok();
+        let cmd=fs::read(process.join("cmdline")).unwrap_or_default();
         let first=cmd.split(|b|*b==0).next().and_then(|v|std::str::from_utf8(v).ok()).unwrap_or("");
-        if !Path::new(first).canonicalize().is_ok_and(|path|path==core){break;}
+        if !Path::new(first).canonicalize().is_ok_and(|path|path==core) &&
+            !executable_matches(executable.as_deref(),&core){break;}
         ancestors.insert(ancestor);
-        let stat=fs::read_to_string(format!("/proc/{ancestor}/stat"))?;
+        let stat=fs::read_to_string(process.join("stat"))?;
         ancestor=process_stat(&stat)?.1;
         if ancestor<=1{break;}
         // Stop at the first non-supervisor (normally the app JVM) on the
@@ -225,6 +232,7 @@ fn check_unowned_processes(base:&Path)->io::Result<()>{
             Ok(cmd)=>cmd,
             Err(e) if e.kind()==io::ErrorKind::NotFound=>continue,
             Err(_) if app_process_executable(executable.as_deref())=>continue,
+            Err(_) if ancestors.contains(&pid) && executable_matches(executable.as_deref(),&core)=>Vec::new(),
             Err(_)=>return Err(io::Error::new(io::ErrorKind::WouldBlock,"cannot verify same-UID process ownership; retry after stopping local tasks")),
         };
         // Do not use an infrastructure exemption for a reused PID.
@@ -240,9 +248,11 @@ fn check_unowned_processes(base:&Path)->io::Result<()>{
         }
         let first=cmd.split(|b|*b==0).next().unwrap_or_default();
         let title=std::str::from_utf8(first).unwrap_or("");
-        if ancestors.contains(&pid) && Path::new(title).canonicalize().is_ok_and(|path|path==core) {
-            if let Ok(exe)=fs::read_link(path.join("exe")){
-                if exe.canonicalize()?!=core{return Err(invalid("Runtime supervisor executable changed"));}
+        if ancestors.contains(&pid) &&
+            (Path::new(title).canonicalize().is_ok_and(|path|path==core) ||
+                executable_matches(executable.as_deref(),&core)) {
+            if executable.as_deref().is_some_and(|exe| !executable_matches(Some(exe),&core)){
+                return Err(invalid("Runtime supervisor executable changed"));
             }
             continue;
         }
