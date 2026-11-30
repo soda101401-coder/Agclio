@@ -415,6 +415,74 @@ impl<'a> Store<'a>{
         Ok(json!({"checkpoint":Self::summary(record)?,"files":files,"modified":modified,"deleted":deleted,
             "recreated":recreated,"kept":kept,"warnings":warnings,"later_chats":later.into_values().collect::<Vec<_>>(),"later_in_chat":later_in_chat}))
     }
+
+    // Resolve a literal path in a recorded tree, rather than executing a
+    // checkout in the user's Git repository. Only regular blobs and links
+    // can be restored; gitlinks and directory transitions fail closed.
+    fn blob(&self,tree:&str,path:&str)->Result<Option<Blob>>{
+        oid(tree)?;safe_rel(path)?;
+        let git=self.git(None,None);
+        let raw=git.run(&["ls-tree","-z",tree,"--",path],b"")?;
+        let rows=split_z(&raw)?;
+        if rows.is_empty(){return Ok(None);}
+        if rows.len()!=1{return Err(invalid("ambiguous checkpoint tree entry"));}
+        let (metadata,name)=rows[0].split_once('\t').ok_or_else(||invalid("invalid tree entry"))?;
+        let columns:Vec<_>=metadata.split_whitespace().collect();
+        if name!=path||columns.len()!=3||columns[1]!="blob"||!matches!(columns[0],"100644"|"100755"|"120000"){
+            return Err(invalid("unsupported checkpoint tree entry"));
+        }
+        let object=oid(columns[2])?;
+        let data=git.run(&["cat-file","blob",object],b"")?;
+        Ok(Some(Blob{mode:columns[0].to_owned(),data}))
+    }
+    fn restore(&mut self,record:&Value,current:&[Unit])->Result<Value>{
+        let mut preview=self.preview(record,current)?;
+        let old=self.record_units(record)?;
+        let changes=preview["files"].as_array().ok_or_else(||invalid("missing preview files"))?;
+        // Preflight every path and materialize both sides before publishing
+        // an undo point. No worktree writes happen during this stage.
+        let mut plans=Vec::new();
+        let mut total=0u64;
+        for change in changes{
+            let path=need(change,"path")?;
+            let before=old.iter().filter(|u|u.path=="."||path.strip_prefix(u.path.as_str()).is_some_and(|r|r.starts_with('/')))
+                .max_by_key(|u|if u.path=="."{0}else{u.path.len()}).ok_or_else(||invalid("unknown checkpoint unit"))?;
+            let after=current.iter().find(|u|u.path==before.path).ok_or_else(||invalid("current checkpoint unit missing"))?;
+            let rel=if before.path=="."{path}else{path.strip_prefix(before.path.as_str()).and_then(|r|r.strip_prefix('/')).ok_or_else(||invalid("invalid unit path"))?};
+            let root=if before.path=="."{PathBuf::from(&self.project)}else{safe_file(Path::new(&self.project),&before.path)?};
+            if !fs::symlink_metadata(&root)?.is_dir(){return Err(invalid("checkpoint unit changed"));}
+            let expected=self.blob(&after.tree,rel)?;
+            let desired=self.blob(&before.tree,rel)?;
+            match (field(change,"change"),expected.is_some(),desired.is_some()){
+                ("modified",true,true)|("deleted",true,false)|("recreated",false,true)=>{},
+                _=>return Err(invalid("checkpoint change does not match trees"))
+            }
+            // Limit memory consumption for a single request. Oversized
+            // restores must fail before modifying the project.
+            total=total.saturating_add(expected.as_ref().map_or(0,|b|b.data.len() as u64))
+                .saturating_add(desired.as_ref().map_or(0,|b|b.data.len() as u64));
+            if total>128*1024*1024{return Err(input("restore exceeds 128 MiB preflight limit"));}
+            let full=safe_file(&root,rel)?;
+            if !matches_disk(&full,expected.as_ref())?{
+                return Err(io::Error::new(io::ErrorKind::WouldBlock,format!("{path} changed during restore preflight")));
+            }
+            plans.push(RestoreFile{root,relative:rel.to_owned(),shown:path.to_owned(),expected,desired});
+        }
+        let undo=id()?;
+        let saved=json!({"id":undo,"time":now(),"kind":"pre-restore","restored_from":need(record,"id")?,
+            "title":format!("Before going back to: {}",field(record,"title")),"keys":[],"units":current});
+        self.append(saved,current)?;
+        let mut errors=Vec::new();
+        for plan in &plans{
+            if let Err(e)=apply_file(plan){errors.push(format!("{}: {e}",plan.shown));}
+        }
+        // The old HTTP contract returns errors and the undo ID for a partial
+        // restore. Never report a failed file as successfully restored.
+        preview["errors"]=json!(errors);
+        preview["undo_id"]=json!(undo);
+        Ok(json!({"success":true,"result":preview}))
+    }
+
     fn diff(&self,record:&Value,current:&[Unit],file:&str)->Result<Value>{
         safe_rel(file)?;
         let old=self.record_units(record)?;
@@ -429,6 +497,91 @@ impl<'a> Store<'a>{
         Ok(json!({"success":true,"diff":text}))
     }
 }
+
+struct Blob{mode:String,data:Vec<u8>}
+struct RestoreFile{root:PathBuf,relative:String,shown:String,expected:Option<Blob>,desired:Option<Blob>}
+fn matches_disk(path:&Path,wanted:Option<&Blob>)->Result<bool>{
+    use std::os::unix::{ffi::OsStrExt,fs::PermissionsExt};
+    let meta=match fs::symlink_metadata(path){
+        Ok(m)=>m,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(wanted.is_none()),Err(e)=>return Err(e),
+    };
+    let Some(blob)=wanted else{return Ok(false);};
+    if blob.mode=="120000"{
+        return Ok(meta.file_type().is_symlink()&&fs::read_link(path)?.as_os_str().as_bytes()==blob.data.as_slice());
+    }
+    if !meta.is_file()||meta.len()!=blob.data.len() as u64{return Ok(false);}
+    let exec=meta.permissions().mode()&0o100!=0;
+    if exec!=(blob.mode=="100755"){return Ok(false);}
+    let mut bytes=Vec::with_capacity(blob.data.len());
+    fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path)?
+        .take(blob.data.len() as u64+1).read_to_end(&mut bytes)?;
+    Ok(bytes==blob.data)
+}
+fn ensure_parents(root:&Path,relative:&str)->Result<()>{
+    if !fs::symlink_metadata(root)?.is_dir(){return Err(invalid("restore root changed"));}
+    let path=safe_rel(relative)?;
+    let mut cur=root.to_path_buf();
+    if let Some(parent)=path.parent(){
+        for c in parent.components(){
+            let Component::Normal(part)=c else{return Err(invalid("invalid restore parent"));};
+            cur.push(part);
+            match fs::symlink_metadata(&cur){
+                Ok(m) if m.is_dir()=>{},
+                Ok(_)=>return Err(invalid("restore parent is not a directory")),
+                Err(e) if e.kind()==io::ErrorKind::NotFound=>{
+                    fs::DirBuilder::new().mode(0o700).create(&cur)?;
+                    fs::File::open(cur.parent().unwrap())?.sync_all()?;
+                }
+                Err(e)=>return Err(e),
+            }
+        }
+    }
+    Ok(())
+}
+fn apply_file(plan:&RestoreFile)->Result<()>{
+    use std::os::unix::{ffi::OsStrExt,fs::PermissionsExt};
+    if !fs::symlink_metadata(&plan.root)?.is_dir(){return Err(invalid("restore unit changed"));}
+    let full=safe_file(&plan.root,&plan.relative)?;
+    if !matches_disk(&full,plan.expected.as_ref())?{
+        return Err(io::Error::new(io::ErrorKind::WouldBlock,"file changed after undo snapshot; left unchanged"));
+    }
+    let parent=full.parent().ok_or_else(||invalid("missing restore parent"))?;
+    let Some(blob)=&plan.desired else{
+        fs::remove_file(&full)?;
+        fs::File::open(parent)?.sync_all()?;
+        return Ok(());
+    };
+    ensure_parents(&plan.root,&plan.relative)?;
+    let temp=parent.join(format!(".agclio-restore-{}",id()?));
+    let result=(||{
+        if blob.mode=="120000"{
+            std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(&blob.data),&temp)?;
+        }else{
+            let permissions=if plan.expected.as_ref().is_some_and(|b|b.mode!="120000"){
+                fs::symlink_metadata(&full)?.permissions().mode()&0o666
+            }else{0o600};
+            let mode=permissions|if blob.mode=="100755"{0o100}else{0};
+            let mut f=fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
+            f.write_all(&blob.data)?;
+            f.set_permissions(fs::Permissions::from_mode(mode))?;
+            f.sync_all()?;
+        }
+        // Recheck immediately before replacement. This does not replace
+        // coordination with external tools that write the same worktree.
+        if safe_file(&plan.root,&plan.relative)?!=full||!matches_disk(&full,plan.expected.as_ref())?{
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"file changed before replacement; left unchanged"));
+        }
+        if plan.expected.is_none(){
+            // For recreation, never replace a concurrently created file.
+            fs::hard_link(&temp,&full)?;
+            fs::remove_file(&temp)?;
+        }else{fs::rename(&temp,&full)?;}
+        fs::File::open(parent)?.sync_all()
+    })();
+    if result.is_err(){let _=fs::remove_file(&temp);}
+    result
+}
+
 fn shown(unit:&str,file:&str)->String{if unit=="."{file.to_owned()}else{format!("{unit}/{file}")}}
 pub(super) fn dispatch(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     let started=Instant::now();let time=now();
@@ -456,12 +609,13 @@ pub(super) fn dispatch(state:&SharedStoreState,route:&str,body:&Value)->Result<V
         }
         return Store::open(state,project,settings,false)?.delete(body);
     }
-    let store=Store::open(state,project,settings,false)?;
-    let record=store.find(need(body,"id")?)?;
+    let mut store=Store::open(state,project,settings,false)?;
+    let record=store.find(need(body,"id")?)?.clone();
     let current=store.snapshot()?;
     match route{
-        "preview"=>Ok(json!({"success":true,"preview":store.preview(record,&current)?})),
-        "diff"=>store.diff(record,&current,need(body,"path")?),
+        "restore"=>store.restore(&record,&current),
+        "preview"=>Ok(json!({"success":true,"preview":store.preview(&record,&current)?})),
+        "diff"=>store.diff(&record,&current,need(body,"path")?),
         _=>Err(input("unsupported checkpoint operation")),
     }
 }
@@ -490,6 +644,17 @@ mod tests{
         let diff=dispatch(&state,"diff",&json!({"project":project,"id":id,"path":"a.txt"})).unwrap();
         assert!(diff["diff"].as_str().unwrap().contains("+before"));
         assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"after\n");
+        let restore=dispatch(&state,"restore",&json!({"project":project,"id":id})).unwrap();
+        assert_eq!(restore["result"]["errors"],json!([]));
+        assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"before
+");
+        let undo=restore["result"]["undo_id"].as_str().unwrap();
+        let undo_result=dispatch(&state,"restore",&json!({"project":project,"id":undo})).unwrap();
+        assert_eq!(undo_result["result"]["errors"],json!([]));
+        assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"after
+");
+        assert_eq!(fs::read_to_string(p.join("ignored.txt")).unwrap(),"private");
+        assert!(!p.join(".git/index").exists());
         let second=dispatch(&state,"turn",&json!({"project":project,"agent":"codex","chat_id":"c","key":"k2"})).unwrap();
         let second_id=second["result"]["checkpoint"]["id"].as_str().unwrap();
         let deleted=dispatch(&state,"delete",&json!({"project":project,"ids":[id]})).unwrap();

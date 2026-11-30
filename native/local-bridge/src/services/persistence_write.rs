@@ -486,7 +486,7 @@ pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,
             commit(root,vec![change(root,SETTINGS.into(),Some(encode(&s)?))?])?;
             Ok(json!({"success":true,"project":status}))
         }
-        "turn"|"preview"|"diff"|"delete"=>checkpoint_git::dispatch(state,route,body),
+        "turn"|"preview"|"diff"|"delete"|"restore"=>checkpoint_git::dispatch(state,route,body),
         "bind"=>{
             let project=project_path(state,need(body,"project")?)?;
             let id=need(body,"id")?;

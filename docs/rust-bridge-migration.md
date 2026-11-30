@@ -172,3 +172,7 @@ Checkpoint 手动删除已接通 standalone：按 ID/时间/全部选择，记�
 
 ### 公共媒体流与 Range
 - `/api/fs/raw`、`/attachments/project/**`、`/artifacts/**` 共用单字节区间流式读取，支持 206/416、Content-Range/Accept-Ranges、suffix/open-ended range，If-Range 无校验器时回退完整内容，多区间回退 200；补音视频 MIME。Android 认证 HTTP 客户端识别现有逻辑桥的 raw 与 artifact 入口；远端 Go 模式保持原路由。文件传输客户端仅向已配置桥地址发送凭据，并关闭自动重定向。仍需处理原生播放器/Coil 独立客户端接入、历史 AGY Brain Artifact 路径及 Guest 私有路径，不将其映射至公共宿主目录。未构建、未运行测试。
+
+### Checkpoint 恢复与撤销（standalone）
+
+restore 预检旧树与当前树的 literal blob、权限和文件类型，先持久化 pre-restore 撤销快照再执行修改。普通文件经同目录临时文件、fsync 和原子替换，重建采用不覆盖现有文件的硬链接发布；仅删除已核对的文件，忽略未捕获项、目录冲突和 Git 元数据。逐文件复核当前内容，失败通过原 errors/undo_id 合约返回，保留撤销入口。尚未实现跨文件工作区原子回滚，外部 Agent 并发写入需 APP 停止/协调；单次预检上限 128 MiB（单个 Git 输出 32 MiB），超限明确失败。新增 restore/undo fixture 未运行。Android Host Git 绑定仍待完成，未构建。

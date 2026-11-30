@@ -322,16 +322,13 @@ pub async fn checkpoints_dispatch(
     if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() {
         return pending("checkpoints", &route);
     }
-    if matches!((method.as_str(),route.as_str()),("POST","restore")) {
-        return pending("checkpoints",&route);
-    }
     persistence_reply(tokio::task::spawn_blocking(move || legacy_persistence::locked(&state, || {
         match (method.as_str(),route.as_str()) {
             ("GET","settings")=>legacy_persistence::settings_read(&state),
             ("GET","project")=>legacy_persistence::checkpoint_project(&state,&query),
             ("GET","projects")=>legacy_persistence::checkpoint_projects(&state),
             ("GET","history")=>legacy_persistence::checkpoint_history(&state,&query),
-            ("POST","lookup"|"settings"|"project"|"bind"|"turn"|"preview"|"diff"|"delete")=>{
+            ("POST","lookup"|"settings"|"project"|"bind"|"turn"|"preview"|"diff"|"delete"|"restore")=>{
                 let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
                 if route=="lookup"{legacy_persistence::checkpoint_lookup(&state,&value)}
                 else{legacy_persistence::checkpoint_write(&state,&route,&value)}
