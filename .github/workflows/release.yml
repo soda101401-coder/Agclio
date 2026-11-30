@@ -3,6 +3,9 @@ name: Publish Agclio ARM64 APK
 on:
   workflow_dispatch:
     inputs:
+      source_sha:
+        description: Build an exact ancestor commit for an Actions artifact
+        type: string
       publish:
         description: Publish the verified APK as a public GitHub Release
         type: boolean
@@ -21,6 +24,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
       - name: Restore Rust compilation cache
         uses: actions/cache@v4
         with:
@@ -57,6 +62,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
       - name: Install pinned Android NDK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
@@ -130,11 +137,22 @@ jobs:
         with:
           # In-app release notes are generated from version.json history.
           fetch-depth: 0
+          ref: ${{ inputs.source_sha || github.sha }}
 
-      - name: Verify release candidate is based on the current main
+      - name: Verify source commit and main ancestry
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          if [[ "$PUBLISH" == true ]]; then
+            [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]
+          fi
+          git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
           git fetch --no-tags origin refs/heads/main
-          git merge-base --is-ancestor FETCH_HEAD "$GITHUB_SHA"
+          git merge-base --is-ancestor FETCH_HEAD "$SOURCE_SHA"
 
       - name: Read APK release metadata
         id: version
@@ -207,8 +225,8 @@ jobs:
       - name: Check Gradle configuration and run Release unit tests
         run: |
           ./gradlew :app:help
-          ./gradlew :core-runtime:testReleaseUnitTest :protocol-acp:testReleaseUnitTest \
-            :agent-providers:testReleaseUnitTest :agent-paseo:testReleaseUnitTest :app:testReleaseUnitTest \
+          ./gradlew :core-runtime:testDebugUnitTest :protocol-acp:testDebugUnitTest \
+            :agent-providers:testDebugUnitTest :agent-paseo:testDebugUnitTest :app:testReleaseUnitTest \
             -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
 
       - name: Retain unit test reports
@@ -216,7 +234,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-unit-tests
-          path: '**/build/test-results/testReleaseUnitTest/'
+          path: |
+            **/build/test-results/testReleaseUnitTest/
+            **/build/test-results/testDebugUnitTest/
 
       - name: Build and verify the signed ARM64 APK
         env:
@@ -287,7 +307,7 @@ jobs:
         env:
           APK_CODE: ${{ steps.version.outputs.code }}
         run: |
-          printf 'commit=%s\nbranch=%s\nversionCode=%s\n' "$GITHUB_SHA" "$GITHUB_REF_NAME" "$APK_CODE" > output/build-info.txt
+          printf 'commit=%s\nbranch=%s\nversionCode=%s\n' "$(git rev-parse HEAD)" "$GITHUB_REF_NAME" "$APK_CODE" > output/build-info.txt
           git status --porcelain >> output/build-info.txt
           (cd output && sha256sum ./*.apk > SHA256SUMS)
 
