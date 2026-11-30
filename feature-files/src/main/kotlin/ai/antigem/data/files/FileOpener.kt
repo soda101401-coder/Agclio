@@ -32,9 +32,12 @@ object FileOpener {
     }
 
     /** Prepare a real readable file for native viewers. A fresh bridge copy avoids stale same-size builds. */
-    suspend fun materialize(context: Context, path: String, size: Long = -1, local: Boolean = false, onProgress: (Float) -> Unit = {}): Result<File> {
+    suspend fun materialize(context: Context, path: String, size: Long = -1, local: Boolean = false, onProgress: (Float) -> Unit = {}): Result<File> =
+        materializeScoped(context, path, if (local) null else ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(path)), size, local, onProgress)
+
+    suspend fun materializeScoped(context: Context, path: String, homeMarker: String?, size: Long = -1, local: Boolean = false, onProgress: (Float) -> Unit = {}): Result<File> {
         val source = File(path)
-        val shared = if (local) null else ai.antigem.data.local.RustPublicServices.sharedReadableFile(path)
+        val shared = if (local || homeMarker != null) null else ai.antigem.data.local.RustPublicServices.sharedReadableFile(path)
         val file = if (local) {
             source
         } else if (shared != null) {
@@ -44,7 +47,7 @@ object FileOpener {
             val dir = File(cacheDir(context), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
             val dest = File(dir, source.name.ifBlank { "file" })
             try {
-                val res = FileExplorerApi.download(path, dest) { done, total ->
+                val res = FileExplorerApi.downloadScoped(path, dest, homeMarker) { done, total ->
                     val t = if (total > 0) total else size
                     if (t > 0) onProgress((done.toFloat() / t).coerceIn(0f, 1f))
                 }

@@ -31,7 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.files.FileOpener
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsIconButton
 import androidx.compose.runtime.Composable
@@ -61,14 +61,15 @@ import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.URLEncoder
 
 @Composable
 fun ImageAssetViewer(
     filePath: String,
     fileName: String,
     modifier: Modifier = Modifier,
-    onToggleXmlSource: (() -> Unit)? = null
+    onToggleXmlSource: (() -> Unit)? = null,
+    localFile: Boolean = false,
+    homeMarker: String? = null
 ) {
     val context = LocalContext.current
     var scale by remember { mutableFloatStateOf(1f) }
@@ -78,17 +79,8 @@ fun ImageAssetViewer(
     // Background mode: 0 = Checkerboard, 1 = White, 2 = Dark
     var bgMode by remember { mutableIntStateOf(0) }
 
-    val fileObj = remember(filePath) { File(filePath) }
-    val encodedPath = remember(filePath) { URLEncoder.encode(filePath, "UTF-8") }
-    val imageUrl = remember(encodedPath) {
-        val base = AuthPreferences.currentBridgeHttpUrl.removeSuffix("/")
-        "$base/api/file/read?path=$encodedPath"
-    }
-
-    // Direct local file if readable, else HTTP daemon endpoint
-    val imageSource = remember(fileObj, imageUrl) {
-        if (fileObj.exists() && fileObj.canRead()) fileObj else imageUrl
-    }
+    var imageSource by remember(filePath, localFile, homeMarker) { mutableStateOf<File?>(null) }
+    var preparing by remember(filePath, localFile, homeMarker) { mutableStateOf(true) }
 
     val ext = remember(fileName) { fileName.substringAfterLast('.', "").lowercase() }
     val isSvg = ext == "svg"
@@ -97,11 +89,18 @@ fun ImageAssetViewer(
     var fileSizeText by remember { mutableStateOf<String?>(null) }
 
     // Read dimensions & file size in background
-    LaunchedEffect(filePath) {
-        withContext(Dispatchers.IO) {
-            try {
-                if (fileObj.exists()) {
-                    val bytes = fileObj.length()
+    LaunchedEffect(filePath, localFile, homeMarker) {
+        imageDimensions = null
+        fileSizeText = null
+        preparing = true
+        try {
+            val file = withContext(Dispatchers.IO) {
+                FileOpener.materializeScoped(context, filePath, homeMarker, local = localFile).getOrNull()
+            }
+            imageSource = file
+            withContext(Dispatchers.IO) {
+                if (file != null) {
+                    val bytes = file.length()
                     fileSizeText = when {
                         bytes < 1024 -> "$bytes B"
                         bytes < 1024 * 1024 -> "${bytes / 1024} KB"
@@ -109,13 +108,15 @@ fun ImageAssetViewer(
                     }
                     if (!isSvg) {
                         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeFile(filePath, options)
+                        BitmapFactory.decodeFile(file.absolutePath, options)
                         if (options.outWidth > 0 && options.outHeight > 0) {
                             imageDimensions = Pair(options.outWidth, options.outHeight)
                         }
                     }
                 }
-            } catch (_: Exception) {}
+            }
+        } finally {
+            preparing = false
         }
     }
 
@@ -177,14 +178,14 @@ fun ImageAssetViewer(
             )
 
             // Loading / Error Overlay
-            when (imageState) {
-                is AsyncImagePainter.State.Loading -> {
+            when {
+                preparing || imageState is AsyncImagePainter.State.Loading -> {
                     DsActivityIndicator(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(40.dp)
                     )
                 }
-                is AsyncImagePainter.State.Error -> {
+                imageSource == null || imageState is AsyncImagePainter.State.Error -> {
                     DsEmptyState(
                         icon = DsRoundedIcons.ImageOff,
                         title = stringResource(R.string.image_asset_viewer_could_not_preview_image_asset)

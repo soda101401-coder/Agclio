@@ -35,8 +35,7 @@ object RustPublicServices {
         if (AuthPreferences.isRemoteEndpoint() || !LocalServerManager.rustHostAvailable(context)) return false
         return when (val runtime = RuntimeEnvironments.current(context)) {
             is RuntimeEnvironment.IndependentLinux -> runtime.isInstalled
-            is RuntimeEnvironment.Termux -> runtime.isInstalled &&
-                TermuxStdioBackends.rustSelected(context) && TermuxStdioBackends.rustPackaged(context)
+            is RuntimeEnvironment.Termux -> runtime.isInstalled && TermuxStdioBackends.rustPackaged(context)
             else -> false
         }
     }

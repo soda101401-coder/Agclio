@@ -213,7 +213,8 @@ pub(super) fn file_read_under(root: &Path, path: &Path, android_compat: bool) ->
         Ok(bytes) => {
             if android_compat {
                 let mime = guess_mime(path);
-                let category = if mime.starts_with("image/") {"image"}
+                let category = if mime == "image/svg+xml" && std::str::from_utf8(&bytes).is_ok() && !bytes.contains(&0) {"text"}
+                    else if mime.starts_with("image/") {"image"}
                     else if mime.starts_with("audio/") {"audio"}
                     else if mime.starts_with("video/") {"video"}
                     else if mime == "application/pdf" {"pdf"}

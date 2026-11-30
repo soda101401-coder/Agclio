@@ -475,10 +475,18 @@ object FileExplorerApi {
     }
 
     /** Downloads a bridge file into [dest] (used to hand files to other apps when the bridge is not on this phone). */
-    suspend fun download(path: String, dest: File, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult = withContext(Dispatchers.IO) {
+    suspend fun download(path: String, dest: File, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult =
+        downloadScoped(path, dest, ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(path)), onProgress)
+
+    suspend fun downloadScoped(path: String, dest: File, homeMarker: String?, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult {
+        val url = rawUrl(path)
+        return withContext(Dispatchers.IO) {
         var temporary: File? = null
         try {
-            transferClient.newCall(Request.Builder().url(rawUrl(path)).get().build()).execute().use { resp ->
+            val request = Request.Builder().url(url).apply {
+                if (homeMarker != null) header("X-Agclio-Home-Mutation", homeMarker)
+            }.get().build()
+            transferClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext FsResult(false, error = errorOf(resp.code, resp.body?.string()))
                 val body = resp.body ?: return@withContext FsResult(false, error = "响应为空")
                 val total = body.contentLength()
@@ -513,6 +521,7 @@ object FileExplorerApi {
             FsResult(false, error = e.message ?: "下载失败")
         } finally {
             temporary?.delete()
+        }
         }
     }
 }

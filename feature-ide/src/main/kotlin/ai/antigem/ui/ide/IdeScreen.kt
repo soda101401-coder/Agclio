@@ -1205,7 +1205,9 @@ fun IdeScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .weight(1f),
-                            onToggleXmlSource = if (isSvgFile) { { showSvgSource = true } } else null
+                            onToggleXmlSource = if (isSvgFile) { { showSvgSource = true } } else null,
+                            localFile = activeTab.isExternal,
+                            homeMarker = activeTab.homeMarker
                         )
                     } else {
                         // the editor follows the app theme's IDE colors (re-applied when the theme changes)

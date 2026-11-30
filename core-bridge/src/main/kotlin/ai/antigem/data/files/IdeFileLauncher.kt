@@ -58,7 +58,7 @@ object IdeFileLauncher {
             withContext(Dispatchers.IO) { runCatching { File(path).readText() }.getOrNull() }
                 ?: return Outcome.Failed("无法读取 $name")
         }
-        IdeDaemonManager.openOrSelectTab(path, name, content, isReadOnly = !textual)
+        IdeDaemonManager.openOrSelectTab(path, name, content, isReadOnly = !textual, isExternal = true)
         return Outcome.Opened
     }
 
