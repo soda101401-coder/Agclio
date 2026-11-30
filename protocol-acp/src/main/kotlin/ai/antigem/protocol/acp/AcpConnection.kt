@@ -42,7 +42,13 @@ class AcpConnection(
     // Optional ordered admission: signal registered immediately after recording
     // or rejecting a request; never wait for user input before signalling.
     private val onOrderedInteraction: (suspend (JsonObject, () -> Unit) -> JsonObject)? = null,
+    private val terminals: AcpV1TerminalHandler? = null,
 ) : Closeable {
+    // A handler alone does not authorize commands until this connection
+    // has successfully negotiated v1 and explicitly advertised the capability.
+    private val terminalNegotiated = AtomicBoolean(false)
+    internal val canAdvertiseTerminals: Boolean get() = terminals != null
+    internal fun enableNegotiatedTerminals() { if (terminals != null) terminalNegotiated.set(true) }
     val supportsFormElicitation: Boolean get() = onElicitation != null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private data class PendingRequest(
@@ -237,6 +243,9 @@ class AcpConnection(
             val handler = when (method) {
                 "session/request_permission" -> onPermission
                 "elicitation/create" -> onElicitation
+                in AcpV1Terminals.methods -> if (terminalNegotiated.get() && terminals != null) {
+                    { request -> AcpV1Terminals.dispatch(terminals, method, request) }
+                } else null
                 else -> null
             }
             if (handler == null) {
@@ -259,6 +268,11 @@ class AcpConnection(
                     put("result", result)
                 } catch (failure: CancellationException) {
                     throw failure
+                } catch (failure: AcpTerminalRequestException) {
+                    put("error", buildJsonObject {
+                        put("code", failure.code)
+                        put("message", failure.message ?: "Terminal request failed")
+                    })
                 } catch (failure: Exception) {
                     put("error", buildJsonObject {
                         put("code", -32603)
@@ -323,6 +337,9 @@ class AcpConnection(
                 }
             }
         }
+        // A terminal handler owns its connection-scoped command references.
+        // Close must initiate cleanup without waiting on protocol reader jobs.
+        runCatching { terminals?.close() }
         // An observer failure must not prevent the owner from requesting cleanup.
         runCatching { onClosed() }
     }
