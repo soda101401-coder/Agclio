@@ -422,7 +422,7 @@ object RustClaudeRuntime {
                     }
                 }
             } else if (previous == host.generation && prefs.contains(recordKey(id))) {
-                check(recordCleanupConfirmed(context, id, previous)) {
+                check(recordCleanupConfirmed(context, id, host.generation)) {
                     "Claude 上次执行清理未确认。"
                 }
             }
