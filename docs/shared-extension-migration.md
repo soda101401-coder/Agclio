@@ -26,3 +26,7 @@ Android 发起有界 HTTPS 归档下载，Rust 解析、检查、安装、更新
 ## 公共宿主连接契约
 
 RustLocalBridge.Session 使用启动 nonce 作为本次宿主代次；认证 /api/status 验证 backend、mode 和能力集合，禁止宿主客户端重定向。LocalServerManager 继续唯一持有宿主和健康状态，公开不含凭据的代次、能力及状态快照。活着但短暂失联的宿主不因新公共请求自动重启，避免杀死已有 Agent；手动重启和真实进程退出保留原流程。PublicServiceBinding 复用现有所有权和运行环境身份，MCP 目录与 Skills 请求前后校验同一宿主代次，Skills 额外校验运行环境。不统一旧 Go /ws 或 Agent 原生状态，也不迁移其他并行模块的路由。源码未构建或运行测试。
+
+## Termux 目录兼容
+
+与独立 Linux 共用一套 Rust Skills 管理逻辑。Termux 无 Go 模式读取原 files/home 下各 Agent 目录及 files/components/skills 公共库，保留 Android 两种常用应用路径别名的共享链接；不新建目录仓库。独立 Linux 继续使用 guest /root 布局与环境租约。已有本地 Go 时仍保留原服务，避免双写；root chroot 与远程保持原 Go。现有默认 HOME 和配置目录之外的自定义目录未承诺兼容。

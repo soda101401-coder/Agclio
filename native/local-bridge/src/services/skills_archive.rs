@@ -47,16 +47,16 @@ fn source(path: &Path) -> io::Result<Option<Value>> {
 fn same_source(value: Option<&Value>, repo: &str, path: &str) -> bool {
     value.is_some_and(|v| v["repo"].as_str().is_some_and(|r| r.eq_ignore_ascii_case(repo)) && v["path"] == path)
 }
-fn assigned(home: &Path, id: &str) -> io::Result<bool> {
+fn assigned(home: &Layout, id: &str) -> io::Result<bool> {
     for agent in AGENTS { if owned_link(home, agent, id)? { return Ok(true); } }
     Ok(false)
 }
-pub(super) fn source_for_update(home: &Path, agent: &str, id: &str) -> io::Result<Value> {
+pub(super) fn source_for_update(home: &Layout, agent: &str, id: &str) -> io::Result<Value> {
     if !valid_id(id) { return Err(invalid("Invalid skill ID")); }
     if agent != "shared" && owned_link(home, agent, id)? { return Err(invalid("Update the shared skill in its library")); }
     source(&dir(home, agent, false)?.join(id))?.ok_or_else(|| invalid("Skill has no GitHub source"))
 }
-pub(super) fn remove(home: &Path, agent: &str, id: &str) -> io::Result<()> {
+pub(super) fn remove(home: &Layout, agent: &str, id: &str) -> io::Result<()> {
     if !valid_id(id) { return Err(invalid("Invalid skill ID")); }
     if agent == "shared" && assigned(home, id)? { return Err(invalid("Disable the skill for all Agents first")); }
     let target = dir(home, agent, false)?.join(id);
@@ -177,7 +177,7 @@ fn publish(from: &Path, to: &Path, exchange: bool) -> io::Result<()> {
     if result == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
-fn install(snapshot: &mut Snapshot, home: &Path, req: &Request, skills: Vec<Skill>) -> io::Result<Value> {
+fn install(snapshot: &mut Snapshot, home: &Layout, req: &Request, skills: Vec<Skill>) -> io::Result<Value> {
     if skills.is_empty() { return Err(invalid("No selected skills")); }
     let dest = dir(home, &req.agent, true)?;
     let stage = dest.join(format!(".agclio-stage-{}", req.archive));
@@ -244,7 +244,7 @@ fn install(snapshot: &mut Snapshot, home: &Path, req: &Request, skills: Vec<Skil
     result
 }
 
-pub(super) fn operate(host: &Path, home: &Path, req: &Request) -> io::Result<Value> {
+pub(super) fn operate(host: &Path, home: &Layout, req: &Request) -> io::Result<Value> {
     if !valid_repo(&req.repo) || !valid_path(&req.reference) || !valid_path(&req.subpath) {
         return Err(invalid("Invalid repository source"));
     }
@@ -299,13 +299,14 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path();
         let skill = home.join(SHARED).join("one");
+        let layout = Layout::independent(home);
         fs::create_dir_all(&skill).unwrap();
         fs::write(skill.join("SKILL.md"), "---\nname: one\n---").unwrap();
-        assign(home,"codex","one",true).unwrap();
-        assert!(remove(home,"shared","one").is_err());
-        remove(home,"codex","one").unwrap();
+        assign(&layout,"codex","one",true).unwrap();
+        assert!(remove(&layout,"shared","one").is_err());
+        remove(&layout,"codex","one").unwrap();
         assert!(skill.is_dir());
-        remove(home,"shared","one").unwrap();
+        remove(&layout,"shared","one").unwrap();
         assert!(!skill.exists());
     }
 }

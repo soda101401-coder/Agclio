@@ -8,8 +8,8 @@ import org.json.JSONObject
 
 /**
  * Existing Go installations keep their complete skill-management contract.
- * Only an independent Linux environment without a Go bridge uses the Rust
- * guest catalog. Do not confuse the Android host HOME with the guest HOME.
+ * Termux and independent Linux without a Go bridge use the same Rust
+ * catalog contract with explicit runtime layouts. Remote Go remains compatible.
  */
 object LocalSkillsService {
     @Volatile private var app: Context? = null
@@ -22,7 +22,9 @@ object LocalSkillsService {
         val context = app ?: return@withContext null
         if (AuthPreferences.isRemoteEndpoint()) return@withContext null
         val runtime = RuntimeEnvironments.current(context)
-        val distro = RuntimeEnvironments.independentDistro(runtime) ?: return@withContext null
+        val distro = RuntimeEnvironments.independentDistro(runtime)
+        val termux = runtime is RuntimeEnvironment.Termux
+        if (!termux && distro == null) return@withContext null
         if (LocalServerManager.hasServerScript(context)) return@withContext null
         check(runtime.isInstalled && LocalServerManager.rustHostAvailable(context)) {
             "Selected Linux environment or Rust host is unavailable"
@@ -31,17 +33,22 @@ object LocalSkillsService {
         check(path in setOf("/list", "/assign", "/remove", "/inspect", "/install", "/update")) {
             "This extension operation has not yet been migrated to the Rust guest service"
         }
-        LinuxEnvironmentLease.use(context, distro).use {
-            val root = LinuxEnvironmentManager.rootfs(context, distro)
-            // PRoot derives HOME from the guest passwd entry. Only accept the
-            // same /root location used by the existing independent bridge.
-            check(runtime.homePath == "/root" &&
-                LinuxSystemBindings.guestIdentity(root, emptyMap())["HOME"] == runtime.homePath) {
-                "Guest HOME is not supported by the shared skills catalog"
+        val lease = distro?.let { LinuxEnvironmentLease.use(context, it) }
+        try {
+            if (distro != null) {
+                val root = LinuxEnvironmentManager.rootfs(context, distro)
+                check(runtime.homePath == "/root" &&
+                    LinuxSystemBindings.guestIdentity(root, emptyMap())["HOME"] == runtime.homePath) {
+                    "Guest HOME is not supported by the shared skills catalog"
+                }
+            } else {
+                check(java.io.File(runtime.homePath).canonicalFile ==
+                    java.io.File(context.filesDir.canonicalFile, "home")) { "Unexpected Termux HOME" }
             }
             val binding = PublicServiceBinding.acquire(context, "guest-skills-catalog-v1", runtime.identity)
             val payload = JSONObject(body)
-                .put("container", distro.container).put("operation", path.removePrefix("/"))
+                .put("container", distro?.container.orEmpty()).put("termux", termux)
+                .put("operation", path.removePrefix("/"))
             fun call(data: JSONObject): JSONObject =
                 binding.call("/api/local/extensions/skills", data)
             if (path in setOf("/inspect", "/install", "/update")) {
@@ -56,6 +63,6 @@ object LocalSkillsService {
                     call(payload).toString()
                 }
             } else call(payload).toString()
-        }
+        } finally { lease?.close() }
     }
 }

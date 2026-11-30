@@ -1,4 +1,4 @@
-//! Compatibility inventory and assignment for an independent guest, not the host HOME.
+//! Existing extension inventory for the selected local runtime, never the host HOME by default.
 //! Downloads and plugin installation remain Android/native-Agent responsibilities.
 use axum::{extract::State, http::{header, StatusCode}, response::{IntoResponse, Response},
     routing::post, Json, Router};
@@ -25,6 +25,8 @@ struct Store { home: PathBuf, lock: Arc<Mutex<()>> }
 #[derive(Deserialize)]
 struct Request {
     container: String,
+    #[serde(default)]
+    termux: bool,
     operation: String,
     agent: String,
     #[serde(default)]
@@ -106,11 +108,44 @@ fn guest_home(home: &Path, container: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-fn dir(home: &Path, agent: &str, create: bool) -> io::Result<PathBuf> {
-    checked_dir(home, Path::new(relative_dir(agent)?), create)
+// Host filesystem paths and the paths visible to the Agent are distinct.
+// Both layouts reuse the original Go directories and never accept arbitrary paths.
+struct Layout {
+    home: PathBuf,
+    shared: PathBuf,
+    visible_home: PathBuf,
+    visible_shared: PathBuf,
+}
+impl Layout {
+    fn independent(home: &Path) -> Self {
+        Self { home: home.to_path_buf(), shared: home.join(SHARED),
+            visible_home: PathBuf::from("/root"), visible_shared: Path::new("/root").join(SHARED) }
+    }
+    fn termux(app: &Path) -> io::Result<Self> {
+        let app = fs::canonicalize(app)?;
+        let home = checked_dir(&app, Path::new("home"), false)?;
+        if !fs::symlink_metadata(&home)?.is_dir() { return Err(invalid("Termux HOME is missing")); }
+        let shared = checked_dir(&app, Path::new("components/skills"), false)?;
+        Ok(Self { visible_home: home.clone(), visible_shared: shared.clone(), home, shared })
+    }
+}
+fn dir(home: &Layout, agent: &str, create: bool) -> io::Result<PathBuf> {
+    if agent == "shared" {
+        // Check all intermediate components before creating or using the shared directory.
+        let (base, rel) = if home.shared.starts_with(&home.home) {
+            (&home.home, Path::new(SHARED))
+        } else {
+            (home.home.parent().ok_or_else(|| invalid("Invalid Termux home"))?, Path::new("components/skills"))
+        };
+        return checked_dir(base, rel, create);
+    }
+    checked_dir(&home.home, Path::new(relative_dir(agent)?), create)
 }
 
-fn guest_path(agent: &str) -> io::Result<PathBuf> { Ok(Path::new("/root").join(relative_dir(agent)?)) }
+fn guest_path(home: &Layout, agent: &str) -> io::Result<PathBuf> {
+    if agent == "shared" { Ok(home.visible_shared.clone()) }
+    else { Ok(home.visible_home.join(relative_dir(agent)?)) }
+}
 
 fn normalized_absolute(path: &Path) -> Option<PathBuf> {
     if !path.is_absolute() { return None; }
@@ -126,7 +161,7 @@ fn normalized_absolute(path: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
-fn owned_link(home: &Path, agent: &str, id: &str) -> io::Result<bool> {
+fn owned_link(home: &Layout, agent: &str, id: &str) -> io::Result<bool> {
     let target = dir(home, agent, false)?.join(id);
     let meta = match fs::symlink_metadata(&target) {
         Ok(meta) => meta,
@@ -135,8 +170,16 @@ fn owned_link(home: &Path, agent: &str, id: &str) -> io::Result<bool> {
     };
     if !meta.file_type().is_symlink() { return Ok(false); }
     let link = fs::read_link(&target)?;
-    let guest = if link.is_absolute() { link } else { guest_path(agent)?.join(link) };
-    Ok(normalized_absolute(&guest) == Some(guest_path("shared")?.join(id)))
+    let guest = if link.is_absolute() { link } else { guest_path(home, agent)?.join(link) };
+    let expected = guest_path(home, "shared")?.join(id);
+    // Android's legacy /data/data and /data/user/0 aliases refer to the same
+    // app directory. Compare only these exact normalized path spellings.
+    fn alias(path: PathBuf) -> PathBuf {
+        path.strip_prefix("/data/data").map(|p| Path::new("/data/user/0").join(p)).unwrap_or(path)
+    }
+    let actual = normalized_absolute(&guest);
+    Ok(if home.visible_home == Path::new("/root") { actual == Some(expected) }
+        else { actual.map(alias) == Some(alias(expected)) })
 }
 
 fn read_small(path: &Path, max: u64) -> io::Result<String> {
@@ -175,7 +218,7 @@ fn frontmatter(text: &str) -> (String, String) {
     (name, description)
 }
 
-fn list(home: &Path, agent: &str) -> io::Result<Value> {
+fn list(home: &Layout, agent: &str) -> io::Result<Value> {
     let directory = dir(home, agent, false)?;
     let entries = match fs::read_dir(&directory) {
         Ok(entries) => entries,
@@ -191,7 +234,7 @@ fn list(home: &Path, agent: &str) -> io::Result<Value> {
         let file_type = entry.file_type()?;
         let linked = agent != "shared" && owned_link(home, agent, &id)?;
         let path = if linked {
-            checked_dir(home, &Path::new(SHARED).join(&id), false)?
+            checked_dir(&dir(home, "shared", false)?, Path::new(&id), false)?
         } else if file_type.is_dir() {
             entry.path()
         } else if file_type.is_symlink() {
@@ -227,13 +270,13 @@ fn list(home: &Path, agent: &str) -> io::Result<Value> {
             for target in AGENTS { if owned_link(home, target, &id)? { assigned.push(target); } }
         }
         out.push(json!({"id": id, "name": name, "description": description, "kind": kind,
-            "path": guest_path(agent)?.join(&id), "source": source, "assigned": assigned, "shared": linked}));
+            "path": guest_path(home, agent)?.join(&id), "source": source, "assigned": assigned, "shared": linked}));
     }
     out.sort_by_key(|item| item["name"].as_str().unwrap_or_default().to_lowercase());
     Ok(json!(out))
 }
 
-fn assign(home: &Path, agent: &str, id: &str, enabled: bool) -> io::Result<()> {
+fn assign(home: &Layout, agent: &str, id: &str, enabled: bool) -> io::Result<()> {
     if !AGENTS.contains(&agent) || !valid_id(id) { return Err(invalid("Invalid skill assignment")); }
     let target = dir(home, agent, false)?.join(id);
     if !enabled {
@@ -244,18 +287,21 @@ fn assign(home: &Path, agent: &str, id: &str, enabled: bool) -> io::Result<()> {
             Ok(_) => Err(invalid("Refusing to remove a private skill")),
         };
     }
-    let source = checked_dir(home, &Path::new(SHARED).join(id), false)?;
+    let source = checked_dir(&dir(home, "shared", false)?, Path::new(id), false)?;
     if !fs::symlink_metadata(&source)?.is_dir() || !fs::symlink_metadata(source.join("SKILL.md"))?.is_file() {
         return Err(invalid("Shared skill has no regular SKILL.md"));
     }
     if owned_link(home, agent, id)? { return Ok(()); }
     let target = dir(home, agent, true)?.join(id);
     // symlink creation is exclusive; never overwrite a native private entry.
-    symlink(guest_path("shared")?.join(id), target)
+    symlink(guest_path(home, "shared")?.join(id), target)
 }
 
 fn operation(state: &Store, request: Request) -> io::Result<Value> {
-    let home = guest_home(&state.home, &request.container)?;
+    let home = if request.termux {
+        if !request.container.is_empty() { return Err(invalid("Unexpected Termux container")); }
+        Layout::termux(&state.home)?
+    } else { Layout::independent(&guest_home(&state.home, &request.container)?) };
     match request.operation.as_str() {
         "source" => Ok(json!({"success": true, "source": archive::source_for_update(&home, &request.agent, &request.id)?})),
         "remove" => {
@@ -263,7 +309,7 @@ fn operation(state: &Store, request: Request) -> io::Result<Value> {
             Ok(json!({"success": true}))
         }
         "inspect" | "install" | "update" => archive::operate(&state.home, &home, &request),
-        "list" => Ok(json!({"success": true, "dir": guest_path(&request.agent)?, "skills": list(&home, &request.agent)?})),
+        "list" => Ok(json!({"success": true, "dir": guest_path(&home, &request.agent)?, "skills": list(&home, &request.agent)?})),
         "assign" => {
             assign(&home, &request.agent, &request.id, request.enabled)?;
             Ok(json!({"success": true}))
@@ -292,19 +338,36 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path();
         let shared = home.join(SHARED).join("one");
+        let layout = Layout::independent(home);
         fs::create_dir_all(&shared).unwrap();
         fs::write(shared.join("SKILL.md"), "---\nname: First\ndescription: >\n  first line\n  second line\n---\n").unwrap();
         fs::write(shared.join(".antigem-source.json"), r#"{"repo":"owner/repo","ref":"main","path":"one","installed_at":"now"}"#).unwrap();
-        assign(home, "codex", "one", true).unwrap();
+        assign(&layout, "codex", "one", true).unwrap();
         assert_eq!(fs::read_link(home.join(".codex/skills/one")).unwrap(), Path::new("/root/.agclio/skills/one"));
-        let catalog = list(home, "shared").unwrap();
+        let catalog = list(&layout, "shared").unwrap();
         assert_eq!(catalog[0]["assigned"], json!(["codex"]));
         assert_eq!(catalog[0]["description"], "first line second line");
-        assert_eq!(list(home, "codex").unwrap()[0]["shared"], true);
-        assign(home, "codex", "one", false).unwrap();
+        assert_eq!(list(&layout, "codex").unwrap()[0]["shared"], true);
+        assign(&layout, "codex", "one", false).unwrap();
         fs::create_dir(home.join(".codex/skills/one")).unwrap();
-        assert!(assign(home, "codex", "one", true).is_err());
-        assert!(assign(home, "codex", "one", false).is_err());
+        assert!(assign(&layout, "codex", "one", true).is_err());
+        assert!(assign(&layout, "codex", "one", false).is_err());
         assert!(home.join(".codex/skills/one").is_dir());
+    }
+    #[test]
+    fn termux_preserves_legacy_component_library() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = tmp.path();
+        fs::create_dir(app.join("home")).unwrap();
+        let shared = app.join("components/skills/one");
+        fs::create_dir_all(&shared).unwrap();
+        fs::write(shared.join("SKILL.md"), "---\nname: One\n---").unwrap();
+        let layout = Layout::termux(app).unwrap();
+        assign(&layout, "codex", "one", true).unwrap();
+        assert_eq!(fs::read_link(app.join("home/.codex/skills/one")).unwrap(), shared);
+        assert_eq!(list(&layout, "shared").unwrap()[0]["assigned"], json!(["codex"]));
+        assert_eq!(list(&layout, "codex").unwrap()[0]["shared"], true);
+        assign(&layout, "codex", "one", false).unwrap();
+        assert!(shared.is_dir());
     }
 }
