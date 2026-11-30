@@ -244,3 +244,6 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 - 参考 https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html 和 https://github.com/rclone/rclone/blob/master/docs/content/docs.md 。未构建、未运行测试。
 
 - 复核补充：项目注册原 `shared_project_path` 引用改为共享目录描述符校验；模板在私有 Stage 内完整写入并同步后以不覆盖的原子 rename 发布，登记失败时明确返回已创建路径，避免删除可能已经被 Agent 打开的项目。进度流请求环境发生切换时拒绝降级到旧 Go 写操作；迟到的进度只更新所属 UI Job。未构建、未运行测试。
+
+### 公共归档操作反馈收口
+- `/api/fs/compress`、`/api/fs/extract` 复用 `/api/fs/transfer` 已有的 NDJSON 进度响应、阻塞任务执行、连接关闭取消及 Android 文件操作浮层。保持非流式 JSON 合约、现有 ZIP/TAR/GZ 实现、路径/链接验证、8 GiB/100k 条目预算；按实际处理原始文件字节和完成文件数反馈，不预估百分比。压缩完成 finish/sync 后、解压全部验证后再发布；向既有目录逐项发布时取消可能保留已发布项，不是整个目录事务。归档解析及阻塞系统调用无法立即中断。未构建、未运行测试。

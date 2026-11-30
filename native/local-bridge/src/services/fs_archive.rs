@@ -2,10 +2,10 @@
 //! archive-provided link or write directly into a pre-existing destination.
 use super::{
     fs::FsState,
-    fs_actions::{inside, open_directory, rename_entry, result_response, unique_name, Stage},
+    fs_actions::{check_connected, event_line, inside, open_directory, progress_job, rename_entry, result_response, unique_name, ProgressSender, Stage},
     fs_stream::{c_name, open_at, parent_and_name},
 };
-use axum::{extract::{Query, State}, response::Response, Json};
+use axum::{extract::{Query, State}, http::HeaderMap, response::Response, Json};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -49,10 +49,31 @@ fn publish_unique(from: &File, source: &CString, to: &File, name: &CString) -> i
     }
     Err(io::Error::other("could not reserve archive destination"))
 }
-struct Budget { entries: usize, bytes: u64, files: usize }
-impl Budget {
-    fn new() -> Self { Self { entries: MAX_ENTRIES, bytes: MAX_BYTES, files: 0 } }
+struct Budget<'a> {
+    entries: usize,
+    bytes: u64,
+    files: usize,
+    sender: Option<&'a ProgressSender>,
+    last: std::time::Instant,
+}
+impl<'a> Budget<'a> {
+    fn new(sender: Option<&'a ProgressSender>) -> Self {
+        Self { entries: MAX_ENTRIES, bytes: MAX_BYTES, files: 0, sender, last: std::time::Instant::now() }
+    }
+    fn checkpoint(&mut self, report: bool) -> io::Result<()> {
+        check_connected(self.sender)?;
+        if let Some(tx) = self.sender {
+            if report || self.last.elapsed() >= std::time::Duration::from_millis(200) {
+                let _ = tx.try_send(event_line(json!({
+                    "type":"progress","processed":self.files,"total":0,"bytesCopied":MAX_BYTES-self.bytes
+                })));
+                self.last = std::time::Instant::now();
+            }
+        }
+        Ok(())
+    }
     fn entry(&mut self) -> io::Result<()> {
+        self.checkpoint(false)?;
         if self.entries == 0 { return Err(invalid("archive entry limit exceeded")); }
         self.entries -= 1;
         Ok(())
@@ -60,15 +81,31 @@ impl Budget {
     fn copy(&mut self, input: &mut impl Read, output: &mut impl io::Write, expected: Option<u64>) -> io::Result<()> {
         if expected.is_some_and(|n| n > self.bytes) { return Err(invalid("archive size limit exceeded")); }
         let cap = expected.unwrap_or(self.bytes).min(self.bytes);
-        let n = io::copy(&mut input.take(cap.saturating_add(1)), output)?;
-        if n > self.bytes || expected.is_some_and(|len| len != n) { return Err(invalid("archive size mismatch or limit exceeded")); }
-        self.bytes -= n;
+        let mut input = input.take(cap.saturating_add(1));
+        let mut buffer = vec![0u8; 64 * 1024];
+        let mut n = 0u64;
+        loop {
+            self.checkpoint(false)?;
+            let count = match input.read(&mut buffer) {
+                Ok(count) => count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            };
+            if count == 0 { break; }
+            if count as u64 > self.bytes || n + count as u64 > cap {
+                return Err(invalid("archive size mismatch or limit exceeded"));
+            }
+            output.write_all(&buffer[..count])?;
+            n += count as u64;
+            self.bytes -= count as u64;
+        }
+        if expected.is_some_and(|len| len != n) { return Err(invalid("archive size mismatch")); }
         self.files += 1;
-        Ok(())
+        self.checkpoint(true)
     }
 }
 
-fn zip_item(zip: &mut ZipWriter<File>, mut file: File, name: &str, depth: usize, budget: &mut Budget) -> io::Result<()> {
+fn zip_item(zip: &mut ZipWriter<File>, mut file: File, name: &str, depth: usize, budget: &mut Budget<'_>) -> io::Result<()> {
     if depth > 128 { return Err(invalid("archive directory depth exceeded")); }
     budget.entry()?;
     let meta = file.metadata()?;
@@ -98,13 +135,15 @@ fn zip_item(zip: &mut ZipWriter<File>, mut file: File, name: &str, depth: usize,
 
 #[derive(Deserialize)]
 pub struct CompressReq { sources: Vec<String>, target: String }
-fn compress_sync(state: FsState, req: CompressReq) -> io::Result<Value> {
+fn compress_sync(state: FsState, req: CompressReq, sender: Option<&ProgressSender>) -> io::Result<Value> {
+    check_connected(sender)?;
     if req.sources.is_empty() || req.sources.len() > 1000 { return Err(invalid("invalid archive source count")); }
     let target = if req.target.to_lowercase().ends_with(".zip") { req.target } else { format!("{}.zip", req.target) };
     let (dest, shown, name) = parent_and_name(&state.projects_dir, Path::new(&target))?;
     let mut sources = Vec::new();
     let mut names = HashSet::new();
     for source in req.sources {
+        check_connected(sender)?;
         let (file, name) = open_source(&state.projects_dir, Path::new(&source))?;
         let label = name.to_str().map_err(|_| invalid("non-UTF8 archive name"))?.to_owned();
         if label.contains('\\') || !names.insert(label.clone()) { return Err(invalid("duplicate or invalid archive root name")); }
@@ -114,16 +153,19 @@ fn compress_sync(state: FsState, req: CompressReq) -> io::Result<Value> {
     let stage = Stage::new(&dest)?;
     let output = open_at(&stage.dir, OsStr::new("archive"), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600)?;
     let mut zip = ZipWriter::new(output);
-    let mut budget = Budget::new();
+    let mut budget = Budget::new(sender);
+    budget.checkpoint(true)?;
     for (file, label) in sources { zip_item(&mut zip, file, &label, 0, &mut budget)?; }
+    budget.checkpoint(true)?;
     let output = zip.finish().map_err(zip_error)?;
     output.sync_all()?;
     let size = output.metadata()?.len();
+    budget.checkpoint(true)?;
     let name = publish_unique(&stage.dir, &CString::new("archive").unwrap(), &dest, &name)?;
     Ok(json!({"success": true, "path": shown.join(OsStr::from_bytes(name.as_bytes())).to_string_lossy(), "files": budget.files, "size": size}))
 }
-pub async fn compress(State(state): State<FsState>, Json(req): Json<CompressReq>) -> Response {
-    result_response(tokio::task::spawn_blocking(move || compress_sync(state, req)).await.map_err(|e| io::Error::other(e.to_string())).and_then(|r| r))
+pub async fn compress(State(state): State<FsState>, headers: HeaderMap, Json(req): Json<CompressReq>) -> Response {
+    progress_job(headers, move |sender| compress_sync(state, req, sender)).await
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -160,7 +202,7 @@ fn ensure_dir(parent: &File, name: &OsStr) -> io::Result<File> {
     }
     open_at(parent, name, libc::O_RDONLY | libc::O_DIRECTORY, 0)
 }
-fn unpack_item(root: &File, name: &Path, is_dir: bool, reader: &mut impl Read, size: Option<u64>, budget: &mut Budget) -> io::Result<()> {
+fn unpack_item(root: &File, name: &Path, is_dir: bool, reader: &mut impl Read, size: Option<u64>, budget: &mut Budget<'_>) -> io::Result<()> {
     budget.entry()?;
     let path = relative_name(name)?;
     if path.as_os_str().is_empty() { return if is_dir { Ok(()) } else { Err(invalid("empty archive entry")) }; }
@@ -177,7 +219,7 @@ fn unpack_item(root: &File, name: &Path, is_dir: bool, reader: &mut impl Read, s
     }
     Ok(())
 }
-fn unpack_tar(root: &File, reader: impl Read, budget: &mut Budget) -> io::Result<()> {
+fn unpack_tar(root: &File, reader: impl Read, budget: &mut Budget<'_>) -> io::Result<()> {
     // Cap decompressed headers and padding as well as regular file content.
     let mut archive = Archive::new(reader.take(MAX_BYTES + (256 << 20)));
     for entry in archive.entries()? {
@@ -199,7 +241,8 @@ pub struct ExtractReq {
     #[serde(default)]
     overwrite: bool,
 }
-fn extract_sync(state: FsState, req: ExtractReq) -> io::Result<Value> {
+fn extract_sync(state: FsState, req: ExtractReq, sender: Option<&ProgressSender>) -> io::Result<Value> {
+    check_connected(sender)?;
     if req.overwrite { return Err(invalid("archive overwrite is not supported; existing entries are preserved")); }
     let path = Path::new(&req.path);
     let (kind, stem) = kind(path)?;
@@ -211,7 +254,8 @@ fn extract_sync(state: FsState, req: ExtractReq) -> io::Result<Value> {
     let dest = open_directory(&state.projects_dir, &dest_path)?;
     let stage = Stage::new(&dest)?;
     let root = ensure_dir(&stage.dir, OsStr::new("payload"))?;
-    let mut budget = Budget::new();
+    let mut budget = Budget::new(sender);
+    budget.checkpoint(true)?;
     match kind {
         Kind::Zip => {
             let mut archive = ZipArchive::new(input).map_err(zip_error)?;
@@ -230,6 +274,7 @@ fn extract_sync(state: FsState, req: ExtractReq) -> io::Result<Value> {
         Kind::Tgz => unpack_tar(&root, GzDecoder::new(input), &mut budget)?,
         Kind::Gz => unpack_item(&root, Path::new(&stem), false, &mut GzDecoder::new(input), None, &mut budget)?,
     }
+    budget.checkpoint(true)?;
     let result_dir = if !explicit && kind != Kind::Gz {
         let name = c_name(OsStr::new(&stem))?;
         let name = publish_unique(&stage.dir, &CString::new("payload").unwrap(), &dest, &name)?;
@@ -240,6 +285,7 @@ fn extract_sync(state: FsState, req: ExtractReq) -> io::Result<Value> {
         let names: Vec<_> = fs::read_dir(format!("/proc/self/fd/{}", root.as_raw_fd()))?
             .map(|item| item.map(|e| e.file_name())).collect::<io::Result<_>>()?;
         for name in names {
+            budget.checkpoint(false)?;
             let name = c_name(&name)?;
             publish_unique(&root, &name, &dest, &name)?;
         }
@@ -247,8 +293,8 @@ fn extract_sync(state: FsState, req: ExtractReq) -> io::Result<Value> {
     };
     Ok(json!({"success": true, "targetDir": result_dir.to_string_lossy(), "files": budget.files}))
 }
-pub async fn extract(State(state): State<FsState>, Json(req): Json<ExtractReq>) -> Response {
-    result_response(tokio::task::spawn_blocking(move || extract_sync(state, req)).await.map_err(|e| io::Error::other(e.to_string())).and_then(|r| r))
+pub async fn extract(State(state): State<FsState>, headers: HeaderMap, Json(req): Json<ExtractReq>) -> Response {
+    progress_job(headers, move |sender| extract_sync(state, req, sender)).await
 }
 
 #[derive(Deserialize)]
@@ -292,6 +338,20 @@ pub async fn list(State(state): State<FsState>, Query(req): Query<ListQuery>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn archive_copy_stops_on_disconnect_and_enforces_limit() {
+        let (tx, rx) = tokio::sync::mpsc::channel(1);
+        drop(rx);
+        let mut budget = Budget::new(Some(&tx));
+        let mut out = Vec::new();
+        assert!(budget.copy(&mut &b"hello"[..], &mut out, Some(5)).is_err());
+        assert!(out.is_empty());
+
+        let mut budget = Budget::new(None);
+        budget.bytes = 3;
+        assert!(budget.copy(&mut &b"hello"[..], &mut out, None).is_err());
+        assert!(out.len() <= 3);
+    }
     #[test]
     fn reject_escape_paths() {
         assert!(relative_name(Path::new("../escape")).is_err());

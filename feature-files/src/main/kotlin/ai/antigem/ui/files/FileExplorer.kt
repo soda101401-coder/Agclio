@@ -445,6 +445,24 @@ fun FileExplorer(
         }
     }
 
+    fun rustFileProgress(target: ExplorerSide): Boolean =
+        target == ExplorerSide.BRIDGE && ai.antigem.data.local.RustPublicServices.active() &&
+            !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+
+    suspend fun fileProgress(): (FsTransferProgress) -> Unit {
+        val operation = currentCoroutineContext()[Job]
+        return { p ->
+            scope.launch {
+                if (busyTransferJob === operation && operation?.isActive == true) {
+                    val bytes = android.text.format.Formatter.formatShortFileSize(context, p.bytesCopied)
+                    val items = if (p.total > 0) p.processed.toString() + "/" + p.total
+                        else p.processed.toString() + " 项"
+                    busyTransferDetail = items + " · " + bytes
+                }
+            }
+        }
+    }
+
     fun runOp(label: String, op: suspend () -> FsResult, cancelable: Boolean = false, after: suspend (FsResult) -> Unit = {}) {
         if (busy != null) return
         scope.launch {
@@ -589,22 +607,10 @@ fun FileExplorer(
             val n = items.size
             val noun = if (n == 1) "\"${items.first().name}\"" else context.getString(R.string.workspace_file_items, n)
             val where = if (!across) "" else if (to == ExplorerSide.PHONE) context.getString(R.string.workspace_file_to_phone) else context.getString(R.string.workspace_file_to_bridge, bridgeTabName(context))
-            val streaming = !across && to == ExplorerSide.BRIDGE &&
-                ai.antigem.data.local.RustPublicServices.active() &&
-                !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+            val streaming = !across && rustFileProgress(to)
             runOp(if (move) context.getString(R.string.workspace_file_moving, noun, where) else context.getString(R.string.workspace_file_copying, noun, where), {
                 if (across) CrossTransfer.run(from, items, dest, move, policy ?: ConflictPolicy.RENAME) { busyProgress = it }
-                else if (streaming) {
-                    val operation = currentCoroutineContext()[Job]
-                    FileExplorerApi.transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME) { p ->
-                        scope.launch {
-                            if (busyTransferJob === operation && operation?.isActive == true) {
-                                val bytes = android.text.format.Formatter.formatShortFileSize(context, p.bytesCopied)
-                                busyTransferDetail = p.processed.toString() + "/" + p.total + " · " + bytes
-                            }
-                        }
-                    }
-                }
+                else if (streaming) FileExplorerApi.transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME, fileProgress())
                 else ExplorerSource.of(to).transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME)
             }, cancelable = streaming) { r ->
                 if (r.ok) {
@@ -637,7 +643,12 @@ fun FileExplorer(
     }
 
     fun extract(e: ExplorerEntry, targetDir: String?) {
-        runOp(context.getString(R.string.workspace_file_extracting, e.name), { src().extract(e.path, targetDir) }) { r ->
+        val source = src()
+        val streaming = rustFileProgress(side)
+        runOp(context.getString(R.string.workspace_file_extracting, e.name), {
+            if (streaming) FileExplorerApi.extract(e.path, targetDir, fileProgress())
+            else source.extract(e.path, targetDir)
+        }, cancelable = streaming) { r ->
             val extractedPath = r.path
             if (r.ok && extractedPath != null) {
                 val res = snackbar.showSnackbar(context.getString(R.string.workspace_file_extracted, r.count), actionLabel = context.getString(R.string.workspace_file_snackbar_open), withDismissAction = true, duration = SnackbarDuration.Long)
@@ -1273,7 +1284,13 @@ fun FileExplorer(
             helper = stringResource(R.string.workspace_file_archive_saved_location, folderName),
             onConfirm = { name ->
                 compressTargets = null
-                runOp(context.getString(R.string.workspace_file_compressing), { src().compress(targets.map { it.path }, "$path/$name") }) { r ->
+                val source = src()
+                val destination = "$path/$name"
+                val streaming = rustFileProgress(side)
+                runOp(context.getString(R.string.workspace_file_compressing), {
+                    if (streaming) FileExplorerApi.compress(targets.map { it.path }, destination, fileProgress())
+                    else source.compress(targets.map { it.path }, destination)
+                }, cancelable = streaming) { r ->
                     if (r.ok) snack(context.getString(R.string.workspace_file_archive_created, r.path?.substringAfterLast('/') ?: name, r.count))
                 }
                 null

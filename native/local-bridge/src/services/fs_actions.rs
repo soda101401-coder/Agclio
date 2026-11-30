@@ -306,13 +306,13 @@ fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes
 // The existing JSON contract remains available to clone publication and older clients.
 // NDJSON is opt-in; dropping its response closes the bounded channel and the
 // blocking worker cooperatively stops before the next chunk or publication.
-type ProgressSender = tokio::sync::mpsc::Sender<Vec<u8>>;
-fn event_line(value: serde_json::Value) -> Vec<u8> {
+pub(super) type ProgressSender = tokio::sync::mpsc::Sender<Vec<u8>>;
+pub(super) fn event_line(value: serde_json::Value) -> Vec<u8> {
     let mut line = value.to_string().into_bytes();
     line.push(b'\n');
     line
 }
-fn check_connected(sender: Option<&ProgressSender>) -> io::Result<()> {
+pub(super) fn check_connected(sender: Option<&ProgressSender>) -> io::Result<()> {
     if sender.is_some_and(|sender| sender.is_closed()) {
         Err(io::Error::new(io::ErrorKind::Interrupted, "transfer cancelled"))
     } else { Ok(()) }
@@ -364,14 +364,21 @@ pub async fn transfer(State(state): State<FsState>, headers: HeaderMap, Json(req
     if req.sources.is_empty() || req.sources.len() > 1000 || !matches!(req.conflict.as_str(), "rename" | "skip" | "overwrite") {
         return result_response(Err(bad("invalid transfer request")));
     }
+    progress_job(headers, move |sender| transfer_sync(state, req, sender)).await
+}
+
+/// Run blocking filesystem work with the existing JSON or negotiated NDJSON
+/// response. A dropped stream closes the bounded channel.
+pub(super) async fn progress_job(headers: HeaderMap,
+    job: impl FnOnce(Option<&ProgressSender>) -> io::Result<serde_json::Value> + Send + 'static) -> Response {
     let streaming = headers.get(header::ACCEPT).and_then(|v|v.to_str().ok()) == Some("application/x-ndjson");
     if !streaming {
-        let result = tokio::task::spawn_blocking(move || transfer_sync(state, req, None)).await;
+        let result = tokio::task::spawn_blocking(move || job(None)).await;
         return result_response(result.map_err(|e| io::Error::other(e.to_string())).and_then(|v| v));
     }
     let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(8);
     tokio::task::spawn_blocking(move || {
-        let result = transfer_sync(state, req, Some(&tx))
+        let result = job(Some(&tx))
             .unwrap_or_else(|error| json!({"success":false,"error":error.to_string()}));
         let _ = tx.blocking_send(event_line(json!({"type":"result","result":result})));
     });

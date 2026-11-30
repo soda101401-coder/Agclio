@@ -111,7 +111,7 @@ object FileExplorerApi {
                     ai.antigem.data.local.RustPublicServices.ExplorerRequest::class.java,
                     ai.antigem.data.local.RustPublicServices.ExplorerRequest).build()
                 ai.antigem.data.local.RustPublicServices.route(request)?.let { return@addInterceptor chain.proceed(it) }
-                if (request.url.encodedPath == "/api/fs/transfer" &&
+                if (request.url.encodedPath in setOf("/api/fs/transfer", "/api/fs/compress", "/api/fs/extract") &&
                     request.header("Accept") == "application/x-ndjson") {
                     throw java.io.IOException("运行环境已切换，取消本地文件传输。")
                 }
@@ -253,10 +253,17 @@ object FileExplorerApi {
         if (onProgress == null) {
             return post("/api/fs/transfer", payload).let { (c, o) -> batch(c, o, sources.size) }
         }
+        return progressOperation("/api/fs/transfer", payload, onProgress) { c, o -> batch(c, o, sources.size) }
+    }
+
+    private suspend fun progressOperation(
+        path: String, payload: JSONObject, onProgress: (FsTransferProgress) -> Unit,
+        decode: (Int, JSONObject?) -> FsResult
+    ): FsResult {
         if (!ai.antigem.data.local.RustPublicServices.active() || AuthPreferences.isRemoteEndpoint()) {
-            return FsResult(false, error = "运行环境已切换，请重新发起传输。")
+            return FsResult(false, error = "运行环境已切换，请重新发起操作。")
         }
-        val request = Request.Builder().url(base + "/api/fs/transfer")
+        val request = Request.Builder().url(base + path)
             .header("Accept", "application/x-ndjson").post(payload.toString().toRequestBody(JSON)).build()
         val call = transferClient.newCall(request)
         return suspendCancellableCoroutine { cont ->
@@ -271,9 +278,9 @@ object FileExplorerApi {
                             val body = resp.body ?: throw java.io.IOException("文件传输未返回结果")
                             if (!resp.isSuccessful || body.contentType()?.subtype != "x-ndjson") {
                                 val raw = body.string()
-                                batch(resp.code, runCatching { JSONObject(raw) }.getOrElse {
+                                decode(resp.code, runCatching { JSONObject(raw) }.getOrElse {
                                     JSONObject().put("error", errorOf(resp.code, raw))
-                                }, sources.size)
+                                })
                             } else {
                                 val stream = body.source()
                                 var finalResult: FsResult? = null
@@ -284,7 +291,7 @@ object FileExplorerApi {
                                         "progress" -> onProgress(FsTransferProgress(
                                             event.getInt("processed"), event.getInt("total"), event.getLong("bytesCopied")))
                                         "result" -> {
-                                            finalResult = batch(resp.code, event.getJSONObject("result"), sources.size)
+                                            finalResult = decode(resp.code, event.getJSONObject("result"))
                                             break
                                         }
                                     }
@@ -304,13 +311,21 @@ object FileExplorerApi {
     suspend fun delete(paths: List<String>): FsResult =
         post("/api/fs/delete", JSONObject().put("paths", JSONArray(paths))).let { (c, o) -> batch(c, o, paths.size) }
 
-    suspend fun compress(sources: List<String>, target: String): FsResult =
-        post("/api/fs/compress", JSONObject().put("sources", JSONArray(sources)).put("target", target)).let { (c, o) -> simple(c, o) }
+    suspend fun compress(sources: List<String>, target: String,
+        onProgress: ((FsTransferProgress) -> Unit)? = null): FsResult {
+        val payload = JSONObject().put("sources", JSONArray(sources)).put("target", target)
+        return if (onProgress != null) progressOperation("/api/fs/compress", payload, onProgress, ::simple)
+        else post("/api/fs/compress", payload).let { (c, o) -> simple(c, o) }
+    }
 
-    suspend fun extract(path: String, targetDir: String? = null): FsResult {
-        val (c, o) = post("/api/fs/extract", JSONObject().put("path", path).put("targetDir", targetDir ?: ""))
-        return if (c == 200 && o?.optBoolean("success") == true) FsResult(true, o.optString("targetDir"), count = o.optInt("files"))
-        else FsResult(false, error = o?.err(c) ?: "解压失败")
+    suspend fun extract(path: String, targetDir: String? = null,
+        onProgress: ((FsTransferProgress) -> Unit)? = null): FsResult {
+        val payload = JSONObject().put("path", path).put("targetDir", targetDir ?: "")
+        fun decode(c: Int, o: JSONObject?): FsResult =
+            if (c == 200 && o?.optBoolean("success") == true) FsResult(true, o.optString("targetDir"), count = o.optInt("files"))
+            else FsResult(false, error = o?.err(c) ?: "解压失败")
+        return if (onProgress != null) progressOperation("/api/fs/extract", payload, onProgress, ::decode)
+        else post("/api/fs/extract", payload).let { (c, o) -> decode(c, o) }
     }
 
     suspend fun archiveEntries(path: String): Result<Pair<List<ArchiveEntry>, Boolean>> {
