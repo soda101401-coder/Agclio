@@ -49,7 +49,8 @@ fun AttachmentSelectorBottomSheet(
     onOpenWorkspace: (() -> Unit)? = null,
     onOpenSkills: (() -> Unit)? = null,
     onOpenMcp: (() -> Unit)? = null,
-    onOpenNativeCli: (() -> Unit)? = null
+    onOpenNativeCli: (() -> Unit)? = null,
+    onOpenNativeChildren: (() -> Unit)? = null
 ) {
     val reducedMotion = AntiGemDesign.reducedMotion
     val menuPadding = AntiGemDesign.spacing.sm
@@ -108,7 +109,7 @@ fun AttachmentSelectorBottomSheet(
                 AttachmentAction(stringResource(R.string.agclio_attachment_menu_gallery), DsRoundedIcons.Image, afterClose == null) { close { onPickImage() } }
                 AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
                 AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
-                if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null) {
+                if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null) {
                     DsHairlineDivider(modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs))
                 }
                 if (onOpenSkills != null) {
@@ -116,6 +117,9 @@ fun AttachmentSelectorBottomSheet(
                 }
                 if (onOpenMcp != null) {
                     AttachmentAction("MCP", DsRoundedIcons.Mcp, afterClose == null) { close { onOpenMcp() } }
+                }
+                if (onOpenNativeChildren != null) {
+                    AttachmentAction("子 Agent", DsRoundedIcons.Folder, afterClose == null) { close { onOpenNativeChildren() } }
                 }
                 if (onOpenNativeCli != null) {
                     AttachmentAction(stringResource(R.string.agclio_session_native_cli), DsRoundedIcons.Terminal, afterClose == null) {
