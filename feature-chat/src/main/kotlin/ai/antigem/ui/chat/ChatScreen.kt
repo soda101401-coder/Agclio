@@ -1329,6 +1329,12 @@ fun ChatScreen(
     val usesAppProject = paseoDraft && paseoConfig.mode == PaseoConnectionMode.AUTO
     val defaultPaseoWorkspace = paseoWorkspaces.firstOrNull { it.id == paseoSelection.workspaceId }
 
+    val reviewConversationId = currentConv?.id?.takeIf {
+        isAgyChat && !isReadOnlyChat && currentConv?.isCloud != true &&
+            systemConnectionState.isHubOnline && conversations.any { conv -> conv.id == it }
+    }
+    var nativeReviewOpen by remember(reviewConversationId, agyHubUrl) { mutableStateOf(false) }
+
     // Create the header outside the drawer content so each lambda captures only its own dependencies.
     val chatTopBar: @Composable () -> Unit = {
         ChatTopBar(
@@ -1364,6 +1370,7 @@ fun ChatScreen(
             contextState = activeContextState,
             sessionUsage = activeSessionUsage,
             reportedUsage = activeReportedUsage,
+            onOpenNativeReview = reviewConversationId?.let { { nativeReviewOpen = true } },
             onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
             enabledAgents = enabledAgents,
             newChatAgent = newChatAgent,
@@ -1519,6 +1526,9 @@ fun ChatScreen(
         LocalFileLinkHandler provides fileLinkHandler,
         androidx.compose.ui.platform.LocalUriHandler provides safeUriHandler
     ) {
+        if (nativeReviewOpen && reviewConversationId != null) {
+            AgyHubReviewDialog(reviewConversationId) { nativeReviewOpen = false }
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             ModalNavigationDrawer(
                 drawerState = drawerState,

@@ -180,6 +180,7 @@ internal fun ChatTopBar(
     contextState: ContextWindowState = ContextWindowState.EMPTY,
     sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
     reportedUsage: ai.antigem.domain.model.ReportedTokenUsage? = null,
+    onOpenNativeReview: (() -> Unit)? = null,
     onOpenLocalServerOutput: () -> Unit,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind> = emptySet(),
     newChatAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
@@ -609,6 +610,13 @@ internal fun ChatTopBar(
                         maxMenuWidth = 380.dp,
                         belowAnchor = true
                     ) {
+                        onOpenNativeReview?.let { open ->
+                            ai.antigem.ui.designsystem.DsSettingsRow(title = "原生会话变更",
+                                icon = DsRoundedIcons.Diff, showChevron = true, onClick = {
+                                    onDismissSessionStats()
+                                    open()
+                                })
+                        }
                         ChatTelemetryContent(
                             conversation = currentConv,
                             messages = messages,
