@@ -1152,16 +1152,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     private fun backendOf(agent: AgentKind?): ai.antigem.data.agent.AgentChatBackend = backendRegistry.backendOf(agent)
 
+    private fun checkpointKey(conversation: Conversation, message: ChatMessage): String? =
+        if (conversation.acpProvider != null) message.checkpointKey else backendOf(conversation.agent).checkpointKey(message)
+
+    private data class CheckpointLookup(val workspaceUri: String?, val keys: Set<String>, val changes: Int, val storage: String)
+
     /** Project checkpoints of the open chat's messages, by message id (empty while checkpoints are off). */
     val messageCheckpoints: StateFlow<Map<String, ai.antigem.data.checkpoint.CheckpointSummary>> =
-        combine(store.currentConversation, messages, ai.antigem.data.checkpoint.ProjectCheckpoints.byKey) { conv, msgs, byKey ->
-            if (conv == null || byKey.isEmpty()) emptyMap()
+        combine(store.currentConversation, messages, ai.antigem.data.checkpoint.ProjectCheckpoints.byKey, ai.antigem.data.checkpoint.ProjectCheckpoints.settings) { conv, msgs, byKey, settings ->
+            if (conv == null || conv.isCloud || conv.paseo || settings?.isOn != true || byKey.isEmpty()) emptyMap()
             else {
-                val backend = backendOf(conv.agent)
+                val storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope()
                 buildMap {
                     for (m in msgs) {
                         if (m.role != MessageRole.USER) continue
-                        val cp = backend.checkpointKey(m)?.let { byKey[it] } ?: continue
+                        val cp = checkpointKey(conv, m)?.let { byKey[it] }?.takeIf { it.storageScope == storage } ?: continue
                         put(m.id, cp)
                     }
                 }
@@ -1177,24 +1182,40 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     init {
-        // the open chat's checkpoints are looked up whenever its messages (or the checkpoints) change
+        // Re-read settings on an actual storage selection change, including remote connections.
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(RuntimeEnvironments.observeCurrent(getApplication<Application>()), authPreferences.observeRemoteMode(),
+                authPreferences.agyBridgeHttpUrl, authPreferences.agyHubUrl) { _, _, _, _ ->
+                ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope()
+            }.distinctUntilChanged().collectLatest { storage ->
+                ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings(storage)
+            }
+        }
+        viewModelScope.launch {
+            ai.antigem.data.checkpoint.ProjectCheckpoints.turnFailures.collect { failure ->
+                if (failure.chatId == store.currentConversation.value?.id &&
+                    failure.storage == ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope()) {
+                    ai.antigem.ui.components.AppToastHelper.showToast("检查点未确认创建：${failure.message}", ai.antigem.ui.components.ChatToastType.ERROR)
+                }
+            }
+        }
+        // The open chat is looked up whenever its messages or snapshots change.
         viewModelScope.launch(Dispatchers.Default) {
-            ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings()
             combine(
                 store.currentConversation, messages,
                 ai.antigem.data.checkpoint.ProjectCheckpoints.settings,
                 ai.antigem.data.checkpoint.ProjectCheckpoints.changes
             ) { conv, msgs, settings, changes ->
-                if (conv == null || conv.isCloud || settings?.isOn != true) null
+                if (conv == null || conv.isCloud || conv.paseo || settings?.isOn != true) null
                 else {
-                    val backend = backendOf(conv.agent)
-                    Triple(conv.workspaceUri, msgs.mapNotNullTo(LinkedHashSet()) { m -> m.takeIf { it.role == MessageRole.USER }?.let { backend.checkpointKey(it) } }, changes)
+                    val storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope()
+                    CheckpointLookup(conv.workspaceUri, msgs.mapNotNullTo(LinkedHashSet()) { m -> m.takeIf { it.role == MessageRole.USER }?.let { checkpointKey(conv, it) } }, changes, storage)
                 }
             }.distinctUntilChanged().collectLatest { req ->
                 if (req == null) return@collectLatest
                 delay(300)
-                ai.antigem.data.checkpoint.ProjectCheckpoints.warm(req.first)
-                if (req.second.isNotEmpty()) ai.antigem.data.checkpoint.ProjectCheckpoints.lookup(req.first, req.second)
+                ai.antigem.data.checkpoint.ProjectCheckpoints.warm(req.workspaceUri, req.storage)
+                if (req.keys.isNotEmpty()) ai.antigem.data.checkpoint.ProjectCheckpoints.lookup(req.workspaceUri, req.keys, req.storage)
             }
         }
     }
