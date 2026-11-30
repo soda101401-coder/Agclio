@@ -41,6 +41,8 @@ jobs:
           java-version: '21'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Prepare Android SDK
         run: |
           set -euo pipefail
@@ -70,9 +72,13 @@ jobs:
         id: kotlin
         if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}
         run: ./gradlew :app:compileDebugKotlin --console=plain --max-workers=2
-      - name: Cache Rust workspace compiler inputs
+      - name: Repeat successful Kotlin compilation without changes
+        if: ${{ !cancelled() && steps.kotlin.outcome == 'success' }}
+        run: ./gradlew :app:compileDebugKotlin --console=plain --max-workers=2
+      - name: Restore Rust workspace compiler inputs
+        id: rust-cache
         if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -89,6 +95,15 @@ jobs:
           rustup show active-toolchain
           cargo metadata --locked --no-deps --format-version 1 --manifest-path native/Cargo.toml > "$RUNNER_TEMP/core-metadata.json"
           cargo check --locked --workspace --manifest-path native/Cargo.toml --jobs 2
+      - name: Save successful Rust workspace check
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
       - name: Report cloud verification result
         if: always()
         env:
