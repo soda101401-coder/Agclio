@@ -36,7 +36,7 @@ class AgyAudioService {
             audio_data = bytes,
             metadata = Metadata()
         )
-        AgyLanguageService.GetTranscription().executeSafely(req).map { res ->
+        withAgyHubAccount(hubUrl) { it.GetTranscription().execute(req) }.map { res ->
             res.transcribed_text
         }
     }
@@ -57,7 +57,7 @@ class AgyAudioService {
             post_cursor_text = postCursorText,
             mime_type = mimeType
         )
-        return AgyLanguageService.StreamAudioTranscription().asFlowSafely(req)
+        return boundAgyHubStream(hubUrl, req) { it.StreamAudioTranscription() }
     }
 
     /**
@@ -75,7 +75,7 @@ class AgyAudioService {
             data_ = bytes,
             sequence_number = sequenceNumber.toInt()
         )
-        AgyLanguageService.SendAudioChunk().executeSafely(req).map { }
+        withAgyHubAccount(hubUrl) { it.SendAudioChunk().execute(req); Unit }
     }
 
     /**
@@ -86,6 +86,6 @@ class AgyAudioService {
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val req = EndAudioSessionRequest(session_id = sessionId)
-        AgyLanguageService.EndAudioSession().executeSafely(req).map { }
+        withAgyHubAccount(hubUrl) { it.EndAudioSession().execute(req); Unit }
     }
 }

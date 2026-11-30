@@ -261,3 +261,5 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 - 参考 https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html 和 https://github.com/rclone/rclone/blob/master/docs/content/docs.md 。未构建、未运行测试。
 
 - 复核补充：项目注册原 `shared_project_path` 引用改为共享目录描述符校验；模板在私有 Stage 内完整写入并同步后以不覆盖的原子 rename 发布，登记失败时明确返回已创建路径，避免删除可能已经被 Agent 打开的项目。进度流请求环境发生切换时拒绝降级到旧 Go 写操作；迟到的进度只更新所属 UI Job。未构建、未运行测试。
+
+- Hub 非聊天流收口：会话摘要、Jetbox 全局状态、项目发现及音频转写使用同一账户/实例绑定 Wire transport；项目发现与后续 ReadProjects 共用同一绑定，保留旧项目 ID 兼容回退，不跨账户重建请求。摘要注解缓存附原流的身份校验，取消异常向上传播；项目、媒体及音频 unary 使用账户绑定。暂留旧兼容 getter 供其余云端及认证调用，未构建、未运行测试。

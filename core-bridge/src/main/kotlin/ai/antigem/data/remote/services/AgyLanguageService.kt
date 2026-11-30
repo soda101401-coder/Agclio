@@ -24,6 +24,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import java.io.IOException
@@ -47,10 +48,10 @@ private fun boundHubEndpoint(value: String) =
 /** Bound unary RPCs target the selected Hub only, never an ACP process.
  * Bind URL, bridge status token and headers per operation. The remaining compatibility getter also binds its selected endpoint per call.
  */
-internal suspend fun <T> withAgyHub(hubUrl: String, block: (LanguageServerServiceClient) -> T): Result<T> =
+internal suspend fun <T> withAgyHub(hubUrl: String, block: suspend (LanguageServerServiceClient) -> T): Result<T> =
     withAgyHubTimeout(hubUrl, 25, block = block)
 
-suspend fun <T> withAgyHubAccount(hubUrl: String, block: (LanguageServerServiceClient) -> T): Result<T> =
+suspend fun <T> withAgyHubAccount(hubUrl: String, block: suspend (LanguageServerServiceClient) -> T): Result<T> =
     withAgyHubTimeout(hubUrl, 25, strictAccount = true, block = block)
 
 private class BoundAgyHub(
@@ -111,7 +112,7 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
 
 internal suspend fun <T> withAgyHubTimeout(hubUrl: String, seconds: Long,
     strictAccount: Boolean = false,
-    block: (LanguageServerServiceClient) -> T): Result<T> = withContext(Dispatchers.IO) {
+    block: suspend (LanguageServerServiceClient) -> T): Result<T> = withContext(Dispatchers.IO) {
     try {
         val bound = openBoundAgyHub(hubUrl, seconds, strictAccount)
         try {
@@ -123,15 +124,37 @@ internal suspend fun <T> withAgyHubTimeout(hubUrl: String, seconds: Long,
       catch (failure: Exception) { Result.failure(IllegalStateException("Hub 请求未获确认。", failure)) }
 }
 
+/** Read one native stream frame inside an already bound unary transaction.
+ * The caller owns the binding and verifies it before any subsequent RPC. */
+internal suspend fun <Req : Any, Resp : Any> GrpcStreamingCall<Req, Resp>.firstHubFrame(
+    request: Req, timeoutMs: Long = 5000L,
+): Resp? = kotlinx.coroutines.coroutineScope {
+    val (requests, responses) = executeIn(this)
+    try {
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            requests.send(request)
+            requests.close()
+            val result = responses.receiveCatching()
+            result.exceptionOrNull()?.let { throw it }
+            result.getOrNull()
+        }
+    } finally {
+        requests.close()
+        responses.cancel()
+    }
+}
+
 /** A scoped server-stream. No automatic replay or reconnection; changes to
  * endpoint, account, or host generation cancel an otherwise idle stream. */
 internal fun <Req : Any, Resp : Any> boundAgyHubStream(
     hubUrl: String, request: Req,
+    onBinding: ((() -> Unit) -> Unit)? = null,
     open: (LanguageServerServiceClient) -> GrpcStreamingCall<Req, Resp>,
 ): Flow<Resp> = kotlinx.coroutines.flow.channelFlow {
     val bound = openBoundAgyHub(hubUrl, 0, strictAccount = true)
     try {
         bound.verify()
+        onBinding?.invoke(bound.verify)
         val (requests, responses) = open(bound.client).executeIn(this)
         val guard = launch {
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
@@ -152,7 +175,7 @@ internal fun <Req : Any, Resp : Any> boundAgyHubStream(
             responses.cancel()
         }
     } finally { bound.pool.evictAll() }
-}.flowOn(Dispatchers.IO)
+}.buffer(0).flowOn(Dispatchers.IO)
 
 /**
  * Domain error model for AGY Language Server gRPC calls.

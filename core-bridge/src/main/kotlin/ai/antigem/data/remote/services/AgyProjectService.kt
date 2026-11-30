@@ -58,7 +58,7 @@ class AgyProjectService {
     suspend fun fetchAllSkills(hubUrl: String = AuthPreferences.currentHubUrl): Result<List<SkillItem>> =
         withContext(Dispatchers.IO) {
             val req = GetAllSkillsRequest()
-            withAgyHub(hubUrl) { it.GetAllSkills().execute(req) }.map { res ->
+            withAgyHubAccount(hubUrl) { it.GetAllSkills().execute(req) }.map { res ->
                 res.skills.mapNotNull { spec ->
                     if (spec.name.isNotBlank()) {
                         SkillItem(
@@ -87,7 +87,7 @@ class AgyProjectService {
             "file://$uri"
         }
         val req = ReadFileRequest(uri = formattedUri)
-        AgyLanguageService.ReadFile().executeSafely(req).map { res ->
+        withAgyHubAccount(hubUrl) { it.ReadFile().execute(req) }.map { res ->
             res.content.base64()
         }
     }
@@ -113,7 +113,7 @@ class AgyProjectService {
                 thumbnail = thumbBytes
             )
         )
-        AgyLanguageService.SaveMediaAsArtifact().executeSafely(req).map { res ->
+        withAgyHubAccount(hubUrl) { it.SaveMediaAsArtifact().execute(req) }.map { res ->
             res.uri
         }
     }
@@ -126,7 +126,7 @@ class AgyProjectService {
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val req = DeleteMediaArtifactRequest(uri = uri)
-        AgyLanguageService.DeleteMediaArtifact().executeSafely(req).map { }
+        withAgyHubAccount(hubUrl) { it.DeleteMediaArtifact().execute(req); Unit }
     }
 
     /**
@@ -137,8 +137,7 @@ class AgyProjectService {
         withContext(Dispatchers.IO) {
             try {
                 val update = withTimeoutOrNull(5000L) {
-                    AgyLanguageService.JetboxSubscribeToState()
-                        .asFlowSafely(JetboxSubscribeToStateRequest())
+                    boundAgyHubStream(hubUrl, JetboxSubscribeToStateRequest()) { it.JetboxSubscribeToState() }
                         .firstOrNull()
                 } ?: return@withContext Result.failure(Exception("JetboxSubscribeToState timeout"))
 
@@ -171,6 +170,8 @@ class AgyProjectService {
                         )
                     )
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "fetchGlobalUserSettings failed: ${e.message}")
                 Result.failure(e)
@@ -212,7 +213,7 @@ class AgyProjectService {
         val req = JetboxWriteStateRequest(
             user_config = UserConfig(user_settings = userSettings)
         )
-        AgyLanguageService.JetboxWriteState().executeSafely(req).map { }
+        withAgyHubAccount(hubUrl) { it.JetboxWriteState().execute(req); Unit }
     }
 
     /**
@@ -221,23 +222,13 @@ class AgyProjectService {
     suspend fun fetchAllProjects(hubUrl: String = AuthPreferences.currentHubUrl): Result<List<ProjectItem>> =
         withContext(Dispatchers.IO) {
             try {
-                val update = withTimeoutOrNull(5000L) {
-                    AgyLanguageService.ProjectUpdatesStream()
-                        .asFlowSafely(ProjectUpdatesStreamRequest())
-                        .firstOrNull()
-                }
-
-                val projectIds = update?.project_list?.project_ids?.ifEmpty {
-                    listOf("default-cli-project", "outside-of-project")
-                } ?: listOf("default-cli-project", "outside-of-project")
-
-                val req = ReadProjectsRequest(ids = projectIds)
-                val readRes = AgyLanguageService.ReadProjects().executeSafely(req)
-                if (readRes.isFailure) {
-                    return@withContext Result.failure(readRes.exceptionOrNull() ?: Exception("ReadProjects failed"))
-                }
-
-                val projects = readRes.getOrThrow().projects
+                val projects = withAgyHubAccount(hubUrl) { client ->
+                    val update = client.ProjectUpdatesStream().firstHubFrame(ProjectUpdatesStreamRequest())
+                    val projectIds = update?.project_list?.project_ids?.ifEmpty {
+                        listOf("default-cli-project", "outside-of-project")
+                    } ?: listOf("default-cli-project", "outside-of-project")
+                    client.ReadProjects().execute(ReadProjectsRequest(ids = projectIds)).projects
+                }.getOrThrow()
                 val items = projects.map { p ->
                     val pid = p.id
                     val name = p.name.ifBlank { pid }
@@ -269,6 +260,8 @@ class AgyProjectService {
                 }
 
                 Result.success(items)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "fetchAllProjects error: ${e.message}")
                 Result.failure(e)
@@ -321,7 +314,7 @@ class AgyProjectService {
         )
 
         val req = UpdateProjectRequest(project = project)
-        AgyLanguageService.UpdateProject().executeSafely(req).map { }
+        withAgyHubAccount(hubUrl) { it.UpdateProject().execute(req); Unit }
     }
 
     private inline fun <reified T : Enum<T>> safeValueOf(name: String): T? =
