@@ -632,12 +632,81 @@ else:
     print("Native remote Claude lifecycle passed")
 
 
+def remote_opencode_lifecycle(binary, core):
+    """Real Runtime-owned native server transport with a deterministic CLI fixture."""
+    import time
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        token = root / "token"
+        token.write_text("Abcd01234567")
+        token.chmod(0o600)
+        cli = root / "opencode"
+        cli.write_text("#!" + sys.executable + "\n" + '''import base64, json, os, sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+assert sys.argv[1:4] == ["serve", "--hostname", "127.0.0.1"]
+port = int(sys.argv[5])
+secret = os.environ["OPENCODE_PASSWORD"]
+assert secret == os.environ["OPENCODE_SERVER_PASSWORD"]
+assert os.environ["OPENCODE_DISABLE_AUTOUPDATE"] == "1"
+expected = "Basic " + base64.b64encode(("opencode:" + secret).encode()).decode()
+class API(BaseHTTPRequestHandler):
+    def log_message(self, *_): pass
+    def do_GET(self):
+        if self.headers.get("Authorization") != expected:
+            self.send_response(401)
+            self.end_headers()
+            return
+        if self.path == "/api/fixture/exit":
+            os._exit(0)
+        result = json.dumps({"version":"2.1.3","pid":os.getpid(),"urls":[],"paths":{}}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(result)))
+        self.end_headers()
+        self.wfile.write(result)
+ThreadingHTTPServer(("127.0.0.1", port), API).serve_forever()
+''')
+        cli.chmod(0o700)
+        auth = {"X-AgABCD01234567_9QX": "1"}
+        for unexpected_exit in (False, True):
+            with start(binary, "--server-managed", "--token-file", str(token),
+                       "--home-dir", directory, "--opencode-stdio", core, str(cli),
+                       env=dict(os.environ, HOME=directory)) as (port, process):
+                assert request(port, "/api/opencode/status")[0] == 401
+                caps = json.loads(request(port, "/api/status", auth)[2])["capabilities"]
+                assert "opencode-owned-v1" in caps
+                code, _, raw = request(port, "/api/opencode/status", auth)
+                assert code == 200 and json.loads(raw)["running"]
+                code, _, raw = request(port, "/api/opencode/x/info", auth)
+                assert code == 200
+                pid = json.loads(raw)["pid"]
+                if unexpected_exit:
+                    assert request(port, "/api/opencode/x/fixture/exit", auth)[0] == 502
+                    for _ in range(40):
+                        if request(port, "/api/opencode/status", auth)[0] == 503:
+                            break
+                        time.sleep(0.1)
+                    else:
+                        raise AssertionError("OpenCode proxy did not retire")
+                    assert process.poll() is None
+                assert request(port, "/api/shutdown", auth, "POST")[0] == 200
+                assert process.wait(timeout=5) == 0
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    pass
+                else:
+                    raise AssertionError("OpenCode child was not reaped")
+    print("Native remote OpenCode lifecycle passed")
+
+
 if __name__ == "__main__":
     main(sys.argv[1])
     server_managed_lifecycle(sys.argv[1])
     if len(sys.argv) >= 3:
         host_codex_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         remote_claude_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
+        remote_opencode_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
     if len(sys.argv) == 4:
         direct_codex(sys.argv[1], sys.argv[2], sys.argv[3])
         direct_codex_exit(sys.argv[1], sys.argv[2])

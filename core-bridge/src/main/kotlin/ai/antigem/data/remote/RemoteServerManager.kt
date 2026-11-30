@@ -505,7 +505,7 @@ object RemoteServerManager {
         usesManagedRustCodex(context) && AuthPreferences.getInstance(context)
             .getRemoteCodexBinSync().trim().let { it.isBlank() || it == DEFAULT_CODEX_BIN }
 
-    /** Restart the fixed-plan Rust Codex service through its existing SSH owner. */
+    /** Restart the shared fixed-plan Rust service through its existing SSH owner. */
     suspend fun restartManagedRustServer(context: Context) = opLock.withLock {
         withContext(Dispatchers.IO) {
             check(AuthPreferences.isRemoteEndpoint() && isRemote && rustSelected(context)) { "当前未选择 SSH Rust 服务。" }
