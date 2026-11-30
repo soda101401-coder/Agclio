@@ -40,5 +40,4 @@
     <string name="shared_tools_online_note">Recent compatible publisher releases. Older releases may no longer receive security updates.</string>
     <string name="shared_tools_online_installed">Installed</string>
     <string name="shared_tools_no_online_versions">No compatible versions returned</string>
-    <string name="shared_tools_retry">Retry reading</string>
 </resources>
