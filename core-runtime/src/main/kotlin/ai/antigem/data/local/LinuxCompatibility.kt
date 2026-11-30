@@ -14,7 +14,17 @@ internal object LinuxCompatibility {
     )
     private data class Stamp(val path: String, val length: Long, val modified: Long)
 
-    private val environmentModes = ConcurrentHashMap<Key, Boolean>()
+    enum class HardLinks { UNKNOWN, AVAILABLE, UNAVAILABLE }
+    data class ProotCapabilities(val compatibilityMode: Boolean, val hardLinks: HardLinks)
+    private val environmentModes = ConcurrentHashMap<Key, ProotCapabilities>()
+    fun prootCapabilities(root: File, executor: File, loader: File): ProotCapabilities? =
+        environmentModes[key(root, File(root, "etc/os-release"), File(root, "usr/bin/env"), executor, loader)]
+
+    internal fun hardLinkResult(output: String): HardLinks = when {
+        output.lineSequence().any { it == "hardlink=available" } -> HardLinks.AVAILABLE
+        output.lineSequence().any { it == "hardlink=unavailable" } -> HardLinks.UNAVAILABLE
+        else -> HardLinks.UNKNOWN
+    }
     private data class NodeResult(val flags: Map<String, String>?)
     private val nodeModes = ConcurrentHashMap<Key, NodeResult>()
 
@@ -32,16 +42,25 @@ internal object LinuxCompatibility {
                 d=${'$'}(mktemp -d /tmp/agclio-probe.XXXXXX)
                 trap 'rm -rf "${'$'}d"' EXIT
                 (printf agclio > "${'$'}d/marker") & wait "${'$'}!"
-                if ! ln "${'$'}d/marker" "${'$'}d/link" 2>/dev/null; then
+                if ln "${'$'}d/marker" "${'$'}d/link" 2>/dev/null &&
+                    printf changed > "${'$'}d/link" &&
+                    test "${'$'}(cat "${'$'}d/marker")" = changed; then
+                    printf '%s\n' 'hardlink=available'
+                else
                     printf '%s\n' 'hardlink=unavailable'
                 fi
+                printf agclio > "${'$'}d/marker"
                 mv "${'$'}d/marker" "${'$'}d/renamed"
                 test "${'$'}(cat "${'$'}d/renamed")" = agclio
             """.trimIndent())
-            if (passes(context, plan(false, argv))) false
-            else if (passes(context, plan(true, argv))) true
-            else error("PRoot could not run the Linux file and child-process probe")
-        }
+            val normal = probe(context, plan(false, argv))
+            if (normal != null) ProotCapabilities(false, hardLinkResult(normal))
+            else {
+                val compatible = probe(context, plan(true, argv))
+                    ?: error("PRoot could not run the Linux file and child-process probe")
+                ProotCapabilities(true, hardLinkResult(compatible))
+            }
+        }.compatibilityMode
     }
 
     fun nodeEnvironment(context: Context, root: File, executor: File, component: File, guest: String,
@@ -58,15 +77,17 @@ internal object LinuxCompatibility {
         }.flags.orEmpty()
     }
 
-    private fun passes(context: Context, plan: LocalPtyLaunch): Boolean {
+    private fun passes(context: Context, plan: LocalPtyLaunch): Boolean = probe(context, plan) != null
+
+    private fun probe(context: Context, plan: LocalPtyLaunch): String? {
         val handle = AndroidHostRuntime.startStdio(context, plan, true)
         val process = handle.process
         return try {
             process.outputStream.close()
-            if (!process.waitFor(8, TimeUnit.SECONDS)) return false
+            if (!process.waitFor(8, TimeUnit.SECONDS)) return null
             val output = process.inputStream.readNBytes(1024).decodeToString()
             if ("hardlink=unavailable" in output) Log.i("LinuxCompatibility", "Guest hard links are unavailable")
-            process.exitValue() == 0
+            output.takeIf { process.exitValue() == 0 }
         } finally {
             try {
                 if (process.isAlive) handle.terminateTree()

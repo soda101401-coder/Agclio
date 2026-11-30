@@ -445,6 +445,8 @@ object LinuxEnvironmentManager {
         val executable = checkNotNull(prootExecutable(context)) { "This command requires the packaged kernel-exec backend" }
         val loader = File(native, "libagclio_proot_loader.so")
 
+        LinuxSystemBindings.prepareGuestDevices(root)
+        val scratch = LinuxSystemBindings.executorScratch(context.cacheDir, requireNotNull(root.parentFile).name)
         val effectiveGuestEnv = if (compatibility && libc == RuntimeLibc.GLIBC && guestEnv["GLIBC_TUNABLES"] == null)
             guestEnv + ("GLIBC_TUNABLES" to "glibc.pthread.rseq=0")
         else guestEnv
@@ -464,7 +466,7 @@ object LinuxEnvironmentManager {
         }
         val environment = AndroidHostRuntime.environment(context) + mapOf(
             "PROOT_LOADER" to loader.absolutePath,
-            "PROOT_TMP_DIR" to context.cacheDir.absolutePath,
+            "PROOT_TMP_DIR" to scratch.absolutePath,
             "LD_LIBRARY_PATH" to native.absolutePath
         ) + if (compatibility) mapOf("PROOT_NO_SECCOMP" to "1") else emptyMap()
         return LocalPtyLaunch(executable.absolutePath, context.filesDir.absolutePath,

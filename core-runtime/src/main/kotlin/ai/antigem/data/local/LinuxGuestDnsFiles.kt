@@ -56,10 +56,12 @@ internal object LinuxGuestDnsFiles {
         return if (previous.startsWith(HEADER) && previous == actual) Result.MANAGED else Result.GUEST_OWNED
     }
 
-    private fun atomicWrite(path: Path, value: String) {
+    private fun atomicWrite(path: Path, value: String, guestReadable: Boolean = false) {
         val temp = Files.createTempFile(path.parent, ".agclio-dns-", ".tmp")
         try {
             Files.writeString(temp, value)
+            if (guestReadable) Files.setPosixFilePermissions(temp,
+                java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"))
             Files.move(temp, path, ATOMIC_MOVE, REPLACE_EXISTING)
         } finally { Files.deleteIfExists(temp) }
     }
@@ -77,7 +79,7 @@ internal object LinuxGuestDnsFiles {
         } else {
             if (previous == content) return Result.MANAGED
             if (ownership(root) != Result.MANAGED) return Result.GUEST_OWNED
-            atomicWrite(resolver, content)
+            atomicWrite(resolver, content, guestReadable = true)
         }
         // If the process stops between these writes the next run conservatively
         // treats the resolver as guest-owned, instead of overwriting unknown data.

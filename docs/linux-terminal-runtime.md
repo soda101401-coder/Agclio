@@ -71,3 +71,10 @@ Android 17 上按 Default / file-backed / PRoot 交替测量，各运行 10 次�
 采用 Horus 对 Guest 普通文件原子替换的思路，而非单文件 bind；固定 Crest 1ccad611c9c5156e3cdefcb3e2a569a01672fe47（Apache-2.0）的 src/path/path.c 前缀绑定与 tests/m11_proc.sh、m12_shm.sh、m14_dev.sh、m20_sysvipc.sh 表明现有执行器已含 proc/dev/IPC 适配，不额外覆盖其原生机制。跨绑定符号链接未验证，因此不依赖该行为。正在运行的旧单文件 bind 会话需重开；新会话由 libc 按其缓存行为重读 Guest 路径，不保证每个程序立刻刷新。网络回调暂与当前应用进程同寿命，第三阶段需绑定独立运行服务。Guest 同 UID 的并发修改不存在强隔离保证；原子写入不等于对任意 Guest 修改的 CAS。新增 LinuxGuestDnsFilesTest 测试源码（未运行）。修正 proc-compat 路径校验避免 Android /data/user/0 和 /data/data 等合法宿主别名被拒绝。
 
 尚未实现针对失效 systemd-resolved 链接的显式修复、完整 DNS 转发、网络验证状态及配置 UI；后续真机需覆盖 Wi-Fi/移动网络/VPN切换、离线恢复、IPv6、严格 Private DNS、用户手动 resolver 与旧会话迁移。
+
+### PRoot system paths and filesystem capability
+- Executor scratch is private and scoped to the installed environment under cache/lx. Guest tmp, run and shm paths are initialized only when absent; existing guest links are preserved. PRoot supplies fd/stdin/stdout/stderr links when missing. A shm directory does not establish IPC capability. Scratch cleanup must wait for all owning sessions; no live-session directory is deleted.
+- The startup probe checks that changing a hard link changes its original, and records that result separately from basic shell compatibility. The cache exposes the latest matching capability; package-manager validation and UI wiring remain pending. No implicit link2symlink migration.
+- Managed DNS replacements retain guest-readable permissions.
+- Termux PRoot 5.1.107.102 ([source](https://github.com/termux/proot/tree/52d65a4dc140ca554d241a1438ddd4f6b00c9813)) already contains child-event recovery, syscall compatibility and directory-FD handling for link2symlink. Horus uses 5.1.107.92; its patches must be compared individually rather than imported wholesale. Crest already has optional fake-id/link2symlink and built-in proc/dev emulation; do not duplicate these.
+- Static review and test sources only; build, tests, APK and device acceptance deferred.

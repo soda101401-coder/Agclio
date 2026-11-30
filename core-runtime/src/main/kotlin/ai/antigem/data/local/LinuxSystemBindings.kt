@@ -30,6 +30,57 @@ internal object LinuxSystemBindings {
         if (source.exists()) "${source.absolutePath}:/dev/$name" else null
     }
 
+    /** Host scratch directories are scoped to the installed environment. */
+    fun executorScratch(cache: File, environment: String): File = synchronized(lock) {
+        require(environment.matches(Regex("[a-zA-Z0-9_-]+")))
+        val base = File(cache, "lx")
+        val dir = File(base, environment)
+        for (entry in listOf(base, dir)) {
+            if (!Files.exists(entry.toPath(), NOFOLLOW_LINKS)) {
+                try { Files.createDirectory(entry.toPath()) }
+                catch (_: java.nio.file.FileAlreadyExistsException) { }
+            }
+            require(Files.isDirectory(entry.toPath(), NOFOLLOW_LINKS)) {
+                "Unsafe Linux executor scratch directory"
+            }
+            Files.setPosixFilePermissions(entry.toPath(),
+                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
+        }
+        dir
+    }
+
+    /** Fill only missing paths. Never follow or replace guest-created links. */
+    fun prepareGuestDevices(root: File) = synchronized(lock) {
+        require(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS))
+        fun directory(parent: File, name: String, permissions: String, sticky: Boolean = false): File {
+            val dir = File(parent, name)
+            if (!Files.exists(dir.toPath(), NOFOLLOW_LINKS)) {
+                try {
+                    Files.createDirectory(dir.toPath())
+                    Files.setPosixFilePermissions(dir.toPath(),
+                        java.nio.file.attribute.PosixFilePermissions.fromString(permissions))
+                    if (sticky) Files.setAttribute(dir.toPath(), "unix:mode", 1023)
+                } catch (_: java.nio.file.FileAlreadyExistsException) { }
+            }
+            return dir
+        }
+        directory(root, "tmp", "rwxrwxrwx", true)
+        directory(root, "run", "rwxr-xr-x")
+        val dev = directory(root, "dev", "rwxr-xr-x")
+        if (Files.isDirectory(dev.toPath(), NOFOLLOW_LINKS)) {
+            // A directory is not evidence that POSIX or System V IPC works.
+            directory(dev, "shm", "rwxrwxrwx", true)
+            for ((name, target) in mapOf("fd" to "../proc/self/fd", "stdin" to "fd/0",
+                "stdout" to "fd/1", "stderr" to "fd/2")) {
+                val path = File(dev, name).toPath()
+                if (!Files.exists(path, NOFOLLOW_LINKS)) {
+                    try { Files.createSymbolicLink(path, java.nio.file.Paths.get(target)) }
+                    catch (_: java.nio.file.FileAlreadyExistsException) { }
+                }
+            }
+        }
+    }
+
     private fun readable(file: File): Boolean = try {
         file.inputStream().use { it.read() >= 0 }
     } catch (_: IOException) {

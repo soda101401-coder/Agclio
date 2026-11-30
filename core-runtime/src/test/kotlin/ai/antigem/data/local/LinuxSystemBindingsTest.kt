@@ -52,4 +52,28 @@ class LinuxSystemBindingsTest {
             }
         } finally { Files.deleteIfExists(base.resolve("proc-compat").toPath()); base.deleteRecursively() }
     }
+
+    @Test fun guestDevicesPreserveExistingLinksAndCreateMissingPaths() {
+        val root = Files.createTempDirectory("agclio-guest").toFile()
+        try {
+            val dev = root.resolve("dev").apply { mkdir() }
+            Files.createSymbolicLink(dev.resolve("stdout").toPath(), java.nio.file.Paths.get("custom"))
+            LinuxSystemBindings.prepareGuestDevices(root)
+            assertEquals("custom", Files.readSymbolicLink(dev.resolve("stdout").toPath()).toString())
+            assertEquals("../proc/self/fd", Files.readSymbolicLink(dev.resolve("fd").toPath()).toString())
+            assertTrue(dev.resolve("shm").isDirectory)
+            assertTrue(root.resolve("tmp").isDirectory)
+            assertTrue(root.resolve("run").isDirectory)
+            assertEquals(1023, (Files.getAttribute(root.resolve("tmp").toPath(), "unix:mode") as Int) and 4095)
+        } finally {
+            root.resolve("dev").listFiles()?.filter { Files.isSymbolicLink(it.toPath()) }?.forEach { Files.delete(it.toPath()) }
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun hardLinksAreAnIndependentCapability() {
+        assertEquals(LinuxCompatibility.HardLinks.AVAILABLE, LinuxCompatibility.hardLinkResult("hardlink=available\n"))
+        assertEquals(LinuxCompatibility.HardLinks.UNAVAILABLE, LinuxCompatibility.hardLinkResult("hardlink=unavailable\n"))
+        assertEquals(LinuxCompatibility.HardLinks.UNKNOWN, LinuxCompatibility.hardLinkResult(""))
+    }
 }
