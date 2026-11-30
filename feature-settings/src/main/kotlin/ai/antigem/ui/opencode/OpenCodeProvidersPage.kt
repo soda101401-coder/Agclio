@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.opencode.OpenCodeAuth
+import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.claude.ClaudeCard
@@ -413,7 +414,8 @@ private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: (
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAuth.Integration, onDismiss: () -> Unit, onConnected: () -> Unit) {
+internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAuth.Integration,
+    location: OpenCodeBridgeClient.McpLocation? = null, onDismiss: () -> Unit, onConnected: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val remote = AuthPreferences.currentRemoteMode
@@ -438,7 +440,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
     // a sign-in left open is cancelled
     DisposableEffect(Unit) {
         onDispose {
-            attempt?.let { a -> backend.cancelSignIn(integ.id, a.id) }
+            attempt?.let { a -> backend.cancelSignIn(integ.id, a.id, location) }
         }
     }
     // follow the attempt until OpenCode says it is done
@@ -447,7 +449,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
         while (attempt?.id == a.id) {
             delay(2_000)
             now = System.currentTimeMillis()
-            when (val st = backend.client.oauthStatus(integ.id, a.id).getOrNull()) {
+            when (val st = backend.client.oauthStatus(integ.id, a.id, location).getOrNull()) {
                 is OpenCodeAuth.AttemptStatus.Complete -> { finish("${integ.name} 已连接"); return@LaunchedEffect }
                 is OpenCodeAuth.AttemptStatus.Failed -> { failed = st.message; attempt = null; return@LaunchedEffect }
                 else -> Unit
@@ -545,7 +547,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                             onClick = {
                                 busy = true
                                 scope.launch {
-                                    backend.client.completeOAuth(integ.id, a.id, pasted.trim()).onFailure { failed = it.message }
+                                    backend.client.completeOAuth(integ.id, a.id, pasted.trim(), location).onFailure { failed = it.message }
                                     busy = false
                                 }
                             }
@@ -578,7 +580,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                                     onClick = {
                                         busy = true
                                         scope.launch {
-                                            backend.client.forwardOAuthCallback(pasted.trim())
+                                            backend.client.forwardOAuthCallback(pasted.trim(), location)
                                                 .onSuccess { toast("已发送到服务器，正在完成…") }
                                                 .onFailure { failed = it.message }
                                             busy = false
@@ -593,7 +595,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                         text = stringResource(R.string.accounts_ui_cancel),
                         kind = DsButtonKind.TEXT,
                         onClick = {
-                            scope.launch { backend.client.cancelOAuth(integ.id, a.id) }
+                            scope.launch { backend.client.cancelOAuth(integ.id, a.id, location) }
                             attempt = null
                         }
                     )
@@ -645,11 +647,11 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                             scope.launch {
                                 val answer = OpenCodeAuth.answer(m.form, answers)
                                 when {
-                                    m.isKey -> backend.client.connectKey(integ.id, key.trim(), answer)
+                                    m.isKey -> backend.client.connectKey(integ.id, key.trim(), answer, location = location)
                                         .onSuccess { finish("${integ.name} 已连接") }.onFailure { failed = it.message }
-                                    m.isExternal -> backend.client.connectExternal(integ.id, m.id.orEmpty(), answer)
+                                    m.isExternal -> backend.client.connectExternal(integ.id, m.id.orEmpty(), answer, location)
                                         .onSuccess { finish("${integ.name} 已连接") }.onFailure { failed = it.message }
-                                    else -> backend.client.startOAuth(integ.id, m.id.orEmpty(), answer)
+                                    else -> backend.client.startOAuth(integ.id, m.id.orEmpty(), answer, location)
                                         .onSuccess { a ->
                                             attempt = a
                                             now = System.currentTimeMillis()

@@ -181,6 +181,11 @@ class OpenCodeChatBackend(
 
     private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toasts: SharedFlow<String> = _toasts
+    private val _mcpRevision = MutableStateFlow(0L)
+    val mcpRevision = _mcpRevision.asStateFlow()
+
+    fun mcpDirectory(conversation: Conversation?): String? =
+        conversation?.takeIf { it.agent == AgentKind.OPENCODE }?.let { workspacePath(it) }
 
     /** Called after each finished turn. */
     var onTurnFinished: () -> Unit = {}
@@ -275,6 +280,7 @@ class OpenCodeChatBackend(
                 onConnected = {
                     withContext(worker) {
                         connected = true
+                        _mcpRevision.value += 1
                         if (_state.value != OpenCodeState.READY) refreshStatus()
                         resync()
                     }
@@ -282,6 +288,7 @@ class OpenCodeChatBackend(
                 onDisconnected = { e ->
                     withContext(worker) {
                         connected = false
+                        _mcpRevision.value += 1
                         if (e is OpenCodeUnavailableException) {
                             _state.value = if (e.disabled) OpenCodeState.DISABLED else OpenCodeState.OUTDATED
                         } else if (_state.value == OpenCodeState.READY) {
@@ -1068,8 +1075,8 @@ class OpenCodeChatBackend(
         prefs.variantFor(modelId)?.takeIf { v -> _modelVariants.value[modelId]?.contains(v) == true }
 
     /** Cancels a provider sign-in that was left open (the settings sheet closed). */
-    fun cancelSignIn(integrationId: String, attemptId: String) {
-        backendScope.launch { client.cancelOAuth(integrationId, attemptId) }
+    fun cancelSignIn(integrationId: String, attemptId: String, location: OpenCodeBridgeClient.McpLocation? = null) {
+        backendScope.launch { client.cancelOAuth(integrationId, attemptId, location) }
     }
 
     /** Switches the model of any chat (open or not); applies to its next message. */
@@ -1270,6 +1277,10 @@ class OpenCodeChatBackend(
         val sid = d.str("sessionID") ?: d.o("form").str("sessionID")
         when (type) {
             "server.connected" -> return
+            "mcp.status.changed", "mcp.tools.changed", "mcp.resources.changed" -> {
+                _mcpRevision.value += 1
+                return
+            }
             "skill.updated", "command.updated" -> refreshSlashCommands()
             "session.created", "session.deleted", "session.forked", "session.archived", "session.unarchived", "session.moved" -> scheduleRefresh()
             "session.execution.started" -> sid?.let {

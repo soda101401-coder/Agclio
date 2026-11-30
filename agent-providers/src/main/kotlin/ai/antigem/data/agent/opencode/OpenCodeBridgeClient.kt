@@ -266,19 +266,62 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     // ---- OpenCode API (relayed)
 
+    /** Location-owned operations must not jump to another runtime generation or server. */
+    class McpLocation internal constructor(
+        val directory: String?,
+        internal val base: String,
+        internal val native: Boolean,
+        internal val runtimeId: String?,
+        internal val connection: RustOpenCodeRuntime.Connection?
+    )
+
+    suspend fun mcpLocation(directory: String?): McpLocation = withContext(Dispatchers.IO) {
+        require(directory == null || (directory.startsWith("/") && '\u0000' !in directory))
+        val native = usesRustRuntime()
+        val context = if (native) nativeContext() else null
+        McpLocation(directory, AuthPreferences.currentBridgeHttpUrl.trimEnd('/'), native,
+            context?.let { ai.antigem.data.local.RuntimeEnvironments.current(it).id },
+            context?.let { RustOpenCodeRuntime.activeConnection(it) })
+    }
+
+    private suspend fun checkLocation(location: McpLocation, requireRunning: Boolean) {
+        check(location.base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
+            location.native == usesRustRuntime()) { "OpenCode 连接已切换，请刷新。" }
+        if (location.native) {
+            val context = nativeContext()
+            check(ai.antigem.data.local.RuntimeEnvironments.current(context).id == location.runtimeId) {
+                "OpenCode 运行环境已切换，请刷新。"
+            }
+            val active = RustOpenCodeRuntime.activeConnection(context)
+            check(active == location.connection && (!requireRunning || active != null)) {
+                "OpenCode 服务已变化，请刷新后重试。"
+            }
+        }
+    }
+
+    private fun segment(value: String): String {
+        require(value.isNotBlank() && value != "." && value != "..")
+        return java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+    }
+
     /** One request to OpenCode's `/api{path}`; the JSON answer (JsonNull for an empty one). */
-    suspend fun api(method: String, path: String, body: JsonElement? = null): Result<JsonElement> = runCatching {
+    suspend fun api(method: String, path: String, body: JsonElement? = null,
+        location: McpLocation? = null): Result<JsonElement> = runCatching {
+        if (location != null) checkLocation(location, requireRunning = true)
         val rb = when {
             body != null -> OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)
             method == "POST" || method == "PUT" || method == "PATCH" -> "{}".toRequestBody(jsonType)
             else -> null
         }
-        val text = execute(Request.Builder().url(url("/x$path")).method(method, rb).build())
+        val target = (location?.base?.let { "$it/api/opencode/x$path" } ?: url("/x$path")).toHttpUrl()
+            .newBuilder().apply { location?.directory?.let { addQueryParameter("location[directory]", it) } }.build()
+        val text = execute(Request.Builder().url(target).method(method, rb).build(), location?.connection)
+        if (location != null) checkLocation(location, requireRunning = true)
         if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
     }.onFailure { if (it is CancellationException) throw it }
 
-    suspend fun get(path: String) = api("GET", path)
-    suspend fun post(path: String, body: JsonElement? = null) = api("POST", path, body)
+    suspend fun get(path: String, location: McpLocation? = null) = api("GET", path, location = location)
+    suspend fun post(path: String, body: JsonElement? = null, location: McpLocation? = null) = api("POST", path, body, location)
 
     /**
      * OpenCode's live events (every session), reconnecting until the collector stops. [onConnected] runs after each
@@ -401,39 +444,41 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         get("/integration").map { OpenCodeAuth.integrations(it.obj().a("data")) }
 
     /** Starts an OAuth sign-in ([answer]: the method's form). */
-    suspend fun startOAuth(integrationId: String, methodId: String, answer: Map<String, JsonElement>): Result<OpenCodeAuth.Attempt> =
-        post("/integration/$integrationId/connect/oauth", kotlinx.serialization.json.buildJsonObject {
+    suspend fun startOAuth(integrationId: String, methodId: String, answer: Map<String, JsonElement>,
+        location: McpLocation? = null): Result<OpenCodeAuth.Attempt> =
+        post("/integration/${segment(integrationId)}/connect/oauth", kotlinx.serialization.json.buildJsonObject {
             put("methodID", kotlinx.serialization.json.JsonPrimitive(methodId))
             if (answer.isNotEmpty()) put("answer", JsonObject(answer))
             put("label", kotlinx.serialization.json.JsonPrimitive("Added from AntiGem"))
-        }).mapCatching { OpenCodeAuth.attempt(it.obj()) ?: error("OpenCode 没有开始登录") }
+        }, location).mapCatching { OpenCodeAuth.attempt(it.obj()) ?: error("OpenCode 没有开始登录") }
 
-    suspend fun oauthStatus(integrationId: String, attemptId: String): Result<OpenCodeAuth.AttemptStatus> =
-        get("/integration/$integrationId/connect/oauth/$attemptId").map { OpenCodeAuth.status(it.obj()) }
+    suspend fun oauthStatus(integrationId: String, attemptId: String, location: McpLocation? = null): Result<OpenCodeAuth.AttemptStatus> =
+        get("/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}", location).map { OpenCodeAuth.status(it.obj()) }
 
     /** Finishes a sign-in that gave a code to paste. */
-    suspend fun completeOAuth(integrationId: String, attemptId: String, code: String): Result<Unit> =
-        post("/integration/$integrationId/connect/oauth/$attemptId/complete", kotlinx.serialization.json.buildJsonObject {
+    suspend fun completeOAuth(integrationId: String, attemptId: String, code: String, location: McpLocation? = null): Result<Unit> =
+        post("/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}/complete", kotlinx.serialization.json.buildJsonObject {
             put("code", kotlinx.serialization.json.JsonPrimitive(code))
-        }).map { }
+        }, location).map { }
 
-    suspend fun cancelOAuth(integrationId: String, attemptId: String): Result<Unit> =
-        api("DELETE", "/integration/$integrationId/connect/oauth/$attemptId").map { }
+    suspend fun cancelOAuth(integrationId: String, attemptId: String, location: McpLocation? = null): Result<Unit> =
+        api("DELETE", "/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}", location = location).map { }
 
     /** Uses credentials already on the server (Claude Code's login, an AWS profile, gcloud). */
-    suspend fun connectExternal(integrationId: String, methodId: String, answer: Map<String, JsonElement>): Result<Unit> =
-        post("/integration/$integrationId/connect/external", kotlinx.serialization.json.buildJsonObject {
+    suspend fun connectExternal(integrationId: String, methodId: String, answer: Map<String, JsonElement>, location: McpLocation? = null): Result<Unit> =
+        post("/integration/${segment(integrationId)}/connect/external", kotlinx.serialization.json.buildJsonObject {
             put("methodID", kotlinx.serialization.json.JsonPrimitive(methodId))
             if (answer.isNotEmpty()) put("answer", JsonObject(answer))
             put("label", kotlinx.serialization.json.JsonPrimitive("Added from AntiGem"))
-        }).map { }
+        }, location).map { }
 
-    suspend fun connectKey(integrationId: String, key: String, answer: Map<String, JsonElement> = emptyMap(), label: String = "Added from AntiGem"): Result<Unit> =
-        post("/integration/$integrationId/connect/key", kotlinx.serialization.json.buildJsonObject {
+    suspend fun connectKey(integrationId: String, key: String, answer: Map<String, JsonElement> = emptyMap(), label: String = "Added from AntiGem",
+        location: McpLocation? = null): Result<Unit> =
+        post("/integration/${segment(integrationId)}/connect/key", kotlinx.serialization.json.buildJsonObject {
             put("key", kotlinx.serialization.json.JsonPrimitive(key))
             if (answer.isNotEmpty()) put("answer", JsonObject(answer))
             put("label", kotlinx.serialization.json.JsonPrimitive(label))
-        }).map { }
+        }, location).map { }
 
     /** The saved accounts (the bridge leaves their secrets out). */
     suspend fun credentials(): Result<List<OpenCodeAuth.Credential>> = runCatching {
@@ -455,7 +500,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     suspend fun removeCredential(id: String): Result<Unit> = api("DELETE", "/credential/$id").map { }
 
     /** Server mode: hands the 127.0.0.1 address a browser sign-in came back to over to the server (see the bridge). */
-    suspend fun forwardOAuthCallback(callbackUrl: String): Result<Unit> = runCatching {
+    suspend fun forwardOAuthCallback(callbackUrl: String, location: McpLocation? = null): Result<Unit> = runCatching {
+        if (location != null) checkLocation(location, requireRunning = true)
         if (usesRustRuntime()) {
             withContext(Dispatchers.IO) {
                 checkNotNull(RustOpenCodeRuntime.activeConnection(nativeContext())) {
@@ -497,25 +543,44 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     }
 
     /** One MCP server as Settings shows it. [saved]: added from the app (it can be removed there). */
-    data class McpServer(val name: String, val saved: Boolean, val config: JsonObject?, val status: String?, val error: String?)
+    data class McpServer(val name: String, val saved: Boolean, val config: JsonObject?, val status: String?, val error: String?,
+        val integrationId: String? = null, val title: String? = null)
+
+    /** Runtime-only controls, deliberately distinct from persisted app assignments. */
+    suspend fun setMcpConnected(name: String, enabled: Boolean, location: McpLocation): Result<Unit> =
+        post("/experimental/mcp/${segment(name)}/${if (enabled) "connect" else "disconnect"}", location = location).map { }
+
+    suspend fun mcpIntegration(integrationId: String, location: McpLocation): Result<OpenCodeAuth.Integration> =
+        get("/integration/${segment(integrationId)}", location).mapCatching { body ->
+            val item = body.obj().o("data") ?: error("OpenCode 未返回认证方式。")
+            OpenCodeAuth.integrations(kotlinx.serialization.json.JsonArray(listOf(item)))
+                .singleOrNull()?.takeIf { it.id == integrationId } ?: error("MCP 认证身份不匹配。")
+        }
 
     /** The servers the app added plus every server OpenCode reports (the user's own config included), with their status. */
-    suspend fun mcpList(): Result<List<McpServer>> = runCatching {
+    suspend fun mcpList(location: McpLocation? = null): Result<List<McpServer>> = runCatching {
+        if (location != null) checkLocation(location, requireRunning = false)
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp")).get().build())).obj()
         if (o.bool("success") == false) error(o.str("error") ?: "Could not list the MCP servers")
         val saved = o.o("servers") ?: JsonObject(emptyMap())
-        val liveStatus = if (usesRustRuntime()) {
+        val liveStatus = if (location != null) {
+            if (location.native && location.connection == null) null
+            else if (!location.native && o.o("status") == null) null
+            else get("/mcp", location).getOrThrow().obj()
+        } else if (usesRustRuntime()) {
             val binding = RustOpenCodeRuntime.activeConnection(nativeContext())
             binding?.let {
                 OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/x/mcp")).get().build(), it)).obj()
             }
         } else o.o("status")
+        if (location != null) checkLocation(location, requireRunning = false)
         val live = liveStatus.a("data").orEmpty().mapNotNull { it.obj() }.associateBy { it.str("name").orEmpty() }
         (saved.keys + live.keys).filter { it.isNotBlank() }.distinct().sorted().map { name ->
             val st = live[name]?.o("status")
-            McpServer(name, name in saved.keys, saved[name]?.obj(), st.str("status"), st.str("error"))
+            McpServer(name, name in saved.keys, saved[name]?.obj(), st.str("status"), st.str("error"),
+                live[name].str("integrationID"), live[name].str("title"))
         }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     /** Adds (or replaces) a local MCP server (a command OpenCode starts) for every OpenCode chat. */
     suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>): Result<Unit> = runCatching {

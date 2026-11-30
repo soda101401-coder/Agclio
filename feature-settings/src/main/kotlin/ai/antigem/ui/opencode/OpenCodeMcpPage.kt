@@ -62,6 +62,7 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
+import ai.antigem.data.agent.opencode.OpenCodeAuth
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.o
@@ -85,6 +87,8 @@ import ai.antigem.data.agent.opencode.str
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonPrimitive
 
 private class OpenCodeMcpPreset(val name: String, val subtitle: String, val icon: ImageVector, val draft: McpDraft?)
@@ -110,13 +114,63 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
+    val conversation by backend.currentConversation.collectAsState()
+    val directory = backend.mcpDirectory(conversation)
+    val revision by backend.mcpRevision.collectAsState()
+    var location by remember { mutableStateOf<OpenCodeBridgeClient.McpLocation?>(null) }
+    var busyName by remember { mutableStateOf<String?>(null) }
+    var signingIn by remember(directory) {
+        mutableStateOf<Pair<OpenCodeAuth.Integration, OpenCodeBridgeClient.McpLocation>?>(null)
+    }
 
     suspend fun reload() {
         loading = true
-        backend.client.mcpList().onSuccess { servers = it; error = null }.onFailure { error = it.message }
-        loading = false
+        try {
+            val current = backend.client.mcpLocation(directory)
+            val result = backend.client.mcpList(current).getOrThrow()
+            location = current
+            servers = result
+            error = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            location = null
+            servers = servers.map { it.copy(status = null, error = null, integrationId = null) }
+            error = failure.message
+        } finally {
+            loading = false
+        }
     }
-    LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(directory, revision) {
+        delay(200)
+        if (busyName == null) reload()
+    }
+
+    suspend fun control(srv: OpenCodeBridgeClient.McpServer, current: OpenCodeBridgeClient.McpLocation) {
+        busyName = srv.name
+        try {
+            if (srv.status == "needs_auth" && srv.integrationId != null) {
+                signingIn = backend.client.mcpIntegration(srv.integrationId, current).getOrThrow() to current
+            } else {
+                val enable = srv.status != "connected"
+                backend.client.setMcpConnected(srv.name, enable, current).getOrThrow()
+                val after = backend.client.mcpList(current).getOrThrow()
+                servers = after
+                val actual = after.firstOrNull { it.name == srv.name }
+                if (enable && actual?.status == "needs_auth" && actual.integrationId != null) {
+                    signingIn = backend.client.mcpIntegration(actual.integrationId, current).getOrThrow() to current
+                } else if (actual?.status == "failed") {
+                    error = actual.error ?: "MCP 连接失败"
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            AppToastHelper.showToast(failure.message ?: "MCP 操作失败", ChatToastType.ERROR)
+        } finally {
+            busyName = null
+        }
+    }
 
     val deviceId = remember(context) {
         runCatching { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty()
@@ -133,6 +187,8 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
     )
 
     AgentMcpHeader(servers.size, loading, { scope.launch { reload() } }, { draft = McpDraft() })
+    Text(directory?.let { "当前工作区 · $it" } ?: "服务默认工作区", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
     DsGroupedCard {
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
         when {
@@ -147,12 +203,23 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
                 "disabled" -> "已停用" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                 "needs_auth", "needs_client_registration" -> "需要登录" to ai.antigem.theme.AppColors.warning
                 "pending" -> "连接中…" to ai.antigem.theme.AppColors.warning
-                null -> "下次聊天时连接" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                null -> "实时状态未知" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                 else -> srv.status to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             }
             DsSettingsRow(
                 title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) }, subtitle = label + if (!srv.saved) " · 来自你的 OpenCode 配置" else "",
                 trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
+                    val current = location
+                    if (current != null && current.directory == directory && srv.status in setOf("connected", "disabled", "failed", "needs_auth") &&
+                        (srv.status != "needs_auth" || srv.integrationId != null)) {
+                        DsButton(
+                            text = when (srv.status) { "connected" -> "断开"; "needs_auth" -> "登录"; else -> "连接" },
+                            kind = DsButtonKind.TEXT,
+                            enabled = busyName == null && !loading,
+                            loading = busyName == srv.name,
+                            onClick = { scope.launch { control(srv, current) } }
+                        )
+                    }
                     if (srv.saved) {
                     DsButton(
                         text = stringResource(R.string.chat_screen_edit),
@@ -190,6 +257,13 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
             srv.error?.takeIf { it.isNotBlank() }?.let {
                 DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
+        }
+    }
+
+    signingIn?.let { (integration, current) ->
+        ProviderSignInSheet(backend, integration, location = current, onDismiss = { signingIn = null }) {
+            signingIn = null
+            scope.launch { reload() }
         }
     }
 

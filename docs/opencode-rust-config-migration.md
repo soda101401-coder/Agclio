@@ -13,3 +13,7 @@
 基于 56be666：OpenCode 客户端直接调用既有 LocalCliJobs 和 SharedTools 公共组件管理，不再依赖 Go HTTP 路由或 HTTP interceptor 转换。保持本地任务所有权、日志及完成状态、共享组件仓库及其他 Agent 独立；远程与非原生环境保留原有兼容路径。独立 glibc Linux 的原生路由不再允许任何未知管理请求回落到 Go（包括旧 base64 /api/upload）；设置、模型发现、身份认证与 HTTP/SSE 均使用前述 Rust 或 CLI 路径。任务轮询在任务不可用时退出并提示，不无限等待。
 
 实际附件上传由 ChatViewModel.startCopy → FileExplorerApi.upload → AttachedFiles.UPLOADS_DIR（~/.antigem/uploads）完成；OpenCodeChatBackend 使用公共引用及图片 inline part。旧 OpenCodeBridgeClient.upload 不在该实际发送路径中，保留旧连接兼容。当前公共 RustPublicServices.explorerRoute/projectPath 只接受共享项目树，且仍受 hasServerScript 条件控制；HOME 附件目录映射、guest 可访问路径及清理需要公共文件服务分支完成，不能宣称附件无 Go 可用。这里不新建附件仓库或私有上传实现。未构建、未运行测试、未合并 main。
+
+## 阶段五：原生 MCP 连接与认证
+
+基于 335dc63，核对官方 OpenCode dev 7badd5f 的 [MCP protocol](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/protocol/src/groups/mcp.ts)、[MCP schema](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/schema/src/mcp.ts) 与 [官方 Web 客户端](https://github.com/anomalyco/opencode/blob/7badd5f1ff817201dc1f46e6fe59b90d72dea32b/packages/app/src/providers/connect/mcp.tsx)。使用 location[directory] 与原生 experimental connect/disconnect，不修改持久分配；MCP 认证通过服务返回 integrationID 获取原生 integration，复用既有 OAuth/表单登录页。原生操作绑定当前 Rust 代次，远程检查连接地址；禁止按名称猜 integrationID。不把 HTTP 成功当作 MCP 已连接，重新读取服务状态。复用现有 SSE 的 mcp.status/tools/resources.changed 事件及重连通知，页面显示工作区、未知状态及连接操作。旧无相关 API 的服务会显示错误，不回落 v1。未补资源目录详情、跨工作区持久启停、原生工具列表；远程地址相同的服务更换尚无代次证明。未构建、未运行测试、未合并 main。
