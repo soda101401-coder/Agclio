@@ -139,7 +139,6 @@ impl LegacyGo {
             .route("/ws", any(legacy_ws::forward))
             .route("/api/codex/ws", any(legacy_ws::forward))
             .route("/api/claude/session", any(legacy_ws::forward))
-            .route("/api/claude/voice", any(legacy_ws::forward))
             .route("/api/agy/accounts", any(forward))
             .route("/api/agy/accounts/{*rest}", any(forward))
             .route("/api/agy/hub/diag", any(forward))
