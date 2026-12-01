@@ -33,12 +33,18 @@ object LocalCliJobs {
         val exitCode: Int? = null,
         val log: String = "",
         val downloadedBytes: Long? = null,
-        val activationPending: Boolean = false
+        val activationPending: Boolean = false,
+        val repositoryVersion: String? = null,
+        val importedVersion: String? = null,
+        val executionVerified: Boolean = false
     ) {
         fun json() = JSONObject().put("kind", kind).put("running", running)
             .put("exit_code", exitCode ?: JSONObject.NULL).put("log", log)
             .put("downloaded_bytes", downloadedBytes ?: JSONObject.NULL)
             .put("activation_pending", activationPending)
+            .put("repository_version", repositoryVersion ?: JSONObject.NULL)
+            .put("imported_version", importedVersion ?: JSONObject.NULL)
+            .put("execution_verified", executionVerified)
     }
 
     fun initialize(context: Context) { app = context.applicationContext }
@@ -76,13 +82,12 @@ object LocalCliJobs {
             }
         ) {
             try {
+                val origin = RuntimeEnvironments.current(app).identity
+                val envTarget = requireTarget(app, origin)
                 SharedTools.selectPortableCli(app, agent, version)
-                val currentId = RuntimeEnvironments.current(app).identity.id
-                val envTarget = SharedTools.installedEnvironments(app).firstOrNull { it.id == currentId }
-                if (envTarget != null) {
-                    val outcome = SharedTools.importCliToEnvironment(app, agent, envTarget, requestedVersion = version, force = true)
-                    check(outcome.success) { outcome.message }
-                }
+                val outcome = SharedTools.importCliToEnvironment(app, agent, envTarget, requestedVersion = version, force = true)
+                check(outcome.success) { outcome.message }
+                verifyExecution(app, origin, envTarget, agent)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -203,22 +208,56 @@ object LocalCliJobs {
         }
     }
 
+    private fun requireTarget(context: Context, origin: RuntimeEnvironmentIdentity): SharedTools.EnvironmentTarget {
+        val runtime = RuntimeEnvironments.byId(context, origin.id)
+        check(runtime != null && runtime.identity == origin && runtime.isInstalled) {
+            "目标运行环境不存在：${origin.id}"
+        }
+        return checkNotNull(SharedTools.installedEnvironments(context).firstOrNull { it.id == origin.id }) {
+            "目标运行环境不支持 CLI 导入：${origin.id}"
+        }
+    }
+
+    private suspend fun verifyExecution(
+        context: Context, origin: RuntimeEnvironmentIdentity, target: SharedTools.EnvironmentTarget, agent: String
+    ) {
+        val bound = checkNotNull(RuntimeEnvironments.byId(context, origin.id)) { "目标运行环境已失效" }
+        check(bound.identity == origin && bound.isInstalled) { "目标运行环境已失效" }
+        val runtime = RuntimeEnvironments.requireRustStdio(bound)
+        check(runtime.supportsStdio) { "目标运行环境不支持受监管执行" }
+        val installed = SharedTools.inspectEnvironmentCli(context, target, agent)
+        val path = installed.path
+        check(installed.installed && installed.compatible && !path.isNullOrBlank()) { "导入后未找到兼容的 CLI" }
+        val result = runtime.executeArgv(listOf(path, "--version"), timeoutSeconds = 30)
+        check(result.exitCode == 0) {
+            "$agent 实际执行失败：${result.output.takeLast(2048)}"
+        }
+    }
+
     private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
-        val version = try {
+        try {
+            val envTarget = requireTarget(context, origin)
             val v = SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
                 append(agent, line)
             }
-            append(agent, "CLI $v saved in the app software repository.")
-            // Automatically import the downloaded release into the originating environment
-            // so the environment runs its own independent installed CLI.
-            val envTarget = SharedTools.installedEnvironments(context).firstOrNull { it.id == origin.id }
-            if (envTarget != null) {
-                val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v, force = action == "update")
-                append(agent, imported.message)
-                check(imported.success) { imported.message }
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(repositoryVersion = v))
             }
+            append(agent, "CLI $v saved in the app software repository.")
+            // Recheck after download: the originating environment may have been removed.
+            requireTarget(context, origin)
+            val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v, force = action == "update")
+            append(agent, imported.message)
+            check(imported.success) { imported.message }
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(importedVersion = imported.version ?: v))
+            }
+            verifyExecution(context, origin, envTarget, agent)
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(executionVerified = true))
+            }
+            append(agent, "$agent --version executed successfully in ${envTarget.title}.")
             if (agent != "agy") finish(agent, 0)
-            v
         } catch (cancelled: CancellationException) {
             append(agent, "Cancelled")
             finish(agent, 130)
@@ -240,12 +279,13 @@ object LocalCliJobs {
                     pending = false
                 }
             } catch (cancelled: CancellationException) {
+                append(agent, "Cancelled")
+                finish(agent, 130, activationPending = true)
                 throw cancelled
             } catch (failure: Exception) {
                 append(agent, "AGY release saved; apply when idle: " + (failure.message ?: "runtime unavailable"))
-            } finally {
-                finish(agent, 0, activationPending = pending)
             }
+            finish(agent, 0, activationPending = pending)
             return
         }
 
