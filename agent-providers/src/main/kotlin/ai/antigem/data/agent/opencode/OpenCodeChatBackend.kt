@@ -533,10 +533,16 @@ class OpenCodeChatBackend(
             kotlinx.coroutines.coroutineScope {
                 val jobs = mutableMapOf<OpenCodeBridgeClient.McpLocation, Job>()
                 while (isActive) {
-                    val desired = client.activeLocations().toSet()
-                    for (scope in jobs.keys.toList() - desired) jobs.remove(scope)?.cancel()
+                    val desired = client.activeLocations()
+                    // Locations are freshly allocated on each inventory read. Retain
+                    // an event stream while its server generation is unchanged.
+                    for (scope in jobs.keys.toList()) {
+                        if (desired.none { client.sameServer(scope, it) } || jobs[scope]?.isActive != true)
+                            jobs.remove(scope)?.cancel()
+                    }
                     for (scope in desired) {
-                        if (jobs[scope]?.isActive != true) jobs[scope] = launch { followEvents(scope) }
+                        if (jobs.keys.none { client.sameServer(it, scope) })
+                            jobs[scope] = launch { followEvents(scope) }
                     }
                     delay(500)
                 }
