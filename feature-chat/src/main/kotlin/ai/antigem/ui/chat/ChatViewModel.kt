@@ -824,6 +824,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val acpProvider: String?,
         val paseo: Boolean,
         val hostKey: String,
+        val localRuntimeId: String?,
         val workspaceUri: String?,
         val cloud: Boolean,
         val terminalBoundary: Long,
@@ -836,13 +837,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private fun currentSendOrigin(): SendOrigin {
         val conv = store.currentConversation.value
         val paseo = conv?.paseo == true
+        val app = getApplication<Application>()
+        val localRuntimeId = if (!paseo && !AuthPreferences.isRemoteEndpoint() && conv?.isCloud != true) {
+            val bound = conv?.let {
+                when {
+                    it.acpProvider != null -> acpBackend.sessions.value[it.id]?.let { session ->
+                        session.transcript.runtimeId ?: RuntimeEnvironments.appRuntime(app).id
+                    }
+                    it.agent == AgentKind.CODEX -> codexBackend.nativeRuntimeId(it.id)
+                    it.agent == AgentKind.OPENCODE -> openCodeBackend.nativeRuntimeId(it.id)
+                    it.agent == AgentKind.CLAUDE -> runCatching {
+                        ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(app, it.id)
+                    }.getOrElse { "" } // Ambiguous/unavailable ownership must not become the default.
+                    else -> null
+                }
+            }
+            bound ?: RuntimeEnvironments.current(app).id
+        } else null
         val hostKey = if (paseo) {
             val cfg = paseoBackend.connectionConfig.value
             "${cfg.mode}:${cfg.endpoint}:${cfg.selection.hostId.orEmpty()}"
         } else {
-            val runtimeKey = if (!AuthPreferences.isRemoteEndpoint() && conv?.isCloud != true) {
-                RuntimeEnvironments.current(getApplication<Application>()).identity.toString()
-            } else "external"
+            val runtimeKey = localRuntimeId ?: "external"
             "${AuthPreferences.currentRemoteMode}:${AuthPreferences.currentHubUrl}:${AuthPreferences.currentBridgeHttpUrl}:$runtimeKey"
         }
         return SendOrigin(
@@ -851,6 +867,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             acpProvider = conv?.acpProvider,
             paseo = paseo,
             hostKey = hostKey,
+            localRuntimeId = localRuntimeId,
             workspaceUri = conv?.workspaceUri,
             cloud = conv?.isCloud == true,
             terminalBoundary = terminalBoundary,
@@ -955,10 +972,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return SendMessageResult.SUBMITTED
         }
         val refs = ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments)
+        val targetRuntime = origin.localRuntimeId?.let { RuntimeEnvironments.byId(getApplication<Application>(), it) }
+        if (origin.localRuntimeId != null && targetRuntime == null) {
+            agentUiHooks.onErrorMessage("无法确认会话所属运行环境，请重新打开会话。")
+            return SendMessageResult.REJECTED
+        }
+        // The shared project tree is mounted in both Termux and independent Linux.
+        // Use the receiving Agent's path in the prompt, not the upload-time default.
+        val wireRefs = if (targetRuntime == null) refs else refs.map { ref ->
+            ai.antigem.data.files.AttachedFiles.Ref(
+                RuntimeEnvironments.projectPathForRuntime(getApplication<Application>(), targetRuntime, ref.path),
+                ref.mimeType, ref.size, ref.originalOfImage
+            )
+        }
         val chatId = origin.conversationId ?: currentConversation.value?.id
         val typed = PromptExpansion.expand(content)
-        val expanded = if (refs.isEmpty()) typed
-            else listOf(typed, ai.antigem.data.files.AttachedFiles.block(refs)).filter { it.isNotBlank() }.joinToString("\n\n")
+        val expanded = if (wireRefs.isEmpty()) typed
+            else listOf(typed, ai.antigem.data.files.AttachedFiles.block(wireRefs)).filter { it.isNotBlank() }.joinToString("\n\n")
         if (expanded.isBlank()) return SendMessageResult.REJECTED
         rememberCopies(chatId, refs, origin)
         val gc = ai.antigem.data.context.GlobalContext
