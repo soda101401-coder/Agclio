@@ -379,7 +379,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
     val availableModels = routed(agyBackend.availableModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
     val enabledModels = routed(agyBackend.enabledModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
-    val isRefreshingModels = routedNative({ it.isRefreshingModels }, acpFallback = true, acp = { it.connecting })
+    val isRefreshingModels = routed(agyBackend.isRefreshingModels, claudeBackend.isRefreshingModels, openCodeBackend.chatIsRefreshingModels, codexBackend.isRefreshingModels, acpFallback = true, acp = { it.connecting })
     val selectedModelId = routedNative({ it.selectedModelId }, acpFallback = "", acp = { acpBackend.controls(it.transcript.conversation.id)?.modelId.orEmpty() })
     val preferredModelName = agyBackend.preferredModelName
     /**
