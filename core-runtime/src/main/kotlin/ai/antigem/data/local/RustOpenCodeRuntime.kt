@@ -353,20 +353,38 @@ object RustOpenCodeRuntime {
 
     /** Validate the authenticated v2 identity, not just an arbitrary HTTP 200.
      * Do not log response bodies, headers or the private endpoint credential. */
-    private fun probeVersion(url: String, password: String): String? {
+    private fun probeVersion(url: String, password: String, onRejected: (String) -> Unit = {}): String? {
         val request = Request.Builder().url("$url/api/info")
             .header("Authorization", Credentials.basic("opencode", password)).build()
         return try {
             healthClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
+                if (!response.isSuccessful) {
+                    onRejected("原生 /api/info 返回 HTTP ${response.code}")
+                    return null
+                }
                 val info = JSONObject(response.peekBody(64 * 1024L).string())
-                val version = info.opt("version") as? String ?: return null
-                if (!version.matches(Regex("2\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?")) ||
-                    info.optLong("pid", 0) <= 0 || info.optJSONArray("urls") == null ||
-                    info.optJSONObject("paths") == null) null else version
+                val version = info.opt("version") as? String
+                if (version == null || !version.matches(Regex("2\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?"))) {
+                    onRejected("原生 /api/info 未返回受支持的 2.x 版本")
+                    return null
+                }
+                val missing = buildList {
+                    if (info.optLong("pid", 0) <= 0) add("pid")
+                    if (info.optJSONArray("urls") == null) add("urls")
+                    if (info.optJSONObject("paths") == null) add("paths")
+                }
+                if (missing.isNotEmpty()) {
+                    onRejected("原生 /api/info 缺少兼容字段：${missing.joinToString()}")
+                    null
+                } else version
             }
-        } catch (_: IOException) { null }
-        catch (_: JSONException) { null }
+        } catch (failure: IOException) {
+            onRejected("原生 /api/info 连接失败：${failure.javaClass.simpleName}")
+            null
+        } catch (_: JSONException) {
+            onRejected("原生 /api/info 返回非预期 JSON")
+            null
+        }
     }
 
     fun managesLocal(context: Context): Boolean {
@@ -750,15 +768,22 @@ object RustOpenCodeRuntime {
                     }, "opencode-stdio-drain").apply { isDaemon = true }.start()
                     val deadline = SystemClock.elapsedRealtime() + 45_000
                     var serverVersion: String? = null
+                    var readinessFailure = "尚未收到原生服务响应"
                     while (SystemClock.elapsedRealtime() < deadline && handle.process.isAlive && host.isAlive &&
                         LocalServerManager.isCurrentRustHost(host) && isAgentEnabled(app)) {
-                        serverVersion = probeVersion("http://127.0.0.1:$port", password)
+                        serverVersion = probeVersion("http://127.0.0.1:$port", password) { readinessFailure = it }
                         if (serverVersion != null) break
                         delay(300)
                     }
                     check(serverVersion != null && handle.process.isAlive && host.isAlive && isAgentEnabled(app) &&
                         LocalServerManager.isCurrentRustHost(host)) {
-                        "OpenCode 未能通过原生 v2 启动健康检查。"
+                        val reason = when {
+                            !handle.process.isAlive -> "CLI 已退出（exit=${runCatching { handle.process.exitValue() }.getOrNull() ?: "unknown"}）"
+                            !host.isAlive || !LocalServerManager.isCurrentRustHost(host) -> "Rust Host 已退出或切换"
+                            !isAgentEnabled(app) -> "OpenCode 已停用"
+                            else -> "等待原生服务超时"
+                        }
+                        "OpenCode 启动失败：$reason；$readinessFailure。"
                     }
                     val operations = probeContract("http://127.0.0.1:$port", password)
                     check(handle.process.isAlive && host.isAlive && isAgentEnabled(app) &&
