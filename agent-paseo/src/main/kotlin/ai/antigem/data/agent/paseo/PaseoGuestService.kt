@@ -76,17 +76,19 @@ internal class PaseoGuestService(private val context: Context) {
     fun prerequisitesReady(location: Location): Boolean =
         PaseoManagedInstallation.prerequisitesReady(location.runtime(context))
 
-    suspend fun install(location: Location, onOutput: (String) -> Unit) =
-        RuntimeEnvironments.withUse(location.runtime(context)) {
+    suspend fun install(location: Location, onOutput: (String) -> Unit) {
+        val runtime = location.runtime(context)
+        RuntimeEnvironments.withUse(runtime) {
         prepareDirectory(location.directory)
         prepareDirectory(location.home)
         PaseoManagedInstallation.install(
-            context, location.runtime(context), location.directory,
+            context, runtime, location.directory,
             location.guestRoot, location.guestHome,
             location.directory, location.guestRoot, onOutput,
         )
         check(preferences.edit().putString("linux", RuntimeEnvironments.independentSelection(location.distro)).commit()) {
             "Unable to save the Paseo service environment."
+        }
         }
     }
 
@@ -94,19 +96,7 @@ internal class PaseoGuestService(private val context: Context) {
         val runtime = location.runtime(context)
         return RuntimeEnvironments.withUse(runtime) {
         val installed = release(location) ?: error("Linux Paseo service is not installed.")
-        prepareDirectory(location.home)
-        val config = File(location.home, "config.json")
-        if (!Files.exists(config.toPath(), NOFOLLOW_LINKS)) {
-            val initial = JSONObject().put("version", 1)
-                .put("daemon", JSONObject().put("listen", "127.0.0.1:6799")
-                    .put("relay", JSONObject().put("enabled", false))
-                    .put("mcp", JSONObject().put("enabled", true).put("injectIntoAgents", true)))
-                .put("features", JSONObject().put("webUi", JSONObject().put("enabled", true))
-                    .put("voiceMode", JSONObject().put("enabled", false)))
-            Files.writeString(config.toPath(), initial.toString(2) + "\n", CREATE_NEW)
-            Os.chmod(config.absolutePath, 384)
-        }
-        require(config.canonicalFile == config.absoluteFile && config.isFile)
+        preparePaseoHome(location.home)
         val uidProbe = runtime.executeArgv(listOf("node", "-p", "process.getuid()"), timeoutSeconds = 30)
         val guestUid = uidProbe.output.trim().toIntOrNull()?.takeIf { it >= 0 }
         check(uidProbe.exitCode == 0 && guestUid != null) {
@@ -115,7 +105,7 @@ internal class PaseoGuestService(private val context: Context) {
         val launchId = UUID.randomUUID().toString()
         val cli = installed.cli.relativeTo(location.directory).invariantSeparatorsPath
         val handle = runtime.start(RuntimeLaunchRequest(
-            listOf("node", "${location.guestRoot}/$cli", "daemon", "run", "--home", location.guestHome),
+            paseoDaemonArgv("${location.guestRoot}/$cli", location.guestHome),
             workingDirectory = runtime.homePath,
             environment = mapOf("PASEO_HOME" to location.guestHome, "AGCLIO_PASEO_LAUNCH_ID" to launchId),
             redirectErrorStream = true
@@ -146,4 +136,31 @@ internal class PaseoGuestService(private val context: Context) {
         val ownedLaunches = ConcurrentHashMap<String, OwnedLaunch>()
         val outputScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
+}
+
+/** The official PID lock is created with open("wx"), so its privacy depends
+ * on the launch umask. Apply it before exec, without changing upstream code. */
+internal fun paseoDaemonArgv(cli: String, home: String): List<String> =
+    listOf("bash", "-c", "umask 077; exec \"\$@\"", "paseo-daemon",
+        "node", cli, "daemon", "run", "--home", home)
+
+/** One private local configuration for both service environments. Never replace
+ * an existing config or follow a redirected config file. */
+internal fun preparePaseoHome(home: File) {
+    require(home.canonicalFile == home.absoluteFile)
+    Files.createDirectories(home.toPath())
+    require(home.canonicalFile == home.absoluteFile && home.isDirectory)
+    Os.chmod(home.absolutePath, 448)
+    val config = File(home, "config.json")
+    if (!Files.exists(config.toPath(), NOFOLLOW_LINKS)) {
+        val initial = JSONObject().put("version", 1)
+            .put("daemon", JSONObject().put("listen", "127.0.0.1:6799")
+                .put("relay", JSONObject().put("enabled", false))
+                .put("mcp", JSONObject().put("enabled", true).put("injectIntoAgents", true)))
+            .put("features", JSONObject().put("webUi", JSONObject().put("enabled", true))
+                .put("voiceMode", JSONObject().put("enabled", false)))
+        Files.writeString(config.toPath(), initial.toString(2) + "\n", CREATE_NEW)
+        Os.chmod(config.absolutePath, 384)
+    }
+    require(config.canonicalFile == config.absoluteFile && config.isFile)
 }
