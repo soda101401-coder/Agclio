@@ -351,7 +351,7 @@ fun TurnStatusPill(
     )
     val content: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = if (floatingBackdrop) 2.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
@@ -422,6 +422,7 @@ fun TurnStatusPill(
                 Text(
                     text = text,
                     fontSize = 12.5.sp,
+                    lineHeight = if (floatingBackdrop) 16.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                     fontWeight = FontWeight.Medium,
                     color = textColor,
                     maxLines = 1,
@@ -433,6 +434,7 @@ fun TurnStatusPill(
                 Text(
                     text = target,
                     fontSize = 11.5.sp,
+                    lineHeight = if (floatingBackdrop) 15.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                     fontFamily = FontFamily.Monospace,
                     color = mutedText,
                     maxLines = 1,
@@ -445,6 +447,7 @@ fun TurnStatusPill(
                 Text(
                     text = badgeText,
                     fontSize = 11.sp,
+                    lineHeight = if (floatingBackdrop) 15.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                     color = mutedText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -455,6 +458,7 @@ fun TurnStatusPill(
                 Text(
                     text = elapsedText,
                     fontSize = 11.sp,
+                    lineHeight = if (floatingBackdrop) 15.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                     fontFamily = FontFamily.Monospace,
                     color = mutedText,
                     maxLines = 1
