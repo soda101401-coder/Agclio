@@ -143,7 +143,10 @@ class CodexBridgeClient(
     }
 
     internal suspend fun captureLocalBinding(threadId: String? = null): RustCodexRuntime.Binding? {
-        val runtimeId = runtimeIdForThread(threadId) ?: return directOrRequireInstalled()
+        if (!usesRustRuntime()) return null
+        val runtimeId = runtimeIdForThread(threadId)
+        if (threadId == null) return directOrRequireInstalled()
+        checkNotNull(runtimeId) { "Codex 会话所属运行环境尚未确认，请刷新原生会话列表后重试。" }
         return checkNotNull(RustCodexRuntime.bindForRuntime(checkNotNull(context), runtimeId)) {
             "此会话所属的 Codex 环境不可用：$runtimeId"
         }
@@ -228,7 +231,11 @@ class CodexBridgeClient(
         check(runtimeId == null || binding == null || binding.runtime.identity.id == runtimeId) {
             "Codex 会话所属的运行环境与请求绑定不一致。"
         }
-        val route = binding ?: if (runtimeId != null) captureLocalBinding(threadId) else null
+        val route = binding ?: when {
+            threadId != null -> captureLocalBinding(threadId)
+            method == "thread/start" -> bindForNewSession()
+            else -> null
+        }
         val body = buildJsonObject {
             put("method", method)
             put("params", params ?: JsonObject(emptyMap()))
@@ -250,6 +257,9 @@ class CodexBridgeClient(
             } else execute(request, binding = route)
         }
         val result = decodeRpcReply(reply)
+        if (method == "thread/start" || method == "thread/fork") {
+            result.obj().o("thread").str("id")?.let { rememberThreadBinding(it, route) }
+        }
         val envelope = CodexJson.parseToJsonElement(reply).obj()
         RpcEnvelope(result, envelope?.long("event_next_seq")?.takeIf { it >= 0 })
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
@@ -418,7 +428,7 @@ class CodexBridgeClient(
 
     /** Each turn's model, effort, token use and duration (read by the bridge from the thread's record on disk). */
     suspend fun turnsMeta(threadId: String): Result<Map<String, CodexTurnMeta>> = runCatching {
-        val binding = if (runtimeIdForThread(threadId) != null) captureLocalBinding(threadId) else null
+        val binding = captureLocalBinding(threadId)
         val o = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/turns-meta?thread=" + java.net.URLEncoder.encode(threadId, "UTF-8"))).get().build(),
             binding = binding)).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "no turn data")
