@@ -103,8 +103,10 @@ class AgyNativeConfigManager(context: Context) {
                 "本地 AGY CLI 运行环境不可用。"
             }
         }
-    private fun verify(runtime: RuntimeEnvironment) {
-        check(!AuthPreferences.currentRemoteMode && RuntimeEnvironments.current(app).id == runtime.id) {
+    private fun verify(runtime: RuntimeEnvironment, requireSelection: Boolean = true) {
+        val current = if (requireSelection) RuntimeEnvironments.current(app) else RuntimeEnvironments.byId(app, runtime.id)
+        check(!AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint() &&
+            current?.identity == runtime.identity && current.isInstalled) {
             "运行环境已切换，请刷新配置。"
         }
     }
@@ -153,13 +155,14 @@ class AgyNativeConfigManager(context: Context) {
         return path
     }
 
-    private suspend fun read(runtime: RuntimeEnvironment, target: AgyNativeConfigTarget): AgyNativeConfigSnapshot {
-        verify(runtime)
+    private suspend fun read(runtime: RuntimeEnvironment, target: AgyNativeConfigTarget,
+        requireSelection: Boolean = true): AgyNativeConfigSnapshot {
+        verify(runtime, requireSelection)
         val kind = target.kind
         val path = targetPath(runtime, target)
         val sh = runtime.resolveExecutable("sh", runtime.homePath)
         val result = runtime.executeArgv(listOf(sh, "-c", READ, "agy-config", path), timeoutSeconds = 15)
-        verify(runtime)
+        verify(runtime, requireSelection)
         check(result.exitCode == 0) { "无法读取 AGY 原生配置（退出码 ${result.exitCode}）。符号链接或超限文件请使用终端。" }
         if (result.output == "MISSING") return AgyNativeConfigSnapshot(runtime.id, kind, path,
             when {
@@ -204,6 +207,18 @@ class AgyNativeConfigManager(context: Context) {
     suspend fun inspect(target: AgyNativeConfigTarget): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
         gate.withLock { read(runtime(), target) }
     }
+
+    /** Read-only inspection for a verified session, without changing the settings target.
+     * All mutations retain the selected-runtime compare-and-write contract. */
+    suspend fun inspectForRuntime(kind: AgyNativeConfigKind, runtimeId: String): AgyNativeConfigSnapshot =
+        withContext(Dispatchers.IO) {
+            gate.withLock {
+                val runtime = RuntimeEnvironments.requireRustStdio(
+                    checkNotNull(RuntimeEnvironments.byId(app, runtimeId)) { "原运行环境不可用。" })
+                check(runtime.isInstalled && runtime.supportsStdio) { "原运行环境不可用。" }
+                read(runtime, AgyNativeConfigTarget(kind), requireSelection = false)
+            }
+        }
 
     /** Discover standard direct child files only. Manifests and inherited paths
      * are interpreted by the CLI, not by an alternative discovery engine. */
