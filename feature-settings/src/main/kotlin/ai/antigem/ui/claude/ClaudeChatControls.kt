@@ -263,8 +263,21 @@ fun ClaudeContextDialog(backend: ClaudeChatBackend, onDismiss: () -> Unit) {
 /** Plan limits and this chat's cost (the `/usage` command). */
 @Composable
 fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend, onDismiss: () -> Unit) {
-    val usage by account.usage.collectAsState()
-    val status by account.status.collectAsState()
+    val conversation by backend.currentConversation.collectAsState()
+    val defaultUsage by account.usage.collectAsState()
+    val defaultStatus by account.status.collectAsState()
+    val sessionAccount by account.sessionAccount.collectAsState()
+    val id = conversation?.id
+    val scoped = id?.let(backend::requiresNativeAccount) == true
+    val runtime = id?.let(backend::nativeRuntimeId)
+    val native = sessionAccount?.takeIf { it.sessionId == id && it.runtimeId == runtime }
+    val usage = if (scoped) native?.usage else defaultUsage
+    val status = if (scoped) native?.status else defaultStatus
+    val refresh = {
+        if (!scoped) account.refreshUsage(force = true)
+        else if (id != null && runtime != null) account.refreshSessionAccount(id, runtime, force = true)
+        else account.clearSessionAccount()
+    }
     val live by backend.rateLimits.collectAsState()
     val cost by backend.sessionCost.collectAsState()
     val selected by backend.selectedModelId.collectAsState()
@@ -281,8 +294,9 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
         return
     }
     var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        account.refreshUsage(force = true)
+    LaunchedEffect(id, runtime) {
+        loading = true
+        refresh()
         delay(1_500)
         loading = false
     }
@@ -291,7 +305,7 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
         title = stringResource(R.string.claude_chat_controls_usage),
         confirmLabel = stringResource(R.string.agent_sheet_ui_refresh),
         dismissLabel = stringResource(R.string.accounts_ui_close),
-        onConfirm = { account.refreshUsage(force = true) },
+        onConfirm = refresh,
         onDismiss = onDismiss
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
