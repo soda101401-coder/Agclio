@@ -449,19 +449,38 @@ class CodexChatBackend(
             }
     }
 
-    /** Reads the account (starts Codex on the server if needed); READY or SIGNED_OUT. */
+    private fun defaultAccountScope(): String =
+        if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
+        else ai.antigem.data.local.RuntimeEnvironments.current(application).id
+
+    /** Reads the selected settings account (starts its server if needed); READY or SIGNED_OUT. */
     suspend fun refreshAccount(ignoreTransientFailure: Boolean = false) {
-        client.rpc("account/read", buildJsonObject { put("refreshToken", false) })
+        val origin = defaultAccountScope()
+        val binding = try { client.captureLocalBinding() } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (origin == defaultAccountScope() && !ignoreTransientFailure) {
+                _state.value = CodexState.ERROR
+                _status.value = (_status.value ?: CodexStatus()).copy(error = failure.message)
+            }
+            return
+        }
+        fun current() = origin == defaultAccountScope() && controlsDefault(binding)
+        if (!current()) return
+        client.rpc("account/read", buildJsonObject { put("refreshToken", false) }, binding = binding)
             .onSuccess { res ->
+                if (!current()) return@onSuccess
                 val o = res.obj()
                 val acc = o.o("account")
-                _account.value = acc?.let { CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType")) }
+                val next = acc?.let { CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType")) }
+                if (_account.value != next) _rateLimits.value = null
+                _account.value = next
                 val needsAuth = o?.get("requiresOpenaiAuth")?.toString() == "true"
                 _state.value = if (acc == null && needsAuth) CodexState.SIGNED_OUT else CodexState.READY
-                if (acc != null) refreshRateLimits()
+                if (acc != null) refreshRateLimitsOn(binding, origin, next)
             }
             .onFailure { e ->
-                if (ignoreTransientFailure) return@onFailure
+                if (!current() || ignoreTransientFailure) return@onFailure
                 // Codex did not start (or answer): the status shows why
                 _state.value = CodexState.ERROR
                 _status.value = (_status.value ?: CodexStatus()).copy(error = e.message)
@@ -480,7 +499,19 @@ class CodexChatBackend(
     }
 
     suspend fun refreshRateLimits() {
-        client.rpc("account/rateLimits/read").onSuccess { res -> _rateLimits.value = limitsOf(res.obj().o("rateLimits")) }
+        val origin = defaultAccountScope()
+        val binding = try { client.captureLocalBinding() } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { return }
+        refreshRateLimitsOn(binding, origin, _account.value)
+    }
+
+    private suspend fun refreshRateLimitsOn(binding: RustCodexRuntime.Binding?, origin: String, account: CodexAccount?) {
+        fun current() = origin == defaultAccountScope() && controlsDefault(binding) && _account.value == account
+        if (!current() || account == null) return
+        client.rpc("account/rateLimits/read", binding = binding).onSuccess { res ->
+            if (current()) _rateLimits.value = limitsOf(res.obj().o("rateLimits"))
+        }
     }
 
     private fun limitsOf(o: JsonObject?): CodexRateLimits? {
@@ -672,10 +703,10 @@ class CodexChatBackend(
                     .onSuccess { res ->
                         if (!current()) return@onSuccess
                         val raw = res.obj().a("data").orEmpty().mapNotNull { it.obj() }.filter { it.str("hidden") != "true" }
-                        modelEfforts = raw.associate { m ->
+                        val nextEfforts = raw.associate { m ->
                             m.str("id").orEmpty() to m.a("supportedReasoningEfforts").orEmpty().mapNotNull { it.obj().str("reasoningEffort") }
                         }
-                        modelDefaultEffort = raw.associate { m -> m.str("id").orEmpty() to m.str("defaultReasoningEffort").orEmpty() }
+                        val nextDefaults = raw.associate { m -> m.str("id").orEmpty() to m.str("defaultReasoningEffort").orEmpty() }
                         val list = raw.map { m ->
                             val id = m.str("id").orEmpty()
                             AiModel(
@@ -691,6 +722,8 @@ class CodexChatBackend(
                         }
                         val tiers = readNativeServiceTiers(raw, binding)
                         if (!current()) return@onSuccess
+                        modelEfforts = nextEfforts
+                        modelDefaultEffort = nextDefaults
                         _availableModels.value = list
                         publishNativeServiceTiers(tiers)
                         _modelsError.value = if (list.isEmpty()) "没有可用的模型：请在 设置 → Codex 里登录 Codex。" else null
