@@ -346,6 +346,22 @@ private fun ControlSelector(
             }
         }
         val widthsById = options.mapIndexed { index, option -> option.id to widths[index] }.toMap()
+        val scrollState = rememberScrollState()
+        val viewport = constraints.maxWidth
+        LaunchedEffect(scroll, selectedId, widths, viewport) {
+            val index = options.indexOfFirst { it.id == selectedId }
+            if (scroll && index >= 0) {
+                val gap = with(density) { spacing.roundToPx() }
+                val left = with(density) { inset.roundToPx() } + widths.take(index).sum() + index * gap
+                val right = left + widths[index]
+                val target = when {
+                    left < scrollState.value -> left
+                    right > scrollState.value + viewport -> right - viewport
+                    else -> scrollState.value
+                }
+                scrollState.scrollTo(target.coerceIn(0, scrollState.maxValue))
+            }
+        }
         DsSlidingSelector(
             options = segmentOptions,
             selected = selectedId.orEmpty(),
@@ -354,7 +370,7 @@ private fun ControlSelector(
                     if (!option.selected) option.onSelect()
                 }
             },
-            modifier = if (scroll) Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth(),
+            modifier = if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth(),
             style = DsSlidingSelectorStyle.HighContrast,
             containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
             equalWidth = false,
