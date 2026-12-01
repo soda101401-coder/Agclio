@@ -114,7 +114,7 @@ object RustCodexRuntime {
 
     private fun stopLocked() {
         val binding = active
-        if (binding?.session?.isAlive == true) binding.session.stopCodex()
+        if (binding?.session?.isAlive == true) binding.session.stopCodex(binding.generation)
         active = null
     }
 
@@ -162,17 +162,31 @@ object RustCodexRuntime {
         binding(context, restart)?.session
 
     suspend fun binding(context: Context, restart: Boolean = false): Binding? =
+        bind(context, restart, forNewSession = false)
+
+    suspend fun bindForNewSession(context: Context): Binding? =
+        bind(context, restart = false, forNewSession = true)
+
+    private suspend fun bind(context: Context, restart: Boolean, forNewSession: Boolean): Binding? =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 if (!managesLocal(context)) return@withLock null
                 check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
+                val requestedRuntime = if (forNewSession) {
+                    checkNotNull(selectedRuntime(context)) { "默认环境无法启动 Codex。" }
+                } else null
                 active?.let { binding ->
                     if (!restart && LocalServerManager.isCurrentRustHost(binding.session) &&
-                        binding.session.codexRunning(binding.generation)) return@withLock binding
-                    if (binding.session.isAlive) binding.session.stopCodex()
+                        binding.session.codexRunning(binding.generation)) {
+                        check(requestedRuntime == null || requestedRuntime.identity == binding.runtime.identity) {
+                            "Codex 仍在原环境运行。要在当前环境新建会话，请先在 Codex 设置中重启该服务。"
+                        }
+                        return@withLock binding
+                    }
+                    if (binding.session.isAlive) binding.session.stopCodex(binding.generation)
                     active = null
                 }
-                val runtime = selectedRuntime(context)
+                val runtime = requestedRuntime ?: selectedRuntime(context)
                 val componentVersion = componentVersion(context, runtime)
                 if (runtime == null) return@withLock null
 

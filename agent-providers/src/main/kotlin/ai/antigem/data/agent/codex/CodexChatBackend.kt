@@ -964,7 +964,7 @@ class CodexChatBackend(
             }
             if (wantedId != conv.id || store.currentConversation.value?.id != conv.id) return@launch
             val binding = try {
-                client.captureLocalBinding()
+                if (conv.id in created) client.captureLocalBinding() else client.bindForNewSession()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1556,7 +1556,7 @@ class CodexChatBackend(
                 }
                 val isObjective = !isStatus && !isPause && !isResume && !isClear && !isBudget
                 if (isObjective && arg.isBlank()) { fail("请输入目标"); return@launch }
-                val binding = client.captureLocalBinding()
+                val binding = if (id in created) client.captureLocalBinding() else client.bindForNewSession()
                 if (id !in created) {
                     if (!isObjective) {
                         if (isStatus) publishGoal(id, null)
@@ -2464,6 +2464,14 @@ class CodexChatBackend(
 
     /** Creates the thread of the fresh chat [conv] now (on [worker]); its id, or null after a toast. */
     private suspend fun createThread(conv: Conversation, binding: RustCodexRuntime.Binding? = null): String? {
+        val newSessionBinding = binding ?: try {
+            client.bindForNewSession()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            _toasts.tryEmit(failure.message ?: "无法连接 Codex 服务。")
+            return null
+        }
         validateExecutionDirectory(conv)?.let {
             _toasts.tryEmit(it)
             return null
@@ -2478,7 +2486,7 @@ class CodexChatBackend(
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
             CodexPreferences.putPermissionParams(this, mode, forTurn = false)
             put("serviceName", "AntiGem")
-        }, binding = binding)
+        }, binding = newSessionBinding)
         val tid = r.getOrNull().obj().o("thread").str("id")
         if (tid == null) {
             _toasts.tryEmit("无法启动 Codex 聊天：${r.exceptionOrNull()?.message}")

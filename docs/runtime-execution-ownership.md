@@ -7,6 +7,10 @@
 APP 的前台宿主服务在收到普通启动命令后调用 `LocalServerManager.initializeRustHost`。该入口使用 APK 内置的 Android Rust 原生产物，发布运行状态前验证公共 Bridge 的健康响应。远程连接继续使用独立的远端连接流程。环境安装完成后的回调负责启动已选择的 Agent。显式启动本地服务时，公共 Bridge 先完成健康检查，再处理旧服务兼容清理和 Agent 启动。
 
 
+## 默认环境与现有实例
+
+默认环境由新执行计划读取。已连接的 Codex、OpenCode、Claude 和 AGY Hub 请求以宿主及实例代次为准。Codex 和 OpenCode 目前各有一个本地服务槽位。新建会话先检查槽位所绑定的环境，发生冲突时保留已有服务，并报告需显式重启对应服务。Rust 校验 Codex 停止请求携带的代次，拒绝作用于后续实例的迟到请求。ACP 恢复从会话记录定位原环境，原环境无法解析时提示失败。
+
 ## 执行准入
 
 - Android 普通本地执行调用 RuntimeEnvironment.start(RuntimeLaunchRequest)，通过 RuntimeExecutions 返回执行句柄。Termux 与 Android 原生共享 termux 租约目录；独立 Linux 使用各自 agclio-* 目录。禁止直接使用不受管的后台化启动代替前台进程所有权。

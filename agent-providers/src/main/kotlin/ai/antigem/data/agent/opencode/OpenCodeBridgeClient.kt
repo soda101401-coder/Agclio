@@ -446,7 +446,13 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val target = (location?.base?.let { "$it/api/opencode/x$path" } ?: url("/x$path")).toHttpUrl()
             .newBuilder().apply { location?.directory?.let { addQueryParameter("location[directory]", it) } }.build()
         val native = location?.native ?: usesRustRuntime()
-        val binding = if (native) location?.connection ?: nativeSession() else null
+        val binding = when {
+            !native -> null
+            method == "POST" && path == "/session" -> RustOpenCodeRuntime.bindForNewSession(nativeContext()).also {
+                check(location == null || location.connection == it) { "OpenCode 服务已变化，请刷新后重试。" }
+            }
+            else -> location?.connection ?: nativeSession()
+        }
         val operation = optionalOperation(method, path)
         if (binding != null && operation != null && operation !in binding.operations)
             error("当前 OpenCode 版本未声明此能力：$operation。")

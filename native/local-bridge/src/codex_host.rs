@@ -8,6 +8,7 @@ use axum::{
     routing::post,
     Json, Router,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{io, path::PathBuf, sync::Arc};
 use tokio::sync::{Mutex, watch};
@@ -21,9 +22,12 @@ struct Host {
 }
 
 impl Host {
-    async fn stop_locked(&self) -> io::Result<()> {
+    async fn stop_locked(&self, expected: Option<u64>) -> io::Result<()> {
         let current = self.active.lock().await.clone();
         if let Some(codex) = current {
+            if expected.is_some_and(|generation| generation != codex.generation()) {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "Codex binding changed before stop"));
+            }
             codex.stop().await?;
             self.active.lock().await.take();
         }
@@ -35,7 +39,7 @@ impl Host {
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
         }
-        self.stop_locked().await?;
+        self.stop_locked(None).await?;
         let (stop, _) = watch::channel(false);
         let codex = Codex::start(&self.core, plan, stop).await?;
         if *self.shutdown.borrow() {
@@ -47,9 +51,9 @@ impl Host {
         Ok(generation)
     }
 
-    async fn stop(&self) -> io::Result<()> {
+    async fn stop(&self, generation: Option<u64>) -> io::Result<()> {
         let _operation = self.operations.lock().await;
-        self.stop_locked().await
+        self.stop_locked(generation).await
     }
 }
 
@@ -70,9 +74,20 @@ async fn bind(State(host): State<Host>, Json(plan): Json<LaunchPlan>) -> (Status
     }
 }
 
-async fn stop(State(host): State<Host>) -> (StatusCode, Json<Value>) {
-    outcome(tokio::spawn(async move { host.stop().await }).await
-        .unwrap_or_else(|_| Err(io::Error::other("Codex stop task stopped"))))
+#[derive(Deserialize)]
+struct StopRequest {
+    generation: u64,
+}
+
+async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> (StatusCode, Json<Value>) {
+    let result = tokio::spawn(async move { host.stop(Some(request.generation)).await }).await
+        .unwrap_or_else(|_| Err(io::Error::other("Codex stop task stopped")));
+    if let Err(error) = &result {
+        if error.kind() == io::ErrorKind::InvalidInput {
+            return (StatusCode::CONFLICT, Json(json!({"success": false, "error": error.to_string()})));
+        }
+    }
+    outcome(result)
 }
 
 async fn select(State(host): State<Host>, mut request: Request, next: Next) -> Response {
@@ -130,7 +145,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     let stopping = host.clone();
     tokio::spawn(async move {
         crate::wait_for_shutdown(stopping.shutdown.clone()).await;
-        let _ = stopping.stop().await;
+        let _ = stopping.stop(None).await;
     });
     Ok(codex_stdio::protocol_routes()
         .route_layer(middleware::from_fn_with_state(host.clone(), select))

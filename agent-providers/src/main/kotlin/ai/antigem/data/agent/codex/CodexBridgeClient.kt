@@ -131,6 +131,12 @@ class CodexBridgeClient(
 
     internal suspend fun captureLocalBinding(): RustCodexRuntime.Binding? = directOrRequireInstalled()
 
+    internal suspend fun bindForNewSession(): RustCodexRuntime.Binding? {
+        if (!usesRustRuntime()) return null
+        val app = checkNotNull(context) { "Codex local runtime is not initialized" }
+        return checkNotNull(RustCodexRuntime.bindForNewSession(app)) { "请先安装 Codex CLI" }
+    }
+
     private fun requirePinnedBinding(binding: RustCodexRuntime.Binding) {
         check(context?.let { RustCodexRuntime.isActiveBinding(it, binding) } == true) {
             "Codex 服务实例已切换，请重新操作。"

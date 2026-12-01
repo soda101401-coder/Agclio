@@ -143,8 +143,8 @@ object RustLocalBridge {
             return response.getJSONObject("result")
         }
 
-        internal fun stopCodex() {
-            call("/api/local/codex/stop", JSONObject())
+        internal fun stopCodex(generation: Long) {
+            call("/api/local/codex/stop", JSONObject().put("generation", generation))
         }
 
         /** Fast metadata-only reads. No binding, restart, credentials or CLI dispatch. */

@@ -640,15 +640,27 @@ object RustOpenCodeRuntime {
         }
     }
 
-    suspend fun session(context: Context, restart: Boolean = false): Connection = withContext(Dispatchers.IO) {
+    suspend fun session(context: Context, restart: Boolean = false): Connection =
+        bind(context, restart, forNewSession = false)
+
+    suspend fun bindForNewSession(context: Context): Connection =
+        bind(context, restart = false, forNewSession = true)
+
+    private suspend fun bind(context: Context, restart: Boolean, forNewSession: Boolean): Connection = withContext(Dispatchers.IO) {
         lock.withLock {
             val app = context.applicationContext
             check(isAgentEnabled(app) && LocalServerManager.rustHostAvailable(app))
+            val requestedRuntime = if (forNewSession) selected(app) else null
             active?.let {
                 if (!restart && it.handle.process.isAlive &&
-                    LocalServerManager.isCurrentRustHost(it.host)) return@withLock it.connection
+                    LocalServerManager.isCurrentRustHost(it.host)) {
+                    check(requestedRuntime == null || requestedRuntime.identity == it.runtime) {
+                        "OpenCode 仍在原环境运行。要在当前环境新建会话，请先重启 OpenCode 服务。"
+                    }
+                    return@withLock it.connection
+                }
             }
-            val runtime = selected(app)
+            val runtime = requestedRuntime ?: selected(app)
             val version = componentVersion(app, runtime)
             val executable = resolve(runtime, version) ?: error(if (version != null)
                 "已选 OpenCode 版本与当前运行环境不兼容；请检查组件和运行环境。" else "请先安装 OpenCode CLI。")

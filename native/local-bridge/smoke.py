@@ -467,7 +467,10 @@ for line in sys.stdin:
             healthy()
             assert post("/api/local/codex/bind", plan)[1]["success"]
             assert status()["running"]
-            assert post("/api/local/codex/stop", {})[1]["success"]
+            generation = status()["generation"]
+            assert post("/api/local/codex/stop", {"generation": generation - 1})[0] == 409
+            assert status()["running"]
+            assert post("/api/local/codex/stop", {"generation": generation})[1]["success"]
             assert status()["bound"] is False
             healthy()
             assert post("/api/local/codex/bind", plan)[1]["success"]

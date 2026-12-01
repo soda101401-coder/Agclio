@@ -415,12 +415,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         else -> null
     }
 
-    private fun runtimeForSession(id: String): RuntimeEnvironment {
+    private fun runtimeForSession(id: String): RuntimeEnvironment? {
         executors[id]?.runtime?.let { return it }
-        val owner = stateOrNull(id)?.transcript?.runtimeId
-        val current = RuntimeEnvironments.current(app)
-        if (owner == null || owner == current.id) return current
+        val record = stateOrNull(id)?.transcript ?: return null
         val termux = RuntimeEnvironments.appRuntime(app)
+        val owner = record.runtimeId ?: return termux
+        val current = RuntimeEnvironments.current(app)
+        if (owner == current.id) return current
         if (owner == termux.id) return termux
         val native = RuntimeEnvironments.native(app)
         if (owner == native.id) return native
@@ -429,11 +430,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 return RuntimeEnvironments.independentLinux(app, it)
             }
         }
-        return current
+        return null
     }
 
-    private fun executionUnavailable(id: String): String? =
-        executionUnavailable(runtimeForSession(id), stateOrNull(id)?.transcript)
+    private fun executionUnavailable(id: String): String? {
+        val runtime = runtimeForSession(id) ?: return "此 ACP 会话的原运行环境不可用。"
+        return executionUnavailable(runtime, stateOrNull(id)?.transcript)
+    }
 
     private data class LaunchConfig(val command: List<String>, val environment: Map<String, String>)
 
@@ -1716,7 +1719,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             var completedNormally = false
             try {
                 if (state(id).transcript.provider.usesManagedAgyAccount && state(id).transcript.provider.id != "agy") checkAccount(id, refreshAgy = true)
-                resolveDirectory(selectedDirectory(state(id).transcript.conversation), runtimeForSession(id))
+                resolveDirectory(selectedDirectory(state(id).transcript.conversation),
+                    checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" })
                 val existing = executor.client?.takeIf { it.isOpen }
                 val client = existing ?: connect(id, executor)
                 if (existing != null && (state(id).transcript.provider.id == "agy" || !state(id).transcript.provider.usesManagedAgyAccount)) refreshAgentAccount(id, executor, client)
@@ -1800,7 +1804,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         executor.cachedChildren = record.nativeChildrenHistory
         executor.cachedDirected = record.nativeDirectedHistory
         change(id) { it.copy(nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
-        val runtime = runtimeForSession(id)
+        val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
         executor.runtime = runtime
         val directory = resolveDirectory(selectedDirectory(conversation), runtime)
         val connection = withContext(NonCancellable + Dispatchers.IO) {
