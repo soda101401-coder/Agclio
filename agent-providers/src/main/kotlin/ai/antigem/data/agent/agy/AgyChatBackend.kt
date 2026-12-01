@@ -989,6 +989,8 @@ class AgyChatBackend(
 
                             // Remove empty, deleted, or abandoned sessions
                             for (delId in update.removedIds) {
+                                val removed = currentMap[delId]
+                                if (removed != null && !localCascadeMatches(delId, removed.isCloud)) continue
                                 if (delId != activeId || _messages.value.isEmpty()) {
                                     currentMap.remove(delId)
                                     // the open chat stays known: one with only a voice call has no steps, so the hub lists
@@ -1245,6 +1247,8 @@ class AgyChatBackend(
                 _isLoadingConversation.value = false
                 return@launch
             }
+
+            knownDaemonCascadeIds.add(id)
 
             // Connect persistent stream for real-time live streaming.
             // StreamAgentStateUpdates delivers the complete history in Chunk 0!
@@ -1565,12 +1569,29 @@ class AgyChatBackend(
         }
     }
 
+    private fun pinCascadeAction(id: String): AgyHubPinnedOperation? {
+        val conv = _currentConversation.value?.takeIf { it.id == id }
+            ?: _conversations.value.find { it.id == id }
+        return try {
+            check(localCascadeMatches(id, conv?.isCloud == true)) { "AGY 会话所属环境尚未连接或无法确认。" }
+            AgyHubPinnedOperation.capture()
+        } catch (failure: Exception) {
+            uiHooks.onErrorMessage(failure.message ?: "AGY 会话连接不可用。")
+            null
+        }
+    }
+
     override fun deleteConversation(id: String) {
-        backendScope.launch {
+        val pinned = pinCascadeAction(id) ?: return
+        backendScope.launch(pinned) {
+            val hubUrl = AuthPreferences.currentHubUrl
+            val deleted = agyHubClient.deleteCascadeTrajectory(id, hubUrl)
+            if (deleted.isFailure) {
+                uiHooks.onErrorMessage("无法删除：${deleted.exceptionOrNull()?.message}")
+                return@launch
+            }
             _conversations.value = _conversations.value.filter { it.id != id }
             knownDaemonCascadeIds.remove(id)
-            val hubUrl = AuthPreferences.currentHubUrl
-            agyHubClient.deleteCascadeTrajectory(id, hubUrl)
             if (_currentConversation.value?.id == id) {
                 val remaining = _conversations.value
                 if (remaining.isNotEmpty()) {
@@ -1585,10 +1606,11 @@ class AgyChatBackend(
     /** Renames a chat: the daemon stores the title in its annotations and the summaries stream pushes it back. */
     override fun renameConversation(id: String, title: String) {
         val clean = title.trim().ifBlank { return }
+        val pinned = pinCascadeAction(id) ?: return
         val oldTitle = _conversations.value.find { it.id == id }?.title
         _conversations.value = _conversations.value.map { if (it.id == id) it.copy(title = clean) else it }
         _currentConversation.value?.let { if (it.id == id) _currentConversation.value = it.copy(title = clean) }
-        backendScope.launch {
+        backendScope.launch(pinned) {
             agyHubClient.updateConversationTitle(id, clean, AuthPreferences.currentHubUrl).onFailure { e ->
                 Log.w("AgyChatBackend", "rename failed: ${e.message}")
                 if (oldTitle != null) {
@@ -1604,9 +1626,10 @@ class AgyChatBackend(
     override fun setArchived(id: String, archived: Boolean) {
         val before = _conversations.value.find { it.id == id }?.archived ?: return
         if (before == archived) return
+        val pinned = pinCascadeAction(id) ?: return
         _conversations.value = _conversations.value.map { if (it.id == id) it.copy(archived = archived) else it }
         _currentConversation.value?.let { if (it.id == id) _currentConversation.value = it.copy(archived = archived) }
-        backendScope.launch {
+        backendScope.launch(pinned) {
             agyHubClient.setConversationArchived(id, archived, AuthPreferences.currentHubUrl).onFailure { e ->
                 Log.w("AgyChatBackend", "archive failed: ${e.message}")
                 _conversations.value = _conversations.value.map { if (it.id == id) it.copy(archived = before) else it }
@@ -1617,7 +1640,10 @@ class AgyChatBackend(
     }
 
     override fun forkConversation(id: String) {
-        backendScope.launch {
+        val pinned = pinCascadeAction(id) ?: return
+        val source = _conversations.value.find { it.id == id }
+            ?: _currentConversation.value?.takeIf { it.id == id }
+        backendScope.launch(pinned) {
             _isLoadingConversation.value = true
             _conversationError.value = null
             try {
@@ -1626,6 +1652,9 @@ class AgyChatBackend(
                 if (res.isSuccess) {
                     val newCascadeId = res.getOrThrow()
                     if (newCascadeId.isNotBlank()) {
+                        pinned.verify()
+                        if (ai.antigem.data.local.LocalServerManager.ownsAgyHub() && source?.isCloud != true)
+                            check(rememberCascadeOwner(newCascadeId, hubRuntimeId())) { "无法确认分叉会话所属环境。" }
                         selectConversation(newCascadeId)
                     }
                 } else {
@@ -2483,6 +2512,7 @@ class AgyChatBackend(
 
     override fun stopStreaming() {
         val conv = _currentConversation.value
+        val pinned = if (conv == null) null else pinCascadeAction(conv.id) ?: return
         streamingJob?.cancel()
         isPromptInFlight = false
         _isStreaming.value = false
@@ -2493,8 +2523,8 @@ class AgyChatBackend(
         trajectoryEngine.cancelRunning()
         clearOptimisticSend()
 
-        if (conv != null) {
-            backendScope.launch {
+        if (conv != null && pinned != null) {
+            backendScope.launch(pinned) {
                 val hubUrl = AuthPreferences.currentHubUrl
                 agyHubClient.cancelCascadeInvocation(conv.id, hubUrl)
             }
