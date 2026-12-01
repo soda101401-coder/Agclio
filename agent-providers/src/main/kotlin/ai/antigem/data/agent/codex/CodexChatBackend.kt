@@ -616,11 +616,27 @@ class CodexChatBackend(
             repeat(180) {
                 delay(5_000)
                 if (_login.value != login) return@launch
+                if (login.binding != null && !RustCodexRuntime.isActiveBinding(application, login.binding)) {
+                    if (_login.value == login) {
+                        _login.value = null
+                        _toasts.tryEmit("Codex 登录服务已重启，请重新登录。")
+                    }
+                    return@launch
+                }
                 val result = client.rpc("account/read", buildJsonObject { put("refreshToken", false) },
                     binding = login.binding).getOrNull()
                 if (result.obj().o("account") != null && _login.value == login) {
                     finishSuccessfulLogin(login.binding)
                     return@launch
+                }
+            }
+            if (_login.value == login) {
+                // Do not leave the account UI permanently locked after an expired attempt.
+                client.rpc("account/login/cancel", buildJsonObject { put("loginId", login.loginId) },
+                    binding = login.binding)
+                if (_login.value == login) {
+                    _login.value = null
+                    _toasts.tryEmit("Codex 登录等待超时，请重新登录。")
                 }
             }
         }

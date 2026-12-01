@@ -214,6 +214,9 @@ fun CodexSettingsScreen(
     var loading by remember { mutableStateOf(false) }
     var restarting by remember { mutableStateOf(false) }
     val remote = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val headless = !remote && runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX
 
     val managedLocal = RustCodexRuntime.managesLocal(context)
     val hostStatus by LocalServerManager.rustHostStatus.collectAsState()
@@ -307,14 +310,16 @@ fun CodexSettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DsButton(
-                            text = stringResource(R.string.codex_settings_screen_sign_in_with_chatgpt),
-                            onClick = { backend.startLogin(deviceCode = remote) },
+                            text = stringResource(if (headless) R.string.codex_settings_screen_use_a_code
+                                else R.string.codex_settings_screen_sign_in_with_chatgpt),
+                            onClick = { backend.startLogin(deviceCode = remote || headless) },
                             kind = DsButtonKind.PRIMARY
                         )
                         Spacer(Modifier.width(8.dp))
                         if (!remote) DsButton(
-                            text = stringResource(R.string.codex_settings_screen_use_a_code),
-                            onClick = { backend.startLogin(deviceCode = true) },
+                            text = stringResource(if (headless) R.string.codex_settings_screen_sign_in_with_chatgpt
+                                else R.string.codex_settings_screen_use_a_code),
+                            onClick = { backend.startLogin(deviceCode = !headless) },
                             kind = DsButtonKind.TEXT
                         )
                     }

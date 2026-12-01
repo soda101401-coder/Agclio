@@ -226,8 +226,9 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
             DsButton(text = "取消", kind = DsButtonKind.TEXT, onClick = { operation?.cancel() })
         }
         (failure ?: account?.verificationError)?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        val headless = runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX
         DsSettingsGroup(3) { index ->
-            when (index) {
+            when (if (headless && index < 2) 1 - index else index) {
             0 -> DsSettingsRow(title = "使用 Google 登录", icon = DsRoundedIcons.Login,
                 enabled = !busy && !installing && cliAvailable == true && terminal == null && account?.offersGoogleLogin != false &&
                     !AuthPreferences.currentRemoteMode && RuntimeEnvironments.requireRustStdio(runtime).supportsStdio,
@@ -236,7 +237,8 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                     account = backend.signInAgy()
                     if (account?.verifiedSession != true) failure = account?.verificationError ?: "授权尚未通过连接验证，请重试。"
                 } })
-            1 -> DsSettingsRow(title = "终端验证码登录", icon = DsRoundedIcons.Terminal,
+            1 -> DsSettingsRow(title = "终端验证码登录", subtitle = if (headless) "适用于无桌面的 Linux 环境" else null,
+                icon = DsRoundedIcons.Terminal,
                 enabled = !busy && !installing && cliAvailable == true && terminal == null && runtime.isInstalled &&
                     runtime.capabilities.supportsPty && RuntimeEnvironments.requireRustStdio(runtime).supportsStdio &&
                     !AuthPreferences.currentRemoteMode &&
