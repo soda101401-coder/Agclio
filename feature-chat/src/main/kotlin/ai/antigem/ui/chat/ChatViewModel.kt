@@ -1800,15 +1800,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 val connection = server.rustHostConnection()
                 if (connection.generation != generation ||
                     connection.status !is ai.antigem.data.local.LocalServerStatus.Running) return@collect
-                // Retry reads and existing session attachments only. Each native
-                // client still validates its own runtime, ownership and binding.
-                if (isOpenCodeEnabled && ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(application))
+                // The recovered host may serve a stored session even when the
+                // currently selected environment is not supported by its CLI.
+                val focused = store.currentConversation.value?.takeIf { it.acpProvider == null && !it.paseo && !it.isCloud }
+                val openCodeOwned = focused?.takeIf { it.agent == AgentKind.OPENCODE }
+                    ?.let { openCodeBackend.nativeRuntimeId(it.id) } != null
+                val codexOwned = focused?.takeIf { it.agent == AgentKind.CODEX }
+                    ?.let { codexBackend.nativeRuntimeId(it.id) } != null
+                val claudeOwned = focused?.takeIf { it.agent == AgentKind.CLAUDE }?.let {
+                    runCatching { ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(application, it.id) }.getOrNull()
+                } != null
+                if (isOpenCodeEnabled && (openCodeOwned || ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(application)))
                     openCodeBackend.retryConnections()
-                if (isCodexEnabled && ai.antigem.data.local.RustCodexRuntime.canRun(application))
+                if (isCodexEnabled && (codexOwned || ai.antigem.data.local.RustCodexRuntime.canRun(application)))
                     codexBackend.retryConnections()
-                if (isClaudeEnabled && ai.antigem.data.local.RustClaudeRuntime.managesLocal()) {
-                    claudeAccount.refreshStatus()
-                    claudeBackend.retryConnections()
+                if (isClaudeEnabled) {
+                    val defaultAvailable = ai.antigem.data.local.RustClaudeRuntime.managesLocal()
+                    if (defaultAvailable) claudeAccount.refreshStatus()
+                    if (claudeOwned || defaultAvailable) claudeBackend.retryConnections()
                 }
             }
         }
