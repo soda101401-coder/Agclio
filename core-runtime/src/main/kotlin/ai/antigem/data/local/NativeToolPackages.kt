@@ -113,6 +113,37 @@ internal object NativeToolPackages {
         else -> null
     }
 
+    // Debian archive basenames only; no paths, options or shell expansions.
+    internal fun isDebArchiveName(name: String): Boolean =
+        name.length <= 255 && Regex("[A-Za-z0-9][A-Za-z0-9._+%~:-]*[.]deb").matches(name)
+
+    internal fun chrootAptCacheKey(osRelease: String, architecture: String): String? {
+        val values = osRelease.lineSequence().mapNotNull { line ->
+            val key = line.substringBefore('=', "")
+            if (key !in setOf("ID", "VERSION_ID")) null
+            else key to line.substringAfter('=').trim().removeSurrounding("\"").removeSurrounding("'")
+        }.toMap()
+        val id = values["ID"] ?: return null
+        val version = values["VERSION_ID"] ?: return null
+        val token = Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}")
+        if (id !in setOf("ubuntu", "debian") || !token.matches(version) ||
+            architecture !in setOf("arm64", "amd64", "armhf", "i386")) return null
+        return "chroot-$id-$version/$architecture/apt"
+    }
+
+    private fun archiveSha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val size = input.read(buffer)
+                if (size < 0) break
+                digest.update(buffer, 0, size)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
     internal data class VerifiedTool(val path: String, val version: String)
 
     private fun receipt(home: File, tool: SharedTool): File =
@@ -176,11 +207,13 @@ internal object NativeToolPackages {
         val bin = if (termux) "$prefix/bin" else "/usr/bin"
         val executable = "$bin/" + binaryName(tool, termux)
 
-        suspend fun run(argv: List<String>, asRoot: Boolean = true): LocalCommandResult {
+        suspend fun run(argv: List<String>, asRoot: Boolean = true,
+            stdin: ((java.io.OutputStream) -> Unit)? = null): LocalCommandResult {
             currentCoroutineContext().ensureActive()
             if (rootChroot != null) {
                 val install = checkNotNull(rootChroot.install)
-                check(RuntimeEnvironments.byId(context, rootChroot.id)?.isInstalled == true) { "Chroot 已移除" }
+                val registered = RuntimeEnvironments.byId(context, rootChroot.id) as? RuntimeEnvironment.Ubuntu
+                check(registered?.install == install) { "Chroot 已移除或身份已变更" }
                 // Explicit package management via existing root controller, NOT Agent stdio.
                 fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
                 val script = "export PATH=" + quote(nativePath) + "; export DEBIAN_FRONTEND=noninteractive; exec " +
@@ -189,11 +222,12 @@ internal object NativeToolPackages {
                 if (asRoot) args += "--as-root" else args += listOf("--user", install.user)
                 args += listOf("--cmd", ChrootManager.b64(script))
                 val result = withContext(NonCancellable) {
-                    ChrootManager.runCtl(context, args, onLine = onLine, timeoutMs = 30 * 60_000L)
+                    ChrootManager.runCtl(context, args, stdin = stdin, onLine = onLine, timeoutMs = 30 * 60_000L)
                 }
                 currentCoroutineContext().ensureActive()
                 return LocalCommandResult(result.exitCode, (result.out + result.err).joinToString("\n"), 0)
             }
+            require(stdin == null) { "Package archive transfer requires the root controller" }
             // Native helpers must not inherit the portable Git release's configuration.
             val env = if (termux) "$prefix/bin/env" else "/usr/bin/env"
             val clean = listOf(env, "-u", "GIT_EXEC_PATH", "-u", "GIT_TEMPLATE_DIR", "-u", "GIT_SSL_CAINFO")
@@ -205,6 +239,83 @@ internal object NativeToolPackages {
                 check(it.exitCode == 0) { argv.first() + " 执行失败 (" + it.exitCode + "): " + it.output.takeLast(2048) }
             }
 
+        // Use the existing privileged controller for rootfs files that Android
+        // cannot open directly. Each transferred archive is staged and checked
+        // before publication; APT still authenticates it against its own indexes.
+        suspend fun rootCacheStore(): File? {
+            if (rootChroot == null) return null
+            val os = checked(listOf("/bin/cat", "/etc/os-release")).output
+            val arch = checked(listOf("/usr/bin/dpkg", "--print-architecture"))
+                .output.lineSequence().lastOrNull { it.isNotBlank() }?.trim().orEmpty()
+            val key = chrootAptCacheKey(os, arch) ?: error("无法确认 Chroot 软件包缓存兼容身份")
+            val base = File(context.filesDir.canonicalFile, "components/native-packages")
+            val store = File(base, key)
+            check(store.canonicalFile == store.absoluteFile && store.toPath().startsWith(base.toPath()))
+            Files.createDirectories(store.toPath())
+            return store
+        }
+
+        suspend fun restoreRootArchives(store: File, cache: String) {
+            for (archive in store.listFiles().orEmpty()) {
+                currentCoroutineContext().ensureActive()
+                if (!isDebArchiveName(archive.name) || !Files.isRegularFile(archive.toPath(), NOFOLLOW_LINKS) ||
+                    archive.length() <= 0L) continue
+                val digest = archiveSha256(archive)
+                // Parameters, not interpolated shell commands. Reject redirected
+                // cache directories, verify the streamed file, rename atomically.
+                val script = """
+                    set -eu
+                    cache="${'$'}1"
+                    name="${'$'}2"
+                    expected="${'$'}3"
+                    [ "${'$'}(readlink -f -- "${'$'}cache")" = "${'$'}cache" ]
+                    tmp="${'$'}(mktemp -- "${'$'}cache/.archive-XXXXXXXX")"
+                    trap 'rm -f -- "${'$'}tmp"' EXIT
+                    cat > "${'$'}tmp"
+                    actual="${'$'}(sha256sum -- "${'$'}tmp")"
+                    [ "${'$'}{actual%% *}" = "${'$'}expected" ]
+                    chmod 644 "${'$'}tmp"
+                    mv -fT -- "${'$'}tmp" "${'$'}cache/${'$'}name"
+                """.trimIndent()
+                val result = run(listOf("/bin/sh", "-c", script, "sh", cache, archive.name, digest),
+                    stdin = { output -> archive.inputStream().use { it.copyTo(output) } })
+                check(result.exitCode == 0) { "Chroot 缓存导入失败：${archive.name}；${result.output.takeLast(1024)}" }
+            }
+        }
+
+        suspend fun retainRootArchives(store: File, cache: String) {
+            val install = checkNotNull(rootChroot?.install)
+            val listed = checked(listOf("/bin/sh", "-c", """
+                set -eu
+                [ "${'$'}(readlink -f -- "${'$'}1")" = "${'$'}1" ]
+                find "${'$'}1" -maxdepth 1 -type f -name '*.deb' -printf 'AGCLIO_ARCHIVE %f\n'
+            """.trimIndent(), "sh", cache))
+            val names = listed.output.lineSequence().filter { it.startsWith("AGCLIO_ARCHIVE ") }
+                .map { it.removePrefix("AGCLIO_ARCHIVE ") }.filter(::isDebArchiveName).distinct().toList()
+            for (name in names) {
+                currentCoroutineContext().ensureActive()
+                val registered = RuntimeEnvironments.byId(context, origin.id) as? RuntimeEnvironment.Ubuntu
+                check(registered?.install == install) { "Chroot 已移除或身份已变更" }
+                val guestPath = "$cache/$name"
+                val hash = checked(listOf("/usr/bin/sha256sum", "--", guestPath)).output.lineSequence()
+                    .map { it.substringBefore(' ') }.lastOrNull { it.matches(Regex("[a-f0-9]{64}")) }
+                    ?: error("无法读取 Chroot 安装包校验值：$name")
+                val dest = File(store, name)
+                check(dest.canonicalFile == dest.absoluteFile)
+                if (Files.isRegularFile(dest.toPath(), NOFOLLOW_LINKS) && archiveSha256(dest) == hash) continue
+                val tmp = Files.createTempFile(store.toPath(), ".archive-", ".tmp").toFile()
+                try {
+                    val result = ChrootManager.copyOut(context, install, guestPath, tmp)
+                    check(result.ok && tmp.length() > 0L && archiveSha256(tmp) == hash) {
+                        "Chroot 安装包缓存校验失败：$name"
+                    }
+                    Files.move(tmp.toPath(), dest.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                } finally {
+                    Files.deleteIfExists(tmp.toPath())
+                }
+            }
+        }
+
         suspend fun transaction(): String {
             check(RuntimeEnvironments.byId(context, origin.id)?.isInstalled == true) { "目标环境已移除" }
             when (manager) {
@@ -213,8 +324,9 @@ internal object NativeToolPackages {
                     val apt = "$bin/apt-get"
                     checked(listOf("$bin/mkdir", "-p", "$cache/partial"))
                     val hostCache = guestCache(runtime, cache)
-                    val store = packageCacheStore(context, runtime, "apt")
+                    val store = if (rootChroot != null) rootCacheStore() else packageCacheStore(context, runtime, "apt")
                     if (hostCache != null && store != null) copyAptArchives(store, hostCache)
+                    else if (rootChroot != null && store != null) restoreRootArchives(store, cache)
                     val options = listOf(apt, "-o", "Dir::Cache::archives=$cache",
                         "-o", "APT::Keep-Downloaded-Packages=true",
                         "-o", "Binary::apt::APT::Keep-Downloaded-Packages=true")
@@ -227,6 +339,7 @@ internal object NativeToolPackages {
                             checked(download)
                         }
                         if (hostCache != null && store != null) copyAptArchives(hostCache, store)
+                        else if (rootChroot != null && store != null) retainRootArchives(store, cache)
                     }
                     checked(options + listOf("-y", "--no-remove", "--no-download", "install") + packageNames)
                 }
