@@ -150,6 +150,9 @@ object RustClaudeRuntime {
         return owners.singleOrNull()?.let { selected(context, it.id) ?: error("Claude 会话所属运行环境不可用。") }
     }
 
+    /** Read the existing durable session binding; never substitute the selected runtime. */
+    fun runtimeIdForSession(context: Context, id: String): String? = sessionRuntime(context, id)?.id
+
     private fun ownerPrefs(context: Context, runtime: RuntimeEnvironment): android.content.SharedPreferences {
         val suffix = if (runtime is RuntimeEnvironment.IndependentLinux) "_" + runtime.distro.container else ""
         return context.getSharedPreferences("claude_rust_session_owners_v1" + suffix, Context.MODE_PRIVATE)
