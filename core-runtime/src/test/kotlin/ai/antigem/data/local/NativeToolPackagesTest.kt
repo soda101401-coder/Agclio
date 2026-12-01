@@ -34,6 +34,36 @@ class NativeToolPackagesTest {
         assertEquals("package", File(destination, "git_1_arm64.deb").readText())
     }
 
+    @Test fun apkCacheCopiesOnlyPackagesAndIndexCandidates() {
+        val source = temp.newFolder("apk")
+        val destination = temp.newFolder("apk-cache")
+        File(source, "nodejs-24.0-r0.apk").writeText("package")
+        File(source, "APKINDEX.12345678.tar.gz").writeText("index")
+        File(source, "APKINDEX.12345678.adb").writeText("index")
+        File(source, "installed").writeText("database")
+        File(source, "trusted.rsa.pub").writeText("key")
+        File(source, "partial.apk").createNewFile()
+        Files.createSymbolicLink(File(source, "link.apk").toPath(), File(source, "nodejs-24.0-r0.apk").toPath())
+        NativeToolPackages.copyApkArchives(source, destination)
+        assertEquals(setOf("nodejs-24.0-r0.apk", "APKINDEX.12345678.tar.gz", "APKINDEX.12345678.adb"),
+            destination.list()!!.toSet())
+    }
+
+    @Test fun rpmCachePreservesRepositoryLayoutWithoutImportingMetadataOrLinks() {
+        val source = temp.newFolder("rpm")
+        val destination = temp.newFolder("rpm-cache")
+        val packages = File(source, "updates-abcd/packages").apply { mkdirs() }
+        File(packages, "git-1.aarch64.rpm").writeText("package")
+        File(packages, "partial.rpm").createNewFile()
+        File(source, "updates-abcd/repodata").mkdir()
+        File(source, "updates-abcd/repodata/repomd.xml").writeText("metadata")
+        File(source, "updates-abcd/temporary_files.toml").writeText("state")
+        Files.createSymbolicLink(File(source, "other").toPath(), File(source, "updates-abcd").toPath())
+        NativeToolPackages.copyRpmArchives(source, destination)
+        assertEquals(listOf("updates-abcd/packages/git-1.aarch64.rpm"),
+            destination.walkTopDown().filter { it.isFile }.map { it.relativeTo(destination).invariantSeparatorsPath }.toList())
+    }
+
     @Test fun nativeReceiptDoesNotSurviveBinaryRemovalOrChange() {
         val root = temp.newFolder("rootfs")
         val binary = File(root, "usr/bin/node").apply {
