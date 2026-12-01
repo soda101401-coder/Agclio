@@ -98,7 +98,7 @@ class AgyNativeConfigSnapshot internal constructor(
 class AgyNativeConfigManager(context: Context) {
     private val app = context.applicationContext
     private fun runtime(): RuntimeEnvironment =
-        RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app)).also {
+        RuntimeEnvironments.current(app).also {
             check(!AuthPreferences.currentRemoteMode && it.isInstalled && it.supportsStdio) {
                 "本地 AGY CLI 运行环境不可用。"
             }
@@ -213,8 +213,7 @@ class AgyNativeConfigManager(context: Context) {
     suspend fun inspectForRuntime(kind: AgyNativeConfigKind, runtimeId: String): AgyNativeConfigSnapshot =
         withContext(Dispatchers.IO) {
             gate.withLock {
-                val runtime = RuntimeEnvironments.requireRustStdio(
-                    checkNotNull(RuntimeEnvironments.byId(app, runtimeId)) { "原运行环境不可用。" })
+                val runtime = checkNotNull(RuntimeEnvironments.byId(app, runtimeId)) { "原运行环境不可用。" }
                 check(runtime.isInstalled && runtime.supportsStdio) { "原运行环境不可用。" }
                 read(runtime, AgyNativeConfigTarget(kind), requireSelection = false)
             }

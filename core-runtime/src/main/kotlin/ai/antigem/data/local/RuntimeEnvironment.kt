@@ -355,10 +355,8 @@ sealed class RuntimeEnvironment {
     }
 
     internal class Termux(
-        val context: Context,
-        private val rust: Boolean = TermuxStdioBackends.rustSelected(context)
+        val context: Context
     ) : RuntimeEnvironment() {
-        private val stdio = TermuxStdioBackends.selected(rust)
         override val identity = RuntimeEnvironmentIdentity("app:termux", RuntimeEnvironmentType.TERMUX)
         override val isInstalled get() = LocalEnvironmentManager.isTermuxInstalled(context)
         override val homePath get() = LocalEnvironmentManager.getHomeDir(context).absolutePath
@@ -375,11 +373,7 @@ sealed class RuntimeEnvironment {
                     requiresRootForLaunch = false,
                     canOpenHostFiles = true,
                     supportsPty = installed,
-                    supportsStdio = installed && if (rust) {
-                        TermuxStdioBackends.rustPackaged(context)
-                    } else {
-                        File(bin, "bash").canExecute() && File("/system/bin/setsid").canExecute()
-                    }
+                    supportsStdio = installed && RustProcessRuntime.packaged(context)
                 )
             }
 
@@ -408,7 +402,7 @@ sealed class RuntimeEnvironment {
         override fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle {
             require(request.workspace == null) { "Termux uses host paths directly" }
             return RuntimeExecutions.start(runtimeId = id, owner = request.owner) {
-                stdio.start(context, request.argv, File(request.workingDirectory ?: homePath),
+                TermuxProcessEnvironment.startSupervised(context, request.argv, File(request.workingDirectory ?: homePath),
                     request.environment, request.redirectErrorStream)
             }
         }
@@ -417,16 +411,16 @@ sealed class RuntimeEnvironment {
             command: String, timeoutSeconds: Long, workingDir: String?, customEnv: Map<String, String>?,
             onOutputLine: ((String) -> Unit)?
         ): LocalCommandResult = TermuxProcessEnvironment.executeCommand(
-            command, context, workingDir, customEnv, timeoutSeconds, onOutputLine, backend = stdio
+            command, context, workingDir, customEnv, timeoutSeconds, onOutputLine
         )
 
         override suspend fun executeScriptLive(
             scriptName: String, args: List<String>, onLogLine: (String) -> Unit
-        ): LocalCommandResult = TermuxProcessEnvironment.executeScriptLive(context, scriptName, args, onLogLine, backend = stdio)
+        ): LocalCommandResult = TermuxProcessEnvironment.executeScriptLive(context, scriptName, args, onLogLine)
 
         override suspend fun executeCommandLive(
             command: String, onOutput: (String) -> Unit
-        ): LocalCommandResult = TermuxProcessEnvironment.executeCommandLive(context, command, onOutput, backend = stdio)
+        ): LocalCommandResult = TermuxProcessEnvironment.executeCommandLive(context, command, onOutput)
     }
 
     internal class Ubuntu(val context: Context, val install: ChrootInstall?) : RuntimeEnvironment() {
@@ -646,9 +640,6 @@ object RuntimeEnvironments {
             }
             lease.use { operation() }
         }
-
-    fun requireRustStdio(runtime: RuntimeEnvironment): RuntimeEnvironment =
-        if (runtime is RuntimeEnvironment.Termux) RuntimeEnvironment.Termux(runtime.context, rust = true) else runtime
 
     /** Resolve a CLI actually installed in the bound environment (no runtime store
      * mounting, copying, or projection). Returns null when the environment does not

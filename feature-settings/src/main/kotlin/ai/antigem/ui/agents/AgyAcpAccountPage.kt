@@ -98,7 +98,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     }
 
     fun refresh(verify: Boolean = false) = run {
-        val selected = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(context))
+        val selected = RuntimeEnvironments.current(context)
         if (!selected.isInstalled || !selected.supportsStdio || AuthPreferences.currentRemoteMode) {
             cliAvailable = null
             account = null
@@ -233,7 +233,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
             when (if (headless && index < 2) 1 - index else index) {
             0 -> DsSettingsRow(title = "使用 Google 登录", icon = DsRoundedIcons.Login,
                 enabled = !busy && !installing && cliAvailable == true && terminal == null && account?.offersGoogleLogin != false &&
-                    !AuthPreferences.currentRemoteMode && RuntimeEnvironments.requireRustStdio(runtime).supportsStdio,
+                    !AuthPreferences.currentRemoteMode && runtime.supportsStdio,
                 showChevron = true,
                 onClick = { run(login = true) {
                     account = backend.signInAgy()
@@ -242,14 +242,14 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
             1 -> DsSettingsRow(title = "终端验证码登录", subtitle = if (headless) "适用于无桌面的 Linux 环境" else null,
                 icon = DsRoundedIcons.Terminal,
                 enabled = !busy && !installing && cliAvailable == true && terminal == null && runtime.isInstalled &&
-                    runtime.capabilities.supportsPty && RuntimeEnvironments.requireRustStdio(runtime).supportsStdio &&
+                    runtime.capabilities.supportsPty && runtime.supportsStdio &&
                     !AuthPreferences.currentRemoteMode &&
                     runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX), showChevron = true,
                 onClick = {
                     run {
                         check(!AuthPreferences.currentRemoteMode)
                         check(runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX))
-                        val selected = RuntimeEnvironments.requireRustStdio(runtime)
+                        val selected = runtime
                         val bin = withContext(Dispatchers.IO) {
                             RuntimeEnvironments.resolveManagedCli(selected, "agy") ?: selected.resolveExecutable("agy", selected.homePath)
                         }

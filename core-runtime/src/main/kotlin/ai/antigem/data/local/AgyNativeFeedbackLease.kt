@@ -98,7 +98,7 @@ class AgyNativeFeedbackLease private constructor(
         fun open(context: Context, runtime: RuntimeEnvironment, requireHooks: Boolean = false): AgyNativeFeedbackLease? {
             val app = context.applicationContext
             if (AuthPreferences.currentRemoteMode || runtime.identity.type != RuntimeEnvironmentType.TERMUX ||
-                !RuntimeEnvironments.requireRustStdio(runtime).supportsStdio ||
+                !runtime.supportsStdio ||
                 (requireHooks && !hooksEnabled(app, runtime.id))) return null
             val binary = RustProcessRuntime.executable(app)?.takeIf(File::canExecute) ?: return null
             return runCatching {

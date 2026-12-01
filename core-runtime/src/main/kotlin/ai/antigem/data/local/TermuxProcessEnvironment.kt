@@ -7,28 +7,11 @@ import ai.antigem.data.local.LocalEnvironmentManager.getHomeDir
 import ai.antigem.data.local.LocalEnvironmentManager.getPrefixDir
 import ai.antigem.data.local.LocalEnvironmentManager.getTmpDir
 import android.content.Context
-import android.system.Os
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-
-private class TermuxStdioProcess(override val process: Process, private val groupFile: File) : RuntimeStdioProcess {
-    private val terminated = java.util.concurrent.atomic.AtomicBoolean()
-    override fun terminateTree() {
-        if (!terminated.compareAndSet(false, true)) return
-        val group = runCatching { groupFile.readText().trim().toIntOrNull() }.getOrNull()
-        try {
-            if (group != null && group > 1) Os.kill(-group, android.system.OsConstants.SIGKILL)
-        } catch (failure: android.system.ErrnoException) {
-            if (failure.errno != android.system.OsConstants.ESRCH) Log.w("StdioProcess", "Could not stop process group", failure)
-        } finally {
-            if (process.isAlive) process.destroyForcibly()
-            groupFile.delete()
-        }
-    }
-}
 
 internal object TermuxProcessEnvironment {
     private const val TAG = "TermuxProcessEnvironment"
@@ -109,7 +92,7 @@ internal object TermuxProcessEnvironment {
 
     /**
      * The bundled glibc loader is a launch detail, not a separate supervisor.
-     * Keep the same validated argv and libc-specific environment in both backends.
+     * Use the validated argv and libc-specific environment for execution.
      */
     internal data class GlibcStdioPlan(val argv: List<String>, val audit: String?) {
         fun sanitize(environment: MutableMap<String, String>) {
@@ -190,57 +173,30 @@ internal object TermuxProcessEnvironment {
         overrides: Map<String, String>,
         redirectErrorStream: Boolean
     ): RuntimeExecutionHandle = RuntimeExecutions.start(runtimeId = "app:termux") {
-        TermuxStdioBackends.selected(context).start(context, argv, workingDir, overrides, redirectErrorStream)
+        startSupervised(context, argv, workingDir, overrides, redirectErrorStream)
     }
 
-    fun startLegacyStdioProcess(
+    internal fun startSupervised(
         context: Context, argv: List<String>, workingDir: File,
         overrides: Map<String, String>, redirectErrorStream: Boolean
     ): RuntimeStdioProcess {
-        val executable = resolveStdioExecutable(context, argv.first(), workingDir, overrides)
-        val bin = getBinDir(context).absolutePath
-        val glibc = glibcStdioPlan(context, executable, argv.drop(1))
-        val processArgs = glibc?.argv ?: (listOf(executable.absolutePath) + argv.drop(1))
-        val groupFile = File.createTempFile("runtime-group-", null, context.cacheDir)
-        val script = """printf '%s\n' "${'$'}$" > "${'$'}1" || exit 1; shift; exec "${'$'}@" """
-        val builder = ProcessBuilder(listOf("/system/bin/setsid", "$bin/bash", "-c", script, "antigem-stdio", groupFile.absolutePath) + processArgs)
-            .directory(workingDir)
-            .redirectErrorStream(redirectErrorStream)
-        builder.environment().apply {
-            putAll(variables(context))
-            putAll(networkEnvironment(context, this + overrides,
-                needsLinuxResolver(RuntimeElf.read(executable))))
-            putAll(overrides)
-            glibc?.sanitize(this)
-        }
-        return try {
-            TermuxStdioProcess(builder.start(), groupFile)
-        } catch (failure: Exception) {
-            groupFile.delete()
-            throw failure
-        }
+        val plan = launchPlan(context, RuntimeLaunchRequest(
+            argv = argv, workingDirectory = workingDir.absolutePath, environment = overrides))
+        val environment = plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }
+        return RustProcessRuntime.startTermuxOwned(context, plan.args.toList(), File(plan.cwd), environment,
+            redirectErrorStream, RustTerminalRuntime.newId())
     }
 
     private fun startCommand(
         context: Context?,
         argv: List<String>,
         directory: File?,
-        environment: Map<String, String>,
-        backend: TermuxStdioBackend? = null
+        environment: Map<String, String>
     ): RuntimeExecutionHandle {
-        // A bound runtime must never silently switch to the bootstrap launcher.
-        if (backend != null) {
-            val app = requireNotNull(context)
-            val cwd = requireNotNull(directory) { "Termux working directory is unavailable" }
-            return RuntimeExecutions.start(runtimeId = "app:termux") {
-                backend.start(app, argv, cwd, environment, true)
-            }
-        }
         // Bootstrap commands need process-tree cleanup and the shared Termux
         // execution lease even before HOME/PREFIX has been fully installed.
-        // Only callers without an Android context and unsupported development
-        // ABIs retain the direct process launcher.
-        if (context != null && TermuxStdioBackends.rustSelected(context)) {
+        // Only context-free bootstrap calls use a direct process launcher.
+        if (context != null) {
             val cwd = directory ?: context.filesDir.takeUnless {
                 LocalEnvironmentManager.isTermuxInstalled(context)
             } ?: throw java.io.IOException("Termux working directory is unavailable")
@@ -263,8 +219,7 @@ internal object TermuxProcessEnvironment {
         workingDir: String? = null,
         customEnv: Map<String, String>? = null,
         timeoutSeconds: Long = 60,
-        onOutputLine: ((String) -> Unit)? = null,
-        backend: TermuxStdioBackend? = null
+        onOutputLine: ((String) -> Unit)? = null
     ): LocalCommandResult = withContext(Dispatchers.IO) {
         val startTime = System.nanoTime()
         val env = mutableMapOf<String, String>()
@@ -288,7 +243,7 @@ internal object TermuxProcessEnvironment {
 
         return@withContext try {
             require(timeoutSeconds > 0) { "Process timeout must be positive" }
-            val execution = startCommand(context, listOf(shellBinary, "-c", command), directory, env, backend)
+            val execution = startCommand(context, listOf(shellBinary, "-c", command), directory, env)
             collectRuntimeCommand(execution, startTime, timeoutSeconds, trimOutput = true) { onOutputLine?.invoke(it) }
         } catch (failure: CancellationException) {
             throw failure
@@ -306,8 +261,7 @@ internal object TermuxProcessEnvironment {
         context: Context,
         scriptName: String,
         args: List<String> = emptyList(),
-        onLogLine: (String) -> Unit,
-        backend: TermuxStdioBackend? = null
+        onLogLine: (String) -> Unit
     ): LocalCommandResult = withContext(Dispatchers.IO) {
         val startTime = System.nanoTime()
         try {
@@ -326,7 +280,7 @@ internal object TermuxProcessEnvironment {
                 }
                 runLiveCommand(
                     context, listOf(commandShell(context), scriptFile.absolutePath) + args, startTime,
-                    backend = backend, onLogLine = onLogLine
+                    onLogLine = onLogLine
                 )
             }
         } catch (failure: CancellationException) {
@@ -341,13 +295,12 @@ internal object TermuxProcessEnvironment {
     suspend fun executeCommandLive(
         context: Context,
         command: String,
-        onLogLine: (String) -> Unit,
-        backend: TermuxStdioBackend? = null
+        onLogLine: (String) -> Unit
     ): LocalCommandResult = withContext(Dispatchers.IO) {
         // Long-lived services use their explicit foreground Runtime owner.
         // Ordinary live commands may not detach an untracked child tree.
         runLiveCommand(context, listOf(commandShell(context), "-c", command), System.nanoTime(),
-            backend = backend, onLogLine = onLogLine)
+            onLogLine = onLogLine)
     }
 
     // Keep the normal and streaming launchers on the same shell selection.
@@ -365,13 +318,12 @@ internal object TermuxProcessEnvironment {
         context: Context,
         argv: List<String>,
         startNanos: Long,
-        backend: TermuxStdioBackend?,
         onLogLine: (String) -> Unit
     ): LocalCommandResult {
         val home = getHomeDir(context)
         val environment = variables(context)
         return try {
-            val execution = startCommand(context, argv, home, environment, backend)
+            val execution = startCommand(context, argv, home, environment)
             collectRuntimeCommand(execution, startNanos, timeoutSeconds = null, trimOutput = false) {
                 withContext(Dispatchers.Main) { onLogLine(it) }
             }

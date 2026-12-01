@@ -73,9 +73,6 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
         require(isLegacyExecutorAvailable(context, executor)) { "Legacy Linux executor is unavailable" }
         val appRuntime = RuntimeEnvironments.appRuntime(context)
         val command = listOf("bash", "-c", launchCommand(executor, crestExecutable(context).absolutePath, argv))
-        if (executor == LinuxExecutor.CREST) {
-            return TermuxStdioBackends.startOwned(context, command, File(appRuntime.homePath), redirectErrorStream)
-        }
         return appRuntime.startStdioProcess(
             argv = command,
             workingDir = appRuntime.homePath,

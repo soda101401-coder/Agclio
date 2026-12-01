@@ -32,7 +32,7 @@ enum class AgyPluginMarketplace(val source: String) {
 /** Official CLI administration only. No prompt, custom agent or injected MCP. */
 class AgyNativePluginManager(context: Context) {
     private val app = context.applicationContext
-    private fun runtime() = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app)).also {
+    private fun runtime() = RuntimeEnvironments.current(app).also {
         check(!AuthPreferences.currentRemoteMode && it.isInstalled && it.supportsStdio) { "本地 AGY CLI 运行环境不可用。" }
     }
     private suspend fun run(args: List<String>, expectedRuntime: String? = null, timeoutSeconds: Long = 120): Pair<String, String> {

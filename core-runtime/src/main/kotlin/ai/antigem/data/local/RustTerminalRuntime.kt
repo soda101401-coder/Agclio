@@ -162,8 +162,7 @@ internal object RustTerminalRuntime {
     }
 
     fun persistentAvailable(runtime: RuntimeEnvironment): Boolean =
-        runtime is RuntimeEnvironment.Termux && runtime.isInstalled && TermuxStdioBackends.rustSelected(runtime.context) &&
-            TermuxStdioBackends.rustPackaged(runtime.context) && tmux(runtime) != null
+        runtime is RuntimeEnvironment.Termux && runtime.isInstalled && RustProcessRuntime.packaged(runtime.context) && tmux(runtime) != null
 
     suspend fun discover(runtime: RuntimeEnvironment): List<String> {
         if (runtime !is RuntimeEnvironment.Termux || !persistentAvailable(runtime)) return emptyList()

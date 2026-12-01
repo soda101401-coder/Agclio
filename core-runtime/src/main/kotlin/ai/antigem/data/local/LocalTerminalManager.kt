@@ -94,7 +94,6 @@ class LocalPtySession(
     val showExitNotice: Boolean = true,
     runtime: RuntimeEnvironment? = null,
     runtimeTerminal: Boolean = false,
-    superviseOwnedTerminal: Boolean = false,
     internal val persistentTerminalId: String? = null,
     restoringTerminal: Boolean = false,
     val hostTarget: HostTerminalTarget? = null,
@@ -133,8 +132,7 @@ class LocalPtySession(
     val serviceOwned: Boolean get() = hostedSession != null
     val externalEmulator: Boolean get() = serviceOwned || externalTransport != null
     @Volatile var executionId: String? = if (externalTransport != null) null else if (hostedSession != null) hostedSession.executionId else if (RustProcessRuntime.packaged(context) && (this.runtime is RuntimeEnvironment.Owned ||
-        (this.runtime is RuntimeEnvironment.Termux &&
-            (superviseOwnedTerminal || TermuxStdioBackends.rustSelected(context))))
+        this.runtime is RuntimeEnvironment.Termux)
     ) RustTerminalRuntime.newId() else null
         private set
 
@@ -1557,7 +1555,6 @@ object LocalTerminalManager {
                 initialWorkingDir = workingDirectory,
                 initialCommand = command,
                 execShellAfterCommand = false,
-                superviseOwnedTerminal = true,
                 runtime = runtime,
                 initialEnvironment = environment,
                 nativeFeedback = nativeFeedback,
@@ -2076,7 +2073,6 @@ object LocalTerminalManager {
                 runtime = RuntimeEnvironments.appRuntime(app),
                 initialCommand = distro.launchCommand(executor, crest.absolutePath),
                 execShellAfterCommand = false,
-                superviseOwnedTerminal = executor == LinuxExecutor.CREST,
                 forceShell = "bash",
                 initialCols = lastKnownCols,
                 initialRows = lastKnownRows,

@@ -614,7 +614,6 @@ internal fun ServersSubScreen(
             }
         }
         if (!remote && !phoneChroot && phoneLinux == null) {
-            TermuxStdioBackendSettings(cardBg)
         }
         if (!remote && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             val allFilesGranted by rememberStoragePermission()

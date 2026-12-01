@@ -286,7 +286,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     fun refreshAgyQuota() {
-        val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
+        val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { message -> mutableQuota.value = QuotaState(error = message); return }
         if (mutableQuota.value.loading || agyAuthOperation != null) return
         val account = mutableAgyAcpAccount.value?.takeIf {
@@ -424,7 +424,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             (record.conversation.agent == AgentKind.AGY || record.provider.usesManagedAgyAccount) ->
             "此自定义 AGY 会话仅保留历史，请通过官方 ACP 新建会话。"
         !runtime.isInstalled -> "当前运行环境尚未安装。"
-        record?.provider?.id == "agy" && !RuntimeEnvironments.requireRustStdio(runtime).supportsStdio ->
+        record?.provider?.id == "agy" && !runtime.supportsStdio ->
             "AGY ACP 需要当前运行环境支持 Rust 执行引擎，请检查 Rust 组件和 CLI 安装。"
         record?.provider?.id != "agy" && !runtime.supportsStdio -> "当前运行环境不支持 ACP 所需的独立标准输入输出及进程清理。"
         record != null && (record.runtimeId ?: RuntimeEnvironments.appRuntime(app).id) != runtime.id ->
@@ -507,7 +507,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
         val independent = RuntimeEnvironments.independentDistro(runtime) != null
         val providerRuntime = cliRuntime(runtime, provider, selection)
-        val selected = if (provider.id == "agy") RuntimeEnvironments.requireRustStdio(providerRuntime) else providerRuntime
+        val selected = providerRuntime
         val directory = resolveDirectory(selection, selected)
         if (provider.id == "agy" && !selected.supportsStdio) {
             throw java.io.IOException("AGY ACP 需要当前运行环境支持 Rust 执行引擎；不会回退到旧执行器。")
@@ -620,10 +620,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         targetRuntimeId: String? = null,
         block: suspend (AcpClient, String, String) -> T,
     ): T = withContext(Dispatchers.IO) {
-        val runtime = RuntimeEnvironments.requireRustStdio(if (targetRuntimeId == null)
+        val runtime = if (targetRuntimeId == null)
             RuntimeEnvironments.current(app) else checkNotNull(RuntimeEnvironments.byId(app, targetRuntimeId)) {
                 "原运行环境不可用。"
-            })
+            }
         executionUnavailable(runtime)?.let { error(it) }
         val provider = checkNotNull(AcpPreferences.builtIn(AgentKind.AGY))
         // Account operations are runtime-scoped, not project-scoped. An empty
@@ -950,7 +950,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             "AGY 请使用官方 ACP 或 Hub。"
         }
         val current = RuntimeEnvironments.current(app)
-        val runtime = if (provider.id == "agy") RuntimeEnvironments.requireRustStdio(current) else current
+        val runtime = current
         executionUnavailable(runtime)?.let { error(it) }
         val project = workspace.removePrefix("file://").takeIf { it.startsWith("/") }.orEmpty()
         val conversation = Conversation(
@@ -1008,7 +1008,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val session = stateOrNull(conversationId) ?: return
         val owner = sessionAgyAccount(session)?.takeIf { it.verifiedSession } ?: return
         val account = owner.email ?: return
-        val runtime = runtimeForSession(conversationId)?.let(RuntimeEnvironments::requireRustStdio) ?: return
+        val runtime = runtimeForSession(conversationId) ?: return
         if (runtime.id != owner.runtimeId || executionUnavailable(runtime, session.transcript) != null ||
             agyAuthOperation != null || AuthPreferences.isRemoteEndpoint()) return
         fun stillBound(): Boolean {
@@ -1111,7 +1111,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 "请先连接当前 AGY 原生会话。"
             }
             val owner = runtimeForSession(id) ?: error("此 ACP 会话的原运行环境不可用。")
-            val runtime = RuntimeEnvironments.requireRustStdio(owner)
+            val runtime = owner
             executionUnavailable(runtime, before)?.let { error(it) }
             val executor = executors[id] ?: error("请先连接当前 AGY 原生会话。")
             val client = executor.client?.takeIf { it.isOpen } ?: error("请先连接当前 AGY 原生会话。")

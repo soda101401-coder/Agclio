@@ -182,7 +182,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                         val bin = builtIn?.command?.firstOrNull()
                         if (selected == "acp" && bin != null) {
                             value = withContext(Dispatchers.IO) {
-                                val executor = if (agent == AgentKind.AGY) RuntimeEnvironments.requireRustStdio(runtime) else runtime
+                                val executor = runtime
                                 executor.isInstalled && executor.supportsStdio && try {
                                     executor.resolveExecutable(bin, executor.homePath)
                                     true
