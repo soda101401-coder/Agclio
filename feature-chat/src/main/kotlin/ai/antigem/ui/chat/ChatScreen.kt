@@ -888,7 +888,7 @@ fun ChatScreen(
     val defaultFoldMinimum by viewModel.authPreferences.completedToolFoldMinimum.collectAsState(initial = 0)
     var paseoFoldOverride by remember(convKey) { mutableStateOf<Boolean?>(null) }
     val shouldFoldTools = (if (isPaseoChat) paseoFoldOverride else null) ?: (defaultFoldMinimum >= 2)
-    val foldMinimum = defaultFoldMinimum.takeIf { it >= 2 } ?: 2
+    val foldMinimum = defaultFoldMinimum.takeIf { it >= 2 } ?: 1
     var expandedToolRuns by remember(convKey) { mutableStateOf(emptySet<String>()) }
     data class FeedInput(
         val messages: List<ChatMessage>,
