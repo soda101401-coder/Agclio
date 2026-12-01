@@ -530,15 +530,32 @@ internal fun ChatComposerArea(
                                         }
                                     }
                                 }
-                                ai.antigem.ui.designsystem.DsAnchoredPopup(
-                                    expanded = workspaceExpanded,
-                                    onDismissRequest = { workspaceExpanded = false },
-                                    maxMenuWidth = panelWidth,
-                                    preferAbove = true,
-                                    scrollContent = false
-                                ) {
-                                    Box(Modifier.width(panelWidth).heightIn(max = panelHeight)) {
-                                        workspacePicker { workspaceExpanded = false }
+                                if (workspaceExpanded) {
+                                    androidx.compose.ui.window.Dialog(
+                                        onDismissRequest = { workspaceExpanded = false },
+                                        properties = androidx.compose.ui.window.DialogProperties(
+                                            usePlatformDefaultWidth = false,
+                                            decorFitsSystemWindows = true
+                                        )
+                                    ) {
+                                        ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(
+                                            gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL,
+                                            yOffsetDp = ComposerPopoverBottomOffset,
+                                            matchParentWidth = true
+                                        )
+                                        Box(
+                                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            ai.antigem.ui.designsystem.DsFloatingPopover(
+                                                modifier = Modifier.width(panelWidth).heightIn(max = panelHeight),
+                                                contentPadding = PaddingValues(0.dp),
+                                                cornerRadius = AntiGemDesign.radii.composer,
+                                                backdrop = true
+                                            ) {
+                                                workspacePicker { workspaceExpanded = false }
+                                            }
+                                        }
                                     }
                                 }
                             }
