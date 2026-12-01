@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient
+import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
@@ -202,6 +203,30 @@ class AgyChatBackend(
     val bridgeStatusMessage: StateFlow<String?> = _bridgeStatusMessage.asStateFlow()
 
     private val knownDaemonCascadeIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    // Native cascade ownership survives Hub replacement and app restart. A
+    // summary from another guest must not silently migrate a known cascade.
+    private val cascadeOwners = application.getSharedPreferences("agy_hub_cascade_owners_v1", Context.MODE_PRIVATE)
+    private fun hubRuntimeId(): String? = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value.runtimeId
+    private fun rememberCascadeOwner(id: String, runtime: String?): Boolean {
+        if (runtime == null) return false
+        synchronized(cascadeOwners) {
+            val previous = cascadeOwners.getString(id, null)
+            if (previous != null) return previous == runtime
+            return cascadeOwners.edit().putString(id, runtime).commit()
+        }
+    }
+    private fun localCascadeMatches(id: String, cloud: Boolean = false): Boolean {
+        if (cloud || !ai.antigem.data.local.LocalServerManager.ownsAgyHub()) return true
+        return cascadeOwners.getString(id, null)?.let { it == hubRuntimeId() } == true
+    }
+    private fun checkCascadeOwner(conv: Conversation, newAllowed: Boolean) {
+        if (conv.isCloud || !ai.antigem.data.local.LocalServerManager.ownsAgyHub()) return
+        val owner = cascadeOwners.getString(conv.id, null)
+        check(if (owner != null) owner == hubRuntimeId() else newAllowed &&
+            hubRuntimeId() == ai.antigem.data.local.RuntimeEnvironments.current(application).id) {
+            "AGY 会话所属环境尚未连接或无法确认，请恢复原环境。"
+        }
+    }
     @Volatile
     private var isPromptInFlight = false
     @Volatile
@@ -953,7 +978,10 @@ class AgyChatBackend(
             while (currentCoroutineContext().isActive) {
                 try {
                     val hubUrl = AuthPreferences.currentHubUrl
+                    val origin = queueOrigin()
+                    val runtime = hubRuntimeId()
                     agyHubClient.subscribeToSummaries(hubUrl).collect { update ->
+                        if (queueOrigin() != origin) return@collect
                         val activeId = _currentConversation.value?.id
                         // the cloud chats' list (syncCloudConversations) writes the same list: one at a time
                         val (currentMap, sortedConvs) = synchronized(summariesLock) {
@@ -973,6 +1001,8 @@ class AgyChatBackend(
                             for (conv in update.updated) {
                                 // a cloud chat the hub lists itself, while cloud agents are off in Settings
                                 if (conv.isCloud && !AgyCloud.enabled.value && conv.id != activeId) continue
+                                if (!conv.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
+                                    !rememberCascadeOwner(conv.id, runtime)) continue
                                 currentMap[conv.id] = conv
                                 knownDaemonCascadeIds.add(conv.id)
                             }
@@ -1209,7 +1239,12 @@ class AgyChatBackend(
             // this app's pending queued sends for the chat (the daemon's queue arrives with the first frame)
             refreshQueuedMessages(id)
             chatModels[id]?.let { _selectedModelId.value = it }
-            knownDaemonCascadeIds.add(id)
+            // Selecting an ID alone is not evidence that the active Hub owns it.
+            if (!localCascadeMatches(id, conv.isCloud)) {
+                _conversationError.value = "AGY 会话所属环境尚未连接或无法确认。"
+                _isLoadingConversation.value = false
+                return@launch
+            }
 
             // Connect persistent stream for real-time live streaming.
             // StreamAgentStateUpdates delivers the complete history in Chunk 0!
@@ -1253,6 +1288,14 @@ class AgyChatBackend(
             Log.d("CHAT_OPEN_DEBUG", "🌊 [ChatViewModel.startPersistentStream] Skipped: $conversationId is a brand new unsaved chat")
             _isLoadingConversation.value = false
             _conversationError.value = null
+            return
+        }
+
+        val streamConversation = _currentConversation.value?.takeIf { it.id == conversationId }
+            ?: _conversations.value.find { it.id == conversationId }
+        if (!localCascadeMatches(conversationId, streamConversation?.isCloud == true)) {
+            _isLoadingConversation.value = false
+            _conversationError.value = "AGY 会话所属环境尚未连接或无法确认。"
             return
         }
 
@@ -1665,18 +1708,13 @@ class AgyChatBackend(
         }
 
         val conv = _currentConversation.value ?: return
-        // Hub currently has one native service binding. Keep existing cascades
-        // on that binding, but do not create a new local cascade in the old guest.
-        if (!conv.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
-            !knownDaemonCascadeIds.contains(conv.id)) {
-            val hubRuntime = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value.runtimeId
-            val selectedRuntime = ai.antigem.data.local.RuntimeEnvironments.current(application).id
-            if (hubRuntime != selectedRuntime) {
-                android.widget.Toast.makeText(application,
-                    "AGY Hub 尚未连接所选运行环境；不会在其他环境创建新任务。",
-                    android.widget.Toast.LENGTH_LONG).show()
-                return
-            }
+        val pinned = try {
+            checkCascadeOwner(conv, newAllowed = !knownDaemonCascadeIds.contains(conv.id) && conv.title == "New Chat")
+            AgyHubPinnedOperation.capture()
+        } catch (failure: Exception) {
+            android.widget.Toast.makeText(application, failure.message ?: "AGY 会话连接不可用。",
+                android.widget.Toast.LENGTH_LONG).show()
+            return
         }
 
         val currentAtts = _attachments.value
@@ -1733,7 +1771,7 @@ class AgyChatBackend(
             uiHooks.onPrewarmMessages(updatedList)
         }
 
-        backendScope.launch {
+        backendScope.launch(pinned) {
             _conversations.update { mergeAgentConversations(listOf(updatedConv), it) }
 
             // Prepare media payload for all attachments (images, audio, files)
@@ -1801,7 +1839,8 @@ class AgyChatBackend(
                 promptText = finalPrompt,
                 queued = queued,
                 clientMessageId = clientMessageId,
-                onAccepted = onAccepted
+                onAccepted = onAccepted,
+                pinnedOperation = pinned
             )
         }
     }
@@ -2077,8 +2116,15 @@ class AgyChatBackend(
         // queued for after the current work: no reply placeholder, it shows in the queued-messages card
         queued: Boolean = false,
         clientMessageId: String? = null,
-        onAccepted: ((String) -> Unit)? = null
+        onAccepted: ((String) -> Unit)? = null,
+        pinnedOperation: AgyHubPinnedOperation? = null
     ) {
+        val pinned = try {
+            pinnedOperation ?: AgyHubPinnedOperation.capture()
+        } catch (failure: Exception) {
+            _conversationError.value = failure.message
+            return
+        }
         _bridgeStatusMessage.value = null
 
         val assistantMsgId = if (queued) (currentAssistantMsgId ?: "") else existingAssistantMsgId ?: UUID.randomUUID().toString()
@@ -2136,8 +2182,10 @@ class AgyChatBackend(
         val isKnownOnDaemon = knownDaemonCascadeIds.contains(conv.id) ||
                 (totalStepsCount > 0 && conv.title != "New Chat" && conv.title != "Antigravity Chat" && conv.title.isNotBlank())
 
-        backendScope.launch(Dispatchers.IO) {
+        backendScope.launch(Dispatchers.IO + pinned) {
             try {
+                pinned.verify()
+                checkCascadeOwner(conv, newAllowed = !isKnownOnDaemon && pinnedOperation != null)
                 // If brand new conversation not yet on daemon, call startCascade FIRST and await it!
                 if (!isKnownOnDaemon) {
                     val startRes = agyHubClient.startCascade(
@@ -2176,6 +2224,10 @@ class AgyChatBackend(
                             )
                         }
                         return@launch
+                    }
+                    if (!conv.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
+                        pinned.verify()
+                        check(rememberCascadeOwner(conv.id, hubRuntimeId())) { "无法确认新 AGY 会话所属环境。" }
                     }
                     knownDaemonCascadeIds.add(conv.id)
                     if (workspaceUri.isNotBlank()) {
@@ -2241,7 +2293,10 @@ class AgyChatBackend(
                     Log.e("ChatViewModel", "sendUserPrompt error: $err")
                     // If trajectory was not found on daemon (e.g. daemon restarted or session expired),
                     // attempt to re-start cascade and retry sending the prompt once!
-                    if (err.contains("trajectory not found", ignoreCase = true) || err.contains("not found", ignoreCase = true)) {
+                    // Never recreate a lost local trajectory automatically: it may
+                    // belong to another HOME or service generation.
+                    if (!ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
+                        (err.contains("trajectory not found", ignoreCase = true) || err.contains("not found", ignoreCase = true))) {
                         Log.i("ChatViewModel", "Trajectory not found on daemon. Attempting to restart cascade ${conv.id} and retry...")
                         val restartRes = agyHubClient.startCascade(
                             cascadeId = conv.id,
