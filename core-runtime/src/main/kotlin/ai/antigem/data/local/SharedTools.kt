@@ -677,12 +677,14 @@ object SharedTools {
         }
         val prefix = runtime.homePath.trimEnd('/') + "/"
         if (!executable.startsWith(prefix)) return@runCatching null
-        val relative = executable.removePrefix(prefix)
-        val guest = runtime is RuntimeEnvironment.IndependentLinux
+        versionForHomeCli(home, toolId, executable.removePrefix(prefix), runtime is RuntimeEnvironment.IndependentLinux)
+    }.getOrNull()
+
+    internal fun versionForHomeCli(home: File, toolId: String, relative: String, guest: Boolean): String? = runCatching {
         val resolved = SharedCliReuse.resolveInHome(home, relative, guest) ?: return@runCatching null
-        managedEntry(home, toolId, resolved)?.let { return@runCatching it.version }
-        val selected = SharedCliReuse.resolveInHome(home, ".local/bin/$toolId", guest)
-        if (selected == resolved) readInstalledCliVersion(home, toolId) else null
+        // A managed generation encodes its own immutable version. Do not consult
+        // the current alias: it can change after an instance has pinned its path.
+        managedEntry(home, toolId, resolved)?.version
     }.getOrNull()
 
     internal fun readInstalledCliVersion(homeDir: File, toolId: String): String? = runCatching {
