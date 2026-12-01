@@ -433,9 +433,17 @@ fun ChatScreen(
         else -> serverRestarting
     }
     val observedAgyAcpAccount by viewModel.acpBackend.agyAcpAccount.collectAsState()
-    val agyAcpAccount = observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpRuntime.id }
+    val acpSessionsForAccount by viewModel.acpBackend.sessions.collectAsState()
     val isAgyAcpChat = currentConv?.acpProvider == "agy"
-    LaunchedEffect(agyAcpRuntime.id, agyAcpAccount?.email, agyAcpAccount?.verifiedSession) {
+    val agyAcpSession = currentConv?.id?.takeIf { isAgyAcpChat }?.let(acpSessionsForAccount::get)
+    val agyAcpSessionRuntimeId = agyAcpSession?.let {
+        it.transcript.runtimeId ?: ai.antigem.data.local.RuntimeEnvironments.appRuntime(context).id
+    }
+    val agyAcpAccount = if (isAgyAcpChat) {
+        agyAcpSession?.let(viewModel.acpBackend::sessionAgyAccount)
+            ?: observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpSessionRuntimeId }
+    } else observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpRuntime.id }
+    LaunchedEffect(currentConv?.id, agyAcpSessionRuntimeId, agyAcpAccount?.email) {
         nativeChildrenConversation = null
         nativeLiveChildId = null
     }
@@ -491,7 +499,7 @@ fun ChatScreen(
     } else null
     val openCodeEntry = if (isOpenCodeChat || ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
         ai.antigem.ui.agents.openCodeStatusEntry(
-            state = openCodeState,
+            state = if (isOpenCodeChat) scopedOpenCodeState ?: openCodeState else openCodeState,
             status = openCodeStatus,
             serverRestarting = if (nativeOpenCode) rustRestarting else serverRestarting,
             // installs right away; Settings → OpenCode shows the progress
@@ -510,7 +518,7 @@ fun ChatScreen(
     } else null
     val codexEntry = if (isCodexChat || ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) {
         ai.antigem.ui.agents.codexStatusEntry(
-            state = codexState,
+            state = if (isCodexChat) scopedCodexState ?: codexState else codexState,
             status = codexStatus,
             account = codexAccount,
             serverRestarting = if (nativeCodex) rustRestarting else serverRestarting,
