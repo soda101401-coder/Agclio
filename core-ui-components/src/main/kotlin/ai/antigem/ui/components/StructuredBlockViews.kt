@@ -676,15 +676,24 @@ fun TurnExecutionSummaryCard(
     expanded: Boolean,
     isRunning: Boolean,
     onToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    thinkingCount: Int = 0,
+    noticeCount: Int = 0
 ) {
-    val countsLabel = remember(categoryCounts) { formatCategoryCounts(categoryCounts) }
+    val countsLabel = remember(categoryCounts, thinkingCount, noticeCount) {
+        listOfNotNull(
+            if (thinkingCount > 0) "思考 $thinkingCount" else null,
+            formatCategoryCounts(categoryCounts).takeIf { it.isNotBlank() },
+            if (noticeCount > 0) "通知 $noticeCount" else null
+        ).joinToString(" · ")
+    }
     val headline = remember(summaryText, stepCount, countsLabel, isRunning) {
         if (summaryText.isNotBlank()) {
             summaryText
         } else {
-            val lead = if (isRunning) "正在执行 $stepCount 步" else "已执行 $stepCount 步"
-            if (countsLabel.isNotBlank()) "$lead · $countsLabel" else lead
+            val lead = if (isRunning) "执行中" else "执行记录"
+            val fallback = "$lead · $stepCount 项"
+            if (countsLabel.isNotBlank()) "$lead · $countsLabel" else fallback
         }
     }
 
