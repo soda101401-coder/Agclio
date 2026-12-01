@@ -503,7 +503,11 @@ object RuntimeEnvironments {
         return when (id) {
             "app:android" -> native(context)
             "app:termux" -> appRuntime(context)
-            else -> LinuxTerminalRuntime.entries.firstOrNull { id == "app:linux:${it.container}" }
+            else -> if (id.startsWith("app:chroot:")) {
+                ChrootManager.init(context)
+                ChrootManager.installs.value.firstOrNull { "app:chroot:${it.path}" == id }
+                    ?.let { RuntimeEnvironment.Ubuntu(context.applicationContext, it) }
+            } else LinuxTerminalRuntime.entries.firstOrNull { id == "app:linux:${it.container}" }
                 ?.let { independentLinux(context, it) }
         }
     }
