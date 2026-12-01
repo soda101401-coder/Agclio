@@ -303,6 +303,8 @@ do_install() {
   local target="${1:-$version}" dest stage
   [[ "$target" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9][a-zA-Z0-9.-]*)?$ ]] || fail "非法 Paseo 版本：$target"
   require_node
+  local fingerprint="${PASEO_TEAM_ABI_FINGERPRINT:-}"
+  [[ -z "$fingerprint" || "$fingerprint" =~ ^[a-f0-9]{64}$ ]] || fail "非法 npm ABI 指纹"
   dest="$root/runtimes/$target"
   # A manual install must not silently replace the runtime of a live daemon.
   if [[ "$runtime" != "$dest" && -f "$paseo" ]] && daemon_running; then
@@ -327,6 +329,8 @@ do_install() {
       [[ "$(dirname "$stage")" == "$root/runtimes" && "$(basename "$stage")" =~ ^\.restore-[a-f0-9-]{36}$ &&
          -d "$stage" && ! -L "$stage" && -f "$stage/package-lock.json" && -f "$stage/.verified-install" ]] ||
         fail "非法或不完整的 Paseo 导入候选目录"
+      [[ -n "$fingerprint" && -f "$stage/.agclio-npm-abi" && ! -L "$stage/.agclio-npm-abi" &&
+         "$(cat "$stage/.agclio-npm-abi")" == "$fingerprint" ]] || fail "导入发行包的 npm ABI 不匹配"
       install_stage="$stage"
       info "验证软件仓库中的完整 Paseo $target 发行包"
     else
@@ -358,6 +362,9 @@ JS
         fail "PTY 验证失败，旧运行时未更改：$(cat "$pty_reason" 2>/dev/null)"
       fi
       warn "PTY 不可用，不阻断团队服务：$(cat "$pty_reason" 2>/dev/null)"
+    fi
+    if [[ -n "$fingerprint" && "${PASEO_TEAM_REQUIRE_PTY:-0}" == 1 ]]; then
+      printf '%s\n' "$fingerprint" > "$stage/.agclio-npm-abi"
     fi
     touch "$stage/.verified-install"
     chmod 600 "$stage/.verified-install"
