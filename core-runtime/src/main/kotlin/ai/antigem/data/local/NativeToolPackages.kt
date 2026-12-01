@@ -20,7 +20,10 @@ internal object NativeToolPackages {
 
     internal fun supports(runtime: RuntimeEnvironment, tool: SharedTool): Boolean =
         tool in supportedTools && runtime.isInstalled && when (runtime) {
-            is RuntimeEnvironment.Termux, is RuntimeEnvironment.IndependentLinux -> runtime.supportsStdio
+            is RuntimeEnvironment.Termux -> RuntimeEnvironments.requireRustStdio(runtime).supportsStdio &&
+                runtime.capabilities.packageManager == "pkg" &&
+                File(LocalEnvironmentManager.getBinDir(runtime.context), "apt-get").canExecute()
+            is RuntimeEnvironment.IndependentLinux -> runtime.supportsStdio
             is RuntimeEnvironment.Ubuntu -> runtime.install?.let {
                 it.os.contains("ubuntu", ignoreCase = true) || it.os.contains("debian", ignoreCase = true)
             } == true
@@ -50,7 +53,7 @@ internal object NativeToolPackages {
             is RuntimeEnvironment.IndependentLinux -> runtime.distro.container
             else -> return null
         }
-        return File(SharedTools.root(context), "native-packages/$key/$abi/apt")
+        return File(context.filesDir.canonicalFile, "components/native-packages/$key/$abi/apt")
     }
 
     /** Never copy package databases, partial downloads, locks, or symlinks. */
@@ -81,10 +84,9 @@ internal object NativeToolPackages {
         val termux = runtime is RuntimeEnvironment.Termux
         val rootChroot = runtime as? RuntimeEnvironment.Ubuntu
         val prefix = if (termux) LocalEnvironmentManager.getPrefixDir(context).canonicalPath else ""
-        val manager = runtime.capabilities.packageManager ?: error("目标环境没有原生包管理器")
+        val manager = if (termux) "apt" else runtime.capabilities.packageManager ?: error("目标环境没有原生包管理器")
         val nativePath = if (termux) "$prefix/bin:/system/bin" else "/usr/sbin:/usr/bin:/sbin:/bin"
-        val nativeEnv = mapOf("PATH" to nativePath, "DEBIAN_FRONTEND" to "noninteractive",
-            "GIT_EXEC_PATH" to "", "GIT_TEMPLATE_DIR" to "", "GIT_SSL_CAINFO" to "")
+        val nativeEnv = mapOf("PATH" to nativePath, "DEBIAN_FRONTEND" to "noninteractive")
         val packageNames = packages(tool, manager, termux)
         val bin = if (termux) "$prefix/bin" else "/usr/bin"
         val executable = "$bin/" + binaryName(tool, termux)
@@ -107,7 +109,10 @@ internal object NativeToolPackages {
                 currentCoroutineContext().ensureActive()
                 return LocalCommandResult(result.exitCode, (result.out + result.err).joinToString("\n"), 0)
             }
-            return runtime.executeArgvLive(argv, environment = nativeEnv) { onLine(it) }
+            // Native helpers must not inherit the portable Git release's configuration.
+            val env = if (termux) "$prefix/bin/env" else "/usr/bin/env"
+            val clean = listOf(env, "-u", "GIT_EXEC_PATH", "-u", "GIT_TEMPLATE_DIR", "-u", "GIT_SSL_CAINFO")
+            return runtime.executeArgvLive(clean + argv, environment = nativeEnv) { onLine(it) }
         }
 
         suspend fun checked(argv: List<String>, asRoot: Boolean = true): LocalCommandResult =
@@ -124,7 +129,7 @@ internal object NativeToolPackages {
                     checked(listOf("$bin/mkdir", "-p", "$cache/partial"))
                     val hostCache = when (runtime) {
                         is RuntimeEnvironment.Termux -> File(cache)
-                        is RuntimeEnvironment.IndependentLinux -> File(LinuxEnvironmentManager.rootfs(context, runtime.distro), cache.removePrefix("/"))
+                        is RuntimeEnvironment.IndependentLinux -> File(LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile, cache.removePrefix("/"))
                         else -> null
                     }?.absoluteFile
                     val store = aptCacheStore(context, runtime)
