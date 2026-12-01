@@ -71,7 +71,12 @@ class PaseoChatBackend(
         }
     }
 
-    fun installLocalService() {
+    suspend fun localServiceVersions(): List<String> = PaseoManagedInstallation.onlineVersions()
+    suspend fun installedLocalServiceVersions(): List<String> = withContext(Dispatchers.IO) {
+        localDaemon.installedVersions()
+    }
+
+    fun installLocalService(requestedVersion: String = PaseoManagedInstallation.COMPATIBLE_VERSION) {
         val before = _localService.value
         if (before.installing || !before.prerequisitesReady) return
         val origin = RuntimeEnvironments.current(app).identity
@@ -86,7 +91,7 @@ class PaseoChatBackend(
                 }) }
             }
         ) {
-            localDaemon.installManaged(origin) { line ->
+            localDaemon.installManaged(origin, requestedVersion) { line ->
                 _localService.update { it.copy(progress = line.takeLast(240)) }
             }
             val status = localDaemon.installationStatus()

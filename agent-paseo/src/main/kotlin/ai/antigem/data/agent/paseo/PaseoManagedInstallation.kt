@@ -8,6 +8,12 @@ import ai.antigem.data.local.SharedTools
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.nio.file.Files
@@ -30,6 +36,37 @@ internal object PaseoManagedInstallation {
     // App-owned component tasks outlive an individual chat/settings backend.
     val status = MutableStateFlow(PaseoLocalServiceStatus())
     data class Release(val version: String, val cli: File)
+    private val stableVersion = Regex("[0-9]+\\.[0-9]+\\.[0-9]+")
+    private val releaseHttp = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
+
+    /** Called only from an explicit version picker, never during status refresh. */
+    suspend fun onlineVersions(): List<String> = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url("https://api.github.com/repos/getpaseo/paseo/releases?per_page=100")
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "Agclio-Paseo")
+            .build()
+        releaseHttp.newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "Paseo GitHub Releases: HTTP ${response.code}" }
+            val releases = JSONArray(checkNotNull(response.body).string())
+            (0 until releases.length()).mapNotNull { index ->
+                val release = releases.optJSONObject(index) ?: return@mapNotNull null
+                if (release.optBoolean("draft") || release.optBoolean("prerelease")) return@mapNotNull null
+                release.optString("tag_name").removePrefix("v").takeIf(stableVersion::matches)
+            }.distinct()
+        }
+    }
+
+    fun installedVersions(root: File): List<String> {
+        val runtimes = File(root, "runtimes")
+        if (runtimes.canonicalFile != runtimes.absoluteFile) return emptyList()
+        return runtimes.listFiles().orEmpty().filter { release ->
+            stableVersion.matches(release.name) &&
+                Files.isDirectory(release.toPath(), NOFOLLOW_LINKS) &&
+                Files.isRegularFile(File(release, ".verified-install").toPath(), NOFOLLOW_LINKS) &&
+                File(release, "node_modules/@getpaseo/cli/bin/paseo").isFile
+        }.map { it.name }.sortedDescending()
+    }
 
     /**
      * Android selects the service environment and maps the bundled installer;
@@ -51,8 +88,10 @@ internal object PaseoManagedInstallation {
         runtimeHome: String,
         scriptDirectory: File,
         runtimeScriptDirectory: String,
+        requestedVersion: String,
         onOutput: (String) -> Unit,
     ) = RuntimeEnvironments.withUse(RuntimeEnvironments.requireRustStdio(runtime)) {
+        require(stableVersion.matches(requestedVersion)) { "Invalid Paseo release version" }
         val owned = RuntimeEnvironments.requireRustStdio(runtime)
         check(prerequisitesReady(owned)) { "Paseo requires working Node.js, npm, bash and Rust runtime." }
         require(listOf(runtimeRoot, runtimeHome, runtimeScriptDirectory).all { it.startsWith("/") })
@@ -82,8 +121,8 @@ internal object PaseoManagedInstallation {
         val candidate = File(runtimes, ".restore-${UUID.randomUUID()}")
         val script = File.createTempFile(".paseo-install-", ".sh", scriptDirectory)
         try {
-            val restored = if (Files.notExists(File(runtimes, COMPATIBLE_VERSION).toPath(), NOFOLLOW_LINKS)) {
-                SharedTools.restoreServicePackage(context, "paseo", fingerprint, COMPATIBLE_VERSION, candidate)
+            val restored = if (Files.notExists(File(runtimes, requestedVersion).toPath(), NOFOLLOW_LINKS)) {
+                SharedTools.restoreServicePackage(context, "paseo", fingerprint, requestedVersion, candidate)
             } else false
             if (restored) onOutput("Paseo: 已从公共软件仓库恢复整包，正在验证目标运行环境")
 
@@ -94,7 +133,7 @@ internal object PaseoManagedInstallation {
             val scriptPath = runtimeScriptDirectory.trimEnd('/') + "/" + script.name
             val result = withTimeoutOrNull(1_800_000L) {
                 owned.executeArgvLive(
-                    listOf(bash, scriptPath, "install", COMPATIBLE_VERSION),
+                    listOf(bash, scriptPath, "install", requestedVersion),
                     environment = mapOf(
                         "PASEO_TEAM_ROOT" to runtimeRoot,
                         "PASEO_TEAM_HOME" to runtimeHome,
@@ -113,8 +152,8 @@ internal object PaseoManagedInstallation {
                 "Paseo installation failed (exit=${result.exitCode}); npm debug logs: ${npmLogs.absolutePath}\n" +
                     result.output.takeLast(4096)
             }
-            check(resolve(root)?.version == COMPATIBLE_VERSION) {
-                "Paseo installer exited successfully but did not activate version $COMPATIBLE_VERSION; npm debug logs: ${npmLogs.absolutePath}"
+            check(resolve(root)?.version == requestedVersion) {
+                "Paseo installer exited successfully but did not activate version $requestedVersion; npm debug logs: ${npmLogs.absolutePath}"
             }
             // Package retention is separate from installation/activation. An
             // unavailable cache must not turn a verified local install into a failure.

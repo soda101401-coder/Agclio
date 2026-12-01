@@ -80,7 +80,12 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
             prerequisitesReady = if (guest != null) guestService.prerequisitesReady(guest) else prerequisites)
     }
 
-    suspend fun installManaged(origin: ai.antigem.data.local.RuntimeEnvironmentIdentity, onOutput: (String) -> Unit) = withContext(Dispatchers.IO) {
+    fun installedVersions(): List<String> =
+        if (guestService.pinned) guestService.pinnedLocation()?.let {
+            PaseoManagedInstallation.installedVersions(it.directory)
+        }.orEmpty() else PaseoManagedInstallation.installedVersions(managedRoot)
+
+    suspend fun installManaged(origin: ai.antigem.data.local.RuntimeEnvironmentIdentity, requestedVersion: String, onOutput: (String) -> Unit) = withContext(Dispatchers.IO) {
         startupMutex.withLock {
             check(RuntimeEnvironments.current(context).identity == origin) { "Runtime changed; reopen Paseo settings." }
             check(discoverRunningDaemon() == null) { "Stop the local Paseo daemon before changing its installation." }
@@ -88,13 +93,13 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
                 guestService.pinnedLocation() ?: error("Paseo 原有 Linux 环境不可用，请恢复该环境。")
             } else guestInstallTarget(PaseoManagedInstallation.hasSelection(managedRoot) || findPaseoCli() != null)
             if (guest != null) {
-                guestService.install(guest, onOutput)
+                guestService.install(guest, requestedVersion, onOutput)
                 return@withLock
             }
             val dataHome = findConfiguredHome() ?: managedHome
             PaseoManagedInstallation.install(
                 context, runtime, managedRoot, managedRoot.absolutePath, dataHome.absolutePath,
-                context.cacheDir.canonicalFile, context.cacheDir.canonicalPath, onOutput,
+                context.cacheDir.canonicalFile, context.cacheDir.canonicalPath, requestedVersion, onOutput,
             )
         }
     }

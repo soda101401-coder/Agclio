@@ -77,7 +77,7 @@ internal class PaseoGuestService(private val context: Context) {
     fun prerequisitesReady(location: Location): Boolean =
         PaseoManagedInstallation.prerequisitesReady(location.runtime(context))
 
-    suspend fun install(location: Location, onOutput: (String) -> Unit) {
+    suspend fun install(location: Location, requestedVersion: String, onOutput: (String) -> Unit) {
         val runtime = location.runtime(context)
         RuntimeEnvironments.withUse(runtime) {
         prepareDirectory(location.directory)
@@ -85,7 +85,7 @@ internal class PaseoGuestService(private val context: Context) {
         PaseoManagedInstallation.install(
             context, runtime, location.directory,
             location.guestRoot, location.guestHome,
-            location.directory, location.guestRoot, onOutput,
+            location.directory, location.guestRoot, requestedVersion, onOutput,
         )
         check(preferences.edit().putString("linux", RuntimeEnvironments.independentSelection(location.distro)).commit()) {
             "Unable to save the Paseo service environment."
