@@ -306,7 +306,8 @@ class AgyHubClient {
         val fileAccessPolicy: String? = null,
         val artifactReviewMode: String? = null,
         val sandboxMode: Boolean? = null,
-        val isInheritingGlobal: Boolean = true
+        val isInheritingGlobal: Boolean = true,
+        val conversationIds: Set<String> = emptySet()
     )
 
     suspend fun readFileAsBase64(
