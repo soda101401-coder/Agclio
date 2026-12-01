@@ -30,12 +30,23 @@ pub struct ComponentReleaseInfo {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ComponentTargetInventory {
+    pub target: String,
+    pub active: Option<String>,
+    pub releases: Vec<ComponentReleaseInfo>,
+    pub bytes: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ComponentInventory {
     pub tool: String,
     pub active: Option<String>,
     pub releases: Vec<ComponentReleaseInfo>,
     pub bytes: u64,
     pub cache_bytes: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub targets: Vec<ComponentTargetInventory>,
 }
 
 pub fn is_valid_segment(s: &str) -> bool {
@@ -352,11 +363,20 @@ impl Store {
         self.activate(key)
     }
 
-    pub fn inventory_tool(&self, tool: &str) -> ComponentInventory {
-        let target_dir = self.root.join(tool).join(self.target_for(tool));
-        let cache_bytes = self.cache_bytes_for(tool);
-        if checked_dir(&self.root).and_then(|_| checked_dir(&self.root.join(tool))).and_then(|_| checked_dir(&target_dir)).is_err() {
-            return ComponentInventory { tool: tool.to_owned(), active: None, releases: vec![], bytes: 0, cache_bytes: 0 };
+    pub fn inventory_target(&self, tool: &str, target: &str) -> ComponentTargetInventory {
+        let target_dir = self.root.join(tool).join(target);
+        if !is_valid_segment(target)
+            || checked_dir(&self.root)
+                .and_then(|_| checked_dir(&self.root.join(tool)))
+                .and_then(|_| checked_dir(&target_dir))
+                .is_err()
+        {
+            return ComponentTargetInventory {
+                target: target.to_owned(),
+                active: None,
+                releases: vec![],
+                bytes: 0,
+            };
         }
         let active = read_small(&target_dir.join("active"), 129)
             .ok()
@@ -379,12 +399,67 @@ impl Store {
         }
         releases.sort_by(|a, b| b.version.cmp(&a.version));
         let bytes = releases.iter().map(|r| r.bytes).sum();
-        ComponentInventory {
-            tool: tool.to_owned(),
+        ComponentTargetInventory {
+            target: target.to_owned(),
             active,
             releases,
             bytes,
+        }
+    }
+
+    pub fn inventory_tool(&self, tool: &str) -> ComponentInventory {
+        let default_target = self.target_for(tool);
+        let cache_bytes = self.cache_bytes_for(tool);
+        let tool_dir = self.root.join(tool);
+        if checked_dir(&self.root)
+            .and_then(|_| checked_dir(&tool_dir))
+            .is_err()
+        {
+            return ComponentInventory {
+                tool: tool.to_owned(),
+                active: None,
+                releases: vec![],
+                bytes: 0,
+                cache_bytes: 0,
+                targets: vec![],
+            };
+        }
+        let mut target_names = Vec::new();
+        if let Ok(entries) = fs::read_dir(&tool_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if is_valid_segment(&name)
+                    && fs::symlink_metadata(entry.path()).is_ok_and(|m| m.is_dir())
+                {
+                    target_names.push(name);
+                }
+            }
+        }
+        target_names.sort();
+        let mut targets = Vec::new();
+        for name in &target_names {
+            let inv = self.inventory_target(tool, name);
+            if !inv.releases.is_empty() || inv.active.is_some() {
+                targets.push(inv);
+            }
+        }
+        let primary = targets
+            .iter()
+            .find(|t| t.target == default_target)
+            .cloned()
+            .unwrap_or_else(|| self.inventory_target(tool, default_target));
+        let total_bytes = if targets.is_empty() {
+            primary.bytes
+        } else {
+            targets.iter().map(|t| t.bytes).sum()
+        };
+        ComponentInventory {
+            tool: tool.to_owned(),
+            active: primary.active,
+            releases: primary.releases,
+            bytes: total_bytes,
             cache_bytes,
+            targets,
         }
     }
 

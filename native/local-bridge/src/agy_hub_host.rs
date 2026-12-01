@@ -12,7 +12,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{io, path::PathBuf, sync::Arc};
+use std::{io, path::PathBuf, sync::Arc, time::Instant};
 use tokio::sync::{watch, Mutex};
 
 #[derive(Clone)]
@@ -116,16 +116,29 @@ fn failure(status: StatusCode, message: &str) -> Response {
     reply(status, json!({"success": false, "error": message}))
 }
 
-fn snapshot(status: HubStatus) -> Value {
+fn snapshot_with_prepare(status: HubStatus, image_prepare_ms: Option<u64>) -> Value {
     let (phase, exit_code) = match status.phase {
         HubPhase::Starting => ("starting", None),
         HubPhase::Stopped => ("stopped", None),
         HubPhase::Exited(code) => ("exited", Some(code)),
         HubPhase::Failed => ("failed", None),
     };
-    json!({"success": true, "bound": true, "generation": status.generation,
+    let mut value = json!({
+        "success": true, "bound": true, "generation": status.generation,
         "port": status.port, "phase": phase, "exitCode": exit_code,
-        "rpcReady": false})
+        "ownerPid": status.owner_pid,
+        "coreHandshakeMs": status.core_handshake_ms,
+        "imageCacheHit": status.image_cache_hit,
+        "rpcReady": false
+    });
+    if let Some(ms) = image_prepare_ms {
+        value["imagePrepareMs"] = json!(ms);
+    }
+    value
+}
+
+fn snapshot(status: HubStatus) -> Value {
+    snapshot_with_prepare(status, None)
 }
 
 async fn status(State(host): State<Host>) -> Response {
@@ -138,7 +151,7 @@ async fn status(State(host): State<Host>) -> Response {
 }
 
 impl Host {
-    async fn bind(&self, request: Bind) -> io::Result<HubStatus> {
+    async fn bind(&self, request: Bind) -> io::Result<(HubStatus, u64)> {
         let _operation = self.operations.lock().await;
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
@@ -206,6 +219,7 @@ impl Host {
             return Err(io::Error::other("Invalid native Hub arguments"));
         }
         let directory = self.directory.clone();
+        let prepare_start = Instant::now();
         let (lease, image, record) = tokio::task::spawn_blocking(move || {
             let lease = HubLease::acquire(&directory)?;
             let (image, record) = if let Some((source, destination, record)) = guest_paths {
@@ -219,6 +233,7 @@ impl Host {
             };
             Ok::<_, io::Error>((lease, image, record))
         }).await.map_err(|_| io::Error::other("Hub image preparation stopped"))??;
+        let image_prepare_ms = prepare_start.elapsed().as_millis() as u64;
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
         }
@@ -230,14 +245,14 @@ impl Host {
             self.manager.start(plan, lease, image, None, native_record.as_deref(), account_home).await?
         };
         *self.account_scope.lock().await = Some((status.generation, account_scope));
-        Ok(status)
+        Ok((status, image_prepare_ms))
     }
 }
 
 async fn bind(State(host): State<Host>, Json(request): Json<Bind>) -> Response {
     // Client disconnect must not interrupt a partially launched process.
     match tokio::spawn(async move { host.bind(request).await }).await {
-        Ok(Ok(value)) => reply(StatusCode::OK, snapshot(value)),
+        Ok(Ok((value, prepare_ms))) => reply(StatusCode::OK, snapshot_with_prepare(value, Some(prepare_ms))),
         Ok(Err(error)) => failure(StatusCode::CONFLICT, &format!("Hub binding failed: {error}")),
         Err(_) => failure(StatusCode::INTERNAL_SERVER_ERROR, "Hub binding task aborted"),
     }
@@ -259,8 +274,17 @@ async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Res
         Ok(candidate) => {
             let (token, version) = candidate.map(|(token, version)| (Some(token), version))
                 .unwrap_or((None, None));
+            let current = host.manager.status().await.filter(|s| s.generation == request.generation);
+            let phase = current.as_ref().map(|s| match s.phase {
+                HubPhase::Starting => "starting",
+                HubPhase::Stopped => "stopped",
+                HubPhase::Exited(_) => "exited",
+                HubPhase::Failed => "failed",
+            }).unwrap_or("stopped");
             reply(StatusCode::OK, json!({
                 "success": true, "generation": request.generation,
+                "port": current.as_ref().map(|s| s.port),
+                "phase": phase,
                 "csrfCandidate": token, "lsVersion": version, "rpcReady": false
             }))
         },
@@ -298,8 +322,7 @@ async fn accounts(State(host): State<Host>, Json(request): Json<agy_hub_accounts
         tokio::task::spawn_blocking(move || {
             let _lease = if replace {
                 let lease = HubLease::acquire(&directory)?;
-                if !matches!(std::fs::symlink_metadata(directory.join("agy-hub")),
-                    Err(e) if e.kind() == io::ErrorKind::NotFound) {
+                if PrivateHubImage::has_active_marker(&directory)? {
                     return Err(io::Error::other("Hub cleanup unconfirmed"));
                 }
                 Some(lease)
@@ -332,8 +355,7 @@ async fn reserve_store(State(host): State<Host>, Json(request): Json<Generation>
                 else { Err(io::Error::other("Store is already reserved")) };
         }
         let lease = HubLease::acquire(&host.directory)?;
-        if !matches!(std::fs::symlink_metadata(host.directory.join("agy-hub")),
-            Err(e) if e.kind() == io::ErrorKind::NotFound) {
+        if PrivateHubImage::has_active_marker(&host.directory)? {
             return Err(io::Error::other("Hub cleanup unconfirmed"));
         }
         *reservation = Some((generation, lease));

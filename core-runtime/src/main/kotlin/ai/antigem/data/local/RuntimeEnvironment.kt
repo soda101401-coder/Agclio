@@ -277,14 +277,13 @@ sealed class RuntimeEnvironment {
             return tools.cliPath(id)
         }
         internal fun resolveManagedCli(id: String): String? {
-            if (distro.libc != RuntimeLibc.GLIBC || id !in setOf("agy", "claude", "opencode", "codex")) return null
-            val installed = SharedTools.configuredCliVersion(context, id) ?: return null
+            if (id !in setOf("agy", "claude", "opencode", "codex")) return null
             val selected = sharedCliPath(id)
-            if (selected == null || tools.cliVersion(id) != installed) {
-                if (id == "codex") SharedTools.requireCompatibleCodex(context, distro.libc)
-                throw java.io.IOException("Selected $id $installed cannot be mapped into the independent Linux runtime")
-            }
-            return selected
+            if (selected != null) return selected
+            if (distro.libc != RuntimeLibc.GLIBC) return null
+            val installed = SharedTools.configuredCliVersion(context, id) ?: return null
+            if (id == "codex") SharedTools.requireCompatibleCodex(context, distro.libc)
+            throw java.io.IOException("Selected $id $installed cannot be mapped into the independent Linux runtime")
         }
         internal fun prepareManagedAgy(): String? = LinuxEnvironmentLease.use(context, distro).use {
             // Validate the selected release before creating a writable Hub image.
@@ -529,14 +528,20 @@ object RuntimeEnvironments {
     fun requireRustStdio(runtime: RuntimeEnvironment): RuntimeEnvironment =
         if (runtime is RuntimeEnvironment.Termux) RuntimeEnvironment.Termux(runtime.context, rust = true) else runtime
 
-    /** Resolve a selected managed component in the bound guest; other runtimes retain native PATH lookup. */
+    /** Resolve a compatible managed CLI in the bound environment across all supported
+     * CLIs (agy, codex, claude, opencode); falls back to environment PATH when absent. */
     fun resolveManagedCli(runtime: RuntimeEnvironment, id: String): String? = when {
+        id !in setOf("agy", "claude", "opencode", "codex") -> null
         runtime is RuntimeEnvironment.IndependentLinux -> runtime.resolveManagedCli(id)
-        runtime is RuntimeEnvironment.Termux && id == "agy" -> {
-            if (SharedTools.configuredCliVersion(runtime.context, id) == null) null
-            else SharedTools.portableAgyBinary(runtime.context)?.absolutePath
-                ?: throw java.io.IOException("Selected AGY component is unavailable")
+        runtime is RuntimeEnvironment.Termux -> {
+            val resolved = SharedTools.portableCliBinary(runtime.context, id, RuntimeLibc.BIONIC, allowGlibcLoader = true)
+            if (resolved != null) resolved.absolutePath
+            else if (id == "agy" && SharedTools.configuredCliVersion(runtime.context, id) != null)
+                throw java.io.IOException("Selected AGY component is unavailable")
+            else null
         }
+        runtime is RuntimeEnvironment.Native ->
+            SharedTools.portableCliBinary(runtime.context, id, RuntimeLibc.BIONIC, allowGlibcLoader = false)?.absolutePath
         else -> null
     }
 

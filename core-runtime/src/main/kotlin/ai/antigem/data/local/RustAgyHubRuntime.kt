@@ -3,16 +3,22 @@ package ai.antigem.data.local
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.security.MessageDigest
 import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFilePermissions
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
 /** LocalServerManager serializes preview ownership with Go and runtime changes. */
 internal object RustAgyHubRuntime {
+    private data class CachedDigest(val length: Long, val lastModified: Long, val fileKey: String, val sha256: String)
+    private val digestCache = ConcurrentHashMap<String, CachedDigest>()
+
     class Plan(
         val environment: RuntimeEnvironment,
         val argv: List<String>,
@@ -24,8 +30,19 @@ internal object RustAgyHubRuntime {
         val guest: Guest? = null,
         val imageArgIndex: Int = 0,
         val componentVersion: String? = null,
+        val cliPath: String = "",
+        val executor: String = "",
+        val cliResolveMs: Long = 0L,
+        val digestMs: Long = 0L,
+        val digestCacheHit: Boolean = false,
     ) {
         val runtime: RuntimeEnvironmentIdentity get() = environment.identity
+        val runtimeLabel: String get() = when (val rt = environment) {
+            is RuntimeEnvironment.Termux -> "Termux"
+            is RuntimeEnvironment.IndependentLinux -> "${rt.distro.title} (${executor.ifBlank { "linux" }})"
+            is RuntimeEnvironment.Ubuntu -> "Ubuntu Chroot"
+            is RuntimeEnvironment.Native -> "Android Native"
+        }
 
         fun abandon() { guest?.close() }
     }
@@ -73,6 +90,7 @@ internal object RustAgyHubRuntime {
         val session: RustLocalBridge.Session,
         val generation: Long,
         val plan: Plan,
+        val bindMetrics: RustLocalBridge.AgyHubBindResult = RustLocalBridge.AgyHubBindResult(generation),
     ) {
         @Volatile var lsVersion: String? = null
             private set
@@ -82,27 +100,27 @@ internal object RustAgyHubRuntime {
                 ai.antigem.domain.model.AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(context)
         }
 
-        /** Never populate the legacy/global CSRF cache from a preview. */
+        /** Never populate the legacy/global CSRF cache from a preview.
+         * Uses a single Rust probe (which reuses verified native discovery and
+         * O(depth) parent-PID ownership) followed by one framed-header RPC check. */
         fun verifyRpc(): LocalServerManager.AgyHubRpcBinding? {
+            val expectedHeader = AuthPreferences.buildFramedHeader(plan.framedToken)
             if (AuthPreferences.isRemoteEndpoint() ||
-                AuthPreferences.currentFramedHeader != AuthPreferences.buildFramedHeader(plan.framedToken)) return null
-            val before = status()
-            if (before.optString("phase") != "starting" || before.optInt("port") != plan.port) return null
+                AuthPreferences.currentFramedHeader != expectedHeader) return null
             val observation = probe()
+            val phase = observation.optString("phase")
+            val observedPort = observation.optInt("port", plan.port)
+            if ((phase.isNotEmpty() && phase != "starting") || observedPort != plan.port) return null
             val candidate = observation.optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } ?: return null
-            val auth = RuntimeBridgeHooks.verifyAgyHubRpc("http://127.0.0.1:"+plan.port,
-                AuthPreferences.buildFramedHeader(plan.framedToken), candidate) ?: return null
-            val after = probe()
-            if (after.optString("csrfCandidate") != candidate ||
-                status().optString("phase") != "starting" ||
-                AuthPreferences.isRemoteEndpoint() ||
-                AuthPreferences.currentFramedHeader != AuthPreferences.buildFramedHeader(plan.framedToken)) return null
-            lsVersion = observation.optString("lsVersion").takeIf {
-                !observation.isNull("lsVersion") && it.isNotBlank() &&
-                    after.optString("lsVersion") == it
-            }
+            val auth = RuntimeBridgeHooks.verifyAgyHubRpc("http://127.0.0.1:" + plan.port,
+                expectedHeader, candidate) ?: return null
+            if (!session.isAlive || AuthPreferences.isRemoteEndpoint() ||
+                AuthPreferences.currentFramedHeader != expectedHeader) return null
+            observation.optString("lsVersion").takeIf {
+                !observation.isNull("lsVersion") && it.isNotBlank()
+            }?.let { lsVersion = it }
             return LocalServerManager.AgyHubRpcBinding(session.generation, generation,
-                plan.port, AuthPreferences.buildFramedHeader(plan.framedToken), candidate, auth.loggedIn, auth.accountIdentity)
+                plan.port, expectedHeader, candidate, auth.loggedIn, auth.accountIdentity)
         }
 
         fun status(): JSONObject = session.agyHubStatus().also {
@@ -161,6 +179,7 @@ internal object RustAgyHubRuntime {
     fun plan(context: Context, runtime: RuntimeEnvironment, name: String, port: Int): Plan {
         require(port in 1..65535)
         if (runtime is RuntimeEnvironment.IndependentLinux) return linuxPlan(context, runtime, name, port)
+        val resolveStart = SystemClock.elapsedRealtime()
         val source = executable(runtime, name)
         val home = File(runtime.homePath).canonicalFile
         val defaults = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
@@ -188,31 +207,74 @@ internal object RustAgyHubRuntime {
         // Only the AGY image argument is patched by the Rust host, never ld-linux.
         val loader = TermuxProcessEnvironment.glibcStdioPlan(context, source, args.drop(1))
         val launchEnv = env.toMutableMap().also { loader?.sanitize(it) }
-        val digest = fingerprint(source)
+        val cliResolveMs = SystemClock.elapsedRealtime() - resolveStart
+        val digestStart = SystemClock.elapsedRealtime()
+        val (digest, digestCacheHit) = fingerprint(context, source)
+        val digestMs = SystemClock.elapsedRealtime() - digestStart
         val token = AuthPreferences.getInstance(context).getSecurityTokenSync()
         val lease = LinuxEnvironmentLease.useTermux(context)
         try {
             val ownership = Guest(context.applicationContext, null, source, "termux", lease)
-            return Plan(runtime, loader?.argv ?: args, home, launchEnv, port, digest,
-                token, ownership, imageArgIndex = if (loader == null) 0 else 3,
-                componentVersion = SharedTools.portableAgyBinary(context)?.takeIf { it == source }?.parentFile?.name)
+            return Plan(
+                environment = runtime,
+                argv = loader?.argv ?: args,
+                cwd = home,
+                env = launchEnv,
+                port = port,
+                digest = digest,
+                framedToken = token,
+                guest = ownership,
+                imageArgIndex = if (loader == null) 0 else 3,
+                componentVersion = SharedTools.portableAgyBinary(context)?.takeIf { it == source }?.parentFile?.name,
+                cliPath = source.absolutePath,
+                executor = if (loader != null) "termux-glibc" else "termux",
+                cliResolveMs = cliResolveMs,
+                digestMs = digestMs,
+                digestCacheHit = digestCacheHit,
+            )
         } catch (failure: Exception) {
             lease.close()
             throw failure
         }
     }
 
-    private fun fingerprint(source: File): String {
+    private fun fingerprint(context: Context, source: File): Pair<String, Boolean> {
+        val canonical = source.canonicalPath
+        val attrs = runCatching { Files.readAttributes(source.toPath(), BasicFileAttributes::class.java) }.getOrNull()
+        val length = attrs?.size() ?: source.length()
+        val mtime = attrs?.lastModifiedTime()?.toMillis() ?: source.lastModified()
+        val key = attrs?.fileKey()?.toString().orEmpty()
+
+        digestCache[canonical]?.let { cached ->
+            if (cached.length == length && cached.lastModified == mtime && cached.fileKey == key) {
+                return cached.sha256 to true
+            }
+        }
+        val prefs = context.applicationContext.getSharedPreferences("agy_hub_digest_cache", Context.MODE_PRIVATE)
+        val stored = prefs.getString(canonical, null)
+        if (stored != null) {
+            val parts = stored.split('|')
+            if (parts.size == 4 && parts[0].toLongOrNull() == length &&
+                parts[1].toLongOrNull() == mtime && parts[2] == key && parts[3].length == 64) {
+                val entry = CachedDigest(length, mtime, key, parts[3])
+                digestCache[canonical] = entry
+                return entry.sha256 to true
+            }
+        }
+
         val digest = MessageDigest.getInstance("SHA-256")
         source.inputStream().use { input ->
-            val buffer = ByteArray(128 * 1024)
+            val buffer = ByteArray(256 * 1024)
             while (true) {
                 val count = input.read(buffer)
                 if (count < 0) break
                 digest.update(buffer, 0, count)
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val hex = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        digestCache[canonical] = CachedDigest(length, mtime, key, hex)
+        prefs.edit().putString(canonical, "$length|$mtime|$key|$hex").apply()
+        return hex to false
     }
 
     private fun privateDirectory(root: File, relative: String): File {
@@ -232,6 +294,7 @@ internal object RustAgyHubRuntime {
     private fun linuxPlan(context: Context, runtime: RuntimeEnvironment.IndependentLinux,
                           name: String, port: Int): Plan {
         check(runtime.isInstalled && runtime.supportsStdio && runtime.distro.libc == RuntimeLibc.GLIBC)
+        val resolveStart = SystemClock.elapsedRealtime()
         val lease = LinuxEnvironmentLease.use(context, runtime.distro)
         try {
             val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
@@ -264,11 +327,27 @@ internal object RustAgyHubRuntime {
             val hostArgv = listOf(launch.executable) + launch.args.drop(1)
             check(hostArgv.count { it == guestImage } == 1) { "Guest executor plan does not contain Hub image" }
             val executor = checkNotNull(runtime.executorSelection().executor).id
+            val cliResolveMs = SystemClock.elapsedRealtime() - resolveStart
+            val digestStart = SystemClock.elapsedRealtime()
+            val (digest, digestCacheHit) = fingerprint(context, source)
+            val digestMs = SystemClock.elapsedRealtime() - digestStart
             val guest = Guest(context.applicationContext, runtime.distro, source, executor, lease)
-            return Plan(runtime, hostArgv, File(launch.cwd), launch.environment.associate {
-                it.substringBefore('=') to it.substringAfter('=')
-            }, port, fingerprint(source), AuthPreferences.getInstance(context).getSecurityTokenSync(), guest,
-                componentVersion = managedVersion.takeIf { managedSource != null })
+            return Plan(
+                environment = runtime,
+                argv = hostArgv,
+                cwd = File(launch.cwd),
+                env = launch.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
+                port = port,
+                digest = digest,
+                framedToken = AuthPreferences.getInstance(context).getSecurityTokenSync(),
+                guest = guest,
+                componentVersion = managedVersion.takeIf { managedSource != null },
+                cliPath = guestSource,
+                executor = executor,
+                cliResolveMs = cliResolveMs,
+                digestMs = digestMs,
+                digestCacheHit = digestCacheHit,
+            )
         } catch (failure: Exception) {
             lease.close()
             throw failure
@@ -287,7 +366,8 @@ internal object RustAgyHubRuntime {
         try {
             plan.guest?.arm()
             beforeRequest()
-            return Binding(session, session.bindAgyHub(plan), plan)
+            val result = session.bindAgyHub(plan)
+            return Binding(session, result.generation, plan, result)
         } catch (failure: Exception) {
             plan.abandon()
             throw failure

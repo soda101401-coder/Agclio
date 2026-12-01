@@ -283,3 +283,36 @@ fn ndk_build_adaptation_replaces_exact_anchors() {
     let alias = fs::read_link(root.join("toolchains/llvm/prebuilt/linux-x86_64")).unwrap();
     assert_eq!(alias.to_string_lossy(), "linux-aarch64");
 }
+
+#[test]
+fn multi_target_inventory_keeps_targets_independent() {
+    let tmp = TempDir::new().unwrap();
+    let store = Store::new(tmp.path());
+    for (target, ver) in [("linux-arm64", "1.0.0"), ("linux-arm64-musl", "2.0.0")] {
+        let stage = tmp.path().join(format!(".stage-{target}"));
+        fs::create_dir_all(&stage).unwrap();
+        let bin = stage.join("agy");
+        fs::write(&bin, b"\x7fELF").unwrap();
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(stage.join(".agclio-source-sha256"), format!("{}\n", "a".repeat(64))).unwrap();
+        let key = Key {
+            name: "agy".to_owned(),
+            target: target.to_owned(),
+            version: ver.to_owned(),
+        };
+        store.publish(&key, &stage).unwrap();
+    }
+    let inv = store.inventory_tool("agy");
+    assert_eq!(inv.active.as_deref(), Some("1.0.0"));
+    assert_eq!(inv.targets.len(), 2);
+    assert_eq!(inv.targets[0].target, "linux-arm64");
+    assert_eq!(inv.targets[0].active.as_deref(), Some("1.0.0"));
+    assert_eq!(inv.targets[1].target, "linux-arm64-musl");
+    assert_eq!(inv.targets[1].active.as_deref(), Some("2.0.0"));
+    // Deactivating one target leaves the other target intact.
+    store.deactivate("agy", "linux-arm64").unwrap();
+    let after = store.inventory_tool("agy");
+    assert_eq!(after.active, None);
+    let musl = after.targets.iter().find(|t| t.target == "linux-arm64-musl").unwrap();
+    assert_eq!(musl.active.as_deref(), Some("2.0.0"));
+}

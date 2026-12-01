@@ -408,15 +408,24 @@ where
     Ok(key.version)
 }
 
-fn select_release(store: &Store, tool: &str, version: Option<&str>) -> io::Result<()> {
+fn select_release(
+    store: &Store,
+    tool: &str,
+    version: Option<&str>,
+    target: Option<&str>,
+) -> io::Result<()> {
     let _lock = ToolWorkspace::open(store, tool)?;
+    let resolved_target = target.unwrap_or_else(|| store.target_for(tool));
+    if !is_valid_segment(resolved_target) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid component target"));
+    }
     match version {
         Some(version) => store.activate(&Key {
             name: tool.to_owned(),
-            target: store.target_for(tool).to_owned(),
+            target: resolved_target.to_owned(),
             version: version.to_owned(),
         }),
-        None => store.deactivate(tool, store.target_for(tool)),
+        None => store.deactivate(tool, resolved_target),
     }
 }
 
@@ -483,7 +492,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
                 eprintln!("invalid tool version");
                 return 2;
             }
-            return match select_release(&store, tool, version) {
+            return match select_release(&store, tool, version, None) {
                 Ok(()) => 0,
                 Err(e) => {
                     eprintln!("{e}");
@@ -675,6 +684,8 @@ async fn http_versions(Query(q): Query<VersionsQuery>) -> Response {
 struct SelectRequest {
     tool: String,
     version: serde_json::Value,
+    #[serde(default)]
+    target: Option<String>,
 }
 
 fn invalid_body(error: JsonRejection) -> Response {
@@ -701,8 +712,8 @@ async fn http_select(
             .into_response();
     }
     let res = match &req.version {
-        serde_json::Value::Null => select_release(&state.store, &req.tool, None),
-        serde_json::Value::String(v) => select_release(&state.store, &req.tool, Some(v.as_str())),
+        serde_json::Value::Null => select_release(&state.store, &req.tool, None, req.target.as_deref()),
+        serde_json::Value::String(v) => select_release(&state.store, &req.tool, Some(v.as_str()), req.target.as_deref()),
         _ => Err(io::Error::other("version must be a string or null")),
     };
     match res {

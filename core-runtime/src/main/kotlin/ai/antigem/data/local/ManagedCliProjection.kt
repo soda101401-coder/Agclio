@@ -30,7 +30,9 @@ internal object ManagedCliProjection {
         val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
         val relative = "opt/agclio/$purpose/$agent/${release.name}/$agent"
         val target = File(root, relative)
-        materialize(root, source, target, fresh = purpose == "managed-hub")
+        // Rust PrivateHubImage stages its own patched copy in /root/.antigem/agy-hub-preview/agy-hub
+        // without mutating this projection, so already-projected versions are safely reused.
+        materialize(root, source, target, fresh = false)
         "/$relative"
     }
 
@@ -150,9 +152,24 @@ internal object ManagedCliProjection {
         val parent = target.parentFile ?: throw IOException("Missing CLI projection directory")
         if (!parent.isDirectory && !parent.mkdirs()) throw IOException("Cannot create CLI projection directory")
         if (parent.canonicalFile != parent.absoluteFile) throw IOException("Redirected CLI projection directory")
+        val sourceMarker = source.parentFile?.let { File(it, ".agclio-source-sha256") }?.takeIf {
+            Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) && it.length() in 64L..65L
+        }
+        val targetMarker = File(parent, ".agclio-source-sha256")
         if (!fresh && Files.isRegularFile(target.toPath(), NOFOLLOW_LINKS) &&
             target.canExecute() && target.length() == source.length() &&
-            target.lastModified() == source.lastModified() && samePayload(source, target)) return
+            target.lastModified() == source.lastModified()) {
+            val markerMatches = sourceMarker != null &&
+                Files.isRegularFile(targetMarker.toPath(), NOFOLLOW_LINKS) &&
+                targetMarker.length() == sourceMarker.length() &&
+                targetMarker.readText() == sourceMarker.readText()
+            if (markerMatches || samePayload(source, target)) {
+                if (sourceMarker != null && !markerMatches) {
+                    runCatching { Files.copy(sourceMarker.toPath(), targetMarker.toPath(), REPLACE_EXISTING) }
+                }
+                return
+            }
+        }
 
         // Atomic independent copy, never a hard link or writable bind to the source.
         val temp = Files.createTempFile(parent.toPath(), ".cli-", ".tmp").toFile()
@@ -163,6 +180,9 @@ internal object ManagedCliProjection {
                 throw IOException("Cannot prepare CLI projection")
             }
             Files.move(temp.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            if (sourceMarker != null) {
+                Files.copy(sourceMarker.toPath(), targetMarker.toPath(), REPLACE_EXISTING)
+            }
         } finally {
             Files.deleteIfExists(temp.toPath())
         }

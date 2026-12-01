@@ -8,7 +8,7 @@ use std::{
     io::{self, Read},
     path::{Path, PathBuf},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 const MAX_PROCESSES: usize = 32768;
@@ -94,6 +94,47 @@ fn descendants(root: &Path, owner: Identity) -> io::Result<Vec<Identity>> {
     Ok(tree)
 }
 
+/// Verify that `pid` is a live strict descendant of `owner` by walking up the
+/// parent-PID chain (O(tree depth), typically 2-5 stat reads) instead of
+/// scanning the entire `/proc` process table.
+fn is_descendant(root: &Path, owner: Identity, pid: u32) -> io::Result<Option<Identity>> {
+    if pid == 0 || pid == owner.pid {
+        return Ok(None);
+    }
+    if identity_at(root, owner.pid)?.1 != owner {
+        return Err(io::Error::other("Hub supervisor identity changed"));
+    }
+    let Ok((mut parent, target)) = identity_at(root, pid) else {
+        return Ok(None);
+    };
+    if target.start < owner.start {
+        return Ok(None);
+    }
+    let mut child_start = target.start;
+    let mut visited = BTreeSet::from([pid]);
+    for _ in 0..64 {
+        if parent == owner.pid {
+            return if identity_at(root, owner.pid)?.1 == owner {
+                Ok(Some(target))
+            } else {
+                Err(io::Error::other("Hub supervisor identity changed"))
+            };
+        }
+        if parent <= 1 || !visited.insert(parent) {
+            return Ok(None);
+        }
+        let Ok((next_parent, id)) = identity_at(root, parent) else {
+            return Ok(None);
+        };
+        if child_start < id.start || id.start < owner.start {
+            return Ok(None);
+        }
+        child_start = id.start;
+        parent = next_parent;
+    }
+    Ok(None)
+}
+
 /// Private AGY daemon discovery records are an alternative to the proc
 /// network table on Android, but never an alternative to process identity.
 /// A record must be fresh for this launch, private, and name a live member
@@ -102,10 +143,33 @@ fn descendants(root: &Path, owner: Identity) -> io::Result<Vec<Identity>> {
 pub(crate) struct Discovery {
     pub token: String,
     pub version: String,
-    process: Identity,
+    pub process: Identity,
+    path: PathBuf,
     device: u64,
     inode: u64,
     modified: SystemTime,
+}
+
+impl Discovery {
+    /// Fast re-validation of a previously verified discovery record without
+    /// scanning `/proc` or re-reading the JSON file.
+    pub(crate) fn is_still_valid(&self, owner: Identity) -> bool {
+        let Ok(current_owner) = Identity::capture(owner.pid) else { return false; };
+        if current_owner != owner {
+            return false;
+        }
+        let Ok(current_proc) = Identity::capture(self.process.pid) else { return false; };
+        if current_proc != self.process {
+            return false;
+        }
+        let Ok(meta) = fs::symlink_metadata(&self.path) else { return false; };
+        let Ok(modified) = meta.modified() else { return false; };
+        meta.is_file()
+            && meta.dev() == self.device
+            && meta.ino() == self.inode
+            && modified == self.modified
+            && meta.nlink() == 1
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -133,11 +197,15 @@ fn parse_discovery(bytes: &[u8], port: u16) -> io::Result<DiscoveryRecord> {
 pub(crate) fn private_discovery(owner: Identity, home: &Path, port: u16,
     launched: SystemTime) -> io::Result<Discovery> {
     let proc = Path::new("/proc");
-    let tree = descendants(proc, owner)?;
+    if identity_at(proc, owner.pid)?.1 != owner {
+        return Err(io::Error::other("Hub supervisor identity changed"));
+    }
     let uid = unsafe { libc::geteuid() };
     if home.canonicalize()? != home || fs::symlink_metadata(home)?.uid() != uid {
         return Err(io::Error::other("Hub HOME identity changed"));
     }
+    // Allow 1-second slack for filesystems / PRoot that truncate mtime to whole seconds.
+    let freshness_floor = launched.checked_sub(Duration::from_secs(1)).unwrap_or(launched);
     let mut selected: Option<Discovery> = None;
     // Desktop AGY uses antigravity; CLI may scope discovery by app_data_dir.
     // Neither path is accepted unless the actual native process wrote a fresh
@@ -157,7 +225,7 @@ pub(crate) fn private_discovery(owner: Identity, home: &Path, port: u16,
         let meta = file.metadata()?;
         let modified = meta.modified()?;
         if !meta.is_file() || meta.uid() != uid || meta.mode() & 0o077 != 0 ||
-            meta.nlink() != 1 || meta.len() > 64 * 1024 || modified < launched {
+            meta.nlink() != 1 || meta.len() > 64 * 1024 || modified < freshness_floor {
             continue;
         }
         let mut bytes = Vec::new();
@@ -169,12 +237,12 @@ pub(crate) fn private_discovery(owner: Identity, home: &Path, port: u16,
             return Err(io::Error::other("Hub discovery changed while reading"));
         }
         let record = parse_discovery(&bytes, port)?;
-        let Some(process) = tree.iter().find(|id| id.pid == record.pid && **id != owner).copied() else { continue; };
+        let Some(process) = is_descendant(proc, owner, record.pid)? else { continue; };
         if Identity::capture(process.pid)? != process || Identity::capture(owner.pid)? != owner {
             return Err(io::Error::other("Hub discovery process changed"));
         }
         let candidate = Discovery { token: record.csrf_token, version: record.ls_version,
-            process, device: meta.dev(), inode: meta.ino(), modified };
+            process, path, device: meta.dev(), inode: meta.ino(), modified };
         if selected.is_some() {
             return Err(io::Error::other("Ambiguous native Hub discovery"));
         }
@@ -188,7 +256,8 @@ pub(crate) fn private_discovery(owner: Identity, home: &Path, port: u16,
 /// or signalled here. Check again after the HTTP probe.
 pub(crate) fn owned_listeners(owner: Identity, port: u16) -> io::Result<BTreeSet<u64>> {
     let root = Path::new("/proc");
-    let tree = descendants(root, owner)?;
+    // Read /proc/<pid>/net/tcp* FIRST so Android SELinux PermissionDenied fails
+    // immediately without doing a wasted full /proc process scan.
     let net = root.join(owner.pid.to_string()).join("net");
     let mut listeners = BTreeSet::new();
     for name in ["tcp", "tcp6"] {
@@ -198,6 +267,7 @@ pub(crate) fn owned_listeners(owner: Identity, port: u16) -> io::Result<BTreeSet
     if listeners.is_empty() || listeners.contains(&0) {
         return Err(io::Error::other("Hub listener not confirmed"));
     }
+    let tree = descendants(root, owner)?;
     let mut owned = BTreeSet::new();
     let mut count = 0;
     for id in tree {
@@ -258,5 +328,27 @@ mod tests {
             "0", "0", "0", "0", "0", "0", "0", "0", "0", "1234"];
         assert_eq!(parse_stat(&format!("123 (name with ) spaces) {}", fields.join(" "))),
             Some((42, 1234)));
+    }
+
+    #[test]
+    fn is_descendant_walks_parent_chain_without_full_proc_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let make = |pid: u32, ppid: u32, start: u64| {
+            let p = dir.path().join(pid.to_string());
+            fs::create_dir_all(&p).unwrap();
+            let rest = ["0"; 17].join(" ");
+            fs::write(p.join("stat"), format!("{pid} (proc) S {ppid} {rest} {start}")).unwrap();
+        };
+        make(10, 1, 100);   // owner
+        make(20, 10, 110);  // child
+        make(30, 20, 120);  // grandchild
+        make(40, 1, 130);   // unrelated
+        make(50, 10, 90);   // impossible start < owner.start (PID reuse)
+        let owner = Identity { pid: 10, start: 100 };
+        assert_eq!(is_descendant(dir.path(), owner, 30).unwrap(), Some(Identity { pid: 30, start: 120 }));
+        assert_eq!(is_descendant(dir.path(), owner, 20).unwrap(), Some(Identity { pid: 20, start: 110 }));
+        assert_eq!(is_descendant(dir.path(), owner, 10).unwrap(), None);
+        assert_eq!(is_descendant(dir.path(), owner, 40).unwrap(), None);
+        assert_eq!(is_descendant(dir.path(), owner, 50).unwrap(), None);
     }
 }

@@ -26,6 +26,14 @@ object RustLocalBridge {
     private const val PROTOCOL = "agclio-bridge-v1"
     private const val READY_LIMIT = 16 * 1024
 
+    internal data class AgyHubBindResult(
+        val generation: Long,
+        val ownerPid: Long = 0L,
+        val imagePrepareMs: Long = 0L,
+        val coreHandshakeMs: Long = 0L,
+        val imageCacheHit: Boolean = false,
+    )
+
     class Session internal constructor(
         val baseUrl: String,
         val authHeaderName: String,
@@ -100,9 +108,9 @@ object RustLocalBridge {
                 .getLong("generation").also { require(it > 0) }
         }
 
-        internal fun bindAgyHub(plan: RustAgyHubRuntime.Plan): Long {
+        internal fun bindAgyHub(plan: RustAgyHubRuntime.Plan): AgyHubBindResult {
             check("agy-hub-preview" in capabilities) { "Rust Hub preview is unavailable" }
-            return call("/api/local/agy/hub/bind", JSONObject()
+            val result = call("/api/local/agy/hub/bind", JSONObject()
                 .put("plan", JSONObject().put("argv", JSONArray(plan.argv))
                     .put("cwd", plan.cwd.absolutePath).put("env", JSONObject(plan.env))
                     .put("port", plan.port))
@@ -117,7 +125,14 @@ object RustLocalBridge {
                             .put("execution_id", guest.executionId))
                     }
                 }, timeoutSeconds = 90)
-                .getLong("generation").also { require(it > 0) }
+            val generation = result.getLong("generation").also { require(it > 0) }
+            return AgyHubBindResult(
+                generation = generation,
+                ownerPid = result.optLong("ownerPid", 0L),
+                imagePrepareMs = result.optLong("imagePrepareMs", 0L),
+                coreHandshakeMs = result.optLong("coreHandshakeMs", 0L),
+                imageCacheHit = result.optBoolean("imageCacheHit", false),
+            )
         }
 
         internal fun agyHubStatus(): JSONObject = call("/api/local/agy/hub/status")

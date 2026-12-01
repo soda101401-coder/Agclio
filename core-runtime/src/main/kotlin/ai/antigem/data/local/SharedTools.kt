@@ -59,12 +59,51 @@ object SharedTools {
     fun supported(context: Context): Boolean =
         Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" && RustLocalBridge.packaged(context)
 
-    private fun target(root: File, componentId: String): File? = runCatching {
+    private fun target(root: File, componentId: String, targetName: String = TARGET): File? = runCatching {
         val store = File(checkNotNull(root.parentFile).canonicalFile, root.name)
         if (!Files.isDirectory(store.toPath(), NOFOLLOW_LINKS)) return@runCatching null
-        val target = File(store, "$componentId/$TARGET")
+        val target = File(store, "$componentId/$targetName")
         target.takeIf { it.canonicalFile == it.absoluteFile && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }
     }.getOrNull()
+
+    private fun targetDirectories(root: File, componentId: String, preferred: List<String>): List<File> = runCatching {
+        val store = File(checkNotNull(root.parentFile).canonicalFile, root.name)
+        val componentDir = File(store, componentId)
+        if (!Files.isDirectory(componentDir.toPath(), NOFOLLOW_LINKS) ||
+            componentDir.canonicalFile != componentDir.absoluteFile) return@runCatching emptyList()
+        val discovered = componentDir.listFiles().orEmpty()
+            .filter { segment.matches(it.name) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) && it.canonicalFile == it.absoluteFile }
+            .associateBy { it.name }
+        val ordered = LinkedHashMap<String, File>()
+        for (name in preferred) discovered[name]?.let { ordered[name] = it }
+        for ((name, dir) in discovered.entries.sortedBy { it.key }) ordered.putIfAbsent(name, dir)
+        ordered.values.toList()
+    }.getOrDefault(emptyList())
+
+    internal fun preferredTargetsFor(abi: String, libc: RuntimeLibc, allowGlibcLoader: Boolean = false): List<String> = when (abi) {
+        "arm64-v8a" -> when (libc) {
+            RuntimeLibc.GLIBC -> listOf("linux-arm64", "linux-arm64-glibc", "linux-arm64-musl")
+            RuntimeLibc.MUSL -> listOf("linux-arm64-musl", "linux-arm64")
+            RuntimeLibc.BIONIC -> if (allowGlibcLoader) {
+                listOf("android-arm64", "linux-arm64-musl", "linux-arm64", "linux-arm64-glibc")
+            } else {
+                listOf("android-arm64", "linux-arm64-musl", "linux-arm64")
+            }
+        }
+        "x86_64" -> when (libc) {
+            RuntimeLibc.GLIBC -> listOf("linux-x64", "linux-x64-glibc", "linux-x64-musl")
+            RuntimeLibc.MUSL -> listOf("linux-x64-musl", "linux-x64")
+            RuntimeLibc.BIONIC -> listOf("android-x64", "linux-x64-musl", "linux-x64")
+        }
+        else -> listOf(TARGET)
+    }
+
+    private fun abiCompatible(elfAbi: String, requiredAbi: String?): Boolean =
+        if (requiredAbi != null) elfAbi == requiredAbi
+        else (Build.SUPPORTED_ABIS?.contains(elfAbi) ?: (elfAbi == "arm64-v8a"))
+
+    private fun libcCompatible(elf: RuntimeElf, libc: RuntimeLibc, allowGlibcLoader: Boolean): Boolean =
+        elf.interpreter == null || elf.libc == libc || (allowGlibcLoader && elf.libc == RuntimeLibc.GLIBC)
 
     private fun verifiedRelease(target: File, version: String, entryPath: String,
         sdkData: Boolean = false): File? = runCatching {
@@ -103,21 +142,44 @@ object SharedTools {
     }.getOrNull()
 
     // The component worker validates and publishes CLI releases before activating the version.
-    private fun bindCli(root: File, id: String, libc: RuntimeLibc): Mount? = runCatching {
-        val target = target(root, id) ?: return@runCatching null
-        val version = activeVersion(target) ?: return@runCatching null
-        val relative = if (id == "codex") {
-            val legacy = File(target, "$version/codex")
-            if (!Files.exists(File(target, "$version/bin/codex").toPath(), NOFOLLOW_LINKS) &&
-                LegacyCodexComponent.isStaticArm64(legacy)) "codex" else "bin/codex"
-        } else id
-        val release = verifiedRelease(target, version, relative) ?: return@runCatching null
-        if (':' in release.path || '\n' in release.path) return@runCatching null
-        val entry = File(release, relative)
-        val elf = RuntimeElf.read(entry) ?: return@runCatching null
-        if (elf.abi != "arm64-v8a" || (elf.interpreter != null && elf.libc != libc)) return@runCatching null
-        val guest = "/opt/agclio/cli/$id"
-        Mount(release.absolutePath, guest, if (relative == "bin/codex") "$guest/bin" else guest)
+    // Scans compatible target inventories under <store>/<id>/<target>/<version> without
+    // forcing every environment onto a single linux-arm64 active version.
+    private fun bindCli(
+        root: File,
+        id: String,
+        libc: RuntimeLibc,
+        abi: String? = Build.SUPPORTED_ABIS?.firstOrNull() ?: "arm64-v8a",
+        allowGlibcLoader: Boolean = false,
+    ): Mount? = runCatching {
+        val preferred = preferredTargetsFor(abi ?: "arm64-v8a", libc, allowGlibcLoader)
+        for (targetDir in targetDirectories(root, id, preferred)) {
+            val candidates = buildList {
+                activeVersion(targetDir)?.let(::add)
+                // If no active version for this target, fall back to verified installed releases.
+                if (isEmpty()) {
+                    targetDir.listFiles().orEmpty()
+                        .filter { segment.matches(it.name) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }
+                        .map { it.name }
+                        .sortedDescending()
+                        .forEach(::add)
+                }
+            }
+            for (version in candidates) {
+                val relative = if (id == "codex") {
+                    val legacy = File(targetDir, "$version/codex")
+                    if (!Files.exists(File(targetDir, "$version/bin/codex").toPath(), NOFOLLOW_LINKS) &&
+                        LegacyCodexComponent.isStaticArm64(legacy)) "codex" else "bin/codex"
+                } else id
+                val release = verifiedRelease(targetDir, version, relative) ?: continue
+                if (':' in release.path || '\n' in release.path) continue
+                val entry = File(release, relative)
+                val elf = RuntimeElf.read(entry) ?: continue
+                if (!abiCompatible(elf.abi, abi) || !libcCompatible(elf, libc, allowGlibcLoader)) continue
+                val guest = "/opt/agclio/cli/$id"
+                return@runCatching Mount(release.absolutePath, guest, if (relative == "bin/codex") "$guest/bin" else guest)
+            }
+        }
+        null
     }.getOrNull()
 
     internal fun configuredCliVersion(context: Context, id: String): String? =
@@ -128,10 +190,30 @@ object SharedTools {
 
     internal fun hasPortableCli(context: Context, id: String): Boolean = portableCliVersion(context, id) != null
 
+    internal fun portableCliBinary(
+        context: Context,
+        id: String,
+        libc: RuntimeLibc,
+        allowGlibcLoader: Boolean = false,
+    ): File? = bindCli(root(context), id, libc, allowGlibcLoader = allowGlibcLoader)?.let {
+        val relative = if (id == "codex" && it.pathEntry != it.guest) "bin/codex" else id
+        File(it.source, relative)
+    }
+
+    /** Direct-executable managed CLI directories safe to expose on Termux PATH
+     * (static/bionic binaries that run without requiring a glibc loader prefix). */
+    internal fun termuxDirectCliPathEntries(context: Context): List<String> =
+        listOf("codex", "claude", "opencode", "agy").mapNotNull { id ->
+            portableCliBinary(context, id, RuntimeLibc.BIONIC, allowGlibcLoader = false)
+                ?.parentFile?.absolutePath
+        }.distinct()
+
+    /** Controlled read-only mounts for Root Chroot (Ubuntu glibc). */
+    internal fun chrootReadOnlyMounts(context: Context): List<Mount> =
+        binding(root(context), LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT).mounts
+
     internal fun portableCodexBinary(context: Context, libc: RuntimeLibc): File? =
-        bindCli(root(context), "codex", libc)?.let {
-            File(it.source, if (it.pathEntry == it.guest) "codex" else "bin/codex")
-        }
+        portableCliBinary(context, "codex", libc)
 
     internal fun requireCompatibleCodex(context: Context, libc: RuntimeLibc) {
         val store = target(root(context), "codex") ?: return
@@ -143,19 +225,19 @@ object SharedTools {
         val elf = try { RuntimeElf.read(binary) } catch (error: IllegalArgumentException) {
             throw java.io.IOException("Codex $version has an unsupported or invalid ELF header.", error)
         } ?: return
-        if (elf.abi != "arm64-v8a" || (elf.interpreter != null && elf.libc != libc)) {
+        if (elf.abi !in Build.SUPPORTED_ABIS || (elf.interpreter != null && elf.libc != libc)) {
             throw java.io.IOException("Codex $version ABI or loader is incompatible (${elf.abi} / ${elf.interpreter}).")
         }
     }
 
     internal fun portableClaudeBinary(context: Context): File? =
-        bindCli(root(context), "claude", RuntimeLibc.GLIBC)?.let { File(it.source, "claude") }
+        portableCliBinary(context, "claude", RuntimeLibc.GLIBC)
 
     internal fun portableAgyBinary(context: Context): File? =
-        bindCli(root(context), "agy", RuntimeLibc.GLIBC)?.let { File(it.source, "agy") }
+        portableCliBinary(context, "agy", RuntimeLibc.GLIBC)
 
     internal fun portableOpenCodeBinary(context: Context): File? =
-        bindCli(root(context), "opencode", RuntimeLibc.GLIBC)?.let { File(it.source, "opencode") }
+        portableCliBinary(context, "opencode", RuntimeLibc.GLIBC)
 
     internal suspend fun installPortableCli(
         context: Context, agent: String, reuseInstalled: Boolean, onOutput: (String) -> Unit
@@ -326,7 +408,9 @@ object SharedTools {
         val privateCliPaths: List<String> = emptyList(), val privateTools: Map<SharedTool, String> = emptyMap()) {
         fun compatibleWith(policy: LinuxExecPolicy, libc: RuntimeLibc): Boolean =
             when {
-                libc != RuntimeLibc.GLIBC -> mounts.isEmpty() && sdk == null && privateCliPaths.isEmpty() && privateTools.isEmpty()
+                libc != RuntimeLibc.GLIBC -> sdk == null && privateTools.isEmpty() &&
+                    mounts.all { it.guest.startsWith("/opt/agclio/cli/") } &&
+                    if (policy == LinuxExecPolicy.KERNEL_EXEC) mounts.isEmpty() else privateCliPaths.isEmpty()
                 policy == LinuxExecPolicy.KERNEL_EXEC -> mounts.isEmpty() && sdk == null
                 else -> privateCliPaths.isEmpty() && privateTools.isEmpty()
             }
@@ -365,7 +449,11 @@ object SharedTools {
      * Do not inject glibc into musl or silently substitute writable PRoot mounts.
      */
     internal fun binding(root: File, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
-        if (distro.libc != RuntimeLibc.GLIBC || policy != LinuxExecPolicy.DEFAULT) return Binding(emptyList())
+        if (policy != LinuxExecPolicy.DEFAULT) return Binding(emptyList())
+        val cli = listOf("codex", "claude", "opencode", "agy").mapNotNull { id ->
+            bindCli(root, id, distro.libc)
+        }
+        if (distro.libc != RuntimeLibc.GLIBC) return Binding(cli)
         // Resolve each selected release once for both ordinary tools and the SDK view.
         val active = SharedTool.entries.mapNotNull { tool ->
             activeRelease(root, tool)?.takeIf { tool.sdkData || compatibleTool(it, tool, distro.libc) }?.let { tool to it }
@@ -373,9 +461,6 @@ object SharedTools {
         val mounts = active.filterKeys { !it.sdkData }.map { (tool, release) ->
             require(':' !in release.path && '\n' !in release.path)
             Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}")
-        }
-        val cli = listOf("codex", "claude", "opencode", "agy").mapNotNull { id ->
-            bindCli(root, id, distro.libc)
         }
         return Binding(cli + mounts, SharedAndroidSdk.layout(root, active))
     }
@@ -421,12 +506,12 @@ object SharedTools {
 
     internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding =
         LinuxPreparationGate.withLock(context, distro) {
-        if (policy == LinuxExecPolicy.KERNEL_EXEC && distro.libc == RuntimeLibc.GLIBC &&
+        if (policy == LinuxExecPolicy.KERNEL_EXEC &&
             LinuxEnvironmentManager.installed(context, distro)) {
             val store = root(context)
             // PRoot cannot protect the shared source. Reuse a private versioned
-            // projection for CLI and basic development tools; never copy SDKs
-            // or large toolchains just because an ACP process starts.
+            // projection for compatible CLIs and (on glibc) basic dev tools; never
+            // re-copy already-projected versions or copy SDKs.
             val cliPaths = listOf("opencode", "claude", "agy", "codex").mapNotNull { id ->
                 val source = bindCli(store, id, distro.libc) ?: return@mapNotNull null
                 runCatching {
@@ -439,14 +524,16 @@ object SharedTools {
                     }
                 }.onFailure { android.util.Log.w("SharedTools", "Private CLI projection failed: $id", it) }.getOrNull()
             }
-            val projected = kernelProjectionTools.mapNotNull { tool ->
-                val release = activeRelease(store, tool)?.takeIf { compatibleTool(it, tool, distro.libc) }
-                    ?: return@mapNotNull null
-                runCatching {
-                    tool to ManagedCliProjection.prepareRelease(context, distro,
-                        Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
-                }.onFailure { android.util.Log.w("SharedTools", "Private tool projection failed: ${tool.id}", it) }.getOrNull()
-            }.toMap()
+            val projected = if (distro.libc == RuntimeLibc.GLIBC) {
+                kernelProjectionTools.mapNotNull { tool ->
+                    val release = activeRelease(store, tool)?.takeIf { compatibleTool(it, tool, distro.libc) }
+                        ?: return@mapNotNull null
+                    runCatching {
+                        tool to ManagedCliProjection.prepareRelease(context, distro,
+                            Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
+                    }.onFailure { android.util.Log.w("SharedTools", "Private tool projection failed: ${tool.id}", it) }.getOrNull()
+                }.toMap()
+            } else emptyMap()
             return@withLock Binding(emptyList(), privateCliPaths = cliPaths, privateTools = projected)
         }
         binding(root(context), distro, policy)

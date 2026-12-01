@@ -3,7 +3,7 @@
 //! is involved. A launch frame is not proof of AGY readiness or identity.
 use crate::agy_hub_image::{HubLease, PrivateHubImage};
 use crate::agy_hub_feedback::{self, Diagnostic, Feedback};
-use crate::agy_hub_owner::{Identity, owned_listeners, private_discovery};
+use crate::agy_hub_owner::{Discovery, Identity, owned_listeners, private_discovery};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, atomic::{AtomicU64, Ordering}},
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -24,7 +24,7 @@ use tokio::{
 
 const MAX_FRAME: usize = 256 * 1024;
 const MAX_CSRF_BODY: usize = 128 * 1024;
-const START_TIMEOUT: Duration = Duration::from_secs(3);
+const START_TIMEOUT: Duration = Duration::from_secs(10);
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A future Android binding supplies the existing RuntimeEnvironment's
@@ -73,6 +73,9 @@ pub(crate) struct HubStatus {
     pub generation: u64,
     pub port: u16,
     pub phase: HubPhase,
+    pub owner_pid: u32,
+    pub core_handshake_ms: u64,
+    pub image_cache_hit: bool,
 }
 
 struct Instance {
@@ -81,6 +84,9 @@ struct Instance {
     owner: Identity,
     home: PathBuf,
     launched: SystemTime,
+    core_handshake_ms: u64,
+    image_cache_hit: bool,
+    verified_discovery: Arc<Mutex<Option<Discovery>>>,
     feedback: Arc<Mutex<Feedback>>,
     stop: watch::Sender<bool>,
     done: watch::Receiver<Option<HubPhase>>,
@@ -96,7 +102,14 @@ impl Instance {
                 HubPhase::Starting
             }
         });
-        HubStatus { generation: self.generation, port: self.port, phase }
+        HubStatus {
+            generation: self.generation,
+            port: self.port,
+            phase,
+            owner_pid: self.owner.pid,
+            core_handshake_ms: self.core_handshake_ms,
+            image_cache_hit: self.image_cache_hit,
+        }
     }
 }
 
@@ -197,6 +210,8 @@ impl HubManager {
         let mut command = Command::new(&self.core);
         command.args(["stdio-v1", &nonce, &parent.to_string()]);
         if let Some(directory) = &record { command.arg(directory); }
+        let image_cache_hit = image.cache_hit();
+        let handshake_start = Instant::now();
         let launched = SystemTime::now();
         let mut child = command
             .current_dir(&plan.cwd)
@@ -238,6 +253,7 @@ impl HubManager {
             if record.is_some() { image.preserve_on_failure(); }
             return Err(io::Error::other("AGY Hub runtime startup failed"));
         }
+        let core_handshake_ms = handshake_start.elapsed().as_millis() as u64;
         // Drain both native output streams without exposing raw credentials.
         drop(input);
         let feedback = Arc::new(Mutex::new(Feedback::default()));
@@ -294,7 +310,20 @@ impl HubManager {
             }
             done_tx.send_replace(Some(phase));
         });
-        let instance = Instance { generation, port: plan.port, owner, home, launched, feedback, stop, done, _failed_owner: failed_owner };
+        let instance = Instance {
+            generation,
+            port: plan.port,
+            owner,
+            home,
+            launched,
+            core_handshake_ms,
+            image_cache_hit,
+            verified_discovery: Arc::new(Mutex::new(None)),
+            feedback,
+            stop,
+            done,
+            _failed_owner: failed_owner,
+        };
         let status = instance.status();
         *active = Some(instance);
         Ok(status)
@@ -334,12 +363,11 @@ impl HubManager {
     }
 
     /// A fresh credential candidate for this exact generation only. A TCP
-    /// port alone is never accepted. Proc snapshots are best-effort and
-    /// cannot prove atomic ownership of the HTTP connection on every kernel.
-    /// Do not publish this candidate to production RPC until the caller
-    /// also validates the native framed-header RPC contract.
+    /// port alone is never accepted. Reuses verified native discovery records
+    /// and O(depth) parent-PID ownership checks without repeated full `/proc`
+    /// table scans.
     pub(crate) async fn probe(&self, generation: u64) -> io::Result<Option<(String, Option<String>)>> {
-        let (owner, port, home, launched, done, stop) = {
+        let (owner, port, home, launched, done, stop, cached_slot) = {
             let active = self.active.lock().await;
             let instance = active.as_ref().filter(|v| v.generation == generation)
                 .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
@@ -347,36 +375,72 @@ impl HubManager {
                 return Ok(None);
             }
             (instance.owner, instance.port, instance.home.clone(), instance.launched,
-                instance.done.clone(), instance.stop.clone())
+                instance.done.clone(), instance.stop.clone(), instance.verified_discovery.clone())
         };
-        let network = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
-            .await.map_err(|_| io::Error::other("Hub ownership check stopped"))?;
-        let candidate = match network {
-            Ok(before) => {
-                let candidate = fetch_csrf_candidate(port).await?;
-                let after = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
-                    .await.map_err(|_| io::Error::other("Hub ownership check stopped"))??;
-                if before != after { return Ok(None); }
-                if let Some(token) = candidate {
-                    let observed = tokio::task::spawn_blocking(move || private_discovery(owner, &home, port, launched))
-                        .await.ok().and_then(Result::ok);
-                    let version = observed.filter(|record| record.token == token).map(|record| record.version);
-                    Some((token, version))
-                } else { None }
+        // Fast path: reuse an already-verified native discovery record if both
+        // supervisor and child identities and the discovery file metadata match.
+        let cached = cached_slot.lock().await.clone();
+        if let Some(record) = cached {
+            let valid = tokio::task::spawn_blocking(move || record.is_still_valid(owner))
+                .await.map_err(|_| io::Error::other("Hub discovery check stopped"))?;
+            if valid {
+                if done.borrow().is_some() || *stop.borrow() {
+                    return Ok(None);
+                }
+                let active = self.active.lock().await;
+                if !active.as_ref().is_some_and(|instance| instance.generation == generation) {
+                    return Err(io::Error::other("AGY Hub generation changed"));
+                }
+                let record = cached_slot.lock().await.clone();
+                if let Some(r) = record {
+                    return Ok(Some((r.token, Some(r.version))));
+                }
+            } else {
+                *cached_slot.lock().await = None;
             }
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-                // Android restricts proc network tables. Use the native
-                // private discovery contract, not an unauthenticated HTTP
-                // response or an arbitrary process with the same port.
-                let record = tokio::task::spawn_blocking(move || {
-                    let first = private_discovery(owner, &home, port, launched)?;
-                    let second = private_discovery(owner, &home, port, launched)?;
-                    if first != second { return Err(io::Error::other("Hub discovery changed")); }
-                    Ok::<_, io::Error>(first)
-                }).await.map_err(|_| io::Error::other("Hub discovery check stopped"))??;
-                Some((record.token, Some(record.version)))
+        }
+
+        // Primary path: native private discovery (works on both Android and
+        // Linux with O(depth) parent-PID verification, zero full `/proc` scan).
+        let home_for_discovery = home.clone();
+        let discovery = tokio::task::spawn_blocking(move || {
+            private_discovery(owner, &home_for_discovery, port, launched)
+        }).await.map_err(|_| io::Error::other("Hub discovery check stopped"))?;
+
+        let candidate = match discovery {
+            Ok(record) => {
+                let result = Some((record.token.clone(), Some(record.version.clone())));
+                *cached_slot.lock().await = Some(record);
+                result
             }
-            Err(error) => return Err(error),
+            Err(discovery_err) => {
+                // Fallback for desktop Linux setups where discovery file is not
+                // yet written or unavailable: check `/proc/<pid>/net/tcp*` first
+                // (immediately returns PermissionDenied on Android without scan).
+                let network = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
+                    .await.map_err(|_| io::Error::other("Hub ownership check stopped"))?;
+                match network {
+                    Ok(before) => {
+                        let candidate = fetch_csrf_candidate(port).await?;
+                        let after = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
+                            .await.map_err(|_| io::Error::other("Hub ownership check stopped"))??;
+                        if before != after { return Ok(None); }
+                        if let Some(token) = candidate {
+                            let observed = tokio::task::spawn_blocking(move || private_discovery(owner, &home, port, launched))
+                                .await.ok().and_then(Result::ok);
+                            let version = observed.as_ref().filter(|record| record.token == token).map(|record| record.version.clone());
+                            if let Some(rec) = observed.filter(|record| record.token == token) {
+                                *cached_slot.lock().await = Some(rec);
+                            }
+                            Some((token, version))
+                        } else { None }
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                        return Err(discovery_err);
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
         };
         if done.borrow().is_some() || *stop.borrow() {
             return Ok(None);
@@ -391,12 +455,13 @@ impl HubManager {
     /// Wait for the shared supervisor to exit. If it entered Failed, verify
     /// real supervisor process exit and port release before releasing ownership.
     pub(crate) async fn stop(&self, generation: u64) -> io::Result<HubStatus> {
-        let (done, port) = {
+        let (done, port, owner_pid, core_handshake_ms, image_cache_hit) = {
             let active = self.active.lock().await;
             let instance = active.as_ref().filter(|v| v.generation == generation)
                 .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
             instance.stop.send_replace(true);
-            (instance.done.clone(), instance.port)
+            (instance.done.clone(), instance.port, instance.owner.pid,
+                instance.core_handshake_ms, instance.image_cache_hit)
         };
         let mut done = done;
         timeout(STOP_TIMEOUT, done.wait_for(|value| value.is_some())).await
@@ -410,7 +475,14 @@ impl HubManager {
         };
         if status.phase == HubPhase::Failed {
             self.recover_failed().await?;
-            return Ok(HubStatus { generation, port, phase: HubPhase::Stopped });
+            return Ok(HubStatus {
+                generation,
+                port,
+                phase: HubPhase::Stopped,
+                owner_pid,
+                core_handshake_ms,
+                image_cache_hit,
+            });
         }
         Ok(status)
     }
@@ -460,9 +532,11 @@ fn is_framed_header(value: &[u8]) -> bool {
 /// mutation occurs here; the integration must exclusively own the executable,
 /// confirm its version and preserve executable permissions before publishing it.
 /// Refuse mixed anchors instead of choosing an arbitrary previous header.
+/// Performs a single pass over the buffer to collect and patch anchor offsets.
 pub(crate) fn prepare_framed_header(image: &mut [u8], token: &str) -> io::Result<usize> {
     let desired = framed_header(token)?;
     let mut old: Option<[u8; 20]> = None;
+    let mut offsets: Vec<usize> = Vec::new();
     for offset in memchr::memmem::find_iter(image, b"x-") {
         let Some(candidate) = image.get(offset..offset + 20) else { continue; };
         if candidate == DEFAULT_CSRF_HEADER || is_framed_header(candidate) {
@@ -474,22 +548,19 @@ pub(crate) fn prepare_framed_header(image: &mut [u8], token: &str) -> io::Result
                 None => old = Some(current),
                 _ => {}
             }
+            if offsets.last().is_none_or(|&prev| offset >= prev + 20) {
+                offsets.push(offset);
+            }
         }
     }
     let old = old.ok_or_else(|| io::Error::other("Hub CSRF header anchor not found"))?;
     if old == desired {
         return Ok(0);
     }
-    let mut count = 0;
-    let finder = memchr::memmem::Finder::new(&old);
-    let mut offset = 0;
-    while let Some(relative) = finder.find(&image[offset..]) {
-        let start = offset + relative;
-        offset = start + old.len();
-        image[start..offset].copy_from_slice(&desired);
-        count += 1;
+    for &start in &offsets {
+        image[start..start + 20].copy_from_slice(&desired);
     }
-    Ok(count)
+    Ok(offsets.len())
 }
 
 /// Match the existing Go discovery formats without trusting arbitrary
@@ -611,6 +682,9 @@ mod tests {
             owner: dead_owner,
             home: dir.path().to_path_buf(),
             launched: SystemTime::now(),
+            core_handshake_ms: 0,
+            image_cache_hit: false,
+            verified_discovery: Arc::new(Mutex::new(None)),
             feedback: Arc::new(Mutex::new(Feedback::default())),
             stop,
             done,

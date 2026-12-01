@@ -241,9 +241,13 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             NativeServicePhase.UNKNOWN -> R.string.runtime_host_unknown
         })
         DsSettingsRow(title = name,
-            subtitle = listOfNotNull(label, row.sessionId?.take(8),
+            subtitle = listOfNotNull(
+                if (row.agent == RuntimeExecutionAgent.AGY && row.generation == hubStatus.generation) hubStatus.runtimeLabel else null,
+                label,
+                row.sessionId?.take(8),
                 row.pendingTurns?.let { stringResource(R.string.runtime_native_pending_turns, it) },
-                row.exitCode?.let { "exit=$it" }).joinToString(" · "),
+                row.exitCode?.let { "exit=$it" }
+            ).joinToString(" · "),
             icon = DsRoundedIcons.Terminal, showChevron = false, enabled = false, onClick = {})
     }
     target?.let { choice ->

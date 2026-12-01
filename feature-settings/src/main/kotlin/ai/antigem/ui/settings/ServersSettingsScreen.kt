@@ -568,10 +568,14 @@ internal fun ServersSubScreen(
     val liveBridge = runtime == activeRuntime && (if (remote)
         bridgeText.trim().trimEnd('/') == currentBridgeUrl.trim().trimEnd('/') && isBridgeOnline
         else rustHostStatus is LocalServerStatus.Running && LocalServerManager.rustHostConnection().generation != null)
+    val currentLocalRuntime = remember(savedEnvironment, phoneChroot, phoneLinux) {
+        RuntimeEnvironments.current(context)
+    }
     val liveHub = runtime == activeRuntime && (if (remote)
         hubText.trim().trimEnd('/') == currentHubUrl.trim().trimEnd('/') && isServerOnline
         else nativeHub.phase == LocalServerManager.AgyHubPreviewPhase.READY &&
-            LocalServerManager.currentAgyHubRpcBinding() != null)
+            LocalServerManager.currentAgyHubRpcBinding() != null &&
+            (nativeHub.runtimeId == null || nativeHub.runtimeId == currentLocalRuntime.id))
     var previousInstallerState by remember { mutableStateOf(installerState) }
     LaunchedEffect(installerState) {
         if (previousInstallerState !is ai.antigem.data.local.LocalInstallerState.Success && installerState is ai.antigem.data.local.LocalInstallerState.Success && !remote && !phoneChroot) {
@@ -1456,6 +1460,17 @@ private fun AgyHubOwnerControls() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val currentRuntime by RuntimeEnvironments.observeCurrent(context).collectAsState(
+        initial = remember { RuntimeEnvironments.current(context) }
+    )
+    val currentRuntimeLabel = when (currentRuntime.identity.type) {
+        ai.antigem.data.local.RuntimeEnvironmentType.TERMUX -> "Termux"
+        ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX ->
+            RuntimeEnvironments.independentDistro(currentRuntime)?.title ?: currentRuntime.id
+        ai.antigem.data.local.RuntimeEnvironmentType.UBUNTU_CHROOT -> "Ubuntu Chroot"
+        ai.antigem.data.local.RuntimeEnvironmentType.ANDROID_NATIVE -> "Android Native"
+    }
+    val runtimeMismatch = state.selected && state.runtimeId != null && state.runtimeId != currentRuntime.id
     val available = LocalServerManager.agyHubSelectionAvailable(context)
     var busy by remember { mutableStateOf(false) }
     var action by remember { mutableStateOf<String?>(null) }
@@ -1473,26 +1488,54 @@ private fun AgyHubOwnerControls() {
         LocalServerManager.AgyHubPreviewPhase.FAILED, LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> DsStatusTone.WARNING
         else -> DsStatusTone.NEUTRAL
     })
+    state.runtimeLabel?.let { label ->
+        val exec = state.executor?.let { " · 执行器 $it" }.orEmpty()
+        Text("实际运行环境：$label$exec", style = AntiGemDesign.typography.rowSubtitle)
+    }
+    state.cliPath?.let {
+        Text("CLI 路径：$it", style = AntiGemDesign.typography.rowSubtitle)
+    }
     state.componentVersion?.let {
         Text("已绑定 AGY CLI：$it", style = AntiGemDesign.typography.rowSubtitle)
     }
     state.lsVersion?.let {
         Text("原生语言服务：$it", style = AntiGemDesign.typography.rowSubtitle)
     }
+    if (runtimeMismatch) {
+        DsHintBanner(
+            text = "当前 AGY Hub 运行在 ${state.runtimeLabel ?: state.runtimeId}，与当前所选环境（$currentRuntimeLabel）不一致。可仅切换 Hub 而不影响公共 Rust 后端或其他 Agent。",
+            tone = DsStatusTone.WARNING
+        )
+    }
+    state.error?.takeIf { state.phase in setOf(LocalServerManager.AgyHubPreviewPhase.FAILED, LocalServerManager.AgyHubPreviewPhase.UNREACHABLE) }?.let {
+        DsHintBanner(text = it, tone = DsStatusTone.WARNING)
+    }
     if (available || state.selected) {
         DsActionGroup(actions = buildList {
-            add(DsAction(if (state.selected) "重启 Rust Hub" else "启动 Rust Hub", { action = "restart" },
-                DsButtonKind.SECONDARY, enabled = !busy && state.phase != LocalServerManager.AgyHubPreviewPhase.STARTING))
+            val startLabel = when {
+                runtimeMismatch && available -> "切换到 $currentRuntimeLabel 并重启 Hub"
+                state.selected -> "重启 Rust Hub"
+                else -> "启动 Rust Hub"
+            }
+            add(DsAction(startLabel, { action = "restart" },
+                if (runtimeMismatch && available) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
+                enabled = !busy && state.phase != LocalServerManager.AgyHubPreviewPhase.STARTING))
             if (state.selected) add(DsAction("停止 Rust Hub", { action = "stop" }, DsButtonKind.DANGER, enabled = !busy))
         })
     }
     if (busy) DsLoadingRow(label = "等待原生服务确认…")
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     action?.let { requested ->
-        DsConfirmDialog(title = when (requested) {
-            "stop" -> "停止 Rust Hub"
-            else -> if (state.selected) "重启 Rust Hub" else "启动 Rust Hub"
-        }, message = "这会停止当前 Hub 进程。请先结束正在执行的 AGY 任务；现有账户和会话文件保留。",
+        DsConfirmDialog(title = when {
+            requested == "stop" -> "停止 Rust Hub"
+            runtimeMismatch -> "切换并重启 Rust Hub"
+            state.selected -> "重启 Rust Hub"
+            else -> "启动 Rust Hub"
+        }, message = if (runtimeMismatch && requested != "stop") {
+            "将停止当前运行在 ${state.runtimeLabel ?: state.runtimeId} 的 Hub，并在 $currentRuntimeLabel 中重新启动。公共 Rust 后端与其他 Agent 不受影响。"
+        } else {
+            "这会停止当前 Hub 进程。请先结束正在执行的 AGY 任务；现有账户和会话文件保留。"
+        },
             confirmLabel = "继续", dismissLabel = "取消", destructive = requested == "stop",
             confirmEnabled = !busy, onDismiss = { action = null },
             onConfirm = {
@@ -1505,7 +1548,7 @@ private fun AgyHubOwnerControls() {
                     scope.launch {
                         try {
                             if (requested == "stop") LocalServerManager.stopSelectedAgyHub()
-                            else LocalServerManager.restartSelectedAgyHub(context)
+                            else LocalServerManager.restartSelectedAgyHub(context, currentRuntime)
                         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                         catch (failure: Exception) {
                             error = failure.message?.take(200) ?: "Hub 操作未确认"

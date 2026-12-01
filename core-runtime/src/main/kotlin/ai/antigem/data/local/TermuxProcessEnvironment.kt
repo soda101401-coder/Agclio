@@ -60,7 +60,10 @@ internal object TermuxProcessEnvironment {
     private fun stdioPath(context: Context): String {
         val home = getHomeDir(context).absolutePath
         val bin = getBinDir(context).absolutePath
-        return "$home/.local/bin:$bin:$bin/applets:/system/bin:/system/xbin"
+        val sharedCli = runCatching { SharedTools.termuxDirectCliPathEntries(context) }.getOrDefault(emptyList())
+        return (listOf("$home/.local/bin") + sharedCli + listOf(bin, "$bin/applets", "/system/bin", "/system/xbin"))
+            .distinct()
+            .joinToString(":")
     }
 
     fun resolveStdioExecutable(context: Context, name: String, workingDir: File, overrides: Map<String, String>): File {
