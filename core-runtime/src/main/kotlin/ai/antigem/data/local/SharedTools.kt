@@ -884,8 +884,17 @@ object SharedTools {
             )
         }
         val storeRoot = root(app)
-        val resolved = resolveCompatibleStoreRelease(storeRoot, toolId, env, requestedVersion)
-            ?: return@withContext ImportOutcome(
+        var resolved = resolveCompatibleStoreRelease(storeRoot, toolId, env, requestedVersion)
+        if (resolved == null && env.id == "app:termux" && !env.supportsGlibcLoader) {
+            // An explicit import into Termux must prepare its own loader even if
+            // another runtime is currently selected.
+            val ready = LinuxEnvironmentLease.useTermux(app).use {
+                LocalEnvironmentManager.ensureTermuxGlibcEnvironment(app)
+            }
+            if (ready) resolved = resolveCompatibleStoreRelease(storeRoot, toolId,
+                env.copy(supportsGlibcLoader = true), requestedVersion)
+        }
+        val selectedRelease = resolved ?: return@withContext ImportOutcome(
                 toolId = toolId,
                 environmentId = env.id,
                 environmentTitle = env.title,
@@ -893,7 +902,7 @@ object SharedTools {
                 missingInStore = true,
                 message = "软件仓库缺少兼容 ${env.title} (${env.libc.name.lowercase()}) 的 $toolId 安装包，请先下载。",
             )
-        val (releaseDir, relativeEntry) = resolved
+        val (releaseDir, relativeEntry) = selectedRelease
         val version = releaseDir.name
         val home = hostHomeDir(app, env)
             ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "目标环境目录不可用：${env.title}")
@@ -916,6 +925,9 @@ object SharedTools {
                 check(targetEntry.isFile && targetEntry.canExecute()) { "发行包缺少可执行入口" }
                 if (toolId == "codex" && relativeEntry == "bin/codex") {
                     check(completeCodexPackage(packageDir)) { "Codex 发行包不完整" }
+                    if (version.startsWith("local-")) {
+                        check(version == "local-" + packageDigest(packageDir)) { "本地 Codex 整包校验失败" }
+                    }
                 }
                 val terminalEntry = if (env.id == "app:termux") {
                     val loader = TermuxProcessEnvironment.glibcStdioPlan(app, targetEntry, emptyList())
@@ -967,11 +979,13 @@ object SharedTools {
         envIds: List<String>,
         versionOverrides: Map<String, String> = emptyMap(),
     ): List<ImportOutcome> = withContext(Dispatchers.IO) {
-        val envs = installedEnvironments(context).filter { it.id in envIds }
+        val envs = installedEnvironments(context).associateBy { it.id }
         val results = mutableListOf<ImportOutcome>()
-        for (env in envs) {
-            for (toolId in toolIds) {
-                results += importCliToEnvironment(context, toolId, env, versionOverrides[toolId])
+        for (envId in envIds.distinct()) {
+            val env = envs[envId]
+            for (toolId in toolIds.distinct()) {
+                results += if (env != null) importCliToEnvironment(context, toolId, env, versionOverrides[toolId])
+                    else ImportOutcome(toolId, envId, envId, false, message = "目标环境不存在或不支持导入")
             }
         }
         results
