@@ -36,7 +36,8 @@ object LocalCliJobs {
         val activationPending: Boolean = false,
         val repositoryVersion: String? = null,
         val importedVersion: String? = null,
-        val executionVerified: Boolean = false
+        val executionVerified: Boolean = false,
+        val runtimeId: String? = null
     ) {
         fun json() = JSONObject().put("kind", kind).put("running", running)
             .put("exit_code", exitCode ?: JSONObject.NULL).put("log", log)
@@ -45,6 +46,7 @@ object LocalCliJobs {
             .put("repository_version", repositoryVersion ?: JSONObject.NULL)
             .put("imported_version", importedVersion ?: JSONObject.NULL)
             .put("execution_verified", executionVerified)
+            .put("runtime_id", runtimeId ?: JSONObject.NULL)
     }
 
     fun initialize(context: Context) { app = context.applicationContext }
@@ -72,6 +74,7 @@ object LocalCliJobs {
     suspend fun selectInstalledVersion(context: Context, agent: String, version: String) {
         val app = context.applicationContext
         require(agent in supportedAgents && available(app))
+        val origin = RuntimeEnvironments.current(app).identity
         val done = CompletableDeferred<Unit>()
         var operationFailure: Exception? = null
         check(ComponentTasks.start(
@@ -82,7 +85,6 @@ object LocalCliJobs {
             }
         ) {
             try {
-                val origin = RuntimeEnvironments.current(app).identity
                 val envTarget = requireTarget(app, origin)
                 SharedTools.selectPortableCli(app, agent, version)
                 val outcome = SharedTools.importCliToEnvironment(app, agent, envTarget, requestedVersion = version, force = true)
@@ -102,7 +104,7 @@ object LocalCliJobs {
         val app = context.applicationContext
         if (!available(app) || agent !in supportedAgents || action !in setOf("install", "update")) return null
         val origin = RuntimeEnvironments.current(app).identity
-        val initial = JobState(action)
+        val initial = JobState(action, runtimeId = origin.id)
         val started = ComponentTasks.start(
             id = agent, exclusiveGroup = "agent-cli",
             onStart = { _states.value = jobs + (agent to initial) },
