@@ -98,7 +98,8 @@ class ClaudeBridgeClient(
 
     private suspend inline fun <reified T> rustRead(operation: String, cwd: String? = null): Result<T>? {
         return try {
-            val raw = RustClaudeRuntime.read(operation, cwd) ?: return null
+            if (AuthPreferences.isRemoteEndpoint()) return null
+            val raw = RustClaudeRuntime.read(operation, cwd) ?: error("Claude 目标运行环境不可用。")
             Result.success(ClaudeJson.decodeFromString<T>(raw))
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -124,8 +125,14 @@ class ClaudeBridgeClient(
     suspend fun logout(): Result<BridgeSimpleResponse> = nativeManage<BridgeSimpleResponse>("logout") ?: post("/auth/logout")
 
     suspend fun listSessions(): Result<ClaudeSessionListResponse> {
-        val native = nativeManage<ClaudeSessionListResponse>("history-list") ?: return get("/sessions")
-        return native
+        if (AuthPreferences.isRemoteEndpoint()) {
+            return nativeManage<ClaudeSessionListResponse>("history-list") ?: get("/sessions")
+        }
+        return try {
+            val raw = RustClaudeRuntime.historyList() ?: error("Claude 目标运行环境不可用。")
+            Result.success(ClaudeJson.decodeFromString<ClaudeSessionListResponse>(raw))
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { Result.failure(failure) }
     }
 
     /**
@@ -348,7 +355,8 @@ class ClaudeBridgeClient(
     private suspend inline fun <reified T> nativeManage(operation: String, cwd: String? = null, args: org.json.JSONObject = org.json.JSONObject()): Result<T>? {
         return try {
             val raw = if (managedRemote()) remoteManage(operation, cwd, args) ?: return null
-                else RustClaudeRuntime.manage(operation, cwd, args) ?: return null
+                else if (AuthPreferences.isRemoteEndpoint()) return null
+                else RustClaudeRuntime.manage(operation, cwd, args) ?: error("Claude 目标运行环境不可用。")
             Result.success(ClaudeJson.decodeFromString<T>(raw))
         } catch (cancelled: CancellationException) {
             throw cancelled
