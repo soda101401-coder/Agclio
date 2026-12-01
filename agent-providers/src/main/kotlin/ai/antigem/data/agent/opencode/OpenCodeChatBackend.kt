@@ -267,8 +267,15 @@ class OpenCodeChatBackend(
             val itemId = item.str("id") ?: return@mapNotNull null
             if (item.str("sessionID")?.let { it != id } == true) return@mapNotNull null
             val type = item.str("type") ?: return@mapNotNull null
+            val payload = item.o("payload")
+            val body = payload.str("text").orEmpty()
+            // The server owns synthetic instructions; only omit their raw reminder
+            // text from the user-facing queue. Never cancel or mutate native inbox items.
+            if (type == "synthetic" && (body.trimStart().startsWith("<system-reminder>") ||
+                    body.trimStart().startsWith("<system-update>"))) return@mapNotNull null
             NativeInboxItem(itemId, type, item.str("delivery").orEmpty(),
-                item.o("payload").str("text") ?: item.o("payload").str("description").orEmpty())
+                if (type == "synthetic") payload.str("description")?.takeIf { it.isNotBlank() } ?: "系统上下文更新"
+                else payload.str("text") ?: payload.str("description").orEmpty())
         }
         inboxScope = scope
         _nativeInbox.value = NativeInboxState(id, items, busyId = _nativeInbox.value.busyId.takeIf {

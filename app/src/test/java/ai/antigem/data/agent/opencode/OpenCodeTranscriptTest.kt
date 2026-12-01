@@ -509,4 +509,17 @@ class OpenCodeTranscriptTest {
     }
 
     private fun obj(json: String) = OpenCodeJson.parseToJsonElement(json).jsonObject
+
+    @Test fun retryReportsHttpFailureInsteadOfGenericProviderBusy() {
+        val t = OpenCodeTranscript("ses_network")
+        t.apply("session.execution.started", obj("""{"sessionID":"ses_network"}"""))
+        t.apply("session.retry.scheduled", obj("""{"sessionID":"ses_network","attempt":2,"error":{"type":"provider.http","status":503,"message":"Service unavailable"}}"""))
+        assertTrue(t.retryNotice.orEmpty().contains("HTTP 503"))
+        assertTrue(t.retryNotice.orEmpty().contains("Service unavailable"))
+        assertEquals(AgentRunPhase.RETRYING, t.buildRunSnapshot("ses_network").phase)
+        t.apply("session.retry.scheduled", obj("""{"sessionID":"ses_network","attempt":3,"error":{"type":"provider.network","message":"DNSResolutionFailed"}}"""))
+        assertTrue(t.retryNotice.orEmpty().contains("DNSResolutionFailed"))
+        assertFalse(t.retryNotice.orEmpty().contains("提供商繁忙"))
+    }
+
 }
