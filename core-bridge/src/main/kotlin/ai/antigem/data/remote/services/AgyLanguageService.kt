@@ -40,7 +40,43 @@ private class BoundAgyHub(
     val pool: okhttp3.ConnectionPool,
 )
 
+/** Keep a multi-RPC chat submission on the same verified local Hub generation.
+ * A default runtime selection is not permission to redirect a pending operation. */
+class AgyHubPinnedOperation private constructor(
+    private val binding: LocalServerManager.AgyHubRpcBinding?,
+    private val local: Boolean,
+    private val accountRevision: Long,
+    private val executionRevision: Long,
+    private val endpoint: String,
+    private val bridge: String,
+) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<AgyHubPinnedOperation> {
+        fun capture(): AgyHubPinnedOperation {
+            val local = LocalServerManager.ownsAgyHub()
+            val binding = if (local) checkNotNull(LocalServerManager.currentAgyHubRpcBinding()) {
+                "AGY Hub 实例尚未确认。"
+            } else null
+            return AgyHubPinnedOperation(binding, local,
+                LocalServerManager.agyHubPreviewStatus.value.accountRevision,
+                ai.antigem.data.remote.AgyAccounts.executionGeneration,
+                AuthPreferences.currentHubUrl, AuthPreferences.currentBridgeHttpUrl).also { it.verify() }
+        }
+    }
+
+    fun verify() {
+        check(local == LocalServerManager.ownsAgyHub() &&
+            accountRevision == LocalServerManager.agyHubPreviewStatus.value.accountRevision &&
+            executionRevision == ai.antigem.data.remote.AgyAccounts.executionGeneration &&
+            (if (binding != null) LocalServerManager.isCurrentAgyHubRpcBinding(binding)
+             else endpoint == AuthPreferences.currentHubUrl && bridge == AuthPreferences.currentBridgeHttpUrl)) {
+            "AGY Hub 实例或账号已变化，请重新连接原会话。"
+        }
+    }
+}
+
 private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount: Boolean): BoundAgyHub {
+    val operation = kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]
+    operation?.verify()
     val bridge = AuthPreferences.currentBridgeHttpUrl
     val framed = AuthPreferences.currentFramedHeader
     val edge = AuthPreferences.edgeHeader()
@@ -57,6 +93,7 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
     if (strictAccount && remote?.auth?.loggedIn == true)
         check(!remote.auth.accountIdentity.isNullOrBlank()) { "Remote Hub account identity not verified" }
     fun verify() {
+        operation?.verify()
         check(ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy() == remoteOwned &&
             (remote == null || AgyBridgeService.instance.isCurrentRemoteHubBinding(remote, strictAccount))) {
             "Remote Hub ownership or account changed"
