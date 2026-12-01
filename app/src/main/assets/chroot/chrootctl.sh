@@ -200,6 +200,32 @@ is_mp() {
     return 1
 }
 
+# Read-only shares use a single bind so separately mounted descendants of
+# the source cannot leak writable mounts into the guest.
+bind_readonly() {
+    ro_source="$1"
+    ro_target="$2"
+    if is_mp "$ro_target"; then
+        # Reject an old writable or recursive binding rather than accepting
+        # a stale mount as a read-only share.
+        ro_found=0
+        while read -r _ _ _ _ ro_mount ro_options _; do
+            case "$ro_mount" in
+                "$ro_target")
+                    case ",$ro_options," in *,ro,*) ro_found=1;; *) return 1;; esac
+                    ;;
+                "$ro_target"/*) return 1;;
+            esac
+        done < /proc/self/mountinfo
+        [ "$ro_found" = 1 ]
+        return $?
+    fi
+    $MOUNT -o bind "$ro_source" "$ro_target" || return 1
+    if $MOUNT -o remount,bind,ro "$ro_target"; then return 0; fi
+    $UMOUNT "$ro_target" || echo "ERROR: could not roll back bind at $ro_target" >&2
+    return 1
+}
+
 # mount points under the rootfs in the namespace of process $1, deepest first
 mounts_under() {
     while read -r _ _ _ _ mp _; do
@@ -260,8 +286,10 @@ sdcard_bind() {
     src=$(sdcard_source)
     [ -n "$src" ] || return 0
     safe_target "$t"
-    if ! is_mp "$t"; then
-        $MOUNT -o bind "$src" "$t" && [ "$SDCARD_RO" = 1 ] && $MOUNT -o remount,bind,ro "$t"
+    if [ "$SDCARD_RO" = 1 ]; then
+        bind_readonly "$src" "$t" || die "cannot mount $t read-only; stop the chroot before retrying"
+    elif ! is_mp "$t"; then
+        $MOUNT -o bind "$src" "$t"
     fi
     return 0
 }
@@ -343,13 +371,13 @@ do_mounts() {
             case "$ROOT/" in "${bsrc%/}"/*) echo "skipping bind of $bsrc: the rootfs is inside it" >&2; continue;; esac
             # one bad folder (e.g. a symlink made in the home) skips that bind, not the whole start
             if ! ( safe_target "$ROOT$bdst" ); then continue; fi
-            if ! is_mp "$ROOT$bdst"; then
-                # recursive: a folder with mounts inside it (Android's /apex, a drive folder) comes with them. As a
-                # slave it receives the source's later mounts and never sends the chroot's out (global mode).
-                # Read-only covers the folder's own mount, not other mounts inside it.
+            if [ "$bmode" = ro ]; then
+                bind_readonly "$bsrc" "$ROOT$bdst" ||
+                    die "cannot mount $bdst read-only; stop the chroot before retrying"
+            elif ! is_mp "$ROOT$bdst"; then
+                # Writable shares retain nested mounts and slave propagation.
                 if $MOUNT --rbind "$bsrc" "$ROOT$bdst" 2>/dev/null || $MOUNT -o rbind "$bsrc" "$ROOT$bdst"; then
                     $MOUNT --make-rslave "$ROOT$bdst" 2>/dev/null || $MOUNT -o rslave "$ROOT$bdst" 2>/dev/null
-                    [ "$bmode" = ro ] && $MOUNT -o remount,bind,ro "$ROOT$bdst"
                 fi
             fi
         done
