@@ -48,7 +48,9 @@ object RustClaudeRuntime {
         if (configured == prefs.getDefaultClaudeBinaryPath()) {
             // Direct Termux install (~/.local/bin/claude) takes precedence when present.
             val direct = File(home, ".local/bin/claude")
-            if (direct.isFile && direct.canExecute()) return direct.absolutePath
+            if (direct.isFile && direct.canExecute()) {
+                return SharedTools.termuxManagedPayload(context, direct)?.absolutePath ?: direct.absolutePath
+            }
             check(LocalEnvironmentManager.ensureGlibcEnvironment(context)) {
                 "Claude 需要可用的 Termux glibc 运行环境。"
             }

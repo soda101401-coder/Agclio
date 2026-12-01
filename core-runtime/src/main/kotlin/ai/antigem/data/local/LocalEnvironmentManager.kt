@@ -507,6 +507,8 @@ object LocalEnvironmentManager {
             val home = getHomeDir(context).absolutePath
             val bin = getBinDir(context)
             if (!bin.exists()) return
+            // A managed generation has its own validated launcher; never redirect its terminal alias.
+            if (SharedTools.termuxManagedPayload(context, File(home, ".local/bin/claude")) != null) return
             // x86_64: the seccomp shim (GLIBC_SIGSYS_SHIM); LD_AUDIT also reaches glibc programs Claude starts
             val shimLine = GLIBC_SIGSYS_SHIM?.let {
                 "# x86_64: rewrites the syscalls Android blocks there for glibc programs (scripts/x86_64-glibc)\n" +

@@ -232,11 +232,19 @@ object LocalCliJobs {
         check(result.exitCode == 0) {
             "$agent 实际执行失败：${result.output.takeLast(2048)}"
         }
+        val shell = if (runtime is RuntimeEnvironment.Termux)
+            java.io.File(LocalEnvironmentManager.getBinDir(context), "bash").absolutePath else "/bin/sh"
+        // Exercise the normal terminal PATH as well as the pinned supervisor executable.
+        val terminal = runtime.executeArgv(listOf(shell, "-c", "exec \"${'1\" --version", "sh", agent),
+            timeoutSeconds = 30)
+        check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }}1\" --version", "sh", agent),
+            timeoutSeconds = 30)
+        check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }
     }
 
     private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
         try {
-            val envTarget = requireTarget(context, origin)
+            requireTarget(context, origin)
             val v = SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
                 append(agent, line)
             }
@@ -245,7 +253,7 @@ object LocalCliJobs {
             }
             append(agent, "CLI $v saved in the app software repository.")
             // Recheck after download: the originating environment may have been removed.
-            requireTarget(context, origin)
+            val envTarget = requireTarget(context, origin)
             val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v, force = action == "update")
             append(agent, imported.message)
             check(imported.success) { imported.message }

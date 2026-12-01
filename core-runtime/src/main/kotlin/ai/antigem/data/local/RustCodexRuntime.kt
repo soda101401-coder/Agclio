@@ -205,7 +205,7 @@ object RustCodexRuntime {
                 val home = runtime.homePath
                 val environment = mapOf("PATH" to "$home/.local/bin:$home/.codex/packages/standalone/current/bin:$home/.npm-global/bin:$path")
                 val executable = try {
-                    runtime.resolveExecutable("codex", home, environment)
+                    RuntimeEnvironments.resolveManagedCli(runtime, "codex") ?: runtime.resolveExecutable("codex", home, environment)
                 } catch (_: RuntimeExecutableNotFound) {
                     throw CliNotInstalled()
                 }

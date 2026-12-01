@@ -60,7 +60,7 @@ internal object TermuxProcessEnvironment {
     private fun stdioPath(context: Context): String {
         val home = getHomeDir(context).absolutePath
         val bin = getBinDir(context).absolutePath
-        return "$home/.local/bin:$home/.codex/packages/standalone/current/bin:$home/.opencode/bin:$bin:$bin/applets:/system/bin:/system/xbin"
+        return "${SharedTools.cliHomePath(home)}:$bin:$bin/applets:/system/bin:/system/xbin"
     }
 
     fun resolveStdioExecutable(context: Context, name: String, workingDir: File, overrides: Map<String, String>): File {
@@ -76,7 +76,7 @@ internal object TermuxProcessEnvironment {
                 ?: throw RuntimeExecutableNotFound(name)
         }
         require(executable.isFile && executable.canExecute()) { "Executable not accessible: $executable" }
-        return executable.absoluteFile
+        return SharedTools.termuxManagedPayload(context, executable) ?: executable.absoluteFile
     }
 
     /**
@@ -89,6 +89,19 @@ internal object TermuxProcessEnvironment {
             environment.remove("LD_PRELOAD")
             environment.remove("LD_AUDIT")
             audit?.let { environment["LD_AUDIT"] = it }
+        }
+
+        fun shellExec(forwardArguments: Boolean = false): String {
+            fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
+            return buildString {
+                append("unset LD_PRELOAD LD_AUDIT; ")
+                audit?.let { append("export LD_AUDIT=").append(quote(it)).append("; ") }
+                append("exec ").append(argv.joinToString(" ", transform = ::quote))
+                if (forwardArguments) append(" \"${'@\"")
+            }
+        }
+    }}@\"")
+            }
         }
     }
 

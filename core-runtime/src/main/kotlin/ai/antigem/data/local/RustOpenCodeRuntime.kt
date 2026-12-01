@@ -414,6 +414,7 @@ object RustOpenCodeRuntime {
         val prefs = ai.antigem.data.preferences.AuthPreferences.getInstance(runtime.context)
         val custom = prefs.getOpenCodeBinaryPathSync().trim()
         val explicit = custom.isNotEmpty() && custom != prefs.getDefaultOpenCodeBinaryPath()
+        if (!explicit) RuntimeEnvironments.resolveManagedCli(runtime, "opencode")?.let { return it }
         val candidate = if (explicit) custom.replaceFirst(Regex("^~/"), "${runtime.homePath}/") else "opencode"
         return runCatching { runtime.resolveExecutable(candidate, runtime.homePath, environment(runtime)) }.getOrNull()
     }
@@ -422,7 +423,8 @@ object RustOpenCodeRuntime {
         if (runtime is RuntimeEnvironment.Termux) return resolveTermux(runtime, managedVersion)
         check(runtime is RuntimeEnvironment.IndependentLinux)
         return try {
-            runtime.resolveExecutable("opencode", runtime.homePath, environment(runtime))
+            RuntimeEnvironments.resolveManagedCli(runtime, "opencode") ?:
+                runtime.resolveExecutable("opencode", runtime.homePath, environment(runtime))
         } catch (_: IOException) { null }
     }
 

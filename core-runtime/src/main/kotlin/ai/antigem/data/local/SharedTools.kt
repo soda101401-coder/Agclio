@@ -612,36 +612,55 @@ object SharedTools {
         else -> null
     }
 
+    private data class ManagedEntry(val version: String, val payload: File)
+
+    /** The one atomic terminal alias identifies both the selected generation and its payload.
+     * The shell may enter through a glibc launcher, but the supervisor pins the actual ELF. */
+    private fun managedEntry(home: File, toolId: String, resolved: File): ManagedEntry? = runCatching {
+        if (toolId !in setOf("agy", "claude", "codex", "opencode")) return@runCatching null
+        val base = File(home.canonicalFile, ".local/share/agclio/cli/$toolId")
+        if (base.canonicalFile != base.absoluteFile || !resolved.toPath().startsWith(base.toPath())) return@runCatching null
+        val relative = base.toPath().relativize(resolved.toPath())
+        if (relative.nameCount < 3) return@runCatching null
+        val version = relative.getName(0).toString()
+        val generation = relative.getName(1).toString()
+        if (!segment.matches(version) || !generation.matches(Regex("[a-f0-9-]{36}"))) return@runCatching null
+        val release = File(base, "$version/$generation")
+        val packageDir = File(release, "package")
+        val payload = if (toolId == "codex" && File(packageDir, "bin/codex").isFile)
+            File(packageDir, "bin/codex") else File(packageDir, toolId)
+        if (resolved != payload && resolved != File(release, "launcher")) return@runCatching null
+        if (!payload.isFile || !payload.canExecute() || payload.canonicalFile != payload.absoluteFile) return@runCatching null
+        ManagedEntry(version, payload)
+    }.getOrNull()
+
+    internal fun termuxManagedPayload(context: Context, executable: File): File? = runCatching {
+        val home = LocalEnvironmentManager.getHomeDir(context).canonicalFile
+        val resolved = executable.canonicalFile
+        val base = File(home, ".local/share/agclio/cli").toPath()
+        if (!resolved.toPath().startsWith(base)) return@runCatching null
+        val relative = base.relativize(resolved.toPath())
+        if (relative.nameCount < 2) return@runCatching null
+        managedEntry(home, relative.getName(0).toString(), resolved)?.payload
+    }.getOrNull()
+
     internal fun readInstalledCliVersion(homeDir: File, toolId: String): String? = runCatching {
+        val resolved = SharedCliReuse.resolveInHome(homeDir, ".local/bin/$toolId", guest = false)
+            ?.takeIf { it.isFile && it.canExecute() } ?: return@runCatching null
+        managedEntry(homeDir, toolId, resolved)?.let { return@runCatching it.version }
+        // Compatibility for installations predating immutable generation directories.
         val marker = File(homeDir, ".local/share/agclio/installed/$toolId.version")
         if (Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) && marker.length() in 1L..129L) {
             marker.readText().trim().takeIf { it.isNotEmpty() }
         } else null
     }.getOrNull()
 
-    private fun writeInstalledCliVersion(homeDir: File, toolId: String, version: String) {
-        val dir = File(homeDir, ".local/share/agclio/installed")
-        Files.createDirectories(dir.toPath())
-        val marker = File(dir, "$toolId.version")
-        val tmp = Files.createTempFile(dir.toPath(), ".$toolId-", ".ver").toFile()
-        try {
-            tmp.writeText("$version\n")
-            Files.move(tmp.toPath(), marker.toPath(),
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(tmp.toPath())
-        }
-    }
+    private val cliHomeBins = listOf(".local/bin", ".codex/packages/standalone/current/bin",
+        ".opencode/bin", ".gemini/bin", ".bun/bin", ".npm-global/bin")
 
-    private fun envCliCandidates(toolId: String): List<String> = buildList {
-        add(".local/bin/$toolId")
-        if (toolId == "codex") add(".codex/packages/standalone/current/bin/codex")
-        if (toolId == "opencode") add(".opencode/bin/opencode")
-        if (toolId == "agy") add(".gemini/bin/agy")
-        add(".bun/bin/$toolId")
-        add(".npm-global/bin/$toolId")
-    }
+    internal fun cliHomePath(home: String): String = cliHomeBins.joinToString(":") { "$home/$it" }
+
+    private fun envCliCandidates(toolId: String): List<String> = cliHomeBins.map { "$it/$toolId" }
 
     fun inspectEnvironmentCli(context: Context, env: EnvironmentTarget, toolId: String): EnvToolStatus {
         val home = hostHomeDir(context, env)
@@ -652,11 +671,16 @@ object SharedTools {
         for (rel in envCliCandidates(toolId)) {
             val resolved = SharedCliReuse.resolveInHome(home, rel, guest = isGuest) ?: continue
             if (!resolved.isFile || !resolved.canExecute()) continue
-            val elf = runCatching { RuntimeElf.read(resolved) }.getOrNull()
+            val entry = managedEntry(home, toolId, resolved)
+            val binary = entry?.payload ?: resolved
+            val elf = runCatching { RuntimeElf.read(binary) }.getOrNull()
             val compatible = elf == null || (abiCompatible(elf.abi, env.abi) && libcCompatible(elf, env.libc, env.supportsGlibcLoader))
-            val version = readInstalledCliVersion(home, toolId)
-            val displayPath = if (isGuest) "/root/$rel" else File(home, rel).absolutePath
+            val version = entry?.version ?: readInstalledCliVersion(home, toolId).takeIf { rel == ".local/bin/$toolId" }
             val managed = version != null && rel == ".local/bin/$toolId"
+            val displayPath = if (entry != null || (managed && toolId == "codex")) {
+                if (isGuest) "/root/" + home.canonicalFile.toPath().relativize(binary.toPath()).toString()
+                else binary.absolutePath
+            } else if (isGuest) "/root/$rel" else File(home, rel).absolutePath
             return EnvToolStatus(env.id, toolId, true, displayPath, version, compatible, managed)
         }
         val systemBins: List<Pair<File, String>> = if (isGuest) {
@@ -843,43 +867,51 @@ object SharedTools {
             ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "目标环境目录不可用：${env.title}")
 
         fun performInstall(): ImportOutcome {
-            val binDir = File(home, ".local/bin")
+            val canonicalHome = home.canonicalFile
+            val binDir = File(canonicalHome, ".local/bin")
+            check(binDir.canonicalFile == binDir.absoluteFile) { "CLI 安装目录被重定向" }
             Files.createDirectories(binDir.toPath())
             val destBin = File(binDir, toolId)
-            if (toolId == "codex" && relativeEntry == "bin/codex") {
-                // Publish a new immutable directory even for a reinstall of the same version.
-                // Existing sessions may still use the previous directory's resources.
-                val bundleDest = File(home, ".local/share/agclio/cli/codex/$version-${java.util.UUID.randomUUID()}")
-                copyDirectoryClean(releaseDir, bundleDest)
-                val targetEntry = File(bundleDest, "bin/codex")
-                check(completeCodexPackage(bundleDest)) { "Codex 发行包不完整" }
-                val tmpLink = Files.createTempFile(binDir.toPath(), ".codex-link-", ".tmp")
+            val generation = File(canonicalHome,
+                ".local/share/agclio/cli/$toolId/$version/${java.util.UUID.randomUUID()}")
+            check(generation.canonicalFile == generation.absoluteFile)
+            val packageDir = File(generation, "package")
+            val targetEntry = File(packageDir, relativeEntry)
+            var activated = false
+            try {
+                // Copy all package resources into a new generation, never replace a live one.
+                copyDirectoryClean(releaseDir, packageDir)
+                check(targetEntry.isFile && targetEntry.canExecute()) { "发行包缺少可执行入口" }
+                if (toolId == "codex" && relativeEntry == "bin/codex") {
+                    check(completeCodexPackage(packageDir)) { "Codex 发行包不完整" }
+                }
+                val terminalEntry = if (env.id == "app:termux") {
+                    val loader = TermuxProcessEnvironment.glibcStdioPlan(app, targetEntry, emptyList())
+                    if (loader != null) {
+                        val shell = File(LocalEnvironmentManager.getBinDir(app), "bash")
+                        check(shell.canExecute()) { "Termux shell unavailable" }
+                        val launcher = File(generation, "launcher")
+                        launcher.writeText("#!${shell.absolutePath}\n" + loader.shellExec(forwardArguments = true) + "\n")
+                        check(launcher.setExecutable(true, true))
+                        launcher
+                    } else targetEntry
+                } else targetEntry
+                val tmpLink = Files.createTempFile(binDir.toPath(), ".$toolId-link-", ".tmp")
                 try {
                     Files.deleteIfExists(tmpLink)
-                    val relTarget = binDir.toPath().relativize(targetEntry.toPath())
-                    Files.createSymbolicLink(tmpLink, relTarget)
+                    Files.createSymbolicLink(tmpLink, binDir.toPath().relativize(terminalEntry.toPath()))
                     Files.move(tmpLink, destBin.toPath(),
                         java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    activated = true
                 } finally {
                     Files.deleteIfExists(tmpLink)
                 }
-            } else {
-                val srcFile = File(releaseDir, relativeEntry)
-                val tmp = Files.createTempFile(binDir.toPath(), ".$toolId-", ".tmp").toFile()
-                try {
-                    Files.copy(srcFile.toPath(), tmp.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-                    check(tmp.setExecutable(true, true)) { "无法设置可执行权限" }
-                    tmp.setLastModified(srcFile.lastModified())
-                    Files.move(tmp.toPath(), destBin.toPath(),
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-                } finally {
-                    Files.deleteIfExists(tmp.toPath())
-                }
+                return ImportOutcome(toolId, env.id, env.title, true, version = version,
+                    message = "已导入 $toolId $version 到 ${env.title}")
+            } finally {
+                if (!activated && generation.exists()) generation.deleteRecursively()
             }
-            writeInstalledCliVersion(home, toolId, version)
-            return ImportOutcome(toolId, env.id, env.title, true, version = version, message = "已导入 $toolId $version 到 ${env.title}")
         }
 
         return@withContext try {
@@ -926,6 +958,7 @@ object SharedTools {
         val isGuest = env.distro != null
         val sourceFile = envCliCandidates(toolId)
             .mapNotNull { SharedCliReuse.resolveInHome(home, it, guest = isGuest) }
+            .map { managedEntry(home, toolId, it)?.payload ?: it }
             .firstOrNull { it.isFile && it.canExecute() }
             ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "${env.title} 中未找到已安装的 $toolId")
         val elf = runCatching { RuntimeElf.read(sourceFile) }.getOrNull()

@@ -155,7 +155,7 @@ internal object RustAgyHubRuntime {
                     RuntimeEnvironments.resolveManagedCli(runtime, "agy") ?: configured
                 else configured
             }
-        is RuntimeEnvironment.IndependentLinux -> "${runtime.homePath}/.local/bin/agy"
+        is RuntimeEnvironment.IndependentLinux -> RuntimeEnvironments.resolveManagedCli(runtime, "agy") ?: "agy"
         else -> error("Unsupported Rust Hub execution environment")
     }
 
@@ -185,8 +185,7 @@ internal object RustAgyHubRuntime {
         val defaults = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
         val env = defaults + mapOf(
             "HOME" to home.absolutePath, "USERPROFILE" to home.absolutePath,
-            "PATH" to listOf(File(home, ".gemini/bin").absolutePath,
-                File(home, ".local/bin").absolutePath, defaults["PATH"].orEmpty()).joinToString(":"),
+            "PATH" to defaults["PATH"].orEmpty(),
             "AGY_ENABLE_HUB" to "1", "ANTIGRAVITY_VSCODE_HOST" to "1",
             "ANTIGRAVITY_AUTH_SUCCESS_APP" to "vscode", "CI" to "1",
             "AGY_NO_UPDATE_PROMPT" to "1", "AGY_CLI_DISABLE_AUTO_UPDATE" to "true",

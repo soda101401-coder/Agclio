@@ -331,8 +331,7 @@ sealed class RuntimeEnvironment {
 
         override fun processEnvironmentDefaults(): Map<String, String> {
             executorSelection()
-            val envPath = "/root/.local/bin:/root/.codex/packages/standalone/current/bin:/root/.opencode/bin:${LinuxEnvironmentManager.GUEST_PATH}"
-            return mapOf("PATH" to tools.path(envPath))
+            return mapOf("PATH" to tools.path(LinuxEnvironmentManager.GUEST_PATH))
         }
         override fun resolveExecutable(name: String, workingDir: String, overrides: Map<String, String>): String =
             LinuxEnvironmentManager.resolveGuestExecutable(this, name, workingDir, overrides)
@@ -667,14 +666,7 @@ object RuntimeEnvironments {
             }
             TermuxProcessEnvironment.glibcStdioPlan(it.context, binary, arguments)
         }
-        buildString {
-            if (plan != null) {
-                append("unset LD_PRELOAD LD_AUDIT; ")
-                plan.audit?.let { append("export LD_AUDIT=").append(quote(it)).append("; ") }
-            }
-            append("exec ")
-            append((plan?.argv ?: (listOf(executable) + arguments)).joinToString(" ", transform = ::quote))
-        }
+        plan?.shellExec() ?: ("exec " + (listOf(executable) + arguments).joinToString(" ", transform = ::quote))
     }
 
     fun supportsManagedAgy(context: Context, runtime: RuntimeEnvironment): Boolean =
