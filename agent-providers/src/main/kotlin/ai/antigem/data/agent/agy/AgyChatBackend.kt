@@ -206,15 +206,10 @@ class AgyChatBackend(
     // Native cascade ownership survives Hub replacement and app restart. A
     // summary from another guest must not silently migrate a known cascade.
     private val cascadeOwners = application.getSharedPreferences("agy_hub_cascade_owners_v1", Context.MODE_PRIVATE)
-    private fun hubRuntimeId(): String? = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value.runtimeId
-    private fun rememberCascadeOwner(id: String, runtime: String?): Boolean {
-        if (runtime == null) return false
-        synchronized(cascadeOwners) {
-            val previous = cascadeOwners.getString(id, null)
-            if (previous != null) return previous == runtime
-            return cascadeOwners.edit().putString(id, runtime).commit()
-        }
-    }
+    private fun hubRuntimeId(): String? = ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding()?.runtimeId
+    private fun rememberCascadeOwner(id: String, runtime: String?): Boolean =
+        runtime != null && ai.antigem.data.local.LocalServerManager.agyHubCascadeRuntimeId(id) == runtime
+    fun nativeRuntimeId(id: String): String? = ai.antigem.data.local.LocalServerManager.agyHubCascadeRuntimeId(id)
     private fun localCascadeMatches(id: String, cloud: Boolean = false): Boolean {
         if (cloud || !ai.antigem.data.local.LocalServerManager.ownsAgyHub()) return true
         return cascadeOwners.getString(id, null)?.let { it == hubRuntimeId() } == true
@@ -1586,8 +1581,8 @@ class AgyChatBackend(
         backendScope.launch(pinned) {
             val hubUrl = AuthPreferences.currentHubUrl
             val deleted = agyHubClient.deleteCascadeTrajectory(id, hubUrl)
-            if (deleted.isFailure) {
-                uiHooks.onErrorMessage("无法删除：${deleted.exceptionOrNull()?.message}")
+            if (deleted.getOrNull() != true) {
+                uiHooks.onErrorMessage("无法删除：${deleted.exceptionOrNull()?.message ?: "Hub 未确认删除"}")
                 return@launch
             }
             _conversations.value = _conversations.value.filter { it.id != id }
@@ -2295,8 +2290,7 @@ class AgyChatBackend(
                 if (clientMessageId != null && !conv.isCloud) {
                     val ws = _currentConversation.value?.takeIf { it.id == conv.id }?.workspaceUri?.takeIf { it.isNotBlank() } ?: conv.workspaceUri
                     val title = promptText ?: userPrompt
-                    val checkpointRuntime = if (AuthPreferences.isRemoteEndpoint()) null else
-                        ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value.runtimeId
+                    val checkpointRuntime = if (AuthPreferences.isRemoteEndpoint()) null else nativeRuntimeId(conv.id)
                     if (AuthPreferences.isRemoteEndpoint() || checkpointRuntime != null) {
                         val storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(checkpointRuntime)
                         if (queued) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.AGY, conv.id, ws, clientMessageId, title, storage = storage)
