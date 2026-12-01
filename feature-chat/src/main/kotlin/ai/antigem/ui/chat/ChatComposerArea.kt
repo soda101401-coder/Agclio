@@ -792,7 +792,7 @@ internal fun ChatComposerArea(
                             val thinking by claudeBackend.thinkingEnabled.collectAsState()
                             val mode by claudeBackend.permissionMode.collectAsState()
                             val limits by claudeBackend.rateLimits.collectAsState()
-                            val usage by viewModel.claudeAccount.usage.collectAsState()
+                            val usage by viewModel.claudeChatUsage.collectAsState()
                             val providers by claudeBackend.providers.collectAsState()
                             val cache by claudeBackend.cacheInfo.collectAsState()
                             val fast by claudeBackend.fastModeState.collectAsState()
@@ -855,7 +855,7 @@ internal fun ChatComposerArea(
                                 }
                             }
                             LaunchedEffect(custom) {
-                                if (!custom) viewModel.claudeAccount.refreshUsage(force = false)
+                                if (!custom) viewModel.refreshClaudeChatAccount()
                             }
                         }
                         isPaseoChat -> {
