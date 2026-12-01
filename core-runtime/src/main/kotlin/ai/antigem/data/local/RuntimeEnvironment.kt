@@ -530,9 +530,17 @@ object RuntimeEnvironments {
 
         fun arm() {
             if (armed) return
-            RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
-            lease.arm("stdio", executionId, executor)
-            armed = true
+            check(!released) { "Execution ticket already released" }
+            try {
+                RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
+                lease.arm("stdio", executionId, executor)
+                armed = true
+            } catch (failure: Throwable) {
+                // No caller can hand off a supervisor until arm returns.
+                // The underlying lease preserves any uncertain published ticket.
+                try { close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+                throw failure
+            }
         }
 
         fun watchUntilReaped(
@@ -597,12 +605,17 @@ object RuntimeEnvironments {
                 LinuxEnvironmentLease.useTermux(app)
             else -> error("Runtime does not support supervised execution tickets: ${runtime.id}")
         }
-        val executor = when {
-            linux != null -> checkNotNull(linux.executorSelection().executor).id
-            runtime is RuntimeEnvironment.Native -> "android"
-            else -> "termux"
+        try {
+            val executor = when {
+                linux != null -> checkNotNull(linux.executorSelection().executor).id
+                runtime is RuntimeEnvironment.Native -> "android"
+                else -> "termux"
+            }
+            return SupervisedTicket(app, RustTerminalRuntime.newId(), executor, lease)
+        } catch (failure: Throwable) {
+            try { lease.close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+            throw failure
         }
-        return SupervisedTicket(app, RustTerminalRuntime.newId(), executor, lease)
     }
 
     /** Hold the existing environment lifetime lease across preparation and
