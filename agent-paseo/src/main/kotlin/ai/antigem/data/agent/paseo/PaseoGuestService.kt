@@ -67,7 +67,8 @@ internal class PaseoGuestService(private val context: Context) {
             live.persistedId != id || live.runtimeId != handle.runtimeId) return false
         val native = RuntimeExecutions.inspectPersistedStdio(context, id) ?: return false
         return native.id == id && native.phase == RuntimeExecutionPhase.RUNNING &&
-            native.transport == "stdio-v1" && !native.leaseInactive && !native.cleanupConfirmed
+            native.transport == "stdio-v1" && !native.leaseInactive && !native.cleanupConfirmed &&
+            AppRuntimeProcesses.registeredStdioAncestor(context, process.pid, id)
     }
 
     fun release(location: Location): PaseoManagedInstallation.Release? =
