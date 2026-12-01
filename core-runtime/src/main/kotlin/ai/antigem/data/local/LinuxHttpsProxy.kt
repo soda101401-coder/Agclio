@@ -245,7 +245,9 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
                 ?: "localhost,127.0.0.1,::1"
             val socks = "socks5h://" + endpoint.removePrefix("http://")
             return mapOf("HTTPS_PROXY" to endpoint, "https_proxy" to endpoint,
-                "ALL_PROXY" to socks, "all_proxy" to socks, "AGCLIO_APT_PROXY" to socks,
+                // APT requires SOCKS for plain HTTP repositories. Do not advertise
+                // it as a generic fallback to every CLI HTTP client.
+                "AGCLIO_APT_PROXY" to socks,
                 "NO_PROXY" to exclusions, "no_proxy" to exclusions,
                 "NODE_USE_ENV_PROXY" to (overrides["NODE_USE_ENV_PROXY"] ?: "1"))
         }

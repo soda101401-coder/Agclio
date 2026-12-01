@@ -54,16 +54,9 @@ internal object TermuxProcessEnvironment {
     internal fun networkEnvironment(context: Context, explicit: Map<String, String>): Map<String, String> {
         if (!LocalEnvironmentManager.isTermuxInstalled(context)) return emptyMap()
         return buildMap {
-            if (!LinuxHttpsProxy.hasExplicitProxy(explicit)) {
-                try {
-                    val endpoint = if (RuntimeHostService.isRuntimeProcess(context))
-                        LinuxGuestDns.prepareTermuxLaunchProxy(context)
-                    else RuntimeHostClient.termuxHttpsProxy(context)
-                    putAll(LinuxHttpsProxy.environment(endpoint, explicit))
-                } catch (failure: Exception) {
-                    Log.w(TAG, "Android HTTPS transport unavailable: " + failure.javaClass.simpleName)
-                }
-            }
+            // Native Termux already uses Android networking. Do not force a guest DNS
+            // tunnel on every CLI: this changes the network path and ties OAuth to
+            // the lifetime of a separate proxy. Explicit launch overrides are retained.
             try {
                 putAll(LinuxGuestCertificates.termuxEnvironment(getPrefixDir(context), explicit))
             } catch (failure: Exception) {
