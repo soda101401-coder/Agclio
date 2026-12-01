@@ -456,21 +456,36 @@ object ChrootManager {
         val myUid = android.os.Process.myUid()
         if (!install.legacy && install.uid != myUid && install.uid >= 0) {
             // AntiGem was reinstalled with a new uid: the chroot's user follows it (its processes must be stopped)
-            stop(context, install)
+            val stopped = stop(context, install)
+            if (!stopped.ok) return StartResult(false, "无法确认旧 Chroot 进程已停止：" + stopped.message(), false, null)
             val r = execAsRoot(context, install.path,
                 ChrootScripts.userScript(install.user, myUid, password = "", sudoNoPassword = true, keepSudoers = true), onLine)
             if (r.ok) {
                 val moved = install.copy(uid = myUid)
-                writeMeta(context, moved.path, "manifest", moved.toManifest())
+                val verified = runCtl(context, listOf("exec", "--root", moved.path, "--user", moved.user,
+                    "--term", "dumb", "--cmd", b64("exec /usr/bin/id -u")), timeoutMs = 30_000L)
+                if (!verified.ok || verified.out.lastOrNull()?.trim()?.toIntOrNull() != myUid) {
+                    return StartResult(false, "Chroot 用户 UID 迁移未通过实际验证：" + verified.message(), false, null)
+                }
+                val manifest = writeMeta(context, moved.path, "manifest", moved.toManifest())
+                if (!manifest.ok) return StartResult(false, "Chroot UID 记录写入失败：" + manifest.message(), false, null)
                 addOrUpdate(context, moved)
             } else {
                 Log.w(TAG, "uid migration failed: ${r.message()}")
+                return StartResult(false, "Chroot UID 迁移失败：" + r.message(), false, null)
             }
         }
         val args = mutableListOf("start", "--root", install.path, "--dns", dnsArg(context))
         tzArg()?.let { args += listOf("--tz", it) }
         val r = runCtl(context, args, onLine = onLine, timeoutMs = 60_000L)
         val v = r.values()
+        if (r.ok && !install.legacy) {
+            val verified = runCtl(context, listOf("exec", "--root", install.path, "--user", install.user,
+                "--term", "dumb", "--cmd", b64("exec /usr/bin/id -u")), timeoutMs = 30_000L)
+            if (!verified.ok || verified.out.lastOrNull()?.trim()?.toIntOrNull() != myUid) {
+                return StartResult(false, "Chroot 用户 UID 与 Android 宿主不一致，拒绝确认启动：" + verified.message(), false, null)
+            }
+        }
         return StartResult(r.ok, if (r.ok) "已启动。" else r.message(), v["bridge"] == "updated", v["bridge_pid"]?.toIntOrNull())
     }
 
