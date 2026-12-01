@@ -52,7 +52,9 @@ fun AttachmentSelectorBottomSheet(
     onOpenNativeCli: (() -> Unit)? = null,
     onOpenNativeChildren: (() -> Unit)? = null,
     showCamera: Boolean = true,
-    showWorkspace: Boolean = true
+    showWorkspace: Boolean = true,
+    onOpenCodexGoal: (() -> Unit)? = null,
+    onOpenCodexBackgroundTerminals: (() -> Unit)? = null
 ) {
     val reducedMotion = AntiGemDesign.reducedMotion
     val menuPadding = AntiGemDesign.spacing.sm
@@ -111,7 +113,8 @@ fun AttachmentSelectorBottomSheet(
                 AttachmentAction(stringResource(R.string.agclio_attachment_menu_gallery), DsRoundedIcons.Image, afterClose == null) { close { onPickImage() } }
                 AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
                 if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
-                if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null) {
+                if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
+                    onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null) {
                     DsHairlineDivider(modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs))
                 }
                 if (onOpenSkills != null) {
@@ -119,6 +122,12 @@ fun AttachmentSelectorBottomSheet(
                 }
                 if (onOpenMcp != null) {
                     AttachmentAction("MCP", DsRoundedIcons.Mcp, afterClose == null) { close { onOpenMcp() } }
+                }
+                if (onOpenCodexGoal != null) {
+                    AttachmentAction("持续目标", DsRoundedIcons.Lightbulb, afterClose == null) { close { onOpenCodexGoal() } }
+                }
+                if (onOpenCodexBackgroundTerminals != null) {
+                    AttachmentAction("后台终端", DsRoundedIcons.Terminal, afterClose == null) { close { onOpenCodexBackgroundTerminals() } }
                 }
                 if (onOpenNativeChildren != null) {
                     AttachmentAction("子 Agent", DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }

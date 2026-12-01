@@ -2063,6 +2063,14 @@ fun ChatScreen(
             currentConv?.isCloud != true && (isCodexChat || (isAgyAcpChat && !AuthPreferences.currentRemoteMode))) {
             { nativeLiveChildId = null; nativeChildrenConversation = currentConv?.id }
         } else null,
+        onOpenCodexGoal = if (!isReadOnlyChat && isCodexChat && currentConv?.sessionId?.isNotBlank() == true &&
+            currentConv?.isCloud != true) {
+            { handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL) }
+        } else null,
+        onOpenCodexBackgroundTerminals = if (!isReadOnlyChat && isCodexChat && currentConv?.sessionId?.isNotBlank() == true &&
+            currentConv?.isCloud != true) {
+            { handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS) }
+        } else null,
         showAttachFromFiles = showAttachFromFiles,
         onOpenAttachFromFiles = { showAttachFromFiles = true },
         onDismissAttachFromFiles = { showAttachFromFiles = false },

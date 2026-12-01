@@ -1170,20 +1170,6 @@ internal fun ChatComposerArea(
                                         callbacks.onSetModelPopoverOpen(false)
                                         callbacks.onOpenCodexPermissions()
                                     }, modifier = Modifier.fillMaxWidth()) { Text("权限与配置设置") }
-                                    if (modelControlsReady && currentConv?.sessionId?.isNotBlank() == true) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                            listOf(
-                                                "持续目标" to ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL,
-                                                "后台终端" to ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS,
-                                                "子 Agent" to ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.SUBAGENTS
-                                            ).forEach { (label, command) ->
-                                                TextButton(onClick = {
-                                                    callbacks.onSetModelPopoverOpen(false)
-                                                    callbacks.handleCodexCommand(command)
-                                                }, modifier = Modifier.weight(1f)) { Text(label, maxLines = 1) }
-                                            }
-                                        }
-                                    }
                                 }
                             }
                             else -> null

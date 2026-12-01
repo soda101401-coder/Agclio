@@ -310,7 +310,9 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onOpenSkills: (() -> Unit)? = null,
     onOpenMcp: (() -> Unit)? = null,
     onOpenNativeCli: (() -> Unit)? = null,
-    onOpenNativeChildren: (() -> Unit)? = null
+    onOpenNativeChildren: (() -> Unit)? = null,
+    onOpenCodexGoal: (() -> Unit)? = null,
+    onOpenCodexBackgroundTerminals: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -449,7 +451,9 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onOpenSkills = onOpenSkills,
             onOpenMcp = onOpenMcp,
             onOpenNativeCli = onOpenNativeCli,
-            onOpenNativeChildren = onOpenNativeChildren
+            onOpenNativeChildren = onOpenNativeChildren,
+            onOpenCodexGoal = onOpenCodexGoal,
+            onOpenCodexBackgroundTerminals = onOpenCodexBackgroundTerminals
         )
     }
 
