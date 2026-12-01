@@ -105,12 +105,7 @@ object RustClaudeRuntime {
 
     fun managesLocal(): Boolean = app?.let { selected(it) != null } == true
 
-    private fun retired(context: Context, runtime: RuntimeEnvironment): Boolean =
-        ownerPrefs(context, runtime).getBoolean("manager_retired_v1", false)
-
-    fun routesNativeChat(id: String): Boolean = ownsChat(id) || app?.let { context ->
-        sessionRuntime(context, id)?.let { retired(context, it) }
-    } == true
+    fun routesNativeChat(id: String): Boolean = app?.let { sessionRuntime(it, id) != null } == true
 
     private fun marker(context: Context, id: String, runtime: RuntimeEnvironment): File? {
         if (!id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) return null
@@ -209,7 +204,6 @@ object RustClaudeRuntime {
             gate.withLock {
                 val runtime = selected(context, origin.id) ?: error("Claude 会话所属运行环境不可用。")
                 check(localEnabled(context)) { "Claude Rust 运行环境不可用。" }
-                check(managerRetiredLocked(context, runtime)) { "Claude 旧管理器尚未完成退役。" }
                 val host = LocalServerManager.ensureRustHost(context)
                 check(LocalServerManager.isCurrentRustHost(host))
                 val prefs = ownerPrefs(context, runtime)
@@ -256,36 +250,7 @@ object RustClaudeRuntime {
         }
     }
 
-    private fun standaloneRetired(context: Context, runtime: RuntimeEnvironment): Boolean =
-        LocalServerManager.rustHostAvailable(context) &&
-            selected(context, runtime.id)?.identity == runtime.identity &&
-            (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux)
-
-    /** Admit native Rust Claude ownership without blocking on retired Go bridge
-     * or /proc enumeration restrictions on Android. */
-    private fun admitStandaloneWithoutGo(context: Context, runtime: RuntimeEnvironment): Boolean {
-        if (!standaloneRetired(context, runtime)) return false
-        check(ownerPrefs(context, runtime).edit().putBoolean("manager_retired_v1", true).commit())
-        return true
-    }
-
-    private fun managerRetiredLocked(context: Context, runtime: RuntimeEnvironment): Boolean {
-        // A durable claim does not authorize a reappearing compatibility writer.
-        return if (retired(context, runtime)) standaloneRetired(context, runtime)
-            else admitStandaloneWithoutGo(context, runtime)
-    }
-
-    suspend fun nativeManagerRetired(): Boolean = withContext(Dispatchers.IO) {
-        val context = app ?: return@withContext false
-        if (selected(context) == null) return@withContext false
-        gate.withLock {
-            val runtime = selected(context) ?: return@withLock false
-            managerRetiredLocked(context, runtime)
-        }
-    }
-
-    private fun claimRetired(context: Context, runtime: RuntimeEnvironment, host: RustLocalBridge.Session, id: String): Boolean {
-        check(retired(context, runtime))
+    private fun claimLocked(context: Context, runtime: RuntimeEnvironment, host: RustLocalBridge.Session, id: String): Boolean {
         val lease = (runtime as? RuntimeEnvironment.IndependentLinux)?.let { LinuxEnvironmentLease.use(context, it.distro) }
         try {
         val marker = checkNotNull(marker(context, id, runtime))
@@ -300,11 +265,6 @@ object RustClaudeRuntime {
         syncDirectory(parent.toPath())
         return true
         } finally { lease?.close() }
-    }
-
-    private fun claimLocked(context: Context, runtime: RuntimeEnvironment, host: RustLocalBridge.Session, id: String): Boolean {
-        check(managerRetiredLocked(context, runtime)) { "Claude 旧管理器尚未完成退役，不能启动本地会话。" }
-        return claimRetired(context, runtime, host, id)
     }
 
     fun chatBinding(id: String): RustClaudeSessionBinding? {
@@ -419,7 +379,6 @@ object RustClaudeRuntime {
         val context = checkNotNull(app)
         gate.withLock {
             val runtime = sessionRuntime(context, id) ?: error("Claude 会话所属运行环境尚未确认。")
-            check(retired(context, runtime) || ownsChat(context, id, runtime))
             val host = LocalServerManager.ensureRustHost(context)
             val previous = ownerPrefs(context, runtime).getString(id, null)
             if (ownsChat(context, id, runtime)) check(previous == host.generation || priorCleanupConfirmed(context, runtime, id, previous)) {
@@ -438,9 +397,7 @@ object RustClaudeRuntime {
         val context = checkNotNull(app)
         gate.withLock {
             val runtime = sessionRuntime(context, id) ?: error("Claude 会话所属运行环境尚未确认。")
-            check(marker(context, id, runtime) != null && managerRetiredLocked(context, runtime)) {
-                "Claude 会话或本地管理器不可用。"
-            }
+            check(marker(context, id, runtime) != null) { "Claude 会话不可用。" }
             val host = LocalServerManager.ensureRustHost(context)
             val prefs = ownerPrefs(context, runtime)
             val previous = prefs.getString(id, null)
@@ -524,12 +481,6 @@ object RustClaudeRuntime {
                 else selected(context, targetRuntimeId) ?: error("Claude 运行环境不可用。")
             gate.withLock {
                 val runtime = selected(context, origin.id) ?: error("Claude 运行环境不可用。")
-                // Fresh guest admission may require an exclusive maintenance
-                // lease; establish it before taking this operation's use lease.
-                if (operation in setOf("rename", "delete", "fork", "rewind", "archive") &&
-                    (!ownsChat(context, args.getString("id"), runtime) || operation == "fork")) {
-                    check(managerRetiredLocked(context, runtime)) { "Claude 旧管理器尚未完成退役，不能修改历史。" }
-                }
                 check(selected(context, runtime.id)?.identity == runtime.identity) { "Claude 运行环境不可用。" }
                 val linux = runtime as? RuntimeEnvironment.IndependentLinux
                 val use = linux?.let { LinuxEnvironmentLease.use(context, it.distro) }

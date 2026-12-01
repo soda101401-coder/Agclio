@@ -214,7 +214,6 @@ class ClaudeBridgeClient(
                 return post("/sessions/$id/$action", JSONObject().put("generation", state.getLong("generation")).toString())
             }
             if (AuthPreferences.isRemoteEndpoint()) return null
-            check(RustClaudeRuntime.routesNativeChat(id) || RustClaudeRuntime.nativeManagerRetired()) { "Claude 旧管理器尚未完成退役。" }
             Result.success(ClaudeJson.decodeFromString<BridgeSimpleResponse>(RustClaudeRuntime.stopIdleOrBound(id, restart)))
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { Result.failure(failure) }

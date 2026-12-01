@@ -450,27 +450,23 @@ object LocalServerManager {
             ?: return@withContext NativeServiceInventory(null, emptyList())
         val rows = coroutineScope {
             val codex = async {
-                NativeServiceInventoryReader.query(RuntimeExecutionAgent.CODEX,
-                    true) {
+                NativeServiceInventoryReader.query(RuntimeExecutionAgent.CODEX) {
                     val path = "/api/local/codex/inventory"
                     NativeServiceInventoryReader.codex(host.readInventory(path))
                 }
             }
             val claude = async {
-                NativeServiceInventoryReader.query(RuntimeExecutionAgent.CLAUDE,
-                    true) {
+                NativeServiceInventoryReader.query(RuntimeExecutionAgent.CLAUDE) {
                     NativeServiceInventoryReader.claude(host.readInventory("/api/local/claude/inventory"))
                 }
             }
             val hub = async {
-                NativeServiceInventoryReader.query(RuntimeExecutionAgent.AGY,
-                    true) {
+                NativeServiceInventoryReader.query(RuntimeExecutionAgent.AGY) {
                     NativeServiceInventoryReader.hub(host.readInventory("/api/local/agy/hub/status"))
                 }
             }
             val openCode = async {
-                NativeServiceInventoryReader.query(RuntimeExecutionAgent.OPENCODE,
-                    true) {
+                NativeServiceInventoryReader.query(RuntimeExecutionAgent.OPENCODE) {
                     NativeServiceInventoryReader.openCode(host.readInventory("/api/local/opencode/inventory"))
                 }
             }

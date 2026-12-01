@@ -18,8 +18,7 @@ data class NativeServiceEntry(
 data class NativeServiceInventory(val hostGeneration: String?, val entries: List<NativeServiceEntry>)
 
 internal object NativeServiceInventoryReader {
-    fun query(agent: RuntimeExecutionAgent, supported: Boolean, read: () -> List<NativeServiceEntry>): List<NativeServiceEntry> {
-        if (!supported) return listOf(NativeServiceEntry(agent, NativeServicePhase.UNSUPPORTED))
+    fun query(agent: RuntimeExecutionAgent, read: () -> List<NativeServiceEntry>): List<NativeServiceEntry> {
         return try { read() } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -27,25 +26,22 @@ internal object NativeServiceInventoryReader {
         }
     }
 
-    private fun JSONObject.flag(name: String): Boolean = opt(name) as? Boolean ?: error("Missing flag")
-    private fun JSONObject.number(name: String): Long? =
-        (opt(name) as? Number)?.let { n -> n.toLong().takeIf { n.toDouble() == it.toDouble() } }
-    private fun JSONObject.generation(): Long = number("generation")?.takeIf { it > 0 } ?: error("Missing generation")
-    private fun JSONObject.exitCode(): Int? = number("exitCode")?.takeIf { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }?.toInt()
+    private fun JSONObject.number(name: String): Long? = (opt(name) as? Number)?.toLong()
+    private fun JSONObject.generation(): Long? = number("generation")
+    private fun JSONObject.exitCode(): Int? = (opt("exitCode") as? Number)?.toInt()
 
     fun codex(value: JSONObject): List<NativeServiceEntry> {
         val rows = value.optJSONArray("instances") ?: return listOf(codexEntry(value))
-        require(rows.length() <= 32)
         if (rows.length() == 0) return listOf(NativeServiceEntry(RuntimeExecutionAgent.CODEX, NativeServicePhase.UNBOUND))
         return List(rows.length()) { index -> codexEntry(rows.getJSONObject(index)) }
     }
 
     private fun codexEntry(value: JSONObject): NativeServiceEntry {
         val agent = RuntimeExecutionAgent.CODEX
-        if (!value.flag("bound")) return NativeServiceEntry(agent, NativeServicePhase.UNBOUND)
-        val running = value.flag("running")
-        val stopping = value.flag("stopping")
-        val reaped = value.flag("reaped")
+        if (!value.optBoolean("bound")) return NativeServiceEntry(agent, if (value.has("bound")) NativeServicePhase.UNBOUND else NativeServicePhase.UNKNOWN)
+        val running = value.optBoolean("running")
+        val stopping = value.optBoolean("stopping")
+        val reaped = value.optBoolean("reaped")
         val phase = when {
             reaped -> NativeServicePhase.REAPED
             stopping -> NativeServicePhase.STOPPING
@@ -58,13 +54,11 @@ internal object NativeServiceInventoryReader {
     fun openCode(value: JSONObject): List<NativeServiceEntry> {
         val agent = RuntimeExecutionAgent.OPENCODE
         val rows = value.getJSONArray("instances")
-        require(rows.length() <= 32)
         if (rows.length() == 0) return listOf(NativeServiceEntry(agent, NativeServicePhase.UNBOUND))
         return List(rows.length()) { index ->
             val row = rows.getJSONObject(index)
-            val id = row.getString("generation")
-            require(java.util.UUID.fromString(id).toString() == id)
-            val phase = if (row.flag("running")) NativeServicePhase.LIVE else NativeServicePhase.UNKNOWN
+            val id = row.optString("generation").takeIf { it.isNotBlank() }
+            val phase = if (row.optBoolean("running")) NativeServicePhase.LIVE else NativeServicePhase.UNKNOWN
             NativeServiceEntry(agent, phase, sessionId = id)
         }
     }
@@ -72,17 +66,14 @@ internal object NativeServiceInventoryReader {
     fun claude(value: JSONObject): List<NativeServiceEntry> {
         val agent = RuntimeExecutionAgent.CLAUDE
         val entries = value.getJSONArray("sessions")
-        require(entries.length() <= 8)
         if (entries.length() == 0) return listOf(NativeServiceEntry(agent, NativeServicePhase.UNBOUND))
-        val seen = mutableSetOf<String>()
         return List(entries.length()) { index ->
             val row = entries.getJSONObject(index)
-            val id = row.getString("id")
-            require(id.length == 36 && runCatching { java.util.UUID.fromString(id) }.isSuccess && seen.add(id))
-            val live = row.flag("live")
-            val stopping = row.flag("stopping")
-            val reaped = row.flag("reaped")
-            val initialized = row.flag("nativeInitialized")
+            val id = row.optString("id").takeIf { it.isNotBlank() }
+            val live = row.optBoolean("live")
+            val stopping = row.optBoolean("stopping")
+            val reaped = row.optBoolean("reaped")
+            val initialized = row.optBoolean("nativeInitialized")
             val phase = when {
                 reaped -> NativeServicePhase.REAPED
                 stopping -> NativeServicePhase.STOPPING
@@ -98,7 +89,7 @@ internal object NativeServiceInventoryReader {
 
     fun hub(value: JSONObject): List<NativeServiceEntry> {
         val agent = RuntimeExecutionAgent.AGY
-        if (!value.flag("bound")) return listOf(NativeServiceEntry(agent, NativeServicePhase.UNBOUND))
+        if (!value.optBoolean("bound")) return listOf(NativeServiceEntry(agent, if (value.has("bound")) NativeServicePhase.UNBOUND else NativeServicePhase.UNKNOWN))
         // Hub status reports startup and terminal phases. Only its existing
         // authenticated RPC observer can prove readiness; do not probe here.
         val phase = when (value.optString("phase")) {
