@@ -467,7 +467,7 @@ fun TurnStatusPill(
     val base = dsGroupedCardColor()
     val glass = floatingBackdrop && dsMaterialHasBackdrop()
     val surface = when {
-        glass -> Modifier.dsMaterialBackdrop(shape, base)
+        glass -> Modifier.dsMaterialBackdrop(shape, base.copy(alpha = 0.72f))
         floatingBackdrop -> Modifier.background(base.copy(alpha = 0.88f), shape)
         else -> Modifier
     }
