@@ -49,8 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.IntRect
+import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.domain.model.QuotaWindowUi
 import ai.antigem.domain.model.AiModel
 import ai.antigem.ui.components.BrandLogoTone
@@ -90,15 +90,13 @@ internal data class ComposerPermissionOption(
 internal data class ComposerOptionGroup(val title: String, val options: List<ComposerTierOption>)
 internal data class ComposerDetail(val title: String, val value: String)
 
-/** Shared bottom placement for the three composer menus, excluding the 8dp shadow inset. */
-internal val ComposerPopoverBottomOffset = 64.dp
-
 private enum class PopoverExit { DISMISS, OPEN_PICKER }
 
 @Composable
 internal fun ComposerModelCardPopover(
     currentModel: AiModel,
     composerWidth: Dp,
+    anchor: IntRect,
     quotaWindows: List<QuotaWindowUi>,
     quotaSections: List<Pair<String, List<QuotaWindowUi>>> = emptyList(),
     quotaLoading: Boolean = false,
@@ -132,29 +130,23 @@ internal fun ComposerModelCardPopover(
             if (action == PopoverExit.OPEN_PICKER) openFullPicker()
         }
     }
-    Dialog(
+    DsButtonAnchoredPopup(
+        anchor = anchor,
         onDismissRequest = {
             if (exit == null) {
                 exit = PopoverExit.DISMISS
             }
-        },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        }
     ) {
-        ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(
-            gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL,
-            yOffsetDp = ComposerPopoverBottomOffset,
-            matchParentWidth = true
-        )
         // The measured composer surface is the source of truth for the card width.
         Box(
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.width(composerWidth)
                 .graphicsLayer {
                     val progress = visibility.value
                     alpha = progress
                     translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
                 }
-                // Keep the Compose shadow inside the same animated layer as the card.
-                .padding(vertical = 8.dp),
+,
             contentAlignment = Alignment.Center
         ) {
             DsFloatingPopover(
