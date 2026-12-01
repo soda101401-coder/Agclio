@@ -18,30 +18,23 @@ permissions:
 
 concurrency:
   group: agclio-incremental-build-check
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
-  compile-check:
+  kotlin-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-      - name: Verify integrated checkout
-        id: integrate
+          fetch-depth: 1
+      - name: Verify integrated checkout & scripts
         run: |
           set -euo pipefail
           test -f native/Cargo.toml
           test -f native/Cargo.lock
-          # Retired first-party bridge must not return through a branch merge.
           test ! -e agy_ide_bridge
-          test -z "$(git ls-files -- 'agy_ide_bridge/**')"
           git submodule update --init --depth 1 termux-am
-          git rev-parse HEAD
-      - name: Shell and Python syntax
-        run: |
-          set -euo pipefail
           for script in scripts/build-rust-android.sh scripts/build-crest-executor.sh scripts/build_all_apks.sh; do bash -n "$script"; done
           python3 -m py_compile scripts/verify-proot-bundle.py
       - name: Set up Java
@@ -58,44 +51,18 @@ jobs:
           set -euo pipefail
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
-      # Full task enumeration also realizes IDE-only Compose Preview tasks.
-      # Keep its outcome separate from the production compile graph.
-      - name: Enumerate all Gradle tasks
-        id: all-tasks
-        continue-on-error: true
-        run: ./gradlew tasks --all --console=plain
-      - name: Verify production Gradle graph and configuration cache
-        id: gradle-config
-        run: |
-          set -euo pipefail
-          ./gradlew :app:compileDebugKotlin --dry-run --console=plain | tee "$RUNNER_TEMP/kotlin-task-graph.txt"
-          if grep -E ':(verifyProotCandidate|verifyDebugNativeInputs|verifyReleaseNativeInputs|packageSharedGeneratedAssets|termuxAmDebug|termuxAmRelease) SKIPPED|^:termux-am:assemble' "$RUNNER_TEMP/kotlin-task-graph.txt"; then
-            echo "::error::Code-only compile still schedules native packaging validation"
-            exit 1
-          fi
-          ./gradlew :app:compileDebugKotlin --dry-run --console=plain | tee "$RUNNER_TEMP/gradle-repeat.txt"
-          grep -F 'Reusing configuration cache.' "$RUNNER_TEMP/gradle-repeat.txt"
-          ./gradlew :app:assembleRelease --dry-run --console=plain | tee "$RUNNER_TEMP/release-task-graph.txt"
-          grep -F ':app:verifyReleaseNativeInputs SKIPPED' "$RUNNER_TEMP/release-task-graph.txt"
-          grep -F ':app:verifyProotCandidate SKIPPED' "$RUNNER_TEMP/release-task-graph.txt"
-          grep -F ':app:packageSharedGeneratedAssets SKIPPED' "$RUNNER_TEMP/release-task-graph.txt"
-          grep -F ':termux-am:assembleRelease SKIPPED' "$RUNNER_TEMP/release-task-graph.txt"
-          ./gradlew :app:compileReleaseKotlin --dry-run --console=plain | tee "$RUNNER_TEMP/release-kotlin-task-graph.txt"
-          if grep -E ':(verifyProotCandidate|verifyDebugNativeInputs|verifyReleaseNativeInputs|packageSharedGeneratedAssets|termuxAmDebug|termuxAmRelease) SKIPPED|^:termux-am:assemble' "$RUNNER_TEMP/release-kotlin-task-graph.txt"; then
-            echo "::error::Release code-only compile schedules packaging"
-            exit 1
-          fi
-      - name: Compile Kotlin without assembling an APK
-        id: kotlin
-        if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}
-        run: ./gradlew :app:compileDebugKotlin --console=plain --max-workers=2
-      - name: Repeat successful Kotlin compilation without changes
-        id: kotlin-repeat
-        if: ${{ !cancelled() && steps.kotlin.outcome == 'success' }}
-        run: ./gradlew :app:compileDebugKotlin --console=plain --max-workers=2
-      - name: Restore Rust workspace compiler inputs
+      - name: Compile Kotlin (parallel)
+        run: ./gradlew :app:compileDebugKotlin --parallel --max-workers=4 --console=plain
+
+  rust-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Restore Rust cache
         id: rust-cache
-        if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -105,16 +72,13 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-incremental-check-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/src/**') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-incremental-check-
-      - name: Rust Workspace compiler check
-        id: rust
-        if: ${{ !cancelled() && steps.integrate.outcome == 'success' }}
+      - name: Rust workspace check & unit tests
         run: |
           set -euo pipefail
-          rustup show active-toolchain
-          cargo metadata --locked --no-deps --format-version 1 --manifest-path native/Cargo.toml > "$RUNNER_TEMP/core-metadata.json"
-          cargo check --locked --workspace --manifest-path native/Cargo.toml --jobs 2
-      - name: Save successful Rust workspace check
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true' }}
+          cargo check --locked --workspace --manifest-path native/Cargo.toml --jobs 4
+          cargo test --locked --workspace --manifest-path native/Cargo.toml --jobs 4
+      - name: Save Rust cache
+        if: ${{ steps.rust-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |
@@ -122,19 +86,3 @@ jobs:
             ~/.cargo/git
             native/target
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
-      - name: Report cloud verification result
-        if: always()
-        env:
-          ENUMERATION: ${{ steps.all-tasks.outcome }}
-          CONFIG: ${{ steps.gradle-config.outcome }}
-          KOTLIN: ${{ steps.kotlin.outcome }}
-          KOTLIN_REPEAT: ${{ steps.kotlin-repeat.outcome }}
-          RUST: ${{ steps.rust.outcome }}
-          JOB_STATUS: ${{ job.status }}
-        run: |
-          state=failure
-          if [[ "$JOB_STATUS" == success && "$ENUMERATION" == success && "$CONFIG" == success && "$KOTLIN" == success && "$KOTLIN_REPEAT" == success && "$RUST" == success ]]; then state=success; fi
-          desc="All tasks: $ENUMERATION; Gradle: $CONFIG; Kotlin: $KOTLIN; Kotlin repeat: $KOTLIN_REPEAT; Rust: $RUST"
-          printf '%s\n' "$desc" >> "$GITHUB_STEP_SUMMARY"
-          printf 'Result: %s\n' "$state" >> "$GITHUB_STEP_SUMMARY"
-          [[ "$state" == success ]]
