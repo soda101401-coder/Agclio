@@ -377,8 +377,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             selectConversation(conv.id)
         }
     }
-    val availableModels = routedNative({ it.availableModels }, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
-    val enabledModels = routed(agyBackend.enabledModels, claudeBackend.availableModels, openCodeBackend.availableModels, codexBackend.availableModels, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
+    val availableModels = routed(agyBackend.availableModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
+    val enabledModels = routed(agyBackend.enabledModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
     val isRefreshingModels = routedNative({ it.isRefreshingModels }, acpFallback = true, acp = { it.connecting })
     val selectedModelId = routedNative({ it.selectedModelId }, acpFallback = "", acp = { acpBackend.controls(it.transcript.conversation.id)?.modelId.orEmpty() })
     val preferredModelName = agyBackend.preferredModelName
@@ -1106,9 +1106,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (isAcpActive) { refreshChatControlQuota(); return }
         if (isCodexActive) {
             codexBackend.refreshModels()
-            viewModelScope.launch { codexBackend.refreshRateLimits() }
+            viewModelScope.launch {
+                val id = store.currentConversation.value?.id
+                if (id != null && codexBackend.nativeRuntimeId(id) != null) codexBackend.refreshFocusedNativeAccount(id)
+                else codexBackend.refreshRateLimits()
+            }
         } else if (isOpenCodeActive) {
-            openCodeBackend.refreshModels()
+            openCodeBackend.refreshChatModels()
         } else if (isClaudeActive) {
             claudeBackend.refreshInfo(force)
             agyBackend.refreshQuotas(force, showToastFeedback = false)
