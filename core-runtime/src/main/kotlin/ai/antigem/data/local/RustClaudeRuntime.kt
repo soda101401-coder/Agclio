@@ -816,6 +816,9 @@ object RustClaudeRuntime {
         val origin = if (sessionId != null) sessionRuntime(context, sessionId)
             ?: error("Claude 会话所属运行环境尚未确认，请刷新会话列表。")
             else selected(context, targetRuntimeId) ?: return@withContext null
+        check(targetRuntimeId == null || origin.id == targetRuntimeId) {
+            "Claude 会话归属与指定运行环境不一致。"
+        }
         gate.withLock {
             val runtime = selected(context, origin.id) ?: error("Claude 运行环境不可用。")
             fun stillRuntime(): Boolean =
