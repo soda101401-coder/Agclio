@@ -228,6 +228,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private class Executor {
+        var runtime: RuntimeEnvironment? = null
         var steering: Job? = null
         var nativePromptChain: AgyAcpPromptChain? = null
         var idleClose: Job? = null
@@ -414,8 +415,25 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         else -> null
     }
 
+    private fun runtimeForSession(id: String): RuntimeEnvironment {
+        executors[id]?.runtime?.let { return it }
+        val owner = stateOrNull(id)?.transcript?.runtimeId
+        val current = RuntimeEnvironments.current(app)
+        if (owner == null || owner == current.id) return current
+        val termux = RuntimeEnvironments.appRuntime(app)
+        if (owner == termux.id) return termux
+        val native = RuntimeEnvironments.native(app)
+        if (owner == native.id) return native
+        if (owner.startsWith("app:linux:")) {
+            RuntimeEnvironments.independentDistro(owner.removePrefix("app:"))?.let {
+                return RuntimeEnvironments.independentLinux(app, it)
+            }
+        }
+        return current
+    }
+
     private fun executionUnavailable(id: String): String? =
-        executionUnavailable(RuntimeEnvironments.current(app), stateOrNull(id)?.transcript)
+        executionUnavailable(runtimeForSession(id), stateOrNull(id)?.transcript)
 
     private data class LaunchConfig(val command: List<String>, val environment: Map<String, String>)
 
@@ -1698,7 +1716,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             var completedNormally = false
             try {
                 if (state(id).transcript.provider.usesManagedAgyAccount && state(id).transcript.provider.id != "agy") checkAccount(id, refreshAgy = true)
-                resolveDirectory(selectedDirectory(state(id).transcript.conversation))
+                resolveDirectory(selectedDirectory(state(id).transcript.conversation), runtimeForSession(id))
                 val existing = executor.client?.takeIf { it.isOpen }
                 val client = existing ?: connect(id, executor)
                 if (existing != null && (state(id).transcript.provider.id == "agy" || !state(id).transcript.provider.usesManagedAgyAccount)) refreshAgentAccount(id, executor, client)
@@ -1782,7 +1800,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         executor.cachedChildren = record.nativeChildrenHistory
         executor.cachedDirected = record.nativeDirectedHistory
         change(id) { it.copy(nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
-        val runtime = RuntimeEnvironments.current(app)
+        val runtime = runtimeForSession(id)
+        executor.runtime = runtime
         val directory = resolveDirectory(selectedDirectory(conversation), runtime)
         val connection = withContext(NonCancellable + Dispatchers.IO) {
             executionUnavailable(runtime, record)?.let { error(it) }
@@ -2112,7 +2131,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 val record = state.transcript
                 if (record.provider.id != "agy" || record.accountIdentity == null ||
                     record.authentication?.let { accountIdentity(it, true) } != record.accountIdentity ||
-                    record.runtimeId != RuntimeEnvironments.current(app).id || AuthPreferences.currentRemoteMode ||
+                    record.runtimeId != executor.runtime?.id || AuthPreferences.currentRemoteMode ||
                     (nativeSession != record.conversation.sessionId && executor.subagents?.registry?.child(nativeSession) == null)) state
                 else state.copy(nativeMcpCalls = observeAgyMcpUpdate(state.nativeMcpCalls, nativeSession, update, System.currentTimeMillis()))
             }
