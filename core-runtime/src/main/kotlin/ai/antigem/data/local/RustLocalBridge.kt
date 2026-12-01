@@ -32,6 +32,7 @@ object RustLocalBridge {
         val imagePrepareMs: Long = 0L,
         val coreHandshakeMs: Long = 0L,
         val imageCacheHit: Boolean = false,
+        val sourceSha256: String = "",
     )
 
     class Session internal constructor(
@@ -109,12 +110,12 @@ object RustLocalBridge {
                 .getLong("generation").also { require(it > 0) }
         }
 
-        internal fun bindAgyHub(plan: RustAgyHubRuntime.Plan): AgyHubBindResult {
+        internal fun bindAgyHub(plan: RustAgyHubRuntime.Plan, expectedDigest: String): AgyHubBindResult {
             val result = call("/api/local/agy/hub/bind", JSONObject()
                 .put("plan", JSONObject().put("argv", JSONArray(plan.argv))
                     .put("cwd", plan.cwd.absolutePath).put("env", JSONObject(plan.env))
                     .put("port", plan.port))
-                .put("source_sha256", plan.digest).put("framed_token", plan.framedToken)
+                .put("source_sha256", expectedDigest).put("framed_token", plan.framedToken)
                 .put("image_arg_index", plan.imageArgIndex)
                 .apply {
                     plan.guest?.let { guest ->
@@ -132,6 +133,7 @@ object RustLocalBridge {
                 imagePrepareMs = result.optLong("imagePrepareMs", 0L),
                 coreHandshakeMs = result.optLong("coreHandshakeMs", 0L),
                 imageCacheHit = result.optBoolean("imageCacheHit", false),
+                sourceSha256 = result.getString("sourceSha256"),
             )
         }
 

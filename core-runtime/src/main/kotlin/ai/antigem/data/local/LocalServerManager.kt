@@ -958,8 +958,6 @@ object LocalServerManager {
                     val bindTotalMs = android.os.SystemClock.elapsedRealtime() - bindStart
                     agyHubStartupMetrics = AgyHubStartupMetrics(
                         cliResolveMs = plan.cliResolveMs,
-                        digestMs = plan.digestMs,
-                        digestCacheHit = plan.digestCacheHit,
                         imagePrepareMs = binding.bindMetrics.imagePrepareMs,
                         imageCacheHit = binding.bindMetrics.imageCacheHit,
                         coreHandshakeMs = binding.bindMetrics.coreHandshakeMs,
@@ -971,7 +969,6 @@ object LocalServerManager {
                         TAG,
                         "[AgyHubTiming] bound runtime=${plan.runtimeLabel} exec=${plan.executor} " +
                             "cli=${plan.cliPath} cliResolveMs=${plan.cliResolveMs} " +
-                            "digestMs=${plan.digestMs}(cache=${plan.digestCacheHit}) " +
                             "imagePrepMs=${binding.bindMetrics.imagePrepareMs}(cache=${binding.bindMetrics.imageCacheHit}) " +
                             "handshakeMs=${binding.bindMetrics.coreHandshakeMs} bindMs=$bindTotalMs"
                     )
@@ -1008,8 +1005,9 @@ object LocalServerManager {
                     status?.optString("phase") in setOf("stopped", "exited") -> AgyHubPreviewPhase.EXITED
                     else -> null
                 }
+                val wasReady = ready
                 val rpc = if (terminal == null) try {
-                    initial.verifyRpc()
+                    initial.verifyRpc(includeAccountIdentity = wasReady)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -1036,14 +1034,15 @@ object LocalServerManager {
                     }
                 }
                 if (terminal != null) break
+                if (!wasReady && ready && rpc?.loggedIn == true) continue
                 delay(if (ready) 10_000L else 500L)
             }
         }
     }
 
     /** Requires the previous generation to have completed Runtime cleanup.
-     * A fresh component fingerprint and current environment are resolved
-     * before each bind; automatic retry never changes CLI version. */
+     * Rust compares the source digest during image preparation when recovering
+     * the same binary. */
     private fun recoverAgyHubPreviewLocked(
         context: Context, previous: RustAgyHubRuntime.Binding, unchangedBinary: Boolean
     ): RustAgyHubRuntime.Binding {
@@ -1055,11 +1054,8 @@ object LocalServerManager {
         val runtime = previous.plan.environment
         val plan = RustAgyHubRuntime.plan(context, runtime,
             RustAgyHubRuntime.cliName(context, runtime), previous.plan.port)
-        if (unchangedBinary && plan.digest != previous.plan.digest) {
-            plan.abandon()
-            error("AGY CLI changed during recovery")
-        }
-        return RustAgyHubRuntime.bind(previous.session, plan).also {
+        val expectedDigest = if (unchangedBinary) previous.bindMetrics.sourceSha256 else ""
+        return RustAgyHubRuntime.bind(previous.session, plan, expectedDigest).also {
             agyHubPreviewBinding = it
             publishAgyHubPreview(AgyHubPreviewPhase.STARTING, it)
         }

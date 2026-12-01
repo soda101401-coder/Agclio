@@ -67,14 +67,15 @@ impl HubLease {
 }
 
 /// The source is never modified. A dedicated private staging directory must
-/// be supplied by the runtime/component adapter, together with the verified
-/// digest of the exact installed binary. Do not apply to a shell launcher.
+/// be supplied by the runtime/component adapter. The digest is calculated
+/// here when staging the image; callers may supply an expected digest.
 pub(crate) struct PrivateHubImage {
     path: PathBuf,
     active_marker: PathBuf,
     remove_on_drop: bool,
     owner_marker: Option<PathBuf>,
     reused: bool,
+    source_sha256: String,
 }
 
 fn write_active_marker(path: &Path, content: &[u8]) -> io::Result<()> {
@@ -96,7 +97,7 @@ fn write_active_marker(path: &Path, content: &[u8]) -> io::Result<()> {
 fn try_reuse_cached(
     source: &Path, source_meta: &fs::Metadata, expected_sha256: &str,
     destination: &Path, token: &str,
-) -> Option<PathBuf> {
+) -> Option<(PathBuf, String)> {
     let path = destination.join("agy-hub");
     let meta_path = destination.join(IMAGE_META);
     let uid = unsafe { libc::geteuid() };
@@ -116,7 +117,7 @@ fn try_reuse_cached(
     meta_file.take(8193).read_to_end(&mut raw).ok()?;
     let saved: ImageMeta = serde_json::from_slice(&raw).ok()?;
     if saved.source_path == source.to_string_lossy()
-        && saved.source_sha256.eq_ignore_ascii_case(expected_sha256)
+        && (expected_sha256.is_empty() || saved.source_sha256.eq_ignore_ascii_case(expected_sha256))
         && saved.framed_token == token
         && saved.source_dev == source_meta.dev()
         && saved.source_ino == source_meta.ino()
@@ -129,7 +130,7 @@ fn try_reuse_cached(
         && saved.image_mtime_sec == img_meta.mtime()
         && saved.image_mtime_nsec == img_meta.mtime_nsec()
     {
-        Some(path)
+        Some((path, saved.source_sha256))
     } else {
         None
     }
@@ -150,8 +151,8 @@ impl PrivateHubImage {
     ) -> io::Result<Self> {
         private_directory(destination)?;
         if !source.is_absolute() || source.canonicalize()? != source
-            || expected_sha256.len() != 64
-            || !expected_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            || (!expected_sha256.is_empty() && (expected_sha256.len() != 64
+            || !expected_sha256.bytes().all(|b| b.is_ascii_hexdigit()))) {
             return Err(io::Error::other("Invalid Hub binary identity"));
         }
         let mut input = OpenOptions::new().read(true)
@@ -161,7 +162,7 @@ impl PrivateHubImage {
             return Err(io::Error::other("Unsupported Hub executable"));
         }
         let active_marker = destination.join(ACTIVE_MARKER);
-        if let Some(cached_path) = try_reuse_cached(source, &meta, expected_sha256, destination, token) {
+        if let Some((cached_path, source_sha256)) = try_reuse_cached(source, &meta, expected_sha256, destination, token) {
             write_active_marker(&active_marker, b"active")?;
             return Ok(Self {
                 path: cached_path,
@@ -169,12 +170,14 @@ impl PrivateHubImage {
                 remove_on_drop: true,
                 owner_marker: None,
                 reused: true,
+                source_sha256,
             });
         }
         let mut bytes = Vec::with_capacity(meta.len() as usize);
         (&mut input).take(MAX_IMAGE + 1).read_to_end(&mut bytes)?;
+        let source_sha256 = hex::encode(Sha256::digest(&bytes));
         if bytes.len() as u64 != meta.len() || !bytes.starts_with(b"\x7fELF")
-            || !hex::encode(Sha256::digest(&bytes)).eq_ignore_ascii_case(expected_sha256) {
+            || (!expected_sha256.is_empty() && !source_sha256.eq_ignore_ascii_case(expected_sha256)) {
             return Err(io::Error::other("Hub binary content or digest changed"));
         }
         prepare_framed_header(&mut bytes, token)?;
@@ -203,7 +206,7 @@ impl PrivateHubImage {
             fs::rename(&tmp_path, &path)?;
             let saved = ImageMeta {
                 source_path: source.to_string_lossy().into_owned(),
-                source_sha256: expected_sha256.to_ascii_lowercase(),
+                source_sha256: source_sha256.clone(),
                 framed_token: token.to_owned(),
                 source_dev: meta.dev(),
                 source_ino: meta.ino(),
@@ -233,7 +236,7 @@ impl PrivateHubImage {
             let _ = fs::remove_file(&active_marker);
             return Err(error);
         }
-        Ok(Self { path, active_marker, remove_on_drop: true, owner_marker: None, reused: false })
+        Ok(Self { path, active_marker, remove_on_drop: true, owner_marker: None, reused: false, source_sha256 })
     }
 
     /// The guest binary is a distinct private copy inside its rootfs. The
@@ -260,6 +263,7 @@ impl PrivateHubImage {
 
     pub(crate) fn path(&self) -> &Path { &self.path }
     pub(crate) fn cache_hit(&self) -> bool { self.reused }
+    pub(crate) fn source_sha256(&self) -> &str { &self.source_sha256 }
 
     // Keep a durable blocker after an unconfirmed tree exit. Neither Go nor
     // Rust may silently reuse the image or start a competing Hub.
@@ -303,8 +307,9 @@ mod tests {
         assert!(PrivateHubImage::prepare(&source, &"0".repeat(64),
             dir.path(), "abcdefghijkl", &lease).is_err());
         let digest = hex::encode(Sha256::digest(original));
-        let image = PrivateHubImage::prepare(&source, &digest,
+        let image = PrivateHubImage::prepare(&source, "",
             dir.path(), "abcdefghijkl", &lease).unwrap();
+        assert_eq!(image.source_sha256(), digest);
         assert!(!image.cache_hit());
         assert!(PrivateHubImage::has_active_marker(dir.path()).unwrap());
         let path = image.path().to_owned();
@@ -315,8 +320,9 @@ mod tests {
         assert!(!PrivateHubImage::has_active_marker(dir.path()).unwrap());
         assert!(path.exists());
         // Second prepare with identical source + token reuses verified private image.
-        let reused = PrivateHubImage::prepare(&source, &digest,
+        let reused = PrivateHubImage::prepare(&source, "",
             dir.path(), "abcdefghijkl", &lease).unwrap();
+        assert_eq!(reused.source_sha256(), digest);
         assert!(reused.cache_hit());
         drop(reused);
         // Rotating framed token invalidates cache and re-stages.

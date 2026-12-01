@@ -151,7 +151,7 @@ async fn status(State(host): State<Host>) -> Response {
 }
 
 impl Host {
-    async fn bind(&self, request: Bind) -> io::Result<(HubStatus, u64)> {
+    async fn bind(&self, request: Bind) -> io::Result<(HubStatus, u64, String)> {
         let _operation = self.operations.lock().await;
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
@@ -234,6 +234,7 @@ impl Host {
             Ok::<_, io::Error>((lease, image, record))
         }).await.map_err(|_| io::Error::other("Hub image preparation stopped"))??;
         let image_prepare_ms = prepare_start.elapsed().as_millis() as u64;
+        let source_sha256 = image.source_sha256().to_owned();
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
         }
@@ -245,14 +246,18 @@ impl Host {
             self.manager.start(plan, lease, image, None, native_record.as_deref(), account_home).await?
         };
         *self.account_scope.lock().await = Some((status.generation, account_scope));
-        Ok((status, image_prepare_ms))
+        Ok((status, image_prepare_ms, source_sha256))
     }
 }
 
 async fn bind(State(host): State<Host>, Json(request): Json<Bind>) -> Response {
     // Client disconnect must not interrupt a partially launched process.
     match tokio::spawn(async move { host.bind(request).await }).await {
-        Ok(Ok((value, prepare_ms))) => reply(StatusCode::OK, snapshot_with_prepare(value, Some(prepare_ms))),
+        Ok(Ok((value, prepare_ms, source_sha256))) => {
+            let mut snapshot = snapshot_with_prepare(value, Some(prepare_ms));
+            snapshot["sourceSha256"] = json!(source_sha256);
+            reply(StatusCode::OK, snapshot)
+        },
         Ok(Err(error)) => failure(StatusCode::CONFLICT, &format!("Hub binding failed: {error}")),
         Err(_) => failure(StatusCode::INTERNAL_SERVER_ERROR, "Hub binding task aborted"),
     }

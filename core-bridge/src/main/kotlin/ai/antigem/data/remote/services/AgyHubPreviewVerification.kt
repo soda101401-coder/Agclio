@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  * A successful logged-out response is ready; a missing AuthResult is unknown.
  */
 object AgyHubPreviewVerification {
-    fun verify(endpoint: String, framedHeader: String, csrf: String): RuntimeBridgeHooks.AgyAuthObservation? {
+    fun verify(endpoint: String, framedHeader: String, csrf: String, includeAccountIdentity: Boolean = true): RuntimeBridgeHooks.AgyAuthObservation? {
         val hub = endpoint.toHttpUrl()
         require(hub.scheme == "http" && hub.host == "127.0.0.1" &&
             hub.username.isEmpty() && hub.password.isEmpty() &&
@@ -48,7 +48,7 @@ object AgyHubPreviewVerification {
                 GrpcClient.Builder().client(transport).baseUrl(hub.toString().trimEnd('/')).build()
             )
             val auth = client.GetAuthStatus().executeBlocking(GetAuthStatusRequest()).auth_result ?: return null
-            val identity = if (auth.has_valid_auth) {
+            val identity = if (auth.has_valid_auth && includeAccountIdentity) {
                 // Current account identity must come from the same native Hub,
                 // not an ambient login file or selected UI account.
                 runCatching {
