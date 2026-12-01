@@ -1664,13 +1664,27 @@ class AgyChatBackend(
             return
         }
 
+        val conv = _currentConversation.value ?: return
+        // Hub currently has one native service binding. Keep existing cascades
+        // on that binding, but do not create a new local cascade in the old guest.
+        if (!conv.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
+            !knownDaemonCascadeIds.contains(conv.id)) {
+            val hubRuntime = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value.runtimeId
+            val selectedRuntime = ai.antigem.data.local.RuntimeEnvironments.current(application).id
+            if (hubRuntime != selectedRuntime) {
+                android.widget.Toast.makeText(application,
+                    "AGY Hub 尚未连接所选运行环境；不会在其他环境创建新任务。",
+                    android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+        }
+
         val currentAtts = _attachments.value
         val finalPrompt = content.trim().ifBlank {
             if (currentAtts.any { it.isAudio }) "Voice note" else if (currentAtts.any { it.isImage }) "Image" else "Attachment"
         }
         _attachments.value = emptyList()
 
-        val conv = _currentConversation.value ?: return
         val userMsg = ChatMessage(
             conversationId = conv.id,
             role = MessageRole.USER,
