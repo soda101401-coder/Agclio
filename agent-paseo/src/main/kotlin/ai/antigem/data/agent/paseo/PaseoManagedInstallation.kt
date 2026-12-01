@@ -99,6 +99,7 @@ internal object PaseoManagedInstallation {
                         "PASEO_TEAM_ROOT" to runtimeRoot,
                         "PASEO_TEAM_HOME" to runtimeHome,
                         "PASEO_TEAM_REQUIRE_PTY" to "1",
+                        "PASEO_TEAM_ABI_FINGERPRINT" to fingerprint,
                         "npm_config_registry" to "https://registry.npmjs.org",
                         "npm_config_logs_dir" to runtimeRoot.trimEnd('/') + "/npm-logs",
                         "npm_config_logs_max" to "10",
@@ -118,8 +119,11 @@ internal object PaseoManagedInstallation {
             // Package retention is separate from installation/activation. An
             // unavailable cache must not turn a verified local install into a failure.
             val release = checkNotNull(resolve(root))
-            val packageDir = release.cli.parentFile.parentFile.parentFile.parentFile.parentFile
-            if (File(packageDir, "package-lock.json").isFile) {
+            val packageDir = File(runtimes, release.version)
+            val abiMarker = File(packageDir, ".agclio-npm-abi")
+            if (Files.isRegularFile(abiMarker.toPath(), NOFOLLOW_LINKS) &&
+                abiMarker.length() in 64L..65L && abiMarker.readText().trim() == fingerprint &&
+                Files.isRegularFile(File(packageDir, "package-lock.json").toPath(), NOFOLLOW_LINKS)) {
                 try {
                     SharedTools.retainServicePackage(context, "paseo", fingerprint, release.version, packageDir)
                     onOutput("Paseo: 完整 npm 发行包已保留在公共软件仓库")
@@ -128,7 +132,7 @@ internal object PaseoManagedInstallation {
                 } catch (failure: Exception) {
                     onOutput("Paseo: 本地安装已验证，整包缓存失败：${failure.message}")
                 }
-            } else onOutput("Paseo: 旧发行包缺少 package-lock.json，未纳入整包缓存")
+            } else onOutput("Paseo: 发行包缺少当前环境的 ABI 来源证明或锁文件，未纳入整包缓存")
         } finally {
             script.delete()
             if (Files.exists(candidate.toPath(), NOFOLLOW_LINKS)) candidate.deleteRecursively()
