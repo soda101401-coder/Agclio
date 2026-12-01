@@ -401,7 +401,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             listOfNotNull(group?.toModelQuota(modelId, pill))
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     /** Codex's plan limits as the model pill's quota (the account's limits apply to every model). */
-    private val codexQuotas: StateFlow<List<ModelQuota>> = combine(codexBackend.selectedModelId, codexBackend.rateLimits) { modelId, limits ->
+    private val codexQuotas: StateFlow<List<ModelQuota>> = combine(codexBackend.selectedModelId, codexBackend.chatRateLimits) { modelId, limits ->
         val primary = limits?.primary ?: return@combine emptyList()
         fun countdown(resetsAt: Long?): String? = resetsAt?.let { s ->
             val left = s * 1000 - System.currentTimeMillis()
