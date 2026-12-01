@@ -242,17 +242,14 @@ print_providers() {
   done < <(detect_providers)
 }
 
-init_config() {
-  mkdir -p "$team_home"
-  node - "$team_home/config.json" "$port" <<\JS
-const fs = require("node:fs");
-const file = process.argv[2];
-const listen = "127.0.0.1:" + process.argv[3];
-const config = {
-  version: 1,
-  daemon: { listen, relay: { enabled: false }, mcp: { enabled: true, injectIntoAgents: true } },
-  features: { webUi: { enabled: true }, voiceMode: { enabled: false } },
-};
+paseo_config() {
+  local bridge="${AGCLIO_PASEO_BRIDGE:-}"
+  if [[ -z "$bridge" ]]; then bridge="$(command -v agclio-local-bridge || true)"; fi
+  [[ -n "$bridge" && -x "$bridge" ]] || fail "缺少 Agclio Rust Bridge；请指定 AGCLIO_PASEO_BRIDGE"
+  "$bridge" paseo-config "$team_home" "$@"
+}
+
+init_config() { paseo_config init "$port"; };
 try {
   fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { flag: "wx", mode: 0o600 });
 } catch (e) {
@@ -266,14 +263,7 @@ if (actual.daemon?.listen !== listen || actual.daemon?.relay?.enabled !== false 
 JS
 }
 
-has_password() {
-  node - "$team_home/config.json" <<\JS
-const fs = require("node:fs");
-let ok = false;
-try {
-  const c = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-  ok = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(c?.daemon?.auth?.password ?? "");
-} catch {}
+has_password() { paseo_config has-password; } catch {}
 process.exit(ok ? 0 : 1);
 JS
 }
@@ -327,7 +317,8 @@ do_install() {
       # Only consume a private, unpublished candidate in this service root.
       stage="$PASEO_TEAM_IMPORT_DIR"
       [[ "$(dirname "$stage")" == "$root/runtimes" && "$(basename "$stage")" =~ ^\.restore-[a-f0-9-]{36}$ &&
-         -d "$stage" && ! -L "$stage" && -f "$stage/package-lock.json" && -f "$stage/.verified-install" ]] ||
+         -d "$stage" && ! -L "$stage" && -f "$stage/package-lock.json" && ! -L "$stage/package-lock.json" &&
+         -f "$stage/.verified-install" && ! -L "$stage/.verified-install" ]] ||
         fail "非法或不完整的 Paseo 导入候选目录"
       [[ -n "$fingerprint" && -f "$stage/.agclio-npm-abi" && ! -L "$stage/.agclio-npm-abi" &&
          "$(cat "$stage/.agclio-npm-abi")" == "$fingerprint" ]] || fail "导入发行包的 npm ABI 不匹配"
@@ -405,18 +396,15 @@ cmd_password() {
   if [[ -z "$pw" ]]; then
     fail "密码不能为空"
   fi
-  ( cd "$runtime" && PASEO_TEAM_PW="$pw" node --input-type=module -e '
+  printf '%s' "$pw" | (
+    cd "$runtime"
+    node --input-type=module -e '
 import fs from "node:fs";
 const auth = await import("@getpaseo/server/auth");
-const file = process.env.PASEO_HOME + "/config.json";
-const cfg = JSON.parse(fs.readFileSync(file, "utf8"));
-cfg.daemon = cfg.daemon || {};
-cfg.daemon.auth = Object.assign({}, cfg.daemon.auth, { password: await auth.hashDaemonPassword(process.env.PASEO_TEAM_PW) });
-const tmp = file + "." + process.pid + ".tmp";
-fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
-fs.renameSync(tmp, file);
-console.log("密码哈希已写入");
-' ) || fail "写入密码失败"
+const password = fs.readFileSync(0, "utf8");
+process.stdout.write(await auth.hashDaemonPassword(password));
+'
+  ) | paseo_config password-hash || fail "写入密码失败"
   info "密码已设置（绕过 set-password 的 TTY 要求）。若服务在跑，执行 paseo-team restart 生效。"
 }
 
@@ -484,20 +472,12 @@ cmd_providers() {
     if daemon_running; then fail "写入 provider 前请先 paseo-team stop"; fi
     init_config
     detect_providers >"$diagnostics/providers"
-    node - "$team_home/config.json" "$diagnostics/providers" <<\JS
-const fs = require("node:fs");
-const file = process.argv[2];
-const table = fs.readFileSync(process.argv[3], "utf8");
-const cfg = JSON.parse(fs.readFileSync(file, "utf8"));
-cfg.agents = cfg.agents || {};
-cfg.agents.providers = cfg.agents.providers || {};
-let n = 0;
-for (const line of table.split("\n")) {
-  const cols = line.split("\t");
-  if (cols.length < 3) continue;
-  if (cols[2] !== "found") continue;
-  cfg.agents.providers[cols[0]] = Object.assign({}, cfg.agents.providers[cols[0]], { command: [cols[1]] });
-  n++;
+    paseo_config providers "$diagnostics/providers"
+    info "执行 paseo-team start 后生效"
+  else
+    info "未写入。加 --write 可固定写入 agents.providers.<id>.command"
+    info "  作用：绕过 Paseo 的 /usr/bin/which 与 2 秒 --version 探测（手机冷启动常超 2s）"
+  fi
 }
 fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + "\n");
 console.log("已写入 " + n + " 条路径覆盖 → agents.providers.<id>.command");
@@ -512,11 +492,13 @@ JS
 cmd_profiles() {
   init_config
   if [[ "${1:-}" != "--write" ]]; then
-    node - "$team_home/config.json" <<\JS
-const fs = require("node:fs");
-const config = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-for (const p of config.daemon?.agentProfiles || []) {
-  console.log([p.id, p.name, p.provider, p.model || "(default)"].join("  |  "));
+    paseo_config profiles
+    info "导入岗位：paseo-team profiles --write /path/to/profiles.json（JSON 数组，模型须真实存在）"
+    return
+  fi
+  [[ $# -eq 2 && -f "$2" ]] || fail "请指定 JSON 文件：paseo-team profiles --write 文件.json"
+  if daemon_running; then fail "导入岗位前请先 paseo-team stop"; fi
+  paseo_config profiles "$2"
 }
 JS
     info "导入岗位：paseo-team profiles --write /path/to/profiles.json（JSON 数组，模型须真实存在）"

@@ -200,7 +200,13 @@ internal object TermuxBridgeAssets {
         val script = if (command != null) {
             val executable = RustLocalBridge.componentExecutable(context).absolutePath.replace("'", "'\\''")
             "#!/usr/bin/env bash\nexec '$executable' $command \"\$@\"\n"
-        } else context.assets.open("bin/$scriptName").bufferedReader().use { it.readText() }
+        } else {
+            val source = context.assets.open("bin/$scriptName").bufferedReader().use { it.readText() }
+            if (scriptName == "paseo-team") {
+                val executable = RustLocalBridge.componentExecutable(context).absolutePath.replace("'", "'\\''")
+                source.replaceFirst("\n", "\nexport AGCLIO_PASEO_BRIDGE='$executable'\n")
+            } else source
+        }
         val bash = File(target.parentFile, "bash").absolutePath
         val bytes = if (script.startsWith("#!/usr/bin/env bash\n")) {
             ("#!$bash\n" + script.substringAfter('\n')).toByteArray()

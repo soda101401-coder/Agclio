@@ -126,6 +126,18 @@ struct Ready {
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("paseo-config") {
+        match services::paseo_config::run(&args[1..]) {
+            Ok(true) => return Ok(()),
+            Ok(false) => std::process::exit(1),
+            Err(error) => {
+                eprintln!("Paseo config failed: {error}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+
 
     // Standalone component downloader / CLI installer / version repository subcommand.
     // Compatible with the legacy Go `component-tool` CLI contract.
