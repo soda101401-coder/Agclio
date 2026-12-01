@@ -1,6 +1,9 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsMaterialHost
+import ai.antigem.ui.designsystem.dsMaterialSource
+import androidx.compose.ui.layout.onSizeChanged
 
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
@@ -777,6 +780,8 @@ fun ChatScreen(
             } else null
         }
     }
+    var floatingTurnStatus by remember(currentConv?.id) { mutableStateOf<ai.antigem.domain.model.AgentRunSnapshot?>(null) }
+    var floatingStatusHeight by remember { mutableIntStateOf(0) }
     var pendingMessageAction by remember { mutableStateOf<PendingMessageAction?>(null) }
     // Project checkpoints: the open chat's restore points, the "go back" sheet, and the one-time "track this project?"
     val messageCheckpoints by viewModel.messageCheckpoints.collectAsState()
@@ -1748,17 +1753,37 @@ fun ChatScreen(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
-                ChatTimeline(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    viewModel = viewModel,
-                    listState = listState,
-                    emptyScrollState = emptyScrollState,
-                    inputState = inputState,
-                    state = timelineUiState,
-                    callbacks = timelineCallbacks
-                )
+                val overlayStatus = floatingTurnStatus?.takeIf {
+                    !isReadOnlyChat && slashTrigger == null && mentionTrigger == null
+                }
+                val overlayPadding = if (overlayStatus != null) {
+                    with(density) { floatingStatusHeight.toDp() }
+                } else 0.dp
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    // Isolate the timeline's capture from the floating status itself.
+                    DsMaterialHost {
+                        ChatTimeline(
+                            modifier = Modifier.matchParentSize().dsMaterialSource(overlayStatus != null),
+                            viewModel = viewModel,
+                            listState = listState,
+                            emptyScrollState = emptyScrollState,
+                            inputState = inputState,
+                            state = timelineUiState,
+                            callbacks = timelineCallbacks,
+                            bottomOverlayPadding = overlayPadding
+                        )
+                        overlayStatus?.let { snapshot ->
+                            ai.antigem.ui.components.TurnStatusPill(
+                                snapshot = snapshot,
+                                modifier = Modifier.align(Alignment.BottomStart)
+                                    .onSizeChanged { floatingStatusHeight = it.height }
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                onClick = composerCallbacks.onOpenChatTelemetry,
+                                floatingBackdrop = true
+                            )
+                        }
+                    }
+                }
                 ChatComposerArea(
                     viewModel = viewModel,
                     inputState = inputState,
@@ -1768,6 +1793,7 @@ fun ChatScreen(
                     callbacks = composerCallbacks,
                     composerWidthPx = composerWidthPx,
                     onComposerWidthChanged = { composerWidthPx = it },
+                    onTurnStatusChanged = { floatingTurnStatus = it },
                     workspacePicker = { close ->
                         ChatWorkspacePicker(
                             viewModel, currentConv, conversations, isAgyChat, isPaseoChat, cloudEnabled,
