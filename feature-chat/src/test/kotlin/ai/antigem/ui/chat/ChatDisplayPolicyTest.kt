@@ -1,0 +1,86 @@
+package ai.antigem.ui.chat
+
+import ai.antigem.domain.model.ChatDisplayMode
+import ai.antigem.domain.model.ChatDisplayPolicy
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.domain.model.ToolCall
+import ai.antigem.domain.model.ToolType
+import ai.antigem.ui.components.MarkdownBlock
+import org.junit.Assert.*
+import org.junit.Test
+
+class ChatDisplayPolicyTest {
+    private fun tool(index: Int, type: ToolType = ToolType.BASH, status: String = "SUCCESS") =
+        ChatFeedItem.AssistantBlock(
+            messageId = "reply", blockIndex = index,
+            block = MarkdownBlock.AgentTool(ToolCall(
+                id = "tool-$index", name = if (type == ToolType.SYSTEM_NOTIFICATION) "system_notice" else "tool",
+                toolType = type, command = "command-$index", status = status, output = "output-$index"
+            )),
+            isFirst = index == 0, isLast = false
+        )
+
+    private fun display(items: List<ChatFeedItem>, mode: ChatDisplayMode, streaming: Boolean = false,
+                        expanded: Set<String> = emptySet(), policy: ChatDisplayPolicy = ChatDisplayPolicy.forMode(mode)) =
+        applyDisplayPolicyAndFolding(items, if (streaming) setOf("reply") else emptySet(), policy, expanded)
+
+    @Test
+    fun liveAndCompletedProcessKeepSameDisclosureKey() {
+        val thought = ChatFeedItem.AssistantThinking("reply", "thinking", 100L, false)
+        val running = tool(0, status = "RUNNING")
+        val notice = tool(1, ToolType.SYSTEM_NOTIFICATION)
+        val live = display(listOf(thought, running, notice), ChatDisplayMode.STANDARD, true)
+        val group = live.single() as ChatFeedItem.CompletedTools
+        assertTrue(group.isRunning)
+        assertEquals(3, group.count)
+        assertEquals(1, group.thinkingCount)
+        assertEquals(1, group.noticeCount)
+        assertEquals(1, group.categoryCounts.sumOf { it.count })
+        val completed = display(listOf(thought, tool(0), notice), ChatDisplayMode.STANDARD)
+        val finished = completed.single() as ChatFeedItem.CompletedTools
+        assertEquals(group.key, finished.key)
+        assertFalse(finished.isRunning)
+        val expanded = display(listOf(thought, tool(0), notice), ChatDisplayMode.STANDARD, expanded = setOf(group.firstBlockKey))
+        assertEquals(listOf(thought, tool(0), notice), expanded.drop(1))
+    }
+
+    @Test
+    fun routineNotificationIsNotAStandaloneSystemCard() {
+        val notice = tool(0, ToolType.SYSTEM_NOTIFICATION)
+        for (mode in listOf(ChatDisplayMode.CONCISE, ChatDisplayMode.STANDARD)) {
+            val result = display(listOf(notice), mode)
+            assertTrue(result.single() is ChatFeedItem.CompletedTools)
+        }
+        assertEquals(listOf(notice), display(listOf(notice), ChatDisplayMode.DETAILED))
+        val hidden = ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD).copy(showToolCalls = false)
+        assertTrue(display(listOf(notice), ChatDisplayMode.STANDARD, policy = hidden).isEmpty())
+    }
+
+    @Test
+    fun approvalFailureAndFinalTextRemainDirectlyVisible() {
+        val approval = tool(1, status = "PENDING_APPROVAL")
+        val failure = tool(2, status = "FAILED")
+        val image = tool(3, ToolType.GENERATE_IMAGE)
+        val text = ChatFeedItem.AssistantBlock("reply", 4, MarkdownBlock.Paragraph("Final answer"), false, true)
+        val input = listOf(tool(0), approval, failure, image, text)
+        val result = display(input, ChatDisplayMode.CONCISE, streaming = true)
+        assertTrue(result.first() is ChatFeedItem.CompletedTools)
+        assertEquals(listOf(approval, failure, image, text), result.drop(1))
+    }
+
+    @Test
+    fun structuredFailedNoticeDoesNotLoseItsStatus() {
+        val message = ChatMessage(id = "reply", conversationId = "conversation", role = MessageRole.ASSISTANT,
+            content = "", structuredBlocks = listOf(StructuredBlock.SystemNotice(
+                id = "notice", status = ExecutionState.FAILED, content = "CI failed"
+            )))
+        val items = ChatFeedCache.getOrParse(message)
+        val result = display(items, ChatDisplayMode.CONCISE)
+        val notice = result.filterIsInstance<ChatFeedItem.AssistantBlock>().single()
+        assertEquals("FAILED", (notice.block as MarkdownBlock.AgentTool).toolCall.status)
+        assertFalse(result.any { it is ChatFeedItem.CompletedTools })
+    }
+}
