@@ -815,7 +815,9 @@ object LinuxEnvironmentManager {
         val lease = if (availability.rootfsInstalled) LinuxEnvironmentLease.use(context, distro) else null
         return try {
             LinuxPreparationGate.withLock(context, distro) {
-            LinuxExecutorSelector.select(availability, preference, requirements) { executor ->
+            val nativeTools = NativeToolPackages.verifiedGuestTools(root, distro)
+            val mappedRequirements = requirements.copy(sharedTools = requirements.sharedTools - nativeTools.keys)
+            LinuxExecutorSelector.select(availability, preference, mappedRequirements) { executor ->
             var hostReady: Boolean? = null
             try {
                 if (LinuxSystemBindings.hardlinkMetadata(root) != LinuxSystemBindings.HardlinkMetadata.CLEAR)
@@ -902,7 +904,7 @@ object LinuxEnvironmentManager {
                 LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.PROBE_FAILED,
                     detail = LinuxCompatibility.failureDetail(if (hostReady == true) "Guest preflight" else "Host preflight", failure).take(1024), hostReady = hostReady)
             }
-        }.also { selection ->
+        }.copy(requirements = requirements).also { selection ->
             runCatching { writeEnvProfile(context, distro, selection) }
         }
             }
@@ -1054,8 +1056,8 @@ object LinuxEnvironmentManager {
             val hardlinkState = LinuxCompatibility.hardlinkState(metadata,
                 LinuxCompatibility.prootCapabilities(context, root, executor, loader))
             android.util.Log.i("LinuxEnvironmentManager", "PRoot hardlink state: $hardlinkState")
-            val nodeEnvironment = tools.privateTools[SharedTool.NODE]?.let { guest ->
-                val binary = "$guest/bin/node"
+            val nodeBinary = tools.nativeTools[SharedTool.NODE] ?: tools.privateTools[SharedTool.NODE]?.let { "$it/bin/node" }
+            val nodeEnvironment = nodeBinary?.let { binary ->
                 LinuxCompatibility.nodeEnvironment(context, root, executor, File(root, binary.removePrefix("/")), binary,
                     mode, SharedTool.NODE in requirements.sharedTools, distro = distro) { probe, flags ->
                     prootPlan(context, root, probe, "", projects, identity.getValue("HOME"), identity + flags, compatibility, distro.libc)
@@ -1082,12 +1084,15 @@ object LinuxEnvironmentManager {
                 AndroidHostRuntime.environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
         }
         val node = tools.mounts.firstOrNull { it.guest == tools.guestRoot(SharedTool.NODE) }
-        val nodeEnvironment = node?.let {
-            LinuxCompatibility.nodeEnvironment(context, root, crest, File(it.source, "bin/node"), "${it.guest}/bin/node",
+        val nativeNode = tools.nativeTools[SharedTool.NODE]
+        val nodeSource = nativeNode?.let { File(root, it.removePrefix("/")) } ?: node?.let { File(it.source, "bin/node") }
+        val nodePath = nativeNode ?: node?.let { "${it.guest}/bin/node" }
+        val nodeEnvironment = if (nodeSource != null && nodePath != null) {
+            LinuxCompatibility.nodeEnvironment(context, root, crest, nodeSource, nodePath,
                 mode, SharedTool.NODE in requirements.sharedTools, distro = distro) { probe, flags ->
                 crestPlan(probe, guestEnv + flags, "/root", "")
             }
-        }.orEmpty()
+        } else emptyMap()
         crestPlan(command, guestEnv + nodeEnvironment + request.environment, guestCwd, workspace)
     }
 }
