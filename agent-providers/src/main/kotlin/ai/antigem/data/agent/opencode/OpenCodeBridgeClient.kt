@@ -368,12 +368,15 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val native = usesRustRuntime()
         val context = if (native) nativeContext() else null
         val runtimeId = sessionRuntimeId(sessionId)
+        check(!native || sessionId == null || runtimeId != null) {
+            "OpenCode 会话所属运行环境尚未确认，请刷新原生会话列表后重试。"
+        }
         val connection = context?.let {
             if (runtimeId != null) RustOpenCodeRuntime.bindForRuntime(it, runtimeId)
             else RustOpenCodeRuntime.activeConnection(it)
         }
         McpLocation(directory, connection?.host?.baseUrl ?: AuthPreferences.currentBridgeHttpUrl.trimEnd('/'), native,
-            connection?.runtimeId ?: context?.let { ai.antigem.data.local.RuntimeEnvironments.current(it).id },
+            connection?.runtimeId ?: runtimeId ?: context?.let { ai.antigem.data.local.RuntimeEnvironments.current(it).id },
             connection)
     }
 
@@ -475,6 +478,12 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val segments = target.pathSegments
         val sessionId = segments.getOrNull(4)?.takeIf { segments.getOrNull(3) == "session" }
         val runtimeId = if (native) sessionRuntimeId(sessionId) else null
+        // A scoped read may discover a session from that server's authenticated list.
+        // An unscoped session operation must never start the currently selected guest.
+        check(!native || sessionId == null || sessionId == "active" || runtimeId != null ||
+            (location != null && method == "GET")) {
+            "OpenCode 会话所属运行环境尚未确认，请刷新原生会话列表后重试。"
+        }
         check(runtimeId == null || location == null || location.runtimeId == runtimeId) {
             "OpenCode 会话所属的运行环境与请求绑定不一致。"
         }
