@@ -868,6 +868,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     it.agent == AgentKind.CLAUDE -> runCatching {
                         ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(app, it.id)
                     }.getOrElse { "" } // Ambiguous/unavailable ownership must not become the default.
+                    it.agent == AgentKind.AGY -> agyBackend.nativeRuntimeId(it.id)
                     else -> null
                 }
             }
@@ -1278,7 +1279,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             conversation.agent == AgentKind.CLAUDE -> runCatching {
                 ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(app, conversation.id)
             }.getOrNull()
-            else -> ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value.runtimeId
+            else -> agyBackend.nativeRuntimeId(conversation.id)
         } ?: return null
         return checkpoints.storageScope(runtimeId).takeIf {
             ai.antigem.data.local.RustPublicServices.isPersistenceScopeCurrent(it)
