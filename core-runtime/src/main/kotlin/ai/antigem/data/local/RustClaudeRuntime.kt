@@ -486,18 +486,39 @@ object RustClaudeRuntime {
         }
     }
 
+    /** Enumerate the authenticated native catalogs of installed supported runtimes.
+     * Failure must not replace a previously visible conversation list with a partial one. */
+    suspend fun historyList(): String? = withContext(Dispatchers.IO) {
+        val context = app ?: return@withContext null
+        if (AuthPreferences.isRemoteEndpoint()) return@withContext null
+        val runtimes = supportedRuntimes(context).filter { it.isInstalled }
+        check(runtimes.isNotEmpty()) { "Claude 运行环境不可用。" }
+        val rows = linkedMapOf<String, JSONObject>()
+        for (runtime in runtimes) {
+            val catalog = JSONObject(checkNotNull(manage("history-list", targetRuntimeId = runtime.id)))
+            check(catalog.optBoolean("success", true)) { "Claude 会话目录读取失败。" }
+            val sessions = catalog.getJSONArray("sessions")
+            for (i in 0 until sessions.length()) {
+                val row = sessions.getJSONObject(i)
+                val id = row.getString("id")
+                check(rows.put(id, row) == null) { "Claude 会话在多个环境中存在，无法确认唯一归属。" }
+            }
+        }
+        JSONObject().put("success", true).put("sessions", JSONArray(rows.values.toList())).toString()
+    }
+
     /**
      * Existing management pages use the existing Rust control/storage routes.
      * Null means the local Rust runtime is not selected, never a failed write.
      */
-    suspend fun manage(operation: String, cwd: String? = null, args: JSONObject = JSONObject()): String? =
+    suspend fun manage(operation: String, cwd: String? = null, args: JSONObject = JSONObject(), targetRuntimeId: String? = null): String? =
         withContext(Dispatchers.IO) {
             val context = app ?: return@withContext null
             if (AuthPreferences.isRemoteEndpoint()) return@withContext null
             val sessionOperation = operation in setOf("offline-history", "rename", "delete", "fork", "rewind", "archive")
             val origin = if (sessionOperation) sessionRuntime(context, args.getString("id"))
                 ?: error("Claude 会话所属运行环境尚未确认，请刷新会话列表。")
-                else selected(context) ?: error("Claude 运行环境不可用。")
+                else selected(context, targetRuntimeId) ?: error("Claude 运行环境不可用。")
             gate.withLock {
                 val runtime = selected(context, origin.id) ?: error("Claude 运行环境不可用。")
                 // Fresh guest admission may require an exclusive maintenance
@@ -724,7 +745,10 @@ object RustClaudeRuntime {
                     }
                     "history-list" -> host.call("/api/local/claude/history/list", configBody).also { catalog ->
                         val rows = catalog.getJSONArray("sessions")
-                        val edit = ownerPrefs(context, runtime).edit()
+                        val prefs = ownerPrefs(context, runtime)
+                        val edit = prefs.edit()
+                        // Only remove catalog-derived observations; never discard claimed ownership.
+                        prefs.all.keys.filter { it.startsWith("listed:") }.forEach { edit.remove(it) }
                         for (i in 0 until rows.length()) {
                             val id = rows.getJSONObject(i).getString("id")
                             edit.putBoolean("listed:$id", true)
