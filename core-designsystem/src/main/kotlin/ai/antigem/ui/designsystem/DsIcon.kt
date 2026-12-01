@@ -149,7 +149,7 @@ object DsRoundedIcons {
     val More by lazy { outline("More", "", dot = "M13.65 5.5A1.65 1.65 0 1 1 10.35 5.5A1.65 1.65 0 1 1 13.65 5.5Z M13.65 12A1.65 1.65 0 1 1 10.35 12A1.65 1.65 0 1 1 13.65 12Z M13.65 18.5A1.65 1.65 0 1 1 10.35 18.5A1.65 1.65 0 1 1 13.65 18.5Z") }
     val MoreHorizontal by lazy { outline("MoreHorizontal", "", dot = "M7.15 12A1.65 1.65 0 1 1 3.85 12A1.65 1.65 0 1 1 7.15 12Z M13.65 12A1.65 1.65 0 1 1 10.35 12A1.65 1.65 0 1 1 13.65 12Z M20.15 12A1.65 1.65 0 1 1 16.85 12A1.65 1.65 0 1 1 20.15 12Z") }
 
-    // V2 supplemental icons — approved geometry in docs/ui-list-controls.md.
+    // V2 supplemental icons — approved geometry in docs/ui-design-system-v1.md.
     val Storage by lazy { outline("Storage", "M7 4H17Q18.5 4 19.2 5.6L21.2 12Q21.5 13 21.5 14V17.5Q21.5 20 19 20H5Q2.5 20 2.5 17.5V14Q2.5 13 2.8 12L4.8 5.6Q5.5 4 7 4ZM3 13H21", dot = "M18.55 16.5A1.05 1.05 0 1 1 16.45 16.5A1.05 1.05 0 1 1 18.55 16.5Z") }
     val SdCard by lazy { outline("SdCard", "M11 3H18Q20 3 20 5V19Q20 21 18 21H6Q4 21 4 19V11ZM12 6V9M16 6V9") }
     val Package by lazy { outline("Package", "M7 3H17Q20 3 20 6V18Q20 21 17 21H7Q4 21 4 18V6Q4 3 7 3ZM12 3V13M9.5 13H14.5") }
