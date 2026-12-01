@@ -105,34 +105,34 @@ fun AttachmentSelectorBottomSheet(
                 backdrop = true
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (showCamera) AttachmentAction(stringResource(R.string.agclio_attachment_menu_camera), DsRoundedIcons.Camera, afterClose == null) { close { onTakePhoto() } }
-                AttachmentAction(stringResource(R.string.agclio_attachment_menu_gallery), DsRoundedIcons.Image, afterClose == null) { close { onPickImage() } }
-                AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
-                if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
-                if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
-                    onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null) {
-                    DsHairlineDivider(modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs))
-                }
-                if (onOpenSkills != null) {
-                    AttachmentAction(stringResource(R.string.agclio_attachment_menu_skills), DsRoundedIcons.Skills, afterClose == null) { close { onOpenSkills() } }
-                }
-                if (onOpenMcp != null) {
-                    AttachmentAction("MCP", DsRoundedIcons.Mcp, afterClose == null) { close { onOpenMcp() } }
-                }
-                if (onOpenCodexGoal != null) {
-                    AttachmentAction("持续目标", DsRoundedIcons.Lightbulb, afterClose == null) { close { onOpenCodexGoal() } }
-                }
-                if (onOpenCodexBackgroundTerminals != null) {
-                    AttachmentAction("后台终端", DsRoundedIcons.Terminal, afterClose == null) { close { onOpenCodexBackgroundTerminals() } }
-                }
-                if (onOpenNativeChildren != null) {
-                    AttachmentAction("子 Agent", DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }
-                }
-                if (onOpenNativeCli != null) {
-                    AttachmentAction(stringResource(R.string.agclio_session_native_cli), DsRoundedIcons.Terminal, afterClose == null) {
-                        close { onOpenNativeCli() }
+                    if (showCamera) AttachmentAction(stringResource(R.string.agclio_attachment_menu_camera), DsRoundedIcons.Camera, afterClose == null) { close { onTakePhoto() } }
+                    AttachmentAction(stringResource(R.string.agclio_attachment_menu_gallery), DsRoundedIcons.Image, afterClose == null) { close { onPickImage() } }
+                    AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
+                    if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
+                    if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
+                        onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null) {
+                        DsHairlineDivider(modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs))
                     }
-                }
+                    if (onOpenSkills != null) {
+                        AttachmentAction(stringResource(R.string.agclio_attachment_menu_skills), DsRoundedIcons.Skills, afterClose == null) { close { onOpenSkills() } }
+                    }
+                    if (onOpenMcp != null) {
+                        AttachmentAction("MCP", DsRoundedIcons.Mcp, afterClose == null) { close { onOpenMcp() } }
+                    }
+                    if (onOpenCodexGoal != null) {
+                        AttachmentAction("持续目标", DsRoundedIcons.Lightbulb, afterClose == null) { close { onOpenCodexGoal() } }
+                    }
+                    if (onOpenCodexBackgroundTerminals != null) {
+                        AttachmentAction("后台终端", DsRoundedIcons.Terminal, afterClose == null) { close { onOpenCodexBackgroundTerminals() } }
+                    }
+                    if (onOpenNativeChildren != null) {
+                        AttachmentAction("子 Agent", DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }
+                    }
+                    if (onOpenNativeCli != null) {
+                        AttachmentAction(stringResource(R.string.agclio_session_native_cli), DsRoundedIcons.Terminal, afterClose == null) {
+                            close { onOpenNativeCli() }
+                        }
+                    }
                 }
             }
         }
