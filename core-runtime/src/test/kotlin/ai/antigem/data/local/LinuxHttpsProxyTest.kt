@@ -58,10 +58,54 @@ class LinuxHttpsProxyTest {
         }
     }
 
+    @Test fun authenticatedSocksConnectUsesRemoteNameResolution() {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { origin ->
+            origin.soTimeout = 5000
+            val echo = Thread {
+                origin.accept().use { peer ->
+                    peer.soTimeout = 5000
+                    peer.getOutputStream().write(peer.getInputStream().read())
+                }
+            }.apply { isDaemon = true; start() }
+            LinuxHttpsProxy.start().use { proxy ->
+                val uri = URI(proxy.endpoint)
+                fun open() = Socket("127.0.0.1", uri.port).apply { soTimeout = 5000 }
+                open().use { denied ->
+                    denied.getOutputStream().write(byteArrayOf(5, 1, 0))
+                    assertEquals(5, denied.getInputStream().read())
+                    assertEquals(255, denied.getInputStream().read())
+                }
+                open().use { allowed ->
+                    val input = java.io.DataInputStream(allowed.getInputStream())
+                    val output = allowed.getOutputStream()
+                    output.write(byteArrayOf(5, 1, 2))
+                    assertEquals(5, input.readUnsignedByte())
+                    assertEquals(2, input.readUnsignedByte())
+                    val user = uri.userInfo.substringBefore(':').toByteArray()
+                    val password = uri.userInfo.substringAfter(':').toByteArray()
+                    output.write(byteArrayOf(1, user.size.toByte()) + user + byteArrayOf(password.size.toByte()) + password)
+                    assertEquals(1, input.readUnsignedByte())
+                    assertEquals(0, input.readUnsignedByte())
+                    val domain = "localhost".toByteArray()
+                    output.write(byteArrayOf(5, 1, 0, 3, domain.size.toByte()) + domain +
+                        byteArrayOf((origin.localPort ushr 8).toByte(), origin.localPort.toByte()))
+                    val reply = ByteArray(10).also(input::readFully)
+                    assertEquals(0, reply[1].toInt())
+                    output.write(42)
+                    assertEquals(42, input.readUnsignedByte())
+                }
+            }
+            echo.join(5000)
+            assertFalse(echo.isAlive)
+        }
+    }
+
     @Test fun proxyDefaultsDoNotReplaceExplicitProxyOrLocalExclusions() {
         val defaults = LinuxHttpsProxy.environment("http://proxy", emptyMap())
         assertEquals("http://proxy", defaults["HTTPS_PROXY"])
         assertEquals(defaults["HTTPS_PROXY"], defaults["https_proxy"])
+        assertEquals("socks5h://proxy", defaults["ALL_PROXY"])
+        assertEquals(defaults["ALL_PROXY"], defaults["AGCLIO_APT_PROXY"])
         assertTrue(defaults.getValue("NO_PROXY").contains("127.0.0.1"))
         assertEquals("1", defaults["NODE_USE_ENV_PROXY"])
         assertEquals("0", LinuxHttpsProxy.environment("http://proxy", mapOf("NODE_USE_ENV_PROXY" to "0"))["NODE_USE_ENV_PROXY"])

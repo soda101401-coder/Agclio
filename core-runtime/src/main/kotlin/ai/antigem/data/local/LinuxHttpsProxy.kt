@@ -3,6 +3,7 @@ package ai.antigem.data.local
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
+import java.io.DataInputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -17,7 +18,7 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Android-side HTTPS CONNECT transport for Linux programs. The host resolves names
+ * Android-side HTTPS CONNECT and SOCKS5 CONNECT transport for Linux programs. The host resolves names
  * with the normal Android resolver and never terminates TLS. A per-service credential
  * restricts access to app-owned launches; no provider secrets are inspected or logged.
  */
@@ -27,6 +28,7 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
     private val authorization = Base64.getEncoder().encodeToString("agclio:$secret".toByteArray())
     val endpoint = "http://agclio:$secret@127.0.0.1:${listener.localPort}"
     private val closed = AtomicBoolean(false)
+    val isAlive: Boolean get() = !closed.get() && !listener.isClosed && acceptThread.isAlive
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val slots = Semaphore(32)
     private val workers = Executors.newFixedThreadPool(64) { task ->
@@ -107,6 +109,16 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
         try {
             client.soTimeout = 10_000
             val input = BufferedInputStream(client.getInputStream())
+            input.mark(1)
+            val first = input.read()
+            if (first < 0) return
+            input.reset()
+            if (first == 5) {
+                val remote = openSocks(client, DataInputStream(input)) ?: return
+                upstream = remote
+                tunnel(client, input, remote)
+                return
+            }
             val header = readHeader(input) ?: return
             val lines = header.split("\r\n")
             val request = lines.first().split(' ')
@@ -136,8 +148,56 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
                 }
             upstream = remote
             reply(client, "200 Connection Established")
-            client.soTimeout = 0
-            val downstream = workers.submit {
+            tunnel(client, input, remote)
+        } catch (_: Exception) {
+            // Do not log target URLs, proxy credentials or tunnel contents.
+        } finally {
+            upstream?.let(::release)
+        }
+    }
+
+    /** RFC 1928/1929: authenticated TCP CONNECT only, domain lookup on Android. */
+    private fun openSocks(client: Socket, input: DataInputStream): Socket? {
+        val output = client.getOutputStream()
+        fun send(vararg bytes: Int) {
+            output.write(bytes.map { it.toByte() }.toByteArray())
+            output.flush()
+        }
+        fun readBytes(size: Int) = ByteArray(size).also(input::readFully)
+        if (input.readUnsignedByte() != 5) return null
+        val methods = readBytes(input.readUnsignedByte())
+        if (2.toByte() !in methods) { send(5, 255); return null }
+        send(5, 2)
+        if (input.readUnsignedByte() != 1) return null
+        val user = readBytes(input.readUnsignedByte())
+        val password = readBytes(input.readUnsignedByte())
+        val authenticated = MessageDigest.isEqual(user, "agclio".toByteArray()) and
+            MessageDigest.isEqual(password, secret.toByteArray())
+        send(1, if (authenticated) 0 else 1)
+        if (!authenticated) return null
+        fun result(code: Int) = send(5, code, 0, 1, 0, 0, 0, 0, 0, 0)
+        if (input.readUnsignedByte() != 5) return null
+        val command = input.readUnsignedByte()
+        if (input.readUnsignedByte() != 0) return null
+        if (command != 1) { result(7); return null }
+        val host = when (input.readUnsignedByte()) {
+            1 -> InetAddress.getByAddress(readBytes(4)).hostAddress
+            3 -> readBytes(input.readUnsignedByte()).toString(Charsets.US_ASCII)
+            4 -> InetAddress.getByAddress(readBytes(16)).hostAddress
+            else -> { result(8); return null }
+        }
+        val port = input.readUnsignedShort()
+        if (host.isNullOrBlank() || host.any { it.isISOControl() || it.isWhitespace() } || port == 0) {
+            result(8); return null
+        }
+        val remote = try { connect(host, port) } catch (_: Exception) { result(4); return null }
+        try { result(0) } catch (failure: Exception) { release(remote); throw failure }
+        return remote
+    }
+
+    private fun tunnel(client: Socket, input: BufferedInputStream, remote: Socket) {
+        client.soTimeout = 0
+        val downstream = workers.submit {
                 try {
                     remote.getInputStream().copyTo(client.getOutputStream())
                     client.shutdownOutput()
@@ -154,11 +214,6 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
                 release(client)
                 release(remote)
             }
-        } catch (_: Exception) {
-            // Do not log target URLs, proxy credentials or tunnel contents.
-        } finally {
-            upstream?.let(::release)
-        }
     }
 
     override fun close() {
@@ -187,7 +242,9 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
                 }) return emptyMap()
             val exclusions = overrides.entries.firstOrNull { it.key.equals("NO_PROXY", true) }?.value
                 ?: "localhost,127.0.0.1,::1"
+            val socks = "socks5h://" + endpoint.removePrefix("http://")
             return mapOf("HTTPS_PROXY" to endpoint, "https_proxy" to endpoint,
+                "ALL_PROXY" to socks, "all_proxy" to socks, "AGCLIO_APT_PROXY" to socks,
                 "NO_PROXY" to exclusions, "no_proxy" to exclusions,
                 "NODE_USE_ENV_PROXY" to (overrides["NODE_USE_ENV_PROXY"] ?: "1"))
         }

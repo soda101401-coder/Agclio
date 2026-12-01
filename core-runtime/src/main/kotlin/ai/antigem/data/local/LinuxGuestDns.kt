@@ -219,7 +219,11 @@ internal object LinuxGuestDns {
         val state = prepare(context, distro)
         if (!systemHttpsEnabled(context, distro, state)) return@synchronized null
         // Failure must not prevent launching offline tools or shells.
-        val proxy = httpsProxy ?: try { LinuxHttpsProxy.start().also { httpsProxy = it } }
+        val proxy = httpsProxy?.takeIf { it.isAlive } ?: try {
+                httpsProxy?.close()
+                httpsProxy = null
+                LinuxHttpsProxy.start().also { httpsProxy = it }
+            }
             catch (error: Exception) {
                 Log.w("LinuxGuestDns", "Android HTTPS transport unavailable: " + error.javaClass.simpleName)
                 return@synchronized null

@@ -89,7 +89,9 @@ object LinuxSystemManagement {
 
     internal fun packageCommand(distro: LinuxTerminalRuntime, action: Action, value: String): String {
         val argv = mutationArgv(distro, action, value)
-        val prefix = "export LC_ALL=C DEBIAN_FRONTEND=noninteractive; "
+        val prefix = "export LC_ALL=C DEBIAN_FRONTEND=noninteractive; " +
+            "if [ -n \"\$AGCLIO_APT_PROXY\" ] && [ -z \"\$http_proxy\" ] && [ -z \"\$HTTP_PROXY\" ]; then " +
+            "export http_proxy=\"\$AGCLIO_APT_PROXY\"; fi; "
         // APT's fallback pattern matching must not turn a missing exact name
         // into a different package. Resolve a real binary package first.
         val check = if (action in setOf(Action.INSTALL, Action.UPGRADE_ONE, Action.REMOVE)) {
