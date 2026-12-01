@@ -1929,19 +1929,12 @@ $builtInCase            |    *)
                 previousRuntime.identity.type != RuntimeEnvironmentType.TERMUX
             suspend fun selectTermux() {
                 check(!AuthPreferences.isRemoteEndpoint()) { "Remote connection selected during installation" }
-                if (previousRuntime is RuntimeEnvironment.Ubuntu && previousRuntime.install != null) {
-                    val stopped = ai.antigem.data.local.chroot.ChrootManager.stopBridge(appContext, previousRuntime.install)
-                    check(stopped.ok) { stopped.message() }
-                }
                 ai.antigem.data.local.chroot.ChrootManager.useTermux(appContext)
                 authPreferences.setLocalToolsEnabled(true)
                 authPreferences.setTerminalToolEnabled(true)
             }
             if (switchingLocalRuntime) {
                 LocalServerManager.applyLocalRuntimeSelection(appContext) { selectTermux() }
-                LocalTerminalManager.sessions.value
-                    .filter { !it.isSsh && it.runtime?.identity == previousRuntime.identity }
-                    .forEach { LocalTerminalManager.closeSession(it.id) }
             } else if (!AuthPreferences.isRemoteEndpoint()) {
                 selectTermux()
             }
@@ -1954,11 +1947,7 @@ $builtInCase            |    *)
             updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_installed), appContext.getString(R.string.notification_rootfs_installed_description), 100, ongoing = false, force = true)
             log("✅ Local environment ready and verified! Total space: ${getFormattedDiskSpace(appContext)}")
             if (!AuthPreferences.isRemoteEndpoint()) {
-                if (switchingLocalRuntime && ai.antigem.data.agent.AgentPreferences.hasChosenSync(appContext)) {
-                    LocalServerManager.startServer(appContext, forceRestart = true)
-                } else {
-                    LocalServerManager.autoStartOnAppLaunch(appContext)
-                }
+                if (!switchingLocalRuntime) LocalServerManager.autoStartOnAppLaunch(appContext)
             }
             return@withContext true
 

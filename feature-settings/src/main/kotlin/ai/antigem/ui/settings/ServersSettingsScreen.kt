@@ -773,13 +773,7 @@ internal fun ServersSubScreen(
                     }
                     }
                     if (switchingLocalRuntime) {
-                        val previousRuntime = RuntimeEnvironments.current(context).identity
                         LocalServerManager.applyLocalRuntimeSelection(context) { applySettings() }
-                        if (AuthPreferences.currentRemoteMode || RuntimeEnvironments.current(context).identity != previousRuntime) {
-                            ai.antigem.data.local.LocalTerminalManager.sessions.value
-                                .filter { !it.isSsh && it.runtime?.identity == previousRuntime }
-                                .forEach { ai.antigem.data.local.LocalTerminalManager.closeSession(it.id) }
-                        }
                     } else applySettings()
                     savedSnapshot = snapshot()
                     saveFeedback = if (switchingLocalRuntime) "运行环境已保存并正在重新绑定本地服务。"
