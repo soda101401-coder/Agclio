@@ -261,7 +261,8 @@ class AgyProjectService {
                     val sandbox = settings?.sandbox_mode
 
                     val isInheriting = settings == null || (
-                            autoExec == null && fileAccess == null && artifactReview == null && sandbox == null
+                            autoExec == null && fileAccess == null && artifactReview == null && sandbox != true &&
+                                settings.permission_preset == AgentPermissionPreset.AGENT_PERMISSION_PRESET_UNSPECIFIED
                             )
 
                     ProjectItem(
@@ -307,7 +308,13 @@ class AgyProjectService {
             val old = project.settings
             val changed = autoExecutionPolicy != null || fileAccessPolicy != null || artifactReviewMode != null || sandboxMode != null
             val settings = when {
-                inheritGlobal -> null
+                inheritGlobal -> old?.copy(
+                    auto_execution_policy = CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED,
+                    file_access_policy = AgentSettingPolicy.AGENT_SETTING_POLICY_UNSPECIFIED,
+                    artifact_review_mode = ArtifactReviewMode.ARTIFACT_REVIEW_MODE_UNSPECIFIED,
+                    sandbox_mode = false,
+                    permission_preset = AgentPermissionPreset.AGENT_PERMISSION_PRESET_UNSPECIFIED
+                )?.takeUnless { it == ProjectSettings() }
                 !changed -> old
                 else -> (old ?: ProjectSettings()).copy(
                     auto_execution_policy = autoExecutionPolicy?.let { enumValueOf<CascadeCommandsAutoExecution>(it) }
@@ -329,10 +336,4 @@ class AgyProjectService {
         }
     }
 
-    private inline fun <reified T : Enum<T>> safeValueOf(name: String): T? =
-        try {
-            enumValueOf<T>(name)
-        } catch (_: Exception) {
-            null
-        }
 }
