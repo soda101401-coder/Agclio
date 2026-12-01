@@ -1,5 +1,7 @@
 package ai.antigem.data.agent.opencode
 
+import ai.antigem.data.preferences.AuthPreferences
+
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
