@@ -859,6 +859,69 @@ object SharedTools {
         }
     }
 
+    /**
+     * Complete service packages use the same repository, safe whole-tree
+     * copy and content identity as CLI packages. The caller supplies an exact
+     * runtime compatibility fingerprint and must validate execution before
+     * publishing the imported generation in its service environment.
+     * Neither service state nor credentials belong in this interface.
+     */
+    private fun servicePackageTarget(context: Context, service: String, fingerprint: String, version: String): File {
+        require(segment.matches(service) && segment.matches(version) &&
+            fingerprint.matches(Regex("[a-f0-9]{64}")))
+        val repository = File(context.filesDir.canonicalFile, "components")
+        val release = File(repository, "$service/npm-$fingerprint/$version")
+        require(release.canonicalFile == release.absoluteFile)
+        return release
+    }
+
+    fun restoreServicePackage(context: Context, service: String, fingerprint: String,
+        version: String, candidate: File): Boolean {
+        val release = servicePackageTarget(context, service, fingerprint, version)
+        val marker = File(release, ".agclio-source-sha256")
+        if (!Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) ||
+            marker.length() !in 64L..65L) return false
+        val digest = marker.readText().trim()
+        if (!digest.matches(Regex("[a-f0-9]{64}")) || packageDigest(release) != digest) return false
+        copyDirectoryClean(release, candidate)
+        try {
+            check(packageDigest(candidate) == digest) { "Service package copy verification failed" }
+            Files.delete(File(candidate, marker.name).toPath())
+            return true
+        } catch (failure: Exception) {
+            candidate.deleteRecursively()
+            throw failure
+        }
+    }
+
+    fun retainServicePackage(context: Context, service: String, fingerprint: String,
+        version: String, source: File) {
+        val release = servicePackageTarget(context, service, fingerprint, version)
+        val marker = File(release, ".agclio-source-sha256")
+        // A concurrent publisher may have already retained the same release.
+        if (Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) &&
+            marker.length() in 64L..65L && marker.readText().trim() == packageDigest(release)) return
+        check(Files.notExists(release.toPath(), NOFOLLOW_LINKS)) { "Cached service release is incomplete" }
+        val parent = checkNotNull(release.parentFile)
+        Files.createDirectories(parent.toPath())
+        val stage = Files.createTempDirectory(parent.toPath(), ".retain-").toFile()
+        try {
+            val packageDir = File(stage, "package")
+            copyDirectoryClean(source, packageDir)
+            val digest = packageDigest(packageDir)
+            check(packageDigest(source) == digest) { "Service package changed during capture" }
+            File(packageDir, marker.name).writeText("$digest\n")
+            try {
+                Files.move(packageDir.toPath(), release.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            } catch (failure: java.io.IOException) {
+                if (!Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) ||
+                    marker.length() !in 64L..65L || marker.readText().trim() != packageDigest(release)) throw failure
+            }
+        } finally {
+            stage.deleteRecursively()
+        }
+    }
+
     /** Offline-first import from App Software Repository into the target environment's
      * native install directory (~/.local/bin and ~/.local/share/agclio/cli).
      * Never copies accounts, auth, HOME, config, or user data. */
