@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 internal fun SharedToolsScreen(cardBg: Color) {
     val context = LocalContext.current
     val states by SharedTools.states.collectAsState()
+    val runtimeFlow = remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+    val runtime by runtimeFlow.collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     // Completion revisions survive StateFlow conflation for very short version changes.
     val revisions = states.mapValues { it.value.inventoryRevision }
     var inventoryRetry by remember { mutableStateOf(0) }
@@ -74,9 +76,9 @@ internal fun SharedToolsScreen(cardBg: Color) {
     val sdkStatus by produceState<SharedAndroidSdk.SdkStatus?>(null, revisions) {
         value = SharedAndroidSdk.prepare(context)
     }
-    val currentEnvDevTools by produceState<Map<SharedTool, SharedTools.EnvToolStatus>>(emptyMap(), revisions, inventoryRetry) {
+    val currentEnvDevTools by produceState<Map<SharedTool, SharedTools.EnvToolStatus>>(emptyMap(), revisions, inventoryRetry, runtime.id) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val currentId = ai.antigem.data.local.RuntimeEnvironments.current(context).identity.id
+            val currentId = runtime.id
             val env = SharedTools.installedEnvironments(context).firstOrNull { it.id == currentId }
                 ?: return@withContext emptyMap()
             SharedTool.entries.filterNot { it.sdkData }.associateWith { tool ->
@@ -249,6 +251,16 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 else if (tool.sdkData) licenseTool = tool
                                 else SharedTools.install(context, tool, requestedVersion = state?.requestedVersion)
                             })
+                        if (SharedTools.canInstallNative(context, tool)) {
+                            DsSettingsRow(title = "安装到当前环境（原生软件包）",
+                                subtitle = "使用环境的软件源及安装包缓存",
+                                enabled = !busy,
+                                onClick = { SharedTools.installNative(context, tool) })
+                            DsSettingsRow(title = "仅使用原生安装包缓存",
+                                subtitle = "缺少依赖或索引时报告失败，不联网下载",
+                                enabled = !busy,
+                                onClick = { SharedTools.installNative(context, tool, cachedOnly = true) })
+                        }
                         if (tool.onlineVersions) {
                             DsSettingsRow(title = stringResource(R.string.shared_tools_choose_version),
                                 enabled = !busy && SharedTools.supported(context),
