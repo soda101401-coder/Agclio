@@ -1753,8 +1753,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (isClaudeEnabled) claudeBackend.start()
         if (isOpenCodeEnabled) openCodeBackend.start()
         if (isCodexEnabled) codexBackend.start()
-        // the first chat follows the new-chat agent (Antigravity's own start-up chat only fills in when it is AGY)
-        if (acpPrefs.provider(newChatAgent.value) != null || ((isClaudeEnabled || isOpenCodeEnabled || isCodexEnabled) && (newChatAgent.value != AgentKind.AGY || AgentKind.AGY !in enabledAgents.value))) startNewChat()
+        // Create the initial chat through the selected backend, not AGY's constructor.
+        if (store.currentConversation.value == null) startNewChat()
         claudeAccount.onAccountChanged = {
             claudeBackend.refreshInfo(force = true)
             viewModelScope.launch { claudeBackend.refreshSessions() }

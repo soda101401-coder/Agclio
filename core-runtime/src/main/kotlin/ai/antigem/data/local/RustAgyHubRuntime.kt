@@ -95,21 +95,21 @@ internal object RustAgyHubRuntime {
         /** Never populate the legacy/global CSRF cache from a preview.
          * Uses a single Rust probe (which reuses verified native discovery and
          * O(depth) parent-PID ownership) followed by one framed-header RPC check. */
-        fun verifyRpc(includeAccountIdentity: Boolean = true): LocalServerManager.AgyHubRpcBinding? {
+        fun verifyRpc(includeAccountIdentity: Boolean = true, observation: JSONObject? = null): LocalServerManager.AgyHubRpcBinding? {
             val expectedHeader = AuthPreferences.buildFramedHeader(plan.framedToken)
             if (AuthPreferences.isRemoteEndpoint() ||
                 AuthPreferences.currentFramedHeader != expectedHeader) return null
-            val observation = probe()
-            val phase = observation.optString("phase")
-            val observedPort = observation.optInt("port", plan.port)
+            val observed = observation ?: probe()
+            val phase = observed.optString("phase")
+            val observedPort = observed.optInt("port", plan.port)
             if ((phase.isNotEmpty() && phase != "starting") || observedPort != plan.port) return null
-            val candidate = observation.optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } ?: return null
+            val candidate = observed.optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } ?: return null
             val auth = RuntimeBridgeHooks.verifyAgyHubRpc("http://127.0.0.1:" + plan.port,
                 expectedHeader, candidate, includeAccountIdentity) ?: return null
             if (!session.isAlive || AuthPreferences.isRemoteEndpoint() ||
                 AuthPreferences.currentFramedHeader != expectedHeader) return null
-            observation.optString("lsVersion").takeIf {
-                !observation.isNull("lsVersion") && it.isNotBlank()
+            observed.optString("lsVersion").takeIf {
+                !observed.isNull("lsVersion") && it.isNotBlank()
             }?.let { lsVersion = it }
             return LocalServerManager.AgyHubRpcBinding(session.generation, generation,
                 plan.port, expectedHeader, candidate, auth.loggedIn, auth.accountIdentity, plan.runtime.id)
@@ -119,7 +119,7 @@ internal object RustAgyHubRuntime {
             check(it.optLong("generation", -1L) == generation) { "Hub binding changed" }
             plan.guest?.observe(it)
         }
-        fun probe(): JSONObject = session.agyHubRequest("probe", generation)
+        fun probe(): JSONObject = session.agyHubRequest("probe", generation).also { plan.guest?.observe(it) }
         fun stop() = session.agyHubRequest("stop", generation).also {
             plan.guest?.observe(it)
             check(it.optString("phase") in setOf("stopped", "exited")) { "Hub stop not confirmed" }

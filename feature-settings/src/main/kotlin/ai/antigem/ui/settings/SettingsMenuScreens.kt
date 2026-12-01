@@ -201,6 +201,9 @@ internal fun AgyCliSettingsRoute(
     val acpMode = !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
         ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp"
     var showNativeTools by remember { mutableStateOf(false) }
+    LaunchedEffect(acpMode) {
+        if (!acpMode) ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(context)
+    }
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

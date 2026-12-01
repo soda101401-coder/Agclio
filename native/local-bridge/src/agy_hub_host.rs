@@ -199,10 +199,9 @@ impl Host {
         }
         let direct = plan.argv.get(image_arg_index).map(PathBuf::from)
             .ok_or_else(|| io::Error::other("Missing Hub executable"))?;
-        let account_home = match &request.guest {
-            Some(guest) => base.join("linux-runtimes").join(&guest.distro).join("rootfs/root"),
-            None => base.join("home"),
-        };
+        // Guest .gemini is bind-mounted from host HOME; discovery and account
+        // operations must read the same files as the running CLI.
+        let account_home = base.join("home");
         // Scope derived from the same validated binding, never from the
         // account API request. A different HOME cannot be selected here.
         if request.guest.is_none() && (plan.cwd != account_home ||
@@ -275,34 +274,19 @@ async fn stop(State(host): State<Host>, Json(request): Json<Generation>) -> Resp
 }
 
 async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
-    match host.manager.probe(request.generation).await {
-        Ok(candidate) => {
-            let (token, version) = candidate.map(|(token, version)| (Some(token), version))
-                .unwrap_or((None, None));
-            let current = host.manager.status().await.filter(|s| s.generation == request.generation);
-            let phase = current.as_ref().map(|s| match s.phase {
-                HubPhase::Starting => "starting",
-                HubPhase::Stopped => "stopped",
-                HubPhase::Exited(_) => "exited",
-                HubPhase::Failed => "failed",
-            }).unwrap_or("stopped");
-            reply(StatusCode::OK, json!({
-                "success": true, "generation": request.generation,
-                "port": current.as_ref().map(|s| s.port),
-                "phase": phase,
-                "csrfCandidate": token, "lsVersion": version, "rpcReady": false
-            }))
-        },
-        Err(_) => {
-            // Distinguish an expired generation from a transient readiness
-            // failure. Clients must discard the former and refresh binding.
-            if !host.manager.status().await.is_some_and(|status| status.generation == request.generation) {
-                failure(StatusCode::CONFLICT, "Hub generation changed")
-            } else {
-                failure(StatusCode::SERVICE_UNAVAILABLE, "Hub listener ownership or CSRF is unconfirmed")
-            }
-        },
-    }
+    // A pending discovery record is normal during CLI startup. Return the
+    // actual process state in the same response rather than requiring a
+    // second status request or treating not-yet-ready as a transport error.
+    let candidate = host.manager.probe(request.generation).await.ok().flatten();
+    let Some(current) = host.manager.status().await.filter(|s| s.generation == request.generation) else {
+        return failure(StatusCode::CONFLICT, "Hub generation changed");
+    };
+    let (token, version) = candidate.map(|(token, version)| (Some(token), version))
+        .unwrap_or((None, None));
+    let mut value = snapshot(current);
+    value["csrfCandidate"] = json!(token);
+    value["lsVersion"] = json!(version);
+    reply(StatusCode::OK, value)
 }
 
 async fn accounts(State(host): State<Host>, Json(request): Json<agy_hub_accounts::Request>) -> Response {

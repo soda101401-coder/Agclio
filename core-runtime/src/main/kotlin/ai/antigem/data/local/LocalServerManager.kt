@@ -218,12 +218,8 @@ object LocalServerManager {
                     LinuxEnvironmentLease.use(context, it.distro)
                 }
                 try {
-                    val home = when (runtime) {
-                        is RuntimeEnvironment.Termux -> File(runtime.homePath).canonicalFile
-                        is RuntimeEnvironment.IndependentLinux -> File(
-                            LinuxEnvironmentManager.rootfs(context, runtime.distro), "root")
-                        else -> error("Unsupported native AGY storage")
-                    }
+                    // .gemini is mounted from the same host HOME in both environments.
+                    val home = File(context.filesDir, "home").canonicalFile
                     check(!isBusy()) { "AGY is running a task" }
                     withContext(NonCancellable) {
                         stopAgyHubPreviewLocked()
@@ -844,9 +840,6 @@ object LocalServerManager {
         val app = context.applicationContext
         managerScope.launch {
             runCatching {
-                rustHostLock.withLock {
-                    if (!rustHostPaused) startRustHostLocked(app)
-                }
                 agyHubLock.withLock {
                     if (!localAgyEnabled(app)) return@withLock
                     val phase = agyHubPreviewStatus.value.phase
@@ -973,7 +966,6 @@ object LocalServerManager {
         var bindAttempted = false
         try {
             return withContext(NonCancellable) {
-                check(supportsAgyHub(context, runtime)) { "Rust Hub is unavailable in its execution environment" }
                 val cliName = RustAgyHubRuntime.cliName(context, runtime)
                 val host = ensureRustHost(context)
                 val plan = RustAgyHubRuntime.plan(context, runtime, cliName, port)
@@ -1018,7 +1010,7 @@ object LocalServerManager {
             var ready = false
             while (isActive && agyHubPreviewBinding === initial) {
                 val status = try {
-                    initial.status()
+                    initial.probe()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -1030,8 +1022,8 @@ object LocalServerManager {
                     else -> null
                 }
                 val wasReady = ready
-                val rpc = if (terminal == null) try {
-                    initial.verifyRpc(includeAccountIdentity = wasReady)
+                val rpc = if (terminal == null && status != null) try {
+                    initial.verifyRpc(includeAccountIdentity = wasReady, observation = status)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -1059,7 +1051,7 @@ object LocalServerManager {
                 }
                 if (terminal != null) break
                 if (!wasReady && ready && rpc?.loggedIn == true) continue
-                delay(if (ready) 10_000L else 500L)
+                delay(if (ready) 30_000L else 250L)
             }
         }
     }

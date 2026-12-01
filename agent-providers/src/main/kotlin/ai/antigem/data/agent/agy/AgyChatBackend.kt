@@ -111,7 +111,6 @@ class AgyChatBackend(
     override val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
 
     init {
-        ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(application)
         // the usage pill under a reply names its model, as the "Switched to …" divider does
         trajectoryEngine.modelDisplayName = { id ->
             _availableModels.value.firstOrNull { it.id == id || it.key == id }?.displayName?.takeIf { it.isNotBlank() } ?: id
@@ -314,6 +313,8 @@ class AgyChatBackend(
 
     /** [accountChanged]: the agy login was swapped; quotas and models are reloaded for the new account. */
     fun checkAgyAuthStatus(userInitiated: Boolean = false, accountChanged: Boolean = false) {
+        if (ai.antigem.data.local.LocalServerManager.ownsAgyHub() && !userInitiated &&
+            ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding() == null) return
         val origin = queueOrigin()
         val revision = authReadRevision.incrementAndGet()
         backendScope.launch {
@@ -790,15 +791,7 @@ class AgyChatBackend(
                 _selectedModelId.value = initial
             }
             if (initial.isNotBlank() && pickedModelId.isBlank()) pickedModelId = initial
-            // the start-up chat: only when nothing is open yet or it is still an empty Antigravity chat (a Claude
-            // chat opened meanwhile must not be replaced)
-            val cur = _currentConversation.value
-            val acpSelected = !AuthPreferences.currentRemoteMode &&
-                ai.antigem.data.agent.acp.AcpPreferences.get(application).provider(AgentKind.AGY) != null
-            if (!acpSelected && (cur == null || (cur.agent == AgentKind.AGY && cur.acpProvider == null &&
-                    !cur.paseo && cur.title == "New Chat" && _messages.value.isEmpty()))) {
-                startNewChat()
-            }
+
         }
 
         backendScope.launch {
@@ -845,8 +838,8 @@ class AgyChatBackend(
             }
         }
 
-        // Initial auth status check
-        checkAgyAuthStatus(userInitiated = false)
+        // Native Hub status emits the first auth refresh when ready.
+        if (!ai.antigem.data.local.LocalServerManager.ownsAgyHub()) checkAgyAuthStatus(userInitiated = false)
     }
 
     fun refreshActiveInstances() {
@@ -1155,6 +1148,7 @@ class AgyChatBackend(
     }
 
     override fun startNewChat() {
+        ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(application)
         persistentStreamJob?.cancel()
         persistentStreamJob = null
         activeStreamConversationId = null
@@ -1201,6 +1195,7 @@ class AgyChatBackend(
     }
 
     override fun selectConversation(id: String) {
+        ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(application)
         Log.d("CHAT_OPEN_DEBUG", "👉 [ChatViewModel.selectConversation] id=$id, activeStreamId=$activeStreamConversationId, isLoading=${_isLoadingConversation.value}, msgCount=${_messages.value.size}")
         if (id == activeStreamConversationId && !_isLoadingConversation.value && _messages.value.isNotEmpty()) {
             Log.d("CHAT_OPEN_DEBUG", "👉 [ChatViewModel.selectConversation] Skipped: already active conversation with messages")

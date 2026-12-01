@@ -201,9 +201,6 @@ impl HubManager {
             native_record.map(Path::to_owned)
         };
         let frame = plan.frame()?;
-        // This is only an occupancy check, not proof that a later listener
-        // belongs to this child. Readiness/CSRF promotion needs owner evidence.
-        drop(TcpListener::bind((Ipv4Addr::LOCALHOST, plan.port))?);
         let generation = self.next.fetch_add(1, Ordering::Relaxed);
         let parent = std::process::id();
         let nonce = format!("{parent:032x}");
@@ -414,6 +411,9 @@ impl HubManager {
                 result
             }
             Err(discovery_err) => {
+                if cfg!(target_os = "android") {
+                    return Err(discovery_err);
+                }
                 // Fallback for desktop Linux setups where discovery file is not
                 // yet written or unavailable: check `/proc/<pid>/net/tcp*` first
                 // (immediately returns PermissionDenied on Android without scan).
