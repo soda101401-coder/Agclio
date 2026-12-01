@@ -55,6 +55,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.ui.designsystem.dsMaterialBackdrop
+import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
@@ -261,7 +264,8 @@ private fun formatElapsedTimer(elapsedMs: Long): String {
 fun TurnStatusPill(
     snapshot: AgentRunSnapshot,
     modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    floatingBackdrop: Boolean = false
 ) {
     if (snapshot.phase == AgentRunPhase.IDLE) return
 
@@ -459,9 +463,18 @@ fun TurnStatusPill(
         }
     }
 
+    val shape = if (floatingBackdrop) CircleShape else RoundedCornerShape(AntiGemDesign.radii.sm)
+    val base = dsGroupedCardColor()
+    val glass = floatingBackdrop && dsMaterialHasBackdrop()
+    val surface = when {
+        glass -> Modifier.dsMaterialBackdrop(shape, base)
+        floatingBackdrop -> Modifier.background(base.copy(alpha = 0.88f), shape)
+        else -> Modifier
+    }
     Box(
         modifier = pillModifier
-            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+            .clip(shape)
+            .then(surface)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) { content() }
 }
