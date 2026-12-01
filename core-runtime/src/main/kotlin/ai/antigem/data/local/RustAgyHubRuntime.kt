@@ -186,11 +186,6 @@ internal object RustAgyHubRuntime {
         }
         // Reuse the same validated glibc loader and syscall shim as ACP.
         // Only the AGY image argument is patched by the Rust host, never ld-linux.
-        if (TermuxProcessEnvironment.isGlibcExecutable(source)) {
-            check(LocalEnvironmentManager.ensureGlibcEnvironment(context)) {
-                "Termux glibc runtime is unavailable"
-            }
-        }
         val loader = TermuxProcessEnvironment.glibcStdioPlan(context, source, args.drop(1))
         val launchEnv = env.toMutableMap().also { loader?.sanitize(it) }
         val digest = fingerprint(source)

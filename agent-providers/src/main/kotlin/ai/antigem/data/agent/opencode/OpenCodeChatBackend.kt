@@ -268,6 +268,8 @@ class OpenCodeChatBackend(
     private fun isCurrentNativeSession(id: String): Boolean =
         attachedId == id && store.currentConversation.value?.let { it.id == id && it.agent == AgentKind.OPENCODE } == true
 
+    fun nativeRuntimeId(sessionId: String): String? = client.sessionRuntimeId(sessionId)
+
     /** Verify actual server state before resuming a session in its native TUI. */
     suspend fun verifyNativeTuiHandoff(id: String): Result<Unit> = withContext(worker) {
         runCatching {

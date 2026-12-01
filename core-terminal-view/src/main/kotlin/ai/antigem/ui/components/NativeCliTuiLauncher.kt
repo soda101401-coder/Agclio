@@ -174,14 +174,13 @@ object NativeCliTuiLauncher {
         binaryOverride: String? = null,
         expectedCodexBindingId: String? = null,
         observeAgyStatusline: Boolean = false,
+        sessionRuntimeId: String? = null,
+        expectedOpenCodeGeneration: String? = null,
     ): LocalPtySession? {
         val capability = capabilityFor(agent)
         if (!capability.supported || (agent == AgentKind.AGY && sessionId != null)) return null
 
         val effectiveSessionId = if (capability.supportsSameSessionResume) sessionId else null
-        val resolvedDir = workingDir?.trim()?.takeIf { it.isNotEmpty() }?.let {
-            ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(context, it)
-        }
         val nativeOpenCode = agent == AgentKind.OPENCODE &&
             ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(context)
         val nativeCodex = agent == AgentKind.CODEX &&
@@ -190,7 +189,8 @@ object NativeCliTuiLauncher {
 
         return try {
             val target = if (nativeOpenCode)
-                ai.antigem.data.local.RustOpenCodeRuntime.terminalTarget(context) else null
+                ai.antigem.data.local.RustOpenCodeRuntime.terminalTarget(context, sessionRuntimeId,
+                    expectedOpenCodeGeneration) else null
             val claudeTarget = if (agent == AgentKind.CLAUDE &&
                 ai.antigem.data.local.RustClaudeRuntime.managesLocal()) {
                 ai.antigem.data.local.RustClaudeRuntime.terminalTarget(context, workingDir)
@@ -216,11 +216,11 @@ object NativeCliTuiLauncher {
                     Triple(runtime, executable, cwd)
                 }
             } else null
-            val targetDir = agyTarget?.third ?: claudeTarget?.let { bound ->
-                workingDir?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                    ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(context, bound.runtime, it)
-                }
-            } ?: resolvedDir
+            val boundRuntime = target?.runtime ?: claudeTarget?.runtime
+            val targetDir = agyTarget?.third ?: workingDir?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                if (boundRuntime != null) RuntimeEnvironments.projectPathForRuntime(context, boundRuntime, it)
+                else RuntimeEnvironments.projectPathForCurrent(context, it)
+            }
             // Match the native backend's executable and runtime. If explicitly enabled,
             // join the same official server; otherwise preserve the resume handoff.
             suspend fun launch(codex: ai.antigem.data.local.RustCodexRuntime.Binding?): LocalPtySession {
@@ -247,11 +247,8 @@ object NativeCliTuiLauncher {
                             add(it)
                         }
                     }
-                    val directory = workingDir?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                        RuntimeEnvironments.projectPathForRuntime(context, target.runtime, it)
-                    }
                     val command = RuntimeEnvironments.nativeCliPtyCommand(target.runtime, target.executable, args)
-                    CLI_EXTRA_PATH + directory?.let { "cd ${shellQuote(it)} && " }.orEmpty() + "{ $command; }"
+                    CLI_EXTRA_PATH + targetDir?.let { "cd ${shellQuote(it)} && " }.orEmpty() + "{ $command; }"
                 } else buildLaunchCommand(
                     agent = agent,
                     sessionId = effectiveSessionId,
@@ -280,7 +277,7 @@ object NativeCliTuiLauncher {
             }
             if (expectedCodexBindingId != null) {
                 check(nativeCodex) { "Codex runtime has changed." }
-                ai.antigem.data.local.RustCodexRuntime.withExistingBinding(context) { binding ->
+                ai.antigem.data.local.RustCodexRuntime.withExistingBinding(context, sessionRuntimeId) { binding ->
                     check(binding.bindingId == expectedCodexBindingId) { "Codex service has restarted; repeat handoff." }
                     launch(binding)
                 }

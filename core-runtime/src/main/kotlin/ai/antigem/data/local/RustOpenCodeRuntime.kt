@@ -633,8 +633,12 @@ object RustOpenCodeRuntime {
     }
 
     /** The TUI must join the same server, not discover or spawn a second one. */
-    suspend fun terminalTarget(context: Context): TerminalTarget = withContext(Dispatchers.IO) {
-        val connection = session(context)
+    suspend fun terminalTarget(context: Context, runtimeId: String? = null, expectedGeneration: String? = null): TerminalTarget =
+        withContext(Dispatchers.IO) {
+        val connection = if (expectedGeneration != null) {
+            checkNotNull(activeConnection(context, runtimeId)) { "OpenCode 服务已停止，请重试。" }
+        } else bind(context, restart = false, runtimeId = runtimeId)
+        check(expectedGeneration == null || connection.generation == expectedGeneration) { "OpenCode 服务已重启，请重新确认交接。" }
         lockFor(connection.runtimeId).withLock {
             val binding = bindings[connection.runtimeId] ?: error("OpenCode 服务已停止，请重试。")
             check(binding.connection == connection && binding.handle.process.isAlive &&

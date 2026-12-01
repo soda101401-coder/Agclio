@@ -1622,6 +1622,13 @@ fun ChatScreen(
                     viewModel.setNativeTerminalOpen(false)
                 },
                 binaryOverride = detectedBinary,
+                sessionRuntimeId = currentConv?.id?.let { id ->
+                    when (activeAgent) {
+                        ai.antigem.domain.model.AgentKind.CODEX -> viewModel.codexBackend.nativeRuntimeId(id)
+                        ai.antigem.domain.model.AgentKind.OPENCODE -> viewModel.openCodeBackend.nativeRuntimeId(id)
+                        else -> null
+                    }
+                },
                 verifySameSessionHandoff = when (activeAgent) {
                     ai.antigem.domain.model.AgentKind.CODEX -> { threadId -> viewModel.codexBackend.verifyNativeTuiHandoff(threadId) }
                     ai.antigem.domain.model.AgentKind.OPENCODE -> { sessionId -> viewModel.openCodeBackend.verifyNativeTuiHandoff(sessionId) }

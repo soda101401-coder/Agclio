@@ -158,9 +158,9 @@ object RustCodexRuntime {
 
     /** A read-only operation can pin the current host without starting or rebinding it.
      * Callers must use this binding directly, not call session()/binding() inside the lease. */
-    suspend fun <T> withExistingBinding(context: Context, action: suspend (Binding) -> T): T =
+    suspend fun <T> withExistingBinding(context: Context, runtimeId: String? = null, action: suspend (Binding) -> T): T =
         withContext(Dispatchers.IO) {
-            val id = RuntimeEnvironments.current(context).id
+            val id = runtimeId ?: RuntimeEnvironments.current(context).id
             val instance = instances[id] ?: error("Codex is not running. Open Codex first.")
             instance.lock.withLock {
                 val current = existingBinding(context, id) ?: error("Codex is not running. Open Codex first.")

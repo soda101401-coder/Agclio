@@ -86,7 +86,8 @@ fun NativeCliTerminalDialog(
     onStopFrontendTurn: () -> Unit,
     onDismissAndRefresh: () -> Unit,
     binaryOverride: String? = null,
-    verifySameSessionHandoff: (suspend (String) -> Result<Unit>)? = null
+    verifySameSessionHandoff: (suspend (String) -> Result<Unit>)? = null,
+    sessionRuntimeId: String? = null,
 ) = ai.antigem.theme.DarkWorkspaceTheme {
     val context = LocalContext.current
     val capability = remember(agent) { NativeCliTuiLauncher.capabilityFor(agent) }
@@ -161,10 +162,11 @@ fun NativeCliTerminalDialog(
         }
 
         val targetSessionId = if (attachSameSession && canResumeSameSession) conversationId else null
+        val targetRuntimeId = sessionRuntimeId.takeIf { targetSessionId != null }
         val expectedCodexBindingId = if (targetSessionId != null &&
             agent == AgentKind.CODEX && ai.antigem.data.local.RustCodexRuntime.managesLocal(context)) {
             try {
-                ai.antigem.data.local.RustCodexRuntime.withExistingBinding(context) { it.bindingId }
+                ai.antigem.data.local.RustCodexRuntime.withExistingBinding(context, targetRuntimeId) { it.bindingId }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -172,6 +174,16 @@ fun NativeCliTerminalDialog(
                 launchFailed = true
                 return@LaunchedEffect
             }
+        } else null
+        val expectedOpenCodeGeneration = if (targetSessionId != null && agent == AgentKind.OPENCODE &&
+            ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(context)) {
+            val connection = ai.antigem.data.local.RustOpenCodeRuntime.activeConnection(context, targetRuntimeId)
+            if (connection == null) {
+                launchError = "OpenCode 服务实例已失效，请返回聊天重新连接后重试。"
+                launchFailed = true
+                return@LaunchedEffect
+            }
+            connection.generation
         } else null
         if (targetSessionId != null && verifySameSessionHandoff != null) {
             val result = verifySameSessionHandoff(targetSessionId)
@@ -188,6 +200,8 @@ fun NativeCliTerminalDialog(
             workingDir = workingDir,
             binaryOverride = binaryOverride,
             expectedCodexBindingId = expectedCodexBindingId,
+            sessionRuntimeId = targetRuntimeId,
+            expectedOpenCodeGeneration = expectedOpenCodeGeneration,
             observeAgyStatusline = observeAgyStatusline,
         )
         if (created != null) {

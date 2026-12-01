@@ -1223,6 +1223,8 @@ class CodexChatBackend(
         emitNow()
     }
 
+    fun nativeRuntimeId(threadId: String): String? = client.runtimeIdForThread(threadId)
+
     /** Verify the official server's state before launching another UI for this thread.
      * This is a conservative preflight, not an exclusive ownership lease. */
     suspend fun verifyNativeTuiHandoff(threadId: String): Result<Unit> = runCatching {
@@ -1483,7 +1485,7 @@ class CodexChatBackend(
         check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { "请在当前轮次及队列结束后切换权限配置。" }
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
             ?: error("请先打开 Codex 会话。")
-        val binding = client.captureLocalBinding()
+        val binding = client.captureLocalBinding(conv.id)
         val scope = permissionScope(conv)
         if (binding != null) check(scope.generation == binding.generation) { "Codex 服务已切换。" }
         val profile = nativePolicy(binding).getOrThrow().profiles?.singleOrNull { it.id == id && it.allowed }
@@ -1940,7 +1942,8 @@ class CodexChatBackend(
 
     data class NativeBackgroundTerminal(
         val itemId: String, val processId: String, val command: String, val cwd: String,
-        val osPid: Long?, val cpuPercent: Double?, val rssKb: Long?
+        val osPid: Long?, val cpuPercent: Double?, val rssKb: Long?,
+        internal val generation: Long? = null
     )
 
     private fun requireCurrentCodexThread(threadId: String) {
@@ -2102,9 +2105,11 @@ class CodexChatBackend(
 
     /** Native thread-owned background sessions only; do not resume stored history merely to list processes. */
     suspend fun nativeBackgroundTerminals(threadId: String, binding: RustCodexRuntime.Binding? = null): Result<List<NativeBackgroundTerminal>> = runCatching {
-        val pinned = binding ?: client.captureLocalBinding()
         requireCurrentCodexThread(threadId)
         if (threadId !in created) return@runCatching emptyList()
+        val pinned = if (binding != null || !client.usesRustRuntime()) binding else
+            RustCodexRuntime.existingBinding(application, client.runtimeIdForThread(threadId))
+                ?: return@runCatching emptyList()
         val values = linkedMapOf<String, NativeBackgroundTerminal>()
         val seen = mutableSetOf<String>()
         var cursor: String? = null
@@ -2122,7 +2127,7 @@ class CodexChatBackend(
                 val itemId = entry.str("itemId") ?: continue
                 values[processId] = NativeBackgroundTerminal(itemId, processId, entry.str("command").orEmpty(),
                     entry.str("cwd").orEmpty(), entry.long("osPid"),
-                    entry.str("cpuPercent")?.toDoubleOrNull(), entry.long("rssKb"))
+                    entry.str("cpuPercent")?.toDoubleOrNull(), entry.long("rssKb"), pinned?.generation)
             }
             val next = response.str("nextCursor")
             if (next.isNullOrBlank() || next == "null") return@runCatching values.values.toList()
@@ -2133,7 +2138,11 @@ class CodexChatBackend(
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     suspend fun terminateNativeBackgroundTerminal(threadId: String, terminal: NativeBackgroundTerminal): Result<Boolean> = runCatching {
-        val binding = client.captureLocalBinding()
+        val binding = if (!client.usesRustRuntime()) null else
+            checkNotNull(RustCodexRuntime.existingBinding(application, client.runtimeIdForThread(threadId))) {
+                "当前 Codex 实例已退出。"
+            }
+        check(terminal.generation == binding?.generation) { "Codex 实例已重启，请重新查询后台终端。" }
         val current = nativeBackgroundTerminals(threadId, binding).getOrThrow().singleOrNull {
             it.processId == terminal.processId && it.itemId == terminal.itemId && it.command == terminal.command
         } ?: error("后台终端已经结束或发生变化。")
@@ -2289,7 +2298,7 @@ class CodexChatBackend(
     // Keep the runtime lease bounded; a slow directory must not indefinitely delay chat RPCs.
     private suspend fun <T : Any> withRuleBinding(action: suspend (RustCodexRuntime.Binding) -> T): T =
         kotlinx.coroutines.withTimeoutOrNull(30_000L) {
-            RustCodexRuntime.withExistingBinding(application, action)
+            RustCodexRuntime.withExistingBinding(application, action = action)
         } ?: error("规则操作超时，请刷新后重试。")
 
     suspend fun nativeRuleFiles(): Result<NativeRuleInventory> = runCatching {
