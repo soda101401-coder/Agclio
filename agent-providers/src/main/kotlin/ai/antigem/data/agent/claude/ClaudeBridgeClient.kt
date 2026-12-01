@@ -99,7 +99,10 @@ class ClaudeBridgeClient(
     private suspend inline fun <reified T> rustRead(operation: String, cwd: String? = null,
         sessionId: String? = null, targetRuntimeId: String? = null): Result<T>? {
         return try {
-            if (AuthPreferences.isRemoteEndpoint()) return null
+            if (AuthPreferences.isRemoteEndpoint()) {
+                check(targetRuntimeId == null) { "Claude 查询目标运行环境已切换。" }
+                return null
+            }
             val raw = RustClaudeRuntime.read(operation, cwd, sessionId, targetRuntimeId) ?: error("Claude 目标运行环境不可用。")
             Result.success(ClaudeJson.decodeFromString<T>(raw))
         } catch (cancelled: CancellationException) {
@@ -109,8 +112,13 @@ class ClaudeBridgeClient(
         }
     }
 
-    suspend fun status(): Result<ClaudeCliStatus> =
-        rustRead<ClaudeCliStatus>("status")
+    fun settingsRuntimeId(): String? = if (AuthPreferences.isRemoteEndpoint()) null
+        else context?.let { ai.antigem.data.local.RuntimeEnvironments.current(it).id }
+    fun settingsScope(): String = if (AuthPreferences.isRemoteEndpoint())
+        "remote:" + AuthPreferences.currentBridgeHttpUrl.trimEnd('/') else "local:" + settingsRuntimeId().orEmpty()
+
+    suspend fun status(sessionId: String? = null, targetRuntimeId: String? = null): Result<ClaudeCliStatus> =
+        rustRead<ClaudeCliStatus>("status", sessionId = sessionId, targetRuntimeId = targetRuntimeId)
             ?: call(Request.Builder().url(url("/status")).get().build(), slowClient)
 
     /** Models, commands and skills; [cwd]: the project whose own skills and commands to include (default: the home folder). */
@@ -124,7 +132,7 @@ class ClaudeBridgeClient(
         return get(if (q.isEmpty()) "/info" else "/info?$q")
     }
 
-    suspend fun logout(): Result<BridgeSimpleResponse> = nativeManage<BridgeSimpleResponse>("logout") ?: post("/auth/logout")
+    suspend fun logout(targetRuntimeId: String? = null): Result<BridgeSimpleResponse> = nativeManage<BridgeSimpleResponse>("logout", targetRuntimeId = targetRuntimeId) ?: post("/auth/logout")
 
     suspend fun listSessions(): Result<ClaudeSessionListResponse> {
         if (AuthPreferences.isRemoteEndpoint()) {
@@ -226,17 +234,29 @@ class ClaudeBridgeClient(
     suspend fun delete(sessionId: String): Result<BridgeSimpleResponse> =
         nativeHistoryMutation(sessionId, "delete") ?: call(Request.Builder().url(url("/sessions/$sessionId")).delete().build())
 
-    suspend fun usage(refresh: Boolean = false): Result<ClaudeUsageResponse> =
-        rustRead<ClaudeUsageResponse>("usage") ?: get(if (refresh) "/usage?refresh=1" else "/usage")
+    suspend fun usage(refresh: Boolean = false, sessionId: String? = null, targetRuntimeId: String? = null): Result<ClaudeUsageResponse> =
+        rustRead<ClaudeUsageResponse>("usage", sessionId = sessionId, targetRuntimeId = targetRuntimeId) ?: get(if (refresh) "/usage?refresh=1" else "/usage")
 
     // ---- login
-    suspend fun startLogin(method: String): Result<ClaudeLoginResponse> =
-        nativeManage<ClaudeLoginResponse>("login-start", args = org.json.JSONObject().put("method", method))
+    private data class LoginOrigin(val scope: String, val runtimeId: String?)
+    private val loginOrigins = java.util.concurrent.ConcurrentHashMap<String, LoginOrigin>()
+
+    suspend fun startLogin(method: String, targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeLoginResponse> {
+        val origin = LoginOrigin(settingsScope(), targetRuntimeId)
+        if (targetRuntimeId != null && AuthPreferences.isRemoteEndpoint())
+            return Result.failure(IllegalStateException("Claude 登录目标已切换。"))
+        val result = nativeManage<ClaudeLoginResponse>("login-start", args = org.json.JSONObject().put("method", method), targetRuntimeId = targetRuntimeId)
             ?: post("/auth/login", ClaudeJson.encodeToString(ClaudeLoginStartRequest(method)))
+        result.getOrNull()?.login?.login_id?.let { loginOrigins[it] = origin }
+        return result
+    }
 
     // Rust login IDs are numeric; legacy Go uses UUIDs. Never dispatch a
     // callback to a different backend after runtime/host selection changes.
     private suspend inline fun <reified T> nativeLogin(operation: String, id: String, code: String? = null): Result<T>? {
+        val origin = loginOrigins[id] ?: return Result.failure(IllegalStateException("Claude 登录事务归属无法确认，请重新登录。"))
+        if (origin.runtimeId == null && origin.scope != settingsScope() || origin.runtimeId != null && AuthPreferences.isRemoteEndpoint())
+            return Result.failure(IllegalStateException("Claude 登录连接已变化，请重新登录。"))
         if (AuthPreferences.isRemoteEndpoint()) {
             if (managedRemote() && id.toLongOrNull() == null)
                 return Result.failure(IllegalStateException("旧 Claude 登录事务已失效，请重新登录。"))
@@ -247,7 +267,7 @@ class ClaudeBridgeClient(
         if (id.toLongOrNull() == null) return Result.failure(IllegalStateException("旧 Claude 登录事务已失效，请重新登录。"))
         return nativeManage<T>(operation, args = org.json.JSONObject().put("id", id).apply {
             if (code != null) put("code", code)
-        }) ?: Result.failure(IllegalStateException("Claude 登录运行环境已变化，请重新登录。"))
+        }, targetRuntimeId = origin.runtimeId) ?: Result.failure(IllegalStateException("Claude 登录运行环境已变化，请重新登录。"))
     }
 
     suspend fun loginState(loginId: String): Result<ClaudeLoginResponse> =
@@ -354,11 +374,12 @@ class ClaudeBridgeClient(
     }
 
     // ---- configuration
-    private suspend inline fun <reified T> nativeManage(operation: String, cwd: String? = null, args: org.json.JSONObject = org.json.JSONObject()): Result<T>? {
+    private suspend inline fun <reified T> nativeManage(operation: String, cwd: String? = null, args: org.json.JSONObject = org.json.JSONObject(), targetRuntimeId: String? = null): Result<T>? {
         return try {
+            check(targetRuntimeId == null || !AuthPreferences.isRemoteEndpoint()) { "Claude 操作目标运行环境已切换。" }
             val raw = if (managedRemote()) remoteManage(operation, cwd, args) ?: return null
                 else if (AuthPreferences.isRemoteEndpoint()) return null
-                else RustClaudeRuntime.manage(operation, cwd, args) ?: error("Claude 目标运行环境不可用。")
+                else RustClaudeRuntime.manage(operation, cwd, args, targetRuntimeId) ?: error("Claude 目标运行环境不可用。")
             Result.success(ClaudeJson.decodeFromString<T>(raw))
         } catch (cancelled: CancellationException) {
             throw cancelled
