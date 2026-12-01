@@ -38,6 +38,21 @@ class SharedToolBindingTest {
         assertTrue(SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.KERNEL_EXEC).mounts.isEmpty())
     }
 
+    @Test fun verifiedNativeToolReplacesOnlyItsPortableProjection() {
+        val store = File(temp.root, "components")
+        release(store, "v1.0.0")
+        val requirements = LinuxExecutorRequirements(sharedTools = setOf(SharedTool.NODE))
+        for (policy in LinuxExecPolicy.entries) {
+            val binding = SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, policy,
+                nativeTools = mapOf(SharedTool.NODE to "/usr/bin/node"))
+            assertTrue(binding.mounts.isEmpty())
+            assertEquals("/usr/bin", binding.path("/usr/bin"))
+            binding.requireComponents(requirements)
+        }
+        assertEquals("/opt/agclio/tools/node/bin:/usr/bin",
+            SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT).path("/usr/bin"))
+    }
+
     @Test fun privateKernelCliPathsAreResolvedWithoutWritableMounts() {
         val paths = listOf("/opt/agclio/kernel-cli/opencode/2.2.2", "/opt/agclio/kernel-cli/agy/1.5.16",
             "/opt/agclio/kernel-cli/claude/2.1.112", "/opt/agclio/kernel-tools/codex/0.169.0/bin")
@@ -64,7 +79,7 @@ class SharedToolBindingTest {
         assertNull(SharedTools.activeRelease(store, SharedTool.NODE))
     }
 
-    @Test fun codexBindingAcceptsVerifiedLegacyStaticAndBundledLayouts() {
+    @Test fun codexStoreNeverShadowsEnvironmentCliEvenWhenReleaseExists() {
         val store = File(temp.root, "components")
         val target = File(store, "codex/linux-arm64")
         val release = File(target, "0.169.0").apply { mkdirs() }
@@ -79,13 +94,14 @@ class SharedToolBindingTest {
         elf.putShort(56, 1)
         val legacy = File(release, "codex").apply { writeBytes(elf.array()); assertTrue(setExecutable(true)) }
         fun binding() = SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT)
-        assertEquals("/opt/agclio/cli/codex/codex", binding().cliPath("codex"))
-        assertEquals(release.canonicalPath, binding().cliMount("codex")?.source)
+        assertNull(binding().cliPath("codex"))
+        assertNull(binding().cliMount("codex"))
         val bundled = File(release, "bin/codex")
         bundled.parentFile!!.mkdirs()
         legacy.copyTo(bundled)
         assertTrue(bundled.setExecutable(true))
-        assertEquals("/opt/agclio/cli/codex/bin/codex", binding().cliPath("codex"))
+        assertNull(binding().cliPath("codex"))
+        assertNull(binding().cliMount("codex"))
         assertTrue(marker.delete())
         assertNull(binding().cliPath("codex"))
         assertEquals("0.169.0", SharedTools.Binding(emptyList(),
