@@ -124,8 +124,8 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
             val uri = runCatching { URI("https://" + request[1]) }.getOrNull()
             val host = uri?.host
             val port = uri?.port ?: -1
-            if (host.isNullOrBlank() || port !in 1..65535 || uri?.rawUserInfo != null ||
-                !uri?.rawPath.isNullOrEmpty() || uri?.rawQuery != null || uri?.rawFragment != null) {
+            if (host.isNullOrBlank() || port !in 1..65535 || uri.rawUserInfo != null ||
+                !uri.rawPath.isNullOrEmpty() || uri.rawQuery != null || uri.rawFragment != null) {
                 reply(client, "400 Bad Request", "Connection: close\r\n")
                 return
             }

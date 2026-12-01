@@ -108,16 +108,16 @@ internal object LinuxNetworkDiagnostics {
                 val aaaa = async { query(target, DnsResolver.TYPE_AAAA) }
                 a.await() to aaaa.await()
             }
-            // Do not actively probe guest DNS on VPN or active Private DNS:
-            // this backend has no transport guaranteed to honor those policies.
-            if (!state.network.directAllowed || state.configuration == LinuxDnsConfiguration.UNAVAILABLE ||
-                state.resolver in setOf(LinuxResolverStatus.MISSING, LinuxResolverStatus.BROKEN_LINK, LinuxResolverStatus.UNSAFE) ||
-                !LinuxGuestDns.isCurrent(target)) {
-                if (!LinuxGuestDns.isCurrent(target)) return@withContext LinuxNetworkReport(state.configuration,
-                    state.network, stale, stale, stale, stale)
-                val reason = LinuxNetworkObservation(LinuxNetworkCheck.SKIPPED, "Guest resolver or network policy not suitable")
-                return@withContext LinuxNetworkReport(state.configuration, state.network, a, aaaa, reason, reason)
-            }
+            if (!LinuxGuestDns.isCurrent(target)) return@withContext LinuxNetworkReport(state.configuration,
+                state.network, stale, stale, stale, stale)
+            // Raw DNS still cannot represent Android Private DNS or VPN policy.
+            // HTTPS in automatic mode can be tested through the Android transport.
+            val direct = state.network.directAllowed && state.configuration != LinuxDnsConfiguration.UNAVAILABLE &&
+                state.resolver !in setOf(LinuxResolverStatus.MISSING, LinuxResolverStatus.BROKEN_LINK, LinuxResolverStatus.UNSAFE)
+            val systemHttps = LinuxGuestDns.systemHttpsEnabled(context, distro, state)
+            val reason = LinuxNetworkObservation(LinuxNetworkCheck.SKIPPED, "Guest resolver or network policy not suitable")
+            if (!direct && !systemHttps) return@withContext LinuxNetworkReport(state.configuration,
+                state.network, a, aaaa, reason, reason)
             val runtime = RuntimeEnvironments.independentLinux(context, distro, policy)
             suspend fun guest(script: String): LinuxNetworkObservation = untilChanged(target) {
                 try {
@@ -130,8 +130,11 @@ internal object LinuxNetworkDiagnostics {
                     LinuxNetworkObservation(LinuxNetworkCheck.FAILED, failure.message.orEmpty().take(300))
                 }
             }
-            val resolution = guest(guestDnsScript)
-            val https = guest(httpsScript)
+            val resolution = if (direct) guest(guestDnsScript) else reason
+            // Require the actual transport in automatic mode. A missing proxy
+            // must not cause this diagnostic to fall back to prohibited raw DNS.
+            val https = if (systemHttps) guest("test -n \"\$HTTPS_PROXY\" || { echo \"Android HTTPS transport unavailable\"; exit 1; };\n" + httpsScript)
+                else guest(httpsScript)
             if (!LinuxGuestDns.isCurrent(target)) LinuxNetworkReport(state.configuration, state.network,
                 stale, stale, stale, stale)
             else LinuxNetworkReport(state.configuration, state.network, a, aaaa, resolution, https)

@@ -208,13 +208,22 @@ internal object LinuxGuestDns {
         refresh(app, distro)
     }
 
-    /** Keep one authenticated Android transport for all auto-managed Linux launches.
-     * Explicit guest/manual resolver settings remain untouched. */
+    /** Automatic HTTPS transport is independent of resolver-file ownership:
+     * an OCI image may ship its own resolv.conf. Never rewrite guest-owned files
+     * or override an explicitly selected guest/manual DNS policy. */
+    fun systemHttpsEnabled(context: Context, distro: LinuxTerminalRuntime, state: LinuxDnsState): Boolean = synchronized(lock) {
+        setting(context, distro) == null && state.configuration != LinuxDnsConfiguration.UNAVAILABLE
+    }
+
     fun prepareLaunchProxy(context: Context, distro: LinuxTerminalRuntime): String? = synchronized(lock) {
         val state = prepare(context, distro)
-        if (state.mode != LinuxDnsMode.AUTO || state.configuration != LinuxDnsConfiguration.WRITTEN)
-            return@synchronized null
-        val proxy = httpsProxy ?: LinuxHttpsProxy.start().also { httpsProxy = it }
+        if (!systemHttpsEnabled(context, distro, state)) return@synchronized null
+        // Failure must not prevent launching offline tools or shells.
+        val proxy = httpsProxy ?: try { LinuxHttpsProxy.start().also { httpsProxy = it } }
+            catch (error: Exception) {
+                Log.w("LinuxGuestDns", "Android HTTPS transport unavailable: " + error.javaClass.simpleName)
+                return@synchronized null
+            }
         proxy.endpoint
     }
 
