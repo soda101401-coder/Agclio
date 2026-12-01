@@ -276,6 +276,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     showRawPayloadDialog: String?,
     onDismissRawPayload: () -> Unit,
     showAttachmentSelector: Boolean,
+    attachmentAnchor: androidx.compose.ui.unit.IntRect?,
     onDismissAttachmentSelector: () -> Unit,
     showAttachFromFiles: Boolean,
     onOpenAttachFromFiles: () -> Unit,
@@ -440,7 +441,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     }
 
     // Attachment Selector Anchored Floating Popover
-    if (showAttachmentSelector) {
+    if (showAttachmentSelector && attachmentAnchor != null) {
         AttachmentSelectorBottomSheet(
             onPickImage = { photoPickerLauncher.launch("image/*") },
             onTakePhoto = onTakePhotoClick,
@@ -454,7 +455,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onOpenNativeChildren = onOpenNativeChildren,
             onOpenCodexGoal = onOpenCodexGoal,
             onOpenCodexBackgroundTerminals = onOpenCodexBackgroundTerminals,
-            bottomOffset = ComposerPopoverBottomOffset
+            anchor = attachmentAnchor
         )
     }
 
