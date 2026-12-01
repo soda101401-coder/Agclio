@@ -179,40 +179,41 @@ internal object RustAgyHubRuntime {
     fun plan(context: Context, runtime: RuntimeEnvironment, name: String, port: Int): Plan {
         require(port in 1..65535)
         if (runtime is RuntimeEnvironment.IndependentLinux) return linuxPlan(context, runtime, name, port)
-        val resolveStart = SystemClock.elapsedRealtime()
-        val source = executable(runtime, name)
-        val home = File(runtime.homePath).canonicalFile
-        val defaults = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
-        val env = defaults + mapOf(
-            "HOME" to home.absolutePath, "USERPROFILE" to home.absolutePath,
-            "PATH" to defaults["PATH"].orEmpty(),
-            "AGY_ENABLE_HUB" to "1", "ANTIGRAVITY_VSCODE_HOST" to "1",
-            "ANTIGRAVITY_AUTH_SUCCESS_APP" to "vscode", "CI" to "1",
-            "AGY_NO_UPDATE_PROMPT" to "1", "AGY_CLI_DISABLE_AUTO_UPDATE" to "true",
-            "DEBIAN_FRONTEND" to "noninteractive",
-        )
-        val args = buildList {
-            addAll(listOf(source.absolutePath, "--hub", "--hub-port=$port", "--app_data_dir=antigravity-cli"))
-            val workspace = File(runtime.projectsPath)
-            if (workspace.isDirectory) add("--add-dir="+workspace.canonicalPath)
-            for (relative in listOf(".antigem/uploads", ".antigem/memory")) {
-                val directory = File(home, relative)
-                check(directory.canonicalFile.toPath().startsWith(home.toPath()))
-                check(directory.isDirectory || directory.mkdirs()) { "Cannot prepare Hub shared directory" }
-                add("--add-dir="+directory.canonicalPath)
-            }
-        }
-        // Reuse the same validated glibc loader and syscall shim as ACP.
-        // Only the AGY image argument is patched by the Rust host, never ld-linux.
-        val loader = TermuxProcessEnvironment.glibcStdioPlan(context, source, args.drop(1))
-        val launchEnv = env.toMutableMap().also { loader?.sanitize(it) }
-        val cliResolveMs = SystemClock.elapsedRealtime() - resolveStart
-        val digestStart = SystemClock.elapsedRealtime()
-        val (digest, digestCacheHit) = fingerprint(context, source)
-        val digestMs = SystemClock.elapsedRealtime() - digestStart
-        val token = AuthPreferences.getInstance(context).getSecurityTokenSync()
+        check(runtime is RuntimeEnvironment.Termux && runtime.isInstalled)
         val lease = LinuxEnvironmentLease.useTermux(context)
         try {
+            val resolveStart = SystemClock.elapsedRealtime()
+            val source = executable(runtime, name)
+            val home = File(runtime.homePath).canonicalFile
+            val defaults = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
+            val env = defaults + mapOf(
+                "HOME" to home.absolutePath, "USERPROFILE" to home.absolutePath,
+                "PATH" to defaults["PATH"].orEmpty(),
+                "AGY_ENABLE_HUB" to "1", "ANTIGRAVITY_VSCODE_HOST" to "1",
+                "ANTIGRAVITY_AUTH_SUCCESS_APP" to "vscode", "CI" to "1",
+                "AGY_NO_UPDATE_PROMPT" to "1", "AGY_CLI_DISABLE_AUTO_UPDATE" to "true",
+                "DEBIAN_FRONTEND" to "noninteractive",
+            )
+            val args = buildList {
+                addAll(listOf(source.absolutePath, "--hub", "--hub-port=$port", "--app_data_dir=antigravity-cli"))
+                val workspace = File(runtime.projectsPath)
+                if (workspace.isDirectory) add("--add-dir="+workspace.canonicalPath)
+                for (relative in listOf(".antigem/uploads", ".antigem/memory")) {
+                    val directory = File(home, relative)
+                    check(directory.canonicalFile.toPath().startsWith(home.toPath()))
+                    check(directory.isDirectory || directory.mkdirs()) { "Cannot prepare Hub shared directory" }
+                    add("--add-dir="+directory.canonicalPath)
+                }
+            }
+            // Reuse the same validated glibc loader and syscall shim as ACP.
+            // Only the AGY image argument is patched by the Rust host, never ld-linux.
+            val loader = TermuxProcessEnvironment.glibcStdioPlan(context, source, args.drop(1))
+            val launchEnv = env.toMutableMap().also { loader?.sanitize(it) }
+            val cliResolveMs = SystemClock.elapsedRealtime() - resolveStart
+            val digestStart = SystemClock.elapsedRealtime()
+            val (digest, digestCacheHit) = fingerprint(context, source)
+            val digestMs = SystemClock.elapsedRealtime() - digestStart
+            val token = AuthPreferences.getInstance(context).getSecurityTokenSync()
             val ownership = Guest(context.applicationContext, null, source, "termux", lease)
             return Plan(
                 environment = runtime,
@@ -224,7 +225,7 @@ internal object RustAgyHubRuntime {
                 framedToken = token,
                 guest = ownership,
                 imageArgIndex = if (loader == null) 0 else 3,
-                componentVersion = SharedTools.readInstalledCliVersion(home, "agy"),
+                componentVersion = SharedTools.versionForResolvedCli(runtime, "agy", source.absolutePath),
                 cliPath = source.absolutePath,
                 executor = if (loader != null) "termux-glibc" else "termux",
                 cliResolveMs = cliResolveMs,
@@ -297,7 +298,6 @@ internal object RustAgyHubRuntime {
         val lease = LinuxEnvironmentLease.use(context, runtime.distro)
         try {
             val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
-            val guestHome = File(root, "root")
             val installedSource = runtime.resolveManagedCli("agy")
             val guestSource = installedSource ?: try {
                 runtime.resolveExecutable(name.ifBlank { "agy" }, runtime.homePath)
@@ -345,7 +345,7 @@ internal object RustAgyHubRuntime {
                 digest = digest,
                 framedToken = AuthPreferences.getInstance(context).getSecurityTokenSync(),
                 guest = guest,
-                componentVersion = SharedTools.readInstalledCliVersion(guestHome, "agy"),
+                componentVersion = SharedTools.versionForResolvedCli(runtime, "agy", guestSource),
                 cliPath = guestSource,
                 executor = executor,
                 cliResolveMs = cliResolveMs,
