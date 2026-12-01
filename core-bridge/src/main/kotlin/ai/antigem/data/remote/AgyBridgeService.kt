@@ -183,7 +183,11 @@ class AgyBridgeService(
     /** The agy account changed (the bridge's watcher saw it, or the app switched it): re-check sign-in, quotas, models. */
     val agyAccountEvents: SharedFlow<Unit> = _agyAccountEvents.asSharedFlow()
 
-    private val loginFeedbackScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private val loginFeedbackScope = CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, throwable ->
+            Log.w(TAG, "Unhandled login feedback error", throwable)
+        }
+    )
     private var nativeLoginFeedback: kotlinx.coroutines.Job? = null
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

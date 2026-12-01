@@ -340,32 +340,40 @@ object RustClaudeRuntime {
         } finally { use?.close() }
     }
 
-    internal suspend fun applyRuntimeSelection(apply: suspend () -> Unit) = withContext(Dispatchers.IO) {
-        gate.withLock {
-            val context = app
-            // Stop the actual host inventory, not only UI-attached bindings.
-            // A missing/retired host cannot prove cleanup of an old generation.
-            if (context != null && LocalServerManager.rustHostConnection().generation != null) {
-                val host = LocalServerManager.ensureRustHost(context)
-                if ("claude-stream-preview" in host.capabilities) {
-                    nativeLogin?.takeIf { it.second == host.generation }?.let { login ->
-                        val path = "/api/local/claude/control/login/" + login.first
-                        if (host.call(path).optJSONObject("login")?.optString("state") == "pending")
-                            host.call(path + "/cancel", JSONObject())
-                    }
-                    nativeLogin = null
-                    val entries = host.call("/api/local/claude/inventory").getJSONArray("sessions")
-                    for (index in 0 until entries.length()) {
-                        val row = entries.getJSONObject(index)
-                        if (!row.optBoolean("reaped")) {
-                            host.call("/api/local/claude/${row.getString("id")}/stop",
-                                JSONObject().put("generation", row.getLong("generation")))
+    /** Independent, non-blocking cleanup when the active local runtime changes. */
+    internal suspend fun onRuntimeChanged() = withContext(Dispatchers.IO) {
+        runCatching {
+            gate.withLock {
+                val context = app
+                if (context != null && LocalServerManager.rustHostConnection().generation != null) {
+                    val host = runCatching { LocalServerManager.ensureRustHost(context) }.getOrNull()
+                    if (host != null && "claude-stream-preview" in host.capabilities) {
+                        nativeLogin?.takeIf { it.second == host.generation }?.let { login ->
+                            runCatching {
+                                val path = "/api/local/claude/control/login/" + login.first
+                                if (host.call(path).optJSONObject("login")?.optString("state") == "pending")
+                                    host.call(path + "/cancel", JSONObject())
+                            }
+                        }
+                        nativeLogin = null
+                        runCatching {
+                            val entries = host.call("/api/local/claude/inventory").getJSONArray("sessions")
+                            for (index in 0 until entries.length()) {
+                                val row = entries.getJSONObject(index)
+                                if (!row.optBoolean("reaped")) {
+                                    runCatching {
+                                        host.call("/api/local/claude/${row.getString("id")}/stop",
+                                            JSONObject().put("generation", row.getLong("generation")))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
+                bindings.clear()
             }
-            bindings.clear()
-            apply()
+        }.onFailure {
+            android.util.Log.w("RustClaudeRuntime", "Claude cleanup after runtime switch failed", it)
         }
     }
 

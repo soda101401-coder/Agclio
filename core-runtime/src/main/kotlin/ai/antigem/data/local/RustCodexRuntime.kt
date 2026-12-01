@@ -126,11 +126,12 @@ object RustCodexRuntime {
         lock.withLock { if (!isAgentEnabled(context)) stopLocked() }
     }
 
-    /** Hold the same lease as binding() until the selected environment is committed. */
-    internal suspend fun applyRuntimeSelection(apply: suspend () -> Unit) {
-        lock.withLock {
-            withContext(Dispatchers.IO) { stopLocked() }
-            apply()
+    /** Independent, non-blocking cleanup when the active local runtime changes. */
+    internal suspend fun onRuntimeChanged() = withContext(Dispatchers.IO) {
+        runCatching {
+            lock.withLock { stopLocked() }
+        }.onFailure {
+            android.util.Log.w("RustCodexRuntime", "Codex cleanup after runtime switch failed", it)
         }
     }
 

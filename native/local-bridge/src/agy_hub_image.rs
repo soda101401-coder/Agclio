@@ -79,9 +79,18 @@ impl PrivateHubImage {
             return Err(io::Error::other("Hub binary content or digest changed"));
         }
         prepare_framed_header(&mut bytes, token)?;
-        // create_new never overwrites an existing image. The file is private
-        // and non-executable until fully written; no source mutation/rollback.
+        // HubLease already guarantees exclusive ownership across processes.
+        // Safely clear a stale regular image left behind by a prior crash/kill
+        // (refusing symlinks or directories) before staging the fresh binary.
         let path = destination.join("agy-hub");
+        match fs::symlink_metadata(&path) {
+            Ok(existing) if existing.is_file() => {
+                let _ = fs::remove_file(&path);
+            }
+            Ok(_) => return Err(io::Error::other("Hub staging target is not a regular file")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
         let mut output = OpenOptions::new().write(true).create_new(true)
             .mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&path)?;
         let result = (|| {
@@ -108,6 +117,14 @@ impl PrivateHubImage {
         private_directory(owner)?;
         private_directory(destination)?;
         let marker = owner.join("agy-hub");
+        match fs::symlink_metadata(&marker) {
+            Ok(existing) if existing.is_file() => {
+                let _ = fs::remove_file(&marker);
+            }
+            Ok(_) => return Err(io::Error::other("Hub owner marker is not a regular file")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
         let mut file = OpenOptions::new().write(true).create_new(true)
             .mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&marker)?;
         let result = (|| {
@@ -176,9 +193,11 @@ mod tests {
         assert_eq!(fs::read(&source).unwrap(), original);
         assert!(fs::read(&path).unwrap().windows(20)
             .any(|v| v == b"x-agabcdefghijkl_9qx"));
-        assert!(PrivateHubImage::prepare(&source, &digest,
-            dir.path(), "abcdefghijkl", &lease).is_err());
+        // Stale regular image can be safely replaced while exclusive HubLease is held.
+        let replaced = PrivateHubImage::prepare(&source, &digest,
+            dir.path(), "abcdefghijkl", &lease).unwrap();
         drop(image);
+        drop(replaced);
         assert!(!path.exists());
     }
 }

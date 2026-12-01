@@ -235,7 +235,8 @@ async fn bind(State(host): State<Host>, Json(request): Json<Bind>) -> Response {
     // Client disconnect must not interrupt a partially launched process.
     match tokio::spawn(async move { host.bind(request).await }).await {
         Ok(Ok(value)) => reply(StatusCode::OK, snapshot(value)),
-        _ => failure(StatusCode::CONFLICT, "Hub binding failed; check owner, image, port and runtime"),
+        Ok(Err(error)) => failure(StatusCode::CONFLICT, &format!("Hub binding failed: {error}")),
+        Err(_) => failure(StatusCode::INTERNAL_SERVER_ERROR, "Hub binding task aborted"),
     }
 }
 
@@ -245,7 +246,8 @@ async fn stop(State(host): State<Host>, Json(request): Json<Generation>) -> Resp
         host.manager.stop(request.generation).await
     }).await {
         Ok(Ok(value)) => reply(StatusCode::OK, snapshot(value)),
-        _ => failure(StatusCode::CONFLICT, "Hub stop not confirmed"),
+        Ok(Err(error)) => failure(StatusCode::CONFLICT, &format!("Hub stop failed: {error}")),
+        Err(_) => failure(StatusCode::INTERNAL_SERVER_ERROR, "Hub stop task aborted"),
     }
 }
 

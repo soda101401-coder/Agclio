@@ -102,7 +102,11 @@ object IdeDaemonManager {
         merged
     }
 
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val scope = CoroutineScope(
+        Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, throwable ->
+            Log.w(TAG, "Unhandled IdeDaemonManager error", throwable)
+        }
+    )
 
     private val _serverReconnectedEvent = MutableSharedFlow<Unit>(replay = 0, extraBufferCapacity = 1)
     val serverReconnectedEvent: SharedFlow<Unit> = _serverReconnectedEvent.asSharedFlow()

@@ -36,7 +36,11 @@ import java.util.concurrent.TimeUnit
  */
 object RustOpenCodeRuntime {
     private val lock = Mutex()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, throwable ->
+            android.util.Log.w("RustOpenCodeRuntime", "Unhandled OpenCode runtime error", throwable)
+        }
+    )
     private val healthClient = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(2, TimeUnit.SECONDS).build()
@@ -562,12 +566,15 @@ object RustOpenCodeRuntime {
             pendingOwner = PendingOwner(termux, binding.host, binding.ownerRecord)
         }
         try {
-            binding.host.clearOpenCodeEndpoint()
+            runCatching { binding.host.clearOpenCodeEndpoint() }
         } finally {
-            binding.handle.terminateTree()
+            runCatching { binding.handle.terminateTree() }
             if (termux != null && binding.ownerRecord != null) {
-                check(binding.handle.process.waitFor(6, TimeUnit.SECONDS)) { "OpenCode 尚未退出。" }
-                if (LocalServerManager.isCurrentRustHost(binding.host)) recoverPendingOwner(termux.context)
+                val exited = runCatching { binding.handle.process.waitFor(6, TimeUnit.SECONDS) }.getOrDefault(false)
+                if (exited && LocalServerManager.isCurrentRustHost(binding.host)) {
+                    runCatching { recoverPendingOwner(termux.context) }
+                        .onFailure { android.util.Log.w("RustOpenCodeRuntime", "Termux OpenCode owner cleanup deferred", it) }
+                }
             }
         }
     }
@@ -576,13 +583,15 @@ object RustOpenCodeRuntime {
         lock.withLock { if (!isAgentEnabled(context)) stopLocked() }
     }
 
-    internal suspend fun applyRuntimeSelection(apply: suspend () -> Unit) {
-        lock.withLock {
-            withContext(Dispatchers.IO) {
+    /** Independent, non-blocking runtime-switch cleanup. Never blocks public
+     * environment selection or other Agents on OpenCode startup or Termux cleanup. */
+    internal suspend fun onRuntimeChanged() = withContext(Dispatchers.IO) {
+        runCatching {
+            lock.withLock {
                 stopLocked()
-                pendingOwner?.let { recoverPendingOwner(it.runtime.context) }
             }
-            apply()
+        }.onFailure {
+            android.util.Log.w("RustOpenCodeRuntime", "OpenCode cleanup after runtime switch failed", it)
         }
     }
 
@@ -701,7 +710,8 @@ object RustOpenCodeRuntime {
                 }, "opencode-stdio-drain").apply { isDaemon = true }.start()
                 val deadline = SystemClock.elapsedRealtime() + 45_000
                 var serverVersion: String? = null
-                while (SystemClock.elapsedRealtime() < deadline && handle.process.isAlive && host.isAlive) {
+                while (SystemClock.elapsedRealtime() < deadline && handle.process.isAlive && host.isAlive &&
+                    RuntimeEnvironments.current(app).identity == runtime.identity && isAgentEnabled(app)) {
                     serverVersion = probeVersion("http://127.0.0.1:$port", password)
                     if (serverVersion != null) break
                     delay(300)
