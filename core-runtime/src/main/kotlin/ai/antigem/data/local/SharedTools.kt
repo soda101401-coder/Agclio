@@ -666,6 +666,25 @@ object SharedTools {
         managedEntry(home, relative.getName(0).toString(), resolved)?.payload
     }.getOrNull()
 
+    /** Version identity follows the actual pinned payload, not the mutable active alias.
+     * Custom binaries and unverified legacy paths must not inherit another CLI's version. */
+    internal fun versionForResolvedCli(runtime: RuntimeEnvironment, toolId: String, executable: String): String? = runCatching {
+        val home = when (runtime) {
+            is RuntimeEnvironment.Termux -> File(runtime.homePath).canonicalFile
+            is RuntimeEnvironment.IndependentLinux -> File(
+                LinuxEnvironmentManager.rootfs(runtime.context, runtime.distro).canonicalFile, "root")
+            else -> return@runCatching null
+        }
+        val prefix = runtime.homePath.trimEnd('/') + "/"
+        if (!executable.startsWith(prefix)) return@runCatching null
+        val relative = executable.removePrefix(prefix)
+        val guest = runtime is RuntimeEnvironment.IndependentLinux
+        val resolved = SharedCliReuse.resolveInHome(home, relative, guest) ?: return@runCatching null
+        managedEntry(home, toolId, resolved)?.let { return@runCatching it.version }
+        val selected = SharedCliReuse.resolveInHome(home, ".local/bin/$toolId", guest)
+        if (selected == resolved) readInstalledCliVersion(home, toolId) else null
+    }.getOrNull()
+
     internal fun readInstalledCliVersion(homeDir: File, toolId: String): String? = runCatching {
         val resolved = SharedCliReuse.resolveInHome(homeDir, ".local/bin/$toolId", guest = false)
             ?.takeIf { it.isFile && it.canExecute() } ?: return@runCatching null
