@@ -8,6 +8,7 @@ import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.AgyNativeFeedbackLease
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.promptFacts
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeLaunchRequest
 import ai.antigem.data.local.RuntimeExecutionOwner
@@ -1091,13 +1092,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 .joinToString("") { byte -> "%02x".format(byte.toInt() and 255) }
         }.orEmpty()
         val contextKey = "acp:${current.runtimeId}:${current.provider.id}:$id:${current.conversation.sessionId}:$accountKey"
-        val localFacts = current.runtimeId == RuntimeEnvironments.current(app).id && !AuthPreferences.isRemoteEndpoint()
+        val facts = runtimeForSession(id)?.promptFacts
+        val localFacts = facts != null && !AuthPreferences.isRemoteEndpoint()
         val context = if (text.isNotBlank() && !text.trimStart().startsWith("/")) {
             ai.antigem.data.context.GlobalContext.prepare(
                 contextKey,
                 !current.continuationPending && current.messages.any { it.role == MessageRole.USER },
                 text,
-                includeBuiltIn = localFacts
+                includeBuiltIn = localFacts, facts = facts
             )
         } else text to null
         val blocks = buildJsonArray {
@@ -1208,7 +1210,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             client.prompt(current.conversation.sessionId, blocks)
         }
         if (result.str("stopReason") == "end_turn") {
-            context.second?.let { ai.antigem.data.context.GlobalContext.markAccepted(contextKey, it, includeBuiltIn = localFacts) }
+            context.second?.let { ai.antigem.data.context.GlobalContext.markAccepted(contextKey, it, includeBuiltIn = localFacts, facts = facts) }
         }
         transcriptStore.append(id, buildJsonObject { put("method", "session/prompt"); put("result", result) })
         change(id, persist = true) {
