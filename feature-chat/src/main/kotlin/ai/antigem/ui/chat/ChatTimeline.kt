@@ -218,7 +218,8 @@ internal fun ChatTimeline(
     emptyScrollState: ScrollState,
     inputState: androidx.compose.foundation.text.input.TextFieldState,
     state: ChatTimelineUiState,
-    callbacks: ChatTimelineCallbacks
+    callbacks: ChatTimelineCallbacks,
+    bottomOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     val context = LocalContext.current
     val fileLinkHandler = LocalFileLinkHandler.current
@@ -389,7 +390,7 @@ internal fun ChatTimeline(
                                 LazyColumn(
                                     state = listState,
                                     modifier = Modifier.fillMaxSize().then(chatBounce.modifier),
-                                    contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp),
+                                    contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + bottomOverlayPadding),
                                     userScrollEnabled = chatBounce.userScrollEnabled,
                                     overscrollEffect = chatBounce.overscrollEffect
                                 ) {
@@ -673,7 +674,7 @@ internal fun ChatTimeline(
                         exit = AppMotion.Transitions.modalExit(reducedMotion),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 12.dp)
+                            .padding(bottom = 12.dp + bottomOverlayPadding)
                     ) {
                         Surface(
                             modifier = Modifier
