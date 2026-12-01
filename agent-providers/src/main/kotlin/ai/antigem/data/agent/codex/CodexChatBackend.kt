@@ -1977,16 +1977,23 @@ class CodexChatBackend(
     )
     data class NativeMemorySettingsWrite(val settings: NativeMemorySettings, val overridden: Boolean)
 
-    private fun verifyMemoryBinding(binding: RustCodexRuntime.Binding, expectedAccount: CodexAccount?) {
+    private suspend fun memoryAccount(binding: RustCodexRuntime.Binding): CodexAccount? {
+        val response = client.rpc("account/read", buildJsonObject { put("refreshToken", false) },
+            binding = binding).getOrThrow().obj() ?: error("Invalid Codex account response")
+        return response.o("account")?.let { CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType")) }
+    }
+
+    private suspend fun verifyMemoryBinding(binding: RustCodexRuntime.Binding, expectedAccount: CodexAccount?) {
         check(!AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode &&
-            account.value == expectedAccount &&
-            RustCodexRuntime.activeGeneration(application) == binding.generation) {
+            RustCodexRuntime.isActiveBinding(application, binding) &&
+            memoryAccount(binding) == expectedAccount &&
+            RustCodexRuntime.isActiveBinding(application, binding)) {
             "Codex 账号或服务已切换，请重新读取。"
         }
     }
 
     private suspend fun readMemorySettings(binding: RustCodexRuntime.Binding): NativeMemorySettings {
-        val expectedAccount = account.value
+        val expectedAccount = memoryAccount(binding)
         verifyMemoryBinding(binding, expectedAccount)
         val response = client.rpc("config/read", buildJsonObject { put("includeLayers", true) },
             timeoutMs = 10_000, binding = binding).getOrThrow().obj() ?: error("Invalid config response")
@@ -2051,13 +2058,15 @@ class CodexChatBackend(
         val text = excerpt.trim()
         require(text.isNotBlank() && text.toByteArray(Charsets.UTF_8).size <= 32 * 1024 &&
             expected.summary?.contains(text) == true) { "请选择原始摘要中的非空片段（最多 32 KiB）。" }
-        check(expected.account != null && account.value == expected.account &&
-            !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode &&
-            memory.storageScope() == expected.storageScope) { "无法确认当前本地账户及公共记忆环境。" }
+        val binding = requireNotNull(client.captureLocalBinding(expected.threadId))
+        // The shared memory API still addresses the selected environment's store.
+        // Do not import a historical session's excerpt into a different store.
+        check(expected.account != null && !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode &&
+            binding.runtime.identity == ai.antigem.data.local.RuntimeEnvironments.current(application).identity &&
+            memory.storageScope() == expected.storageScope) { "请切换至此会话所属的运行环境后再导入公共记忆。" }
         val fresh = nativeMemorySummary().getOrThrow()
         check(fresh == expected) { "原生摘要或会话已变化，请重新读取并确认。" }
         val notes = memory.list(expected.storageScope).getOrThrow().second
-        val binding = requireNotNull(client.captureLocalBinding())
         check(binding.generation == expected.generation && memory.storageScope() == expected.storageScope)
         verifyMemoryBinding(binding, expected.account)
         requireCurrentCodexThread(expected.threadId)
@@ -2079,7 +2088,7 @@ class CodexChatBackend(
     /** Read the official experimental API only. Never create or resume a thread just to inspect memory. */
     suspend fun nativeMemoryStatus(): Result<NativeMemoryStatus> = runCatching {
         val binding = requireNotNull(client.captureLocalBinding()) { "原生记忆查询需要本地 Codex 服务。" }
-        val accountBefore = account.value
+        val accountBefore = memoryAccount(binding)
         verifyMemoryBinding(binding, accountBefore)
         val response = client.rpc("memory/status", buildJsonObject {}, timeoutMs = 10_000, binding = binding).getOrThrow()
         verifyMemoryBinding(binding, accountBefore)
@@ -2095,8 +2104,8 @@ class CodexChatBackend(
             ?: error("请先打开一个本地 Codex 会话。")
         requireCurrentCodexThread(id)
         check(attachedId == id && id in created) { "请先连接当前原生会话。" }
-        val binding = requireNotNull(client.captureLocalBinding()) { "原生记忆查询需要本地 Codex 服务。" }
-        val accountBefore = account.value
+        val binding = requireNotNull(client.captureLocalBinding(id)) { "原生记忆查询需要本地 Codex 服务。" }
+        val accountBefore = memoryAccount(binding)
         val storageScope = ai.antigem.data.memory.MemoryBridgeClient.storageScope()
         verifyMemoryBinding(binding, accountBefore)
         val response = client.rpc("thread/memory/read", buildJsonObject { put("threadId", id) },
