@@ -2214,8 +2214,13 @@ class AgyChatBackend(
                 if (clientMessageId != null && !conv.isCloud) {
                     val ws = _currentConversation.value?.takeIf { it.id == conv.id }?.workspaceUri?.takeIf { it.isNotBlank() } ?: conv.workspaceUri
                     val title = promptText ?: userPrompt
-                    if (queued) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.AGY, conv.id, ws, clientMessageId, title)
-                    else ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.AGY, conv.id, ws, clientMessageId, title)
+                    val checkpointRuntime = if (AuthPreferences.isRemoteEndpoint()) null else
+                        ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value.runtimeId
+                    if (AuthPreferences.isRemoteEndpoint() || checkpointRuntime != null) {
+                        val storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(checkpointRuntime)
+                        if (queued) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.AGY, conv.id, ws, clientMessageId, title, storage = storage)
+                        else ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.AGY, conv.id, ws, clientMessageId, title, storage = storage)
+                    }
                 }
 
                 var sendRes = agyHubClient.sendUserPrompt(
