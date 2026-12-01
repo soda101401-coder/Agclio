@@ -1,5 +1,8 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.dsReportButtonAnchor
+import androidx.compose.ui.unit.IntRect
+
 import ai.antigem.ui.designsystem.DsProgressRing
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -114,7 +117,9 @@ fun ChatInputBar(
     contextAtTop: Boolean = false,
     workspaceAction: (@Composable () -> Unit)? = null,
     showAttachmentButton: Boolean = true,
-    allowQueueWhileStreaming: Boolean = true
+    allowQueueWhileStreaming: Boolean = true,
+    onAttachmentAnchorChanged: ((IntRect) -> Unit)? = null,
+    onModelAnchorChanged: ((IntRect) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -453,6 +458,7 @@ fun ChatInputBar(
                             },
                             shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                             color = composerControlFill,
+                            modifier = Modifier.dsReportButtonAnchor(onModelAnchorChanged),
                             border = BorderStroke(
                                 AntiGemDesign.borders.hairline,
                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
@@ -556,7 +562,7 @@ fun ChatInputBar(
                             onClick = onAttachClick,
                             shape = CircleShape,
                             color = if (isAttachmentMenuOpen) highContrastBg else composerControlFill,
-                            modifier = Modifier.size(actionBtnSize)
+                            modifier = Modifier.size(actionBtnSize).dsReportButtonAnchor(onAttachmentAnchorChanged)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
