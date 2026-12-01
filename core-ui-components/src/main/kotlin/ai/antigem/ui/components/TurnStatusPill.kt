@@ -15,8 +15,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +38,7 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -59,8 +59,6 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
-import ai.antigem.theme.isAppInDarkTheme
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
@@ -252,12 +250,12 @@ private fun formatElapsedTimer(elapsedMs: Long): String {
 }
 
 /**
- * Rich, phase-aware floating status pill backed by [AgentRunSnapshot].
+ * Compact, unframed phase-aware status row backed by [AgentRunSnapshot].
  * Renders:
  * - Phase-aware indicator (breathing arc spinner while active, amber pulsing dot for attention/approval/rate-limit,
  *   checkmark morph on completion, static dot for failed/interrupted/canceled).
  * - Live elapsed timer ticked every 1s only while `snapshot.isActive && snapshot.startedAtMs != null`.
- * - Primary label, optional target object (ellipsized), step/subagent/retry badge, and compact semantic operation summary.
+ * - Primary label, optional active target, subagent/retry status and elapsed time. Execution counts live in the timeline.
  */
 @Composable
 fun TurnStatusPill(
@@ -294,15 +292,6 @@ fun TurnStatusPill(
         formatElapsedTimer(refEnd - start)
     }
 
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            isFailed -> AppColors.danger.copy(alpha = 0.55f)
-            isAttention -> AppColors.warning.copy(alpha = 0.55f)
-            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-        },
-        animationSpec = AppMotion.standardTween(reducedMotion = reducedMotion),
-        label = "snapshot_pill_border"
-    )
     val textColor by animateColorAsState(
         targetValue = when {
             isFailed -> AppColors.danger
@@ -342,18 +331,10 @@ fun TurnStatusPill(
     val spinnerColor = MaterialTheme.colorScheme.onSurfaceVariant
     val checkColor = AppColors.success
     val mutedText = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
-    val opsSummary = remember(snapshot.operationCounts) { snapshot.compactOperationsText() }
-    val badgeText = remember(snapshot.completedSteps, snapshot.totalSteps, snapshot.activeSubagentCount, snapshot.retryAttempt, snapshot.maxRetries) {
+    // Counts are already in the timeline disclosure; retain only exceptional live status here.
+    val badgeText = remember(snapshot.activeSubagentCount, snapshot.retryAttempt, snapshot.maxRetries) {
         buildList {
-            when {
-                snapshot.totalSteps != null && snapshot.totalSteps!! > 0 ->
-                    add("${snapshot.completedSteps}/${snapshot.totalSteps}")
-                snapshot.completedSteps > 0 ->
-                    add("${snapshot.completedSteps}步")
-            }
-            if (snapshot.activeSubagentCount > 0) {
-                add("子任务 ${snapshot.activeSubagentCount}")
-            }
+            if (snapshot.activeSubagentCount > 0) add("子任务 ${snapshot.activeSubagentCount}")
             if (snapshot.retryAttempt > 0) {
                 val maxPart = if (snapshot.maxRetries > 0) "/${snapshot.maxRetries}" else ""
                 add("重试 ${snapshot.retryAttempt}$maxPart")
@@ -366,7 +347,7 @@ fun TurnStatusPill(
     )
     val content: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
@@ -457,24 +438,8 @@ fun TurnStatusPill(
             }
 
             if (badgeText.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                ) {
-                    Text(
-                        text = badgeText,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                    )
-                }
-            }
-
-            if (opsSummary.isNotBlank()) {
                 Text(
-                    text = opsSummary,
+                    text = badgeText,
                     fontSize = 11.sp,
                     color = mutedText,
                     maxLines = 1,
@@ -494,25 +459,9 @@ fun TurnStatusPill(
         }
     }
 
-    val isDark = isAppInDarkTheme()
-    if (onClick != null) {
-        Surface(
-            onClick = onClick,
-            modifier = pillModifier,
-            shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, borderColor),
-            shadowElevation = if (isDark) 0.dp else 2.dp,
-            content = content
-        )
-    } else {
-        Surface(
-            modifier = pillModifier,
-            shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, borderColor),
-            shadowElevation = if (isDark) 0.dp else 2.dp,
-            content = content
-        )
-    }
+    Box(
+        modifier = pillModifier
+            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) { content() }
 }
