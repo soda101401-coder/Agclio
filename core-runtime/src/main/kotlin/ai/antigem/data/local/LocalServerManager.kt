@@ -824,8 +824,9 @@ object LocalServerManager {
                     runCatching { stopLocalAgyHubLocked() }
                 }
             }
-            // Native clients observe rustHostStatus and the authenticated generation.
-            _status.value = LocalServerStatus.Stopped(exitCode = 0)
+            // Keep legacy status aligned with Rust host so status badges never report Stopped while online.
+            _status.value = _rustHostStatus.value
+            LocalAuthSummary.refreshAsync(context)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {

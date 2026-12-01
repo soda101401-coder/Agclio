@@ -230,7 +230,7 @@ object RustLocalBridge {
     }
 
     // Health probes must not inherit the long app-server RPC timeout.
-    private val healthClient by lazy {
+    internal val healthClient by lazy {
         hostClient.newBuilder().callTimeout(3, TimeUnit.SECONDS).build()
     }
 

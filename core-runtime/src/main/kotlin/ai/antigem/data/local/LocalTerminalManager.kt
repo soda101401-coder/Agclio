@@ -396,7 +396,8 @@ class LocalPtySession(
                         (observed.rows != ptyRows || observed.cols != ptyCols))
                         queueHost(HostAction.Resize(ptyRows, ptyCols))
                     if (!observed.phase.active && next == end) break
-                    if (next == end) delay(100)
+                    // Server-side PTY_READ long-polls up to 1.5s and wakes immediately on output.
+                    if (next == end && !observed.phase.active) delay(20)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
                     hostAttached = false

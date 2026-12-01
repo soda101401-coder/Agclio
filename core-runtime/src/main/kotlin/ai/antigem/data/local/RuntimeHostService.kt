@@ -353,11 +353,25 @@ class RuntimeHostService : Service() {
         val pty = checkNotNull(entry.pty) { "PTY history no longer retained" }
         when (operation) {
             RuntimeHostProtocol.PTY_READ -> {
-                val chunk = pty.history.read(data.getLong("offset", -1))
-                respond(reply, data) {
-                    putLong("start", chunk.start); putLong("end", chunk.end); putLong("next", chunk.next)
-                    putBoolean("gap", chunk.gap); putByteArray("bytes", chunk.bytes)
-                    putSerializable("session", entry.session)
+                val offset = data.getLong("offset", -1)
+                val immediate = pty.history.read(offset)
+                if (immediate.bytes.isNotEmpty() || immediate.gap || !entry.active) {
+                    respond(reply, data) {
+                        putLong("start", immediate.start); putLong("end", immediate.end); putLong("next", immediate.next)
+                        putBoolean("gap", immediate.gap); putByteArray("bytes", immediate.bytes)
+                        putSerializable("session", entry.session)
+                    }
+                } else {
+                    val replyData = Bundle(data)
+                    scope.launch {
+                        pty.history.awaitData(offset, timeoutMs = 1_500L) { entry.active && !destroyed }
+                        val chunk = pty.history.read(offset)
+                        respond(reply, replyData) {
+                            putLong("start", chunk.start); putLong("end", chunk.end); putLong("next", chunk.next)
+                            putBoolean("gap", chunk.gap); putByteArray("bytes", chunk.bytes)
+                            putSerializable("session", entry.session)
+                        }
+                    }
                 }
             }
             RuntimeHostProtocol.PTY_WRITE -> {

@@ -25,6 +25,26 @@ internal class RuntimeHostPtyHistory(private val capacity: Int = 256 * 1024) {
             src += n
         }
         end += count
+        if (count > 0) (this as Object).notifyAll()
+    }
+
+    @Synchronized fun notifyClosed() {
+        (this as Object).notifyAll()
+    }
+
+    /** Wait up to [timeoutMs] for bytes beyond [offset] or until [isActive] becomes false. */
+    @Synchronized fun awaitData(offset: Long, timeoutMs: Long, isActive: () -> Boolean) {
+        if (offset < end || !isActive()) return
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(1L))
+        while (offset >= end && isActive()) {
+            val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+            if (remainingMs <= 0L) break
+            try {
+                (this as Object).wait(remainingMs)
+            } catch (_: InterruptedException) {
+                break
+            }
+        }
     }
 
     @Synchronized fun read(offset: Long, limit: Int = RuntimeHostProtocol.MAX_PTY_CHUNK): Chunk {
@@ -71,7 +91,7 @@ internal class RuntimeHostPty {
             stream.flush()
         }
     }
-    @Synchronized fun finish() { finished = true; input.clear() }
+    @Synchronized fun finish() { finished = true; input.clear(); history.notifyClosed() }
 }
 
 /** Bound draining after the supervisor exits, even if an unexpected inherited
@@ -107,7 +127,7 @@ internal suspend fun drainRuntimePtyOutput(process: Process, history: RuntimeHos
         if (!drain.allow(alive, available)) return false
         if (available <= 0) {
             if (!alive && input.available() == 0) return true
-            delay(20)
+            delay(5)
             continue
         }
         val count = input.read(buffer, 0, minOf(available, buffer.size))
