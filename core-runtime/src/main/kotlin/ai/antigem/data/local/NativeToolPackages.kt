@@ -46,35 +46,71 @@ internal object NativeToolPackages {
 
     /** Separate cache namespaces for native package families, distro releases and ABI.
      * Apt verifies archive hashes against the target's authenticated indexes. */
-    private fun aptCacheStore(context: Context, runtime: RuntimeEnvironment): File? {
+    private fun packageCacheStore(context: Context, runtime: RuntimeEnvironment, manager: String): File? {
+        require(manager in setOf("apt", "apk", "dnf4", "dnf5"))
         val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: return null
         val key = when (runtime) {
             is RuntimeEnvironment.Termux -> "termux-" + context.packageName
             is RuntimeEnvironment.IndependentLinux -> runtime.distro.container
             else -> return null
         }
-        return File(context.filesDir.canonicalFile, "components/native-packages/$key/$abi/apt")
+        return File(context.filesDir.canonicalFile, "components/native-packages/$key/$abi/$manager")
     }
 
-    /** Never copy package databases, partial downloads, locks, or symlinks. */
-    internal fun copyAptArchives(source: File, destination: File) {
+    /** Copy only completed regular cache files; never follow links or import
+     * package databases, repository configuration, keys or locks. */
+    private fun copyCacheFiles(source: File, destination: File, maxDepth: Int,
+        accept: (java.nio.file.Path) -> Boolean) {
         if (!Files.isDirectory(source.toPath(), NOFOLLOW_LINKS)) return
         check(source.canonicalFile == source.absoluteFile && destination.canonicalFile == destination.absoluteFile)
-        Files.createDirectories(destination.toPath())
-        source.listFiles().orEmpty().forEach { archive ->
-            if (!archive.name.endsWith(".deb") || !Files.isRegularFile(archive.toPath(), NOFOLLOW_LINKS) ||
-                archive.length() <= 0L) return@forEach
-            val target = File(destination, archive.name)
-            check(target.canonicalFile == target.absoluteFile)
-            val temp = Files.createTempFile(destination.toPath(), ".archive-", ".tmp")
-            try {
-                Files.copy(archive.toPath(), temp, REPLACE_EXISTING)
-                check(Files.size(temp) == archive.length())
-                Files.move(temp, target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-            } finally {
-                Files.deleteIfExists(temp)
+        val base = source.toPath()
+        val output = destination.toPath()
+        Files.createDirectories(output)
+        Files.walk(base, maxDepth).use { entries ->
+            entries.forEach { archive ->
+                if (archive == base || !accept(base.relativize(archive)) ||
+                    !Files.isRegularFile(archive, NOFOLLOW_LINKS) || Files.size(archive) <= 0L) return@forEach
+                val target = output.resolve(base.relativize(archive)).toFile()
+                check(target.canonicalFile == target.absoluteFile)
+                Files.createDirectories(target.parentFile!!.toPath())
+                val temp = Files.createTempFile(target.parentFile!!.toPath(), ".archive-", ".tmp")
+                try {
+                    Files.copy(archive, temp, REPLACE_EXISTING)
+                    check(Files.size(temp) == Files.size(archive))
+                    Files.move(temp, target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                } finally {
+                    Files.deleteIfExists(temp)
+                }
             }
         }
+    }
+
+    internal fun copyAptArchives(source: File, destination: File) =
+        copyCacheFiles(source, destination, 1) { it.fileName.toString().endsWith(".deb") }
+
+    internal fun copyApkArchives(source: File, destination: File) =
+        copyCacheFiles(source, destination, 1) {
+            val name = it.fileName.toString()
+            name.endsWith(".apk") || (name.startsWith("APKINDEX.") &&
+                (name.endsWith(".tar.gz") || name.endsWith(".adb")))
+        }
+
+    // Keep RPM repository-relative layout, but leave metadata/solver caches local.
+    internal fun copyRpmArchives(source: File, destination: File) =
+        copyCacheFiles(source, destination, 3) {
+            it.nameCount == 3 && it.getName(1).toString() == "packages" &&
+                it.fileName.toString().endsWith(".rpm")
+        }
+
+    private fun guestCache(runtime: RuntimeEnvironment, path: String): File? = when (runtime) {
+        is RuntimeEnvironment.Termux -> File(path).absoluteFile
+        is RuntimeEnvironment.IndependentLinux -> {
+            val root = LinuxEnvironmentManager.rootfs(runtime.context, runtime.distro).canonicalFile
+            val directory = File(root, path.removePrefix("/")).absoluteFile
+            check(directory.canonicalFile == directory && directory.toPath().startsWith(root.toPath()))
+            directory
+        }
+        else -> null
     }
 
     internal data class VerifiedTool(val path: String, val version: String)
@@ -176,12 +212,8 @@ internal object NativeToolPackages {
                     val cache = if (termux) "$prefix/var/cache/agclio-native/apt" else "/var/cache/agclio-native/apt"
                     val apt = "$bin/apt-get"
                     checked(listOf("$bin/mkdir", "-p", "$cache/partial"))
-                    val hostCache = when (runtime) {
-                        is RuntimeEnvironment.Termux -> File(cache)
-                        is RuntimeEnvironment.IndependentLinux -> File(LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile, cache.removePrefix("/"))
-                        else -> null
-                    }?.absoluteFile
-                    val store = aptCacheStore(context, runtime)
+                    val hostCache = guestCache(runtime, cache)
+                    val store = packageCacheStore(context, runtime, "apt")
                     if (hostCache != null && store != null) copyAptArchives(store, hostCache)
                     val options = listOf(apt, "-o", "Dir::Cache::archives=$cache",
                         "-o", "APT::Keep-Downloaded-Packages=true",
@@ -201,13 +233,28 @@ internal object NativeToolPackages {
                 "apk" -> {
                     val cache = "/var/cache/agclio-native/apk"
                     checked(listOf("/bin/mkdir", "-p", cache))
-                    val args = listOf("/sbin/apk", "--cache-dir", cache)
+                    val hostCache = guestCache(runtime, cache)
+                    val store = packageCacheStore(context, runtime, "apk")
+                    if (hostCache != null && store != null) copyApkArchives(store, hostCache)
+                    val args = listOf("/sbin/apk", "--cache-dir", cache, "--cache-packages")
                     if (!cachedOnly) checked(args + "update")
                     checked(args + (if (cachedOnly) listOf("--no-network") else emptyList()) + "add" + packageNames)
+                    if (hostCache != null && store != null) copyApkArchives(hostCache, store)
                 }
                 "dnf" -> {
-                    val args = listOf("/usr/bin/dnf", "-y", "--setopt=keepcache=True")
+                    val dnf5 = runtime is RuntimeEnvironment.IndependentLinux &&
+                        runtime.distro == LinuxTerminalRuntime.FEDORA
+                    val family = if (dnf5) "dnf5" else "dnf4"
+                    val cache = "/var/cache/agclio-native/$family"
+                    checked(listOf("/usr/bin/mkdir", "-p", cache))
+                    val hostCache = guestCache(runtime, cache)
+                    val store = packageCacheStore(context, runtime, family)
+                    if (hostCache != null && store != null) copyRpmArchives(store, hostCache)
+                    val cacheOption = if (dnf5) "system_cachedir" else "cachedir"
+                    val args = listOf("/usr/bin/dnf", "-y", "--setopt=keepcache=True",
+                        "--setopt=$cacheOption=$cache")
                     checked(args + (if (cachedOnly) listOf("--cacheonly") else emptyList()) + "install" + packageNames)
+                    if (hostCache != null && store != null) copyRpmArchives(hostCache, store)
                 }
                 else -> error("不支持的原生包管理器：$manager")
             }
