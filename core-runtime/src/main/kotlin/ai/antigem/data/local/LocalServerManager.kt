@@ -87,11 +87,9 @@ object LocalServerManager {
         val current = agyHubPreviewBinding ?: return null
         val context = agyHubContext ?: return null
         if (!current.selectionMatches(context)) return null
-        val uri = runCatching { java.net.URI(AuthPreferences.currentHubUrl) }.getOrNull() ?: return null
         return rpc.takeIf { ownsAgyHub() && isCurrentRustHost(current.session) &&
             rpc.hostGeneration == current.session.generation && rpc.generation == current.generation &&
-            rpc.port == agyHubPreviewPort && uri.scheme == "http" &&
-            uri.host in setOf("127.0.0.1", "localhost") && uri.port == rpc.port &&
+            rpc.port == current.plan.port &&
             rpc.framedHeader == AuthPreferences.currentFramedHeader }
     }
 
@@ -138,7 +136,7 @@ object LocalServerManager {
                 val previous = checkNotNull(agyHubPreviewBinding) { "Rust Hub is not ready" }
                 check(ownsAgyHub() && previous.selectionMatches(context) && isCurrentRustHost(previous.session))
                 checkNotNull(previous.verifyRpc()) { "Rust Hub RPC is not ready" }
-                val runtime = RuntimeEnvironments.current(context)
+                val runtime = previous.plan.environment
                 val lease = (runtime as? RuntimeEnvironment.IndependentLinux)?.let {
                     LinuxEnvironmentLease.use(context, it.distro)
                 }
@@ -238,7 +236,7 @@ object LocalServerManager {
                 withContext(NonCancellable) {
                     // Hold the existing guest lease across stop/rebind, so the
                     // environment cannot be removed during account replacement.
-                    val runtime = RuntimeEnvironments.current(context)
+                    val runtime = previous.plan.environment
                     val lease = (runtime as? RuntimeEnvironment.IndependentLinux)?.let {
                         LinuxEnvironmentLease.use(context, it.distro)
                     }
@@ -321,9 +319,11 @@ object LocalServerManager {
     val rustHostStatus: StateFlow<LocalServerStatus> = _rustHostStatus.asStateFlow()
 
     // A successful request from a retired host is not proof of the current connection.
+    internal fun ownsRustHostProcess(session: RustLocalBridge.Session): Boolean =
+        rustHost === session && session.isAlive && !AuthPreferences.isRemoteEndpoint()
+
     internal fun isCurrentRustHost(session: RustLocalBridge.Session): Boolean =
-        rustHost === session && session.isAlive && !AuthPreferences.isRemoteEndpoint() &&
-            _rustHostStatus.value is LocalServerStatus.Running
+        ownsRustHostProcess(session) && _rustHostStatus.value is LocalServerStatus.Running
 
     /** Public host state is independent of any Agent or legacy Go/SSH connection.
      * Generation changes only on a new authenticated host launch. */
@@ -874,8 +874,7 @@ object LocalServerManager {
                         true
                     } == true) { "Old Go Hub or bridge has not stopped" }
                 }
-                check(RuntimeEnvironments.current(context).identity == runtime.identity &&
-                    localAgyEnabled(context)) { "Runtime changed during Hub startup" }
+                check(localAgyEnabled(context)) { "Local Hub was disabled during startup" }
                 val plan = RustAgyHubRuntime.plan(context, runtime, cliName, uri.port)
                 RustAgyHubRuntime.bind(host, plan) { bindAttempted = true }.also {
                     agyHubPreviewBinding = it
@@ -989,7 +988,7 @@ object LocalServerManager {
         val status = previous.status()
         check(status.optString("phase") in setOf("stopped", "exited"))
         check(RustAgyHubRuntime.portAvailable(previous.plan.port))
-        val runtime = RuntimeEnvironments.current(context)
+        val runtime = previous.plan.environment
         val plan = RustAgyHubRuntime.plan(context, runtime,
             RustAgyHubRuntime.cliName(context, runtime), previous.plan.port)
         if (unchangedBinary && plan.digest != previous.plan.digest) {

@@ -27,16 +27,18 @@ object RustClaudeRuntime {
     internal fun initialize(context: Context) { app = context.applicationContext }
 
     private fun selected(context: Context): RuntimeEnvironment? {
-        if (AuthPreferences.isRemoteEndpoint() || !RustLocalBridge.packaged(context)) return null
-        if (AgentPreferences.hasChosenSync(context) &&
-            AgentKind.CLAUDE !in AgentPreferences.enabledSync(context)) return null
+        if (!localEnabled(context)) return null
         val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(context))
         if (runtime !is RuntimeEnvironment.Termux && runtime !is RuntimeEnvironment.IndependentLinux) return null
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
 
-    internal fun bindingSelected(context: Context, identity: RuntimeEnvironmentIdentity): Boolean =
-        selected(context)?.identity == identity
+    private fun localEnabled(context: Context): Boolean =
+        !AuthPreferences.isRemoteEndpoint() && RustLocalBridge.packaged(context) &&
+            (!AgentPreferences.hasChosenSync(context) || AgentKind.CLAUDE in AgentPreferences.enabledSync(context))
+
+    internal fun ownsBinding(context: Context, binding: RustClaudeSessionBinding): Boolean =
+        localEnabled(context) && bindings[binding.id] === binding
 
     private fun termuxClaudeExecutable(context: Context): String {
         val prefs = AuthPreferences.getInstance(context)
@@ -174,13 +176,12 @@ object RustClaudeRuntime {
         check(ownsChat(id) || acceptsNewChats(context)) { "Claude Rust 运行环境不可用。" }
         return withContext(Dispatchers.IO) {
             gate.withLock {
-                check(selected(context) != null) { "Claude Rust 运行环境已变化。" }
+                check(localEnabled(context)) { "Claude Rust 运行环境不可用。" }
                 check(managerRetiredLocked(context)) { "Claude 旧管理器尚未完成退役。" }
                 val host = LocalServerManager.ensureRustHost(context)
                 check("claude-stream-preview" in host.capabilities && LocalServerManager.isCurrentRustHost(host))
                 val prefs = ownerPrefs(context)
                 if (ownsChat(id)) {
-                    check(selected(context) != null) { "Rust Claude 会话需要原运行环境。" }
                     val previous = prefs.getString(id, null)
                     if (previous != host.generation) {
                         check(priorCleanupConfirmed(context, id, previous) &&
@@ -193,9 +194,14 @@ object RustClaudeRuntime {
                     val state = host.call("/api/local/claude/$id/binding")
                     if (state.optBoolean("exists")) {
                         if (state.optBoolean("live") && !state.optBoolean("reaped")) {
-                            val runtime = checkNotNull(selected(context))
-                            bindings[id] = RustClaudeSessionBinding(context, host, id, state.getLong("generation"),
-                                runtime.identity, state.getLong("bufferStartSeq"))
+                            val previousBinding = checkNotNull(bindings[id]?.takeIf { it.host === host }) {
+                                "Claude 原运行环境无法确认。"
+                            }
+                            val generation = state.getLong("generation")
+                            if (previousBinding.generation != generation) {
+                                bindings[id] = RustClaudeSessionBinding(context, host, id, generation,
+                                    previousBinding.runtime, state.getLong("bufferStartSeq"))
+                            }
                             return@withLock false
                         }
                         check(state.optBoolean("reaped")) { "Claude 旧进程清理尚未确认。" }
@@ -441,12 +447,14 @@ object RustClaudeRuntime {
         val context = app ?: return@withContext null
         if (!ownsChat(id)) return@withContext null
         gate.withLock {
-            val runtime = selected(context) ?: return@withLock null
-            val host = LocalServerManager.ensureRustHost(context)
+            val previous = bindings[id]?.takeIf { it.isCurrent() } ?: return@withLock null
+            val host = previous.host
             if (ownerPrefs(context).getString(id, null) != host.generation) return@withLock null
             val state = host.call("/api/local/claude/$id/binding")
             if (!state.optBoolean("exists")) return@withLock null
-            RustClaudeSessionBinding(context, host, id, state.getLong("generation"), runtime.identity,
+            val generation = state.getLong("generation")
+            if (previous.generation == generation) return@withLock previous
+            RustClaudeSessionBinding(context, host, id, generation, previous.runtime,
                 state.getLong("bufferStartSeq")).also { bindings[id] = it }
         }
     }

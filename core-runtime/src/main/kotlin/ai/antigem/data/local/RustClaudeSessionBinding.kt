@@ -25,8 +25,7 @@ class RustClaudeSessionBinding internal constructor(
     private val startSequence: Long
 ) {
     fun isCurrent(): Boolean = !AuthPreferences.isRemoteEndpoint() &&
-        RuntimeEnvironments.current(context).identity == runtime &&
-        RustClaudeRuntime.bindingSelected(context, runtime) && LocalServerManager.isCurrentRustHost(host)
+        RustClaudeRuntime.ownsBinding(context, this) && LocalServerManager.isCurrentRustHost(host)
 
     private fun requireCurrent() {
         check(isCurrent()) { "Claude Rust binding was retired; explicitly reopen the session." }

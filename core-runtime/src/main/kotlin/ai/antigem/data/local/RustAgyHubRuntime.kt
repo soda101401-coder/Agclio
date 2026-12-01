@@ -14,7 +14,7 @@ import org.json.JSONObject
 /** LocalServerManager serializes preview ownership with Go and runtime changes. */
 internal object RustAgyHubRuntime {
     class Plan(
-        val runtime: RuntimeEnvironmentIdentity,
+        val environment: RuntimeEnvironment,
         val argv: List<String>,
         val cwd: File,
         val env: Map<String, String>,
@@ -25,6 +25,8 @@ internal object RustAgyHubRuntime {
         val imageArgIndex: Int = 0,
         val componentVersion: String? = null,
     ) {
+        val runtime: RuntimeEnvironmentIdentity get() = environment.identity
+
         fun abandon() { guest?.close() }
     }
 
@@ -75,12 +77,8 @@ internal object RustAgyHubRuntime {
         @Volatile var lsVersion: String? = null
             private set
         fun selectionMatches(context: Context): Boolean {
-            val uri = runCatching { java.net.URI(AuthPreferences.currentHubUrl) }.getOrNull()
             return !AuthPreferences.isRemoteEndpoint() &&
-                uri?.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost") &&
-                uri.port == plan.port &&
                 AuthPreferences.currentFramedHeader == AuthPreferences.buildFramedHeader(plan.framedToken) &&
-                RuntimeEnvironments.current(context).identity == plan.runtime &&
                 ai.antigem.domain.model.AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(context)
         }
 
@@ -200,7 +198,7 @@ internal object RustAgyHubRuntime {
         val lease = LinuxEnvironmentLease.useTermux(context)
         try {
             val ownership = Guest(context.applicationContext, null, source, "termux", lease)
-            return Plan(runtime.identity, loader?.argv ?: args, home, launchEnv, port, digest,
+            return Plan(runtime, loader?.argv ?: args, home, launchEnv, port, digest,
                 token, ownership, imageArgIndex = if (loader == null) 0 else 3,
                 componentVersion = SharedTools.portableAgyBinary(context)?.takeIf { it == source }?.parentFile?.name)
         } catch (failure: Exception) {
@@ -272,7 +270,7 @@ internal object RustAgyHubRuntime {
             check(hostArgv.count { it == guestImage } == 1) { "Guest executor plan does not contain Hub image" }
             val executor = checkNotNull(runtime.executorSelection().executor).id
             val guest = Guest(context.applicationContext, runtime.distro, source, executor, lease)
-            return Plan(runtime.identity, hostArgv, File(launch.cwd), launch.environment.associate {
+            return Plan(runtime, hostArgv, File(launch.cwd), launch.environment.associate {
                 it.substringBefore('=') to it.substringAfter('=')
             }, port, fingerprint(source), AuthPreferences.getInstance(context).getSecurityTokenSync(), guest,
                 componentVersion = managedVersion.takeIf { managedSource != null })

@@ -62,20 +62,23 @@ object RustCodexRuntime {
         else -> null
     }
 
-    fun canRun(context: Context): Boolean = selectedRuntime(context) != null
+    fun canRun(context: Context): Boolean = activeGeneration(context) != null || selectedRuntime(context) != null
 
     /** Non-starting snapshot for operation/permission scope checks. The Rust
      * generation header remains authoritative if a replacement races this read. */
     fun activeGeneration(context: Context): Long? {
         if (!managesLocal(context)) return null
         val binding = active ?: return null
-        return binding.generation.takeIf { binding.session.isAlive &&
-            binding.runtime.identity == selectedRuntime(context)?.identity }
+        return binding.generation.takeIf { LocalServerManager.isCurrentRustHost(binding.session) }
     }
+
+    fun isActiveBinding(context: Context, binding: Binding): Boolean =
+        managesLocal(context) && isAgentEnabled(context) && active === binding &&
+            LocalServerManager.isCurrentRustHost(binding.session)
 
     fun runtimeForPaths(context: Context): RuntimeEnvironment? {
         if (!enabled || AuthPreferences.currentRemoteMode) return null
-        return selectedRuntime(context)
+        return active?.takeIf { LocalServerManager.isCurrentRustHost(it.session) }?.runtime ?: selectedRuntime(context)
     }
 
     fun workingDirectory(context: Context, runtime: RuntimeEnvironment, requested: String?): String {
@@ -148,9 +151,7 @@ object RustCodexRuntime {
             lock.withLock {
                 check(managesLocal(context) && isAgentEnabled(context)) { "Local Codex is unavailable." }
                 val current = active ?: error("Codex is not running. Open Codex first.")
-                check(current.runtime.identity == selectedRuntime(context)?.identity &&
-                    current.componentVersion == componentVersion(context, current.runtime) &&
-                    current.session.isAlive && current.session.codexRunning(current.generation)) {
+                check(LocalServerManager.isCurrentRustHost(current.session) && current.session.codexRunning(current.generation)) {
                     "Codex runtime binding changed. Reopen Codex and refresh."
                 }
                 action(current)
@@ -165,15 +166,14 @@ object RustCodexRuntime {
             lock.withLock {
                 if (!managesLocal(context)) return@withLock null
                 check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
-                val runtime = selectedRuntime(context)
-                val componentVersion = componentVersion(context, runtime)
                 active?.let { binding ->
-                    if (runtime != null && binding.runtime.identity == runtime.identity &&
-                        binding.componentVersion == componentVersion &&
-                        binding.session.isAlive && !restart && binding.session.codexRunning(binding.generation)) return@withLock binding
+                    if (!restart && LocalServerManager.isCurrentRustHost(binding.session) &&
+                        binding.session.codexRunning(binding.generation)) return@withLock binding
                     if (binding.session.isAlive) binding.session.stopCodex()
                     active = null
                 }
+                val runtime = selectedRuntime(context)
+                val componentVersion = componentVersion(context, runtime)
                 if (runtime == null) return@withLock null
 
                 val defaults = runtime.processEnvironmentDefaults()

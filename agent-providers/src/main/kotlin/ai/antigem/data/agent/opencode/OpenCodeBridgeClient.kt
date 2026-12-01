@@ -345,9 +345,10 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         require(directory == null || (directory.startsWith("/") && '\u0000' !in directory))
         val native = usesRustRuntime()
         val context = if (native) nativeContext() else null
-        McpLocation(directory, AuthPreferences.currentBridgeHttpUrl.trimEnd('/'), native,
-            context?.let { ai.antigem.data.local.RuntimeEnvironments.current(it).id },
-            context?.let { RustOpenCodeRuntime.activeConnection(it) })
+        val connection = context?.let { RustOpenCodeRuntime.activeConnection(it) }
+        McpLocation(directory, connection?.host?.baseUrl ?: AuthPreferences.currentBridgeHttpUrl.trimEnd('/'), native,
+            connection?.runtimeId ?: context?.let { ai.antigem.data.local.RuntimeEnvironments.current(it).id },
+            connection)
     }
 
     internal suspend fun verifyLocation(location: McpLocation) = checkLocation(location, requireRunning = true)
@@ -356,11 +357,12 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         a != null && a.base == b.base && a.native == b.native && a.runtimeId == b.runtimeId && a.connection == b.connection
 
     private suspend fun checkLocation(location: McpLocation, requireRunning: Boolean) {
-        if (location.base != AuthPreferences.currentBridgeHttpUrl.trimEnd('/') ||
-            location.native != usesRustRuntime()) throw OpenCodeLocationChangedException("OpenCode 连接已切换，请刷新。")
+        if (location.native != usesRustRuntime() ||
+            (!location.native && location.base != AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))) throw OpenCodeLocationChangedException("OpenCode 连接已切换，请刷新。")
         if (location.native) {
             val context = nativeContext()
-            if (ai.antigem.data.local.RuntimeEnvironments.current(context).id != location.runtimeId)
+            if (location.connection == null &&
+                ai.antigem.data.local.RuntimeEnvironments.current(context).id != location.runtimeId)
                 throw OpenCodeLocationChangedException("OpenCode 运行环境已切换，请刷新。")
             val active = RustOpenCodeRuntime.activeConnection(context)
             if (active != location.connection || (requireRunning && active == null))

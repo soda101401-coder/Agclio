@@ -41,8 +41,6 @@ private class BoundAgyHub(
 )
 
 private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount: Boolean): BoundAgyHub {
-    val hub = boundHubEndpoint(hubUrl)
-    require(hub.username.isEmpty() && hub.password.isEmpty() && hub.query == null && hub.fragment == null)
     val bridge = AuthPreferences.currentBridgeHttpUrl
     val framed = AuthPreferences.currentFramedHeader
     val edge = AuthPreferences.edgeHeader()
@@ -51,6 +49,8 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
     val accountRevision = LocalServerManager.agyHubPreviewStatus.value.accountRevision
     val rust = if (rustOwned) LocalServerManager.currentAgyHubRpcBinding()
         ?: error("Rust Hub RPC not verified") else null
+    val hub = boundHubEndpoint(rust?.let { "http://127.0.0.1:${it.port}" } ?: hubUrl)
+    require(hub.username.isEmpty() && hub.password.isEmpty() && hub.query == null && hub.fragment == null)
     val remote = if (remoteOwned) AgyBridgeService.instance.currentRemoteHubBinding()
         ?: error("Remote Rust Hub RPC not verified") else null
     val executionRevision = ai.antigem.data.remote.AgyAccounts.executionGeneration
@@ -65,7 +65,7 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
             executionRevision == ai.antigem.data.remote.AgyAccounts.executionGeneration) { "Hub account changed" }
         check(LocalServerManager.ownsAgyHub() == rustOwned &&
             (rust == null || LocalServerManager.isCurrentAgyHubRpcBinding(rust))) { "Hub ownership changed" }
-        check(boundHubEndpoint(AuthPreferences.currentHubUrl) == hub &&
+        if (rust == null) check(boundHubEndpoint(AuthPreferences.currentHubUrl) == hub &&
             AuthPreferences.currentBridgeHttpUrl == bridge &&
             AuthPreferences.currentFramedHeader == framed &&
             AuthPreferences.edgeHeader() == edge) { "Hub 连接已改变，请重新读取。" }

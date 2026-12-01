@@ -132,7 +132,7 @@ class CodexBridgeClient(
     internal suspend fun captureLocalBinding(): RustCodexRuntime.Binding? = directOrRequireInstalled()
 
     private fun requirePinnedBinding(binding: RustCodexRuntime.Binding) {
-        check(context?.let { RustCodexRuntime.activeGeneration(it) } == binding.generation) {
+        check(context?.let { RustCodexRuntime.isActiveBinding(it, binding) } == true) {
             "Codex 服务实例已切换，请重新操作。"
         }
     }
