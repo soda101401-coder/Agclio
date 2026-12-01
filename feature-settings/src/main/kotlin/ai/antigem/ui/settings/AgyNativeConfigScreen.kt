@@ -87,6 +87,28 @@ internal fun AgyNativeConfigScreen(
                 kind.markdown -> "原生 Markdown 文件。由 AGY 自行发现和加载，不通过应用扩展提示词。"
                 else -> "官方发现清单，路径解析和优先级由 AGY 处理。"
             })
+            if (kind == AgyNativeConfigKind.SETTINGS) {
+                DsSettingsGroup(1) {
+                    Column(Modifier.padding(12.dp)) {
+                        ai.antigem.ui.agents.AgyAcpPermissionControl()
+                    }
+                }
+                val backend = remember(context) {
+                    ai.antigem.data.agent.acp.AcpChatBackend.get(context.applicationContext as android.app.Application)
+                }
+                var reloadNotice by remember { mutableStateOf<String?>(null) }
+                DsSettingsGroup(1) {
+                    DsSettingsRow(title = "重新连接 ACP 以应用设置",
+                        subtitle = "原生配置保存后，可在任务空闲时重新启动已连接的 AGY ACP 会话",
+                        icon = DsRoundedIcons.Refresh, enabled = !busy && snapshot != null,
+                        onClick = {
+                            reloadNotice = if (backend.reloadAgyPermissions())
+                                "已请求重新连接；最终权限由 CLI 确认。"
+                            else "AGY 仍有任务或权限请求，请完成或停止任务后重试。"
+                        })
+                }
+                reloadNotice?.let { DsHintBanner(text = it) }
+            }
             snapshot?.let { state ->
                 val entries = remember(state) {
                     if (kind.markdown) emptyList()

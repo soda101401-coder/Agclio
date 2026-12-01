@@ -1644,6 +1644,27 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return null
     }
 
+    /** Global AGY startup settings affect every ACP process. Never interrupt a live turn
+     * or a known native background task just to change a preference. */
+    fun canReloadAgyPermissions(): Boolean = agyAuthOperation == null &&
+        sessions.value.values.filter { it.transcript.provider.id == "agy" }.none {
+            it.busy || it.connecting || it.generating || it.approvals.isNotEmpty() ||
+                it.elicitations.isNotEmpty() || it.runSnapshot().phase.isActive ||
+                it.runSnapshot().allTasksIdle == false
+        }
+
+    fun reloadAgyPermissions(fullAccess: Boolean? = null): Boolean {
+        if (!canReloadAgyPermissions()) return false
+        val preferences = AcpPreferences.get(app)
+        if (fullAccess != null && preferences.agyFullAccess == fullAccess) return true
+        if (fullAccess != null) preferences.agyFullAccess = fullAccess
+        val connected = sessions.value.values.filter { it.transcript.provider.id == "agy" && it.connected }
+            .map { it.transcript.conversation.id }
+        disconnectProvider("agy")
+        connected.forEach(::ensureConnected)
+        return true
+    }
+
     fun disconnectProvider(providerId: String) {
         sessions.value.values.filter { it.transcript.provider.id == providerId }
             .forEach { disconnect(it.transcript.conversation.id) }

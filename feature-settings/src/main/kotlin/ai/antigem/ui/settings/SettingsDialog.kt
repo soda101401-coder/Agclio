@@ -196,7 +196,8 @@ fun SettingsDialog(
     /** Opens a project cloned from Settings → GitHub (the dialog closes itself). */
     onOpenProject: (ProjectItem) -> Unit = {},
     onDismiss: () -> Unit,
-    isActive: Boolean = true
+    isActive: Boolean = true,
+    agyPermissionsUseAcp: Boolean? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val entrySection = when {
@@ -438,7 +439,7 @@ fun SettingsDialog(
                             cardBorder = cardBorder
                         )
 
-                        SettingsSection.COMMANDS -> if (usesNativeAgySettings()) {
+                        SettingsSection.COMMANDS -> if (agyPermissionsUseAcp ?: usesNativeAgySettings()) {
                             AgyNativeConfigScreen(ai.antigem.data.agent.agy.AgyNativeConfigKind.SETTINGS)
                         } else CommandsSettingsScreen(
                             authPrefs = authPreferences,
@@ -499,7 +500,7 @@ fun SettingsDialog(
                         SettingsSection.STEM_RENDERING -> StemRenderingScreen()
 
                         SettingsSection.ANTIGRAVITY -> AntigravitySettingsMenu(
-                            authPrefs = authPreferences,
+                            securityManager = securityManager,
                             mcpManager = mcpManager,
                             pluginsManager = pluginsManager,
                             cardBg = cardBg,

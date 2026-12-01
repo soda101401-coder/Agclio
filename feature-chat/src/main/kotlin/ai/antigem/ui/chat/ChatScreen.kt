@@ -1541,7 +1541,11 @@ fun ChatScreen(
         onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = { userSentMessageTrigger++ },
-        onOpenChatTelemetry = { showSessionStats = true }
+        onOpenChatTelemetry = { showSessionStats = true },
+        onOpenAgyPermissions = { _ ->
+            requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.COMMANDS
+            showSettingsDialog = true
+        }
     )
     CompositionLocalProvider(
         LocalFileLinkHandler provides fileLinkHandler,
@@ -1805,6 +1809,8 @@ fun ChatScreen(
             initialSection = requestedSettingsSection
                 ?: if (openOpenCodeSettings) ai.antigem.ui.settings.SettingsSection.OPENCODE
                 else if (openCodexSettings) ai.antigem.ui.settings.SettingsSection.CODEX else null,
+            agyPermissionsUseAcp = if (requestedSettingsSection == ai.antigem.ui.settings.SettingsSection.COMMANDS)
+                currentConv?.let { it.acpProvider == "agy" } else null,
             initialClaudePage = claudeSettingsPage,
             initialOpenCodePage = openCodeSettingsPage,
             initialCodexPage = codexSettingsPage,

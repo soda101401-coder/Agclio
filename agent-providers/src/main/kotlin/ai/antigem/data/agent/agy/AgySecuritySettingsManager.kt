@@ -222,13 +222,20 @@ class AgySecuritySettingsManager(
     fun updateGlobalCustomTerminalPolicy(policy: String) {
         backendScope.launch {
             val hubUrl = AuthPreferences.currentHubUrl
-            val cur = _globalSecuritySettings.value ?: ai.antigem.data.remote.AgyHubClient.GlobalUserSettings()
-            _globalSecuritySettings.value = cur.copy(autoExecutionPolicy = policy)
-            authPrefs.setCommandAutoExecutionPolicy(policy)
-            agyHubClient.writeGlobalUserSettings(
+            val result = agyHubClient.writeGlobalUserSettings(
                 autoExecutionPolicy = policy,
                 hubUrl = hubUrl
             )
+            if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+            if (result.isSuccess) {
+                val verified = agyHubClient.fetchGlobalUserSettings(hubUrl)
+                if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+                _globalSecuritySettings.value = verified.getOrNull()
+                _globalSettingsError.value = verified.exceptionOrNull()?.message
+                verified.getOrNull()?.autoExecutionPolicy?.let { authPrefs.setCommandAutoExecutionPolicy(it) }
+            } else {
+                _globalSettingsError.value = result.exceptionOrNull()?.message ?: "无法更新 AGY Hub 命令策略"
+            }
         }
     }
 

@@ -332,15 +332,18 @@ private fun MainSettingsMenu(
 /** Antigravity's own page: its MCP servers, skills & plugins, and commands & permissions. */
 @Composable
 internal fun AntigravitySettingsMenu(
-    authPrefs: AuthPreferences,
+    securityManager: ai.antigem.data.agent.agy.AgySecuritySettingsManager,
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     pluginsManager: ai.antigem.data.agent.agy.AgyPluginsManager,
     cardBg: Color,
     onNavigate: (SettingsSection) -> Unit
 ) {
-    val commandAutoExecutionPolicy by authPrefs.commandAutoExecutionPolicy.collectAsState(
-        initial = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
-    )
+    val context = LocalContext.current
+    val nativeSettings = usesNativeAgySettings()
+    val acpPreferences = remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context) }
+    val fullAccess by acpPreferences.agyFullAccessState.collectAsState()
+    val hubSettings by securityManager.globalSecuritySettings.collectAsState()
+    val commandAutoExecutionPolicy = hubSettings?.autoExecutionPolicy.orEmpty()
     val mcpServers by mcpManager.mcpServers.collectAsState()
     val allSkills by pluginsManager.allSkills.collectAsState()
     val installedPlugins by pluginsManager.installedPlugins.collectAsState()
@@ -352,6 +355,9 @@ internal fun AntigravitySettingsMenu(
         else -> stringResource(R.string.open_code_providers_page_all_off) to c.warning
     }
     val (policyValue, policyColor) = when {
+        nativeSettings && fullAccess -> "ACP · 全权限启动" to c.warning
+        nativeSettings -> "ACP · 原生配置" to null
+        hubSettings == null -> "Hub · 未读取" to null
         commandAutoExecutionPolicy.contains("EAGER", ignoreCase = true) -> stringResource(R.string.settings_auto_run) to QuotaGreen
         commandAutoExecutionPolicy.contains("AUTO", ignoreCase = true) -> stringResource(R.string.settings_smart_safety) to c.accentTeal
         else -> stringResource(R.string.settings_ask_first) to c.warning

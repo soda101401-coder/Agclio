@@ -130,7 +130,8 @@ internal class ChatComposerCallbacks(
     val onSetPaseoTurnBehavior: (String) -> Unit,
     val onSetExpandedToolRuns: (Set<String>) -> Unit,
     val onUserSentMessage: () -> Unit,
-    val onOpenChatTelemetry: () -> Unit = {}
+    val onOpenChatTelemetry: () -> Unit = {},
+    val onOpenAgyPermissions: (Boolean) -> Unit = {}
 )
 
 /**
@@ -236,7 +237,10 @@ internal fun ChatComposerArea(
         else currentConv?.agent ?: draftAgent
     val teamSupported = primaryAgent?.let { ai.antigem.data.agent.paseo.teamProviderId(it) } != null
     val teamEntryAvailable = !isPaseoChat && teamSupported && currentConv?.isCloud != true
-    val modelPanelAvailable = modelControlsReady || teamEntryAvailable
+    val isAgyAcp = currentConv?.acpProvider == "agy"
+    val agyPermissionEntry = !isPaseoChat && currentConv?.isCloud != true &&
+        (isAgyAcp || isAgyChat && primaryAgent == AgentKind.AGY)
+    val modelPanelAvailable = modelControlsReady || teamEntryAvailable || agyPermissionEntry
     val showModelEntry = modelPanelAvailable || claudeCanPickProvider
     LaunchedEffect(modelPanelAvailable, state.activeConversationKey) {
         if (!modelPanelAvailable) callbacks.onSetModelPopoverOpen(false)
@@ -651,7 +655,7 @@ internal fun ChatComposerArea(
                     var details: List<ComposerDetail> = emptyList()
 
                     when {
-                        !modelControlsReady -> {
+                        !modelControlsReady && !(isAgyAcp && activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY) -> {
                             quotaWindows = emptyList()
                             workModes = emptyList()
                             tierOptions = emptyList()
@@ -960,9 +964,11 @@ internal fun ChatComposerArea(
                             // Native Antigravity (AGY)
                             val agyModels by viewModel.agyBackend.enabledModels.collectAsState()
                             val quotaSummary by viewModel.quotaSummary.collectAsState()
-                            val policy by viewModel.authPreferences.commandAutoExecutionPolicy.collectAsState(
-                                initial = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
-                            )
+                            val hubSettings by viewModel.securityManager.globalSecuritySettings.collectAsState()
+                            val hubPermissionError by viewModel.securityManager.globalSettingsError.collectAsState()
+                            hubPermissionError?.let { details = listOf(ComposerDetail("权限设置", it)) }
+                            val policy = hubSettings?.autoExecutionPolicy.orEmpty()
+                            LaunchedEffect(Unit) { viewModel.securityManager.loadSecurityAndProjectSettings() }
                             val families = remember(agyModels) { ai.antigem.ui.models.groupModelsByBaseName(agyModels) }
                             val activeFamily = remember(families, selectedModelId) {
                                 families.firstOrNull { f -> f.variants.any { it.model.id == selectedModelId } }
@@ -1021,8 +1027,9 @@ internal fun ChatComposerArea(
                             } else emptyList()
                             val isEager = policy.contains("EAGER", ignoreCase = true)
                             val isAuto = !isEager && policy.contains("AUTO", ignoreCase = true)
-                            permissionOptions = listOf(
-                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "手动确认", !isEager && !isAuto),
+                            permissionTitle = "Hub 全局命令策略"
+                            permissionOptions = if (hubSettings == null) emptyList() else listOf(
+                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "手动确认", policy.contains("OFF", ignoreCase = true)),
                                 Triple("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "智能安全", isAuto),
                                 Triple("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", "自动执行", isEager)
                             ).map { (id, label, sel) ->
@@ -1088,6 +1095,17 @@ internal fun ChatComposerArea(
                         permissionTitle = permissionTitle,
                         additionalOptions = additionalOptions,
                         details = details,
+                        agyPermissionContent = if (agyPermissionEntry) {
+                            {
+                                if (isAgyAcp) ai.antigem.ui.agents.AgyAcpPermissionControl()
+                                TextButton(onClick = {
+                                    callbacks.onSetModelPopoverOpen(false)
+                                    callbacks.onOpenAgyPermissions(isAgyAcp)
+                                }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("命令与权限设置")
+                                }
+                            }
+                        } else null,
                         onOpenFullPicker = { callbacks.onOpenModelSelector() },
                         onDismiss = { callbacks.onSetModelPopoverOpen(false) },
                     )
