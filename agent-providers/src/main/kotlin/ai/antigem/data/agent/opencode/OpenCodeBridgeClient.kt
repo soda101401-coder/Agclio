@@ -391,6 +391,17 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         McpLocation(null, binding.host.baseUrl, true, binding.runtimeId, binding)
     }
 
+    /** A catalog query must pin its receiving server before reading any of its endpoints. */
+    internal suspend fun catalogLocation(runtimeId: String?): McpLocation = withContext(Dispatchers.IO) {
+        if (!usesRustRuntime()) {
+            check(runtimeId == null) { "OpenCode 连接已切换。" }
+            return@withContext mcpLocation(null)
+        }
+        val id = checkNotNull(runtimeId) { "无法确认 OpenCode 运行环境。" }
+        val connection = RustOpenCodeRuntime.bindForRuntime(nativeContext(), id)
+        McpLocation(null, connection.host.baseUrl, true, connection.runtimeId, connection)
+    }
+
     internal suspend fun verifyLocation(location: McpLocation) = checkLocation(location, requireRunning = true)
 
     internal fun sameServer(a: McpLocation?, b: McpLocation): Boolean =
