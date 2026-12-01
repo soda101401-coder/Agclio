@@ -459,7 +459,7 @@ internal fun ChatTimeline(
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                                                    .padding(horizontal = 16.dp, vertical = 0.dp)
                                             ) {
                                                 ThinkingAccordion(
                                                     thoughtText = feedItem.thoughtText,
@@ -472,7 +472,7 @@ internal fun ChatTimeline(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 3.dp)
+                                                    .padding(horizontal = 16.dp, vertical = 0.dp)
                                             ) {
                                                 ai.antigem.ui.components.TurnExecutionSummaryCard(
                                                     summaryText = "",
@@ -538,7 +538,7 @@ internal fun ChatTimeline(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                                                    .padding(horizontal = 16.dp, vertical = if (feedItem.block is MarkdownBlock.AgentTool || feedItem.block is MarkdownBlock.AgentThought) 0.dp else 2.dp)
                                             ) {
                                                 val isTool = feedItem.block is MarkdownBlock.AgentTool
                                                 val blockView: @Composable () -> Unit = {
