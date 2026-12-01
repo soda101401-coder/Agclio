@@ -333,7 +333,7 @@ if (process.platform === "android") {
 fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600 });
 JS
     info "安装 Paseo $target → 临时独立目录"
-    npm install --prefix "$stage" --no-audit --no-fund || fail "npm 安装失败，旧运行时未更改；请检查原始 npm 错误"
+    npm install --prefix "$stage" --no-audit --no-fund || { local npm_rc=$?; printf 'npm 安装失败（exit=%s），旧运行时未更改；请检查原始 npm 错误\n' "$npm_rc" >&2; exit "$npm_rc"; }
     runtime="$stage"
     paseo="$runtime/node_modules/@getpaseo/cli/bin/paseo"
     core_check "$target" || fail "核心模块检查失败，旧运行时未更改"
