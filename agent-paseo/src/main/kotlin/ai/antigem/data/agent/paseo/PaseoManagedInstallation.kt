@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.paseo
 
 import android.content.Context
+import android.system.Os
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import kotlinx.coroutines.withTimeoutOrNull
@@ -63,6 +64,13 @@ internal object PaseoManagedInstallation {
             Files.createDirectories(directory.toPath())
             require(Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS))
         }
+        // npm normally writes its debug logs under a cache that may be temporary
+        // or invisible to the Android caller. Keep them in this ABI's service root.
+        val npmLogs = File(root, "npm-logs")
+        require(npmLogs.canonicalFile == npmLogs.absoluteFile)
+        Files.createDirectories(npmLogs.toPath())
+        require(Files.isDirectory(npmLogs.toPath(), NOFOLLOW_LINKS))
+        Os.chmod(npmLogs.absolutePath, 448)
         val script = File.createTempFile(".paseo-install-", ".sh", scriptDirectory)
         try {
             context.assets.open("bin/paseo-team").use { input ->
@@ -77,12 +85,19 @@ internal object PaseoManagedInstallation {
                         "PASEO_TEAM_ROOT" to runtimeRoot,
                         "PASEO_TEAM_HOME" to runtimeHome,
                         "npm_config_registry" to "https://registry.npmjs.org",
+                        "npm_config_logs_dir" to runtimeRoot.trimEnd('/') + "/npm-logs",
+                        "npm_config_logs_max" to "10",
+                        "npm_config_foreground_scripts" to "true",
                     ),
                     onLine = { onOutput(it) },
                 )
-            } ?: error("Paseo installation timed out.")
-            check(result.exitCode == 0 && resolve(root)?.version == COMPATIBLE_VERSION) {
-                result.output.takeLast(1200).ifBlank { "Paseo installation failed." }
+            } ?: error("Paseo installation timed out; npm debug logs: ${npmLogs.absolutePath}")
+            check(result.exitCode == 0) {
+                "Paseo installation failed (exit=${result.exitCode}); npm debug logs: ${npmLogs.absolutePath}\n" +
+                    result.output.takeLast(4096)
+            }
+            check(resolve(root)?.version == COMPATIBLE_VERSION) {
+                "Paseo installer exited successfully but did not activate version $COMPATIBLE_VERSION; npm debug logs: ${npmLogs.absolutePath}"
             }
         } finally {
             script.delete()
