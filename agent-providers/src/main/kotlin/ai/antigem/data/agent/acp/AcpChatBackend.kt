@@ -1016,7 +1016,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             check(before.provider.id == "agy" && before.conversation.sessionId.isNotBlank()) {
                 "请先连接当前 AGY 原生会话。"
             }
-            val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
+            val owner = runtimeForSession(id) ?: error("此 ACP 会话的原运行环境不可用。")
+            val runtime = RuntimeEnvironments.requireRustStdio(owner)
             executionUnavailable(runtime, before)?.let { error(it) }
             val executor = executors[id] ?: error("请先连接当前 AGY 原生会话。")
             val client = executor.client?.takeIf { it.isOpen } ?: error("请先连接当前 AGY 原生会话。")
@@ -1027,12 +1028,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 val current = stateOrNull(id)?.transcript ?: error("会话已关闭。")
                 check(executors[id] === executor && executor.connectionRevision == revision &&
                     executor.client === client && client.isOpen && agyAuthOperation == null &&
-                    !AuthPreferences.currentRemoteMode && RuntimeEnvironments.current(app).id == runtime.id &&
+                    !AuthPreferences.currentRemoteMode && executor.runtime?.id == runtime.id &&
                     current.provider.id == "agy" && current.runtimeId == before.runtimeId &&
                     current.conversation.sessionId == root && current.accountIdentity == account &&
-                    current.authentication?.let { accountIdentity(it, true) } == account &&
-                    mutableAgyAcpAccount.value?.let { it.runtimeId == runtime.id &&
-                        it.email == account && it.verifiedSession } == true) {
+                    current.authentication?.let { it.str("state") == "authenticated" && accountIdentity(it, true) == account } == true) {
                     "AGY 会话、账号或运行环境已变化，请重新连接后查看。"
                 }
             }
@@ -1512,7 +1511,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val record = source.transcript
             val nativeId = record.conversation.sessionId
             val revision = executor.connectionRevision
-            val runtime = RuntimeEnvironments.current(app)
+            val runtime = runtimeForSession(id) ?: error("此 ACP 会话的原运行环境不可用。")
             val cwd = resolveDirectory(selectedDirectory(record.conversation), runtime)
             val directoryIdentity = if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX)
                 hostWorkspace(selectedDirectory(record.conversation))?.absolutePath ?: cwd else cwd
@@ -1524,7 +1523,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     current.transcript.conversation.sessionId == nativeId &&
                     current.transcript.accountIdentity == record.accountIdentity &&
                     current.transcript.runtimeId == record.runtimeId &&
-                    RuntimeEnvironments.current(app).id == runtime.id &&
+                    executor.runtime?.id == runtime.id && executionUnavailable(id) == null &&
                     current.approvals.isEmpty() && current.elicitations.isEmpty() &&
                     (record.provider.id != "agy" || current.runSnapshot().allTasksIdle == true)) {
                     "原生会话归属或空闲状态已变化。"
@@ -1618,7 +1617,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (session.busy || executor?.turn?.isActive == true || executor?.steering?.isActive == true) {
             return app.getString(R.string.agent_working_directory_busy)
         }
-        val runtime = RuntimeEnvironments.current(app)
+        val runtime = runtimeForSession(id) ?: return "此 ACP 会话的原运行环境不可用。"
+        executionUnavailable(runtime, session.transcript)?.let { return it }
         try {
             resolveDirectory(selection, runtime)
         } catch (failure: IllegalArgumentException) {
@@ -1742,11 +1742,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             } catch (failure: Exception) {
                 if (stateOrNull(id)?.transcript?.provider?.id == "agy" &&
                     failure is AcpRpcException && rpcCode(failure) == -32000) {
-                    val runtimeId = RuntimeEnvironments.current(app).id
+                    val runtimeId = runtimeForSession(id)?.id
                     val observed = mutableAgyAcpAccount.value?.takeIf { it.runtimeId == runtimeId }
-                    mutableAgyAcpAccount.value = observed?.copy(state = "unauthenticated", email = null, verifiedSession = false)
-                    quotaJob?.cancel()
-                    mutableQuota.value = QuotaState()
+                    if (observed != null) {
+                        publishAgyAccount(observed.copy(state = "unauthenticated", email = null, verifiedSession = false))
+                    }
                 }
                 if (failure !is AcpRpcException) {
                     executor.client?.close()
@@ -2278,8 +2278,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     if (executors[id] !== executor || executor.connectionRevision != revision ||
                         record.conversation.sessionId != root || record.accountIdentity != account ||
                         record.authentication?.let { accountIdentity(it, true) } != account ||
-                        AuthPreferences.currentRemoteMode || RuntimeEnvironments.current(app).id != runtimeId ||
-                        !AgyNativeFeedbackLease.hooksEnabled(app, runtimeId)) break
+                        AuthPreferences.currentRemoteMode || executor.runtime?.id != runtimeId ||
+                        record.runtimeId != runtimeId || !AgyNativeFeedbackLease.hooksEnabled(app, runtimeId)) break
                     val known = current.nativeChildren.filter { it.connected }.map { it.sessionId }.toSet() + root
                     val accepted = events.filter { it.nativeSessionId in known &&
                         (it.fields.opt("rootConversationId") as? String)?.let { value -> value == root } != false }
@@ -2436,9 +2436,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private suspend fun refreshAgentAccount(id: String, executor: Executor, client: AcpClient) {
         val revision = executor.authRevision
+        val connectionRevision = executor.connectionRevision
         val auth = if (state(id).transcript.provider.id == "agy") readAgyAuthStatus(client)
             else try { client.authenticationStatus() } catch (_: AcpRpcException) { null }
-        if (executor.authRevision == revision) {
+        if (executors[id] === executor && executor.connectionRevision == connectionRevision && executor.authRevision == revision) {
             if (auth != null) updateAuth(id, auth)
             else change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
         }
@@ -2447,7 +2448,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun updateAuth(id: String, auth: JsonObject) {
         val record = stateOrNull(id)?.transcript ?: return
         if (record.provider.id == "agy") {
-            val runtimeId = RuntimeEnvironments.current(app).id
+            val runtimeId = runtimeForSession(id)?.id
             val previous = mutableAgyAcpAccount.value?.takeIf { it.runtimeId == runtimeId }
             if (previous != null && agyAuthOperation == null && record.runtimeId == runtimeId) {
                 val authState = auth.str("state")
@@ -2497,8 +2498,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (auth == null) return
         if (auth.str("state") == "unauthenticated") {
             if (transcript.provider.id == "agy") {
-                mutableAgyAcpAccount.value = mutableAgyAcpAccount.value?.copy(
-                    state = "unauthenticated", email = null, verifiedSession = false)
+                mutableAgyAcpAccount.value?.takeIf { it.runtimeId == runtimeForSession(id)?.id }?.let {
+                    publishAgyAccount(it.copy(state = "unauthenticated", email = null, verifiedSession = false))
+                }
             }
             error("请先在 Agent 账号管理中登录，再连接 ACP")
         }
