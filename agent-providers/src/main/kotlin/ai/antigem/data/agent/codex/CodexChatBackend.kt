@@ -1069,7 +1069,8 @@ class CodexChatBackend(
             if (busy) {
                 // Codex is working on this chat: the message waits in Codex's queue and runs after the current turn
                 // (its project checkpoint, when on, is marked mid-turn and never holds the reply up)
-                ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CODEX, conv.id, updated.workspaceUri, clientId, text)
+                ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CODEX, conv.id, updated.workspaceUri, clientId, text,
+                    storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(binding?.runtime?.id))
                 sentTo.add(conv.id)
                 client.rpc("thread/queue/add", buildJsonObject {
                     put("threadId", conv.id); put("input", input); put("clientUserMessageId", clientId)
@@ -1115,7 +1116,8 @@ class CodexChatBackend(
             // the turn runs on the model picked now (its card and the "Switched to" divider show it)
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { transcript.model = it }
             // project checkpoint (when on): the files right before Codex gets the message
-            val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text)
+            val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text,
+                storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(binding?.runtime?.id))
             val mode = requestedMode
             if (!sameService()) {
                 if (attachedId == threadId && wantedId == threadId)
