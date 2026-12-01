@@ -274,6 +274,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     // snapshot is sufficient for the focused chat. No cross-account cache reuse.
     private val sessionQuota = MutableStateFlow(QuotaState())
     private var sessionQuotaJob: Job? = null
+    private var sessionQuotaRequest = 0L
+    private var sessionQuotaConversation: String? = null
+
+    private fun clearSessionQuota() {
+        sessionQuotaRequest++
+        sessionQuotaConversation = null
+        sessionQuotaJob?.cancel()
+        sessionQuotaJob = null
+        sessionQuota.value = QuotaState()
+    }
 
     fun refreshAgyQuota() {
         val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
@@ -374,7 +384,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     mutableAgyLoginUrl.value = null
                     previousId = runtimeId
                 }
-                if (remote) executors.keys.toList().forEach { id -> disconnect(id) }
+                if (remote) {
+                    clearSessionQuota()
+                    executors.keys.toList().forEach { id -> disconnect(id) }
+                }
             }
         }
         scope.launch {
@@ -809,8 +822,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         mutableAgyLoginUrl.value = null
         quotaJob?.cancel()
         mutableQuota.value = QuotaState()
-        sessionQuotaJob?.cancel()
-        sessionQuota.value = QuotaState()
+        clearSessionQuota()
         return id
     }
 
@@ -1000,7 +1012,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 actual?.verifiedSession == true && actual.runtimeId == runtime.id && actual.email == account
         }
         val binding = QuotaState(loading = true, runtimeId = runtime.id, accountIdentity = account)
-        if (sessionQuotaJob?.isActive == true && sessionQuota.value == binding) return
+        if (sessionQuotaJob?.isActive == true && sessionQuota.value == binding &&
+            sessionQuotaConversation == conversationId) return
+        val request = ++sessionQuotaRequest
+        sessionQuotaConversation = conversationId
         sessionQuotaJob?.cancel()
         sessionQuota.value = binding
         sessionQuotaJob = scope.launch {
@@ -1017,14 +1032,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 verifyAccount()
                 val result = readBoundQuota(runtime, binding, ::stillBound)
                 verifyAccount()
-                if (stillBound() && sessionQuota.value == binding) sessionQuota.value = result
+                if (request == sessionQuotaRequest && stillBound()) sessionQuota.value = result
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                if (sessionQuota.value == binding) sessionQuota.value = binding.copy(
+                if (request == sessionQuotaRequest) sessionQuota.value = binding.copy(
                     loading = false, error = failure.message ?: "额度查询失败")
             } finally {
-                if (sessionQuota.value == binding) sessionQuota.value = QuotaState()
+                if (request == sessionQuotaRequest && sessionQuota.value.loading) sessionQuota.value = QuotaState()
             }
         }
     }
