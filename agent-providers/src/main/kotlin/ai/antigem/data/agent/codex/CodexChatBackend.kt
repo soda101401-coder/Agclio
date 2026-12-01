@@ -402,6 +402,15 @@ class CodexChatBackend(
         }
     }
 
+    /** Selection changes reset only settings state; active threads retain their bindings. */
+    fun onDefaultRuntimeChanged() {
+        _account.value = null
+        _rateLimits.value = null
+        _status.value = null
+        _state.value = CodexState.CHECKING
+        retryConnections()
+    }
+
     override fun retryConnections() {
         backendScope.launch {
             refreshStatus(showProgress = true)
