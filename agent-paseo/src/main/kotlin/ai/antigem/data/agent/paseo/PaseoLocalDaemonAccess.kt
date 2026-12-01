@@ -371,11 +371,11 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         if (wasExplicitlyStopped(paseoHome))
             error("Paseo Daemon 已由用户停止；请在终端手动重新启动 paseo daemon start")
         if (!runtime.isInstalled) error("本机 Paseo 所需的应用运行环境尚未安装")
-        if (File(paseoHome, "config.json").isFile) {
-            configuredTarget(readConfig(paseoHome))
-        }
         val cli = findPaseoCli()
             ?: error("未找到 Paseo CLI，请在 Paseo 设置中下载本机服务。")
+        require(isInsideAndroidHome(paseoHome)) { "Paseo HOME 不在受管理的应用目录内" }
+        preparePaseoHome(paseoHome.canonicalFile)
+        configuredTarget(readConfig(paseoHome))
         val selected = runtime
         val startedAt = SystemClock.elapsedRealtime()
         // Same official foreground mode as the independent Linux launcher.
@@ -385,7 +385,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         try {
             withContext(Dispatchers.IO) {
                 launched = selected.start(RuntimeLaunchRequest(
-                    listOf("node", cli.absolutePath, "daemon", "run", "--home", paseoHome.absolutePath),
+                    paseoDaemonArgv(cli.absolutePath, paseoHome.absolutePath),
                     workingDirectory = selected.homePath,
                     environment = mapOf("PASEO_HOME" to paseoHome.absolutePath),
                     redirectErrorStream = true))
