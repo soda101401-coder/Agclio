@@ -116,23 +116,12 @@ pty_check() {
   node - "$runtime" >"$pty_out" 2>&1 <<\JS
 const { createRequire } = require("node:module");
 const path = require("node:path");
-const fs = require("node:fs");
-const os = require("node:os");
 const runtime = process.argv[2];
 const cliPkg = path.join(runtime, "node_modules", "@getpaseo", "cli", "package.json");
 const cliRequire = createRequire(cliPkg);
 const server = cliRequire.resolve("@getpaseo/server");
 const load = createRequire(server);
 const meta = load("node-pty/package.json");
-const source = path.dirname(load.resolve("node-pty/package.json"));
-const platformDir = "prebuilds/" + process.platform + "-" + process.arch;
-const native = ["build/Release", platformDir].filter(p => fs.existsSync(path.join(source, p)));
-if (!native.length) {
-  const have = fs.existsSync(path.join(source, "prebuilds"))
-    ? fs.readdirSync(path.join(source, "prebuilds")).join(",") : "(none)";
-  console.error("NO_NATIVE_BUILD: 缺少 " + platformDir + "；现有: " + have);
-  process.exit(1);
-}
 // Probe the exact module the installed daemon resolves, including its
 // actual native loader and runtime dependency tree. No cross-ABI copy.
 const installedPty = load("node-pty");
