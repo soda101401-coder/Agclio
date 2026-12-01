@@ -898,7 +898,7 @@ internal fun ChatComposerArea(
                             tierOptions = efforts.map { e ->
                                 ComposerTierOption(
                                     id = e,
-                                    label = e.replaceFirstChar { it.uppercase() },
+                                    label = if (e.equals("medium", true)) "Med" else if (e.equals("xhigh", true)) "XHigh" else e.replaceFirstChar { it.uppercase() },
                                     selected = e == effort,
                                     onSelect = { codexBackend.selectEffort(e) }
                                 )
@@ -912,7 +912,12 @@ internal fun ChatComposerArea(
                             if (currentConv != null && speedOptions.isNotEmpty()) {
                                 additionalOptions = listOf(ComposerOptionGroup("速度",
                                     speedOptions.map { option ->
-                                        ComposerTierOption(option.id, option.name, option.id == selectedTier) {
+                                        val speedLabel = when (option.name) {
+                                        "跟随会话" -> "跟随"
+                                        "标准速度" -> "标准"
+                                        else -> option.name
+                                    }
+                                    ComposerTierOption(option.id, speedLabel, option.id == selectedTier) {
                                             codexBackend.selectNativeServiceTier(option.id.ifBlank { null })
                                         }
                                     }))
@@ -946,8 +951,12 @@ internal fun ChatComposerArea(
                                         }
                                     )
                                 }
-                            } else if (nativePolicy != null) {
-                                // Older server: reuse the supported legacy approval/sandbox contract.
+                            } else if (nativePolicy?.diagnostics?.any {
+                                it.startsWith("permissionProfile/list:") &&
+                                    (it.contains("method not found", true) || it.contains("unknown method", true) ||
+                                        it.contains("unsupported", true) || it.contains("-32601"))
+                            } == true) {
+                                // Older server: reuse the legacy contract only after an explicit unsupported-method response.
                                 val prefs = ai.antigem.data.agent.codex.CodexPreferences
                                 val allowedApproval = nativePolicy?.restrictions?.get("allowedApprovalPolicies")
                                 val allowedSandbox = nativePolicy?.restrictions?.get("allowedSandboxModes")
