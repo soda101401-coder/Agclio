@@ -174,7 +174,13 @@ internal object PaseoManagedInstallation {
             } else onOutput("Paseo: 发行包缺少当前环境的 ABI 来源证明或锁文件，未纳入整包缓存")
         } finally {
             script.delete()
-            if (Files.exists(candidate.toPath(), NOFOLLOW_LINKS)) candidate.deleteRecursively()
+            val stage = candidate.toPath()
+            if (Files.exists(stage, NOFOLLOW_LINKS)) {
+                // npm trees can contain symlinks. Walk the stage without following them.
+                Files.walk(stage).use { paths ->
+                    paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+                }
+            }
         }
     }
 
