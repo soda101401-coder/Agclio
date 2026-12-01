@@ -652,7 +652,6 @@ object LocalServerManager {
             RuntimeBridgeHooks.remoteAutoStart(context)
             return
         }
-        initializeRustHost(context)
         if (hasInitialAutoStarted) {
             Log.d(
                 TAG,
@@ -680,7 +679,6 @@ object LocalServerManager {
     /** Environment installation does not own the public Rust host lifecycle. */
     fun onLocalEnvironmentReady(context: Context) {
         if (AuthPreferences.currentRemoteMode) return
-        initializeRustHost(context)
         // Wait for the first Agent choice before starting the selected local services.
         if (rustHostAvailable(context) &&
             ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) {
@@ -705,6 +703,11 @@ object LocalServerManager {
     private suspend fun startServerSafely(context: Context, forceRestart: Boolean) {
         try {
             check(rustHostAvailable(context)) { "Rust local bridge is unavailable in this APK" }
+            // Start the public Android Rust host independently of any guest or Agent.
+            rustHostLock.withLock {
+                rustHostPaused = false
+                startRustHostLocked(context.applicationContext)
+            }
             val runtime = RuntimeEnvironments.current(context)
             // Best-effort non-blocking cleanup of retired legacy Go binaries on upgrade;
             // never block the independent Android Rust host on legacy probes.
@@ -720,11 +723,6 @@ object LocalServerManager {
                 }
             } else if (runtime is RuntimeEnvironment.Ubuntu && runtime.install != null) {
                 runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(context, runtime.install) }
-            }
-            // Start the public Android Rust host independently of any guest or Agent.
-            rustHostLock.withLock {
-                rustHostPaused = false
-                startRustHostLocked(context.applicationContext)
             }
             // Start AGY Hub independently: Hub failure must not impact the public
             // Rust host or other Agents (Codex, ACP, OpenCode, Terminal).

@@ -2,6 +2,11 @@
 
 适用 Android Rust Host、Runtime Core、Termux 与独立 Linux。公共执行层负责准入、进程树监管、持久执行证据和共享工作区恢复互斥；Memory、History、Checkpoint 数据格式、业务事务、UI 路由由对应业务组负责。
 
+## APP 公共宿主
+
+APP 的前台宿主服务在收到普通启动命令后调用 `LocalServerManager.initializeRustHost`。该入口使用 APK 内置的 Android Rust 原生产物，发布运行状态前验证公共 Bridge 的健康响应。远程连接继续使用独立的远端连接流程。环境安装完成后的回调负责启动已选择的 Agent。显式启动本地服务时，公共 Bridge 先完成健康检查，再处理旧服务兼容清理和 Agent 启动。
+
+
 ## 执行准入
 
 - Android 普通本地执行调用 RuntimeEnvironment.start(RuntimeLaunchRequest)，通过 RuntimeExecutions 返回执行句柄。Termux 与 Android 原生共享 termux 租约目录；独立 Linux 使用各自 agclio-* 目录。禁止直接使用不受管的后台化启动代替前台进程所有权。

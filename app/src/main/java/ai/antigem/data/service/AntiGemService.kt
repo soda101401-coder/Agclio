@@ -122,6 +122,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             }
             else -> {
                 runStartForeground()
+                ai.antigem.data.local.LocalServerManager.initializeRustHost(this)
             }
         }
 

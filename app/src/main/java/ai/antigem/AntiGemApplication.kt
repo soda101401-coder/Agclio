@@ -90,7 +90,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         ai.antigem.data.local.RustPublicServices.initialize(this)
         ai.antigem.data.local.LocalSkillsService.initialize(this)
         ai.antigem.data.local.RustCodexRuntime.configure(BuildConfig.RUST_CODEX_PACKAGED)
-        ai.antigem.data.local.LocalServerManager.initializeRustHost(this)
         ai.antigem.data.remote.DataUiBridge.showToast = { message, isError, isSuccess ->
             val type = when {
                 isError -> ai.antigem.ui.components.ChatToastType.ERROR
