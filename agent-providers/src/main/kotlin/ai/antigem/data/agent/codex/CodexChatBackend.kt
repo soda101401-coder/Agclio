@@ -912,7 +912,15 @@ class CodexChatBackend(
     private suspend fun reload(id: String, restoreChoices: Boolean = false) {
         val effortRevisionAtStart = effortSelectionRevision.get()
         val reloadStartedAt = System.nanoTime()
-        val read = client.rpc("thread/read", buildJsonObject { put("threadId", id) }).getOrElse { e ->
+        val binding = try {
+            client.captureLocalBinding(id)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (attachedId == id) _conversationError.value = "无法连接此会话的 Codex 实例：${failure.message}"
+            return
+        }
+        val read = client.rpc("thread/read", buildJsonObject { put("threadId", id) }, binding = binding).getOrElse { e ->
             if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
             return
         }.obj().o("thread")
@@ -923,7 +931,7 @@ class CodexChatBackend(
             val page = client.rpc("thread/turns/list", buildJsonObject {
                 put("threadId", id); put("limit", 30); put("itemsView", "full"); put("sortDirection", "desc")
                 cursor?.let { put("cursor", it) }
-            }).getOrElse { e ->
+            }, binding = binding).getOrElse { e ->
                 if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
                 return
             }.obj()
@@ -935,8 +943,12 @@ class CodexChatBackend(
         // a turn started while this was loading: the snapshot is older than what is on screen, its end reloads again
         if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return
         // each turn's model and token use: Codex's record on disk (history has neither)
-        val meta = client.turnsMeta(id).getOrNull()
+        val meta = client.turnsMeta(id, binding).getOrNull()
         if (attachedId != id || wantedId != id) return
+        if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) {
+            _conversationError.value = "Codex 服务实例已变化，请重新加载会话。"
+            return
+        }
         transcript.model = read.str("model")
         transcript.loadHistory(turns.asReversed(), active)
         meta?.let { transcript.applyMeta(it) }

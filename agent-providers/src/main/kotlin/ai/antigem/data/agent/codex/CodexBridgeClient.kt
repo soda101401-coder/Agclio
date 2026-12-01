@@ -427,10 +427,13 @@ class CodexBridgeClient(
     }.buffer(64)
 
     /** Each turn's model, effort, token use and duration (read by the bridge from the thread's record on disk). */
-    suspend fun turnsMeta(threadId: String): Result<Map<String, CodexTurnMeta>> = runCatching {
-        val binding = captureLocalBinding(threadId)
+    suspend fun turnsMeta(threadId: String, binding: RustCodexRuntime.Binding? = null): Result<Map<String, CodexTurnMeta>> = runCatching {
+        val pinned = binding ?: captureLocalBinding(threadId)
+        check(pinned == null || runtimeIdForThread(threadId) == pinned.runtime.identity.id) {
+            "Codex 会话所属的运行环境与请求绑定不一致。"
+        }
         val o = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/turns-meta?thread=" + java.net.URLEncoder.encode(threadId, "UTF-8"))).get().build(),
-            binding = binding)).obj()
+            binding = pinned)).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "no turn data")
         parseTurnsMeta(o)
     }
