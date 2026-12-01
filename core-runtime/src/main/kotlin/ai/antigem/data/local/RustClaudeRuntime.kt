@@ -46,18 +46,16 @@ object RustClaudeRuntime {
             .ifBlank { prefs.getDefaultClaudeBinaryPath() }
         val home = LocalEnvironmentManager.getHomeDir(context)
         if (configured == prefs.getDefaultClaudeBinaryPath()) {
-            val selected = SharedTools.configuredCliVersion(context, "claude")
-            if (selected != null && SharedTools.portableClaudeBinary(context)?.parentFile?.name != selected)
-                throw java.io.IOException("Selected Claude component is unavailable in Termux")
-            // The component installer publishes the release, not the Termux
-            // launcher. Prepare the existing wrapper without starting Go.
+            // Direct Termux install (~/.local/bin/claude) takes precedence when present.
+            val direct = File(home, ".local/bin/claude")
+            if (direct.isFile && direct.canExecute()) return direct.absolutePath
             check(LocalEnvironmentManager.ensureGlibcEnvironment(context)) {
                 "Claude 需要可用的 Termux glibc 运行环境。"
             }
             LocalEnvironmentManager.ensureClaudeWrapper(context)
             val wrapper = LocalEnvironmentManager.getClaudeWrapperFile(context)
             if (!wrapper.isFile || !wrapper.canExecute())
-                throw java.io.IOException("Claude Termux launcher is unavailable")
+                throw java.io.IOException("当前环境未安装 Claude Code CLI，请在「设置 → 公共组件」中从软件仓库导入。")
             return wrapper.absolutePath
         }
         // Direct argv resolution does not perform shell HOME expansion.

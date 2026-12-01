@@ -1102,7 +1102,7 @@ fn main() {
             assert request(port, "/api/shutdown", auth, "POST")[0] == 200
             assert process.wait(timeout=8) == 0
         assert hashlib.sha256(cli.read_bytes()).hexdigest() == original
-        assert not (root / ".antigem/rust-hub/agy-hub").exists()
+        assert not (root / ".antigem/rust-hub/hub-active.marker").exists()
     print("Native remote AGY account lifecycle passed")
 
 

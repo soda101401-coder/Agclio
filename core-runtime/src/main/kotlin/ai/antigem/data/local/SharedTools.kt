@@ -200,18 +200,6 @@ object SharedTools {
         File(it.source, relative)
     }
 
-    /** Direct-executable managed CLI directories safe to expose on Termux PATH
-     * (static/bionic binaries that run without requiring a glibc loader prefix). */
-    internal fun termuxDirectCliPathEntries(context: Context): List<String> =
-        listOf("codex", "claude", "opencode", "agy").mapNotNull { id ->
-            portableCliBinary(context, id, RuntimeLibc.BIONIC, allowGlibcLoader = false)
-                ?.parentFile?.absolutePath
-        }.distinct()
-
-    /** Controlled read-only mounts for Root Chroot (Ubuntu glibc). */
-    internal fun chrootReadOnlyMounts(context: Context): List<Mount> =
-        binding(root(context), LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT).mounts
-
     internal fun portableCodexBinary(context: Context, libc: RuntimeLibc): File? =
         portableCliBinary(context, "codex", libc)
 
@@ -509,21 +497,8 @@ object SharedTools {
         if (policy == LinuxExecPolicy.KERNEL_EXEC &&
             LinuxEnvironmentManager.installed(context, distro)) {
             val store = root(context)
-            // PRoot cannot protect the shared source. Reuse a private versioned
-            // projection for compatible CLIs and (on glibc) basic dev tools; never
-            // re-copy already-projected versions or copy SDKs.
-            val cliPaths = listOf("opencode", "claude", "agy", "codex").mapNotNull { id ->
-                val source = bindCli(store, id, distro.libc) ?: return@mapNotNull null
-                runCatching {
-                    if (id == "codex") {
-                        val bundled = source.pathEntry != source.guest
-                        ManagedCliProjection.prepareRelease(context, distro, source, id,
-                            if (bundled) "bin/codex" else "codex") + if (bundled) "/bin" else ""
-                    } else {
-                        ManagedCliProjection.prepare(context, distro, source, "kernel-cli", id).substringBeforeLast('/')
-                    }
-                }.onFailure { android.util.Log.w("SharedTools", "Private CLI projection failed: $id", it) }.getOrNull()
-            }
+            // CLIs are imported directly into the environment's own rootfs
+            // (/root/.local/bin), never runtime-projected during Agent launch.
             val projected = if (distro.libc == RuntimeLibc.GLIBC) {
                 kernelProjectionTools.mapNotNull { tool ->
                     val release = activeRelease(store, tool)?.takeIf { compatibleTool(it, tool, distro.libc) }
@@ -534,8 +509,419 @@ object SharedTools {
                     }.onFailure { android.util.Log.w("SharedTools", "Private tool projection failed: ${tool.id}", it) }.getOrNull()
                 }.toMap()
             } else emptyMap()
-            return@withLock Binding(emptyList(), privateCliPaths = cliPaths, privateTools = projected)
+            return@withLock Binding(emptyList(), privateCliPaths = emptyList(), privateTools = projected)
         }
         binding(root(context), distro, policy)
+    }
+
+    // =========================================================================
+    // Decoupled Software Repository: Environment Inspection & Offline Import
+    // =========================================================================
+
+    data class CliToolDescriptor(val id: String, val title: String, val source: String)
+
+    val cliTools: List<CliToolDescriptor> = listOf(
+        CliToolDescriptor("agy", "AGY CLI", "Antigravity"),
+        CliToolDescriptor("codex", "Codex CLI", "openai/codex"),
+        CliToolDescriptor("opencode", "OpenCode CLI", "opencode.ai"),
+        CliToolDescriptor("claude", "Claude Code CLI", "Anthropic"),
+    )
+
+    data class EnvironmentTarget(
+        val id: String,
+        val title: String,
+        val libc: RuntimeLibc,
+        val abi: String,
+        val supportsGlibcLoader: Boolean,
+        val distro: LinuxTerminalRuntime? = null,
+    )
+
+    data class EnvToolStatus(
+        val environmentId: String,
+        val toolId: String,
+        val installed: Boolean,
+        val path: String?,
+        val version: String?,
+        val compatible: Boolean,
+        val managedImport: Boolean,
+    )
+
+    data class ImportOutcome(
+        val toolId: String,
+        val environmentId: String,
+        val environmentTitle: String,
+        val success: Boolean,
+        val version: String? = null,
+        val missingInStore: Boolean = false,
+        val message: String = "",
+    )
+
+    fun installedEnvironments(context: Context): List<EnvironmentTarget> = buildList {
+        val abi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "arm64-v8a"
+        if (LocalEnvironmentManager.isTermuxInstalled(context)) {
+            val hasGlibc = File(LocalEnvironmentManager.getPrefixDir(context), "glibc/lib/${LocalEnvironmentManager.GLIBC_LOADER}").isFile
+            add(EnvironmentTarget("app:termux", "Termux", RuntimeLibc.BIONIC, abi, supportsGlibcLoader = hasGlibc))
+        }
+        for (distro in LinuxTerminalRuntime.entries) {
+            if (LinuxEnvironmentManager.installed(context, distro)) {
+                add(EnvironmentTarget(
+                    id = "app:linux:${distro.container}",
+                    title = distro.title,
+                    libc = distro.libc,
+                    abi = abi,
+                    supportsGlibcLoader = false,
+                    distro = distro,
+                ))
+            }
+        }
+    }
+
+    private fun hostHomeDir(context: Context, env: EnvironmentTarget): File? = when {
+        env.id == "app:termux" -> LocalEnvironmentManager.getHomeDir(context).takeIf { it.isDirectory }
+        env.distro != null -> File(LinuxEnvironmentManager.rootfs(context, env.distro), "root").takeIf { it.isDirectory }
+        else -> null
+    }
+
+    internal fun readInstalledCliVersion(homeDir: File, toolId: String): String? = runCatching {
+        val marker = File(homeDir, ".local/share/agclio/installed/$toolId.version")
+        if (Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) && marker.length() in 1L..129L) {
+            marker.readText().trim().takeIf { it.isNotEmpty() }
+        } else null
+    }.getOrNull()
+
+    private fun writeInstalledCliVersion(homeDir: File, toolId: String, version: String) {
+        val dir = File(homeDir, ".local/share/agclio/installed")
+        Files.createDirectories(dir.toPath())
+        val marker = File(dir, "$toolId.version")
+        val tmp = Files.createTempFile(dir.toPath(), ".$toolId-", ".ver").toFile()
+        try {
+            tmp.writeText("$version\n")
+            Files.move(tmp.toPath(), marker.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(tmp.toPath())
+        }
+    }
+
+    private fun envCliCandidates(toolId: String): List<String> = buildList {
+        add(".local/bin/$toolId")
+        if (toolId == "codex") add(".codex/packages/standalone/current/bin/codex")
+        if (toolId == "opencode") add(".opencode/bin/opencode")
+        if (toolId == "agy") add(".gemini/bin/agy")
+        add(".bun/bin/$toolId")
+        add(".npm-global/bin/$toolId")
+    }
+
+    fun inspectEnvironmentCli(context: Context, env: EnvironmentTarget, toolId: String): EnvToolStatus {
+        val home = hostHomeDir(context, env)
+            ?: return EnvToolStatus(env.id, toolId, false, null, null, false, false)
+        val isGuest = env.distro != null
+        // Fixed O(1) lookup order: Agclio's canonical ~/.local/bin first, then known legacy
+        // CLI home dirs, then the environment's fixed system bin dirs (no recursive scanning).
+        for (rel in envCliCandidates(toolId)) {
+            val resolved = SharedCliReuse.resolveInHome(home, rel, guest = isGuest) ?: continue
+            if (!resolved.isFile || !resolved.canExecute()) continue
+            val elf = runCatching { RuntimeElf.read(resolved) }.getOrNull()
+            val compatible = elf == null || (abiCompatible(elf.abi, env.abi) && libcCompatible(elf, env.libc, env.supportsGlibcLoader))
+            val version = readInstalledCliVersion(home, toolId)
+            val displayPath = if (isGuest) "/root/$rel" else File(home, rel).absolutePath
+            val managed = version != null && rel == ".local/bin/$toolId"
+            return EnvToolStatus(env.id, toolId, true, displayPath, version, compatible, managed)
+        }
+        val systemBins: List<Pair<File, String>> = if (isGuest) {
+            val root = LinuxEnvironmentManager.rootfs(context, env.distro!!)
+            listOf(
+                File(root, "usr/local/bin/$toolId") to "/usr/local/bin/$toolId",
+                File(root, "usr/bin/$toolId") to "/usr/bin/$toolId",
+            )
+        } else {
+            val prefixBin = LocalEnvironmentManager.getBinDir(context)
+            val candidate = File(prefixBin, toolId)
+            listOf(candidate to candidate.absolutePath)
+        }
+        for ((file, displayPath) in systemBins) {
+            if (!file.isFile || !file.canExecute()) continue
+            val elf = runCatching { RuntimeElf.read(file) }.getOrNull()
+            val compatible = elf == null || (abiCompatible(elf.abi, env.abi) && libcCompatible(elf, env.libc, env.supportsGlibcLoader))
+            return EnvToolStatus(env.id, toolId, true, displayPath, null, compatible, false)
+        }
+        return EnvToolStatus(env.id, toolId, false, null, null, false, false)
+    }
+
+    fun inspectCurrentEnvironmentCli(context: Context, toolId: String): EnvToolStatus? {
+        val currentId = RuntimeEnvironments.current(context).identity.id
+        val env = installedEnvironments(context).firstOrNull { it.id == currentId } ?: return null
+        return inspectEnvironmentCli(context, env, toolId)
+    }
+
+    /** Direct O(1) lookup for whether a non-SDK development tool (node, git, python, etc.)
+     * is already installed in the given environment's fixed bin directories. */
+    fun inspectEnvironmentDevTool(context: Context, env: EnvironmentTarget, tool: SharedTool): EnvToolStatus {
+        if (tool.sdkData) return EnvToolStatus(env.id, tool.id, false, null, null, false, false)
+        val names = buildList {
+            add(tool.executable)
+            if (tool == SharedTool.PYTHON) {
+                add("python3")
+                add("python")
+            }
+        }.distinct()
+        val home = hostHomeDir(context, env)
+        val isGuest = env.distro != null
+        val candidates = buildList<Pair<File, String>> {
+            for (exe in names) {
+                if (home != null) {
+                    val localBin = File(home, ".local/bin/$exe")
+                    add(localBin to if (isGuest) "/root/.local/bin/$exe" else localBin.absolutePath)
+                }
+                if (isGuest) {
+                    val root = LinuxEnvironmentManager.rootfs(context, env.distro!!)
+                    add(File(root, "usr/local/bin/$exe") to "/usr/local/bin/$exe")
+                    add(File(root, "usr/bin/$exe") to "/usr/bin/$exe")
+                } else {
+                    val bin = File(LocalEnvironmentManager.getBinDir(context), exe)
+                    add(bin to bin.absolutePath)
+                }
+            }
+        }
+        for ((file, displayPath) in candidates) {
+            if (!file.isFile || !file.canExecute()) continue
+            val elf = runCatching { RuntimeElf.read(file) }.getOrNull()
+            val compatible = elf == null || (abiCompatible(elf.abi, env.abi) && libcCompatible(elf, env.libc, env.supportsGlibcLoader))
+            return EnvToolStatus(env.id, tool.id, true, displayPath, null, compatible, false)
+        }
+        return EnvToolStatus(env.id, tool.id, false, null, null, false, false)
+    }
+
+    fun inspectAllEnvironments(context: Context): Map<String, List<EnvToolStatus>> =
+        installedEnvironments(context).associate { env ->
+            env.id to cliTools.map { inspectEnvironmentCli(context, env, it.id) }
+        }
+
+    private fun resolveCompatibleStoreRelease(
+        root: File,
+        toolId: String,
+        env: EnvironmentTarget,
+        requestedVersion: String? = null,
+    ): Pair<File, String>? {
+        val preferred = preferredTargetsFor(env.abi, env.libc, env.supportsGlibcLoader)
+        for (targetDir in targetDirectories(root, toolId, preferred)) {
+            val versions = if (requestedVersion != null) {
+                listOf(requestedVersion)
+            } else {
+                buildList {
+                    activeVersion(targetDir)?.let(::add)
+                    targetDir.listFiles().orEmpty()
+                        .filter { segment.matches(it.name) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }
+                        .map { it.name }
+                        .sortedDescending()
+                        .filterNot { it in this }
+                        .forEach(::add)
+                }
+            }
+            for (ver in versions) {
+                val relative = if (toolId == "codex") {
+                    val legacy = File(targetDir, "$ver/codex")
+                    if (!Files.exists(File(targetDir, "$ver/bin/codex").toPath(), NOFOLLOW_LINKS) &&
+                        LegacyCodexComponent.isStaticArm64(legacy)) "codex" else "bin/codex"
+                } else toolId
+                val release = verifiedRelease(targetDir, ver, relative) ?: continue
+                val entry = File(release, relative)
+                val elf = runCatching { RuntimeElf.read(entry) }.getOrNull() ?: continue
+                if (abiCompatible(elf.abi, env.abi) && libcCompatible(elf, env.libc, env.supportsGlibcLoader)) {
+                    return release to relative
+                }
+            }
+        }
+        return null
+    }
+
+    private fun copyDirectoryClean(sourceDir: File, destDir: File) {
+        val srcPath = sourceDir.canonicalFile.toPath()
+        val parent = checkNotNull(destDir.parentFile)
+        Files.createDirectories(parent.toPath())
+        val stage = Files.createTempDirectory(parent.toPath(), ".import-")
+        try {
+            Files.walkFileTree(srcPath, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                    Files.createDirectories(stage.resolve(srcPath.relativize(dir)))
+                    return java.nio.file.FileVisitResult.CONTINUE
+                }
+                override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                    val out = stage.resolve(srcPath.relativize(file))
+                    if (attrs.isSymbolicLink) {
+                        val link = Files.readSymbolicLink(file)
+                        require(!link.isAbsolute && file.parent.resolve(link).normalize().startsWith(srcPath)) {
+                            "Unsafe symlink in package"
+                        }
+                        Files.createSymbolicLink(out, link)
+                    } else if (attrs.isRegularFile) {
+                        Files.copy(file, out)
+                        if (Files.isExecutable(file)) out.toFile().setExecutable(true, true)
+                    }
+                    return java.nio.file.FileVisitResult.CONTINUE
+                }
+            })
+            if (Files.exists(destDir.toPath(), NOFOLLOW_LINKS)) {
+                destDir.deleteRecursively()
+            }
+            Files.move(stage, destDir.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            if (Files.exists(stage, NOFOLLOW_LINKS)) stage.toFile().deleteRecursively()
+        }
+    }
+
+    /** Offline-first import from App Software Repository into the target environment's
+     * native install directory (~/.local/bin and ~/.local/share/agclio/cli).
+     * Never copies accounts, auth, HOME, config, or user data. */
+    suspend fun importCliToEnvironment(
+        context: Context,
+        toolId: String,
+        env: EnvironmentTarget,
+        requestedVersion: String? = null,
+    ): ImportOutcome = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val storeRoot = root(app)
+        val resolved = resolveCompatibleStoreRelease(storeRoot, toolId, env, requestedVersion)
+            ?: return@withContext ImportOutcome(
+                toolId = toolId,
+                environmentId = env.id,
+                environmentTitle = env.title,
+                success = false,
+                missingInStore = true,
+                message = "软件仓库缺少兼容 ${env.title} (${env.libc.name.lowercase()}) 的 $toolId 安装包，请先下载。",
+            )
+        val (releaseDir, relativeEntry) = resolved
+        val version = releaseDir.name
+        val home = hostHomeDir(app, env)
+            ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "目标环境目录不可用：${env.title}")
+
+        fun performInstall(): ImportOutcome {
+            val binDir = File(home, ".local/bin")
+            Files.createDirectories(binDir.toPath())
+            val destBin = File(binDir, toolId)
+            if (toolId == "codex" && relativeEntry == "bin/codex") {
+                val bundleDest = File(home, ".local/share/agclio/cli/codex/$version")
+                copyDirectoryClean(releaseDir, bundleDest)
+                val targetEntry = File(bundleDest, "bin/codex")
+                check(targetEntry.isFile && targetEntry.canExecute()) { "Codex 发行包缺少可执行入口" }
+                val tmpLink = Files.createTempFile(binDir.toPath(), ".codex-link-", ".tmp")
+                Files.deleteIfExists(tmpLink)
+                val relTarget = binDir.toPath().relativize(targetEntry.toPath())
+                Files.createSymbolicLink(tmpLink, relTarget)
+                Files.move(tmpLink, destBin.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } else {
+                val srcFile = File(releaseDir, relativeEntry)
+                val tmp = Files.createTempFile(binDir.toPath(), ".$toolId-", ".tmp").toFile()
+                try {
+                    Files.copy(srcFile.toPath(), tmp.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    check(tmp.setExecutable(true, true)) { "无法设置可执行权限" }
+                    tmp.setLastModified(srcFile.lastModified())
+                    Files.move(tmp.toPath(), destBin.toPath(),
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } finally {
+                    Files.deleteIfExists(tmp.toPath())
+                }
+            }
+            writeInstalledCliVersion(home, toolId, version)
+            return ImportOutcome(toolId, env.id, env.title, true, version = version, message = "已导入 $toolId $version 到 ${env.title}")
+        }
+
+        return@withContext try {
+            if (env.distro != null) {
+                LinuxPreparationGate.withLock(app, env.distro) {
+                    LinuxEnvironmentLease.use(app, env.distro).use { performInstall() }
+                }
+            } else {
+                LinuxEnvironmentLease.useTermux(app).use { performInstall() }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            ImportOutcome(toolId, env.id, env.title, false, message = failure.message ?: failure.javaClass.simpleName)
+        }
+    }
+
+    suspend fun importCliBatch(
+        context: Context,
+        toolIds: List<String>,
+        envIds: List<String>,
+        versionOverrides: Map<String, String> = emptyMap(),
+    ): List<ImportOutcome> = withContext(Dispatchers.IO) {
+        val envs = installedEnvironments(context).filter { it.id in envIds }
+        val results = mutableListOf<ImportOutcome>()
+        for (env in envs) {
+            for (toolId in toolIds) {
+                results += importCliToEnvironment(context, toolId, env, versionOverrides[toolId])
+            }
+        }
+        results
+    }
+
+    /** Capture an already-installed compatible CLI from an existing environment into
+     * the App Software Repository so other compatible environments can import it offline. */
+    suspend fun importCliFromEnvironmentToStore(
+        context: Context,
+        toolId: String,
+        env: EnvironmentTarget,
+    ): ImportOutcome = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val home = hostHomeDir(app, env)
+            ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "来源环境不可用")
+        val isGuest = env.distro != null
+        val sourceFile = envCliCandidates(toolId)
+            .mapNotNull { SharedCliReuse.resolveInHome(home, it, guest = isGuest) }
+            .firstOrNull { it.isFile && it.canExecute() }
+            ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "${env.title} 中未找到已安装的 $toolId")
+        val elf = runCatching { RuntimeElf.read(sourceFile) }.getOrNull()
+            ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "$toolId 不是可直接复用的 ELF 二进制")
+        val targetName = when {
+            elf.abi == "x86_64" -> "linux-x64"
+            elf.libc == RuntimeLibc.MUSL -> "linux-arm64-musl"
+            elf.libc == RuntimeLibc.BIONIC -> "android-arm64"
+            else -> TARGET
+        }
+        val sha256 = java.security.MessageDigest.getInstance("SHA-256").let { md ->
+            sourceFile.inputStream().use { input ->
+                val buf = ByteArray(128 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    md.update(buf, 0, n)
+                }
+            }
+            md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
+        val version = "local-${sha256.take(10)}"
+        val targetDir = File(root(app), "$toolId/$targetName")
+        val destDir = File(targetDir, version)
+        if (verifiedRelease(targetDir, version, if (toolId == "codex") "bin/codex" else toolId) != null ||
+            (toolId == "codex" && verifiedRelease(targetDir, version, "codex") != null)) {
+            return@withContext ImportOutcome(toolId, env.id, env.title, true, version = version, message = "仓库已包含相同校验的 $toolId ($version)")
+        }
+        try {
+            Files.createDirectories(targetDir.toPath())
+            val stage = Files.createTempDirectory(root(app).toPath(), ".stage-capture-").toFile()
+            try {
+                if (toolId == "codex" && sourceFile.parentFile?.name == "bin" &&
+                    File(sourceFile.parentFile!!.parentFile, "codex-package.json").isFile) {
+                    copyDirectoryClean(sourceFile.parentFile!!.parentFile!!, stage)
+                } else {
+                    val destBin = File(stage, toolId)
+                    Files.copy(sourceFile.toPath(), destBin.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    destBin.setExecutable(true, true)
+                }
+                File(stage, ".agclio-source-sha256").writeText("$sha256\n")
+                Files.move(stage.toPath(), destDir.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            } finally {
+                if (stage.exists()) stage.deleteRecursively()
+            }
+            ImportOutcome(toolId, env.id, env.title, true, version = version, message = "已从 ${env.title} 采集 $toolId ($version) 到软件仓库")
+        } catch (failure: Exception) {
+            ImportOutcome(toolId, env.id, env.title, false, message = failure.message ?: failure.javaClass.simpleName)
+        }
     }
 }

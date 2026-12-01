@@ -278,20 +278,14 @@ sealed class RuntimeEnvironment {
         }
         internal fun resolveManagedCli(id: String): String? {
             if (id !in setOf("agy", "claude", "opencode", "codex")) return null
-            val selected = sharedCliPath(id)
-            if (selected != null) return selected
-            if (distro.libc != RuntimeLibc.GLIBC) return null
-            val installed = SharedTools.configuredCliVersion(context, id) ?: return null
-            if (id == "codex") SharedTools.requireCompatibleCodex(context, distro.libc)
-            throw java.io.IOException("Selected $id $installed cannot be mapped into the independent Linux runtime")
-        }
-        internal fun prepareManagedAgy(): String? = LinuxEnvironmentLease.use(context, distro).use {
-            // Validate the selected release before creating a writable Hub image.
-            // The lazy binding may predate a component activation.
-            resolveManagedCli("agy") ?: return@use null
-            tools.cliMount("agy")?.let { mount ->
-                ManagedCliProjection.prepare(context, distro, mount, "managed-hub", "agy")
+            // Software installation is decoupled from execution: resolve the CLI
+            // actually installed in this environment's own rootfs first.
+            val target = SharedTools.installedEnvironments(context).firstOrNull { it.id == this.id }
+            val installed = target?.let { SharedTools.inspectEnvironmentCli(context, it, id) }
+            if (installed?.installed == true && installed.compatible && !installed.path.isNullOrBlank()) {
+                return installed.path
             }
+            return null
         }
 
         internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateCliPaths.isEmpty() && tools.privateTools.isEmpty()) "-l" else "-i")
@@ -330,7 +324,8 @@ sealed class RuntimeEnvironment {
 
         override fun processEnvironmentDefaults(): Map<String, String> {
             executorSelection()
-            return mapOf("PATH" to tools.path(LinuxEnvironmentManager.GUEST_PATH))
+            val envPath = "/root/.local/bin:/root/.codex/packages/standalone/current/bin:/root/.opencode/bin:${LinuxEnvironmentManager.GUEST_PATH}"
+            return mapOf("PATH" to tools.path(envPath))
         }
         override fun resolveExecutable(name: String, workingDir: String, overrides: Map<String, String>): String =
             LinuxEnvironmentManager.resolveGuestExecutable(this, name, workingDir, overrides)
@@ -528,20 +523,18 @@ object RuntimeEnvironments {
     fun requireRustStdio(runtime: RuntimeEnvironment): RuntimeEnvironment =
         if (runtime is RuntimeEnvironment.Termux) RuntimeEnvironment.Termux(runtime.context, rust = true) else runtime
 
-    /** Resolve a compatible managed CLI in the bound environment across all supported
-     * CLIs (agy, codex, claude, opencode); falls back to environment PATH when absent. */
+    /** Resolve a CLI actually installed in the bound environment (no runtime store
+     * mounting, copying, or projection). Returns null when the environment does not
+     * have the CLI installed yet so callers can fall back to PATH or prompt import. */
     fun resolveManagedCli(runtime: RuntimeEnvironment, id: String): String? = when {
         id !in setOf("agy", "claude", "opencode", "codex") -> null
         runtime is RuntimeEnvironment.IndependentLinux -> runtime.resolveManagedCli(id)
         runtime is RuntimeEnvironment.Termux -> {
-            val resolved = SharedTools.portableCliBinary(runtime.context, id, RuntimeLibc.BIONIC, allowGlibcLoader = true)
-            if (resolved != null) resolved.absolutePath
-            else if (id == "agy" && SharedTools.configuredCliVersion(runtime.context, id) != null)
-                throw java.io.IOException("Selected AGY component is unavailable")
-            else null
+            val target = SharedTools.installedEnvironments(runtime.context).firstOrNull { it.id == runtime.id }
+            target?.let { SharedTools.inspectEnvironmentCli(runtime.context, it, id) }
+                ?.takeIf { it.installed && it.compatible }
+                ?.path
         }
-        runtime is RuntimeEnvironment.Native ->
-            SharedTools.portableCliBinary(runtime.context, id, RuntimeLibc.BIONIC, allowGlibcLoader = false)?.absolutePath
         else -> null
     }
 

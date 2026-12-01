@@ -46,8 +46,15 @@ object LocalCliJobs {
     fun available(context: Context): Boolean =
         !AuthPreferences.isRemoteEndpoint() && SharedTools.supported(context)
 
-    fun installedVersion(context: Context, agent: String): String? =
-        if (agent in supportedAgents && available(context)) SharedTools.portableCliVersion(context, agent) else null
+    /** Returns the version actually installed in the currently selected runtime
+     * environment (or "已安装" for user-installed binaries without a version marker).
+     * Never reports another environment's or unimported App Repo release as installed. */
+    fun installedVersion(context: Context, agent: String): String? {
+        if (agent !in supportedAgents || !available(context)) return null
+        val envStatus = SharedTools.inspectCurrentEnvironmentCli(context, agent) ?: return null
+        if (!envStatus.installed || !envStatus.compatible) return null
+        return envStatus.version ?: "已安装"
+    }
 
     /** Only locally retained, publisher-verified releases are listed. No guessed download URLs. */
     suspend fun installedReleases(context: Context, agent: String): SharedToolInventory {
@@ -70,6 +77,12 @@ object LocalCliJobs {
         ) {
             try {
                 SharedTools.selectPortableCli(app, agent, version)
+                val currentId = RuntimeEnvironments.current(app).identity.id
+                val envTarget = SharedTools.installedEnvironments(app).firstOrNull { it.id == currentId }
+                if (envTarget != null) {
+                    val outcome = SharedTools.importCliToEnvironment(app, agent, envTarget, requestedVersion = version)
+                    check(outcome.success) { outcome.message }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -143,32 +156,32 @@ object LocalCliJobs {
 
     private fun agyStatus(context: Context): JSONObject {
         val runtime = RuntimeEnvironments.current(context)
-        val version = SharedTools.portableCliVersion(context, "agy")
+        val repoVersion = SharedTools.portableCliVersion(context, "agy")
         val configured = SharedTools.configuredCliVersion(context, "agy")
         val job = synchronized(lock) { jobs["agy"] }
-        val path = if (runtime.isInstalled) runCatching {
+        val envStatus = SharedTools.inspectCurrentEnvironmentCli(context, "agy")
+        val path = envStatus?.takeIf { it.installed && it.compatible }?.path ?: if (runtime.isInstalled) runCatching {
             when (runtime) {
                 is RuntimeEnvironment.Termux -> RustAgyHubRuntime.executable(
                     runtime, RustAgyHubRuntime.cliName(context, runtime)).absolutePath
-                is RuntimeEnvironment.IndependentLinux -> if (configured != null) {
-                    RuntimeEnvironments.resolveManagedCli(runtime, "agy")
-                } else {
+                is RuntimeEnvironment.IndependentLinux ->
                     runtime.resolveExecutable(RustAgyHubRuntime.cliName(context, runtime), runtime.homePath)
-                }
                 else -> null
             }
         }.getOrNull() else null
+        val installedVersion = envStatus?.takeIf { it.installed && it.compatible }?.version
         val hub = LocalServerManager.agyHubPreviewStatus.value
         val verified = hub.phase == LocalServerManager.AgyHubPreviewPhase.READY &&
-            LocalServerManager.currentAgyHubRpcBinding() != null && hub.componentVersion == version
+            LocalServerManager.currentAgyHubRpcBinding() != null &&
+            (hub.runtimeId == null || hub.runtimeId == runtime.identity.id)
         return JSONObject().put("success", true).put("managed_by", "app")
             .put("component_selected", configured ?: JSONObject.NULL)
-            .put("component_installed", version != null)
-            .put("installed", version != null || path != null)
+            .put("component_installed", repoVersion != null)
+            .put("installed", path != null)
             .put("deployed", path != null)
             .put("execution_verified", verified)
             .put("runtime_id", runtime.identity.id)
-            .put("version", version.orEmpty()).put("path", path.orEmpty())
+            .put("version", (installedVersion ?: repoVersion).orEmpty()).put("path", path.orEmpty())
             .put("job", job?.json() ?: JSONObject.NULL)
     }
 
@@ -191,12 +204,21 @@ object LocalCliJobs {
     }
 
     private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
-        try {
-            val version = SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
+        val version = try {
+            val v = SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
                 append(agent, line)
             }
-            append(agent, "CLI $version saved in the app component store.")
+            append(agent, "CLI $v saved in the app software repository.")
+            // Automatically import the downloaded release into the originating environment
+            // so the environment runs its own independent installed CLI.
+            val envTarget = SharedTools.installedEnvironments(context).firstOrNull { it.id == origin.id }
+            if (envTarget != null) {
+                val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v)
+                append(agent, imported.message)
+                check(imported.success) { imported.message }
+            }
             if (agent != "agy") finish(agent, 0)
+            v
         } catch (cancelled: CancellationException) {
             append(agent, "Cancelled")
             finish(agent, 130)

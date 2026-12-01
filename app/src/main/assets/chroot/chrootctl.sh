@@ -55,7 +55,7 @@ NS1=""
 CMD="$1"
 [ $# -gt 0 ] && shift
 ROOT=""; USER_NAME=""; AS_ROOT=0; CLEAN=0; CWD_B64=""; RUN_B64=""; DNS_ARG=""; TZ_ARG=""
-TARGET=""; TERM_ARG="xterm-256color"; META_NAME=""; PID_ARG=""; EXTRA_PATH=""; RO_BINDS_ARG=""; CLI_PATH_ARG=""
+TARGET=""; TERM_ARG="xterm-256color"; META_NAME=""; PID_ARG=""; EXTRA_PATH=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --root) ROOT="$2"; shift 2;;
@@ -71,8 +71,6 @@ while [ $# -gt 0 ]; do
         --name) META_NAME="$2"; shift 2;;
         --pid) PID_ARG="$2"; shift 2;;
         --extra) EXTRA_PATH="$2"; shift 2;;
-        --ro-binds) RO_BINDS_ARG="$2"; shift 2;;
-        --cli-path) CLI_PATH_ARG="$2"; shift 2;;
         *) die "unknown option: $1";;
     esac
 done
@@ -388,33 +386,6 @@ do_mounts() {
                 fi
             fi
         done
-    fi
-    # Controlled read-only bind mounts for app-managed shared CLI/tool components under /opt/agclio/.
-    if [ -n "$RO_BINDS_ARG" ]; then
-        old_ifs=$IFS; IFS=';'
-        set -f
-        set -- $RO_BINDS_ARG
-        set +f
-        IFS=$old_ifs
-        for e in "$@"; do
-            bsrc=${e%%|*}; bdst=${e#*|}
-            bsrc=${bsrc%/}; bdst=${bdst%/}
-            case "$bsrc" in /?*) ;; *) continue;; esac
-            case "$bsrc" in */..|*/../*|*/.|*/./*) continue;; esac
-            plain "$bdst" || continue
-            case "$bdst" in
-                /opt/agclio/cli/*|/opt/agclio/tools/*) ;;
-                *) continue;;
-            esac
-            [ -d "$bsrc" ] || continue
-            if ! ( safe_target "$ROOT$bdst" ); then continue; fi
-            bind_readonly "$bsrc" "$ROOT$bdst" ||
-                echo "skipping read-only component bind $bdst" >&2
-        done
-    fi
-    if [ -n "$CLI_PATH_ARG" ] && [ -d "$ROOT/etc/profile.d" ]; then
-        printf 'export PATH="%s:$PATH"\n' "$CLI_PATH_ARG" > "$ROOT/etc/profile.d/agclio-shared-cli.sh" 2>/dev/null
-        chmod 644 "$ROOT/etc/profile.d/agclio-shared-cli.sh" 2>/dev/null
     fi
     return 0
 }

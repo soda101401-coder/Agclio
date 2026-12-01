@@ -225,7 +225,7 @@ internal object RustAgyHubRuntime {
                 framedToken = token,
                 guest = ownership,
                 imageArgIndex = if (loader == null) 0 else 3,
-                componentVersion = SharedTools.portableAgyBinary(context)?.takeIf { it == source }?.parentFile?.name,
+                componentVersion = SharedTools.readInstalledCliVersion(home, "agy"),
                 cliPath = source.absolutePath,
                 executor = if (loader != null) "termux-glibc" else "termux",
                 cliResolveMs = cliResolveMs,
@@ -298,13 +298,18 @@ internal object RustAgyHubRuntime {
         val lease = LinuxEnvironmentLease.use(context, runtime.distro)
         try {
             val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
-            val managedVersion = SharedTools.configuredCliVersion(context, "agy")
-            val managedSource = runtime.prepareManagedAgy() ?: runtime.resolveManagedCli("agy")
-            check(managedVersion == null || managedSource != null) { "Selected AGY component unavailable in guest" }
-            val guestSource = managedSource ?: runtime.resolveExecutable(name.ifBlank { "agy" }, runtime.homePath)
+            val guestHome = File(root, "root")
+            val installedSource = runtime.resolveManagedCli("agy")
+            val guestSource = installedSource ?: try {
+                runtime.resolveExecutable(name.ifBlank { "agy" }, runtime.homePath)
+            } catch (_: RuntimeExecutableNotFound) {
+                throw java.io.IOException("当前环境（${runtime.distro.title}）未安装 AGY CLI，请在「设置 → 公共组件」中从软件仓库导入。")
+            }
             check(guestSource.startsWith("/"))
             val source = File(root, guestSource.removePrefix("/")).canonicalFile
-            check(source.toPath().startsWith(root.toPath()) && source.isFile && source.canExecute())
+            check(source.toPath().startsWith(root.toPath()) && source.isFile && source.canExecute()) {
+                "当前环境（${runtime.distro.title}）未找到可执行的 AGY CLI：$guestSource"
+            }
             val elf = RuntimeElf.read(source) ?: error("Linux Hub requires a direct guest ELF")
             check(elf.abi in Build.SUPPORTED_ABIS && (elf.interpreter == null || elf.libc == runtime.distro.libc))
             val home = runtime.homePath
@@ -341,7 +346,7 @@ internal object RustAgyHubRuntime {
                 digest = digest,
                 framedToken = AuthPreferences.getInstance(context).getSecurityTokenSync(),
                 guest = guest,
-                componentVersion = managedVersion.takeIf { managedSource != null },
+                componentVersion = SharedTools.readInstalledCliVersion(guestHome, "agy"),
                 cliPath = guestSource,
                 executor = executor,
                 cliResolveMs = cliResolveMs,

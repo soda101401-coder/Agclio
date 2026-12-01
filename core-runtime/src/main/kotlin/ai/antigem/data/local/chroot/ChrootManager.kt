@@ -469,12 +469,6 @@ object ChrootManager {
         }
         val args = mutableListOf("start", "--root", install.path, "--dns", dnsArg(context))
         tzArg()?.let { args += listOf("--tz", it) }
-        val sharedMounts = runCatching { ai.antigem.data.local.SharedTools.chrootReadOnlyMounts(context) }
-            .getOrDefault(emptyList())
-        if (sharedMounts.isNotEmpty()) {
-            args += listOf("--ro-binds", sharedMounts.joinToString(";") { "${it.source}|${it.guest}" })
-            args += listOf("--cli-path", sharedMounts.map { it.pathEntry }.distinct().joinToString(":"))
-        }
         val r = runCtl(context, args, onLine = onLine, timeoutMs = 60_000L)
         val v = r.values()
         return StartResult(r.ok, if (r.ok) "已启动。" else r.message(), v["bridge"] == "updated", v["bridge_pid"]?.toIntOrNull())

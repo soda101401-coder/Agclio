@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 
 /** Codex owns a runtime binding inside the shared Android Rust host, not the host process. */
 object RustCodexRuntime {
-    class CliNotInstalled : java.io.IOException("当前环境未安装可用的 Codex CLI。")
+    class CliNotInstalled : java.io.IOException("当前环境未安装可用的 Codex CLI，请在「设置 → 公共组件」中从软件仓库导入。")
     private class Instance {
         val lock = Mutex()
         @Volatile var binding: Binding? = null
@@ -58,14 +58,12 @@ object RustCodexRuntime {
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
 
-    // Component identity belongs to the selected execution environment, not the
-    // glibc store alone. A broken active index must still invalidate a binding.
+    // Component identity belongs to the selected execution environment's own install.
     private fun componentVersion(context: Context, runtime: RuntimeEnvironment?): String? = when (runtime) {
-        is RuntimeEnvironment.Termux -> SharedTools.configuredCliVersion(context, "codex")
-        is RuntimeEnvironment.IndependentLinux -> if (runtime.distro.libc == RuntimeLibc.GLIBC)
-            SharedTools.configuredCliVersion(context, "codex") else null
-        is RuntimeEnvironment.Native -> SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
-            ?.parentFile?.let { if (it.name == "bin") it.parentFile?.name else it.name }
+        is RuntimeEnvironment.Termux -> SharedTools.readInstalledCliVersion(File(runtime.homePath), "codex")
+        is RuntimeEnvironment.IndependentLinux -> SharedTools.readInstalledCliVersion(
+            File(LinuxEnvironmentManager.rootfs(context, runtime.distro), "root"), "codex"
+        )
         else -> null
     }
 
@@ -202,36 +200,16 @@ object RustCodexRuntime {
                 val runtime = selectedRuntime(context, id)
                     ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
                 val componentVersion = componentVersion(context, runtime)
-                if (runtime is RuntimeEnvironment.IndependentLinux) {
-                    LinuxEnvironmentLease.use(context, runtime.distro).use {
-                        SharedCliReuse.prepare(context, runtime.distro, only = "codex")
-                    }
-                }
                 val defaults = runtime.processEnvironmentDefaults()
                 val path = defaults["PATH"].orEmpty()
                 val home = runtime.homePath
-                val environment = mapOf("PATH" to "$path:$home/.local/bin:$home/.npm-global/bin:$home/.codex/packages/standalone/current/bin")
-                val managed = when (runtime) {
-                    is RuntimeEnvironment.IndependentLinux -> runtime.resolveManagedCli("codex")
-                    is RuntimeEnvironment.Termux, is RuntimeEnvironment.Native -> {
-                        val release = SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
-                            ?: if (runtime is RuntimeEnvironment.Termux)
-                                SharedTools.portableCodexBinary(context, RuntimeLibc.GLIBC) else null
-                        if (release == null && componentVersion != null) {
-                            SharedTools.requireCompatibleCodex(context,
-                                if (runtime is RuntimeEnvironment.Termux) RuntimeLibc.GLIBC else RuntimeLibc.BIONIC)
-                            throw java.io.IOException("Codex $componentVersion 的本地发行包不完整或无法解析。")
-                        }
-                        release?.absolutePath
-                    }
-                    else -> null
-                }
-                val executable = managed ?: try {
+                val environment = mapOf("PATH" to "$home/.local/bin:$home/.codex/packages/standalone/current/bin:$home/.npm-global/bin:$path")
+                val executable = try {
                     runtime.resolveExecutable("codex", home, environment)
                 } catch (_: RuntimeExecutableNotFound) {
                     throw CliNotInstalled()
                 }
-                val guestExecutable = if (runtime is RuntimeEnvironment.IndependentLinux && managed == null) {
+                val guestExecutable = if (runtime is RuntimeEnvironment.IndependentLinux) {
                     val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
                     File(root, executable.removePrefix("/")).canonicalFile.takeIf {
                         it.toPath().startsWith(root.toPath()) && it.isFile

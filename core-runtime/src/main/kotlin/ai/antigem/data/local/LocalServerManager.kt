@@ -1241,8 +1241,10 @@ object LocalServerManager {
                     if (configured.isNotEmpty() && configured != AuthPreferences.DEFAULT_AGY_BINARY_PATH && configured != "agy")
                         return@withLock false
                 }
-                val version = checkNotNull(SharedTools.portableCliVersion(context, "agy")) { "AGY 组件不可用" }
-                if (selected?.plan?.componentVersion == version &&
+                val envAgy = SharedTools.inspectCurrentEnvironmentCli(context, "agy")
+                check(envAgy?.installed == true && envAgy.compatible) { "当前环境未安装兼容的 AGY CLI，请先从软件仓库导入" }
+                val version = envAgy.version
+                if (version != null && selected?.plan?.componentVersion == version &&
                     agyHubPreviewStatus.value.phase in setOf(AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING))
                     return@withLock false
                 check(!RuntimeBridgeHooks.agyTasksRunning()) { "请先结束正在运行的 AGY 任务" }

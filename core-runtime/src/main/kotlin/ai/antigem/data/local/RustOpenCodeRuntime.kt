@@ -401,19 +401,19 @@ object RustOpenCodeRuntime {
         mapOf("PATH" to (runtime.processEnvironmentDefaults()["PATH"].orEmpty() +
             ":${runtime.homePath}/.opencode/bin:${runtime.homePath}/.local/bin:${runtime.homePath}/.bun/bin:${runtime.homePath}/.npm-global/bin"))
 
-    private fun componentVersion(context: Context, runtime: RuntimeEnvironment): String? =
-        if (runtime is RuntimeEnvironment.IndependentLinux && runtime.distro.libc != RuntimeLibc.GLIBC) null
-        else SharedTools.configuredCliVersion(context, "opencode")
+    private fun componentVersion(context: Context, runtime: RuntimeEnvironment): String? = when (runtime) {
+        is RuntimeEnvironment.Termux -> SharedTools.readInstalledCliVersion(java.io.File(runtime.homePath), "opencode")
+        is RuntimeEnvironment.IndependentLinux -> SharedTools.readInstalledCliVersion(
+            java.io.File(LinuxEnvironmentManager.rootfs(context, runtime.distro), "root"), "opencode"
+        )
+        else -> null
+    }
 
-    /** Resolve the exact app-owned release, without reinstalling or modifying the terminal's PATH. */
-    private fun resolveTermux(runtime: RuntimeEnvironment.Termux, managedVersion: String?): String? {
+    /** Resolve the OpenCode CLI actually installed in Termux without runtime store overrides. */
+    private fun resolveTermux(runtime: RuntimeEnvironment.Termux, @Suppress("UNUSED_PARAMETER") managedVersion: String?): String? {
         val prefs = ai.antigem.data.preferences.AuthPreferences.getInstance(runtime.context)
         val custom = prefs.getOpenCodeBinaryPathSync().trim()
         val explicit = custom.isNotEmpty() && custom != prefs.getDefaultOpenCodeBinaryPath()
-        if (!explicit) {
-            val shared = SharedTools.portableOpenCodeBinary(runtime.context)
-            if (shared != null || managedVersion != null) return shared?.absolutePath
-        }
         val candidate = if (explicit) custom.replaceFirst(Regex("^~/"), "${runtime.homePath}/") else "opencode"
         return runCatching { runtime.resolveExecutable(candidate, runtime.homePath, environment(runtime)) }.getOrNull()
     }
@@ -421,12 +421,6 @@ object RustOpenCodeRuntime {
     private fun resolve(runtime: RuntimeEnvironment, managedVersion: String?): String? {
         if (runtime is RuntimeEnvironment.Termux) return resolveTermux(runtime, managedVersion)
         check(runtime is RuntimeEnvironment.IndependentLinux)
-        // Use the same release binding contract as other native agents.
-        // A selected but unusable managed release is not permission to run an old PATH entry.
-        val managed = try {
-            runtime.resolveManagedCli("opencode")
-        } catch (_: IOException) { return null }
-        if (managed != null || managedVersion != null) return managed
         return try {
             runtime.resolveExecutable("opencode", runtime.homePath, environment(runtime))
         } catch (_: IOException) { null }
