@@ -241,9 +241,8 @@ object LocalCliJobs {
             java.io.File(LocalEnvironmentManager.getBinDir(context), "bash").absolutePath else "/bin/sh"
         // Exercise the normal terminal PATH as well as the pinned supervisor executable.
         val expectedAlias = "${runtime.homePath}/.local/bin/$agent"
-        val checkAlias = "test \"${'
-            timeoutSeconds = 30)
-        check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }}1\" --version", "sh", agent),
+        val checkAlias = "test \"${'$'}(command -v \"${'$'}1\")\" = \"${'$'}2\" || exit 126; exec \"${'$'}1\" --version"
+        val terminal = runtime.executeArgv(listOf(shell, "-c", checkAlias, "sh", agent, expectedAlias),
             timeoutSeconds = 30)
         check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }
     }
