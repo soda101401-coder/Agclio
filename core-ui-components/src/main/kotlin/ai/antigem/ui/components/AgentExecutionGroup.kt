@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 
 /** Neutral foreground for thinking and the animated working row, independent of accent color. */
 @Composable
@@ -34,17 +35,18 @@ fun AgentExecutionGroup(
     headerContentColor: Color? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
-    DsGroupedCard(modifier = modifier) {
+    Column(modifier.fillMaxWidth()) {
         DsDisclosureHeader(
             title = title, expanded = expanded, onToggle = onToggle, summary = summary,
-            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs),
-            leading = leading, compact = compact, contentColor = headerContentColor
+            modifier = Modifier,
+            leading = leading, compact = compact, contentColor = headerContentColor,
+            minHeight = 36.dp
         )
         if (content != null) DsExpandableContent(expanded) {
             Column(
                 Modifier.fillMaxWidth().padding(
-                    start = AntiGemDesign.spacing.md, end = AntiGemDesign.spacing.md,
-                    bottom = AntiGemDesign.spacing.md
+                    start = AntiGemDesign.spacing.md, end = AntiGemDesign.spacing.xs,
+                    bottom = AntiGemDesign.spacing.xxs
                 ),
                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
                 content = content
