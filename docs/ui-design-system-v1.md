@@ -2,12 +2,12 @@
 
 设计定稿：五批公共 UI 及既有主题、导航、浮层规范。公共视觉在 core-ui-theme/core-designsystem，复合 Agent 和聊天内容在 core-ui-components，导航在 core-navigation，业务状态在现有功能和 Agent 模块。
 
-- [全局动效标准与公共引用索引](ui-motion-system-v1.md)
-- [浮层、菜单、预测返回](ui-action-surfaces.md)
-- [第一批：设置、表单、确认](ui-foundation-controls.md)
-- [第二批：顶栏、列表、多选、图标](ui-list-controls.md)
-- [第三批：反馈、加载、折叠、执行过程](ui-feedback-and-execution.md)
-- [第四、五批：专用交互、内容与应用容器](ui-specialized-and-app-containers.md)
+- [全局动效标准与公共引用索引](#agclio-motion-system-v1)
+- [浮层、菜单、预测返回](#操作浮层与底部操作面板)
+- [第一批：设置、表单、确认](#基础控件-v1设计定稿)
+- [第二批：顶栏、列表、多选、图标](#顶栏列表与图标-v1)
+- [第三批：反馈、加载、折叠、执行过程](#反馈加载折叠与-agent-执行-v1)
+- [第四、五批：专用交互、内容与应用容器](#agclio-ui-v1--专用交互内容和应用容器)
 
 ## 公共组件引用索引
 
@@ -16,23 +16,23 @@
 | 场景 | 现有公共入口 / 待补齐能力 | 规范 |
 | --- | --- | --- |
 | 主题、布局、颜色、字体 | AntiGemDesign、ThemeTokens（core-ui-theme） | 本文全局令牌 |
-| 动效、缓动、手势与减少动效 | AppMotion、各公共动效组件及专用宿主 | [全局动效标准](ui-motion-system-v1.md) |
-| 卡片、设置、标题 | DsCard、DsGroupedCard、DsSettingsGroup、DsSettingsRow、DsSectionHeader | [基础控件](ui-foundation-controls.md) |
-| 按钮与确认 | DsButton、DsActionPair、DsConfirmDialog、DsContentDialog | [基础控件](ui-foundation-controls.md) |
-| 输入、搜索、密码 | DsTextField、DsStateTextField、DsSearchField、DsPasswordField | [基础控件](ui-foundation-controls.md) |
-| 开关、选择、滑块 | DsSwitch、DsCheckbox、DsRadioButton、DsSlider、DsSlidingSelector | [基础控件](ui-foundation-controls.md) |
-| 锚点菜单、底部浮层、材质 | DsAnchoredPopup、DsActionItem、DsAnchoredChoiceRow、DsActionSheet、DsBottomSheet、DsFloatingPopover | [操作浮层](ui-action-surfaces.md) |
-| 图标、顶栏与列表 | DsIcon、DsRoundedIcons、DsIconButton、DsCircleIconButton、DsTopBar、DsObjectRow、DsCompactRow、DsSelectionToolbar | [列表与图标](ui-list-controls.md) |
-| 分割线 | DsInsetDivider、DsHairlineDivider、DsLabeledDivider | [列表与图标](ui-list-controls.md) |
-| 对象标签、工具栏、滚动条、拖拽 | 复用现有图标、菜单、AppMotion、dsObjectItemMotion；公共组合与通用滚动能力待核对补齐 | [列表与图标](ui-list-controls.md) |
-| Tooltip、触觉与按压 | 现有 AppMotion、平台触觉、公共浮层；Tooltip 契约待补齐 | [操作浮层](ui-action-surfaces.md) |
-| 通知、异常及连接 | AppToastHelper、DsToastNotice、DsHintBanner、DsConnectionNotice | [反馈与执行](ui-feedback-and-execution.md) |
-| 状态、空状态及数字角标 | DsStatusPill、DsEmptyState；按已确认规格完善变体 | [反馈与执行](ui-feedback-and-execution.md) |
-| 进度、加载、骨架屏 | DsProgress、DsIndeterminateTrack、DsActivityIndicator、DsLoadingRow、dsSkeletonBrush、DsSkeletonLine、DsPullToRefresh；确定圆环待补齐 | [反馈与执行](ui-feedback-and-execution.md) |
-| 折叠与执行 | DsDisclosureHeader、DsExpandableContent、AgentExecutionGroup、AgentRequestFrame、TurnStatusPill | [反馈与执行](ui-feedback-and-execution.md)、[专用交互](ui-specialized-and-app-containers.md) |
-| 品牌、正文与指标 | AgentBrandLogo、ModelBrandLogo、ProviderBrandLogo、MarkdownContent、CodeBlock、AssistantMessageFooter、DsMetricTile、DsMetricBar | [专用交互](ui-specialized-and-app-containers.md) |
-| 附件、文件引用、链接、搜索高亮 | 复用现有文件路由与渲染，按公共组合契约补齐 | [专用交互](ui-specialized-and-app-containers.md) |
-| 页面、安装更新、服务账号、权限引导、日志 | DsPageFrame、DsTopBar、DsGroupedCard、DsSettingsRow、公共反馈与操作组件；公共复合能力按现有实现核对后收口 | [应用级容器](ui-specialized-and-app-containers.md) |
+| 动效、缓动、手势与减少动效 | AppMotion、各公共动效组件及专用宿主 | [全局动效标准](#agclio-motion-system-v1) |
+| 卡片、设置、标题 | DsCard、DsGroupedCard、DsSettingsGroup、DsSettingsRow、DsSectionHeader | [基础控件](#基础控件-v1设计定稿) |
+| 按钮与确认 | DsButton、DsActionPair、DsConfirmDialog、DsContentDialog | [基础控件](#基础控件-v1设计定稿) |
+| 输入、搜索、密码 | DsTextField、DsStateTextField、DsSearchField、DsPasswordField | [基础控件](#基础控件-v1设计定稿) |
+| 开关、选择、滑块 | DsSwitch、DsCheckbox、DsRadioButton、DsSlider、DsSlidingSelector | [基础控件](#基础控件-v1设计定稿) |
+| 锚点菜单、底部浮层、材质 | DsAnchoredPopup、DsActionItem、DsAnchoredChoiceRow、DsActionSheet、DsBottomSheet、DsFloatingPopover | [操作浮层](#操作浮层与底部操作面板) |
+| 图标、顶栏与列表 | DsIcon、DsRoundedIcons、DsIconButton、DsCircleIconButton、DsTopBar、DsObjectRow、DsCompactRow、DsSelectionToolbar | [列表与图标](#顶栏列表与图标-v1) |
+| 分割线 | DsInsetDivider、DsHairlineDivider、DsLabeledDivider | [列表与图标](#顶栏列表与图标-v1) |
+| 对象标签、工具栏、滚动条、拖拽 | 复用现有图标、菜单、AppMotion、dsObjectItemMotion；公共组合与通用滚动能力待核对补齐 | [列表与图标](#顶栏列表与图标-v1) |
+| Tooltip、触觉与按压 | 现有 AppMotion、平台触觉、公共浮层；Tooltip 契约待补齐 | [操作浮层](#操作浮层与底部操作面板) |
+| 通知、异常及连接 | AppToastHelper、DsToastNotice、DsHintBanner、DsConnectionNotice | [反馈与执行](#反馈加载折叠与-agent-执行-v1) |
+| 状态、空状态及数字角标 | DsStatusPill、DsEmptyState；按已确认规格完善变体 | [反馈与执行](#反馈加载折叠与-agent-执行-v1) |
+| 进度、加载、骨架屏 | DsProgress、DsIndeterminateTrack、DsActivityIndicator、DsLoadingRow、dsSkeletonBrush、DsSkeletonLine、DsPullToRefresh；确定圆环待补齐 | [反馈与执行](#反馈加载折叠与-agent-执行-v1) |
+| 折叠与执行 | DsDisclosureHeader、DsExpandableContent、AgentExecutionGroup、AgentRequestFrame、TurnStatusPill | [反馈与执行](#反馈加载折叠与-agent-执行-v1)、[专用交互](#agclio-ui-v1--专用交互内容和应用容器) |
+| 品牌、正文与指标 | AgentBrandLogo、ModelBrandLogo、ProviderBrandLogo、MarkdownContent、CodeBlock、AssistantMessageFooter、DsMetricTile、DsMetricBar | [专用交互](#agclio-ui-v1--专用交互内容和应用容器) |
+| 附件、文件引用、链接、搜索高亮 | 复用现有文件路由与渲染，按公共组合契约补齐 | [专用交互](#agclio-ui-v1--专用交互内容和应用容器) |
+| 页面、安装更新、服务账号、权限引导、日志 | DsPageFrame、DsTopBar、DsGroupedCard、DsSettingsRow、公共反馈与操作组件；公共复合能力按现有实现核对后收口 | [应用级容器](#agclio-ui-v1--专用交互内容和应用容器) |
 
 基础视觉与状态控件归 core-designsystem，Agent、文件内容和跨业务复合展示按职责归 core-ui-components，导航归 core-navigation，业务与协议状态归各原有模块。公共组件先有可用实现，再迁移调用方；组件变更同步维护索引和对应规范。参数以实际公共 API 为准，不在索引复制全部签名。
 
@@ -56,7 +56,7 @@
 | 文字 | typography.pageTitle / sectionTitle / rowTitle / rowSubtitle：22 / 13.5 / 16 / 13sp；正文使用 MaterialTheme 排版 |
 | 等宽文本 | typography.codeBlock / codeInline / monoBadge；保留原生终端与编辑器字体配置 |
 
-页面按标题、正文、辅助信息和操作建立清晰层级；字重、行高与字体缩放从已有 typography 读取，正文与辅助文字使用适配实际背景的主题前景，不以降低可读性换取紧凑。颜色、材质、阴影、边框及交互状态统一消费现有主题及语义令牌，特殊规格在所属公共组件内集中定义。布局按可用空间与内容实测宽度响应，窄屏、大字体及横屏优先自然换行、调整排列与滚动，保留必要操作和触控范围；系统 Insets 由唯一宿主管理。动画按[全局动效标准](ui-motion-system-v1.md)定位公共入口，统一消费 AppMotion 与减少动效设置，保留原生交互契约。
+页面按标题、正文、辅助信息和操作建立清晰层级；字重、行高与字体缩放从已有 typography 读取，正文与辅助文字使用适配实际背景的主题前景，不以降低可读性换取紧凑。颜色、材质、阴影、边框及交互状态统一消费现有主题及语义令牌，特殊规格在所属公共组件内集中定义。布局按可用空间与内容实测宽度响应，窄屏、大字体及横屏优先自然换行、调整排列与滚动，保留必要操作和触控范围；系统 Insets 由唯一宿主管理。动画按[全局动效标准](#agclio-motion-system-v1)定位公共入口，统一消费 AppMotion 与减少动效设置，保留原生交互契约。
 
 ## UI 文案与功能指南（全量迁移统一规则）
 
@@ -102,3 +102,465 @@
 迁移原则：业务默认直接引用公共组件，已有控件不在功能页面重复实现；缺失能力优先补充对应公共层的内容插槽、语义状态或尺寸规格。特殊平台窗口、终端、媒体、协议原生渲染等保留必要的原生调用，并在新增调用处以 `// ui-native: 具体原因` 标记。先验证公共组件与依赖编译，再按实际入口替换；不重写业务、渲染或原生协议。扫描直接 AlertDialog/ModalBottomSheet/DropdownMenu/TextField/Button/局部动画/固定颜色和圆角，逐项分类为替换、平台原生、专用渲染或已删除。保留有理由的例外并记录，而非机械禁止所有原语。删除确认无引用的旧实现。现有静态检查支持全量候选审计以及基线差异门禁：新增非公共组件调用与应用 UI/资源中的 Emoji 触发失败，后端文本候选需要人工核查；颜色及动效仍按语义审查。CI 运行增量检查，既有残留继续逐项迁移，不能把基线豁免视为验收。建立静态检查和实际回归；覆盖深浅色、横竖屏、大字体、TalkBack、减少动效、IME/系统返回、运行中切换、权限审批、失败重试以及原生 CLI。未编译、未迁移、未真机验收不能标为已完成。
 
 当前设计规范已经确认，公共组件与预览是候选实现，迁移及构建由约定外部环境完成。
+
+---
+
+## Agclio Motion System V1
+
+本规范是全局动效分类、公共入口与迁移验收的统一索引，隶属 [UI Design System V1](#agclio-ui-design-system-v1)。既有已确认的专项规格仍由对应子规范定义；本表负责定位，不建立第二套参数或组件。20 类公共动效（14 类基础、6 类组件）及 7 类专用动效按用途编号，入场/退出为同一类；数量是归类口径，不是实现完成数量。
+
+### 1. 全局动效令牌
+
+唯一公共参数入口：core-ui-theme 的 `AppMotion`，主题通过 `AntiGemDesign.reducedMotion` / `LocalReducedMotion` 提供系统减少动效状态。
+
+| 时间令牌 | 毫秒 | 用途 |
+| --- | --- | --- |
+| INSTANT | 0 | 减少动效、即时状态 |
+| MICRO | 110 | 轻反馈、快速退出 |
+| FAST | 160 | 选中、淡入、收起 |
+| NORMAL | 220 | 常规展开、切换 |
+| EMPHASIZED | 300 | 侧栏、强调性过渡 |
+| SLOW | 380 | 较慢的复杂过渡 |
+
+缓动由 AppMotion.Easings 提供：Standard（0.2,0,0,1）、EmphasizedDecelerate（0.05,0.7,0.1,1）、EmphasizedAccelerate（0.3,0,0.8,0.15）。弹簧由 Springs.snappy、gentle、pressFeedback 提供；手势进度、物理回弹和连续循环按各自契约，不能套用固定时间替代跟手行为。循环加载的目标周期由[反馈与执行规范](#反馈加载折叠与-agent-执行-v1)定义，现有代码偏差见第 5 节。
+
+### 2. 基础交互动效（14 类）
+
+以下列出当前公共实现的参数和引用入口；尚需校准的动效不视为已通过真机确认。选中反馈包含颜色、勾选和出现/消失。
+
+| 编号 | 用途 | 公共入口与现有动效 |
+| --- | --- | --- |
+| M01 | 按压 | pressScaleFeedback；默认 0.97 缩放，Springs.pressFeedback 恢复；普通点击也可使用公共背景反馈 |
+| M02 | 选中与取消 | selectionEnter/Exit（FAST/MICRO）；公共选中色与勾选组件 |
+| M03 | 展开与折叠 | DsExpandableContent / expand、collapse；展开 NORMAL、收起 FAST、透明度 FAST/MICRO；箭头 FAST |
+| M04 | 胶囊内容切换 | capsuleContent；淡入 FAST、0.96 起始缩放、snappy、淡出 MICRO |
+| M05 | 锚点菜单 | DsAnchoredPopup / popoverEnter、popoverExit；以真实锚点为中心从 0.82 缩放，淡入 FAST、淡出 MICRO；阴影与位移同步 |
+| M06 | 紧凑浮层 | DsFloatingPopover 等现有公共宿主 / popoverReveal；8dp 位移，入 FAST、出 MICRO |
+| M07 | 模态确认与内容弹窗 | DsConfirmDialog / DsContentDialog；目标轻微缩放及淡入淡出，modalEnter/Exit 为公共候选；实际原生 Dialog 窗口生命周期保留 |
+| M08 | 顶部通知 | DsToastNotice / notificationEnter；从上方进入（高度 1/4），位移 NORMAL、淡入 FAST；退出生命周期待验证 |
+| M09 | 页面切换 | pageSwitch；淡入 FAST、0.985 起始缩放 NORMAL、淡出 MICRO |
+| M10 | 页面推进与翻页 | horizontalPush；方向随前进/后退，入 NORMAL、出 FAST，配合透明度 |
+| M11 | 预测返回 | AppPageNavDisplay / predictivePop；系统手势驱动前景 1→0.92 并淡出，取消可逆 |
+| M12 | 侧栏进出 | sidePanelEnter/Exit；整幅横向覆盖层入 EMPHASIZED、出 NORMAL；拖动侧栏由既有手势进度驱动 |
+| M13 | 侧栏及浮层遮罩 | sidePanelScrimEnter/Exit；与所属侧栏进入退出同步，宿主保留至退出完成 |
+| M14 | 多选操作栏 | DsSelectionToolbar / selectionBarEnter/Exit；半高度位移，入 NORMAL、出 FAST，配合透明度 |
+
+浮层锚点、布局、材质、遮罩、关闭规则及 Tooltip 见[操作浮层](#操作浮层与底部操作面板)；表单、确认和按钮见[基础控件](#基础控件-v1设计定稿)。Tooltip 复用 M05/M06 的公共能力，当前公共契约待补齐，不另定义动画家族。
+
+### 3. 公共组件动效（6 类）
+
+| 编号 | 用途 | 统一引用 | 规格来源 |
+| --- | --- | --- | --- |
+| M15 | 分段滑动选择 | DsSlidingSelector | [基础控件](#基础控件-v1设计定稿)：点击/拖动、吸附、回弹；指示块与材质同步 |
+| M16 | 列表插入、删除、位置变化 | dsObjectItemMotion、稳定 key | [列表](#顶栏列表与图标-v1)：位置回弹、删除淡出；排序保留业务手势 |
+| M17 | 圆形未知加载 | DsActivityIndicator / DsLoadingRow | [圆形加载](#圆形加载已确认)：Fluent 单弧伸缩旋转 |
+| M18 | 横向未知进度 | DsIndeterminateTrack | [进度规范](#横向进度与确定进度圆环已确认)：往复式活动指示 |
+| M19 | 确定进度（横条、圆环） | DsProgress；公共确定圆环待补齐 | [进度规范](#横向进度与确定进度圆环已确认)：平滑追随真实进度 |
+| M20 | 骨架屏 | dsSkeletonBrush / DsSkeletonLine | [骨架屏](#骨架屏已确认)：同区域共享流光与时钟 |
+
+### 4. 专用动效（7 类）及原生边界
+
+| 编号 | 用途 | 归属与行为 |
+| --- | --- | --- |
+| S01 | Agent 回复星形动画 | 聊天执行卡；保留确认的专用渲染 |
+| S02 | Agent 运行胶囊 | TurnStatusPill / AgentRunSnapshot；呼吸弧线、完成勾选变形，由真实阶段驱动 |
+| S03 | 输入框流光 | 聊天输入组件；保留主题与现有执行状态契约 |
+| S04 | 滚动边缘回弹 | BouncyOverscroll；由真实滚动和物理参数驱动 |
+| S05 | 悬浮导航拖动与吸附 | FloatingSwitcherWidget；跟手移动、吸附与取消 |
+| S06 | 消息右滑引用 | ChatGestures；真实拖动、阈值触感、弹性归位 |
+| S07 | 消息侧边定位器 | 聊天手势导航；滚动显隐、拖动预览、稳定节点跳转 |
+
+专用规格见[执行展示](#反馈加载折叠与-agent-执行-v1)、[聊天手势](#操作浮层与底部操作面板)和[应用级容器](#agclio-ui-v1--专用交互内容和应用容器)。普通开关、滑杆、单选、输入焦点、键盘、ModalBottomSheet、AlertDialog、SnackbarHost、下拉刷新、媒体/编辑器/终端原生交互保留平台手势、状态和无障碍机制；同类外围视觉仍引用公共组件。系统返回手势由导航宿主管理，不用独立动画模拟。触觉规则遵循[操作浮层](#操作浮层与底部操作面板)，不作为动画类别计数。
+
+### 5. 引用与迁移
+
+业务优先直接引用表中公共组件；只有组合场景需要时才直接调用 AppMotion，不复制 easing、duration、动画状态机或绘制逻辑。缺失公共能力在所属模块补齐。动画由实际业务状态或手势驱动；视觉退出和业务回调按宿主契约同步，不能重复执行操作。不可见、退出或已完成的循环动画停止；减少动效时即时切换、静态指示或由原生平台降级，保留状态语义及操作能力。阴影、材质和内容随同一进度变化，不独立错位。深浅色复用同一动效。
+
+#### 当前已核实的待整改项
+
+核查基线：`8479eb5ab9d1d8430f717056ec7348c1c97b5e4f`。下表记录实现差异，不更改已确认的专项标准。
+
+| 项目 | 已确认目标 | 核查到的实现 |
+| --- | --- | --- |
+| M17 圆形加载 | 1750ms、四种尺寸、普通加载延迟 150ms | 公共实现已调整为 1750ms、默认 20dp 与 150ms 延迟；既有自定义尺寸、不可见生命周期和实机待核验 |
+| M18 横向未知进度 | 约 1750ms 往复式 | DsIndeterminateTrack 已实现 1750ms 往返圆端条，减少动效静态；待构建与实机核验 |
+| M19 确定圆环 | 统一公共绘制 | DsProgressRing 已提供公共绘制，聊天额度圆环已引用；其余调用与实机待核验 |
+| M20 骨架屏 | 1400ms | SKELETON_CYCLE 为 1100ms |
+| M07/M08/M11/M13 | 完整退出、预测返回与遮罩生命周期 | 原生窗口、通知退出、主工作区及相关浮层需继续实机核验 |
+
+### 6. 验收
+
+按公共组件、真实调用方、真机三个层级验收。检查深浅主题、标准/玻璃材质、横竖屏、大字体、TalkBack、减少动效、后台切换；快速重复触发、手势取消/反向、IME、系统返回、遮罩与退出、回调唯一性、循环停止。静态脚本的动效命中为审查候选，依据公共引用和专用/原生职责判断，不机械禁止原生动画。完成状态须区分规范确认、公共实现、业务迁移、构建、真机验收。此文档整理不代表代码已经修正或实机验收完成。
+
+---
+
+## 操作浮层与底部操作面板
+
+交互基准：ChatGPT 的对象级锚点菜单、小米系统设置的就地选择卡片与浮层动效，以及 Grok 的复杂选择底部面板。统一消费现有主题令牌与 AppMotion。
+
+| 场景 | 公共组件 |
+| --- | --- |
+| 小型选择、快捷操作和少量参数 | DsAnchoredPopup / DsAnchoredChoiceRow |
+| 历史对话、文件与工具栏对象操作 | DsAnchoredPopup / DsActionItem |
+| 需要较大空间的复杂选择与操作 | DsActionSheet |
+| 菜单项、选中状态和危险操作 | DsActionItem |
+| 同级视图切换 | 保持现有 DsSlidingSelector |
+| 复杂配置和需要确认的操作 | 独立页面或确认 Dialog |
+
+锚点浮层保持页面上下文，按可用空间调整位置，使用锚点缩放、透明度及统一阴影；点击外部、返回或选中可退出。历史对话菜单贴近三点按钮，打开时突出对应行，宽度上限 260dp，长列表内部滚动；操作在退出动画完成后执行，保持原有确认流程。深浅主题与系统减少动效从公共主题读取。底部面板复用 DsBottomSheet 的手势、遮罩和关闭能力。菜单项使用语义前景色，危险操作使用 error 色，原有功能和确认流程保持。
+
+真机验收：触发位置和阴影同步、退出动画不中断、窄屏/旋转/大字体下不越界、系统返回/外部点击、减少动效、选择状态、历史操作回调只执行一次。动画曲线是以已有 AppMotion 为基础的近似实现，需对照参考录屏调校。
+
+### 页面级预测返回
+
+`core-navigation` 的 `AppPageNavDisplay` 使用 Navigation 3 的 `predictivePopTransitionSpec`，由系统手势驱动上一级页面预览、确认和取消。`AppMotion.Transitions.predictivePop` 定义前景页面由 100% 缩小至 92% 并淡出，上一级页面在下方显现。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用缩放及淡出。主工作区、设置根页退出和浮层的返回策略仍须单独验证与迁移，不改变其现有关闭行为。
+
+真机检查：左右边缘拖动、停留与反向撤销、快速确认、连续返回、页面标题同步、父级滚动状态、系统返回键、减少动效、弹窗优先级。
+
+### 统一界面材质
+
+外观页的标准 / 磨砂玻璃及模糊半径由 ThemeManager 持久化。公共悬浮菜单、通知、模型与工作区浮层以及附件菜单通过 DsFloatingPopover 选择材质；实时背景采样由 DsMaterialHost / dsMaterialSource 管理，DsMaterialBackdrop 使用 Haze 2.1 的显式来源并在来源不可用时清除保留输出。无来源及关闭磨砂时采用实体材质。背景色和透明度沿用主题令牌，前景文字始终清晰。材质调整仅作用于卡片及指定浮层背景；普通控件的填充、文字和图标保持独立。半透明卡片不绘制实体阴影，避免矩形遮挡。终端操作界面及 IDE 深色编辑器的文件标签、侧栏采用局部深色主题，不改变全局主题；终端配置设置页仍跟随全局主题。终端操作浮层采用深色实体表面。大型底部面板保持实体阅读表面，统一使用 DsBottomSheet，按场景保留宽度、形状与系统 Insets。终端、编辑器及正文不直接施加模糊。
+
+构建前需验证 Kotlin/Compose 编译与 Haze 依赖，实机检查标准材质、深浅色、窗口切换、滚动、IME、退出动画及渲染负载；此规范不代表已通过真机验收。
+
+### 公共动效覆盖
+
+全局动效的分类、参数、公共引用、原生边界及验收统一见 [Agclio Motion System V1](#agclio-motion-system-v1)。本节只保留浮层宿主及导航的专项执行约束。通知退出和顶栏对话框的关闭生命周期仍需真机验证。
+
+#### 动效执行口径
+
+全屏右侧覆盖层与产物侧栏使用 AppMotion 的 sidePanelEnter/Exit；覆盖层淡入与淡出分别与侧栏进入和退出等时，避免外层先卸载造成动画截断。其他场景按全局动效索引引用公共组件。
+
+SettingsSubPage 仍是独立全屏 Dialog，沿用平台窗口与返回生命周期；其与 AppPageNavDisplay 的预测返回整合需要单独验证导航栈、保存、取消、IME 和长任务，不能仅替换动画曲线视作完成。SnackbarHost 的原生退出生命周期继续保留。专用媒体手势、文件刷新跟手进度、终端和 Agent 执行动画仍属各自渲染契约。
+
+静态审查脚本同时报告动效候选位置与共享/减少动效引用；命中不等于违规，需结合调用语义核查。
+
+### Tooltip 与统一交互反馈（已确认）
+
+无文字图标的简短操作说明采用公共 Tooltip：紧凑圆角实体浮层、主题可读前景、轻微阴影、不带尖角，靠近触发对象并按可用空间调整位置。长按、鼠标悬停及键盘焦点按平台能力触发；离开、取消或执行操作后关闭。存在长按菜单、文本选择或拖拽时优先保留原有业务手势，Tooltip 不抢占其所有权。复用现有浮层与 AppMotion 能力，在公共层统一补齐 Tooltip 契约；说明较复杂时使用既有详情或指南入口。
+
+普通点击使用轻微背景变化，胶囊按钮复用公共按压缩放。长按、拖拽拾取与跨越有效位置、滑动选择器实际切换选项时使用系统轻触觉反馈，同一次状态变化不重复振动；任务完成仅在重要任务及用户已启用的反馈设置下触发。危险操作不额外以振动代替明确确认。禁用状态无按压动效及触觉反馈。统一遵循系统触觉设置、减少动效及既有通知反馈开关，复用公共交互能力，不在业务页面定义独立振动参数。
+
+### 聊天手势导航
+
+聊天快速跳转顶部或底部采用公共圆角直杆方向箭头 `DsRoundedIcons.ArrowUp/ArrowDown`（22dp），使用主题正文色；折叠和展开继续使用无直杆的 `Up/Down`，不混用语义。悬浮按钮固定在聊天消息区域底部水平正中央，距底部 12dp，保持现有尺寸、显示逻辑和跳转行为。
+
+聊天页与历史侧栏顶部圆形导航按钮统一复用 `DsCircleIconButton`，视觉直径使用公共 `topBarCircleButton`（44dp），图标使用组件默认 20dp；侧栏底部搜索与操作栏保留 48dp 的独立输入区域规格。「对话」及同级历史分类标题使用 `titleMedium`（16sp、SemiBold）与主题正文色，保持层级清晰。历史项目分组标题同样采用 16sp 半粗正文色及 20dp 公共文件夹图标；子 Agent 分支使用 18dp 公共 Branch 图标，成员计数使用中性胶囊而非强调色边框；聊天工作区名称使用 14sp，图标按导航位置使用 16–18dp。
+
+会话上下文与累计用量共用一个 `DsAnchoredPopup` 和 `ChatTelemetryContent`，锚点固定在聊天顶部 Agent 导航区；两种顶部导航的长按（设为模型快捷入口时使用双击）、输入框上下文进度及会话上下文命令均打开同一实例，切换会话时关闭。顶部只保留历史导航、当前 Agent 与新建会话，当前 Agent 名称与品牌图标同步；原生 CLI 入口归入输入框加号快捷操作菜单，沿用可用性判断及关闭动画。单条回复的 Token、缓存及耗时详情仍由独立的 `TokenUsageDetailsSheet` 展示。
+
+顶部历史/返回入口单击保持原行为，长按使用公共锚点菜单优先查看最近访问的会话（不足时按更新时间补齐）；选中后沿用会话切换和滚动位置保存。消息侧边定位按用户提问而非像素建立索引，滚动时显示、停留后隐藏，拖动时冻结提问节点、预览并松手按稳定键跳转，主动停止追随流式尾部；避开系统手势边缘。普通正文支持右滑引用、阈值触感及弹性回归，工具和文件 Diff 详情提供明确引用操作，引用仅进入当前可编辑草稿，发送仍需用户确认。保留原生文字选择与代码、表格、文件预览的横向滚动。长按后拖动选择暂未接入；需真机验证手势竞争、回弹及无障碍。
+
+---
+
+## 基础控件 V1（设计定稿）
+
+视觉基准：现有智能体与设置首页的分组行样式。浅灰画布、主题前景表面、高对比度黑白操作，保留品牌色与语义状态色。公共组件位于 core-designsystem，业务层提供内容、状态、校验与回调。
+
+| 场景 | 公共入口 |
+| --- | --- |
+| 设置导航与轻量设置项分组 | DsSettingsGroup + DsSettingsRow |
+| 连续表单、实时预览、复杂配置卡片 | DsGroupedCard |
+| 确认、危险操作、短表单 | DsConfirmDialog |
+| 普通、数字、多行输入 | DsTextField（原生 keyboardOptions 与校验） |
+| 搜索 | DsSearchField |
+| 密码与密钥 | DsPasswordField |
+| 开关、复选、单选、数值调节 | DsSwitch / DsCheckbox / DsRadioButton / DsSlider |
+| 少量设置选项 | DsAnchoredChoiceRow |
+| 同级视图切换、需要并排比较的选项 | DsSlidingSelector |
+
+设置行分组使用外侧 22dp 圆角、内部 4dp 圆角、2dp 行间隙，沿用现有行高、字重和品牌图标插槽。连续表单与预览使用完整卡片。设置顶栏暂保留现有左对齐方向。业务迁移时将 SettingsRows 与 SettingsDesign 的相同职责收口至公共组件，保留品牌图标与状态值。
+
+界面材质由 `ThemeManager` 统一持久化：磨砂玻璃模糊 0–32dp（0 关闭背景采样），卡片透明度 0–60%（0 为不透明），独立实时调整。`DsCard`、`DsGroupedCard`、`DsSettingsGroup` 与 `DsFloatingPopover` 统一消费背景透明度，文字、图标和交互不随之淡化；已有安全背景源的浮层继续复用 `DsMaterial` 的 Haze 模糊，背景源内部的卡片仅使用半透明底色，避免自采样与重复模糊。背景源不可用时保持可读的实色模糊回退。
+
+操作按钮统一实色圆润胶囊，分为主要、次要、轻量三个层级。主要操作沿用主题高对比度前景/背景；次要操作（SECONDARY 及兼容旧调用的 OUTLINE）使用中性表面叠加 14% 正文色，取消镂空和描边；轻量操作（TEXT）使用 7% 正文色填充，36dp 最小视觉高度、13sp Medium、紧凑内距及原有可选图标，保留原生最小触控区域。浅色和深色共享该计算，危险操作仍使用 error/onError。实色按钮文字和图标与实际填充色成对取色，公共 DsButton 对不满足 4.5:1 的实色前景/背景组合做可读性校正；自定义填充、禁用/加载及无障碍仍须验证。
+
+确认弹窗使用 sheet 圆角令牌（26dp）、主题表面、左右等宽胶囊按钮，取消在左，确认在右。取消使用柔和表面色，确认使用黑白高对比度，危险确认使用 error/onError。按实际文字测量与可用宽度决定是否降级为纵向。目标动效为轻微缩放、淡入淡出与同步遮罩；V1 暂复用原生 Dialog 窗口过渡，独立动效的准确性待真机确认。原生 Dialog 处理窗口、返回、外部点击与键盘。确认是否允许及提交由业务层控制。
+
+输入框使用 md 圆角（14dp）、外置标签、浅灰/深色主题画布填充，默认无明显描边；聚焦使用高对比度边框，错误使用语义红色边框及柔和错误底色，禁用降低对比度。复用原生焦点过渡与输入行为。搜索使用胶囊形白色/深色前景表面；密钥默认隐藏，显示状态只在当前 UI 内保留。数字输入通过键盘类型配置，业务负责格式校验。聊天输入区保留独立的复合组件设计。仅当上下文进度横线显示在输入框底部时保留其专用高度；横线位于顶部、导航区或关闭显示时，底部操作行至卡片边缘的内距统一为 6dp（操作行 2dp、容器 4dp），不额外预留进度条空间。
+
+开关、单选框和滑块复用 Compose Material3 原生控件。复选使用与选择菜单一致的无框勾号，未选中保留占位且不绘制边框；整行或控件提供复选语义与足够触控区域。可用项目保持正常文字对比度，禁用状态单独表达。选中状态统一为黑白高对比度；数值调节滑杆以终端字号控件为视觉基准：全宽黑白高对比度轨道、竖线滑块、连续轨道外观，数值显示在标题右侧；具体几何形态沿用 Compose Material3 原生实现。需要固定步长的数值在业务回调中取整，保留原有取值范围、实时预览及持久化逻辑。分段滑动选择器、媒体播放进度等专用交互保留各自的实现。分段滑动选择器统一复用 `DsSlidingSelector` 的两种尺寸规格：紧凑型整体最小视觉高度 36dp（选中块 32dp、上下各 2dp），适用于模型卡片、浮层和工具栏；标准型整体最小视觉高度 44dp（选中块 38dp、上下各 3dp），适用于设置及主要视图。默认文字 14sp、Medium，宽度随内容调整，大字体或较高的图标允许增高，不裁切文字；触控及无障碍可用性需真机核验。分段滑动选择器的选中指示块始终使用主题实色与配对前景色，不受卡片透明度或磨砂玻璃设置影响。选中块保留原有尺寸、位置、拖动和回弹动画。单选行使用 selectableGroup，完整行可点击时控件可传 null 避免重复处理。
+
+FoundationControlsPreview 提供浅色与深色交互样例；使用 Android Studio Interactive Mode。待验收：大字体、窄屏与横屏、键盘遮挡、错误与禁用态、长文本按钮、密码显隐、TalkBack、滑块拖动、主题色与减少动态效果。当前仅提交公共组件与预览，不迁移业务页面；后续按本标准批量迁移并删除旧实现。构建和真机回归由既有构建流程完成。
+
+---
+
+## 顶栏、列表与图标 V1
+
+设计沿用已确认的设置分组、主题表面与黑白操作色。组件集中在 core-designsystem，交互动效集中在 AppMotion。
+
+| 场景 | 标准 |
+| --- | --- |
+| 二级、工具、编辑、多选页面顶栏 | DsTopBar（左对齐标题、48dp 返回触控、右侧操作插槽） |
+| 滚动联动 | DsTopBar 的 scrolled 参数；调用方由既有滚动状态驱动，背景平滑变化 |
+| 设置导航与控件分组 | DsSettingsGroup + DsSettingsRow（保留第一批标准） |
+| 文件、历史对话、工作区、智能体对象列表 | DsObjectRow，结合 DsSettingsGroup 或具稳定 key 的 LazyColumn 分组 |
+| 文件树、紧凑条目 | DsCompactRow（48dp 触控下限，可由宿主增加缩进） |
+| 多选操作 | DsObjectRow selectionMode + DsSelectionToolbar；宿主持有 ID 集合和操作回调 |
+| 通用操作图标 | DsIconKind / DsIcon，使用 DsRoundedIcons 的公共原生矢量；特殊状态与品牌独立保留 |
+| 对象菜单 | DsAnchoredPopup / DsActionItem |
+| 分割线 | DsInsetDivider / DsHairlineDivider / DsLabeledDivider |
+
+列表选中背景使用主题柔和表面；多选行整体可点击并具复选语义，右侧菜单切换为复选框。长按复用原生 combinedClickable 反馈，宿主决定打开菜单或进入多选。图标统一为语义映射，保留 Agent 品牌图标及文件类型识别色的内容插槽。顶栏与正文同属导航页面，预测返回由导航层管理；安全区域和固定顶栏由页面宿主统一提供，不重复施加 inset。
+
+多选栏由 AppMotion 控制升起/收起；列表宿主使用稳定 key 和 dsObjectItemMotion 控制插入、删除淡出与位置变化回弹。拖拽排序遵循下节公共规范，业务手势与持久化顺序在迁移具体列表时接入；高度收缩与原生长按触感须实机核验。多选操作栏适合少量快捷操作，更多操作应进入锚点菜单。
+
+ListControlsPreview 提供浅色、深色、滚动、搜索、长按、多选、菜单及模拟删除。图标使用公共原生矢量资源，不引入新图标库。验收：窄屏/大字体、RTL、TalkBack、长按/点击冲突、稳定 key、减少动效、选择栏与键盘/系统导航栏避让、列表滚动背景。
+
+### 分割线（已确认）
+
+统一使用 core-designsystem 现有分割线组件，颜色与线宽消费主题令牌，深浅主题采用适度可见的中性对比度。
+
+| 规格 | 公共入口 | 使用场景 |
+| --- | --- | --- |
+| 内缩分割 | DsInsetDivider | 列表内部，按文字列或内容起点对齐，避开前置图标 |
+| 全宽分割 | DsHairlineDivider | 相邻独立功能区域，沿容器可用内容宽度 |
+| 带文字分割 | DsLabeledDivider | 时间、历史记录等语义分组，两侧细线与文字垂直居中 |
+
+分割线使用现有 hairline 线宽令牌（0.75dp），前景采用主题分隔色；区域层级优先由间距、卡片及分组表达，已经有明确间隔的设置行不重复添加线条。文字分隔采用次要文字色，长文字及大字体时保持可读，不压缩文字。业务页面直接引用公共组件，不单独指定固定黑白色或重复绘制。
+
+### 标签页与快捷工具栏（已确认）
+
+IDE、终端及其他可关闭的对象标签采用圆角矩形选中块：中性柔和填充、主题正文色、适度加重文字，未选中项使用次要文字色及透明背景，不使用彩色底线。标签宽度随内容调整，长名称截断并可查看完整名称；数量超出空间时横向滚动，当前标签保持可见。关闭操作使用公共关闭矢量，与标签选择分别处理；新增入口使用公共加号。保留未保存状态、关闭确认、终端会话和编辑器原有生命周期。固定同级视图切换仍使用 DsSlidingSelector，不改为对象标签。
+
+快捷工具栏直接复用 DsIconButton、DsRoundedIcons 和既有操作菜单；普通图标无常驻填充，按压或选中时使用柔和中性背景，操作分组使用细分隔线。空间不足时把低频操作收纳至 DsAnchoredPopup / DsActionItem，保留主要操作、原有回调和无障碍名称。视觉尺寸沿用图标系统与公共触控令牌，不因紧凑布局缩小有效触控区域。对象标签及工具栏重复布局在公共层复用或补齐，不由各页面重复实现。
+
+### 滚动条与拖拽排序（已确认）
+
+普通滚动条采用细圆端中性滑块、透明轨道；默认隐藏，滚动时显示，停止后按 AppMotion 淡出。内容无需滚动时不绘制；长列表及长文档需要快速定位时提供可拖动滚动条，拖动与实际滚动位置同步。减少动效时直接显隐；避免遮挡正文和系统手势区域，保留聊天消息专用提问定位、IDE、终端及媒体的原有滚动契约。通用视觉与显隐逻辑在公共层收口。
+
+排序手柄使用统一圆润矢量及次要前景色，拖起的项目建议放大至 1.02 倍并增加轻微阴影，相邻项目平滑让位，释放后弹性归位。复用 AppMotion 与 dsObjectItemMotion，减少动效时取消额外形变。手柄与实际排序手势绑定，保留稳定 key、取消恢复、实际顺序持久化及无障碍排序操作；不新增第二套拖拽引擎。
+
+### Agclio Icon System V2
+
+Agent、模型及 Provider 的品牌标识默认使用已有品牌彩色 SVG，包括聊天顶部当前 Agent、切换列表及滑块、历史对话筛选及条目、模型选择和提供商页面。选中状态仅改变背景与普通文字/功能图标，品牌彩色图稿不受 tint 覆盖；仅有单色资源的品牌按当前背景采用可读前景色。普通功能图标与「全部」筛选仍遵循黑白语义，不为单色品牌自行添加强调色。
+
+所有应用自有功能图标统一通过 `DsIconKind` / `DsRoundedIcons` 引用公共原生矢量。设置 B 使用严格八齿旋转对称轮廓及同心圆；MCP 使用已确认的插接结构；账号、模型、Skills、记忆、上下文及通用操作沿用已确认 V2 预览。设置首页保留既有设计语言，扩展图标采用确认后的均匀模块间距。标准画布 24×24、线宽 1.9、圆端圆角、空心结构；更多菜单使用三个半径 1.65 的实心圆点，区分横向和纵向。文件夹保留已确认的 30×28、2.0 线宽原矢量。设置行 23dp，工具栏 22–24dp，浮层 20dp，消息操作 18–20dp，文件树 18–20dp，文件列表 28–29dp；沿用现有触控尺寸和布局。浅色 #111111、深色 #F7F7F7；实心按钮内部随前景色，状态、危险、禁用、选择、品牌标识和文件类型识别色保留其语义。
+
+迁移覆盖一级和二级设置、所有 Agent、MCP、聊天顶部/输入/消息/工具卡/历史、文件与工作区、IDE/Git、终端、运行、笔记、仍在使用的扩展页面、弹窗与公共组件。直接 Material 引用按实际语义替换；MCP 与普通网络节点分别使用 Mcp 与 Hub，运行环境 Runtime 与物理服务器 Server 分开；默认设置 Settings、模型 Model、Skills、Memory、Context 和 History 按入口业务职责分开。公共矢量按需初始化。方向图标保留 RTL 镜像，展开与导航、运行与停止、打开与关闭等相反操作各自有独立矢量。保留标准状态图标、专业文件类型、未确认的新意象及第三方标识；列出残留并按现有语义判断，不以机械替换率作为完成指标。
+
+#### V2 补充矢量定稿（已逐项确认）
+
+以下为已确认的最终造型，以 24×24 viewBox 为统一坐标系。默认路径无填充、线宽 1.9、圆端圆角，使用当前主题前景；实心形状及特殊线宽按各项注明。路径为正式造型参数，迁移到 DsRoundedIcons 原生 ImageVector 时保留坐标、比例、留白及变换，不由业务层重新绘制。名称为建议的公共语义标识，接入前检查既有同义项并复用，避免重复定义。Warning 更新原有公共警告矢量；其余原已确认图标保持不变。预览确认不等于代码实现或实机验收。
+
+##### 文件与存储（6 项）
+
+| 语义 / 选定方案 | 矢量几何 |
+| --- | --- |
+| Storage 存储 A | `M7 4H17Q18.5 4 19.2 5.6L21.2 12Q21.5 13 21.5 14V17.5Q21.5 20 19 20H5Q2.5 20 2.5 17.5V14Q2.5 13 2.8 12L4.8 5.6Q5.5 4 7 4ZM3 13H21`；实心圆 (17.5,16.5)，r=1.05 |
+| SdCard SD 卡 C（去重修订） | `M11 3H18Q20 3 20 5V19Q20 21 18 21H6Q4 21 4 19V11ZM12 6V9M16 6V9` |
+| Package 安装包 B（去重修订） | `M7 3H17Q20 3 20 6V18Q20 21 17 21H7Q4 21 4 18V6Q4 3 7 3ZM12 3V13M9.5 13H14.5` |
+| Attachment 附件 C 修正版 | `M18 9V16A6 6 0 0 1 6 16V7A4 4 0 0 1 14 7V16A2 2 0 0 1 10 16V8.8`；整体绕 (12,12) 旋转 42°，同心弧线间距 4 |
+| FolderOff 目录失效 A（留白修正） | `M8 4H9L12 7H19Q21 7 21 9V14M3 9V18Q3 20 5 20H16M3 3L21 21` |
+| ImageOff 图片失效 A（留白修正） | `M9 3H18Q21 3 21 6V15M3 9V18Q3 21 6 21H16M3 17L7.5 12.5M15 9L17 7L21 11M3 3L21 21` |
+
+##### 开发与运行（7 项）
+
+| 语义 / 选定方案 | 矢量几何 |
+| --- | --- |
+| WrapText 自动换行 C 极简版 | `M4 5H20M20 10V14Q20 17 17 17H4M8 13L4 17L8 21` |
+| AutoFix 自动修复 C 细尾版 | 棒身 `M4.5 19.5L12.5 11.5`，头部 `M18 3.5V9.5M15 6.5H21`；保留头部 1.9，棒身从预览的 2.8 收细至 1.9，头部与棒身分离 |
+| Warning 警告 B | `M8.8 5.8Q12 0.8 15.2 5.8L20.4 15.8Q23 20.5 17.7 20.5H6.3Q1 20.5 3.6 15.8ZM12 9V13.5`；实心圆 (12,17)，r=1 |
+| Bolt 快速执行 B | `M13.5 3Q14 2.5 13.8 4L12.5 10H18.5Q20 10 19 11.5L10.5 21Q9.5 22 10 20.5L11.5 14H5.5Q4 14 5 12.5Z` |
+| RouteSwitch 路由切换 B2 | `M4 6H7C11 6 13 18 17 18H20M17 15L20 18L17 21M4 18H7Q8.5 18 9.5 15.5M14.5 8.5Q15.5 6 17 6H20M17 3L20 6L17 9`；交叉处保留断口 |
+| Ethernet 网络接口 第四版 B | `M9 4H15A4 4 0 0 1 19 8V11A4 4 0 0 1 15 15H9A4 4 0 0 1 5 11V8A4 4 0 0 1 9 4ZM9 9.5H15M12 15V21` |
+| DragHandle 拖拽手柄 A | 六个实心圆，x∈{9,15}，y∈{6,12,18}，r=1.65 |
+
+自动换行的已确认预览使用 24×25 显示框；路径坐标不改，正式统一 24×24 时保持视觉居中，避免拉伸。AutoFix 的尾部细化采用标准线宽，是对用户已确认细尾要求的实现值。
+
+##### 媒体控制（12 项）
+
+| 语义 / 选定方案 | 矢量几何 |
+| --- | --- |
+| Pause 暂停 A | 实心圆角矩形 (6.5,4.5,3,15)、(14.5,4.5,3,15)，rx=1.5 |
+| FastForward 快进 C | 实心路径 `M3.5 7Q3.5 5.5 5 6.5L11 11Q12.5 12 11 13L5 17.5Q3.5 18.5 3.5 17ZM13 7Q13 5.5 14.5 6.5L20.5 11Q22 12 20.5 13L14.5 17.5Q13 18.5 13 17Z`，无描边 |
+| FastRewind 快退 C | 快进路径水平镜像：x→24−x |
+| VolumeUp 音量 A | 扬声器 `M4 9H7L12 5Q13 4.3 13 6V18Q13 19.7 12 19L7 15H4Q3 15 3 14V10Q3 9 4 9Z`；声波 `M16.5 8Q21 12 16.5 16` |
+| VolumeOff 静音 A | 共用扬声器；静音标记 `M17 9.5L22 14.5M22 9.5L17 14.5` |
+| PlaybackSpeed 播放速度 A | `M4.5 18A9 9 0 1 1 19.5 18M12 13L17 7`；无额外刻度、底线或圆点 |
+| Replay 重播 B | `M5 7A8.5 8.5 0 1 1 3.8 15M5 2.5V7H9.5M10 9L15 12L10 15Z` |
+| Replay10 后退 10 秒 A | `M6 5.5A9 9 0 1 1 3 13M6 1.8V5.5H9.7`；数字 10 使用稳定的圆端矢量 `M8.3 10.1L10 9V15M14 9Q16.2 9 16.2 12Q16.2 15 14 15Q11.8 15 11.8 12Q11.8 9 14 9Z`，线宽 1.1 |
+| Forward10 前进 10 秒 A | 后退 10 秒的外部路径水平镜像 x→24−x，中心数字保持正向 |
+| AudioWave 音频波形 B | `M6 8V16M12 3V21M18 8V16` |
+| Headset 耳麦 B | `M4 13V11A8 8 0 0 1 20 11V16Q20 20 16 20H13`；耳罩 `M4 12.5V17M20 12.5V17`，线宽 3.8 |
+| ScreenRotation 屏幕旋转 B（留白修正） | 圆角矩形 (9,6.75,6,10.5)，rx=1.8；`M3 12A9 9 0 0 1 12 3M8.5 1.5L12 3L9.5 4.2M21 12A9 9 0 0 1 12 21M15.5 22.5L12 21L14.5 19.8` |
+
+##### 数据与管理（7 项）
+
+| 语义 / 选定方案 | 矢量几何 |
+| --- | --- |
+| BackupRestore 备份恢复 B（去重修订） | `M20 7A8 4 0 1 1 4 7A8 4 0 1 1 20 7ZM4 7V17A8 4 0 0 0 20 17V7M4 12A8 4 0 0 0 20 12` |
+| Workspace 工作区 C（去重修订） | `M3.5 10V7Q3.5 3.5 7 3.5H17Q20.5 3.5 20.5 7V10M3.5 14V17Q3.5 20.5 7 20.5H17Q20.5 20.5 20.5 17V14M8 12H16` |
+| Login 登录 C | 门框 `M15 4H18Q21 4 21 7V17Q21 20 18 20H15`；箭头 `M4 12H12M8 8L12 12L8 16` |
+| Logout 退出登录 C | 共用门框；箭头 `M4 12H12M8 8L4 12L8 16` |
+| Filter 筛选 B | `M3.5 6H20.5M7 12H17M10.5 18H13.5`；普通筛选、日志筛选共用 |
+| SidebarCollapsed 侧栏收起 B1 | 外框圆角矩形 (3,4,18,16)，rx=3.5；内侧实心圆角矩形 (6,7,1.9,10)，rx=0.95 |
+| SidebarExpanded 侧栏展开 B1 | 共用外框；内侧实心圆角矩形 (6,7,5,10)，rx=1.6 |
+
+侧栏 B1 的宽度变化表达面板当前展开状态，外框保持不变，内部圆杆可按真实侧栏状态使用 AppMotion 平滑过渡；减少动效时直接切换。操作的无障碍名称表达下一步实际动作，右侧面板适配时镜像形状。保留现有导航及手势逻辑。
+
+补充图标共 32 个状态/方向矢量（包含更新的 Warning），已集中实现于 `core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/DsIcon.kt`。业务页面优先直接使用 `DsIcon(kind = DsIconKind.Storage)` 等语义入口；接受 ImageVector 的组件使用 `DsIconKind.Storage.vector` 或 `DsRoundedIcons.Storage`。Camera、CaseSensitive、Diff、ArrowUp、ArrowDown 已补齐 DsIconKind 入口；ArrowUp 与 Send、Menu 与 List 共用矢量实例并保留语义入口。Connection 与 Hub 继续共享定义。状态和方向语义一致的旧 Material 调用直接替换，品牌标识、专业文件类型及原生 CLI/媒体渲染必要例外遵循上文。公共定义完成后核对 18/20/24dp 深浅主题及高对比度、无障碍名称、实际触控区与方向，不引入额外图标库或局部副本。
+
+验证：检索各模块的 Material 直接引用、别名和本地矢量，确保同语义共享定义；核对方向、状态、内容描述、tint 和触控范围。构建及真机回归由约定外部环境执行，记录剩余问题，验证通过后整合 main。禁止引入新的图标库、重复 SVG 或业务层图标副本。
+
+#### V2 公共图标补充（Lucide 矢量）
+
+补充图标采用 Lucide 的成熟轮廓，统一复用 `DsRoundedIcons.outline` 的 24×24 画布、1.9 线宽和圆端圆角。推理采用脑电路轮廓，避免与记忆图标重形；自动模式复用 Bolt，使用指南复用 Skills，侧栏复用 SidebarCollapsed/SidebarExpanded，环境修复复用 AutoFix。公共图标通过 `DsIconKind` 与 `DsRoundedIcons` 引用，不引入第三方运行时图标库。许可证见 [Lucide ISC/MIT](licenses/lucide.txt)。
+
+补充名称：`Reasoning`、`Lightbulb`、`Plan`、`Reply`、`Hand`、`CircleMinus`、`Help`、`Wrench`、`FolderArchive`、`FolderMove`、`FolderRestore`、`Tabs`、`SearchOff`、`Deselect`、`Monitor`、`Skip`、`Replace`、`Clock`、`Rocket`、`Contrast`、`Vibrate`、`Cable`、`Brush`、`Store`、`Palette`、`Sun`、`SystemTheme`、`NotificationsOff`、`Key`、`Globe`、`Gauge`、`Usage`、`Bug`、`Touch`、`Repository`、`Power`、`ClearList`。
+
+---
+
+## 反馈、加载、折叠与 Agent 执行 V1
+
+沿用前两批的主题、表面、字体和语义色。通用基础组件归 core-designsystem；Agent 复合展示归 core-ui-components；执行状态仍由既有业务状态和事件提供。
+
+| 场景 | 公共入口 |
+| --- | --- |
+| 成功、失败、信息通知 | 现有 AppToastHelper + DsToastNotice |
+| 持续错误、警告和可恢复状态 | DsHintBanner（tone、actionLabel、onAction） |
+| 已知进度 | DsProgress / 公共确定进度圆环（待补齐） |
+| 未知进度 | DsActivityIndicator / DsLoadingRow / DsIndeterminateTrack |
+| 内容首次加载 | dsSkeletonBrush + DsSkeletonLine，共享一把 brush |
+| 空状态、无搜索结果 | DsEmptyState |
+| 属性、状态及数字角标 | DsStatusPill 及公共变体 |
+| 下拉刷新 | DsPullToRefresh（原生 Material3） |
+| 折叠区域 | DsDisclosureHeader + DsExpandableContent |
+| Agent 思考摘要 | AgentThinkingDisclosure |
+| 连续工具记录 | AgentExecutionGroup + AgentExecutionStepRow / 原有详细工具卡 |
+| Agent 当前状态与耗时 | 保留 TurnStatusPill(AgentRunSnapshot)，原有呼吸弧线及完成勾选变形 |
+
+### 交互与动效
+
+短时反馈不遮挡核心内容，持续错误在相关区域展示并允许恢复。普通、成功、警告、危险提示统一使用中性主题卡片与正文色，取消彩色描边；左侧公共圆润空心图标（普通信息、圆形勾选、圆角三角警告、圆形感叹号）使用 22dp、约 1.8 线宽，语义色只用于图标，普通提示采用中性灰阶。具体中性公共图标可保留其业务语义。长文本自然换行，操作按钮复用次要实色胶囊，常规宽度水平居中，窄屏或大字体纵向布局。小型状态胶囊与数字角标遵循下节状态标签规范。顶部短时通知复用同一语义矢量，保留浮层材质及生命周期。已有 toast 事件、生命周期和展示宿主继续复用；迁移时统一替换宿主视觉，不建立第二个事件总线。进度、加载及骨架屏统一遵循下列专项规范。下拉刷新由已有请求状态驱动，保留原生跟手阻尼及滚动优先级。
+
+折叠使用 AppMotion 的 expand/collapse 和 FAST 箭头旋转，保持内容顺序、滚动位置和用户手动展开选择。业务保存展开状态；文件树、日志和执行记录使用同一动效，但保留各自内容布局。列表排序和侧栏继续采用原生手势进度及已有位置动画；不得在页面内新增另一套全局手势引擎。主工作区预测返回、侧栏和弹窗遮罩的真实手势进度与视觉效果在统一迁移时验证。
+
+### 圆形加载（已确认）
+
+通用圆形加载统一直接引用 core-designsystem 的 `DsActivityIndicator`；`DsLoadingRow` 及其他公共组合组件复用同一实现。采用经确认的 Windows 11 Fluent 风格适配方案：单条圆润端点弧线连续旋转，弧长周期性伸长、收缩，伸缩具有自然缓动，完整循环为 1750ms。未知进度不显示背景轨道或百分比。
+
+| 场景 | 直径 | 参考线宽 |
+| --- | --- | --- |
+| 微型状态、按钮内 | 14dp | 1.75dp |
+| 常规行内、列表与连接状态 | 20dp | 2dp |
+| 面板加载 | 28dp | 2.45dp |
+| 页面加载 | 36dp | 2.7dp |
+
+默认继承主题前景色，按钮内继承按钮前景色；深浅主题共用形状与动效。普通加载延迟 150ms 后显示，期间完成则不出现；结束或不可见时停止动画，减少动效使用静止短弧并保留无障碍加载语义。由真实业务状态驱动，确定进度按实际进度展示，采用现有 `DsProgress` 或需要圆形表达时使用公共确定进度样式。业务页面直接复用公共组件及尺寸规格，不另定义加载动画。Agent 回复动画、运行胶囊及原生下拉刷新保持各自既定交互。
+
+### 横向进度与确定进度圆环（已确认）
+
+横向确定进度统一复用 `DsProgress`，未知进度横条复用 `DsIndeterminateTrack`；需要圆形确定进度时在 core-designsystem 统一补齐公共实现，并由现有额度、上下文与任务组件复用其绘制能力，保留专用业务数据及交互。
+
+| 规格 | 视觉尺寸 | 使用场景 |
+| --- | --- | --- |
+| 紧凑横条 | 3dp 高 | 额度、工具栏、紧凑状态 |
+| 标准横条 | 5dp 高 | 下载、安装、普通任务 |
+| 大型横条 | 8dp 高 | 重点任务或全屏进度 |
+| 紧凑确定圆环 | 38dp 直径 | 紧凑任务摘要，无中心文字 |
+| 任务确定圆环 | 68dp 直径 | 独立任务进度，中心显示实际百分比 |
+
+横条的背景轨道和填充均为圆端，轨道采用主题柔和表面，填充采用主题高对比度前景；圆环使用低对比底环、从十二点方向顺时针填充的圆端弧线。普通进度使用中性黑白，真实风险状态才使用相应语义色；百分比及任务文字保持主题正文色。已知进度通过 AppMotion 平滑追随真实数据，减少动效时直接更新；不模拟进度，不以动画推断完成。横向未知进度使用紧凑往复式活动指示、约 1750ms 循环，不显示百分比；减少动效时保持静态未知进度语义。标签与数值可同行自适应，窄屏及大字体时自然换行。保留媒体播放、滑杆与聊天输入区已有专用进度契约，不用普通进度条替代交互控件。
+
+### 骨架屏（已确认）
+
+首次加载且内容结构可预测时使用 `dsSkeletonBrush` 与 `DsSkeletonLine`，同一加载区域共享一把 brush 和动画时钟。采用中性主题底色及低对比斜向流光，完整扫过周期 1400ms，平缓过渡、不明显闪烁。文本、图标、图片与卡片占位匹配最终内容的尺寸、圆角、间距和排版；不增加虚假信息，不逐条建立独立无限动画。内容加载完成、区域不可见或退出时停止动画，减少动效使用静态占位。刷新已有可用内容时优先保留内容，不整体替换为骨架。
+
+### 空状态（已确认）
+
+统一扩展现有 `DsEmptyState` 的三种公共规格，不由业务页面自行绘制空状态。页面级采用居中的公共语义图标、标题、必要说明及可用的主要胶囊操作；搜索结果级使用较小图标、紧凑标题与必要的关键词调整提示；局部行内级使用小图标与简短中性文本，不占据大块空间。深浅主题保持中性前景及次要文字层级，尺寸随容器和字体自适应。空状态只表达已确认无数据或无匹配结果；加载、错误、权限缺失与断开连接分别复用相应反馈组件。操作必须对应实际功能，无有效操作时不显示按钮。
+
+### 状态标签与数字角标（已确认）
+
+普通属性标签与状态标签统一复用 `DsStatusPill` 的公共变体：中性柔和填充、圆润胶囊、主题正文色、紧凑内容宽度。属性标签（本地、ACP、Beta）默认仅文字；运行中、停止等生命周期状态以小圆点区分，运行中使用成功语义色，停止使用中性灰；待授权、失败等需要关注的状态使用已确认的 14dp 公共警告或错误矢量。语义色仅用于状态标记，文字及底色保持中性，不使用彩色描边。数字角标采用公共中性紧凑胶囊变体与等宽数字，宽度随真实计数增长，不使用任意彩色背景；在现有公共状态组件内复用或补齐，不复制局部实现。所有状态同时具备可读文字或无障碍描述，不仅依赖颜色表达；可交互标签另遵循公共选择与触控规则。
+
+### Agent 执行展示（已确认）
+
+聊天正文承载实际输出；思考、工具调用、子 Agent 是按原事件顺序排列的可折叠执行记录；输入框上方的紧凑状态胶囊展示当前阶段、真实耗时及已有统计，点击沿用现有详情入口。连续工具调用可聚合为一个卡片，展开后显示操作名称、状态和结果摘要，点击进入现有详细工具记录。审批、提问、错误、正文与工具输出的时间顺序不能因聚合而改变；权限操作仍显式可达。思考折叠与聊天正文末尾的运行状态统一使用公共 `DsGroupedCard` 容器，与连续工具记录对齐；折叠头复用 `AgentExecutionGroup`，默认收起，展开内容留在同一卡片内。思考折叠头的图标、标题、展开箭头及运行卡的星形图标与状态文字共用中性灰前景（浅色 #696969，深色 #A6A6A6），卡片沿用公共材质，展开正文和工具状态保持原有语义色。运行卡保留既有文字及星形动效，输入框上方的实时统计胶囊仍作为独立快捷入口。保留用户手动展开覆盖自动展开的行为；思考正文复用内联 Markdown 格式，应用生成的思考、耗时、工具及设置标签使用普通文本或公共矢量图标，不内嵌 Emoji；模型正文、工具原始输入输出及用户内容保持原样。会话链接使用纯文字链接，应用不得自行添加 Emoji；旧错误消息的 Emoji 解析仅为历史兼容，新错误使用结构化错误块。单个工具记录的标题、预览与展开详情共用 `DsGroupedCard`，详情由 `DsExpandableContent` 控制，保留停止、复制、引用及真实输出。连接恢复统一复用 `DsConnectionNotice`：A 型圆润断链矢量 `DsRoundedIcons.Disconnected`，无具体原因显示胶囊，有原因或安装辅助操作时自动扩展为圆角卡片；图标、状态文字、主操作始终横向居中对齐，普通断开使用中性色。重连沿用实际回调，缺少服务时保留安装方式，连接中使用公共加载行。
+
+执行状态使用现有 AgentRunSnapshot/AgentRunPhase：等待、思考、工具、生成、后台、审批/提问、完成、失败、中断。运行胶囊保留现有呼吸弧线、完成勾选变形和状态色，不替换为通用 spinner，不伪造阶段或进度。保留输入框流光主题及已有原生 CLI 展示；后台不可见的动画应停止绘制。普通成功反馈、执行失败以及需用户操作的状态有明确区分。
+
+FeedbackControlsPreview 与 AgentExecutionPreview 提供浅色、深色和交互样例；示例数据仅用于预览。AgentExecutionPreview 使用已有 TurnStatusPill 的演示 phase 重载，不是生产状态链路。真机验收：折叠快速反复、滚动位置、连续工具与审批分隔、流式更新、完成和失败、后台切换、停止/重试、TalkBack、大字体、减少动效、刷新与列表手势冲突。当前提交只确定公共组件与预览，不改业务调用方，不代表已完成全量迁移或实机验收。
+
+### 正式聊天接入与可选编辑器
+
+结构化事件及历史 Markdown 思考统一进入 ThinkingAccordion → AgentThinkingDisclosure，默认折叠，用户可展开并选择文本。已完成工具组保持原 LazyColumn 顺序及展开后的普通工具卡，组头复用 AgentExecutionGroup；不在预览层虚构执行进度。工具卡默认保留，按需展开显示协议实际报告的输入、输出及明确文件路径；缺失参数不从命令摘要或输出推测。Codex、Claude、OpenCode 转录补充原生参数/路径（其余 Provider 尚需核验）。Codex 已报告的 FileDiff 可从原卡片打开 IDE 的事件快照 Diff 标签，区别于 Git 工作树/提交 Diff；不提供虚假的 HEAD 历史版本，不自动修改文件。点击打开文件复用已有文件处理及编辑链路。跨环境文件访问仍受既有桥接与权限约束，构建及真机待验证。
+
+
+产物卡片打开实际 URI；Markdown 文件引用及工具文件路径统一交给当前会话的文件路由。文件类型识别决定预览、编辑、系统打开或分享。PDF 与单 APK 支持原生预览，安装需用户主动选择系统安装入口；远端文件使用新下载副本，避免同大小旧版本缓存。Office、音频及其他未内置渲染格式使用系统应用。普通卡片始终保留。
+
+---
+
+## Agclio UI V1 · 专用交互、内容和应用容器
+
+安装、更新、文件详情、外部分享和文件冲突等自定义弹窗复用 `DsContentDialog`，统一卡片材质、圆角与主题前景；业务保留关闭条件、进度及操作回调。多选操作行复用 `DsSettingsRow`，危险覆盖仍用危险语义。
+
+第四、第五批视觉与交互方案已确认。沿用前面三批主题、设置行、列表、浮层、执行记录及动效标准。当前交付公共控件、组合契约和交互预览；各现有业务渲染器的接入属于全量迁移。
+
+### 4. Agent 专用交互与内容
+
+| 场景 | 实现归属与迁移入口 |
+| --- | --- |
+| 审批、提问 | AgentRequestFrame + DsActionPair / DsButton；接入 AgentApprovalPanel、AgentQuestionPanel、ChoiceQuestionnaireCard |
+| 任务计划、子 Agent、Diff、产物 | StructuredBlockViews 中现有 PlanProgressCard、SubagentActivityCard、FileDiffCard、ArtifactDeliveryCard；组合 DsGroupedCard、DsDisclosureHeader、DsExpandableContent、DsProgress、DsCompactRow |
+| 正文与回复操作 | 现有 MarkdownContent、CodeBlock、MessageBubble、AssistantMessageFooter、SelectTextSheet |
+| 数字与额度 | DsMetricTile、DsMetricBar、DsProgress；数据继续来自 TokenUsageDetailsSheet、ContextUsageStrip、QuotaGroupUi 及 Provider |
+
+审批与提问固定在现有聊天输入区域上方，保留对话上下文与历史记录。标题、请求方、命令/目标、风险、序号、详情、横向拒绝/允许按钮与独立长期授权入口使用统一容器。按钮只对应原协议实际提供的选项；长期授权明确范围，不将单次许可转成持续许可，不预选高权限，不新增自动放行。提问支持原有单选、多选、自定义答案、翻页、跳过与校验；按实际协议提供操作。提交期间阻止重复响应，等待态可恢复，未回答请求不因 UI 切换丢失。保留原有事件顺序、权限边界、回调、失败原因与拒绝理由。
+
+任务计划用真实计划状态和已知进度；子任务使用真实 ID、状态、详情入口；变更保留实际文件路径、增删行数和 Diff；产物保持打开、分享、下载与失败回退。相邻同类块可按实际事件关系聚合，跨正文、审批、不同执行轮次不重排。保留当前执行摘要、压缩、模型切换和原始事件回退能力。
+
+正文直接显示在阅读画布上。使用现有正文、标题、代码等字体令牌，统一标题级差、段落间距、引用线、表格表头、细分隔线、代码标题栏、复制、展开和全屏入口；代码容器目标为主题内的柔和填充，语法高亮保留对比度。保留用户聊天字号、数学公式、Mermaid、Markdown、HTML 预览的解析及渲染能力，代码执行入口继续服从既有权限逻辑。不得因统一外观重写 Markdown/公式引擎。正文样式迁移时集中到现有渲染模块，不另建同类解析器。
+
+统计采用两列自适应数字块、等宽数字特性及轻量进度条；普通状态黑白，风险由真实状态决定。数据来源、单位、时间窗口、实际/估算/最近已知/未知须保留。未知值不绘制假进度、不显示虚构百分比；短摘要保留已有紧凑上下文圆环，详情采用指标块。显示额度是剩余还是消耗必须明确。聊天模型卡片采用紧凑横向额度行：窗口名、弹性进度条、右对齐剩余百分比与重置倒计时；百分比使用主题正文色，仅进度条保留风险色；额度行直接展示，不增加通用标题或提示入口；保留必要的额度组名称、加载与错误状态，正常布局使用适度区域留白，不通过压缩标题或强制同行减少高度。模型控制区沿用紧凑型 36dp 滑动选择器，标题与选项按原有层级排列。同行选择器右对齐，依据标题及选项实际测量宽度适度收缩，标题与轨道之间优先保留 28dp 间距，窄屏时可缩至 10dp；不足时改为双行，独占一行的选择器保留全宽，不缩小文字。不同窗口共享按内容测量的列宽，窄屏或大字体时自动改为纵向排版，保留全部数据。现有 Provider 计算及格式化逻辑保持。
+
+#### 附件与文件引用（已确认）
+
+聊天附件、文件引用与相关预览条目共享 core-ui-components 中的公共文件展示能力，采用柔和实色主题表面、圆润卡片、公共文件类型图标及可读文字。完整附件显示文件名与可获得的类型、大小；图片有真实缩略图时优先展示，未获得时使用对应图标。上传附件在同一布局内展示实际状态与公共进度条，失败时提供可用的恢复动作；紧凑引用仅显示必要图标与文件名。长名称按可用宽度截断，完整信息通过已有详情入口查看。仅在允许移除或取消时显示对应公共操作图标；已发送内容保留其原有文件路由、预览和权限。复用现有附件数据、上传事件及文件处理能力，不另建上传或预览业务链路。
+
+#### 文本链接与搜索高亮（已确认）
+
+应用自有普通文本链接使用主题正文色、下划线和原生点击反馈，不强制蓝色；保持可辨认、可访问的链接语义，复用实际目标路由与系统外部打开机制。正文中的模型原始内容及专业渲染语义保持原有契约，视觉集中在对应渲染器。
+
+搜索匹配文字采用柔和中性灰阶背景，当前匹配使用更明显的暖色高亮，深浅主题分别确保文字对比度；颜色令牌集中管理，不由各页面写固定色。支持匹配项定位的搜索场景使用紧凑结果计数、上一项及下一项公共图标，显示真实当前位置和结果总数。复用实际搜索索引和滚动定位，保留编辑器、终端等原生搜索能力；无匹配使用公共空状态，不伪造结果计数。
+
+### 5. 应用级容器
+
+| 场景 | 实现归属与迁移入口 |
+| --- | --- |
+| 主要、次要、轻量、危险、禁用、执行中按钮 | DsButton / DsButtonKind；DsPrimaryPillButton 委托统一实现 |
+| 双操作 | DsActionPair；确认 Dialog 复用同一布局 |
+| 全屏内容、安装、连接、诊断 | DsPageFrame + DsTopBar / DsEmptyState / DsButton |
+| 侧栏、悬浮切换器、回弹 | ChatDrawers、FloatingSwitcherWidget、BouncyOverscroll、AppFocusCoordinator、AppMotion |
+| 原生终端、IDE | core-terminal-view、feature-ide，保留原有渲染、输入与会话 |
+
+按钮视觉与状态统一引用[基础控件规范](#基础控件-v1设计定稿)，主要、次要与轻量操作均使用公共实色胶囊，旧 OUTLINE 调用兼容次要操作。执行中保持尺寸，调用方提供状态文字，抑制重复点击，加载及减少动效遵循[反馈与加载规范](#反馈加载折叠与-agent-执行-v1)。双操作默认横向等宽，长文字/大字号时纵向排列。
+
+全屏容器固定顶栏与可选底栏，中间内容由原渲染器接管。代码/文档继承主题，媒体使用其沉浸式深色主题；标题、返回、分享、下载、更多操作采用统一语义图标。仅有真实能力时显示相应动作。缩放、旋转、拖动、播放进度、文本选择、编辑器光标仍由各原有实现处理。应用边缘与键盘 inset 由唯一宿主负责；嵌套页面不重复增加内边距，现有手势与焦点协调器继续使用。DsPageFrame 为外围布局，不建立新的导航堆栈或媒体播放器。聊天文本选择页与 Markdown 文件阅读器共享 `TextReaderHeader`（44dp 圆形导航和操作按钮、36dp 紧凑型滑动切换器、主题阅读画布），各自保留独立职责：聊天文本选择支持跨段落选择和原始 Markdown；文件阅读器支持完整渲染、源码选择和复制、进入现有 IDE 编辑。切换视图保留各自滚动位置，文件阅读器不承担编辑或保存职责。
+
+侧栏沿用现有手势所有权，按真实拖动进度更新侧栏位置、正文位移和遮罩，提交/取消同步，方向和阈值经实机校准；保留工作区切换器及回弹实现，收口参数与减少动效，不另造手势引擎。终端保持原生 CLI 字体、ANSI 色、PTY、输入法和快捷键语义，独立配色可配置；标签、快捷键栏、菜单和外围顶栏迁移公共规范。IDE 保留语法高亮、编辑与 Diff 引擎。快捷键布局依实际键位与横竖屏确定。
+
+特殊状态页面按下列复合组件规范统一标题、说明、主/次操作、真实进度与可展开日志。覆盖首次安装、权限申请、登录、连接失败、环境配置、更新、备份恢复、崩溃恢复；保留原有权限、安装、升级、诊断流程。长任务离开页面后按既有运行生命周期处理，不能因 UI 关闭取消或重复执行。系统权限弹窗、系统分享、文件选择与外部浏览器继续使用平台原生能力。
+
+#### 安装与更新面板（已确认）
+
+CLI、Linux 运行环境、应用更新及工具链共用任务面板视觉与布局契约：上方为实际对象标识、名称及必要版本/架构信息，中间为当前阶段、实际进度与可获得的传输数据，下方为可执行的主次操作。使用 DsGroupedCard、DsProgress / DsIndeterminateTrack / DsActivityIndicator、DsActionPair 与公共日志面板；阶段变化保持进度与操作区域布局稳定。日志默认折叠，用户展开后保留其选择。取消、后台运行、重试、安装及完成操作仅在实际任务支持时展示，离开页面不改变既有任务生命周期。以 FullScreenLocalToolsInstaller、LocalToolsInstallDialog、AppUpdateDialog 及各 CLI/运行环境安装入口为迁移对象；先复用已有实现，缺失的跨业务展示能力集中补齐，不合并独立安装业务。
+
+#### 服务管理与账号卡片（已确认）
+
+服务卡片统一为对象标识、名称及运行位置/类型、右侧公共状态标签、必要的运行信息、下方可执行的主次操作。运行、停止、连接、断开、失败及处理中由实际服务状态驱动；使用 DsStatusPill、DsConnectionNotice、DsLoadingRow、DsButton / DsActionPair，保持布局紧凑。启动、停止、重启、连接等操作仅根据实际能力和状态展示，执行期间防重复触发；时长、地址、版本等信息仅在真实可得且有管理价值时显示。
+
+账号卡片复用同一管理容器及状态标签，展示实际登录身份、账户类型和授权状态；Agent、模型及 Provider 标识通过 AgentBrandLogo、ModelBrandLogo、ProviderBrandLogo 引用品牌资源。登录、退出及管理操作保留各 Provider 原有授权流程、确认与恢复行为，不展示凭据或完整令牌。AccountsUi、AgyAccountsUi、SiwcAccountPage、ClaudeLoginDialog 及保留的 Provider/服务管理入口按场景迁移；公共组件负责展示，业务层持有状态与回调。
+
+#### 首次引导与权限申请（已确认）
+
+复用 DsPageFrame、公共顶栏、进度与按钮。多步引导顶部显示真实步骤位置与中性分段进度；每步聚焦一个任务，采用公共语义图标、标题、必要说明及配置区域，主操作位于底部。权限条目使用 DsSettingsGroup / DsSettingsRow，清晰表达权限目的和当前授权状态；区分必需与可选权限，只有实际允许跳过的步骤显示跳过操作。原有系统授权、拒绝及恢复流程保持；系统权限弹窗继续使用平台能力。避免复杂插画、重复介绍及无意义步骤。现有 OnboardingStep、TerminalLauncherOnboardingDialog、AppPermissionsDialog 及运行环境引导按职责复用或扩展，不另建引导状态机。
+
+#### 日志查看器（已确认）
+
+安装、服务、运行诊断日志共用日志渲染能力。嵌入任务面板时使用 DsDisclosureHeader / DsExpandableContent，默认收起；独立查看时使用 DsPageFrame / DsTopBar、公共搜索框、等级筛选、复制/更多操作与跟随输出控制。日志以主题阅读表面、等宽字体与稳定时间列展示，普通等级中性灰阶，警告及错误仅在等级标记使用真实语义色；原始日志内容与 ANSI/专业渲染契约保持。浅色随主题切换，不强制黑底。等级、时间、计数、搜索命中均来自实际日志；未结构化日志不虚构等级。用户主动向上浏览时停止自动跟随，可恢复至最新输出。复用已有日志来源、分页/缓冲、脱敏及导出机制，避免持续输出导致无界 UI 缓存。复制与导出沿用既有权限和隐私规则。
+
+### 实现与验收边界
+
+ApplicationControlsPreview / AgentRequestPreview 使用模拟数据及本地状态。AgentRequestFrame 不管理权限协议；DsPageFrame 不管理导航或实际媒体手势。已有结构化渲染、Markdown、终端及侧栏尚未迁移，此阶段不宣称功能已统一或通过构建。统一迁移时以真实调用链逐一接入，删除已替代的本地 UI 实现而非添加兼容副本。确认横向按钮、字体放大、RTL、安全区域/IME、选择和复制、授权状态恢复、媒体旋转、原生终端输入、失败重试、后台切换与减少动效。
