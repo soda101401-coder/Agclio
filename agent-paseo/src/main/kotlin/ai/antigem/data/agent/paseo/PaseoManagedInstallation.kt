@@ -4,6 +4,9 @@ import android.content.Context
 import android.system.Os
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.SharedTools
+import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
@@ -72,8 +75,18 @@ internal object PaseoManagedInstallation {
         Files.createDirectories(npmLogs.toPath())
         require(Files.isDirectory(npmLogs.toPath(), NOFOLLOW_LINKS))
         Os.chmod(npmLogs.absolutePath, 448)
+        val fingerprint = compatibilityFingerprint(owned)
+        val runtimes = File(root, "runtimes")
+        require(runtimes.canonicalFile == runtimes.absoluteFile)
+        Files.createDirectories(runtimes.toPath())
+        val candidate = File(runtimes, ".restore-${UUID.randomUUID()}")
         val script = File.createTempFile(".paseo-install-", ".sh", scriptDirectory)
         try {
+            val restored = if (Files.notExists(File(runtimes, COMPATIBLE_VERSION).toPath(), NOFOLLOW_LINKS)) {
+                SharedTools.restoreServicePackage(context, "paseo", fingerprint, COMPATIBLE_VERSION, candidate)
+            } else false
+            if (restored) onOutput("Paseo: 已从公共软件仓库恢复整包，正在验证目标运行环境")
+
             context.assets.open("bin/paseo-team").use { input ->
                 script.outputStream().use { input.copyTo(it) }
             }
@@ -90,7 +103,8 @@ internal object PaseoManagedInstallation {
                         "npm_config_logs_dir" to runtimeRoot.trimEnd('/') + "/npm-logs",
                         "npm_config_logs_max" to "10",
                         "npm_config_foreground_scripts" to "true",
-                    ),
+                    ) + if (restored) mapOf("PASEO_TEAM_IMPORT_DIR" to
+                        runtimeRoot.trimEnd('/') + "/runtimes/" + candidate.name) else emptyMap(),
                     onLine = { onOutput(it) },
                 )
             } ?: error("Paseo installation timed out; npm debug logs: ${npmLogs.absolutePath}")
@@ -101,9 +115,46 @@ internal object PaseoManagedInstallation {
             check(resolve(root)?.version == COMPATIBLE_VERSION) {
                 "Paseo installer exited successfully but did not activate version $COMPATIBLE_VERSION; npm debug logs: ${npmLogs.absolutePath}"
             }
+            // Package retention is separate from installation/activation. An
+            // unavailable cache must not turn a verified local install into a failure.
+            val release = checkNotNull(resolve(root))
+            val packageDir = release.cli.parentFile.parentFile.parentFile.parentFile.parentFile
+            if (File(packageDir, "package-lock.json").isFile) {
+                try {
+                    SharedTools.retainServicePackage(context, "paseo", fingerprint, release.version, packageDir)
+                    onOutput("Paseo: 完整 npm 发行包已保留在公共软件仓库")
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    onOutput("Paseo: 本地安装已验证，整包缓存失败：${failure.message}")
+                }
+            } else onOutput("Paseo: 旧发行包缺少 package-lock.json，未纳入整包缓存")
         } finally {
             script.delete()
+            if (Files.exists(candidate.toPath(), NOFOLLOW_LINKS)) candidate.deleteRecursively()
         }
+    }
+
+    /** Deliberately isolate distributions, Node ABI and runtime libc, even
+     * when both environments report ARM64. A restored tree is probed again. */
+    private suspend fun compatibilityFingerprint(runtime: RuntimeEnvironment): String {
+        val probe = runtime.executeArgv(listOf(runtime.resolveExecutable("node", runtime.homePath), "-e", """
+            const fs = require('node:fs');
+            const os = require('node:os');
+            let release = '';
+            try { release = fs.readFileSync('/etc/os-release', 'utf8'); } catch {}
+            const header = process.report.getReport().header;
+            console.log(JSON.stringify([process.platform, process.arch, process.version,
+                process.versions.modules, process.versions.napi, header.glibcVersionRuntime || '',
+                os.release(), release]));
+        """.trimIndent()), timeoutSeconds = 30)
+        check(probe.exitCode == 0 && probe.output.isNotBlank()) {
+            "Unable to determine Paseo npm ABI (exit=${probe.exitCode}): ${probe.output.takeLast(512)}"
+        }
+        val identity = listOf(runtime.id, runtime.capabilities.abi, runtime.capabilities.libc.name,
+            probe.output.trim()).joinToString("\n")
+        return MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     /** A broken index is still a selection; do not silently use an unrelated CLI. */
