@@ -90,6 +90,9 @@ internal data class ComposerPermissionOption(
 internal data class ComposerOptionGroup(val title: String, val options: List<ComposerTierOption>)
 internal data class ComposerDetail(val title: String, val value: String)
 
+/** Shared bottom placement for the three composer menus, excluding the 8dp shadow inset. */
+internal val ComposerPopoverBottomOffset = 64.dp
+
 private enum class PopoverExit { DISMISS, OPEN_PICKER }
 
 @Composable
@@ -139,7 +142,7 @@ internal fun ComposerModelCardPopover(
     ) {
         ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(
             gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL,
-            yOffsetDp = 74.dp,
+            yOffsetDp = ComposerPopoverBottomOffset,
             matchParentWidth = true
         )
         // The measured composer surface is the source of truth for the card width.
