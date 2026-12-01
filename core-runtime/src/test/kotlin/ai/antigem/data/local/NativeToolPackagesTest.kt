@@ -64,6 +64,26 @@ class NativeToolPackagesTest {
             destination.walkTopDown().filter { it.isFile }.map { it.relativeTo(destination).invariantSeparatorsPath }.toList())
     }
 
+    @Test fun chrootCacheIdentityUsesActualDistributionReleaseAndPackageArchitecture() {
+        val ubuntu = "NAME=Ubuntu\nID=ubuntu\nVERSION_ID=\"24.04\"\n"
+        assertEquals("chroot-ubuntu-24.04/arm64/apt", NativeToolPackages.chrootAptCacheKey(ubuntu, "arm64"))
+        assertEquals("chroot-debian-13/amd64/apt",
+            NativeToolPackages.chrootAptCacheKey("ID=debian\nVERSION_ID='13'\n", "amd64"))
+        assertNull(NativeToolPackages.chrootAptCacheKey("ID=ubuntu\nVERSION_ID=../../tmp", "arm64"))
+        assertNull(NativeToolPackages.chrootAptCacheKey("ID=ubuntu", "arm64"))
+        assertNull(NativeToolPackages.chrootAptCacheKey(ubuntu, "../arm64"))
+        assertNull(NativeToolPackages.chrootAptCacheKey("ID=alpine\nVERSION_ID=3.23", "arm64"))
+    }
+
+    @Test fun chrootCacheTransferAcceptsDebianArchiveBasenamesOnly() {
+        assertTrue(NativeToolPackages.isDebArchiveName("git_1%3a2.43.0-1~ubuntu_arm64.deb"))
+        assertTrue(NativeToolPackages.isDebArchiveName("libstdc++6_14.2.0-1_arm64.deb"))
+        for (name in listOf("../git.deb", "/tmp/git.deb", "-git.deb", "git;id.deb",
+            "git\n.deb", "git.deb.tmp", "git.apk", "a".repeat(256) + ".deb")) {
+            assertFalse(name, NativeToolPackages.isDebArchiveName(name))
+        }
+    }
+
     @Test fun nativeReceiptDoesNotSurviveBinaryRemovalOrChange() {
         val root = temp.newFolder("rootfs")
         val binary = File(root, "usr/bin/node").apply {
