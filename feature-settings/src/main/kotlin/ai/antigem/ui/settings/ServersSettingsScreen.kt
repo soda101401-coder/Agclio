@@ -774,7 +774,7 @@ internal fun ServersSubScreen(
                     }
                     if (switchingLocalRuntime) {
                         val previousRuntime = RuntimeEnvironments.current(context).identity
-                        LocalServerManager.applyLocalRuntimeSelection { applySettings() }
+                        LocalServerManager.applyLocalRuntimeSelection(context) { applySettings() }
                         if (AuthPreferences.currentRemoteMode || RuntimeEnvironments.current(context).identity != previousRuntime) {
                             ai.antigem.data.local.LocalTerminalManager.sessions.value
                                 .filter { !it.isSsh && it.runtime?.identity == previousRuntime }
@@ -782,10 +782,10 @@ internal fun ServersSubScreen(
                         }
                     } else applySettings()
                     savedSnapshot = snapshot()
-                    saveFeedback = if (switchingLocalRuntime) "运行环境已保存，旧服务已停止。重新打开应用以连接新环境。"
+                    saveFeedback = if (switchingLocalRuntime) "运行环境已保存并正在重新绑定本地服务。"
                         else "服务器、连接和安全设置已保存。"
                     saveIsError = false
-                    showRestartDialog = true
+                    if (!switchingLocalRuntime) showRestartDialog = true
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {

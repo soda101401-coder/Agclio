@@ -464,7 +464,7 @@ class AgyBridgeService(
             else -> "stopped"
         }
         return AgyHubStatus(phase, state.port?.toString() ?: ai.antigem.data.preferences.AppBuildConfig.hubPort.toString(),
-            rpc?.csrf, if (phase == "error") "Rust Hub unavailable" else null)
+            rpc?.csrf, if (phase == "error") state.error ?: "Rust Hub unavailable" else null)
     }
 
     fun updateHubStatus(newStatus: AgyHubStatus) {

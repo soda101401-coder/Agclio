@@ -65,16 +65,6 @@ object RustPublicServices {
                 else -> false
             }
 
-    private fun requirePersistenceHandoff(context: Context, runtime: RuntimeEnvironment) {
-        val port = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()?.port ?: -1
-        val retired = when (runtime) {
-            is RuntimeEnvironment.Termux -> LocalServerManager.standaloneTermuxWithoutLegacy(context, port)
-            is RuntimeEnvironment.IndependentLinux -> LocalServerManager.standaloneLinuxWithoutLegacy(context, port)
-            else -> false
-        }
-        if (!retired) throw IOException("尚未确认旧本地 Bridge 退出，请完成运行服务交接后重试。")
-    }
-
     fun active(): Boolean = app?.let(::managesLocal) == true
 
     /** Stable runtime-visible location for a new app-owned attachment. */
@@ -182,7 +172,6 @@ object RustPublicServices {
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
         if (!termux && distro == null) throw IOException("当前环境不支持 Rust 历史存储。")
-        requirePersistenceHandoff(context, runtime)
         val operation = request.url.encodedPath.removePrefix(if (checkpoint) "/api/checkpoints/" else "/api/memory/")
         val reads = if (checkpoint) setOf("settings", "project", "projects", "history") else setOf("list", "search", "applied", "history/list", "history/get", "history/export")
         val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete", "restore") else setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import", "undo/preview", "undo")
@@ -273,7 +262,6 @@ object RustPublicServices {
             }
         }
         if (tag.scope != memoryScope()) throw IOException("存储环境已切换，请重新打开页面。")
-        requirePersistenceHandoff(context, runtime)
         return builder.url(target.build())
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization").removeHeader("Cookie")

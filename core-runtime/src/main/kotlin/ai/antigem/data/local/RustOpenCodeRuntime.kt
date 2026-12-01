@@ -369,26 +369,6 @@ object RustOpenCodeRuntime {
             (runtime is RuntimeEnvironment.Termux && TermuxStdioBackends.rustPackaged(context))
     }
 
-    private fun requireTermuxHandoff(runtime: RuntimeEnvironment.Termux) {
-        val context = runtime.context
-        val base = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/').toHttpUrl()
-        check(base.host in setOf("127.0.0.1", "localhost", "::1") &&
-            base.username.isEmpty() && base.password.isEmpty() &&
-            base.scheme == "http") { "OpenCode requires a local runtime endpoint." }
-        check(RuntimeEnvironments.current(context).identity == runtime.identity &&
-            LocalServerManager.standaloneTermuxWithoutLegacy(context, base.port)) {
-            "旧 Termux Bridge 尚未完成退役，无法接管 OpenCode 配置及服务。"
-        }
-    }
-
-    private fun requireLinuxHandoff(context: Context, runtime: RuntimeEnvironment.IndependentLinux) {
-        val port = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/').toHttpUrl().port
-        check(RuntimeEnvironments.current(context).identity == runtime.identity &&
-            LocalServerManager.standaloneLinuxWithoutLegacy(context, port)) {
-            "旧 Linux Bridge 尚未完成退役，无法接管 OpenCode 配置及服务。"
-        }
-    }
-
     fun isAgentEnabled(context: Context): Boolean =
         !AgentPreferences.hasChosenSync(context) || AgentKind.OPENCODE in AgentPreferences.enabledSync(context)
 
@@ -494,7 +474,6 @@ object RustOpenCodeRuntime {
                 val host = LocalServerManager.ensureRustHost(context)
                 if (runtime is RuntimeEnvironment.Termux) {
                     check("opencode-termux-owner-v2" in host.capabilities)
-                    requireTermuxHandoff(runtime)
                     // A configuration request may be the first caller after
                     // host retirement; retire the old service before touching HOME.
                     active?.takeIf {
@@ -502,8 +481,6 @@ object RustOpenCodeRuntime {
                             (it.host != host || !it.handle.process.isAlive)
                     }?.let { stopLocked() }
                     recoverPendingOwner(context, host)
-                } else if (runtime is RuntimeEnvironment.IndependentLinux) {
-                    requireLinuxHandoff(context, runtime)
                 }
                 val record = active?.takeIf { it.runtime == runtime.identity && it.host == host }?.ownerRecord
                 val result = configLocked(context, runtime, host, action, id, value, record)
@@ -665,12 +642,10 @@ object RustOpenCodeRuntime {
             }
             val host = LocalServerManager.ensureRustHost(app)
             if (runtime is RuntimeEnvironment.Termux) {
-                requireTermuxHandoff(runtime)
                 recoverPendingOwner(app, host)
                 check("opencode-termux-owner-v2" in host.capabilities) { "Rust Host 需要更新 OpenCode 所有权协议。" }
             } else {
-                requireLinuxHandoff(app, runtime as RuntimeEnvironment.IndependentLinux)
-                configLocked(app, runtime, host, "prepare")
+                configLocked(app, runtime as RuntimeEnvironment.IndependentLinux, host, "prepare")
             }
             val configPath = "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
             check("opencode-proxy" in host.capabilities) { "Rust host lacks OpenCode proxy support" }
@@ -740,8 +715,6 @@ object RustOpenCodeRuntime {
                     managesLocal(app) && RuntimeEnvironments.current(app).identity == runtime.identity) {
                     "OpenCode 协议检查期间运行环境已变化。"
                 }
-                if (runtime is RuntimeEnvironment.Termux) requireTermuxHandoff(runtime)
-                else requireLinuxHandoff(app, runtime as RuntimeEnvironment.IndependentLinux)
                 val connection = Connection(host, java.util.UUID.randomUUID().toString(), operations)
                 host.publishOpenCodeEndpoint(port, password, connection.generation)
                 val terminal = TerminalTarget(runtime, executable, "http://127.0.0.1:$port",

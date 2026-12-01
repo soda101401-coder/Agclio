@@ -1938,7 +1938,7 @@ $builtInCase            |    *)
                 authPreferences.setTerminalToolEnabled(true)
             }
             if (switchingLocalRuntime) {
-                LocalServerManager.applyLocalRuntimeSelection { selectTermux() }
+                LocalServerManager.applyLocalRuntimeSelection(appContext) { selectTermux() }
                 LocalTerminalManager.sessions.value
                     .filter { !it.isSsh && it.runtime?.identity == previousRuntime.identity }
                     .forEach { LocalTerminalManager.closeSession(it.id) }

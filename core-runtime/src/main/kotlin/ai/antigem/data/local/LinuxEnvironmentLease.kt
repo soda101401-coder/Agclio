@@ -92,12 +92,31 @@ internal object LinuxEnvironmentLease {
 
     internal fun useTermux(context: Context): Use = synchronized(lock) {
         val dir = directory(context, "termux")
-        // Recover only completed, attested supervisors. Unknown records must
-        // remain as blockers, including after the Android process restarts.
+        // Opportunistically reap confirmed idle tickets without blocking normal
+        // execution on unconfirmed historical records. Destructive maintenance
+        // still enforces strict ticket clearance under exclusive locks.
         if (dir !in holders && unconfirmed(dir).isNotEmpty()) {
-            recoverTermuxTickets(context)
+            tryRecoverConfirmedTickets(context, dir)
         }
         useDirectory(dir)
+    }
+
+    private fun tryRecoverConfirmedTickets(context: Context, dir: File) {
+        runCatching {
+            acquireMaintenanceDirectory(dir, allowTickets = true).use {
+                val tickets = outstanding(dir).sorted().take(64)
+                for (name in tickets) {
+                    val path = File(dir, name).toPath()
+                    runCatching {
+                        val ticket = readTicket(path)
+                        val record = inspectTicket(context, ticket)
+                        val confirmed = canRecover(ticket, record) ||
+                            (record == null && RustTerminalRuntime.sealUnstarted(context, ticket.id, ticket.transport == "stdio"))
+                        if (confirmed && readTicket(path) == ticket) Files.delete(path)
+                    }
+                }
+            }
+        }
     }
 
     /** Optional preflight for an explicit shared-worktree restore. This only
@@ -150,7 +169,6 @@ internal object LinuxEnvironmentLease {
             require(transport == "stdio" || transport == "pty")
             require(recordId.matches(Regex("[0-9a-f]{32}")))
             require(executor in setOf("proot", "crest", "termux", "android"))
-            check(unconfirmed(directory).isEmpty()) { "Unconfirmed prior execution; recover before launch" }
             val path = File(directory, ticket).toPath()
             val stage = File(directory, ".pending-$ticket").toPath()
             val channel = FileChannel.open(stage, setOf(CREATE_NEW, READ, WRITE, NOFOLLOW_LINKS))
@@ -244,7 +262,7 @@ internal object LinuxEnvironmentLease {
 
     fun use(context: Context, distro: LinuxTerminalRuntime): Use = synchronized(lock) {
         val dir = directory(context, distro)
-        if (dir !in holders && unconfirmed(dir).isNotEmpty()) recoverTickets(context, distro)
+        if (dir !in holders && unconfirmed(dir).isNotEmpty()) tryRecoverConfirmedTickets(context, dir)
         val lease = useDirectory(dir)
         try {
             check(!LinuxMaintenanceTransaction.pending(context, distro)) { "Interrupted maintenance; recover first" }
@@ -260,7 +278,6 @@ internal object LinuxEnvironmentLease {
         val ticket = "execution-" + java.util.UUID.randomUUID().toString()
         if (existing != null) {
             check(!existing.exclusive) { "Environment maintenance is active" }
-            check(unconfirmed(dir).isEmpty()) { "Unconfirmed prior execution; maintenance/reuse requires verification" }
             existing.refs++
             existing.tickets.add(ticket)
         } else {
@@ -268,7 +285,6 @@ internal object LinuxEnvironmentLease {
             var use: HeldLock? = null
             try {
                 use = acquire(File(dir, "use.lock"), true)
-                check(unconfirmed(dir).isEmpty()) { "Unconfirmed prior execution; maintenance/reuse requires verification" }
                 holders[dir] = Holder(use, owner, false, mutableSetOf(ticket))
             } catch (failure: Exception) {
                 try { use?.close() } finally { owner.close() }

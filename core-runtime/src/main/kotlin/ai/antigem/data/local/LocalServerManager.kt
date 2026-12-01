@@ -59,6 +59,7 @@ object LocalServerManager {
         val accountRevision: Long = 0,
         val componentVersion: String? = null,
         val lsVersion: String? = null,
+        val error: String? = null,
     )
 
     // Secret-bearing class deliberately has no generated toString.
@@ -289,7 +290,7 @@ object LocalServerManager {
         }
 
     private fun publishAgyHubPreview(phase: AgyHubPreviewPhase, binding: RustAgyHubRuntime.Binding? = null,
-                                     rpc: AgyHubRpcBinding? = null) {
+                                     rpc: AgyHubRpcBinding? = null, error: String? = null) {
         agyHubRpcBinding = rpc
         // Unknown identity is not evidence of an account switch. Logout and
         // positively identified accounts are the only identity observations.
@@ -299,9 +300,13 @@ object LocalServerManager {
             accountRevision++
         }
         if (agyHubPreviewPort == null) observedAccount = null
+        val preservedError = when (phase) {
+            AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STOPPED, AgyHubPreviewPhase.STARTING -> null
+            else -> error?.takeIf { it.isNotBlank() } ?: _agyHubPreviewStatus.value.error
+        }
         _agyHubPreviewStatus.value = AgyHubPreviewStatus(phase, binding?.generation, rpc?.loggedIn,
             agyHubPreviewPort != null, agyHubPreviewPort, binding?.session?.generation, accountRevision,
-            binding?.plan?.componentVersion, binding?.lsVersion.takeIf { rpc != null })
+            binding?.plan?.componentVersion, binding?.lsVersion.takeIf { rpc != null }, preservedError)
     }
     private val _agyHubPreviewStatus = MutableStateFlow(AgyHubPreviewStatus())
     val agyHubPreviewStatus: StateFlow<AgyHubPreviewStatus> = _agyHubPreviewStatus.asStateFlow()
@@ -682,60 +687,42 @@ object LocalServerManager {
     private suspend fun startServerSafely(context: Context, forceRestart: Boolean) {
         try {
             check(rustHostAvailable(context)) { "Rust local bridge is unavailable in this APK" }
-            if (RuntimeEnvironments.current(context) is RuntimeEnvironment.Termux &&
-                TermuxBridgeAssets.packagedBridgeAbsent(context)) {
-                val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
-                check(port in 1..65535) { "Invalid legacy Bridge port" }
-                if (!compatibilityPortFree(port)) {
-                    LegacyBridgeRetirement.stopUntrackedTermux(context, RuntimeEnvironments.current(context),
-                        AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))
-                    check(withTimeoutOrNull(5_000L) {
-                        while (!compatibilityPortFree(port)) delay(250)
-                        true
-                    } == true) { "旧 Bridge 端口仍被占用，不能确认退役。" }
-                }
-                TermuxBridgeAssets.retireVerifiedUnpackedBridge(context)
-            }
-            // Independent Linux used a read-only mapping of the app's shared
-            // Linux executable. An absent APK asset does not prove that the
-            // mapped process exited. Do not signal or delete an unverified owner.
             val runtime = RuntimeEnvironments.current(context)
-            if (runtime is RuntimeEnvironment.IndependentLinux &&
-                context.assets.list("bin")?.let { "agy_ide_bridge_linux.xz" !in it } == true) {
-                val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
-                check(port in 1..65535 && compatibilityPortFree(port)) {
-                    "旧 Linux Bridge 端口仍被占用，不能确认退役。"
+            // Best-effort non-blocking cleanup of retired legacy Go binaries on upgrade;
+            // never block the independent Android Rust host on legacy probes.
+            if (runtime is RuntimeEnvironment.Termux && TermuxBridgeAssets.packagedBridgeAbsent(context)) {
+                runCatching {
+                    val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
+                    if (port in 1..65535 && !compatibilityPortFree(port)) {
+                        LegacyBridgeRetirement.stopUntrackedTermux(
+                            context, runtime, AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+                        )
+                    }
+                    TermuxBridgeAssets.retireVerifiedUnpackedBridge(context)
                 }
-                check(LegacyBridgeRetirement.processesAbsent(context)) {
-                    "旧 Linux Bridge 仍在运行或进程身份无法确认。"
-                }
+            } else if (runtime is RuntimeEnvironment.Ubuntu && runtime.install != null) {
+                runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(context, runtime.install) }
             }
-            // The rooted controller still supports terminals, but not the
-            // supervised Rust stdio/Agent contract. Retire its managed old
-            // Bridge independently; do not advertise an unsupported native Agent.
-            if (runtime is RuntimeEnvironment.Ubuntu &&
-                context.assets.list("bin")?.let { "agy_ide_bridge_linux.xz" !in it } == true) {
-                if (runtime.install != null) {
-                    val stopped = ai.antigem.data.local.chroot.ChrootManager.stopBridge(context, runtime.install)
-                    check(stopped.ok) { stopped.message() }
-                }
-                val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
-                check(port in 1..65535 && compatibilityPortFree(port)) { "旧 Ubuntu Bridge 端口仍被占用。" }
-                check(LegacyBridgeRetirement.processesAbsent(context)) { "旧 Bridge 进程尚未确认退出。" }
-                throw IllegalStateException("Ubuntu chroot 暂只支持终端和系统管理，请选择 Termux 或独立 Linux 运行本地 Agent。")
-            }
-            // Retire old owners before admitting new native service bindings.
+            // Start the public Android Rust host independently of any guest or Agent.
             rustHostLock.withLock {
                 rustHostPaused = false
                 startRustHostLocked(context.applicationContext)
             }
-            if (localAgyEnabled(context)) {
+            // Start AGY Hub independently: Hub failure must not impact the public
+            // Rust host or other Agents (Codex, ACP, OpenCode, Terminal).
+            if (localAgyEnabled(context) && agyHubSelectionAvailable(context)) {
                 if (forceRestart || agyHubPreviewBinding == null || agyHubPreviewStatus.value.phase in
                     setOf(AgyHubPreviewPhase.EXITED, AgyHubPreviewPhase.FAILED, AgyHubPreviewPhase.STOPPED)) {
-                    restartStandaloneHubLocked(context)
+                    try {
+                        restartStandaloneHubLocked(context)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (hubFailure: Exception) {
+                        Log.w(TAG, "[ServerManager] AGY Hub startup failed (Rust host remains online)", hubFailure)
+                    }
                 }
             } else if (agyHubPreviewPort != null) {
-                stopLocalAgyHubLocked()
+                runCatching { stopLocalAgyHubLocked() }
             }
             // Native clients observe rustHostStatus and the authenticated generation.
             _status.value = LocalServerStatus.Stopped(exitCode = 0)
@@ -799,33 +786,31 @@ object LocalServerManager {
      * Serialize the preference
      * commit with server starts. Remote servers are not stopped by this path.
      */
-    suspend fun applyLocalRuntimeSelection(apply: suspend () -> Unit) {
+    suspend fun applyLocalRuntimeSelection(context: Context? = null, apply: suspend () -> Unit) {
         check(!AuthPreferences.currentRemoteMode)
         activeJob?.cancelAndJoin()
         operationLock.withLock {
             check(!AuthPreferences.currentRemoteMode)
-            stopLocalAgyHubLocked()
-            // Existing native backends keep their connection/session state until
-            // the established app-reopen flow. Do not auto-start another Bridge
-            // against those old clients during the preference commit.
+            runCatching { stopLocalAgyHubLocked() }
             hasInitialAutoStarted = true
-            // A concurrent Codex poll must not bind the old runtime again
-            // between stopping the process and saving the new selection.
+            // Rebind only environment-bound Agent runtimes; keep the independent
+            // public Android Rust host running so the app reconnects immediately
+            // without requiring a full app restart.
             RustCodexRuntime.applyRuntimeSelection {
                 RustOpenCodeRuntime.applyRuntimeSelection {
                     RustClaudeRuntime.applyRuntimeSelection {
-                        // Retire the authenticated public host only after all
-                        // native Agent gates have stopped their old bindings.
-                        // Keeping it paused through preference publication
-                        // prevents background polls from reacquiring the old
-                        // generation or retaining a guest-scoped writer.
-                        rustHostLock.withLock {
-                            rustHostPaused = true
-                            stopRustHostLocked()
-                        }
                         apply()
                     }
                 }
+            }
+            rustHostLock.withLock { rustHostPaused = false }
+        }
+        val app = context?.applicationContext
+        if (app != null && !AuthPreferences.isRemoteEndpoint() && rustHostAvailable(app)) {
+            if (RuntimeEnvironments.current(app).isInstalled) {
+                startServer(app, forceRestart = false)
+            } else {
+                initializeRustHost(app)
             }
         }
     }
@@ -886,7 +871,7 @@ object LocalServerManager {
             // acquired a process or lease. A failed old-owner check may be retried.
             if (!bindAttempted) agyHubPreviewPort = null
             Log.w(TAG, "Rust Hub startup failed", failure)
-            publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
+            publishAgyHubPreview(AgyHubPreviewPhase.FAILED, error = failure.message ?: failure.javaClass.simpleName)
             throw failure
         }
     }
@@ -1009,7 +994,7 @@ object LocalServerManager {
                 stopLocalAgyHubLocked()
                 beginAgyHubLocked(context)
             } catch (failure: Exception) {
-                publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
+                publishAgyHubPreview(AgyHubPreviewPhase.FAILED, error = failure.message ?: failure.javaClass.simpleName)
                 throw failure
             }
         }

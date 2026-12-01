@@ -93,15 +93,6 @@ object LocalSkillsService {
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
         check(termux || distro != null) { "Skills are unavailable in the selected local runtime" }
-        fun requireStandalone() {
-            val port = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()?.port ?: -1
-            val retired = if (termux) LocalServerManager.standaloneTermuxWithoutLegacy(context, port)
-                else LocalServerManager.standaloneLinuxWithoutLegacy(context, port)
-            check(retired) {
-                "旧 Skills 写入者尚未完成退役，请先启动或修复本地运行服务。"
-            }
-        }
-        requireStandalone()
         check(runtime.isInstalled && LocalServerManager.rustHostAvailable(context)) {
             "Selected Linux environment or Rust host is unavailable"
         }
@@ -121,7 +112,6 @@ object LocalSkillsService {
                 .put("operation", path.removePrefix("/"))
             fun call(data: JSONObject): JSONObject {
                 binding.requireCurrent()
-                requireStandalone()
                 return binding.call("/api/local/extensions/skills", data,
                     if (data.optString("operation") in setOf("inspect", "install", "update")) 240 else null)
             }

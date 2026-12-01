@@ -152,7 +152,7 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                                 DsSettingsRow(title = "AGY Hub", subtitle = when (hub.phase.name) {
                                     "READY" -> if (hub.loggedIn == true) "已认证" else "已启动 · 待登录"
                                     "STARTING" -> "启动中"
-                                    "FAILED", "UNREACHABLE" -> "连接未确认"
+                                    "FAILED", "UNREACHABLE" -> hub.error?.takeIf { it.isNotBlank() } ?: "连接未确认"
                                     "EXITED" -> "已退出"
                                     "STOPPED" -> "已停止"
                                     else -> "未确认"

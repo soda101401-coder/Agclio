@@ -22,7 +22,15 @@ class LinuxEnvironmentAdmissionTest {
         val remaining = LinuxEnvironmentLease.admissionDirectory(dir)
         assertEquals("UNCONFIRMED", remaining.state)
         assertEquals(1, remaining.tickets.size)
-        assertTrue(runCatching { LinuxEnvironmentLease.useDirectory(dir).close() }.isFailure)
+        // Historical unconfirmed tickets must not block normal execution, while
+        // destructive maintenance remains mutually excluded.
+        val next = LinuxEnvironmentLease.useDirectory(dir)
+        try {
+            next.arm("stdio", "6".repeat(32), "proot")
+            assertTrue(runCatching { LinuxEnvironmentLease.maintenanceDirectory(dir).close() }.isFailure)
+        } finally {
+            next.complete(true)
+        }
         assertTrue(runCatching { LinuxEnvironmentLease.maintenanceDirectory(dir).close() }.isFailure)
     }
 

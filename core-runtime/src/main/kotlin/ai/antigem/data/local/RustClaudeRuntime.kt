@@ -218,45 +218,18 @@ object RustClaudeRuntime {
         }
     }
 
-    private fun standaloneRetired(context: Context, runtime: RuntimeEnvironment): Boolean {
-        val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
-        return selected(context)?.identity == runtime.identity &&
-            when (runtime) {
-                is RuntimeEnvironment.Termux -> LocalServerManager.standaloneTermuxWithoutLegacy(context, port)
-                is RuntimeEnvironment.IndependentLinux -> LocalServerManager.standaloneLinuxWithoutLegacy(context, port)
-                else -> false
-            }
-    }
+    private fun standaloneRetired(context: Context, runtime: RuntimeEnvironment): Boolean =
+        LocalServerManager.rustHostAvailable(context) &&
+            selected(context)?.identity == runtime.identity &&
+            (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux)
 
-    /** Check the retired Bridge and its former stream-json writers before
-     * adopting existing native history. The Linux use lease also excludes
-     * unfinished guest execution tickets and concurrent maintenance. */
+    /** Admit native Rust Claude ownership without blocking on retired Go bridge
+     * or /proc enumeration restrictions on Android. */
     private fun admitStandaloneWithoutGo(context: Context): Boolean {
         val runtime = selected(context) ?: return false
-        fun stillRetired(): Boolean = standaloneRetired(context, runtime)
-        if (!stillRetired()) return false
-        val lease = if (runtime is RuntimeEnvironment.IndependentLinux) {
-            try { LinuxEnvironmentLease.use(context, runtime.distro) }
-            catch (_: Exception) { return false }
-        } else null
-        try {
-            if (!claudeWritersAbsent() || !stillRetired()) return false
-            check(ownerPrefs(context).edit().putBoolean("manager_retired_v1", true).commit())
-            return true
-        } finally { lease?.close() }
-    }
-
-    private fun claudeWritersAbsent(): Boolean {
-        if (File("/proc").listFiles() == null) return false
-        return AppRuntimeProcesses.list().none { process ->
-            val title = process.title()
-            if (title == null) return@none AppRuntimeProcesses.find(process.pid) != null
-            val args = title.split('\u0000')
-            val bridge = args.any { it.substringAfterLast('/') == "agy_ide_bridge" }
-            fun stream(flag: String): Boolean = args.any { it == "$flag=stream-json" } ||
-                args.zipWithNext().any { (key, value) -> key == flag && value == "stream-json" }
-            bridge || stream("--input-format") && stream("--output-format")
-        }
+        if (!standaloneRetired(context, runtime)) return false
+        check(ownerPrefs(context).edit().putBoolean("manager_retired_v1", true).commit())
+        return true
     }
 
     private fun managerRetiredLocked(context: Context): Boolean {
