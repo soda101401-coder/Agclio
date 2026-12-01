@@ -327,10 +327,12 @@ object SharedTools {
     }
 
     private fun startJob(
-        tool: SharedTool, failureState: SharedToolState = SharedToolState(), operation: suspend () -> Unit
+        tool: SharedTool, failureState: SharedToolState = SharedToolState(),
+        exclusiveGroup: String? = null, operation: suspend () -> Unit
     ) {
         ComponentTasks.start(
             id = tool.id,
+            exclusiveGroup = exclusiveGroup,
             onStart = { update(tool, SharedToolState(running = true)) },
             onComplete = { failure ->
                 if (_states.value[tool]?.running == true) {
@@ -402,6 +404,22 @@ object SharedTools {
             update(tool, outcome.copy(message = message.ifBlank {
                 if (ok) "" else "Component installation failed (exit ${result.exitCode})"
             }))
+        }
+    }
+
+    /** Explicit target-native installation, separate from portable SDK/tool releases. */
+    fun canInstallNative(context: Context, tool: SharedTool): Boolean =
+        NativeToolPackages.supports(RuntimeEnvironments.current(context), tool)
+
+    fun installNative(context: Context, tool: SharedTool, cachedOnly: Boolean = false) {
+        val app = context.applicationContext
+        val runtime = RuntimeEnvironments.current(app)
+        if (!NativeToolPackages.supports(runtime, tool)) return
+        startJob(tool, exclusiveGroup = "native-packages:${runtime.id}") {
+            val result = NativeToolPackages.install(app, runtime, tool, cachedOnly) { line ->
+                update(tool, SharedToolState(running = true, message = line.takeLast(512)))
+            }
+            update(tool, SharedToolState(message = result))
         }
     }
 
