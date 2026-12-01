@@ -63,6 +63,8 @@ class LinuxHttpsProxyTest {
         assertEquals("http://proxy", defaults["HTTPS_PROXY"])
         assertEquals(defaults["HTTPS_PROXY"], defaults["https_proxy"])
         assertTrue(defaults.getValue("NO_PROXY").contains("127.0.0.1"))
+        assertEquals("1", defaults["NODE_USE_ENV_PROXY"])
+        assertEquals("0", LinuxHttpsProxy.environment("http://proxy", mapOf("NODE_USE_ENV_PROXY" to "0"))["NODE_USE_ENV_PROXY"])
         assertTrue(LinuxHttpsProxy.environment("http://proxy", mapOf("https_proxy" to "custom")).isEmpty())
         assertEquals("example.org", LinuxHttpsProxy.environment("http://proxy", mapOf("NO_PROXY" to "example.org"))["no_proxy"])
     }

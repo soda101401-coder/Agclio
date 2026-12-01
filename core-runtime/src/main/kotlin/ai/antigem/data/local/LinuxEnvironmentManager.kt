@@ -1026,6 +1026,11 @@ object LinuxEnvironmentManager {
         else RuntimeHostClient.dnsCall(context, distro, "prepare-launch").getString("https_proxy")
         val guestEnv = buildMap {
             putAll(LinuxHttpsProxy.environment(httpsProxy, request.environment))
+            try {
+                putAll(LinuxGuestCertificates.environment(root, request.environment))
+            } catch (failure: Exception) {
+                android.util.Log.w("LinuxEnvironmentManager", "Guest CA fallback unavailable: " + failure.javaClass.simpleName)
+            }
             put("HOME", "/root")
             put("PATH", tools.path(GUEST_PATH))
             val guestHome = File(rootfs(context, distro), "root")

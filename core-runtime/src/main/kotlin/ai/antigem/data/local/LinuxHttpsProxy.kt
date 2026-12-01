@@ -188,7 +188,8 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
             val exclusions = overrides.entries.firstOrNull { it.key.equals("NO_PROXY", true) }?.value
                 ?: "localhost,127.0.0.1,::1"
             return mapOf("HTTPS_PROXY" to endpoint, "https_proxy" to endpoint,
-                "NO_PROXY" to exclusions, "no_proxy" to exclusions)
+                "NO_PROXY" to exclusions, "no_proxy" to exclusions,
+                "NODE_USE_ENV_PROXY" to (overrides["NODE_USE_ENV_PROXY"] ?: "1"))
         }
     }
 }
