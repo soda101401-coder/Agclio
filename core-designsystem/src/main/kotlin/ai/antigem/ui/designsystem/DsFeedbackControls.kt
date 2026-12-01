@@ -393,7 +393,8 @@ fun DsDisclosureHeader(
     summary: String? = null,
     leading: (@Composable () -> Unit)? = null,
     compact: Boolean = false,
-    contentColor: Color? = null
+    contentColor: Color? = null,
+    minHeight: androidx.compose.ui.unit.Dp = AntiGemDesign.sizes.touchTarget
 ) {
     val colors = MaterialTheme.colorScheme
     val secondaryColor = contentColor ?: colors.onSurfaceVariant
@@ -405,7 +406,7 @@ fun DsDisclosureHeader(
     Row(
         modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm))
             .clickable(onClick = onToggle)
-            .heightIn(min = AntiGemDesign.sizes.touchTarget)
+            .heightIn(min = minHeight)
             .padding(horizontal = AntiGemDesign.spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
         verticalAlignment = Alignment.CenterVertically
