@@ -13,7 +13,7 @@ class LocalExecutionLeaseTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test fun termuxCanLaunchAgainAfterSupervisorExit() = runBlocking {
-        verifyRepeatedLaunch(RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.appRuntime(context)))
+        verifyRepeatedLaunch(RuntimeEnvironments.appRuntime(context))
     }
 
     @Test fun crestCanLaunchAgainAfterSupervisorExit() = runBlocking {

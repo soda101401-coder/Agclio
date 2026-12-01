@@ -250,7 +250,7 @@ object LocalServerManager {
                                 if (result.isSuccess) "Archive operation completed; Rust Hub restart failed"
                                 else "Archive operation and Rust Hub restart failed", failure)
                         }
-                        observeAgyHubPreview(context, resumed)
+                        observeAgyHubPreview(resumed)
                         result.getOrThrow()
                     }
                 } finally {
@@ -358,7 +358,7 @@ object LocalServerManager {
                             }
                             resumed.session.agyHubAccounts(resumed.generation, "state", JSONObject(), verified)
                         } finally {
-                            observeAgyHubPreview(context, resumed)
+                            observeAgyHubPreview(resumed)
                         }
                     } finally {
                         lease?.close()
