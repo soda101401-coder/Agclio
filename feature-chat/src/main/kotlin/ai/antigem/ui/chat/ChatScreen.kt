@@ -170,6 +170,11 @@ fun ChatScreen(
     val focusedCodexAccount by codexBackend.focusedNativeAccount.collectAsState()
     val scopedCodex = focusedCodexAccount?.takeIf { it.first == currentConv?.id }?.second
     val scopedCodexState = scopedCodex?.state
+    val codexRuntimeSelection by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    LaunchedEffect(currentConv?.id, isCodexChat, codexRuntimeSelection.id) {
+        if (isCodexChat) codexBackend.refreshModels()
+    }
     var scopedOpenCodeState by remember(currentConv?.id) {
         mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeState?>(null)
     }
