@@ -413,9 +413,9 @@ object LocalServerManager {
         managerScope.launch {
             operationLock.withLock {
                 try {
-                    val rebindHub = agyHubPreviewPort != null &&
+                    val retireHub = agyHubPreviewPort != null &&
                         (restart || rustHost?.isAlive != true)
-                    if (rebindHub) {
+                    if (retireHub) {
                         runCatching { stopLocalAgyHubLocked() }
                             .onFailure { Log.w(TAG, "AGY Hub stop before host restart failed; continuing host restart", it) }
                     }
@@ -426,10 +426,6 @@ object LocalServerManager {
                         }
                         rustHostPaused = false
                         startRustHostLocked(app)
-                    }
-                    if (rebindHub && localAgyEnabled(app) && agyHubSelectionAvailable(app)) {
-                        runCatching { restartStandaloneHubLocked(app) }
-                            .onFailure { Log.w(TAG, "AGY Hub rebind after host restart failed (Rust host remains online)", it) }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
