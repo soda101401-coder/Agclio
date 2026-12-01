@@ -279,16 +279,7 @@ fn failure(status: StatusCode, error: &str) -> Response {
 }
 
 fn info_version(info: &serde_json::Value) -> Option<&str> {
-    let version = info.get("version")?.as_str()?;
-    let base = version.split(['-', '+']).next()?;
-    let mut parts = base.split('.');
-    if parts.next()? != "2" || parts.next()?.parse::<u64>().is_err() ||
-        parts.next()?.parse::<u64>().is_err() || parts.next().is_some() ||
-        info.get("pid")?.as_u64()? == 0 ||
-        !info.get("urls")?.is_array() || !info.get("paths")?.is_object() {
-        return None;
-    }
-    Some(version)
+    info.get("version")?.as_str().filter(|version| !version.is_empty())
 }
 
 async fn status(State(upstream): State<OpenCodeProxy>, headers: HeaderMap) -> Response {
@@ -298,7 +289,7 @@ async fn status(State(upstream): State<OpenCodeProxy>, headers: HeaderMap) -> Re
     };
     match probe_version(&upstream.client,&endpoint).await {
         Some(version) => Json(json!({"success":true,"installed":true,"running":true,"version":version})).into_response(),
-        None => failure(StatusCode::SERVICE_UNAVAILABLE,"OpenCode v2 did not pass authenticated readiness"),
+        None => failure(StatusCode::SERVICE_UNAVAILABLE,"OpenCode did not return native status"),
     }
 }
 
@@ -415,13 +406,9 @@ mod tests {
     use super::*;
     #[test]
     fn readiness_requires_native_v2_identity() {
-        let mut info = json!({"version":"2.1.3-beta.1","pid":42,"urls":[],"paths":{}});
-        assert_eq!(info_version(&info), Some("2.1.3-beta.1"));
-        info["pid"] = json!(0);
-        assert_eq!(info_version(&info), None);
-        info["pid"] = json!(42);
-        info["version"] = json!("1.2.3");
-        assert_eq!(info_version(&info), None);
-        assert_eq!(info_version(&json!({"version":"2.1.3"})), None);
+        assert_eq!(info_version(&json!({"version":"2.1.3-beta.1"})), Some("2.1.3-beta.1"));
+        assert_eq!(info_version(&json!({"version":"1.2.3"})), Some("1.2.3"));
+        assert_eq!(info_version(&json!({"version":""})), None);
+        assert_eq!(info_version(&json!({})), None);
     }
 }

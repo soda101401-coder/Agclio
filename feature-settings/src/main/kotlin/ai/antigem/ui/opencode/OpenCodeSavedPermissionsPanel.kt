@@ -52,10 +52,10 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
 
     LaunchedEffect(directory, backend) { reload() }
     val canEdit = location?.let {
-        !it.isNative || it.supportsNativeOperation("permission.saved.update")
+        !it.isNative || it.isNativeConnected
     } == true
     val canRemove = location?.let {
-        !it.isNative || it.supportsNativeOperation("permission.saved.remove")
+        !it.isNative || it.isNativeConnected
     } == true
 
     SettingsContentCard {

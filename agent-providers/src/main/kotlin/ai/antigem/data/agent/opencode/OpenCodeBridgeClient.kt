@@ -282,9 +282,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val binding = requireNotNull(RustOpenCodeRuntime.activeConnection(nativeContext())) {
             "OpenCode server is not running"
         }
-        check(binding.operations.containsAll(setOf("pty.create", "pty.get", "pty.remove"))) {
-            "当前 OpenCode 未声明完整的原生 PTY 诊断能力。"
-        }
         val probeHttp = directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
         return OpenCodeNativePtyProbe.inspect(binding.generation, call = { method, path, body ->
             val rb = body?.let { OpenCodeJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
@@ -301,8 +298,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val binding = requireNotNull(RustOpenCodeRuntime.activeConnection(context)) {
             "OpenCode server is not running"
         }
-        check(binding.operations.containsAll(RustOpenCodeRuntime.nativePtyManagementOperations +
-            RustOpenCodeRuntime.nativePtySocketOperations)) { "当前 OpenCode 未声明完整的原生 PTY 交互能力。" }
         val probeHttp = directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
         suspend fun call(method: String, path: String, body: kotlinx.serialization.json.JsonObject?): JsonElement {
             val rb = body?.let { OpenCodeJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
@@ -324,8 +319,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     suspend fun nativePtyManager(directory: String? = null): OpenCodePtyManager {
         val location = mcpLocation(directory)
         check(location.native && location.connection != null) { "OpenCode native service is not running" }
-        check(location.connection.operations.containsAll(RustOpenCodeRuntime.nativePtyManagementOperations +
-            RustOpenCodeRuntime.nativePtySocketOperations)) { "当前 OpenCode 版本未声明完整的原生终端协议。" }
         val first = api("GET", "/pty", location = location).getOrThrow()
         val canonical = OpenCodePtyProtocol.directory(first)
         val pinned = McpLocation(canonical, location.base, location.native, location.runtimeId, location.connection)
@@ -360,7 +353,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     ) {
         val isNative: Boolean get() = native
         val isNativeConnected: Boolean get() = native && connection != null
-        fun supportsNativeOperation(id: String): Boolean = native && connection?.operations?.contains(id) == true
     }
 
     suspend fun mcpLocation(directory: String?, sessionId: String? = null): McpLocation = withContext(Dispatchers.IO) {
@@ -424,65 +416,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     }
 
     /** One request to OpenCode's `/api{path}`; the JSON answer (JsonNull for an empty one). */
-    // Optional native operations are gated by the authenticated schema of the
-    // actual server generation. Older remote bridges keep their existing wire path.
-    private fun optionalOperation(method: String, path: String): String? {
-        val p = path.substringBefore('?').split('/').filter { it.isNotEmpty() }
-        if (p.size >= 2 && p[0] == "session") {
-            return when {
-                p.size == 2 && p[1] != "active" && method == "PATCH" -> "session.update"
-                p.size == 2 && p[1] != "active" && method == "DELETE" -> "session.remove"
-                p.size == 3 && p[2] == "fork" && method == "POST" -> "session.fork"
-                p.size == 3 && p[2] == "agent" && method == "POST" -> "session.switchAgent"
-                p.size == 3 && p[2] == "model" && method == "POST" -> "session.switchModel"
-                p.size == 3 && p[2] == "command" && method == "POST" -> "session.command"
-                p.size == 3 && p[2] == "permission" && method == "GET" -> "session.permission.list"
-                p.size == 5 && p[2] == "permission" && p[4] == "reply" && method == "POST" -> "session.permission.reply"
-                p.size == 3 && p[2] == "form" && method == "GET" -> "session.form.list"
-                p.size == 5 && p[2] == "form" && p[4] == "reply" && method == "POST" -> "session.form.reply"
-                p.size == 4 && p[2] == "form" && method == "DELETE" -> "session.form.cancel"
-                p.size == 3 && p[2] == "move" && method == "POST" -> "session.move"
-                p.size == 3 && p[2] == "context" && method == "GET" -> "session.context"
-                p.size == 3 && p[2] == "compact" && method == "POST" -> "session.compact"
-                p.size == 3 && p[2] == "inbox" && method == "GET" -> "session.inbox.list"
-                p.size == 4 && p[2] == "inbox" && method == "DELETE" -> "session.inbox.cancel"
-                p.size == 4 && p[2] == "inbox" && method == "PATCH" -> "session.inbox.update"
-                p.size == 4 && p[2] == "revert" && p[3] == "stage" && method == "POST" -> "session.revert.stage"
-                p.size == 3 && p[2] == "revert" && method == "DELETE" -> "session.revert.clear"
-                p.size == 4 && p[2] == "revert" && p[3] == "commit" && method == "POST" -> "session.revert.commit"
-                else -> null
-            }
-        }
-        return when {
-            p == listOf("config") && method == "GET" -> "config.get"
-            p == listOf("experimental", "generate", "text") && method == "POST" -> "experimental.generate.text"
-            p == listOf("pty") && method == "GET" -> "pty.list"
-            p == listOf("pty") && method == "POST" -> "pty.create"
-            p.size == 2 && p[0] == "pty" && method == "GET" -> "pty.get"
-            p.size == 2 && p[0] == "pty" && method == "PUT" -> "pty.update"
-            p.size == 2 && p[0] == "pty" && method == "DELETE" -> "pty.remove"
-            p.size == 3 && p[0] == "pty" && p[2] == "connect-token" && method == "POST" -> "pty.connect.token"
-            p.size == 3 && p[0] == "pty" && p[2] == "connect" && method == "GET" -> "pty.connect"
-            p == listOf("experimental", "session", "import") && method == "POST" -> "experimental.session.import"
-            p == listOf("plugin") && method == "GET" -> "plugin.list"
-            p == listOf("plugin", "check") && method == "POST" -> "plugin.check"
-            p == listOf("plugin", "update") && method == "POST" -> "plugin.update"
-            p == listOf("mcp") && method == "GET" -> "mcp.list"
-            p == listOf("mcp", "resource") && method == "GET" -> "mcp.resource.catalog"
-            p == listOf("permission", "saved") && method == "GET" -> "permission.saved.list"
-            p.size == 3 && p[0] == "permission" && p[1] == "saved" && method == "PATCH" -> "permission.saved.update"
-            p.size == 3 && p[0] == "permission" && p[1] == "saved" && method == "DELETE" -> "permission.saved.remove"
-            p.size == 4 && p[0] == "experimental" && p[1] == "mcp" && method == "POST" ->
-                when (p[3]) {
-                    "connect" -> "experimental.mcp.connect"
-                    "disconnect" -> "experimental.mcp.disconnect"
-                    else -> null
-                }
-            p.size == 2 && p[0] == "integration" && method == "GET" -> "integration.get"
-            else -> null
-        }
-    }
-
     suspend fun api(method: String, path: String, body: JsonElement? = null,
         location: McpLocation? = null): Result<JsonElement> = runCatching {
         if (location != null) checkLocation(location, requireRunning = true)
@@ -515,9 +448,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             runtimeId != null -> RustOpenCodeRuntime.bindForRuntime(nativeContext(), runtimeId)
             else -> nativeSession()
         }
-        val operation = optionalOperation(method, path)
-        if (binding != null && operation != null && operation !in binding.operations)
-            error("当前 OpenCode 版本未声明此能力：$operation。")
         val text = execute(Request.Builder().url(target).method(method, rb).build(), binding,
             scopedNative = native)
         if (location != null) checkLocation(location, requireRunning = true)
@@ -885,9 +815,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     /** Server-generated projected transcript; never reconstruct from display messages. */
     internal suspend fun exportNativeSession(id: String, sanitize: Boolean, location: McpLocation): Result<String> = runCatching {
-        check(location.native && location.connection?.operations?.contains("experimental.session.export") == true) {
-            "当前原生 OpenCode 版本未声明兼容的会话导出接口。"
-        }
+        check(location.isNativeConnected) { "OpenCode native service is not running" }
         verifyLocation(location)
         val target = "${location.base}/api/opencode/x/experimental/session/${segment(id)}/export"
             .toHttpUrl().newBuilder().addQueryParameter("sanitize", sanitize.toString()).build()
@@ -904,9 +832,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     internal suspend fun importNativeSession(
         info: JsonObject, messages: kotlinx.serialization.json.JsonArray, destination: String, location: McpLocation
     ): Result<String> = runCatching {
-        check(location.native && location.connection?.operations?.contains("experimental.session.import") == true) {
-            "当前原生 OpenCode 版本未声明兼容的会话导入接口。"
-        }
+        check(location.isNativeConnected) { "OpenCode native service is not running" }
         val id = info.str("id") ?: error("归档缺少会话 ID。")
         require(destination.startsWith("/") && '\u0000' !in destination)
         val payload = buildJsonObject {
@@ -925,7 +851,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     /** A 204 only acknowledges admission; the native runner may move at a later boundary. */
     internal suspend fun moveNativeSession(id: String, directory: String, location: McpLocation): Result<Unit> =
         runCatching {
-            check(location.supportsNativeOperation("session.move")) { "当前原生 OpenCode 不支持会话移动。" }
             require(directory.startsWith("/") && '\u0000' !in directory)
             post("/session/${segment(id)}/move", buildJsonObject {
                 put("directory", JsonPrimitive(directory))
@@ -964,8 +889,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     internal suspend fun listNativePlugins(location: McpLocation, checkUpdates: Boolean = false): Result<List<NativePlugin>> =
         runCatching {
-            val operation = if (checkUpdates) "plugin.check" else "plugin.list"
-            check(location.supportsNativeOperation(operation)) { "当前 OpenCode 未声明 $operation 能力。" }
             val response = if (checkUpdates) post("/plugin/check", buildJsonObject { }, location)
                 else get("/plugin", location)
             decodePlugins(response.getOrThrow(), location)
@@ -973,7 +896,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     internal suspend fun updateNativePlugin(target: String, location: McpLocation): Result<Unit> =
         runCatching {
-            check(location.supportsNativeOperation("plugin.update")) { "当前 OpenCode 不支持插件更新。" }
             post("/plugin/update", buildJsonObject {
                 put("targets", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(target))))
             }, location).getOrThrow()

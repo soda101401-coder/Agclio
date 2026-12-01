@@ -368,8 +368,7 @@ class OpenCodeChatBackend(
                     ?: record.str("description") ?: "").take(240))
             }
             NativeContextSnapshot(id, entries.size, entries.takeLast(20),
-                location.native && location.connection?.operations?.containsAll(
-                    setOf("session.compact", "session.inbox.list")) == true, location)
+                location.isNativeConnected, location)
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
@@ -1543,9 +1542,7 @@ class OpenCodeChatBackend(
     suspend fun prepareNativeImport(text: String): Result<NativeImportReview> = withContext(worker) {
         runCatching {
             val location = client.mcpLocation(null)
-            check(location.native && location.connection?.operations?.contains("experimental.session.import") == true) {
-                "当前 OpenCode 版本不支持原生会话导入。"
-            }
+            check(location.isNativeConnected) { "OpenCode native service is not running" }
             val directory = nativeTransferDirectory() ?: error("请先通过现有工作区入口选择目标项目。")
             require(text.toByteArray(Charsets.UTF_8).size <= 16 * 1024 * 1024) { "归档超过 16 MiB 上限。" }
             val root = OpenCodeJson.parseToJsonElement(text).obj() ?: error("不是 OpenCode JSON 归档。")
@@ -1600,9 +1597,6 @@ class OpenCodeChatBackend(
     suspend fun prepareNativeMove(id: String): Result<NativeMoveReview> = withContext(worker) {
         runCatching {
             val location = client.mcpLocation(null, id)
-            check(location.supportsNativeOperation("session.move") && location.supportsNativeOperation("session.inbox.list")) {
-                "当前 OpenCode 未声明兼容的移动与待处理任务接口。"
-            }
             val destination = nativeTransferDirectory() ?: error("请先通过工作区入口选择目标项目。")
             val session = readMoveSource(id, location)
             val source = session.o("location").str("directory") ?: error("会话缺少源目录。")
@@ -1660,8 +1654,8 @@ class OpenCodeChatBackend(
             check(location.directory == directory) { "工作区已切换，请刷新插件目录。" }
             val items = client.listNativePlugins(location, checkUpdates).getOrThrow()
             check(nativeTransferDirectory() == directory) { "工作区已切换，请刷新插件目录。" }
-            NativePluginInventory(directory, items, location.supportsNativeOperation("plugin.check"),
-                location.supportsNativeOperation("plugin.update"), location)
+            NativePluginInventory(directory, items, location.isNativeConnected,
+                location.isNativeConnected, location)
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
@@ -1968,13 +1962,6 @@ class OpenCodeChatBackend(
 
     private suspend fun revertTo(sid: String, messageId: String, restoreFiles: Boolean): Boolean = revertLock.withLock {
         val scope = client.mcpLocation(null, sid)
-        // Stage can modify files immediately. Require a complete settlement
-        // protocol before starting a new native revert, never after staging.
-        if (scope.native && scope.connection?.operations?.containsAll(setOf(
-                "session.revert.stage", "session.revert.commit", "session.revert.clear")) != true) {
-            _toasts.tryEmit("当前 OpenCode 版本不支持完整的回退、确认和撤销流程。")
-            return@withLock false
-        }
         val current = client.get("/session/$sid", scope).getOrNull().obj().o("data")
         if (current?.str("id") != sid || attachedId != sid) {
             _toasts.tryEmit("无法确认当前会话状态，未执行回退。")
