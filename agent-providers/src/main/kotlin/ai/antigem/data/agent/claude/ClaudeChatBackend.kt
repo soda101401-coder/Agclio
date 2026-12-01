@@ -345,6 +345,10 @@ class ClaudeChatBackend(
                 emitNow()
                 return@launch
             }
+            val checkpointRuntime = if (AuthPreferences.isRemoteEndpoint()) null else
+                runCatching { ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(application, conv.id) }.getOrNull()
+            val checkpointStorage = if (AuthPreferences.isRemoteEndpoint() || checkpointRuntime != null)
+                ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(checkpointRuntime) else null
             if (prepared.getOrThrow()) {
                 contextReceipts.clear()
                 socketJob?.cancel()
@@ -373,7 +377,7 @@ class ClaudeChatBackend(
                 }
                 publishQueue()
                 // project checkpoint (when on): sent while Claude works, so marked mid-turn; its reply never waits for it
-                ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText)
+                if (checkpointStorage != null) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText, storage = checkpointStorage)
                 val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(text, atts))))
                 ensureConnected(conv.id)
                 send(frame)
@@ -391,9 +395,9 @@ class ClaudeChatBackend(
             emitNow()
             // project checkpoint (when on): the files right before Claude gets the message. The worker waits for it
             // (Claude is not replying in this chat now) so nothing, such as a chat switch, runs between it and the send.
-            if (ai.antigem.data.checkpoint.ProjectCheckpoints.mayCheckpoint(conv.workspaceUri)) {
+            if (checkpointStorage != null && ai.antigem.data.checkpoint.ProjectCheckpoints.mayCheckpoint(conv.workspaceUri, checkpointStorage)) {
                 kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                    ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText)
+                    ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText, storage = checkpointStorage)
                 }
             }
             val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(text, atts))))
