@@ -458,12 +458,14 @@ object LocalServerManager {
                 try {
                     val retireHub = agyHubPreviewPort != null &&
                         (restart || rustHost?.isAlive != true)
-                    if (retireHub) {
+                    val recoveryRuntime = if (retireHub) {
                         agyHubLock.withLock {
+                            val previous = agyHubPreviewBinding?.plan?.environment
                             runCatching { stopLocalAgyHubLocked() }
                                 .onFailure { Log.w(TAG, "AGY Hub stop before host restart failed; continuing host restart", it) }
+                            previous
                         }
-                    }
+                    } else null
                     rustHostLock.withLock {
                         if (restart || rustHost?.let { !it.isAlive && !it.processExited } == true) {
                             rustHostPaused = true
@@ -471,6 +473,20 @@ object LocalServerManager {
                         }
                         rustHostPaused = false
                         startRustHostLocked(app)
+                    }
+                    if (recoveryRuntime != null) {
+                        agyHubLock.withLock {
+                            if (agyHubPreviewBinding == null && localAgyEnabled(app) &&
+                                supportsAgyHub(app, recoveryRuntime)) {
+                                try {
+                                    restartStandaloneHubLocked(app, recoveryRuntime)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    Log.w(TAG, "AGY Hub recovery failed; Rust host remains online", failure)
+                                }
+                            }
+                        }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -779,7 +795,7 @@ object LocalServerManager {
                         setOf(AgyHubPreviewPhase.EXITED, AgyHubPreviewPhase.FAILED, AgyHubPreviewPhase.STOPPED)
                     val targetRuntime = when {
                         forceRestart -> runtime
-                        hubInactive -> if (supportsAgyHub(context, runtime)) runtime else savedAgyHubRuntime(context)
+                        hubInactive -> runtime
                         else -> currentBinding?.plan?.environment
                     }
                     if (targetRuntime != null && supportsAgyHub(context, targetRuntime) &&
@@ -896,11 +912,6 @@ object LocalServerManager {
 
     private fun agyHubPreferences(context: Context) =
         context.getSharedPreferences("agy_hub_runtime", Context.MODE_PRIVATE)
-
-    private fun savedAgyHubRuntime(context: Context): RuntimeEnvironment? {
-        val id = agyHubPreferences(context).getString("runtime_id", null)
-        return if (id == null) RuntimeEnvironments.current(context) else RuntimeEnvironments.byId(context, id)
-    }
 
     suspend fun restartSelectedAgyHub(context: Context, targetRuntime: RuntimeEnvironment? = null) = withContext(Dispatchers.IO) {
         val runtime = targetRuntime ?: RuntimeEnvironments.current(context)
