@@ -339,14 +339,16 @@ impl HubManager {
     /// Do not publish this candidate to production RPC until the caller
     /// also validates the native framed-header RPC contract.
     pub(crate) async fn probe(&self, generation: u64) -> io::Result<Option<(String, Option<String>)>> {
-        let active = self.active.lock().await;
-        let instance = active.as_ref().filter(|v| v.generation == generation)
-            .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
-        if instance.done.borrow().is_some() || *instance.stop.borrow() {
-            return Ok(None);
-        }
-        let owner = instance.owner;
-        let port = instance.port;
+        let (owner, port, home, launched, done, stop) = {
+            let active = self.active.lock().await;
+            let instance = active.as_ref().filter(|v| v.generation == generation)
+                .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
+            if instance.done.borrow().is_some() || *instance.stop.borrow() {
+                return Ok(None);
+            }
+            (instance.owner, instance.port, instance.home.clone(), instance.launched,
+                instance.done.clone(), instance.stop.clone())
+        };
         let network = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
             .await.map_err(|_| io::Error::other("Hub ownership check stopped"))?;
         let candidate = match network {
@@ -356,8 +358,6 @@ impl HubManager {
                     .await.map_err(|_| io::Error::other("Hub ownership check stopped"))??;
                 if before != after { return Ok(None); }
                 if let Some(token) = candidate {
-                    let home = instance.home.clone();
-                    let launched = instance.launched;
                     let observed = tokio::task::spawn_blocking(move || private_discovery(owner, &home, port, launched))
                         .await.ok().and_then(Result::ok);
                     let version = observed.filter(|record| record.token == token).map(|record| record.version);
@@ -368,8 +368,6 @@ impl HubManager {
                 // Android restricts proc network tables. Use the native
                 // private discovery contract, not an unauthenticated HTTP
                 // response or an arbitrary process with the same port.
-                let home = instance.home.clone();
-                let launched = instance.launched;
                 let record = tokio::task::spawn_blocking(move || {
                     let first = private_discovery(owner, &home, port, launched)?;
                     let second = private_discovery(owner, &home, port, launched)?;
@@ -380,8 +378,12 @@ impl HubManager {
             }
             Err(error) => return Err(error),
         };
-        if instance.done.borrow().is_some() || *instance.stop.borrow() {
+        if done.borrow().is_some() || *stop.borrow() {
             return Ok(None);
+        }
+        let active = self.active.lock().await;
+        if !active.as_ref().is_some_and(|instance| instance.generation == generation) {
+            return Err(io::Error::other("AGY Hub generation changed"));
         }
         Ok(candidate)
     }
@@ -461,7 +463,8 @@ fn is_framed_header(value: &[u8]) -> bool {
 pub(crate) fn prepare_framed_header(image: &mut [u8], token: &str) -> io::Result<usize> {
     let desired = framed_header(token)?;
     let mut old: Option<[u8; 20]> = None;
-    for candidate in image.windows(20) {
+    for offset in memchr::memmem::find_iter(image, b"x-") {
+        let Some(candidate) = image.get(offset..offset + 20) else { continue; };
         if candidate == DEFAULT_CSRF_HEADER || is_framed_header(candidate) {
             let current: [u8; 20] = candidate.try_into().expect("fixed-size header");
             match old {
@@ -478,15 +481,13 @@ pub(crate) fn prepare_framed_header(image: &mut [u8], token: &str) -> io::Result
         return Ok(0);
     }
     let mut count = 0;
+    let finder = memchr::memmem::Finder::new(&old);
     let mut offset = 0;
-    while offset + 20 <= image.len() {
-        if image[offset..offset + 20] == old {
-            image[offset..offset + 20].copy_from_slice(&desired);
-            count += 1;
-            offset += 20;
-        } else {
-            offset += 1;
-        }
+    while let Some(relative) = finder.find(&image[offset..]) {
+        let start = offset + relative;
+        offset = start + old.len();
+        image[start..offset].copy_from_slice(&desired);
+        count += 1;
     }
     Ok(count)
 }

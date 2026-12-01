@@ -16,6 +16,7 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 futures-util = "0.3"
 hex = "0.4"
 libc = "0.2"
+memchr = "2"
 quick-xml = "0.37"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "stream"] }

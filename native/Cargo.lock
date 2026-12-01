@@ -19,6 +19,7 @@ dependencies = [
  "futures-util",
  "hex",
  "libc",
+ "memchr",
  "quick-xml",
  "regex",
  "reqwest",

@@ -96,7 +96,7 @@ object RustLocalBridge {
                 }))
                 .put("label", executable)
                 .put("rollout", JSONObject().put("guest", guestHome).put("host", hostHome.absolutePath))
-                .apply { executionId?.let { put("execution_id", it) } })
+                .apply { executionId?.let { put("execution_id", it) } }, timeoutSeconds = 60)
                 .getLong("generation").also { require(it > 0) }
         }
 
@@ -116,7 +116,7 @@ object RustLocalBridge {
                             .put("source", guest.source.absolutePath)
                             .put("execution_id", guest.executionId))
                     }
-                })
+                }, timeoutSeconds = 90)
                 .getLong("generation").also { require(it > 0) }
         }
 
