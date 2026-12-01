@@ -41,6 +41,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -143,6 +146,12 @@ class CodexChatBackend(
     val account: StateFlow<CodexAccount?> = _account.asStateFlow()
     private val _rateLimits = MutableStateFlow<CodexRateLimits?>(null)
     val rateLimits: StateFlow<CodexRateLimits?> = _rateLimits.asStateFlow()
+    private val _focusedNativeAccount = MutableStateFlow<Pair<String, NativeThreadAccount>?>(null)
+    val focusedNativeAccount = _focusedNativeAccount.asStateFlow()
+    val chatRateLimits: StateFlow<CodexRateLimits?> = combine(store.currentConversation, _rateLimits, focusedNativeAccount) { conv, defaults, focused ->
+        if (conv?.agent != AgentKind.CODEX || nativeRuntimeId(conv.id) == null) defaults
+        else focused?.takeIf { it.first == conv.id }?.second?.limits
+    }.stateIn(backendScope, SharingStarted.Eagerly, null)
     private val _login = MutableStateFlow<CodexLogin?>(null)
     /** The sign-in in progress, if any. */
     val login: StateFlow<CodexLogin?> = _login.asStateFlow()
@@ -340,7 +349,8 @@ class CodexChatBackend(
     }
 
     private fun controlsDefault(binding: RustCodexRuntime.Binding?): Boolean =
-        binding == null || RustCodexRuntime.existingBinding(application) === binding
+        if (binding == null) AuthPreferences.isRemoteEndpoint()
+        else !AuthPreferences.isRemoteEndpoint() && RustCodexRuntime.existingBinding(application) === binding
 
     /** Codex was turned off: stop everything and forget its chats. */
     fun stop() {
@@ -1261,6 +1271,13 @@ class CodexChatBackend(
     }
 
     suspend fun nativeThreadState(threadId: String): CodexState? = nativeThreadAccount(threadId)?.state
+
+    suspend fun refreshFocusedNativeAccount(threadId: String) {
+        val snapshot = nativeThreadAccount(threadId)
+        if (store.currentConversation.value?.id == threadId) {
+            _focusedNativeAccount.value = snapshot?.let { threadId to it }
+        }
+    }
 
     /** Verify the official server's state before launching another UI for this thread.
      * This is a conservative preflight, not an exclusive ownership lease. */
