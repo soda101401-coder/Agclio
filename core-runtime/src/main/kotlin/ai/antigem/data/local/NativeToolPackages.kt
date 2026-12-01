@@ -20,7 +20,7 @@ internal object NativeToolPackages {
 
     internal fun supports(runtime: RuntimeEnvironment, tool: SharedTool): Boolean =
         tool in supportedTools && runtime.isInstalled && when (runtime) {
-            is RuntimeEnvironment.Termux -> RuntimeEnvironments.requireRustStdio(runtime).supportsStdio &&
+            is RuntimeEnvironment.Termux -> runtime.supportsStdio &&
                 runtime.capabilities.packageManager == "pkg" &&
                 File(LocalEnvironmentManager.getBinDir(runtime.context), "apt-get").canExecute()
             is RuntimeEnvironment.IndependentLinux -> runtime.supportsStdio
@@ -196,7 +196,7 @@ internal object NativeToolPackages {
     internal suspend fun install(context: Context, origin: RuntimeEnvironment, tool: SharedTool,
         cachedOnly: Boolean, onLine: (String) -> Unit): String = withContext(Dispatchers.IO) {
         check(supports(origin, tool)) { "目标环境不支持原生软件包安装：" + origin.id }
-        val runtime = RuntimeEnvironments.requireRustStdio(origin)
+        val runtime = origin
         val termux = runtime is RuntimeEnvironment.Termux
         val rootChroot = runtime as? RuntimeEnvironment.Ubuntu
         val prefix = if (termux) LocalEnvironmentManager.getPrefixDir(context).canonicalPath else ""
