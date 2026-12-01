@@ -279,7 +279,9 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         val pid = lock.optInt("pid", -1)
         if (pid != expectedPid || pid <= 1) return null
         if (guest == null && lock.optInt("uid", -1) != AppRuntimeProcesses.ownerUid) return null
-        if (lock.optString("hostname").isBlank() || lock.optString("listen").isBlank()) return null
+        // The official lock begins with listen:null before its worker is ready.
+        val listen = lock.opt("listen") as? String ?: return null
+        if (lock.optString("hostname").isBlank() || listen.isBlank()) return null
         val startedAt = lock.optString("startedAt").takeIf(String::isNotBlank) ?: return null
         val process = AppRuntimeProcesses.find(pid) ?: return null
         val title = process.title() ?: return null
