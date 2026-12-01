@@ -120,7 +120,7 @@ internal object RustAgyHubRuntime {
                 !observation.isNull("lsVersion") && it.isNotBlank()
             }?.let { lsVersion = it }
             return LocalServerManager.AgyHubRpcBinding(session.generation, generation,
-                plan.port, expectedHeader, candidate, auth.loggedIn, auth.accountIdentity)
+                plan.port, expectedHeader, candidate, auth.loggedIn, auth.accountIdentity, plan.runtime.id)
         }
 
         fun status(): JSONObject = session.agyHubStatus().also {
