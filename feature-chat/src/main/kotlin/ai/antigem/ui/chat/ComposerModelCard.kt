@@ -88,7 +88,6 @@ internal data class ComposerPermissionOption(
 )
 
 internal data class ComposerOptionGroup(val title: String, val options: List<ComposerTierOption>)
-internal data class ComposerDetail(val title: String, val value: String)
 
 private enum class PopoverExit { DISMISS, OPEN_PICKER }
 
@@ -106,10 +105,8 @@ internal fun ComposerModelCardPopover(
     permissionOptions: List<ComposerPermissionOption>,
     permissionTitle: String? = null,
     additionalOptions: List<ComposerOptionGroup> = emptyList(),
-    details: List<ComposerDetail> = emptyList(),
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
-    agentExtraControls: (@Composable () -> Unit)? = null,
 ) {
     var exit by remember { mutableStateOf<PopoverExit?>(null) }
     val reducedMotion = AntiGemDesign.reducedMotion
@@ -212,45 +209,13 @@ internal fun ComposerModelCardPopover(
                                 modifier = Modifier.size(18.dp))
                         }
                     }
-                    if (currentModel.nativeMaxTokens != null || currentModel.nativeMaxOutputTokens != null ||
-                        currentModel.nativeContextOptions.isNotEmpty()) {
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            var nativeConfigExpanded by remember(currentModel.id) { mutableStateOf(false) }
-                            DsDisclosureHeader(title = "原生模型配置", expanded = nativeConfigExpanded,
-                                onToggle = { nativeConfigExpanded = !nativeConfigExpanded }, compact = true)
-                            DsExpandableContent(expanded = nativeConfigExpanded) {
-                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    currentModel.nativeMaxTokens?.let {
-                                        Text("模型报告最大 Token：$it", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    currentModel.nativeMaxOutputTokens?.let {
-                                        Text("最大输出 Token：$it", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    if (currentModel.nativeContextOptions.isNotEmpty()) {
-                                        Text("可用上下文选项（只读）", style = MaterialTheme.typography.labelSmall)
-                                        currentModel.nativeContextOptions.forEach { option ->
-                                            Text(option.name + if (option.expensive) " · 高消耗" else "",
-                                                style = MaterialTheme.typography.bodySmall)
-                                            if (option.description.isNotBlank())
-                                                Text(option.description, style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                    Text("模型配置不等于当前会话的实际上下文窗口。", style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
                     if (workModes.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(DsRoundedIcons.Lightbulb, stringResource(R.string.chat_controls_work_mode), workModes, track = true)
+                        ControlOptions(DsRoundedIcons.Lightbulb, "模式", workModes, track = true)
                     }
                     if (tierOptions.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(DsRoundedIcons.Reasoning, "推理档位", tierOptions, track = false)
+                        ControlOptions(DsRoundedIcons.Reasoning, "推理", tierOptions, track = true)
                     }
                     additionalOptions.filter { it.options.isNotEmpty() }.forEach { group ->
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
@@ -265,30 +230,11 @@ internal fun ComposerModelCardPopover(
                             options = permissionOptions.map { option ->
                                 ComposerTierOption(option.id, option.label, option.selected, option.onSelect)
                             },
-                            track = false,
+                            track = true,
                             compactPermissionLabels = true
                         )
                     }
-                    if (agentExtraControls != null) {
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-                            agentExtraControls()
-                        }
-                    }
-                    if (details.isNotEmpty()) {
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        details.forEach { detail ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(detail.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                Text(detail.value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
+
                 }
             }
         }
@@ -307,7 +253,7 @@ private fun ControlOptions(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         val compactWidth = if (track && options.size <= 3) {
             val textWidth = options.sumOf { option ->
                 textMeasurer.measure(
@@ -342,7 +288,7 @@ private fun ControlOptions(
                 ControlSelector(options, Modifier.width(inlineSelectorWidth), compactPermissionLabels)
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.padding(horizontal = 8.dp)) { label() }
                 ControlSelector(options, Modifier.fillMaxWidth().padding(horizontal = 4.dp), compactPermissionLabels)
             }
