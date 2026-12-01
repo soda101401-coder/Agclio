@@ -77,6 +77,55 @@ internal object NativeToolPackages {
         }
     }
 
+    internal data class VerifiedTool(val path: String, val version: String)
+
+    private fun receipt(home: File, tool: SharedTool): File =
+        File(home.canonicalFile, ".local/share/agclio/native-tools/${tool.id}")
+
+    private fun nativeBinary(root: File, guestPath: String, libc: RuntimeLibc, abi: String): File? = runCatching {
+        val base = root.canonicalFile
+        val binary = File(base, guestPath.removePrefix("/")).canonicalFile
+        if (!binary.toPath().startsWith(base.toPath()) ||
+            !Files.isRegularFile(binary.toPath(), NOFOLLOW_LINKS) || !binary.canExecute()) return@runCatching null
+        val elf = RuntimeElf.read(binary) ?: return@runCatching null
+        binary.takeIf { elf.abi == abi && (elf.interpreter == null || elf.libc == libc) }
+    }.getOrNull()
+
+    internal fun verifiedGuestTool(root: File, distro: LinuxTerminalRuntime, tool: SharedTool): VerifiedTool? = runCatching {
+        if (tool !in supportedTools) return@runCatching null
+        val marker = receipt(File(root, "root"), tool)
+        if (!marker.toPath().startsWith(root.canonicalFile.toPath()) ||
+            marker.canonicalFile != marker.absoluteFile ||
+            !Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() !in 1L..2048L) return@runCatching null
+        val lines = marker.readLines()
+        val path = "/usr/bin/" + binaryName(tool, false)
+        if (lines.size != 4 || lines[0] != path || lines[1].isBlank()) return@runCatching null
+        val binary = nativeBinary(root, path, distro.libc, "arm64-v8a") ?: return@runCatching null
+        if (lines[2].toLongOrNull() != binary.length() || lines[3].toLongOrNull() != binary.lastModified()) return@runCatching null
+        VerifiedTool(path, lines[1])
+    }.getOrNull()
+
+    internal fun verifiedGuestTools(root: File, distro: LinuxTerminalRuntime): Map<SharedTool, String> =
+        supportedTools.mapNotNull { tool -> verifiedGuestTool(root, distro, tool)?.let { tool to it.path } }.toMap()
+
+    private fun recordGuestTool(root: File, distro: LinuxTerminalRuntime, tool: SharedTool, version: String) {
+        val base = root.canonicalFile
+        val path = "/usr/bin/" + binaryName(tool, false)
+        val binary = checkNotNull(nativeBinary(base, path, distro.libc, "arm64-v8a")) {
+            "Native executable cannot be bound safely: $path"
+        }
+        val marker = receipt(File(base, "root"), tool)
+        check(marker.toPath().startsWith(base.toPath()) && marker.canonicalFile == marker.absoluteFile)
+        Files.createDirectories(marker.parentFile!!.toPath())
+        val tmp = Files.createTempFile(marker.parentFile!!.toPath(), ".native-", ".tmp")
+        try {
+            Files.write(tmp, "$path\n${version.take(512)}\n${binary.length()}\n${binary.lastModified()}\n".toByteArray())
+            Files.move(tmp, marker.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(tmp)
+        }
+    }
+
     internal suspend fun install(context: Context, origin: RuntimeEnvironment, tool: SharedTool,
         cachedOnly: Boolean, onLine: (String) -> Unit): String = withContext(Dispatchers.IO) {
         check(supports(origin, tool)) { "目标环境不支持原生软件包安装：" + origin.id }
@@ -166,7 +215,12 @@ internal object NativeToolPackages {
             check(probe.output.isNotBlank()) { "原生工具未返回版本" }
             if (tool == SharedTool.NODE) checked(listOf("$bin/npm", "--version"), asRoot = false)
             if (tool == SharedTool.PYTHON) checked(listOf(executable, "-m", "pip", "--version"), asRoot = false)
-            return origin.id + " 原生安装并执行成功：" + probe.output.lineSequence().firstOrNull().orEmpty()
+            val version = probe.output.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()
+            if (runtime is RuntimeEnvironment.IndependentLinux) {
+                // Only a successful native execution may supersede a portable projection.
+                recordGuestTool(LinuxEnvironmentManager.rootfs(context, runtime.distro), runtime.distro, tool, version)
+            }
+            return origin.id + " 原生安装并执行成功：" + version
         }
         if (rootChroot != null) transaction() else RuntimeEnvironments.withUse(runtime) { transaction() }
     }
