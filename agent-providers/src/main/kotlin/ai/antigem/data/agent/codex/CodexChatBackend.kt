@@ -2073,15 +2073,19 @@ class CodexChatBackend(
         require(text.isNotBlank() && text.toByteArray(Charsets.UTF_8).size <= 32 * 1024 &&
             expected.summary?.contains(text) == true) { "请选择原始摘要中的非空片段（最多 32 KiB）。" }
         val binding = requireNotNull(client.captureLocalBinding(expected.threadId))
-        // The shared memory API still addresses the selected environment's store.
-        // Do not import a historical session's excerpt into a different store.
+        // The public store now supports explicit runtime and HOME identity.
+        // Keep both the native summary and the import pinned to that store.
+        val storage = ai.antigem.data.local.RustPublicServices.memoryScope(binding.runtime.id)
         check(expected.account != null && !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode &&
-            binding.runtime.identity == ai.antigem.data.local.RuntimeEnvironments.current(application).identity &&
-            memory.storageScope() == expected.storageScope) { "请切换至此会话所属的运行环境后再导入公共记忆。" }
+            storage == expected.storageScope &&
+            ai.antigem.data.local.RustPublicServices.isPersistenceScopeCurrent(storage)) {
+            "此会话所属的公共记忆存储已变化或不可用，请重新读取。"
+        }
         val fresh = nativeMemorySummary().getOrThrow()
         check(fresh == expected) { "原生摘要或会话已变化，请重新读取并确认。" }
         val notes = memory.list(expected.storageScope).getOrThrow().second
-        check(binding.generation == expected.generation && memory.storageScope() == expected.storageScope)
+        check(binding.generation == expected.generation &&
+            ai.antigem.data.local.RustPublicServices.isPersistenceScopeCurrent(expected.storageScope))
         verifyMemoryBinding(binding, expected.account)
         requireCurrentCodexThread(expected.threadId)
         val origin = ai.antigem.data.memory.NativeMemoryOrigin.capture(
@@ -2120,13 +2124,13 @@ class CodexChatBackend(
         check(attachedId == id && id in created) { "请先连接当前原生会话。" }
         val binding = requireNotNull(client.captureLocalBinding(id)) { "原生记忆查询需要本地 Codex 服务。" }
         val accountBefore = memoryAccount(binding)
-        val storageScope = ai.antigem.data.memory.MemoryBridgeClient.storageScope()
+        val storageScope = ai.antigem.data.local.RustPublicServices.memoryScope(binding.runtime.id)
         verifyMemoryBinding(binding, accountBefore)
         val response = client.rpc("thread/memory/read", buildJsonObject { put("threadId", id) },
             timeoutMs = 10_000, binding = binding).getOrThrow()
         requireCurrentCodexThread(id)
         verifyMemoryBinding(binding, accountBefore)
-        check(attachedId == id && ai.antigem.data.memory.MemoryBridgeClient.storageScope() == storageScope) {
+        check(attachedId == id && ai.antigem.data.local.RustPublicServices.memoryScope(binding.runtime.id) == storageScope) {
             "Codex 会话或公共记忆环境已切换，请重新查询。"
         }
         val raw = response.obj() ?: error("Invalid memory summary response")
