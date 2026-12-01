@@ -51,7 +51,8 @@ class AgyConversationService {
         val request = if (cloud) JetboxSubscribeToSummariesRequest(backend = exa.language_server_pb.BackendType.BACKEND_TYPE_REMOTE_AICODE)
             else JetboxSubscribeToSummariesRequest()
         lateinit var verifyOrigin: () -> Unit
-        boundAgyHubStream(hubUrl, request, onBinding = { verifyOrigin = it }) { it.JetboxSubscribeToSummaries() }
+        var localBinding: ai.antigem.data.local.LocalServerManager.AgyHubRpcBinding? = null
+        boundAgyHubStream(hubUrl, request, onBinding = { verifyOrigin = it }, onLocalBinding = { localBinding = it }) { it.JetboxSubscribeToSummaries() }
             .collect { response ->
                 try {
                     verifyOrigin()
@@ -59,6 +60,7 @@ class AgyConversationService {
                     val removedIds = response.deletes.toMutableSet()
 
                     for ((cid, summaryObj) in response.updates) {
+                        if (localBinding?.let { !ai.antigem.data.local.LocalServerManager.observeAgyHubCascade(it, cid, cloud || summaryObj.cloud) } == true) continue
                         val annotations = summaryObj.annotations
                         if (annotations != null) lastAnnotations[cid] = BoundAnnotation(annotations, verifyOrigin) else lastAnnotations.remove(cid)
                         val annTitle = annotations?.title?.takeIf { it.isNotBlank() }
@@ -143,7 +145,7 @@ class AgyConversationService {
                 cascade_id = cascadeId,
                 trajectory_verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED
             )
-            withAgyHubAccount(hubUrl) { client -> client.GetCascadeTrajectorySteps().execute(req) }.map { res ->
+            withAgyHubCascade(hubUrl, cascadeId) { client -> client.GetCascadeTrajectorySteps().execute(req) }.map { res ->
                 res.steps.size
             }.getOrDefault(0)
         }
@@ -155,7 +157,7 @@ class AgyConversationService {
         sourceCascadeId: String,
         forkAtStepIndex: Int? = null,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> = withAgyHubAccount(hubUrl) { client ->
+    ): Result<String> = withAgyHubCascade(hubUrl, sourceCascadeId, forkedId = { it }) { client ->
         val steps = client.GetCascadeTrajectorySteps().execute(
             GetCascadeTrajectoryStepsRequest(
                 cascade_id = sourceCascadeId,
@@ -183,7 +185,7 @@ class AgyConversationService {
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         val req = DeleteCascadeTrajectoryRequest(cascade_id = cascadeId)
-        withAgyHubAccount(hubUrl) { client -> client.DeleteCascadeTrajectory().execute(req); true }
+        withAgyHubCascade(hubUrl, cascadeId) { client -> client.DeleteCascadeTrajectory().execute(req); true }
     }
 
     /**
@@ -200,7 +202,7 @@ class AgyConversationService {
             annotations = ConversationAnnotations(title = title),
             merge_annotations = true
         )
-        withAgyHubAccount(hubUrl) { it.UpdateConversationAnnotations().execute(req); Unit }
+        withAgyHubCascade(hubUrl, cascadeId) { it.UpdateConversationAnnotations().execute(req); Unit }
     }
 
     /** The annotations the summaries stream last pushed per chat (archive toggling sends them back whole). */
@@ -218,7 +220,7 @@ class AgyConversationService {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val stamp = exa.language_server_pb.Timestamp(seconds = now / 1000, nanos = ((now % 1000) * 1_000_000).toInt())
-        withAgyHubAccount(hubUrl) { client ->
+        withAgyHubCascade(hubUrl, cascadeId) { client ->
         val cached = lastAnnotations[cascadeId]
         cached?.verify?.invoke()
         val known = cached?.value
@@ -244,7 +246,7 @@ class AgyConversationService {
             cascade_id = cascadeId,
             trajectory_verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED
         )
-        withAgyHubAccount(hubUrl) { client -> client.GetCascadeTrajectorySteps().execute(req) }.map { res ->
+        withAgyHubCascade(hubUrl, cascadeId) { client -> client.GetCascadeTrajectorySteps().execute(req) }.map { res ->
             res.steps
         }
     }
@@ -268,7 +270,7 @@ class AgyConversationService {
         modelEnum: String = "",
         targetStepIndex: Int? = null,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Int> = withAgyHubAccount(hubUrl) { client ->
+    ): Result<Int> = withAgyHubCascade(hubUrl, cascadeId) { client ->
         val steps = client.GetCascadeTrajectorySteps().execute(
             GetCascadeTrajectoryStepsRequest(
                 cascade_id = cascadeId,
@@ -281,7 +283,7 @@ class AgyConversationService {
         require(userStep in steps.indices && isUserStep(steps[userStep])) { "无法确认要回退的用户消息。" }
         if (userStep == 0) {
             client.DeleteCascadeTrajectory().execute(DeleteCascadeTrajectoryRequest(cascade_id = cascadeId))
-            return@withAgyHubAccount -1
+            return@withAgyHubCascade -1
         }
         val targetStep = userStep - 1
         val resolvedModelStr = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(modelEnum)
