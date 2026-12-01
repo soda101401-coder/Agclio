@@ -115,8 +115,10 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                 false
             }
         }
-        if (cliAvailable == true) account = backend.probeAgyAccount(verifySession = verify)
-        else account = null
+        if (cliAvailable == true) {
+            val observed = backend.probeAgyAccount(verifySession = verify, targetRuntimeId = selected.id)
+            account = observed.takeIf { it.runtimeId == RuntimeEnvironments.current(context).id }
+        } else account = null
     }
 
     LaunchedEffect(runtime.id, runtime.isInstalled, installing, installJob?.exitCode) {

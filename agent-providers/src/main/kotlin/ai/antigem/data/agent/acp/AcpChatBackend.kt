@@ -626,8 +626,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             })
         executionUnavailable(runtime)?.let { error(it) }
         val provider = checkNotNull(AcpPreferences.builtIn(AgentKind.AGY))
-        val directory = resolveDirectory(provider.directory, runtime)
-        val process = launch(runtime, provider, provider.directory, applyPermissionMode = false)
+        // Account operations are runtime-scoped, not project-scoped. An empty
+        // selection resolves to this runtime's HOME without binding a host workspace.
+        val directory = resolveDirectory("", runtime)
+        val process = launch(runtime, provider, "", applyPermissionMode = false)
         AcpConnection(
             process.process, onNotification = {}, onPermission = { permissionResult(null) },
             onDiagnostic = onDiagnostic, terminateTree = process::terminateTree,
