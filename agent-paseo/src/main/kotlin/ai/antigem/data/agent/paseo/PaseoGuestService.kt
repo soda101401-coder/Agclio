@@ -8,6 +8,9 @@ import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeExecutionHandle
+import ai.antigem.data.local.RuntimeExecutionPhase
+import ai.antigem.data.local.RuntimeExecutions
+import ai.antigem.data.local.AppRuntimeProcesses
 import ai.antigem.data.local.RuntimeLaunchRequest
 import ai.antigem.data.local.RuntimeLibc
 import kotlinx.coroutines.CoroutineScope
@@ -15,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardOpenOption.CREATE_NEW
@@ -46,6 +51,23 @@ internal class PaseoGuestService(private val context: Context) {
         val name = "paseo-${distro.container}"
         val directory = LinuxEnvironmentManager.serviceDirectory(context, distro, name) ?: return null
         return Location(distro, directory, "/opt/agclio/services/$name")
+    }
+
+    // The guest's virtual UID is not the Android kernel UID. Require both
+    // the actual guest UID observed by Node in this launch plan and the
+    // app-owned process's exact launch identity plus the live Rust stdio lease.
+    fun ownsDaemon(location: Location, lockUid: Int, process: AppRuntimeProcesses.Entry): Boolean {
+        val launch = ownedLaunches[location.home.absolutePath] ?: return false
+        if (lockUid < 0 || lockUid != launch.guestUid) return false
+        if (process.environment("AGCLIO_PASEO_LAUNCH_ID") != launch.launchId) return false
+        val handle = launch.handle
+        val id = handle.persistedId ?: return false
+        val live = RuntimeExecutions.inspect(handle.id) ?: return false
+        if (!handle.process.isAlive || live.phase != RuntimeExecutionPhase.RUNNING ||
+            live.persistedId != id || live.runtimeId != handle.runtimeId) return false
+        val native = RuntimeExecutions.inspectPersistedStdio(context, id) ?: return false
+        return native.id == id && native.phase == RuntimeExecutionPhase.RUNNING &&
+            native.transport == "stdio-v1" && !native.leaseInactive && !native.cleanupConfirmed
     }
 
     fun release(location: Location): PaseoManagedInstallation.Release? =
@@ -85,16 +107,29 @@ internal class PaseoGuestService(private val context: Context) {
             Os.chmod(config.absolutePath, 384)
         }
         require(config.canonicalFile == config.absoluteFile && config.isFile)
+        val uidProbe = runtime.executeArgv(listOf("node", "-p", "process.getuid()"), timeoutSeconds = 30)
+        val guestUid = uidProbe.output.trim().toIntOrNull()?.takeIf { it >= 0 }
+        check(uidProbe.exitCode == 0 && guestUid != null) {
+            "Could not verify Paseo guest Node UID (exit=${uidProbe.exitCode}): ${uidProbe.output.takeLast(512)}"
+        }
+        val launchId = UUID.randomUUID().toString()
         val cli = installed.cli.relativeTo(location.directory).invariantSeparatorsPath
         val handle = runtime.start(RuntimeLaunchRequest(
             listOf("node", "${location.guestRoot}/$cli", "daemon", "run", "--home", location.guestHome),
             workingDirectory = runtime.homePath,
-            environment = mapOf("PASEO_HOME" to location.guestHome),
+            environment = mapOf("PASEO_HOME" to location.guestHome, "AGCLIO_PASEO_LAUNCH_ID" to launchId),
             redirectErrorStream = true
         ))
-        handle.process.outputStream.close()
-        capturePaseoStartupOutput(context, handle, "guest-${location.distro.container}", outputScope)
-        handle
+        try {
+            checkNotNull(handle.persistedId) { "Paseo requires a registered Rust stdio execution" }
+            handle.process.outputStream.close()
+            capturePaseoStartupOutput(context, handle, "guest-${location.distro.container}", outputScope)
+            ownedLaunches[location.home.absolutePath] = OwnedLaunch(guestUid, launchId, handle)
+            handle
+        } catch (failure: Exception) {
+            handle.terminateTree()
+            throw failure
+        }
         }
     }
 
@@ -105,7 +140,10 @@ internal class PaseoGuestService(private val context: Context) {
         Os.chmod(directory.absolutePath, 448)
     }
 
+    private data class OwnedLaunch(val guestUid: Int, val launchId: String, val handle: RuntimeExecutionHandle)
+
     private companion object {
+        val ownedLaunches = ConcurrentHashMap<String, OwnedLaunch>()
         val outputScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }
