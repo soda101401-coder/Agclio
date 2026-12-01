@@ -149,9 +149,9 @@ fun ChatScreen(
     val openCodePending by openCodeBackend.pendingPermissions.collectAsState()
     val openCodeState by openCodeBackend.state.collectAsState()
     val openCodeStatus by openCodeBackend.status.collectAsState()
-    val openCodeModelsError by openCodeBackend.modelsError.collectAsState()
-    val openCodeConnected by openCodeBackend.connectedProviders.collectAsState()
-    val openCodeModelCount = openCodeBackend.availableModels.collectAsState().value.size
+    val openCodeModelsError by openCodeBackend.chatModelsError.collectAsState()
+    val openCodeConnected by openCodeBackend.chatConnectedProviders.collectAsState()
+    val openCodeModelCount = openCodeBackend.chatAvailableModels.collectAsState().value.size
     var openOpenCodeSettings by remember { mutableStateOf(false) }
     // the OpenCode page Settings opens on (OpenCode CLI for the Install button, Providers from the model picker)
     var openCodeSettingsPage by remember { mutableStateOf<ai.antigem.ui.opencode.OpenCodeSettingsPage?>(null) }
