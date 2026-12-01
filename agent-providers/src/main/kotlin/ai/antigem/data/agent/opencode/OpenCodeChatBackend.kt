@@ -169,26 +169,43 @@ class OpenCodeChatBackend(
     private val _agents = MutableStateFlow<List<OpenCodeAgent>>(emptyList())
     val agents: StateFlow<List<OpenCodeAgent>> = _agents.asStateFlow()
 
+    /** Existing sessions with missing ownership must not use the default catalog. */
+    private val created = java.util.Collections.synchronizedSet(HashSet<String>())
+    private fun requiresFocusedCatalog(conv: Conversation?): Boolean =
+        !AuthPreferences.isRemoteEndpoint() && conv?.agent == AgentKind.OPENCODE &&
+            conv.acpProvider == null && !conv.paseo &&
+            (client.sessionRuntimeId(conv.id) != null || conv.id in created)
+
     private data class FocusedCatalog(
         val sessionId: String,
+        val location: OpenCodeBridgeClient.McpLocation,
+        val connected: List<String>,
         val models: List<AiModel>,
         val variants: Map<String, List<String>>,
         val limits: Map<String, OpenCodeModelLimits>,
         val agents: List<OpenCodeAgent>
     )
     private val focusedCatalog = MutableStateFlow<FocusedCatalog?>(null)
+    private val focusedCatalogError = MutableStateFlow<Pair<String, String>?>(null)
+    private val focusedCatalogLoading = MutableStateFlow<String?>(null)
+    val chatModelsError = combine(store.currentConversation, modelsError, focusedCatalogError) { conv, error, focused ->
+        if (requiresFocusedCatalog(conv)) focused?.takeIf { it.first == conv?.id }?.second else error
+    }.stateIn(backendScope, SharingStarted.Eagerly, null)
+    val chatIsRefreshingModels = combine(store.currentConversation, isRefreshingModels, focusedCatalogLoading) { conv, loading, focused ->
+        if (requiresFocusedCatalog(conv)) focused == conv?.id else loading
+    }.stateIn(backendScope, SharingStarted.Eagerly, false)
     private fun focusedCatalogFor(id: String?) = focusedCatalog.value?.takeIf { it.sessionId == id }
     val chatAvailableModels = combine(store.currentConversation, availableModels, focusedCatalog, hiddenProviders, hiddenModels) { conv, defaults, focus, providers, hidden ->
-        if (conv?.agent != AgentKind.OPENCODE || client.sessionRuntimeId(conv.id) == null) defaults
-        else focus?.takeIf { it.sessionId == conv.id }?.models.orEmpty().filter { providerOf(it.id) !in providers && it.id !in hidden }
+        if (!requiresFocusedCatalog(conv)) defaults
+        else focus?.takeIf { it.sessionId == conv?.id }?.models.orEmpty().filter { providerOf(it.id) !in providers && it.id !in hidden }
     }.stateIn(backendScope, SharingStarted.Eagerly, emptyList())
     val chatModelVariants = combine(store.currentConversation, modelVariants, focusedCatalog) { conv, defaults, focus ->
-        if (conv?.agent != AgentKind.OPENCODE || client.sessionRuntimeId(conv.id) == null) defaults
-        else focus?.takeIf { it.sessionId == conv.id }?.variants.orEmpty()
+        if (!requiresFocusedCatalog(conv)) defaults
+        else focus?.takeIf { it.sessionId == conv?.id }?.variants.orEmpty()
     }.stateIn(backendScope, SharingStarted.Eagerly, emptyMap())
     val chatAgents = combine(store.currentConversation, agents, focusedCatalog) { conv, defaults, focus ->
-        if (conv?.agent != AgentKind.OPENCODE || client.sessionRuntimeId(conv.id) == null) defaults
-        else focus?.takeIf { it.sessionId == conv.id }?.agents.orEmpty()
+        if (!requiresFocusedCatalog(conv)) defaults
+        else focus?.takeIf { it.sessionId == conv?.id }?.agents.orEmpty()
     }.stateIn(backendScope, SharingStarted.Eagerly, emptyList())
     private val _agent = MutableStateFlow(prefs.agent.value)
     /** Agent of the chat on screen (build / plan / …). */
@@ -209,6 +226,10 @@ class OpenCodeChatBackend(
     private val _connectedProviders = MutableStateFlow<List<String>>(emptyList())
     /** Names of the built-in providers that have a saved key (OpenCode's own free models need none). */
     val connectedProviders: StateFlow<List<String>> = _connectedProviders.asStateFlow()
+    val chatConnectedProviders = combine(store.currentConversation, connectedProviders, focusedCatalog) { conv, defaults, focus ->
+        if (!requiresFocusedCatalog(conv)) defaults
+        else focus?.takeIf { it.sessionId == conv?.id }?.connected.orEmpty()
+    }.stateIn(backendScope, SharingStarted.Eagerly, emptyList())
 
     private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toasts: SharedFlow<String> = _toasts
@@ -476,8 +497,6 @@ class OpenCodeChatBackend(
     private val worker = Dispatchers.Default.limitedParallelism(1)
     private val transcript = OpenCodeTranscript()
     private var attachedId: String? = null
-    /** Sessions that exist on the server (a new chat exists only in the app until its first message). */
-    private val created = java.util.Collections.synchronizedSet(HashSet<String>())
     private val running = HashSet<String>()
     private val localConversations = LinkedHashMap<String, Conversation>()
     private var loopJob: Job? = null
@@ -547,7 +566,6 @@ class OpenCodeChatBackend(
         loopJob = backendScope.launch {
             refreshStatus()
             refreshModels()
-            refreshAgents()
             refreshConfig()
             refreshSlashCommands()
             while (isActive) {
@@ -598,12 +616,17 @@ class OpenCodeChatBackend(
                         _nativePluginRevision.value += 1
                         if (_state.value != OpenCodeState.READY) refreshStatus()
                         resync()
+                        if (requiresFocusedCatalog(store.currentConversation.value))
+                            backendScope.launch { refreshChatModels() }
                     }
                 },
                 onDisconnected = { e ->
                     withContext(worker) {
                         if (!ownsFocusedSession(pinned)) return@withContext
                         connected = false
+                        focusedCatalog.value?.takeIf { client.sameServer(it.location, pinned) }?.let {
+                            focusedCatalog.compareAndSet(it, null)
+                        }
                         permissionScope = null
                         formScope = null
                         _mcpRevision.value += 1
@@ -685,7 +708,9 @@ class OpenCodeChatBackend(
         backendScope.launch {
             refreshStatus(showProgress = true)
             refreshModels()
+            refreshChatModels()
             refreshSessions()
+            backendScope.launch(worker) { attachedId?.takeIf { it in created }?.let { reload(it) } }
         }
     }
 
@@ -744,7 +769,6 @@ class OpenCodeChatBackend(
                 refreshStatus()
                 if (ok) {
                     refreshModels()
-                    refreshAgents()
                     refreshSessions()
                 }
             }
@@ -770,8 +794,17 @@ class OpenCodeChatBackend(
     fun refreshModels() = refreshModelCatalog(null)
 
     fun refreshChatModels() {
-        val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }?.id
-        refreshModelCatalog(id?.takeIf { client.sessionRuntimeId(it) != null })
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE && it.acpProvider == null && !it.paseo } ?: return
+        if (requiresFocusedCatalog(conv)) {
+            if (client.sessionRuntimeId(conv.id) == null) {
+                focusedCatalogRevision.incrementAndGet()
+                focusedCatalog.value = null
+                focusedCatalogLoading.value = null
+                focusedCatalogError.value = conv.id to "无法确认 OpenCode 会话所属环境，请刷新原生会话列表。"
+                return
+            }
+            refreshModelCatalog(conv.id)
+        } else refreshModelCatalog(null)
     }
 
     private val settingsCatalogRevision = java.util.concurrent.atomic.AtomicLong()
@@ -786,9 +819,21 @@ class OpenCodeChatBackend(
              else client.sessionRuntimeId(sessionId) ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id) == origin &&
             (sessionId == null || store.currentConversation.value?.id == sessionId)
         backendScope.launch {
-            _isRefreshingModels.value = true
+            if (sessionId == null) _isRefreshingModels.value = true else {
+                focusedCatalogLoading.value = sessionId
+                focusedCatalogError.value = null
+            }
+            fun fail(message: String?) {
+                if (!current()) return
+                if (sessionId == null) _modelsError.value = message
+                else {
+                    focusedCatalog.value = null
+                    focusedCatalogError.value = sessionId to (message ?: "无法查询会话模型。")
+                }
+            }
             try {
-                val location = client.catalogLocation(sessionId)
+                val location = client.catalogLocation(sessionId,
+                    expectedRuntimeId = origin.takeUnless { it.startsWith("remote:") })
                 if (!current() || (location.native && location.runtimeId != origin)) return@launch
                 val connected = client.get("/integration", location).getOrNull().obj().a("data").orEmpty()
                     .mapNotNull { it.obj() }.filter { it.a("connections").orEmpty().isNotEmpty() }
@@ -840,30 +885,34 @@ class OpenCodeChatBackend(
                                 output = output
                             )
                         }.toMap()
-                        val availableAgents = if (sessionId != null) client.get("/agent", location).getOrThrow().obj().a("data").orEmpty()
+                        val availableAgents = client.get("/agent", location).getOrNull().obj().a("data").orEmpty()
                             .mapNotNull { it.obj() }.filter { it.bool("hidden") != true && it.str("mode") != "subagent" }
-                            .map { OpenCodeAgent(it.str("id").orEmpty(), it.str("name") ?: it.str("id").orEmpty(), it.str("description").orEmpty()) } else emptyList()
+                            .map { OpenCodeAgent(it.str("id").orEmpty(), it.str("name") ?: it.str("id").orEmpty(), it.str("description").orEmpty()) }
                         client.verifyLocation(location)
                         if (!current()) return@onSuccess
                         if (sessionId != null) {
-                            focusedCatalog.value = FocusedCatalog(sessionId, list, variants, limits, availableAgents)
+                            focusedCatalog.value = FocusedCatalog(sessionId, location, connected, list, variants, limits, availableAgents)
+                            backendScope.launch(worker) { if (attachedId == sessionId) emitNow() }
                         } else {
                             _connectedProviders.value = connected
                             _providers.value = providerNames
                             _modelVariants.value = variants
+                            _agents.value = availableAgents
                             modelLimits = limits
                             _allModels.value = list
                             defaultModelId = defaultId
                             publishModels()
                         }
                     }
-                    .onFailure { if (current()) _modelsError.value = it.message }
+                    .onFailure { fail(it.message) }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (current()) _modelsError.value = error.message
+                fail(error.message)
             } finally {
-                if (revisionCounter.get() == revision) _isRefreshingModels.value = false
+                if (revisionCounter.get() == revision) {
+                    if (sessionId == null) _isRefreshingModels.value = false else focusedCatalogLoading.value = null
+                }
             }
         }
     }
@@ -918,15 +967,7 @@ class OpenCodeChatBackend(
         }
     }
 
-    fun refreshAgents() {
-        backendScope.launch {
-            client.get("/agent").onSuccess { res ->
-                _agents.value = res.obj().a("data").orEmpty().mapNotNull { it.obj() }
-                    .filter { it.bool("hidden") != true && it.str("mode") != "subagent" }
-                    .map { OpenCodeAgent(it.str("id").orEmpty(), it.str("name") ?: it.str("id").orEmpty(), it.str("description").orEmpty()) }
-            }
-        }
-    }
+    fun refreshAgents() = refreshModels()
 
     /** Reads OpenCode's server config (`compaction` buffer and official `warming` cache keepalive settings) if available. */
     fun refreshConfig() {
@@ -1103,6 +1144,7 @@ class OpenCodeChatBackend(
         _nativeRevert.value = null
         val conv = _conversations.value.find { it.id == id }
             ?: Conversation(id = id, title = "OpenCode 聊天", sessionId = id, agent = AgentKind.OPENCODE)
+        created.add(id)
         store.currentConversation.value = conv
         if (conv.modelId.isNotBlank()) _selectedModelId.value = conv.modelId
         _variant.value = null
@@ -1119,7 +1161,6 @@ class OpenCodeChatBackend(
             permissionScope = null
             formScope = null
             transcript.reset(id)
-            created.add(id)
             reload(id)
             _isLoadingConversation.value = false
         }
@@ -2076,7 +2117,7 @@ class OpenCodeChatBackend(
             _contextState.value = ai.antigem.domain.model.ContextWindowState.EMPTY
             _sessionUsage.value = ai.antigem.domain.model.SessionUsageSummary.EMPTY
         } else {
-            val limits = if (client.sessionRuntimeId(id) != null) focusedCatalogFor(id)?.limits?.get(_selectedModelId.value)
+            val limits = if (requiresFocusedCatalog(store.currentConversation.value)) focusedCatalogFor(id)?.limits?.get(_selectedModelId.value)
                 else modelLimits[_selectedModelId.value]
             val maxCtx = limits?.effectiveContextTokens
             val threshold = OpenCodeTranscript.computeAutoCompactionThreshold(limits, compactionConfig)
