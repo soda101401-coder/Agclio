@@ -217,7 +217,12 @@ bind_readonly() {
                 "$ro_target"/*) return 1;;
             esac
         done < /proc/self/mountinfo
-        [ "$ro_found" = 1 ]
+        [ "$ro_found" = 1 ] || return 1
+        # A mounted target must still expose the selected source after a
+        # component version or shared folder changes.
+        ro_source_id=$(stat -Lc '%d:%i' "$ro_source" 2>/dev/null) || return 1
+        ro_target_id=$(stat -Lc '%d:%i' "$ro_target" 2>/dev/null) || return 1
+        [ -n "$ro_source_id" ] && [ "$ro_source_id" = "$ro_target_id" ]
         return $?
     fi
     $MOUNT -o bind "$ro_source" "$ro_target" || return 1
