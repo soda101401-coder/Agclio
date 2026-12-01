@@ -162,7 +162,7 @@ class LocalPtySession(
         data class Input(val bytes: ByteArray) : HostAction
         data class Resize(val rows: Int, val cols: Int) : HostAction
     }
-    private val hostActions = Channel<HostAction>(32)
+    private val hostActions = Channel<HostAction>(128)
     private var suppressHostReplies = restoredHosted || externalTransport != null
     @Volatile private var hostAttached = false
     private var historyMissing = false
@@ -311,24 +311,53 @@ class LocalPtySession(
             _hostStatus.value = "终端输入未发送：连接未确认或队列已满"
     }
 
+    /** Coalesce adjacent input without changing byte order or crossing resize operations.
+     * A failed or unconfirmed write is never automatically replayed. */
+    private suspend fun drainHostActions(send: suspend (HostAction) -> Unit) {
+        var pending: HostAction? = null
+        while (true) {
+            val first = pending ?: hostActions.receiveCatching().getOrNull() ?: break
+            pending = null
+            val action = if (first is HostAction.Input) {
+                val bytes = java.io.ByteArrayOutputStream(RuntimeHostProtocol.MAX_PTY_INPUT)
+                bytes.write(first.bytes)
+                while (bytes.size() < RuntimeHostProtocol.MAX_PTY_INPUT) {
+                    val next = hostActions.tryReceive().getOrNull() ?: break
+                    if (next !is HostAction.Input || bytes.size() + next.bytes.size > RuntimeHostProtocol.MAX_PTY_INPUT) {
+                        pending = next
+                        break
+                    }
+                    bytes.write(next.bytes)
+                }
+                HostAction.Input(bytes.toByteArray())
+            } else first
+            if (!hostAttached) {
+                _hostStatus.value = "连接断开，未发送的终端输入已丢弃"
+                continue
+            }
+            try {
+                send(action)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Do not submit the trailing bytes of a command after an
+                // unconfirmed write; require a fresh user input instead.
+                pending = null
+                while (hostActions.tryReceive().isSuccess) { }
+                _hostStatus.value = "终端操作未确认，剩余输入已丢弃，请检查当前命令"
+            }
+        }
+    }
+
     /** The read cursor is acknowledged only after the main-thread emulator consumes the bytes.
      * Reads may reconnect; writes are never resent after an uncertain result. */
     private fun attachHosted(session: RuntimeHostSession) {
         _hostStatus.value = "正在连接原生终端"
         sessionScope.launch {
-            for (action in hostActions) {
-                if (!hostAttached) {
-                    _hostStatus.value = "连接断开，未发送的终端输入已丢弃"
-                    continue
-                }
-                try {
-                    when (action) {
-                        is HostAction.Input -> RuntimeHostClient.writePty(context, session, action.bytes)
-                        is HostAction.Resize -> RuntimeHostClient.resizePty(context, session, action.rows, action.cols)
-                    }
-                } catch (failure: Exception) {
-                    if (failure is CancellationException) throw failure
-                    _hostStatus.value = "终端操作未确认，未自动重试"
+            drainHostActions { action ->
+                when (action) {
+                    is HostAction.Input -> RuntimeHostClient.writePty(context, session, action.bytes)
+                    is HostAction.Resize -> RuntimeHostClient.resizePty(context, session, action.rows, action.cols)
                 }
             }
         }
@@ -409,16 +438,10 @@ class LocalPtySession(
      * The provider owns its lifecycle; closing the renderer detaches only. */
     private fun attachExternal(transport: ExternalPtyTransport) {
         sessionScope.launch {
-            for (action in hostActions) {
-                if (!hostAttached) continue
-                try {
-                    when (action) {
-                        is HostAction.Input -> transport.write(action.bytes)
-                        is HostAction.Resize -> transport.resize(action.rows, action.cols)
-                    }
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) {
-                    _hostStatus.value = "终端操作未确认，未自动重试"
+            drainHostActions { action ->
+                when (action) {
+                    is HostAction.Input -> transport.write(action.bytes)
+                    is HostAction.Resize -> transport.resize(action.rows, action.cols)
                 }
             }
         }

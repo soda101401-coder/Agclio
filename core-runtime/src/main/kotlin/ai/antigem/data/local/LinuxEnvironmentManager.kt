@@ -843,7 +843,8 @@ object LinuxEnvironmentManager {
                         detail = "PRoot host ELF role mismatch")
                 val hostEnv = AndroidHostRuntime.environment(context) +
                     (if (executor == LinuxExecutor.PROOT) mapOf("PROOT_LOADER" to binaries[1].absolutePath,
-                        "LD_LIBRARY_PATH" to binary.parentFile!!.absolutePath) else emptyMap())
+                        "LD_LIBRARY_PATH" to binary.parentFile!!.absolutePath)
+                    else mapOf("TMPDIR" to LinuxSystemBindings.executorScratch(context.cacheDir, distro.container).absolutePath))
                 val hostPlan = LocalPtyLaunch(binary.absolutePath, context.filesDir.absolutePath,
                     arrayOf(binary.absolutePath, if (executor == LinuxExecutor.CREST) "--probe" else "-V"),
                     hostEnv.map { it.key + "=" + it.value }.toTypedArray())
@@ -863,7 +864,7 @@ object LinuxEnvironmentManager {
                             addAll(listOf("/bin/sh", "-c", "printf '%s\\n' agclio-crest=ready"))
                         }
                         LocalPtyLaunch(binary.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),
-                            AndroidHostRuntime.environment(context).map { it.key + "=" + it.value }.toTypedArray())
+                            hostEnv.map { it.key + "=" + it.value }.toTypedArray())
                     }
                 } else {
                     val loader = binaries[1]
@@ -1089,8 +1090,10 @@ object LinuxEnvironmentManager {
                 add(root.absolutePath)
                 addAll(argv)
             }
+            val hostEnvironment = AndroidHostRuntime.environment(context) +
+                ("TMPDIR" to LinuxSystemBindings.executorScratch(context.cacheDir, distro.container).absolutePath)
             return LocalPtyLaunch(crest.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),
-                AndroidHostRuntime.environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
+                hostEnvironment.map { "${it.key}=${it.value}" }.toTypedArray())
         }
         val node = tools.mounts.firstOrNull { it.guest == tools.guestRoot(SharedTool.NODE) }
         val nativeNode = tools.nativeTools[SharedTool.NODE]
