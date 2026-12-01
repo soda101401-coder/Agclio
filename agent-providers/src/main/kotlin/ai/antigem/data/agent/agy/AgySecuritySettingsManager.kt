@@ -66,6 +66,10 @@ class AgySecuritySettingsManager(
             _isProjectsLoading.value = true
             _globalSettingsError.value = null
             val hubUrl = AuthPreferences.currentHubUrl
+            if (settingsHub != hubUrl) {
+                _globalSecuritySettings.value = null
+                _projectsList.value = emptyList()
+            }
 
             val globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
             if (AuthPreferences.currentHubUrl != hubUrl) {
@@ -242,10 +246,15 @@ class AgySecuritySettingsManager(
         }
     }
 
-    fun commandPolicy(conversation: Conversation?): String =
-        (if (settingsHub == AuthPreferences.currentHubUrl) {
-            projectFor(conversation)?.autoExecutionPolicy ?: _globalSecuritySettings.value?.autoExecutionPolicy
-        } else null) ?: "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED"
+    fun commandPolicy(conversation: Conversation?): String {
+        val unspecified = "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED"
+        if (settingsHub != AuthPreferences.currentHubUrl) return unspecified
+        val project = projectFor(conversation)
+        // A workspace whose Hub project is not yet known must inherit the daemon's own policy.
+        if (project == null && (conversation?.workspaceUri?.isNotBlank() == true || conversation?.cloudProjectId != null))
+            return unspecified
+        return project?.autoExecutionPolicy ?: _globalSecuritySettings.value?.autoExecutionPolicy ?: unspecified
+    }
 
     fun updateProjectReview(project: AgyHubClient.ProjectItem, review: String) =
         patchProject(project, review = review)
@@ -254,6 +263,7 @@ class AgySecuritySettingsManager(
                              fileAccess: String? = null, review: String? = null, inherit: Boolean = false) {
         backendScope.launch {
             val hubUrl = AuthPreferences.currentHubUrl
+            if (settingsHub != hubUrl || _projectsList.value.none { it.id == project.id }) return@launch
             val result = agyHubClient.updateProjectSettings(
                 projectId = project.id, projectName = project.name,
                 autoExecutionPolicy = autoExec, fileAccessPolicy = fileAccess,
