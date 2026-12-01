@@ -107,4 +107,43 @@ class SharedToolBindingTest {
         assertEquals("0.169.0", SharedTools.Binding(emptyList(),
             privateCliPaths = listOf("/opt/agclio/kernel-tools/codex/0.169.0")).cliVersion("codex"))
     }
+
+    @Test fun pinnedCliVersionSurvivesAtomicAliasSwitch() {
+        val home = temp.newFolder("cli-home").canonicalFile
+        val bin = File(home, ".local/bin").apply { mkdirs() }
+        fun payload(version: String): File {
+            val generation = java.util.UUID.randomUUID().toString()
+            return File(home, ".local/share/agclio/cli/opencode/$version/$generation/package/opencode").apply {
+                parentFile!!.mkdirs()
+                writeText("fixture")
+                assertTrue(setExecutable(true))
+            }
+        }
+        val old = payload("2.2.2")
+        val next = payload("2.3.0")
+        val alias = File(bin, "opencode").toPath()
+        Files.createSymbolicLink(alias, bin.toPath().relativize(old.toPath()))
+        fun version(file: File, guest: Boolean = false) =
+            SharedTools.versionForHomeCli(home, "opencode", file.relativeTo(home).invariantSeparatorsPath, guest)
+        assertEquals("2.2.2", version(old))
+        assertEquals("2.2.2", version(alias.toFile()))
+        val staged = bin.toPath().resolve(".next")
+        Files.createSymbolicLink(staged, bin.toPath().relativize(next.toPath()))
+        Files.move(staged, alias, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        assertEquals("2.2.2", version(old))
+        assertEquals("2.3.0", version(next))
+        assertEquals("2.3.0", version(alias.toFile(), guest = true))
+        val custom = File(bin, "custom").apply { writeText("fixture"); assertTrue(setExecutable(true)) }
+        val legacy = File(home, ".local/share/agclio/installed/opencode.version").apply {
+            parentFile!!.mkdirs()
+            writeText("2.3.0")
+        }
+        assertNull(version(custom))
+        assertTrue(legacy.exists())
+        assertTrue(old.delete())
+        assertNull(version(old))
+        assertEquals("2.3.0", version(alias.toFile()))
+    }
+
 }
