@@ -579,6 +579,8 @@ class RuntimeHostService : Service() {
                     if (operation == "inspect") {
                         putSerializable("report", LinuxNetworkDiagnostics.inspect(this@RuntimeHostService, distro,
                             LinuxExecPolicy.valueOf(checkNotNull(data.getString("policy")))))
+                    } else if (operation == "prepare-launch") {
+                        putString("https_proxy", LinuxGuestDns.prepareLaunchProxy(this@RuntimeHostService, distro))
                     } else {
                         val state = when (operation) {
                             "prepare" -> LinuxGuestDns.prepare(this@RuntimeHostService, distro)

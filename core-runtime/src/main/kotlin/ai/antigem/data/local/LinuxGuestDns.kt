@@ -41,6 +41,7 @@ internal object LinuxGuestDns {
     private var network: Network? = null
     private var snapshot = LinuxNetworkSnapshot()
     private var refreshQueued = false
+    private var httpsProxy: LinuxHttpsProxy? = null
     private var revision = 0L
     private val _revisions = MutableStateFlow(0L)
     val revisions = _revisions.asStateFlow()
@@ -178,6 +179,8 @@ internal object LinuxGuestDns {
     fun stop() = synchronized(lock) {
         tracked.clear()
         _states.value = emptyMap()
+        httpsProxy?.close()
+        httpsProxy = null
         stopLocked()
     }
 
@@ -203,6 +206,16 @@ internal object LinuxGuestDns {
         tracked.add(distro)
         observe(app)
         refresh(app, distro)
+    }
+
+    /** Keep one authenticated Android transport for all auto-managed Linux launches.
+     * Explicit guest/manual resolver settings remain untouched. */
+    fun prepareLaunchProxy(context: Context, distro: LinuxTerminalRuntime): String? = synchronized(lock) {
+        val state = prepare(context, distro)
+        if (state.mode != LinuxDnsMode.AUTO || state.configuration != LinuxDnsConfiguration.WRITTEN)
+            return@synchronized null
+        val proxy = httpsProxy ?: LinuxHttpsProxy.start().also { httpsProxy = it }
+        proxy.endpoint
     }
 
     private fun normalize(servers: List<String>?): List<String>? = servers?.let {

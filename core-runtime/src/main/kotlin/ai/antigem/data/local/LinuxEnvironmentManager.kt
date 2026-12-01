@@ -1021,8 +1021,11 @@ object LinuxEnvironmentManager {
         }?.path.orEmpty()
         val projects = sharedProjects(context)
         // Both executors read the same guest file. Do not bind a resolver inode.
-        refreshDns(context, distro)
+        val httpsProxy = if (RuntimeHostService.isRuntimeProcess(context))
+            LinuxGuestDns.prepareLaunchProxy(context, distro)
+        else RuntimeHostClient.dnsCall(context, distro, "prepare-launch").getString("https_proxy")
         val guestEnv = buildMap {
+            putAll(LinuxHttpsProxy.environment(httpsProxy, request.environment))
             put("HOME", "/root")
             put("PATH", tools.path(GUEST_PATH))
             val guestHome = File(rootfs(context, distro), "root")
