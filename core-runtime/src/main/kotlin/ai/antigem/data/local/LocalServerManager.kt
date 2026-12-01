@@ -800,31 +800,27 @@ object LocalServerManager {
         }
     }
 
-    /**
-     * Change a phone runtime only after its native owners have stopped.
-     * Serialize the preference
-     * commit with server starts. Remote servers are not stopped by this path.
-     */
-    suspend fun applyLocalRuntimeSelection(context: Context? = null, apply: suspend () -> Unit) {
+    /** Select the default for future executions; existing handles keep their runtime. */
+    suspend fun applyLocalRuntimeSelection(apply: suspend () -> Unit) {
+        check(!AuthPreferences.currentRemoteMode)
+        apply()
+    }
+
+    suspend fun leaveLocalRuntime(context: Context, apply: suspend () -> Unit) {
         check(!AuthPreferences.currentRemoteMode)
         activeJob?.cancelAndJoin()
-        val app = context?.applicationContext
-        val previousRuntime = app?.let { RuntimeEnvironments.current(it).identity }
+        val app = context.applicationContext
+        val previousRuntime = RuntimeEnvironments.current(app).identity
         operationLock.withLock {
             check(!AuthPreferences.currentRemoteMode)
-            // Environment selection is public configuration, never gated by any
-            // Agent's lock, startup wait, or cleanup. Commit the new selection
-            // first so stale bindings immediately observe the identity mismatch.
             hasInitialAutoStarted = true
             apply()
-            rustHostLock.withLock { rustHostPaused = false }
         }
-        // Decoupled per-Agent cleanup scoped strictly to the previous runtime so
-        // delayed cleanup can never stop a newly bound instance in the new runtime.
+        // Remote mode releases the former local Agent bindings asynchronously.
         managerScope.launch {
             operationLock.withLock {
                 val stale = agyHubPreviewBinding
-                if (previousRuntime == null || stale?.plan?.runtime == previousRuntime) {
+                if (AuthPreferences.currentRemoteMode && stale?.plan?.runtime == previousRuntime) {
                     runCatching { stopLocalAgyHubLocked() }
                         .onFailure { Log.w(TAG, "AGY Hub cleanup for previous runtime failed", it) }
                 }
@@ -833,13 +829,6 @@ object LocalServerManager {
         managerScope.launch { RustCodexRuntime.onRuntimeChanged(previousRuntime) }
         managerScope.launch { RustOpenCodeRuntime.onRuntimeChanged(previousRuntime) }
         managerScope.launch { RustClaudeRuntime.onRuntimeChanged(previousRuntime) }
-        if (app != null && !AuthPreferences.isRemoteEndpoint() && rustHostAvailable(app)) {
-            if (RuntimeEnvironments.current(app).isInstalled) {
-                startServer(app, forceRestart = false)
-            } else {
-                initializeRustHost(app)
-            }
-        }
     }
 
     /** Local Hub always uses the Rust owner; only remote endpoints use legacy RPC. */

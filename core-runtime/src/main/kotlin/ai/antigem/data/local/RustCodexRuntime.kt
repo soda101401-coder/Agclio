@@ -130,6 +130,7 @@ object RustCodexRuntime {
     internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
         runCatching {
             lock.withLock {
+                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return@withLock
                 val current = active ?: return@withLock
                 if (previousRuntime == null || current.runtime.identity == previousRuntime) {
                     stopLocked()

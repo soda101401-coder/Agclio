@@ -756,7 +756,7 @@ internal fun ServersSubScreen(
                             ai.antigem.data.local.chroot.ChrootManager.activate(context, it)
                         } else ai.antigem.data.local.chroot.ChrootManager.useTermux(context)
                     }
-                    if (wasChroot && (remote || !phoneChroot)) ai.antigem.data.local.chroot.ChrootManager.stopBridge(context)
+                    if (wasChroot && remote) ai.antigem.data.local.chroot.ChrootManager.stopBridge(context)
                     if (remote) {
                         authPrefs.saveSshSettings(sshHost.trim(), sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)
                         authPrefs.saveSshKeySync(sshKey, sshPassphrase)
@@ -772,11 +772,13 @@ internal fun ServersSubScreen(
                         authPrefs.saveChrootBinariesSync(authPrefs.getChrootBridgeBinSync(), chrootAgyBin, chrootClaudeBin, chrootOpenCodeBin, chrootCodexBin)
                     }
                     }
-                    if (switchingLocalRuntime) {
-                        LocalServerManager.applyLocalRuntimeSelection(context) { applySettings() }
-                    } else applySettings()
+                    when {
+                        switchingLocalRuntime && remote -> LocalServerManager.leaveLocalRuntime(context) { applySettings() }
+                        switchingLocalRuntime -> LocalServerManager.applyLocalRuntimeSelection { applySettings() }
+                        else -> applySettings()
+                    }
                     savedSnapshot = snapshot()
-                    saveFeedback = if (switchingLocalRuntime) "运行环境已保存并正在重新绑定本地服务。"
+                    saveFeedback = if (switchingLocalRuntime && !remote) "已保存新任务的默认运行环境。"
                         else "服务器、连接和安全设置已保存。"
                     saveIsError = false
                     if (!switchingLocalRuntime) showRestartDialog = true

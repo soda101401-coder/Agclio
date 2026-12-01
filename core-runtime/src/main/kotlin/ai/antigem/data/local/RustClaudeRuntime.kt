@@ -344,6 +344,7 @@ object RustClaudeRuntime {
     internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
         runCatching {
             gate.withLock {
+                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return@withLock
                 val context = app
                 val staleIds = bindings.entries
                     .filter { previousRuntime == null || it.value.runtime == previousRuntime }
