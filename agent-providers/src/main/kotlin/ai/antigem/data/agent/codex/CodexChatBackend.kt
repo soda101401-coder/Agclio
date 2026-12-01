@@ -637,13 +637,40 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ models, threads
 
+    private fun modelCatalogScope(): String {
+        if (AuthPreferences.isRemoteEndpoint()) return "remote:" + AuthPreferences.currentBridgeHttpUrl
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
+        return nativeRuntimeId(conv?.id.orEmpty())
+            ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
+    }
+
+    private val modelReadRevision = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var modelCatalogOwner: String? = null
+
     fun refreshModels() {
+        val origin = modelCatalogScope()
+        val threadId = store.currentConversation.value?.takeIf {
+            it.agent == AgentKind.CODEX && nativeRuntimeId(it.id) != null
+        }?.id
+        val revision = modelReadRevision.incrementAndGet()
+        if (modelCatalogOwner != origin) {
+            modelCatalogOwner = origin
+            _availableModels.value = emptyList()
+            modelEfforts = emptyMap()
+            modelDefaultEffort = emptyMap()
+            _efforts.value = emptyList()
+            publishNativeServiceTiers(emptyMap())
+        }
         backendScope.launch {
             _isRefreshingModels.value = true
             try {
-                client.rpc("model/list", buildJsonObject { put("limit", 100) })
+                val binding = client.captureLocalBinding(threadId)
+                fun current() = modelReadRevision.get() == revision && modelCatalogScope() == origin &&
+                    (binding == null || (binding.runtime.id == origin && RustCodexRuntime.isActiveBinding(application, binding)))
+                if (!current()) return@launch
+                client.rpc("model/list", buildJsonObject { put("limit", 100) }, binding = binding)
                     .onSuccess { res ->
-                        allModelIds = res.obj().a("data").orEmpty().mapNotNull { it.obj().str("id") }.toSet()
+                        if (!current()) return@onSuccess
                         val raw = res.obj().a("data").orEmpty().mapNotNull { it.obj() }.filter { it.str("hidden") != "true" }
                         modelEfforts = raw.associate { m ->
                             m.str("id").orEmpty() to m.a("supportedReasoningEfforts").orEmpty().mapNotNull { it.obj().str("reasoningEffort") }
@@ -662,8 +689,10 @@ class CodexChatBackend(
                                 baseName = "OpenAI"
                             )
                         }
+                        val tiers = readNativeServiceTiers(raw, binding)
+                        if (!current()) return@onSuccess
                         _availableModels.value = list
-                        refreshNativeServiceTiers(raw)
+                        publishNativeServiceTiers(tiers)
                         _modelsError.value = if (list.isEmpty()) "没有可用的模型：请在 设置 → Codex 里登录 Codex。" else null
                         val cur = _selectedModelId.value
                         if (cur.isBlank() || list.none { it.id == cur }) {
@@ -676,11 +705,17 @@ class CodexChatBackend(
                         syncEfforts()
                     }
                     .onFailure {
-                        publishNativeServiceTiers(emptyMap())
-                        _modelsError.value = it.message
+                        if (current()) {
+                            publishNativeServiceTiers(emptyMap())
+                            _modelsError.value = it.message
+                        }
                     }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (modelReadRevision.get() == revision && modelCatalogScope() == origin) _modelsError.value = error.message
             } finally {
-                _isRefreshingModels.value = false
+                if (modelReadRevision.get() == revision) _isRefreshingModels.value = false
             }
         }
     }
@@ -1449,24 +1484,18 @@ class CodexChatBackend(
         }
     }
 
-    private suspend fun refreshNativeServiceTiers(models: List<JsonObject>) {
+    private suspend fun readNativeServiceTiers(models: List<JsonObject>, binding: RustCodexRuntime.Binding?): Map<String, List<NativeServiceTier>> {
         val advertised = models.filter { it.a("serviceTiers") != null }
-        if (advertised.isEmpty()) {
-            publishNativeServiceTiers(emptyMap())
-            return
-        }
-        val flags = nativeFeatures().getOrNull()?.associate { it.name to it.enabled }
-        val policy = client.rpc("configRequirements/read")
-        if (policy.isFailure || flags == null) {
-            publishNativeServiceTiers(emptyMap())
-            return
-        }
+        if (advertised.isEmpty()) return emptyMap()
+        val flags = nativeFeatures(binding).getOrNull()?.associate { it.name to it.enabled }
+        val policy = client.rpc("configRequirements/read", binding = binding)
+        if (policy.isFailure || flags == null) return emptyMap()
         val response = policy.getOrThrow().obj()
         val required = response.o("requirements").o("featureRequirements")
         val fast = flags["fast_mode"] == true && required.str("fast_mode") != "false"
         val ultra = flags["ultrafast_mode"] == true && required.str("ultrafast_mode") != "false" &&
             (response.str("supportsIndependentSpeedModes") == "true" || required.str("fast_mode") != "false")
-        publishNativeServiceTiers(advertised.mapNotNull { model ->
+        return advertised.mapNotNull { model ->
             val id = model.str("id") ?: return@mapNotNull null
             val tiers = model.a("serviceTiers").orEmpty().mapNotNull { item ->
                 val raw = item.obj()
@@ -1476,7 +1505,7 @@ class CodexChatBackend(
                     raw.str("name") ?: tier, raw.str("description").orEmpty())
             }.distinctBy { it.id }
             id to tiers
-        }.toMap())
+        }.toMap()
     }
 
     /** One explicit manual turn, scoped to this conversation and model. Null follows server defaults. */
@@ -3132,8 +3161,6 @@ class CodexChatBackend(
         if (changed) emitSoon()
     }
 
-    /** Every model Codex offers, hidden ones included (the title model can be hidden). */
-    @Volatile private var allModelIds: Set<String> = emptySet()
     /** Hidden title threads: their reply ends here. */
     private val titleRuns = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<String?>>()
     private val titleAnswers = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -3158,12 +3185,15 @@ class CodexChatBackend(
             files.takeIf { it.isNotEmpty() }?.let { "Attached files: " + it.joinToString(", ") }
         ).joinToString("\n")
         if (subject.isBlank()) return
-        val model = if (TITLE_MODEL in allModelIds) TITLE_MODEL else _selectedModelId.value
+        val fallbackModel = _conversations.value.firstOrNull { it.id == threadId }?.modelId.orEmpty()
         backendScope.launch {
             // like Codex's own app: no MCP servers for the hidden thread (nothing to start, nothing it could call)
             val binding = try { client.captureLocalBinding(threadId) } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) { return@launch }
+            val models = client.rpc("model/list", buildJsonObject { put("limit", 100) }, binding = binding)
+                .getOrNull().obj().a("data").orEmpty().mapNotNull { it.obj().str("id") }
+            val model = if (TITLE_MODEL in models) TITLE_MODEL else fallbackModel
             val mcp = configuredMcpServers(binding).getOrDefault(JsonObject(emptyMap())).keys
             val temp = client.rpc("thread/start", buildJsonObject {
                 if (model.isNotBlank()) put("model", model)
