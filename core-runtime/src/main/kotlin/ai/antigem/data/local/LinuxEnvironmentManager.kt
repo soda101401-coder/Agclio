@@ -1024,10 +1024,11 @@ object LinuxEnvironmentManager {
         val guestEnv = buildMap {
             put("HOME", "/root")
             put("PATH", tools.path(GUEST_PATH))
-            if (tools.cliPath("agy") != null) put("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
-            if (tools.cliPath("opencode") != null) put("OPENCODE_DISABLE_AUTOUPDATE", "1")
+            val guestHome = File(rootfs(context, distro), "root")
+            if (SharedTools.readInstalledCliVersion(guestHome, "agy") != null) put("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+            if (SharedTools.readInstalledCliVersion(guestHome, "opencode") != null) put("OPENCODE_DISABLE_AUTOUPDATE", "1")
             // The app owns this release. Do not let background self-update replace it.
-            if (tools.cliPath("claude") != null) put("DISABLE_AUTOUPDATER", "1")
+            if (SharedTools.readInstalledCliVersion(guestHome, "claude") != null) put("DISABLE_AUTOUPDATER", "1")
             put("TERM", "xterm-256color")
             put("TMPDIR", "/tmp")
             tools.guestRoot(SharedTool.JAVA).takeIf(String::isNotEmpty)?.let { put("JAVA_HOME", it) }

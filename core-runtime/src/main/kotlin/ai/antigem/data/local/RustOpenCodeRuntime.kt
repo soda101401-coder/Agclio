@@ -614,11 +614,8 @@ object RustOpenCodeRuntime {
             val healthy = running && reported != null && reported == binding?.serverVersion
             Status(binary != null, healthy, binary,
                 reported ?: version.takeIf {
-                    binary != null && when (runtime) {
-                        is RuntimeEnvironment.IndependentLinux -> runtime.sharedCliPath("opencode") == binary
-                        is RuntimeEnvironment.Termux -> SharedTools.portableOpenCodeBinary(context)?.absolutePath == binary
-                        else -> false
-                    }
+                    binary != null && (binding != null ||
+                        RuntimeEnvironments.resolveManagedCli(runtime, "opencode") == binary)
                 },
                 when {
                     binary == null -> if (version != null) "已选 OpenCode 版本与当前运行环境不兼容。" else "请先安装 OpenCode CLI。"

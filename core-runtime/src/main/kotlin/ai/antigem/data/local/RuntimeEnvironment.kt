@@ -554,7 +554,8 @@ object RuntimeEnvironments {
                 return
             }
             val app = context.applicationContext
-            Thread({
+            try {
+                Thread({
                 try {
                     var uncertain = 0
                     while (true) {
@@ -565,14 +566,12 @@ object RuntimeEnvironments {
                         val status = runCatching { RustTerminalRuntime.inspectStdio(app, executionId) }.getOrNull()
                         val code = status?.exitCode
                         if (code != null && LinuxEnvironmentLease.confirmed(app, executionId, code, true)) {
-                            released = true
-                            lease.complete(true)
+                            try { lease.complete(true) } finally { close() }
                             break
                         }
                         if (status == null && host.isAlive && tryAbandonUnstarted != null &&
                             runCatching { tryAbandonUnstarted() }.getOrDefault(false)) {
-                            released = true
-                            lease.abandonClaudeBeforeLaunch(executionId)
+                            try { lease.abandonClaudeBeforeLaunch(executionId) } finally { close() }
                             break
                         }
                         if (!host.isAlive || status == null || status.phase.terminal) {
@@ -585,7 +584,11 @@ object RuntimeEnvironments {
                 } catch (_: Exception) {
                     close()
                 }
-            }, threadName).apply { isDaemon = true; start() }
+                }, threadName).apply { isDaemon = true; start() }
+            } catch (failure: Throwable) {
+                try { close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+                throw failure
+            }
         }
 
         override fun close() {

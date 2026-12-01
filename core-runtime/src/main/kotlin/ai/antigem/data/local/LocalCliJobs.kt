@@ -87,7 +87,7 @@ object LocalCliJobs {
                 SharedTools.selectPortableCli(app, agent, version)
                 val outcome = SharedTools.importCliToEnvironment(app, agent, envTarget, requestedVersion = version, force = true)
                 check(outcome.success) { outcome.message }
-                verifyExecution(app, origin, envTarget, agent)
+                verifyExecution(app, origin, envTarget, agent, version)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -178,7 +178,8 @@ object LocalCliJobs {
         val hub = LocalServerManager.agyHubPreviewStatus.value
         val verified = hub.phase == LocalServerManager.AgyHubPreviewPhase.READY &&
             LocalServerManager.currentAgyHubRpcBinding() != null &&
-            (hub.runtimeId == null || hub.runtimeId == runtime.identity.id)
+            hub.runtimeId == runtime.identity.id &&
+            hub.cliPath == path && hub.componentVersion == installedVersion
         return JSONObject().put("success", true).put("managed_by", "app")
             .put("component_selected", configured ?: JSONObject.NULL)
             .put("component_installed", repoVersion != null)
@@ -186,7 +187,9 @@ object LocalCliJobs {
             .put("deployed", path != null)
             .put("execution_verified", verified)
             .put("runtime_id", runtime.identity.id)
-            .put("version", (installedVersion ?: repoVersion).orEmpty()).put("path", path.orEmpty())
+            .put("version", installedVersion.orEmpty()).put("path", path.orEmpty())
+            .put("repository_version", repoVersion ?: JSONObject.NULL)
+            .put("running_version", hub.componentVersion ?: JSONObject.NULL)
             .put("job", job?.json() ?: JSONObject.NULL)
     }
 
@@ -219,7 +222,8 @@ object LocalCliJobs {
     }
 
     private suspend fun verifyExecution(
-        context: Context, origin: RuntimeEnvironmentIdentity, target: SharedTools.EnvironmentTarget, agent: String
+        context: Context, origin: RuntimeEnvironmentIdentity, target: SharedTools.EnvironmentTarget, agent: String,
+        expectedVersion: String
     ) {
         val bound = checkNotNull(RuntimeEnvironments.byId(context, origin.id)) { "目标运行环境已失效" }
         check(bound.identity == origin && bound.isInstalled) { "目标运行环境已失效" }
@@ -227,7 +231,8 @@ object LocalCliJobs {
         check(runtime.supportsStdio) { "目标运行环境不支持受监管执行" }
         val installed = SharedTools.inspectEnvironmentCli(context, target, agent)
         val path = installed.path
-        check(installed.installed && installed.compatible && !path.isNullOrBlank()) { "导入后未找到兼容的 CLI" }
+        check(installed.installed && installed.compatible && !path.isNullOrBlank() &&
+            installed.version == expectedVersion) { "导入后未找到预期版本的兼容 CLI" }
         val result = runtime.executeArgv(listOf(path, "--version"), timeoutSeconds = 30)
         check(result.exitCode == 0) {
             "$agent 实际执行失败：${result.output.takeLast(2048)}"
@@ -235,7 +240,265 @@ object LocalCliJobs {
         val shell = if (runtime is RuntimeEnvironment.Termux)
             java.io.File(LocalEnvironmentManager.getBinDir(context), "bash").absolutePath else "/bin/sh"
         // Exercise the normal terminal PATH as well as the pinned supervisor executable.
-        val terminal = runtime.executeArgv(listOf(shell, "-c", "exec \"${'$'}1\" --version", "sh", agent),
+        val expectedAlias = "${runtime.homePath}/.local/bin/$agent"
+        val checkAlias = "test \"${'
+            timeoutSeconds = 30)
+        check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }}1\" --version", "sh", agent),
+            timeoutSeconds = 30)
+        check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }
+    }
+
+    private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
+        try {
+            requireTarget(context, origin)
+            val v = SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
+                append(agent, line)
+            }
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(repositoryVersion = v))
+            }
+            append(agent, "CLI $v saved in the app software repository.")
+            // Recheck after download: the originating environment may have been removed.
+            val envTarget = requireTarget(context, origin)
+            val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v, force = action == "update")
+            append(agent, imported.message)
+            check(imported.success) { imported.message }
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(importedVersion = imported.version ?: v))
+            }
+            verifyExecution(context, origin, envTarget, agent, v)
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(executionVerified = true))
+            }
+            append(agent, "$agent --version executed successfully in ${envTarget.title}.")
+            if (agent != "agy") finish(agent, 0)
+        } catch (cancelled: CancellationException) {
+            append(agent, "Cancelled")
+            finish(agent, 130)
+            throw cancelled
+        } catch (failure: Exception) {
+            append(agent, failure.message ?: "CLI operation failed")
+            finish(agent, 1)
+            return
+        }
+
+        if (agent == "agy") {
+            // Keep the job active until the activation attempt ends so the
+            // settings observer cannot reconnect an old session mid-switch.
+            var pending = true
+            try {
+                if (!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin &&
+                    RuntimeEnvironments.supportsManagedAgy(context, RuntimeEnvironments.current(context))) {
+                    RuntimeBridgeHooks.applyAgyRelease(context, origin, action == "install")
+                    pending = false
+                }
+            } catch (cancelled: CancellationException) {
+                append(agent, "Cancelled")
+                finish(agent, 130, activationPending = true)
+                throw cancelled
+            } catch (failure: Exception) {
+                append(agent, "AGY release saved; apply when idle: " + (failure.message ?: "runtime unavailable"))
+            }
+            finish(agent, 0, activationPending = pending)
+            return
+        }
+
+    }
+}
+}(command -v \"${'
+            timeoutSeconds = 30)
+        check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }}1\" --version", "sh", agent),
+            timeoutSeconds = 30)
+        check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }
+    }
+
+    private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
+        try {
+            requireTarget(context, origin)
+            val v = SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
+                append(agent, line)
+            }
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(repositoryVersion = v))
+            }
+            append(agent, "CLI $v saved in the app software repository.")
+            // Recheck after download: the originating environment may have been removed.
+            val envTarget = requireTarget(context, origin)
+            val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v, force = action == "update")
+            append(agent, imported.message)
+            check(imported.success) { imported.message }
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(importedVersion = imported.version ?: v))
+            }
+            verifyExecution(context, origin, envTarget, agent)
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(executionVerified = true))
+            }
+            append(agent, "$agent --version executed successfully in ${envTarget.title}.")
+            if (agent != "agy") finish(agent, 0)
+        } catch (cancelled: CancellationException) {
+            append(agent, "Cancelled")
+            finish(agent, 130)
+            throw cancelled
+        } catch (failure: Exception) {
+            append(agent, failure.message ?: "CLI operation failed")
+            finish(agent, 1)
+            return
+        }
+
+        if (agent == "agy") {
+            // Keep the job active until the activation attempt ends so the
+            // settings observer cannot reconnect an old session mid-switch.
+            var pending = true
+            try {
+                if (!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin &&
+                    RuntimeEnvironments.supportsManagedAgy(context, RuntimeEnvironments.current(context))) {
+                    RuntimeBridgeHooks.applyAgyRelease(context, origin, action == "install")
+                    pending = false
+                }
+            } catch (cancelled: CancellationException) {
+                append(agent, "Cancelled")
+                finish(agent, 130, activationPending = true)
+                throw cancelled
+            } catch (failure: Exception) {
+                append(agent, "AGY release saved; apply when idle: " + (failure.message ?: "runtime unavailable"))
+            }
+            finish(agent, 0, activationPending = pending)
+            return
+        }
+
+    }
+}
+}1\")\" = \"${'
+            timeoutSeconds = 30)
+        check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }}1\" --version", "sh", agent),
+            timeoutSeconds = 30)
+        check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }
+    }
+
+    private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
+        try {
+            requireTarget(context, origin)
+            val v = SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
+                append(agent, line)
+            }
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(repositoryVersion = v))
+            }
+            append(agent, "CLI $v saved in the app software repository.")
+            // Recheck after download: the originating environment may have been removed.
+            val envTarget = requireTarget(context, origin)
+            val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v, force = action == "update")
+            append(agent, imported.message)
+            check(imported.success) { imported.message }
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(importedVersion = imported.version ?: v))
+            }
+            verifyExecution(context, origin, envTarget, agent)
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(executionVerified = true))
+            }
+            append(agent, "$agent --version executed successfully in ${envTarget.title}.")
+            if (agent != "agy") finish(agent, 0)
+        } catch (cancelled: CancellationException) {
+            append(agent, "Cancelled")
+            finish(agent, 130)
+            throw cancelled
+        } catch (failure: Exception) {
+            append(agent, failure.message ?: "CLI operation failed")
+            finish(agent, 1)
+            return
+        }
+
+        if (agent == "agy") {
+            // Keep the job active until the activation attempt ends so the
+            // settings observer cannot reconnect an old session mid-switch.
+            var pending = true
+            try {
+                if (!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin &&
+                    RuntimeEnvironments.supportsManagedAgy(context, RuntimeEnvironments.current(context))) {
+                    RuntimeBridgeHooks.applyAgyRelease(context, origin, action == "install")
+                    pending = false
+                }
+            } catch (cancelled: CancellationException) {
+                append(agent, "Cancelled")
+                finish(agent, 130, activationPending = true)
+                throw cancelled
+            } catch (failure: Exception) {
+                append(agent, "AGY release saved; apply when idle: " + (failure.message ?: "runtime unavailable"))
+            }
+            finish(agent, 0, activationPending = pending)
+            return
+        }
+
+    }
+}
+}2\" || exit 126; exec \"${'
+            timeoutSeconds = 30)
+        check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }}1\" --version", "sh", agent),
+            timeoutSeconds = 30)
+        check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }
+    }
+
+    private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
+        try {
+            requireTarget(context, origin)
+            val v = SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
+                append(agent, line)
+            }
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(repositoryVersion = v))
+            }
+            append(agent, "CLI $v saved in the app software repository.")
+            // Recheck after download: the originating environment may have been removed.
+            val envTarget = requireTarget(context, origin)
+            val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v, force = action == "update")
+            append(agent, imported.message)
+            check(imported.success) { imported.message }
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(importedVersion = imported.version ?: v))
+            }
+            verifyExecution(context, origin, envTarget, agent)
+            synchronized(lock) {
+                _states.value = jobs + (agent to jobs.getValue(agent).copy(executionVerified = true))
+            }
+            append(agent, "$agent --version executed successfully in ${envTarget.title}.")
+            if (agent != "agy") finish(agent, 0)
+        } catch (cancelled: CancellationException) {
+            append(agent, "Cancelled")
+            finish(agent, 130)
+            throw cancelled
+        } catch (failure: Exception) {
+            append(agent, failure.message ?: "CLI operation failed")
+            finish(agent, 1)
+            return
+        }
+
+        if (agent == "agy") {
+            // Keep the job active until the activation attempt ends so the
+            // settings observer cannot reconnect an old session mid-switch.
+            var pending = true
+            try {
+                if (!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin &&
+                    RuntimeEnvironments.supportsManagedAgy(context, RuntimeEnvironments.current(context))) {
+                    RuntimeBridgeHooks.applyAgyRelease(context, origin, action == "install")
+                    pending = false
+                }
+            } catch (cancelled: CancellationException) {
+                append(agent, "Cancelled")
+                finish(agent, 130, activationPending = true)
+                throw cancelled
+            } catch (failure: Exception) {
+                append(agent, "AGY release saved; apply when idle: " + (failure.message ?: "runtime unavailable"))
+            }
+            finish(agent, 0, activationPending = pending)
+            return
+        }
+
+    }
+}
+}1\" --version"
+        val terminal = runtime.executeArgv(listOf(shell, "-c", checkAlias, "sh", agent, expectedAlias),
             timeoutSeconds = 30)
         check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }}1\" --version", "sh", agent),
             timeoutSeconds = 30)

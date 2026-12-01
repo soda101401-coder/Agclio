@@ -468,10 +468,9 @@ object SharedTools {
      */
     internal fun binding(root: File, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
         if (policy != LinuxExecPolicy.DEFAULT) return Binding(emptyList())
-        val cli = listOf("codex", "claude", "opencode", "agy").mapNotNull { id ->
-            bindCli(root, id, distro.libc)
-        }
-        if (distro.libc != RuntimeLibc.GLIBC) return Binding(cli)
+        // Agent CLIs are explicitly imported into this environment. Mounting store
+        // releases into PATH here would shadow the terminal's selected generation.
+        if (distro.libc != RuntimeLibc.GLIBC) return Binding(emptyList())
         // Resolve each selected release once for both ordinary tools and the SDK view.
         val active = SharedTool.entries.mapNotNull { tool ->
             activeRelease(root, tool)?.takeIf { tool.sdkData || compatibleTool(it, tool, distro.libc) }?.let { tool to it }
@@ -480,7 +479,7 @@ object SharedTools {
             require(':' !in release.path && '\n' !in release.path)
             Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}")
         }
-        return Binding(cli + mounts, SharedAndroidSdk.layout(root, active))
+        return Binding(mounts, SharedAndroidSdk.layout(root, active))
     }
 
     private fun compatibleTool(release: File, tool: SharedTool, libc: RuntimeLibc): Boolean = runCatching {
@@ -674,7 +673,12 @@ object SharedTools {
             val entry = managedEntry(home, toolId, resolved)
             val binary = entry?.payload ?: resolved
             val elf = runCatching { RuntimeElf.read(binary) }.getOrNull()
-            val compatible = elf == null || (abiCompatible(elf.abi, env.abi) && libcCompatible(elf, env.libc, env.supportsGlibcLoader))
+            val packageComplete = toolId != "codex" || binary.parentFile?.name != "bin" ||
+                entry == null && !binary.path.contains("/.codex/packages/standalone/") &&
+                    !binary.path.contains("/.local/share/agclio/cli/codex/") ||
+                completeCodexPackage(checkNotNull(binary.parentFile?.parentFile))
+            val compatible = packageComplete && (elf == null ||
+                (abiCompatible(elf.abi, env.abi) && libcCompatible(elf, env.libc, env.supportsGlibcLoader)))
             val version = entry?.version ?: readInstalledCliVersion(home, toolId).takeIf { rel == ".local/bin/$toolId" }
             val managed = version != null && rel == ".local/bin/$toolId"
             val displayPath = if (entry != null || (managed && toolId == "codex")) {
@@ -848,7 +852,7 @@ object SharedTools {
                 environmentTitle = env.title,
                 success = true,
                 version = existing.version,
-                message = "${env.title} 已有可用 $toolId ($label)，跳过重复安装",
+                message = "${env.title} 已有兼容安装文件 $toolId ($label)，跳过重复导入",
             )
         }
         val storeRoot = root(app)
