@@ -680,7 +680,6 @@ internal fun ChatComposerArea(
                     val permissionOptions: List<ComposerPermissionOption>
                     var permissionTitle: String? = null
                     var additionalOptions: List<ComposerOptionGroup> = emptyList()
-                    var details: List<ComposerDetail> = emptyList()
 
                     when {
                         !modelControlsReady && !(isAgyAcp && activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY) -> {
@@ -732,25 +731,6 @@ internal fun ChatComposerArea(
                                         }
                                         windows.takeIf { it.isNotEmpty() }?.let { group to it }
                                     } else emptyList()
-                                details = buildList {
-                                    if (observed != null) add(ComposerDetail("额度有效性", if (recent) "近期采集 · 非实时" else "历史快照 · 待刷新"))
-                                    report?.observedAtMs?.let { observed ->
-                                        add(ComposerDetail("额度采集时间", java.time.Instant.ofEpochMilli(observed).toString()))
-                                        add(ComposerDetail("额度来源", report.nativeSource ?: "CLI 历史快照"))
-                                    }
-                                    report?.nativeBuckets.orEmpty().forEach { bucket ->
-                                        add(ComposerDetail(bucket.group + " · " + bucket.label, bucket.detail(report?.observedAtMs, quotaNow)))
-                                    }
-                                    report?.nativeGroupNames.orEmpty().filter { group ->
-                                        report?.nativeBuckets.orEmpty().none { it.group == group }
-                                    }.forEach { add(ComposerDetail(it, "未返回额度窗口")) }
-                                    add(ComposerDetail("AI Credits 配置", when (report?.creditsEnabled) {
-                                        true -> "允许使用"
-                                        false -> "不允许使用"
-                                        null -> "未知"
-                                    }))
-                                    add(ComposerDetail("官方额度", "独立原生终端 /usage、/credits"))
-                                }
                             }
                             val effortControl = controls.options.firstOrNull { opt ->
                                 val id = opt.id.lowercase()
@@ -758,7 +738,10 @@ internal fun ChatComposerArea(
                                 "effort" in id || "thinking" in id || "reasoning" in id || "推理" in lbl
                             }
                             val workMode = controls.options.firstOrNull { opt ->
-                                opt.choices.any { it.id.equals("build", true) } && opt.choices.any { it.id.equals("plan", true) }
+                                val category = opt.category.orEmpty().lowercase()
+                                val id = opt.id.lowercase()
+                                opt != effortControl && !id.contains("permission") && !id.contains("approval") &&
+                                    (category == "mode" || opt.choices.any { it.id.equals("plan", true) || it.id.endsWith("-plan", true) })
                             }
                             workModes = workMode?.choices?.map { choice ->
                                 ComposerTierOption(choice.id, choice.label, choice.id == workMode.selectedId) {
@@ -785,7 +768,7 @@ internal fun ChatComposerArea(
                                     }
                                 )
                             }.orEmpty()
-                            permissionTitle = modeControl?.label
+                            permissionTitle = "权限"
                             permissionOptions = modeControl?.choices?.map { c ->
                                 ComposerPermissionOption(
                                     id = c.id,
@@ -798,7 +781,10 @@ internal fun ChatComposerArea(
                             }.orEmpty()
                             additionalOptions = controls.options
                                 .filterNot { it == workMode || it == effortControl || it == modeControl }
-                                .filter { it.choices.isNotEmpty() }
+                                .filter { option ->
+                                    val id = option.id.lowercase()
+                                    option.choices.isNotEmpty() && (id.contains("permission") || id.contains("approval") || id.contains("review") || id.contains("speed") || id.contains("service_tier"))
+                                }
                                 .map { option ->
                                     ComposerOptionGroup(option.label, option.choices.map { choice ->
                                         ComposerTierOption(choice.id, choice.label, choice.id == option.selectedId) {
@@ -818,8 +804,6 @@ internal fun ChatComposerArea(
                             val limits by claudeBackend.rateLimits.collectAsState()
                             val usage by viewModel.claudeChatUsage.collectAsState()
                             val providers by claudeBackend.providers.collectAsState()
-                            val cache by claudeBackend.cacheInfo.collectAsState()
-                            val fast by claudeBackend.fastModeState.collectAsState()
                             val providerId = ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(selected)
                             val custom = providerId.isNotEmpty()
                             val info = models.firstOrNull { it.value == selected }.takeUnless { custom }
@@ -852,7 +836,7 @@ internal fun ChatComposerArea(
                                         claudeBackend.setPermissionMode(value)
                                     }
                                 }
-                            if (!custom || customThinking > 0) {
+                            if (levels.isEmpty() && (!custom || customThinking > 0)) {
                                 additionalOptions = listOf(ComposerOptionGroup(
                                     title = stringResource(R.string.claude_chat_controls_thinking),
                                     options = listOf(
@@ -860,23 +844,6 @@ internal fun ChatComposerArea(
                                         ComposerTierOption("off", stringResource(R.string.agclio_ui_off), !thinking) { claudeBackend.setThinking(false) }
                                     )
                                 ))
-                            }
-                            var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                            LaunchedEffect(cache) {
-                                if (cache != null) while (true) { now = System.currentTimeMillis(); delay(30_000) }
-                            }
-                            details = buildList {
-                                if (info?.supportsFastMode == true) {
-                                    add(ComposerDetail(stringResource(R.string.claude_chat_controls_fast_mode, fast.replaceFirstChar { it.uppercase() }),
-                                        stringResource(R.string.claude_chat_controls_send_fast_in_the_chat_to_toggle)))
-                                }
-                                cache?.let { value ->
-                                    val left = value.anchorMs + value.ttlMs - now
-                                    val label = if (!value.compacted && left > 0 && value.ttlMs > 0)
-                                        stringResource(R.string.claude_chat_controls_cache_m, ((left + 59_999) / 60_000).toString())
-                                    else stringResource(R.string.claude_chat_controls_cache_cold)
-                                    add(ComposerDetail(stringResource(R.string.claude_chat_controls_prompt_cache), label))
-                                }
                             }
                             LaunchedEffect(custom) {
                                 if (!custom) viewModel.refreshClaudeChatAccount()
@@ -910,7 +877,6 @@ internal fun ChatComposerArea(
                             val efforts by codexBackend.efforts.collectAsState()
                             val effort by codexBackend.effort.collectAsState()
                             val mode by codexBackend.permissionMode.collectAsState()
-                            val effective by codexBackend.effectivePermission.collectAsState()
                             val codexSelected by codexBackend.selectedModelId.collectAsState()
                             val tierCatalog by codexBackend.nativeServiceTiers.collectAsState()
                             val tierChoice by codexBackend.nativeServiceTierChoice.collectAsState()
@@ -944,44 +910,64 @@ internal fun ChatComposerArea(
                             }?.tierId.orEmpty()
                             val speedOptions = ai.antigem.ui.codex.codexServiceTierOptions(tierCatalog[codexSelected])
                             if (currentConv != null && speedOptions.isNotEmpty()) {
-                                additionalOptions = listOf(ComposerOptionGroup("服务档位 · 下一次手动轮次",
+                                additionalOptions = listOf(ComposerOptionGroup("速度",
                                     speedOptions.map { option ->
                                         ComposerTierOption(option.id, option.name, option.id == selectedTier) {
                                             codexBackend.selectNativeServiceTier(option.id.ifBlank { null })
                                         }
                                     }))
                             }
-                            details = buildList {
-                                if (nativeNeedsReview) add(ComposerDetail("权限配置", "当前会话需重新确认"))
-                                val actual = effective?.takeIf { it.threadId == currentConv?.sessionId || it.threadId == currentConv?.id }
-                                add(ComposerDetail("最近服务端确认", actual?.let {
-                                    listOfNotNull(it.profileId, it.approvalPolicy, it.sandboxType).joinToString(" · ")
-                                } ?: "尚未返回"))
-                                if (selectedTier.isNotBlank()) speedOptions.firstOrNull { it.id == selectedTier }
-                                    ?.description?.takeIf { it.isNotBlank() }?.let { add(ComposerDetail("档位说明", it)) }
+                            permissionTitle = "权限"
+                            val policyScope = rememberCoroutineScope()
+                            var nativePolicy by remember(currentConv?.id, currentConv?.workingDirectory) {
+                                mutableStateOf<ai.antigem.data.agent.codex.CodexChatBackend.NativePolicy?>(null)
                             }
-                            permissionTitle = "权限 · 后续轮次"
-                            permissionOptions = (ai.antigem.data.agent.codex.CodexPreferences.MODES +
-                                listOfNotNull(mode.takeIf { nativeMode != null })).map { m ->
-                                val label = when (m) {
-                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_READ_ONLY -> "只读"
-                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_ASK -> "手动"
-                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_AUTO -> "自动"
-                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_FULL -> "完全授权"
-                                    else -> ai.antigem.data.agent.codex.CodexPreferences.nativeProfileId(m) ?: m
-                                }
-                                ComposerPermissionOption(
-                                    id = m,
-                                    label = label,
-                                    selected = m == mode && !nativeNeedsReview,
-                                    onSelect = {
-                                        if (ai.antigem.data.agent.codex.CodexPreferences.nativeProfileId(m) != null) {
-                                            callbacks.onSetModelPopoverOpen(false)
-                                            callbacks.onOpenCodexPermissions()
-                                        } else if (m != mode) codexBackend.setPermissionMode(m)
+                            LaunchedEffect(currentConv?.id, currentConv?.workingDirectory, codexState) {
+                                nativePolicy = codexBackend.nativePolicy().getOrNull()
+                            }
+                            val profiles = nativePolicy?.profiles
+                            permissionOptions = if (profiles != null) {
+                                profiles.filter { it.allowed }.map { profile ->
+                                    val label = when (profile.id.removePrefix(":").lowercase()) {
+                                        "read-only" -> "只读"
+                                        "default", "workspace-write" -> "默认"
+                                        "full-access", "danger-full-access" -> "完全授权"
+                                        else -> profile.id
                                     }
-                                )
-                            }
+                                    ComposerPermissionOption(
+                                        id = profile.id, label = label,
+                                        selected = nativeMode == profile.id && !nativeNeedsReview,
+                                        onSelect = {
+                                            policyScope.launch {
+                                                codexBackend.setNativePermissionProfile(profile.id).onFailure {
+                                                    showToast(it.message ?: "权限切换失败", ChatToastType.ERROR)
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            } else if (nativePolicy != null) {
+                                // Older server: reuse the supported legacy approval/sandbox contract.
+                                val prefs = ai.antigem.data.agent.codex.CodexPreferences
+                                val allowedApproval = nativePolicy?.restrictions?.get("allowedApprovalPolicies")
+                                val allowedSandbox = nativePolicy?.restrictions?.get("allowedSandboxModes")
+                                val legacy = listOf(prefs.MODE_READ_ONLY, prefs.MODE_AUTO, prefs.MODE_FULL) +
+                                    listOfNotNull(mode.takeIf { it == prefs.MODE_ASK || nativeMode != null })
+                                legacy.distinct().filter { m ->
+                                    prefs.nativeProfileId(m) == null &&
+                                        (allowedApproval == null || allowedApproval.contains("\"${prefs.approvalPolicy(m)}\"")) &&
+                                        (allowedSandbox == null || allowedSandbox.contains("\"${prefs.sandboxMode(m)}\""))
+                                }.map { m ->
+                                    val label = when (m) {
+                                        prefs.MODE_READ_ONLY -> "只读"
+                                        prefs.MODE_ASK -> "手动"
+                                        prefs.MODE_AUTO -> "默认"
+                                        prefs.MODE_FULL -> "完全授权"
+                                        else -> m
+                                    }
+                                    ComposerPermissionOption(m, label, m == mode) { codexBackend.setPermissionMode(m) }
+                                }
+                            } else emptyList()
                         }
                         isOpenCodeChat -> {
                             val ocSelected by openCodeBackend.selectedModelId.collectAsState()
@@ -1039,10 +1025,9 @@ internal fun ChatComposerArea(
                             val agyModels by viewModel.agyBackend.enabledModels.collectAsState()
                             val quotaSummary by viewModel.quotaSummary.collectAsState()
                             val hubSettings by viewModel.securityManager.globalSecuritySettings.collectAsState()
-                            val hubPermissionError by viewModel.securityManager.globalSettingsError.collectAsState()
-                            hubPermissionError?.let { details = listOf(ComposerDetail("权限设置", it)) }
-                            val policy = hubSettings?.autoExecutionPolicy.orEmpty()
-                            LaunchedEffect(Unit) { viewModel.securityManager.loadSecurityAndProjectSettings() }
+                            val hubProjects by viewModel.securityManager.projectsList.collectAsState()
+                            val project = remember(hubProjects, hubSettings, currentConv?.id) { viewModel.securityManager.projectFor(currentConv) }
+                            LaunchedEffect(currentConv?.id) { viewModel.securityManager.loadSecurityAndProjectSettings() }
                             val families = remember(agyModels) { ai.antigem.ui.models.groupModelsByBaseName(agyModels) }
                             val activeFamily = remember(families, selectedModelId) {
                                 families.firstOrNull { f -> f.variants.any { it.model.id == selectedModelId } }
@@ -1099,20 +1084,44 @@ internal fun ChatComposerArea(
                                     )
                                 }
                             } else emptyList()
-                            val isEager = policy == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
-                            val isAuto = policy == "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO"
-                            permissionTitle = "Hub 全局命令策略"
-                            permissionOptions = if (hubSettings == null) emptyList() else listOf(
-                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "手动确认", policy == "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"),
-                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "智能安全", isAuto),
-                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", "自动执行", isEager)
-                            ).map { (id, label, sel) ->
-                                ComposerPermissionOption(
-                                    id = id,
-                                    label = label,
-                                    selected = sel,
-                                    onSelect = { viewModel.securityManager.setCommandAutoExecutionPolicy(id) }
-                                )
+                            val global = hubSettings
+                            val manager = viewModel.securityManager
+                            val command = project?.autoExecutionPolicy ?: global?.autoExecutionPolicy
+                            val fileAccess = project?.fileAccessPolicy ?: global?.nonWorkspaceFileAccessPolicy
+                            val review = project?.artifactReviewMode ?: global?.artifactReviewMode
+                            val off = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
+                            val eager = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
+                            val ask = "AGENT_SETTING_POLICY_ASK"
+                            val allow = "AGENT_SETTING_POLICY_ALLOW"
+                            val inherited = project?.isInheritingGlobal == true
+                            val presets = listOf(
+                                Triple("默认", off, ask),
+                                Triple("全机", off, allow),
+                                Triple("Turbo", eager, allow)
+                            )
+                            permissionTitle = if (project != null) "权限" else "权限 · 全局"
+                            permissionOptions = if (global == null) emptyList() else buildList {
+                                project?.let { p ->
+                                    add(ComposerPermissionOption("inherit", "继承", inherited) { manager.setProjectInheritGlobal(p) })
+                                }
+                                presets.forEach { (label, auto, file) ->
+                                    add(ComposerPermissionOption(label, label, !inherited && command == auto && fileAccess == file) {
+                                        if (project != null) manager.updateProjectPreset(project, auto, file)
+                                        else manager.updateGlobalSecurityPreset(auto, file)
+                                    })
+                                }
+                            }
+                            if (global != null && review != null) {
+                                additionalOptions = listOf(ComposerOptionGroup("审阅", listOf(
+                                    "ARTIFACT_REVIEW_MODE_ALWAYS" to "询问",
+                                    "ARTIFACT_REVIEW_MODE_AUTO" to "智能",
+                                    "ARTIFACT_REVIEW_MODE_TURBO" to "自动"
+                                ).map { (id, label) ->
+                                    ComposerTierOption(id, label, review == id) {
+                                        if (project != null) manager.updateProjectReview(project, id)
+                                        else manager.updateGlobalArtifactReviewMode(id)
+                                    }
+                                }))
                             }
                             LaunchedEffect(Unit) { viewModel.refreshQuotas(force = true, showToastFeedback = false) }
                         }
@@ -1169,39 +1178,6 @@ internal fun ChatComposerArea(
                         permissionOptions = permissionOptions,
                         permissionTitle = permissionTitle,
                         additionalOptions = additionalOptions,
-                        details = details,
-                        agentExtraControls = when {
-                            agyPermissionEntry -> {
-                                {
-                                    if (isAgyAcp) ai.antigem.ui.agents.AgyAcpPermissionControl()
-                                    TextButton(onClick = {
-                                        callbacks.onSetModelPopoverOpen(false)
-                                        callbacks.onOpenAgyPermissions(isAgyAcp)
-                                    }, modifier = Modifier.fillMaxWidth()) {
-                                        Text("命令与权限设置")
-                                    }
-                                }
-                            }
-                            isCodexChat -> {
-                                {
-                                    var profilesExpanded by remember(currentConv?.id) { mutableStateOf(false) }
-                                    if (modelControlsReady) {
-                                        TextButton(onClick = { profilesExpanded = !profilesExpanded },
-                                            modifier = Modifier.fillMaxWidth()) {
-                                            Text(if (profilesExpanded) "收起官方权限配置" else "官方权限配置")
-                                        }
-                                        if (profilesExpanded) key(currentConv?.id, currentConv?.workingDirectory) {
-                                            ai.antigem.ui.codex.CodexPermissionProfilesPanel(codexBackend)
-                                        }
-                                    }
-                                    TextButton(onClick = {
-                                        callbacks.onSetModelPopoverOpen(false)
-                                        callbacks.onOpenCodexPermissions()
-                                    }, modifier = Modifier.fillMaxWidth()) { Text("权限与配置设置") }
-                                }
-                            }
-                            else -> null
-                        },
                         onOpenFullPicker = { callbacks.onOpenModelSelector() },
                         onDismiss = { callbacks.onSetModelPopoverOpen(false) },
                     )
