@@ -576,6 +576,16 @@ class OpenCodeChatBackend(
             refreshConfig()
             refreshSlashCommands()
             while (isActive) {
+                withContext(worker) {
+                    val id = attachedId
+                    val runtimeId = client.sessionRuntimeId(id)
+                    if (id != null && runtimeId != null &&
+                        (!connected || client.activeLocations().none { it.runtimeId == runtimeId })) {
+                        // Resolve the durable session owner before the event inventory
+                        // is read again. Reload reads history; it never submits a turn.
+                        reload(id)
+                    }
+                }
                 refreshSessions()
                 delay(if (_state.value == OpenCodeState.READY) 60_000 else 15_000)
                 if (_state.value != OpenCodeState.READY) refreshStatus()

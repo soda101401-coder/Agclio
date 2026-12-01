@@ -358,6 +358,14 @@ internal object RustAgyHubRuntime {
         }
     }
 
+    fun selectPort(preferred: Int): Int {
+        if (portAvailable(preferred)) return preferred
+        return ServerSocket().use {
+            it.bind(InetSocketAddress("127.0.0.1", 0))
+            it.localPort
+        }
+    }
+
     fun portAvailable(port: Int): Boolean = try {
         ServerSocket().use {
             it.reuseAddress = false

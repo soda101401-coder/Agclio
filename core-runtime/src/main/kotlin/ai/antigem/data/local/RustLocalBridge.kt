@@ -67,6 +67,7 @@ object RustLocalBridge {
                     }
                 }
 
+        @Synchronized
         internal fun publishOpenCodeEndpoint(port: Int, password: String, generation: String) {
             check(isAlive && "opencode-proxy" in capabilities)
             require(port in 1..65535 && password.isNotBlank())
@@ -83,6 +84,7 @@ object RustLocalBridge {
             }
         }
 
+        @Synchronized
         internal fun clearOpenCodeEndpoint(generation: String) {
             require(UUID.fromString(generation).toString() == generation)
             ownedOpenCodeEndpoints?.let { File(it, "$generation.json").delete() }

@@ -51,7 +51,7 @@ internal object LegacyBridgeRetirement {
     }
 
     fun stopUntrackedTermux(
-        context: Context, runtime: RuntimeEnvironment, bridgeUrl: String, hubPort: Int? = null
+        context: Context, runtime: RuntimeEnvironment, bridgeUrl: String
     ) {
         check(!AuthPreferences.isRemoteEndpoint() && runtime is RuntimeEnvironment.Termux) {
             "Untracked legacy Bridge ownership is not supported in this environment"
@@ -75,8 +75,7 @@ internal object LegacyBridgeRetirement {
         check(generation.matches(Regex("[a-f0-9]{32}")) && pid > 1 &&
             info.optString("port").toIntOrNull() == base.port &&
             info.optString("os") == "android" && !info.optBoolean("viaProxy") &&
-            File(info.getString("home")).canonicalFile == File(runtime.homePath).canonicalFile &&
-            (hubPort == null || info.optString("hubPort").toIntOrNull() == hubPort)) {
+            File(info.getString("home")).canonicalFile == File(runtime.homePath).canonicalFile) {
             "Legacy Bridge identity does not match the selected runtime"
         }
         check(AppRuntimeProcesses.find(pid) != null &&

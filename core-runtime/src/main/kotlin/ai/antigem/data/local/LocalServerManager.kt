@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ai.antigem.data.preferences.AuthPreferences
-import okhttp3.Request
 import java.io.File
 import org.json.JSONObject
 
@@ -836,7 +835,7 @@ object LocalServerManager {
                         )
                     }
                     TermuxBridgeAssets.retireVerifiedUnpackedBridge(context)
-                }
+                }.onFailure { Log.w(TAG, "Legacy Termux Bridge retirement deferred", it) }
             } else if (runtime is RuntimeEnvironment.Ubuntu && runtime.install != null) {
                 runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(context, runtime.install) }
             }
@@ -877,16 +876,6 @@ object LocalServerManager {
             Log.e(TAG, "[ServerManager] Could not start the bridge", failure)
             _status.value = LocalServerStatus.Error(failure.message ?: "桥接服务启动失败")
         }
-    }
-
-    /** False once the bridge's port refuses connections; a slow answer while it stops still counts as up. */
-    private fun bridgeStillUp(healthUrl: String): Boolean = try {
-        RuntimeBridgeHooks.fastHttpClient().newCall(Request.Builder().url(healthUrl).get().build()).execute().close()
-        true
-    } catch (_: java.net.ConnectException) {
-        false
-    } catch (_: Exception) {
-        true
     }
 
     fun stopServer() {
@@ -985,11 +974,12 @@ object LocalServerManager {
         check(agyHubPreviewPort == null)
         val uri = java.net.URI(AuthPreferences.currentHubUrl)
         check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost") && uri.port in 1..65535)
+        val port = RustAgyHubRuntime.selectPort(uri.port)
         val launchStart = android.os.SystemClock.elapsedRealtime()
         agyHubLaunchElapsedMs = launchStart
         agyHubStartupMetrics = null
         agyHubContext = context.applicationContext
-        agyHubPreviewPort = uri.port
+        agyHubPreviewPort = port
         publishAgyHubPreview(AgyHubPreviewPhase.STARTING)
         var bindAttempted = false
         try {
@@ -998,19 +988,8 @@ object LocalServerManager {
                 val cliName = RustAgyHubRuntime.cliName(context, runtime)
                 val host = ensureRustHost(context)
                 check("agy-hub-preview" in host.capabilities)
-                if (!RustAgyHubRuntime.portAvailable(uri.port)) {
-                    // One-way upgrade of an old app-managed Go owner. Do not
-                    // terminate a process based solely on its occupied Hub port.
-                    val oldUrl = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-                    LegacyBridgeRetirement.stopUntrackedTermux(context, runtime, oldUrl, uri.port)
-                    check(withTimeoutOrNull(5_000L) {
-                        while (bridgeStillUp("$oldUrl/api/health") ||
-                            !RustAgyHubRuntime.portAvailable(uri.port)) delay(250)
-                        true
-                    } == true) { "Old Go Hub or bridge has not stopped" }
-                }
                 check(localAgyEnabled(context)) { "Local Hub was disabled during startup" }
-                val plan = RustAgyHubRuntime.plan(context, runtime, cliName, uri.port)
+                val plan = RustAgyHubRuntime.plan(context, runtime, cliName, port)
                 val bindStart = android.os.SystemClock.elapsedRealtime()
                 RustAgyHubRuntime.bind(host, plan) { bindAttempted = true }.also { binding ->
                     val bindTotalMs = android.os.SystemClock.elapsedRealtime() - bindStart
@@ -1038,7 +1017,7 @@ object LocalServerManager {
             }
         } catch (failure: Exception) {
             // Release port reservation whenever no bound instance owns the port.
-            if (!bindAttempted || RustAgyHubRuntime.portAvailable(uri.port)) {
+            if (!bindAttempted || RustAgyHubRuntime.portAvailable(port)) {
                 agyHubPreviewPort = null
             }
             Log.w(TAG, "Rust Hub startup failed", failure)
