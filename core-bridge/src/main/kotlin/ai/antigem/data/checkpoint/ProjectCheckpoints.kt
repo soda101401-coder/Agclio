@@ -380,7 +380,11 @@ object ProjectCheckpoints {
     suspend fun lookup(workspaceUri: String?, keys: Collection<String>, storage: String = scope()) {
         val path = pathOf(workspaceUri) ?: return
         val s = knownSettings(storage) ?: return
-        if (!s.isOn || keys.isEmpty() || !valid(storage)) return
+        if (!valid(storage) || keys.isEmpty()) return
+        if (!s.isOn) {
+            _byKey.update { cur -> cur - keys.map { cacheKey(storage, it) }.toSet() }
+            return
+        }
         post("/lookup", mapOf("project" to path, "keys" to keys.toList()), storage = storage)
             .mapCatching { it.field<Map<String, CheckpointSummary>>("checkpoints") ?: error("Missing checkpoint lookup") }
             .onSuccess { found -> if (valid(storage)) _byKey.update { cur -> cur - keys.map { cacheKey(storage, it) }.toSet() + found.mapKeys { (key, _) -> cacheKey(storage, key) }.mapValues { (_, cp) -> cp.copy(storageScope = storage) } } }
@@ -407,9 +411,13 @@ object ProjectCheckpoints {
         post("/delete", mapOf("project" to path, "ids" to ids, "older_than_days" to olderThanDays, "all" to all, "forget" to forget), slowClient, storage)
             .mapCatching { it.field<CheckpointDeleteResult>("result") ?: error("Missing checkpoint deletion result") }
             .onSuccess {
-                if (storage != scope()) return@onSuccess
+                if (!valid(storage)) return@onSuccess
                 val gone = ids?.toSet()
-                _byKey.update { cur -> if (all || olderThanDays != null) emptyMap() else cur.filterValues { it.id !in gone.orEmpty() } }
+                // Session and settings scopes can address the same underlying HOME.
+                _byKey.update { cur -> cur.filterValues { cp ->
+                    cp.storageScope?.removePrefix("session:") != storage.removePrefix("session:") ||
+                        (!all && olderThanDays == null && cp.id !in gone.orEmpty())
+                } }
                 _changes.update { n -> n + 1 }
             }
 }
