@@ -127,7 +127,8 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                 row(CodexSettingsPage.REMOTE_CONTROL, DsRoundedIcons.Security)
             ),
             listOf(
-                row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security, codexModeLabel(mode)),
+                row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security,
+                    codexModeLabel(mode) + if (backend.nativePermissionNeedsReview()) " · 待确认" else ""),
                 row(CodexSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
                 row(CodexSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills),
@@ -394,6 +395,7 @@ fun CodexSettingsScreen(
 
         // ---- approvals for new chats
         if (page == CodexSettingsPage.PERMISSIONS) {
+            Text("选择后续轮次与新会话的默认权限；服务端实际权限见下方。", style = AntiGemDesign.typography.rowSubtitle)
             AgentModeSetting(CodexPreferences.MODES, mode, { codexModeLabel(it) },
                 { codexModeDescription(it) }, { backend.setPermissionMode(it) })
             CodexPermissionProfilesPanel(backend)

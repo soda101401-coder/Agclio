@@ -131,7 +131,8 @@ internal class ChatComposerCallbacks(
     val onSetExpandedToolRuns: (Set<String>) -> Unit,
     val onUserSentMessage: () -> Unit,
     val onOpenChatTelemetry: () -> Unit = {},
-    val onOpenAgyPermissions: (Boolean) -> Unit = {}
+    val onOpenAgyPermissions: (Boolean) -> Unit = {},
+    val onOpenCodexPermissions: () -> Unit = {}
 )
 
 /**
@@ -243,7 +244,7 @@ internal fun ChatComposerArea(
             ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp")
     val agyPermissionEntry = !isPaseoChat && currentConv?.isCloud != true &&
         (isAgyAcp || isAgyChat && primaryAgent == AgentKind.AGY)
-    val modelPanelAvailable = modelControlsReady || teamEntryAvailable || agyPermissionEntry
+    val modelPanelAvailable = modelControlsReady || teamEntryAvailable || agyPermissionEntry || isCodexChat
     val showModelEntry = modelPanelAvailable || claudeCanPickProvider
     LaunchedEffect(modelPanelAvailable, state.activeConversationKey) {
         if (!modelPanelAvailable) callbacks.onSetModelPopoverOpen(false)
@@ -885,6 +886,10 @@ internal fun ChatComposerArea(
                             val efforts by codexBackend.efforts.collectAsState()
                             val effort by codexBackend.effort.collectAsState()
                             val mode by codexBackend.permissionMode.collectAsState()
+                            val effective by codexBackend.effectivePermission.collectAsState()
+                            val codexSelected by codexBackend.selectedModelId.collectAsState()
+                            val tierCatalog by codexBackend.nativeServiceTiers.collectAsState()
+                            val tierChoice by codexBackend.nativeServiceTierChoice.collectAsState()
                             LaunchedEffect(Unit) {
                                 if (codexModels.isEmpty()) codexBackend.refreshModels()
                                 codexBackend.refreshRateLimits()
@@ -906,6 +911,29 @@ internal fun ChatComposerArea(
                                 )
                             }
                             val nativeMode = ai.antigem.data.agent.codex.CodexPreferences.nativeProfileId(mode)
+                            val nativeNeedsReview = nativeMode != null && codexBackend.nativePermissionNeedsReview()
+                            val selectedTier = tierChoice?.takeIf {
+                                it.conversationId == currentConv?.id && it.modelId == codexSelected
+                            }?.tierId.orEmpty()
+                            val speedOptions = ai.antigem.ui.codex.codexServiceTierOptions(tierCatalog[codexSelected])
+                            if (currentConv != null && speedOptions.isNotEmpty()) {
+                                additionalOptions = listOf(ComposerOptionGroup("服务档位 · 下一次手动轮次",
+                                    speedOptions.map { option ->
+                                        ComposerTierOption(option.id, option.name, option.id == selectedTier) {
+                                            codexBackend.selectNativeServiceTier(option.id.ifBlank { null })
+                                        }
+                                    }))
+                            }
+                            details = buildList {
+                                if (nativeNeedsReview) add(ComposerDetail("权限配置", "当前会话需重新确认"))
+                                val actual = effective?.takeIf { it.threadId == currentConv?.sessionId || it.threadId == currentConv?.id }
+                                add(ComposerDetail("最近服务端确认", actual?.let {
+                                    listOfNotNull(it.profileId, it.approvalPolicy, it.sandboxType).joinToString(" · ")
+                                } ?: "尚未返回"))
+                                if (selectedTier.isNotBlank()) speedOptions.firstOrNull { it.id == selectedTier }
+                                    ?.description?.takeIf { it.isNotBlank() }?.let { add(ComposerDetail("档位说明", it)) }
+                            }
+                            permissionTitle = "权限 · 后续轮次"
                             permissionOptions = (ai.antigem.data.agent.codex.CodexPreferences.MODES +
                                 listOfNotNull(mode.takeIf { nativeMode != null })).map { m ->
                                 val label = when (m) {
@@ -918,8 +946,13 @@ internal fun ChatComposerArea(
                                 ComposerPermissionOption(
                                     id = m,
                                     label = label,
-                                    selected = m == mode,
-                                    onSelect = { if (m != mode) codexBackend.setPermissionMode(m) }
+                                    selected = m == mode && !nativeNeedsReview,
+                                    onSelect = {
+                                        if (ai.antigem.data.agent.codex.CodexPreferences.nativeProfileId(m) != null) {
+                                            callbacks.onSetModelPopoverOpen(false)
+                                            callbacks.onOpenCodexPermissions()
+                                        } else if (m != mode) codexBackend.setPermissionMode(m)
+                                    }
                                 )
                             }
                         }
@@ -1109,17 +1142,52 @@ internal fun ChatComposerArea(
                         permissionTitle = permissionTitle,
                         additionalOptions = additionalOptions,
                         details = details,
-                        agyPermissionContent = if (agyPermissionEntry) {
-                            {
-                                if (isAgyAcp) ai.antigem.ui.agents.AgyAcpPermissionControl()
-                                TextButton(onClick = {
-                                    callbacks.onSetModelPopoverOpen(false)
-                                    callbacks.onOpenAgyPermissions(isAgyAcp)
-                                }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("命令与权限设置")
+                        agentExtraControls = when {
+                            agyPermissionEntry -> {
+                                {
+                                    if (isAgyAcp) ai.antigem.ui.agents.AgyAcpPermissionControl()
+                                    TextButton(onClick = {
+                                        callbacks.onSetModelPopoverOpen(false)
+                                        callbacks.onOpenAgyPermissions(isAgyAcp)
+                                    }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("命令与权限设置")
+                                    }
                                 }
                             }
-                        } else null,
+                            isCodexChat -> {
+                                {
+                                    var profilesExpanded by remember(currentConv?.id) { mutableStateOf(false) }
+                                    if (modelControlsReady) {
+                                        TextButton(onClick = { profilesExpanded = !profilesExpanded },
+                                            modifier = Modifier.fillMaxWidth()) {
+                                            Text(if (profilesExpanded) "收起官方权限配置" else "官方权限配置")
+                                        }
+                                        if (profilesExpanded) key(currentConv?.id, currentConv?.workingDirectory) {
+                                            ai.antigem.ui.codex.CodexPermissionProfilesPanel(codexBackend)
+                                        }
+                                    }
+                                    TextButton(onClick = {
+                                        callbacks.onSetModelPopoverOpen(false)
+                                        callbacks.onOpenCodexPermissions()
+                                    }, modifier = Modifier.fillMaxWidth()) { Text("权限与配置设置") }
+                                    if (modelControlsReady && currentConv?.sessionId?.isNotBlank() == true) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                            listOf(
+                                                "持续目标" to ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL,
+                                                "后台终端" to ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS,
+                                                "子 Agent" to ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.SUBAGENTS
+                                            ).forEach { (label, command) ->
+                                                TextButton(onClick = {
+                                                    callbacks.onSetModelPopoverOpen(false)
+                                                    callbacks.handleCodexCommand(command)
+                                                }, modifier = Modifier.weight(1f)) { Text(label, maxLines = 1) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            else -> null
+                        },
                         onOpenFullPicker = { callbacks.onOpenModelSelector() },
                         onDismiss = { callbacks.onSetModelPopoverOpen(false) },
                     )

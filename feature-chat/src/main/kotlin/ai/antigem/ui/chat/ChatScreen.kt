@@ -1547,6 +1547,11 @@ fun ChatScreen(
             requestedAgyPermissionProtocol = useAcp
             requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.COMMANDS
             showSettingsDialog = true
+        },
+        onOpenCodexPermissions = {
+            requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE
+            codexSettingsPage = ai.antigem.ui.codex.CodexSettingsPage.PERMISSIONS
+            showSettingsDialog = true
         }
     )
     CompositionLocalProvider(

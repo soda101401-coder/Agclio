@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
+fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
     val scope = rememberCoroutineScope()
     val mode by backend.permissionMode.collectAsState()
     val selected = CodexPreferences.nativeProfileId(mode)

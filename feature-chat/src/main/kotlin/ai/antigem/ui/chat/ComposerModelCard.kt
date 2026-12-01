@@ -108,7 +108,7 @@ internal fun ComposerModelCardPopover(
     details: List<ComposerDetail> = emptyList(),
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
-    agyPermissionContent: (@Composable () -> Unit)? = null,
+    agentExtraControls: (@Composable () -> Unit)? = null,
 ) {
     var exit by remember { mutableStateOf<PopoverExit?>(null) }
     val reducedMotion = AntiGemDesign.reducedMotion
@@ -275,10 +275,10 @@ internal fun ComposerModelCardPopover(
                             compactPermissionLabels = true
                         )
                     }
-                    if (agyPermissionContent != null) {
+                    if (agentExtraControls != null) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-                            agyPermissionContent()
+                            agentExtraControls()
                         }
                     }
                     if (details.isNotEmpty()) {
