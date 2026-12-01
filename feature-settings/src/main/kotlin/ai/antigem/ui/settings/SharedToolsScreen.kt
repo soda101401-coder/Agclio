@@ -209,15 +209,17 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     busy && downloadedBytes != null -> stringResource(R.string.shared_tools_downloaded,
                         Formatter.formatFileSize(context, downloadedBytes))
                     busy -> stringResource(R.string.shared_tools_working)
+                    envTool?.installed == true && envTool.compatible ->
+                        envTool.version?.let { "环境：$it" } ?: "环境已装"
                     inventoryResult?.isFailure == true -> "—"
                     inventory == null -> stringResource(R.string.shared_tools_loading)
-                    version != null -> version
-                    envTool?.installed == true -> "环境已装"
+                    version != null -> "仓库：$version"
                     info?.releases?.isNotEmpty() == true -> stringResource(R.string.shared_tools_disabled)
                     else -> stringResource(R.string.shared_tools_not_installed)
                 }
                 val rowSubtitle = if (envTool?.installed == true && !envTool.path.isNullOrBlank()) {
-                    "${tool.source} · 当前环境：${envTool.path}"
+                    "${tool.source} · 当前环境：${envTool.path}" +
+                        (version?.let { " · 仓库：$it" } ?: "")
                 } else {
                     tool.source
                 }
