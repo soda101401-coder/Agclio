@@ -2,8 +2,8 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.ui.designsystem.DsGroupedCard
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -67,8 +67,8 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, compacting: Boolean = fal
     val textWidth = remember(verbs, compactingWord) { (verbs + compactingWord).maxOf { it.length } + 3 }
     // The glyph and word share the same quiet neutral foreground.
     val textColor = agentThinkingForeground()
-    val glyphStyle = remember(textColor) { TextStyle(color = textColor, fontSize = 21.sp, fontFamily = FontFamily.Monospace) }
-    val wordStyle = remember(textColor) { TextStyle(color = textColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+    val glyphStyle = remember(textColor) { TextStyle(color = textColor, fontSize = 16.sp, fontFamily = FontFamily.Monospace) }
+    val wordStyle = remember(textColor) { TextStyle(color = textColor, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
     val density = LocalDensity.current
 
     // measured once: every glyph, and the widest text the row can show
@@ -92,10 +92,10 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, compacting: Boolean = fal
         WordDecoder(shown, compacting, verbs, compactingWord, textWidth)
     }
 
-    DsGroupedCard(modifier = modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
+    Box(modifier = modifier.padding(horizontal = 16.dp)) {
         Canvas(
             Modifier
-                .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm)
+                .padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xxs)
                 .size(with(density) { (glyphBox + gapPx + wordWidth).toDp() }, with(density) { heightPx.toDp() })
                 .graphicsLayer()
         ) {
