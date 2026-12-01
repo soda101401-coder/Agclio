@@ -31,6 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okio.ByteString
 import okio.ByteString.Companion.decodeBase64
 
@@ -46,6 +48,8 @@ class AgyProjectService {
         val pluginName: String? = null,
         val content: String = ""
     )
+
+    private val settingsWriteMutex = Mutex()
 
     companion object {
         private const val TAG = "AgyProjectService"
@@ -142,17 +146,20 @@ class AgyProjectService {
                 } ?: return@withContext Result.failure(Exception("JetboxSubscribeToState timeout"))
 
                 val userSettings = update.user_config?.user_settings ?: update.state?.user_settings
+                    ?: return@withContext Result.failure(IllegalStateException("AGY Hub 未返回用户设置"))
 
-                val autoExec = userSettings?.auto_execution_policy?.name ?: "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
-                val fileAccess = if (userSettings?.allow_agent_access_non_workspace_files == true) {
+                val autoExec = userSettings.auto_execution_policy.name
+                val fileAccess = userSettings.non_workspace_file_access_policy.name.takeUnless {
+                    it == "AGENT_SETTING_POLICY_UNSPECIFIED"
+                } ?: if (userSettings.allow_agent_access_non_workspace_files) {
                     "AGENT_SETTING_POLICY_ALLOW"
                 } else {
                     "AGENT_SETTING_POLICY_ASK"
                 }
-                val artifactReview = userSettings?.artifact_review_mode?.name ?: "ARTIFACT_REVIEW_MODE_ALWAYS"
-                val sandbox = userSettings?.enable_terminal_sandbox ?: false
+                val artifactReview = userSettings.artifact_review_mode.name
+                val sandbox = userSettings.enable_terminal_sandbox
 
-                val grants = userSettings?.global_permission_grants
+                val grants = userSettings.global_permission_grants
                 val allowList = grants?.allow ?: emptyList()
                 val denyList = grants?.deny ?: emptyList()
                 val askList = grants?.ask ?: emptyList()
@@ -189,31 +196,40 @@ class AgyProjectService {
         globalPermissionGrants: GlobalPermissionGrants? = null,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val autoExecEnum = autoExecutionPolicy?.let { safeValueOf<CascadeCommandsAutoExecution>(it) }
-        val artifactReviewEnum = artifactReviewMode?.let { safeValueOf<ArtifactReviewMode>(it) }
-        val allowNonWorkspace = nonWorkspaceFileAccessPolicy?.let { it == "AGENT_SETTING_POLICY_ALLOW" }
-
-        val grantsConfig = globalPermissionGrants?.let {
-            PermissionGrantsConfig(
-                allow = it.allow,
-                deny = it.deny,
-                ask = it.ask
-            )
+        settingsWriteMutex.withLock {
+            try {
+                val update = withTimeoutOrNull(5000L) {
+                    boundAgyHubStream(hubUrl, JetboxSubscribeToStateRequest()) { it.JetboxSubscribeToState() }.firstOrNull()
+                } ?: error("AGY Hub 未返回用户设置")
+                val current = update.user_config?.user_settings ?: update.state?.user_settings
+                    ?: error("AGY Hub 未返回用户设置")
+                val autoExec = autoExecutionPolicy?.let { enumValueOf<CascadeCommandsAutoExecution>(it) }
+                val review = artifactReviewMode?.let { enumValueOf<ArtifactReviewMode>(it) }
+                val fileAccess = nonWorkspaceFileAccessPolicy?.let { enumValueOf<AgentSettingPolicy>(it) }
+                val grants = globalPermissionGrants?.let {
+                    (current.global_permission_grants ?: PermissionGrantsConfig()).copy(
+                        allow = it.allow, deny = it.deny, ask = it.ask
+                    )
+                }
+                val updated = current.copy(
+                    auto_execution_policy = autoExec ?: current.auto_execution_policy,
+                    artifact_review_mode = review ?: current.artifact_review_mode,
+                    non_workspace_file_access_policy = fileAccess ?: current.non_workspace_file_access_policy,
+                    allow_agent_access_non_workspace_files = fileAccess?.let { it == AgentSettingPolicy.AGENT_SETTING_POLICY_ALLOW }
+                        ?: current.allow_agent_access_non_workspace_files,
+                    enable_terminal_sandbox = enableTerminalSandbox ?: current.enable_terminal_sandbox,
+                    global_permission_grants = grants ?: current.global_permission_grants
+                )
+                val req = JetboxWriteStateRequest(
+                    user_config = (update.user_config ?: UserConfig()).copy(user_settings = updated)
+                )
+                withAgyHubAccount(hubUrl) { it.JetboxWriteState().execute(req); Unit }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
         }
-
-        val userSettings = JetboxState_UserSettings(
-            auto_execution_policy = autoExecEnum
-                ?: CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED,
-            artifact_review_mode = artifactReviewEnum ?: ArtifactReviewMode.ARTIFACT_REVIEW_MODE_UNSPECIFIED,
-            allow_agent_access_non_workspace_files = allowNonWorkspace ?: false,
-            enable_terminal_sandbox = enableTerminalSandbox ?: false,
-            global_permission_grants = grantsConfig
-        )
-
-        val req = JetboxWriteStateRequest(
-            user_config = UserConfig(user_settings = userSettings)
-        )
-        withAgyHubAccount(hubUrl) { it.JetboxWriteState().execute(req); Unit }
     }
 
     /**
@@ -255,7 +271,8 @@ class AgyProjectService {
                         fileAccessPolicy = fileAccess,
                         artifactReviewMode = artifactReview,
                         sandboxMode = sandbox,
-                        isInheritingGlobal = isInheriting
+                        isInheritingGlobal = isInheriting,
+                        conversationIds = p.project_conversations?.conversations.orEmpty().map { it.conversation_id }.toSet()
                     )
                 }
 
@@ -282,39 +299,34 @@ class AgyProjectService {
         inheritGlobal: Boolean = false,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val autoExecEnum = autoExecutionPolicy?.let { safeValueOf<CascadeCommandsAutoExecution>(it) }
-        val fileAccessEnum = fileAccessPolicy?.let { safeValueOf<AgentSettingPolicy>(it) }
-        val artifactReviewEnum = artifactReviewMode?.let { safeValueOf<ArtifactReviewMode>(it) }
-
-        val resList = folderUris.map { f ->
-            val norm = if (f.startsWith("file://")) f else "file://$f"
-            Resource(folder_uri = norm)
-        }
-
-        val projectSettings = if (inheritGlobal) {
-            null
-        } else {
-            ProjectSettings(
-                auto_execution_policy = autoExecEnum
-                    ?: CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED,
-                file_access_policy = fileAccessEnum ?: AgentSettingPolicy.AGENT_SETTING_POLICY_UNSPECIFIED,
-                artifact_review_mode = artifactReviewEnum ?: ArtifactReviewMode.ARTIFACT_REVIEW_MODE_UNSPECIFIED,
-                sandbox_mode = sandboxMode ?: false
+        // Read the registered project before patching: preserve resources, grants and unrelated settings.
+        withAgyHubAccount(hubUrl) { client ->
+            val current = client.ReadProjects().execute(ReadProjectsRequest(ids = listOf(projectId))).projects
+                .firstOrNull { it.id == projectId }
+            val project = current ?: Project(id = projectId, name = projectName)
+            val old = project.settings
+            val changed = autoExecutionPolicy != null || fileAccessPolicy != null || artifactReviewMode != null || sandboxMode != null
+            val settings = when {
+                inheritGlobal -> null
+                !changed -> old
+                else -> (old ?: ProjectSettings()).copy(
+                    auto_execution_policy = autoExecutionPolicy?.let { enumValueOf<CascadeCommandsAutoExecution>(it) }
+                        ?: old?.auto_execution_policy ?: CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED,
+                    file_access_policy = fileAccessPolicy?.let { enumValueOf<AgentSettingPolicy>(it) }
+                        ?: old?.file_access_policy ?: AgentSettingPolicy.AGENT_SETTING_POLICY_UNSPECIFIED,
+                    artifact_review_mode = artifactReviewMode?.let { enumValueOf<ArtifactReviewMode>(it) }
+                        ?: old?.artifact_review_mode ?: ArtifactReviewMode.ARTIFACT_REVIEW_MODE_UNSPECIFIED,
+                    sandbox_mode = sandboxMode ?: old?.sandbox_mode ?: false
+                )
+            }
+            val resources = if (folderUris.isEmpty()) project.project_resources else Resources(
+                resources = folderUris.map { f -> Resource(folder_uri = if (f.startsWith("file://")) f else "file://$f") }
             )
+            client.UpdateProject().execute(UpdateProjectRequest(project = project.copy(
+                name = projectName.ifBlank { project.name }, project_resources = resources, settings = settings
+            )))
+            Unit
         }
-
-        val project = Project(
-            id = projectId,
-            name = projectName,
-            project_resources = if (resList.isNotEmpty()) Resources(resources = resList) else null,
-            permission_grants = PermissionGrants(
-                permission_grants = PermissionGrantsConfig(allow = listOf("read_url(example.com)"))
-            ),
-            settings = projectSettings
-        )
-
-        val req = UpdateProjectRequest(project = project)
-        withAgyHubAccount(hubUrl) { it.UpdateProject().execute(req); Unit }
     }
 
     private inline fun <reified T : Enum<T>> safeValueOf(name: String): T? =
