@@ -193,7 +193,7 @@ fun CheckpointRestoreSheet(
                             if (state !is SheetState.Ready || agentBusy) return@DsActionPair
                             val chosen = if (latestChatRestore == null) RestoreMode.FILES else mode
                             if (chosen.files && (otherRunningChats > 0 || (!chosen.chat && pv.files.isEmpty()))) return@DsActionPair
-                            if (boundStorage != ProjectCheckpoints.storageScope()) {
+                            if (!ai.antigem.data.local.RustPublicServices.isPersistenceScopeCurrent(boundStorage)) {
                                 state = SheetState.Failed("检查点所属环境已切换，请重新打开。")
                                 return@DsActionPair
                             }
@@ -207,7 +207,7 @@ fun CheckpointRestoreSheet(
                                 ProjectCheckpoints.restore(projectPath, checkpoint.id, boundStorage).fold(
                                     onSuccess = { res ->
                                         val chatRestore = latestChatRestore.takeIf {
-                                            chosen.chat && res.errors.isEmpty() && boundStorage == ProjectCheckpoints.storageScope()
+                                            chosen.chat && res.errors.isEmpty() && ai.antigem.data.local.RustPublicServices.isPersistenceScopeCurrent(boundStorage)
                                         }
                                         chatRestore?.invoke()
                                         // Partial file restore never implies successful chat rollback.
@@ -475,7 +475,7 @@ private fun DoneBody(
             primaryLabel = stringResource(R.string.browser_screen_done),
             secondaryEnabled = canUndo,
             onSecondary = {
-                if (storage != ProjectCheckpoints.storageScope()) {
+                if (!ai.antigem.data.local.RustPublicServices.isPersistenceScopeCurrent(storage)) {
                     onUndoFailed("检查点所属环境已切换，请重新打开。")
                     return@DsActionPair
                 }
