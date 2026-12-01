@@ -159,6 +159,8 @@ internal fun ChatComposerArea(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var workspaceExpanded by remember { mutableStateOf(false) }
+    val workspaceTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    workspaceTransition.targetState = workspaceExpanded
     LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning) {
         workspaceExpanded = false
     }
@@ -530,7 +532,7 @@ internal fun ChatComposerArea(
                                         }
                                     }
                                 }
-                                if (workspaceExpanded) {
+                                if (workspaceExpanded || workspaceTransition.currentState || !workspaceTransition.isIdle) {
                                     androidx.compose.ui.window.Dialog(
                                         onDismissRequest = { workspaceExpanded = false },
                                         properties = androidx.compose.ui.window.DialogProperties(
@@ -547,13 +549,23 @@ internal fun ChatComposerArea(
                                             Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            ai.antigem.ui.designsystem.DsFloatingPopover(
-                                                modifier = Modifier.width(panelWidth).heightIn(max = panelHeight),
-                                                contentPadding = PaddingValues(0.dp),
-                                                cornerRadius = AntiGemDesign.radii.composer,
-                                                backdrop = true
+                                            AnimatedVisibility(
+                                                visibleState = workspaceTransition,
+                                                enter = AppMotion.Transitions.popoverEnter(
+                                                    reducedMotion, androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                                                ),
+                                                exit = AppMotion.Transitions.popoverExit(
+                                                    reducedMotion, androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                                                )
                                             ) {
-                                                workspacePicker { workspaceExpanded = false }
+                                                ai.antigem.ui.designsystem.DsFloatingPopover(
+                                                    modifier = Modifier.width(panelWidth).heightIn(max = panelHeight),
+                                                    contentPadding = PaddingValues(0.dp),
+                                                    cornerRadius = AntiGemDesign.radii.composer,
+                                                    backdrop = true
+                                                ) {
+                                                    workspacePicker { workspaceExpanded = false }
+                                                }
                                             }
                                         }
                                     }
