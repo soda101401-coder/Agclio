@@ -89,7 +89,7 @@ object LocalCliJobs {
                 SharedTools.selectPortableCli(app, agent, version)
                 val outcome = SharedTools.importCliToEnvironment(app, agent, envTarget, requestedVersion = version, force = true)
                 check(outcome.success) { outcome.message }
-                verifyExecution(app, origin, envTarget, agent, version)
+                verifyExecution(app, origin, agent, version)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -224,14 +224,13 @@ object LocalCliJobs {
     }
 
     private suspend fun verifyExecution(
-        context: Context, origin: RuntimeEnvironmentIdentity, target: SharedTools.EnvironmentTarget, agent: String,
-        expectedVersion: String
+        context: Context, origin: RuntimeEnvironmentIdentity, agent: String, expectedVersion: String
     ) {
         val bound = checkNotNull(RuntimeEnvironments.byId(context, origin.id)) { "目标运行环境已失效" }
         check(bound.identity == origin && bound.isInstalled) { "目标运行环境已失效" }
         val runtime = RuntimeEnvironments.requireRustStdio(bound)
         check(runtime.supportsStdio) { "目标运行环境不支持受监管执行" }
-        val installed = SharedTools.inspectEnvironmentCli(context, target, agent)
+        val installed = SharedTools.inspectEnvironmentCli(context, requireTarget(context, origin), agent)
         val path = installed.path
         check(installed.installed && installed.compatible && !path.isNullOrBlank() &&
             installed.version == expectedVersion) { "导入后未找到预期版本的兼容 CLI" }
@@ -267,7 +266,7 @@ object LocalCliJobs {
             synchronized(lock) {
                 _states.value = jobs + (agent to jobs.getValue(agent).copy(importedVersion = imported.version ?: v))
             }
-            verifyExecution(context, origin, envTarget, agent, v)
+            verifyExecution(context, origin, agent, v)
             synchronized(lock) {
                 _states.value = jobs + (agent to jobs.getValue(agent).copy(executionVerified = true))
             }
