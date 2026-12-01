@@ -1011,39 +1011,54 @@ class ClaudeChatBackend(
             ?: defaultWorkspaceUri().removePrefix("file://").takeIf { it.startsWith("/") }
 
     /** The folder the commands on show were read in; the latest request (an older answer arriving late is dropped). */
-    @Volatile private var infoCwd: String? = null
+    private data class InfoScope(val cwd: String?, val sessionId: String?, val runtimeId: String?, val endpoint: String)
+    @Volatile private var infoScope: InfoScope? = null
     private val infoRequests = java.util.concurrent.atomic.AtomicInteger()
 
-    /** The "/" menu follows the open chat's project: reads its commands and skills when the project is another one. */
+    private fun currentInfoScope(): InfoScope {
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE }
+        val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+        val session = conv?.id?.takeIf { isOnDisk(it) || (attachedId == it && processLive) }
+        val runtime = if (!remote && session == null)
+            ai.antigem.data.local.RuntimeEnvironments.current(application).id else null
+        return InfoScope(slashCwd(), session, runtime,
+            if (remote) ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl else "local")
+    }
+
+    /** The "/" menu follows the open chat's project and execution environment. */
     fun refreshInfoForChat() {
-        if (slashCwd() != infoCwd) refreshInfo(force = false)
+        if (currentInfoScope() != infoScope) refreshInfo(force = false)
     }
 
     fun refreshInfo(force: Boolean = true) {
-        val cwd = slashCwd()
+        val scope = currentInfoScope()
         val request = infoRequests.incrementAndGet()
         backendScope.launch {
             _isRefreshingModels.value = true
-            client.info(refresh = force, cwd = cwd)
+            client.info(refresh = force, cwd = scope.cwd, sessionId = scope.sessionId,
+                targetRuntimeId = scope.runtimeId)
                 .onSuccess { resp ->
                     val info = resp.info
-                    if (request != infoRequests.get()) return@onSuccess
+                    if (request != infoRequests.get() || currentInfoScope() != scope) return@onSuccess
                     if (resp.success && info != null) {
-                        infoCwd = cwd
+                        infoScope = scope
                         applyInfo(info)
-                        prefs.saveInfo(info)
+                        if (scope.sessionId == null) prefs.saveInfo(info)
                         _modelsError.value = null
                         resp.default_mode?.let { mode ->
                             defaultPermissionMode = mode
-                            prefs.saveDefaultMode(mode)
+                            if (scope.sessionId == null) prefs.saveDefaultMode(mode)
                             if (!processLive && !modeTouched) _permissionMode.value = mode
                         }
                     } else {
                         _modelsError.value = resp.error ?: "Claude Code 没有返回模型列表"
                     }
                 }
-                .onFailure { _modelsError.value = it.message ?: "无法连接本地服务" }
-            _isRefreshingModels.value = false
+                .onFailure {
+                    if (request == infoRequests.get() && currentInfoScope() == scope)
+                        _modelsError.value = it.message ?: "无法连接本地服务"
+                }
+            if (request == infoRequests.get()) _isRefreshingModels.value = false
         }
     }
 

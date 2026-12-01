@@ -805,12 +805,18 @@ object RustClaudeRuntime {
      * read has been selected, transport errors are propagated, never silently
      * retried on Go. All calls use the authenticated current host.
      */
-    suspend fun read(operation: String, cwd: String? = null): String? = withContext(Dispatchers.IO) {
+    suspend fun read(operation: String, cwd: String? = null, sessionId: String? = null,
+        targetRuntimeId: String? = null): String? = withContext(Dispatchers.IO) {
         require(operation in setOf("status", "info", "usage", "mcp", "settings"))
         val context = app ?: return@withContext null
-        if (selected(context) == null) return@withContext null
+        if (AuthPreferences.isRemoteEndpoint()) return@withContext null
+        val origin = if (sessionId != null) sessionRuntime(context, sessionId)
+            ?: error("Claude 会话所属运行环境尚未确认，请刷新会话列表。")
+            else selected(context, targetRuntimeId) ?: return@withContext null
         gate.withLock {
-            val runtime = selected(context) ?: return@withLock null
+            val runtime = selected(context, origin.id) ?: error("Claude 运行环境不可用。")
+            fun stillRuntime(): Boolean =
+                selected(context, if (sessionId != null || targetRuntimeId != null) origin.id else null)?.identity == runtime.identity
             if (runtime is RuntimeEnvironment.IndependentLinux) {
                 if (operation != "status") {
                     val use = LinuxEnvironmentLease.use(context, runtime.distro)
@@ -832,7 +838,7 @@ object RustClaudeRuntime {
                             val mode = settings.optJSONObject("settings")?.optJSONObject("permissions")?.optString("defaultMode")
                             result.put("default_mode", mode?.takeIf { it.isNotBlank() && it != "bypassPermissions" } ?: "auto")
                         }
-                        check(selected(context)?.identity == runtime.identity && LocalServerManager.isCurrentRustHost(host))
+                        check(stillRuntime() && LocalServerManager.isCurrentRustHost(host))
                         return@withLock result.toString()
                     } finally { use.close() }
                 }
@@ -843,7 +849,7 @@ object RustClaudeRuntime {
                 check(version.exitCode == 0) { "Claude version probe failed." }
                 val auth = runtime.executeArgv(listOf(executable, "auth", "status"), timeoutSeconds = 20)
                 check(auth.exitCode in setOf(0, 1)) { "Claude authentication status failed." }
-                check(selected(context)?.identity == runtime.identity)
+                check(stillRuntime())
                 return@withLock JSONObject().put("success", true).put("installed", true)
                     .put("version", version.output.trim()).put("bin_path", executable).put("auth", JSONObject(auth.output)).toString()
             }
@@ -851,7 +857,7 @@ object RustClaudeRuntime {
             val host = LocalServerManager.ensureRustHost(context)
             check("claude-stream-preview" in host.capabilities) { "Rust Claude management is unavailable in this host." }
             fun stillSelected() {
-                check(selected(context)?.identity == runtime.identity &&
+                check(stillRuntime() &&
                     LocalServerManager.isCurrentRustHost(host)) { "Claude runtime or host changed; refresh." }
             }
             stillSelected()

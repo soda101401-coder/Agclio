@@ -96,10 +96,11 @@ class ClaudeBridgeClient(
         }
     }
 
-    private suspend inline fun <reified T> rustRead(operation: String, cwd: String? = null): Result<T>? {
+    private suspend inline fun <reified T> rustRead(operation: String, cwd: String? = null,
+        sessionId: String? = null, targetRuntimeId: String? = null): Result<T>? {
         return try {
             if (AuthPreferences.isRemoteEndpoint()) return null
-            val raw = RustClaudeRuntime.read(operation, cwd) ?: error("Claude 目标运行环境不可用。")
+            val raw = RustClaudeRuntime.read(operation, cwd, sessionId, targetRuntimeId) ?: error("Claude 目标运行环境不可用。")
             Result.success(ClaudeJson.decodeFromString<T>(raw))
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -113,8 +114,9 @@ class ClaudeBridgeClient(
             ?: call(Request.Builder().url(url("/status")).get().build(), slowClient)
 
     /** Models, commands and skills; [cwd]: the project whose own skills and commands to include (default: the home folder). */
-    suspend fun info(refresh: Boolean = false, cwd: String? = null): Result<ClaudeInfoResponse> {
-        rustRead<ClaudeInfoResponse>("info", cwd)?.let { return it }
+    suspend fun info(refresh: Boolean = false, cwd: String? = null, sessionId: String? = null,
+        targetRuntimeId: String? = null): Result<ClaudeInfoResponse> {
+        rustRead<ClaudeInfoResponse>("info", cwd, sessionId, targetRuntimeId)?.let { return it }
         val q = listOfNotNull(
             if (refresh) "refresh=1" else null,
             cwd?.takeIf { it.isNotBlank() }?.let { "cwd=" + java.net.URLEncoder.encode(it, "UTF-8") }
