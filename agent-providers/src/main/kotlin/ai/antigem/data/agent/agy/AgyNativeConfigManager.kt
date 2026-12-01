@@ -106,7 +106,7 @@ class AgyNativeConfigManager(context: Context) {
     private fun verify(runtime: RuntimeEnvironment, requireSelection: Boolean = true) {
         val current = if (requireSelection) RuntimeEnvironments.current(app) else RuntimeEnvironments.byId(app, runtime.id)
         check(!AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint() &&
-            current?.identity == runtime.identity && current.isInstalled) {
+            current != null && current.identity == runtime.identity && current.isInstalled) {
             "运行环境已切换，请刷新配置。"
         }
     }
