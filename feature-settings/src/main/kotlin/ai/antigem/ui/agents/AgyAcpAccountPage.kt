@@ -13,6 +13,7 @@ import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsSubPage
+import ai.antigem.ui.settings.AutoOpenAgentSignIn
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -53,6 +54,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     var operation by remember { mutableStateOf<Job?>(null) }
     var busy by remember { mutableStateOf(false) }
     var signingIn by remember { mutableStateOf(false) }
+    var loginAttempt by remember { mutableStateOf<String?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var historyResult by remember(runtime.id, account?.email) { mutableStateOf<String?>(null) }
     var terminal by remember { mutableStateOf<LocalPtySession?>(null) }
@@ -62,11 +64,13 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     var releases by remember(runtime.id) { mutableStateOf<SharedToolInventory?>(null) }
     var confirmVersion by remember(runtime.id) { mutableStateOf<String?>(null) }
     var showQuotaTerminal by remember { mutableStateOf(false) }
+    AutoOpenAgentSignIn(loginAttempt, loginUrl, enabled = signingIn)
 
     fun run(login: Boolean = false, action: suspend () -> Unit) {
         if (busy || terminal != null || installing) return
         busy = true
         signingIn = login
+        loginAttempt = if (login) UUID.randomUUID().toString() else null
         failure = null
         val runtimeId = runtime.id
         operation = scope.launch {
@@ -78,13 +82,17 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 account = null
-                failure = if (login) "登录未完成。可以重试，或使用终端验证码登录。"
-                    else "无法确认 AGY 状态，请检查当前运行环境、CLI 版本和网络。"
+                failure = when {
+                    login && error.cause is kotlinx.coroutines.TimeoutCancellationException -> "AGY 授权等待超时，请重新登录或使用终端验证码登录。"
+                    login -> "登录未完成。可以重试，或使用终端验证码登录。"
+                    else -> "无法确认 AGY 状态，请检查当前运行环境、CLI 版本和网络。"
+                }
             } finally {
                 busy = false
                 signingIn = false
+                loginAttempt = null
             }
         }
     }
