@@ -175,8 +175,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     )
                 } else {
                     DsSettingsRow(title = stringResource(R.string.paseo_local_service_source),
-                        subtitle = "@getpaseo/cli", showChevron = true,
-                        onClick = { uriHandler.openUri("https://www.npmjs.com/package/@getpaseo/cli") })
+                        subtitle = "getpaseo/paseo · GitHub Releases", showChevron = true,
+                        onClick = { uriHandler.openUri("https://github.com/getpaseo/paseo/releases") })
                 }
             }
             if (localService.installing) DsLoadingRow(stringResource(R.string.paseo_local_service_installing))
