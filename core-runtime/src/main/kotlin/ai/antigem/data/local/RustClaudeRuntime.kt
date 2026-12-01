@@ -70,9 +70,9 @@ object RustClaudeRuntime {
     data class TerminalTarget(val runtime: RuntimeEnvironment, val executable: String)
 
     /** Resolve the native TUI with the same environment and executable policy as Claude stdio. */
-    suspend fun terminalTarget(context: Context, workingDir: String?): TerminalTarget =
+    suspend fun terminalTarget(context: Context, workingDir: String?, runtimeId: String? = null): TerminalTarget =
         withContext(Dispatchers.IO) {
-            val runtime = checkNotNull(selected(context)) { "Claude runtime is unavailable." }
+            val runtime = checkNotNull(selected(context, runtimeId)) { "Claude runtime is unavailable." }
             val cwd = RuntimeEnvironments.projectPathForRuntime(context, runtime,
                 workingDir?.takeIf { it.isNotBlank() } ?: runtime.homePath)
             val executable = if (runtime is RuntimeEnvironment.IndependentLinux) {
