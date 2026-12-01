@@ -1225,6 +1225,16 @@ class CodexChatBackend(
 
     fun nativeRuntimeId(threadId: String): String? = client.runtimeIdForThread(threadId)
 
+    suspend fun nativeThreadState(threadId: String): CodexState? {
+        val runtimeId = nativeRuntimeId(threadId) ?: return null
+        val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return CodexState.OFFLINE
+        val account = client.rpc("account/read", buildJsonObject { put("refreshToken", false) },
+            timeoutMs = 3_000, binding = binding).getOrNull().obj() ?: return CodexState.OFFLINE
+        if (!RustCodexRuntime.isActiveBinding(application, binding)) return CodexState.OFFLINE
+        return if (account.o("account") == null && account.str("requiresOpenaiAuth") == "true")
+            CodexState.SIGNED_OUT else CodexState.READY
+    }
+
     /** Verify the official server's state before launching another UI for this thread.
      * This is a conservative preflight, not an exclusive ownership lease. */
     suspend fun verifyNativeTuiHandoff(threadId: String): Result<Unit> = runCatching {

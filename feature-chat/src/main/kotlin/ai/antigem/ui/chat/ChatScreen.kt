@@ -167,6 +167,21 @@ fun ChatScreen(
     val codexAccount by codexBackend.account.collectAsState()
     val codexModelsError by codexBackend.modelsError.collectAsState()
     val codexLimits by codexBackend.rateLimits.collectAsState()
+    var scopedCodexState by remember(currentConv?.id) {
+        mutableStateOf<ai.antigem.data.agent.codex.CodexState?>(null)
+    }
+    var scopedOpenCodeState by remember(currentConv?.id) {
+        mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeState?>(null)
+    }
+    LaunchedEffect(currentConv?.id, isCodexChat, isOpenCodeChat) {
+        val id = currentConv?.id ?: return@LaunchedEffect
+        if (!isCodexChat && !isOpenCodeChat) return@LaunchedEffect
+        while (true) {
+            if (isCodexChat) scopedCodexState = codexBackend.nativeThreadState(id)
+            if (isOpenCodeChat) scopedOpenCodeState = openCodeBackend.nativeSessionState(id)
+            delay(5_000)
+        }
+    }
     var openCodexSettings by remember { mutableStateOf(false) }
     // the Codex page Settings opens on (Account & CLI for the Install button and Sign in, MCP for /mcp)
     var codexSettingsPage by remember { mutableStateOf<ai.antigem.ui.codex.CodexSettingsPage?>(null) }
@@ -1473,8 +1488,8 @@ fun ChatScreen(
         claudeStartup = claudeStartup,
         claudeChatState = claudeChatState,
         claudeState = claudeState,
-        openCodeState = openCodeState,
-        codexState = codexState,
+        openCodeState = if (isOpenCodeChat) scopedOpenCodeState ?: openCodeState else openCodeState,
+        codexState = if (isCodexChat) scopedCodexState ?: codexState else codexState,
         paseoConnected = paseoConnected,
         paseoPermission = paseoPermission,
         paseoProviders = paseoProviders,

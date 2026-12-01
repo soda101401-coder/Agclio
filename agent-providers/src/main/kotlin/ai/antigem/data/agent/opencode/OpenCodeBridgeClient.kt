@@ -125,6 +125,9 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).readTimeout(75, TimeUnit.SECONDS).build()
     }
+    private val statusClient by lazy {
+        directClient.newBuilder().callTimeout(6, TimeUnit.SECONDS).build()
+    }
 
     private val directStreamClient by lazy {
         directClient.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
@@ -610,6 +613,18 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 binary = status.binary, version = status.version, error = status.error)
         } else OpenCodeJson.decodeFromString<OpenCodeStatus>(execute(Request.Builder().url(url("/status")).get().build()))
     }.onFailure { if (it is CancellationException) throw it }
+
+    internal suspend fun nativeSessionRunning(id: String): Boolean? {
+        val runtimeId = sessionRuntimeId(id) ?: return null
+        val context = checkNotNull(app)
+        val binding = RustOpenCodeRuntime.activeConnection(context, runtimeId) ?: return false
+        return runCatching {
+            val request = Request.Builder().url(url("/status")).get().build()
+            val status = OpenCodeJson.decodeFromString<OpenCodeStatus>(execute(request, binding,
+                nativeHttp = statusClient))
+            status.success && status.running && RustOpenCodeRuntime.activeConnection(context, runtimeId) == binding
+        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
+    }
 
     suspend fun restart(): Result<Unit> = runCatching {
         if (usesRustRuntime()) {
