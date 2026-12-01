@@ -188,12 +188,21 @@ object NativeCliTuiLauncher {
         val ptyId = "native-cli-${agent.name.lowercase()}-${UUID.randomUUID().toString().take(8)}"
 
         return try {
+            if (!AuthPreferences.isRemoteEndpoint() && effectiveSessionId != null &&
+                agent in setOf(AgentKind.CODEX, AgentKind.OPENCODE)) {
+                checkNotNull(sessionRuntimeId) { "会话所属运行环境尚未确认。" }
+                check(nativeCodex || nativeOpenCode) { "会话原生运行服务不可用。" }
+            }
             val target = if (nativeOpenCode)
                 ai.antigem.data.local.RustOpenCodeRuntime.terminalTarget(context, sessionRuntimeId,
                     expectedOpenCodeGeneration) else null
-            val claudeTarget = if (agent == AgentKind.CLAUDE &&
-                ai.antigem.data.local.RustClaudeRuntime.managesLocal()) {
-                ai.antigem.data.local.RustClaudeRuntime.terminalTarget(context, workingDir)
+            val claudeTarget = if (agent == AgentKind.CLAUDE && !AuthPreferences.isRemoteEndpoint()) {
+                val runtimeId = if (effectiveSessionId != null)
+                    checkNotNull(ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(context, effectiveSessionId)) {
+                        "Claude 会话所属运行环境尚未确认。"
+                    }
+                else null
+                ai.antigem.data.local.RustClaudeRuntime.terminalTarget(context, workingDir, runtimeId)
             } else null
             // AGY's standalone TUI uses the same managed CLI selection as ACP,
             // even when optional statusline capture is disabled or unsupported.
