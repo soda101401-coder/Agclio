@@ -691,14 +691,12 @@ object RustOpenCodeRuntime {
             val owner = RuntimeExecutionOwner(RuntimeExecutionRole.OPENCODE_SERVER, RuntimeExecutionAgent.OPENCODE)
             val record = if (runtime is RuntimeEnvironment.Termux) RustTerminalRuntime.newId() else null
             val handle = if (runtime is RuntimeEnvironment.Termux && record != null) {
-                val file = java.io.File(executable)
-                val glibc = TermuxProcessEnvironment.glibcStdioPlan(app, file, argv.drop(1))
-                val launchEnv = (TermuxProcessEnvironment.variables(app) + runtime.processEnvironmentDefaults() + env).toMutableMap()
-                glibc?.sanitize(launchEnv)
-                val launchArgs = glibc?.argv ?: argv
+                val launch = runtime.buildLaunchPlan(RuntimeLaunchRequest(argv, runtime.homePath, env))
+                val launchArgs = listOf(launch.executable) + launch.args.drop(1)
+                val launchEnv = launch.environment.associate { it.substringBefore('=') to it.substringAfter('=') }
                 try {
                     RuntimeExecutions.start(recordId = record, runtimeId = runtime.id, owner = owner) {
-                        RustProcessRuntime.startTermuxOwned(app, launchArgs, java.io.File(runtime.homePath), launchEnv,
+                        RustProcessRuntime.startTermuxOwned(app, launchArgs, java.io.File(launch.cwd), launchEnv,
                             redirectErrorStream = true, recordId = record, beforeLaunch = {
                                 pendingOwner = PendingOwner(runtime, host, record)
                                 configLocked(app, runtime, host, "owner.acquire", ownerRecord = record)

@@ -91,53 +91,26 @@ printf agclio-boundary
     fun management(context: Context, runtime: RuntimeEnvironment,
                    host: RustLocalBridge.Session, plan: JSONObject,
                    invoke: (JSONObject) -> JSONObject): JSONObject {
-        val linux = runtime as? RuntimeEnvironment.IndependentLinux
-        require(linux != null || runtime is RuntimeEnvironment.Termux)
-        val lease = if (linux != null) LinuxEnvironmentLease.use(context, linux.distro)
-            else LinuxEnvironmentLease.useTermux(context)
-        val id = RustTerminalRuntime.newId()
+        val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
         try {
-            val executor = if (linux != null) checkNotNull(linux.executorSelection().executor).id else "termux"
-            RustTerminalRuntime.createStdioRecord(context, id, lease.supervisorUseLock())
-            lease.arm("stdio", id, executor)
-            plan.put("execution_id", id)
+            ticket.arm()
+            plan.put("execution_id", ticket.executionId)
         } catch (failure: Exception) {
-            lease.close()
+            ticket.close()
             throw failure
         }
         try {
             return invoke(plan)
         } finally {
-            // A transport failure may occur while Rust still owns the command.
-            // Do not close the ticket until native cleanup or a sealed
-            // non-launch is confirmed.
-            Thread({
-                try {
-                    var uncertain = 0
-                    while (true) {
-                        val status = runCatching { RustTerminalRuntime.inspectStdio(context, id) }.getOrNull()
-                        val code = status?.exitCode
-                        if (code != null && LinuxEnvironmentLease.confirmed(context, id, code, true)) {
-                            lease.complete(true)
-                            break
-                        }
-                        if (status == null && host.isAlive) {
-                            val sealed = runCatching {
-                                host.call("/api/local/claude/control/abandon-record", JSONObject().put("execution_id", id), 4)
-                                    .let { it.optBoolean("unstarted") && it.optString("execution_id") == id }
-                            }.getOrDefault(false)
-                            if (sealed) {
-                                lease.abandonClaudeBeforeLaunch(id)
-                                break
-                            }
-                        }
-                        if (!host.isAlive || status == null || status.phase.terminal) {
-                            if (++uncertain >= 15) { lease.close(); break }
-                        } else uncertain = 0
-                        Thread.sleep(2000)
-                    }
-                } catch (_: Exception) { lease.close() }
-            }, "claude-control-lease").apply { isDaemon = true; start() }
+            ticket.watchUntilReaped(
+                host = host,
+                threadName = "claude-control-lease",
+                pollMs = 2000L,
+                tryAbandonUnstarted = {
+                    host.call("/api/local/claude/control/abandon-record", JSONObject().put("execution_id", ticket.executionId), 4)
+                        .let { it.optBoolean("unstarted") && it.optString("execution_id") == ticket.executionId }
+                },
+            )
         }
     }
 
@@ -145,43 +118,25 @@ printf agclio-boundary
     fun bind(context: Context, runtime: RuntimeEnvironment, host: RustLocalBridge.Session,
              id: String, plan: JSONObject, recordCreated: (String) -> Unit): JSONObject {
         val linux = runtime as? RuntimeEnvironment.IndependentLinux
-        require(linux != null || runtime is RuntimeEnvironment.Termux)
-        val lease = if (linux != null) LinuxEnvironmentLease.use(context, linux.distro)
-            else LinuxEnvironmentLease.useTermux(context)
-        val executionId = RustTerminalRuntime.newId()
+        val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
         try {
-            val executor = if (linux != null) checkNotNull(linux.executorSelection().executor).id else "termux"
-            RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
-            lease.arm("stdio", executionId, executor)
-            plan.put(if (linux != null) "execution_id" else "host_execution_id", executionId)
-            recordCreated(executionId)
+            ticket.arm()
+            plan.put(if (linux != null) "execution_id" else "host_execution_id", ticket.executionId)
+            recordCreated(ticket.executionId)
             val state = host.call("/api/local/claude/$id/bind", plan, 25)
-            Thread({
-                try {
-                    var lost = 0
-                    while (true) {
-                        val live = host.isAlive && runCatching {
-                            val current = host.call("/api/local/claude/$id/binding")
-                            current.optBoolean("exists") && current.optBoolean("live") &&
-                                current.optLong("generation") == state.optLong("generation")
-                        }.getOrDefault(false)
-                        if (live) { Thread.sleep(2000); continue }
-                        val status = runCatching { RustTerminalRuntime.inspectStdio(context, executionId) }.getOrNull()
-                        val code = status?.exitCode
-                        if (code != null && LinuxEnvironmentLease.confirmed(context, executionId, code, true)) {
-                            lease.complete(true)
-                            break
-                        }
-                        if (!host.isAlive || status?.phase?.terminal == true) {
-                            if (++lost >= 15) { lease.close(); break }
-                        } else lost = 0
-                        Thread.sleep(1000)
-                    }
-                } catch (_: Exception) { lease.close() }
-            }, "claude-stdio-lease").apply { isDaemon = true; start() }
+            ticket.watchUntilReaped(
+                host = host,
+                threadName = "claude-stdio-lease",
+                pollMs = 1000L,
+                isStillLive = {
+                    val current = host.call("/api/local/claude/$id/binding")
+                    current.optBoolean("exists") && current.optBoolean("live") &&
+                        current.optLong("generation") == state.optLong("generation")
+                },
+            )
             return state
         } catch (failure: Exception) {
-            lease.close()
+            ticket.watchUntilReaped(host, "claude-stdio-lease")
             throw failure
         }
     }

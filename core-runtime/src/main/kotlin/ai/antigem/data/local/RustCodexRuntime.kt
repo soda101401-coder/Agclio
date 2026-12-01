@@ -266,22 +266,9 @@ object RustCodexRuntime {
                         if (runtime is RuntimeEnvironment.IndependentLinux) "/bin/sh" else "/system/bin/sh",
                         executable, sharedSocket
                     )
-                val plan = when (runtime) {
-                    is RuntimeEnvironment.Owned -> runtime.plan(RuntimeLaunchRequest(
-                        argv = argv, workingDirectory = home, environment = environment
-                    ))
-                    is RuntimeEnvironment.Termux -> {
-                        val cwd = java.io.File(home)
-                        val binary = TermuxProcessEnvironment.resolveStdioExecutable(context, argv.first(), cwd, environment)
-                        val glibc = TermuxProcessEnvironment.glibcStdioPlan(context, binary, argv.drop(1))
-                        val args = glibc?.argv ?: (listOf(binary.absolutePath) + argv.drop(1))
-                        val env = (TermuxProcessEnvironment.variables(context) + defaults + environment).toMutableMap()
-                        glibc?.sanitize(env)
-                        LocalPtyLaunch(args.first(), cwd.absolutePath, args.toTypedArray(),
-                            env.map { "${it.key}=${it.value}" }.toTypedArray())
-                    }
-                    else -> error("Unsupported Codex runtime")
-                }
+                val plan = runtime.buildLaunchPlan(RuntimeLaunchRequest(
+                    argv = argv, workingDirectory = home, environment = environment
+                ))
                 val codexHome = "$home/.codex"
                 val hostCodexHome = when (runtime) {
                     is RuntimeEnvironment.IndependentLinux ->
@@ -290,46 +277,13 @@ object RustCodexRuntime {
                     else -> error("Unsupported Codex runtime")
                 }
                 val session = LocalServerManager.ensureRustHost(context)
-                val lease = when (runtime) {
-                    is RuntimeEnvironment.Termux, is RuntimeEnvironment.Native -> LinuxEnvironmentLease.useTermux(context)
-                    is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentLease.use(context, runtime.distro)
-                    else -> null
-                }
-                val executionId = lease?.let { RustTerminalRuntime.newId() }
-                var armed = false
+                val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
                 val generation = try {
-                    if (lease != null && executionId != null) {
-                        val executor = if (runtime is RuntimeEnvironment.IndependentLinux)
-                            checkNotNull(runtime.executorSelection().executor).id
-                        else if (runtime is RuntimeEnvironment.Native) "android" else "termux"
-                        RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
-                        lease.arm("stdio", executionId, executor)
-                        armed = true
-                    }
+                    ticket.arm()
                     val instanceId = java.util.UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8)).toString()
-                    session.bindCodex(plan, executable, codexHome, hostCodexHome, instanceId, executionId)
+                    session.bindCodex(plan, executable, codexHome, hostCodexHome, instanceId, ticket.executionId)
                 } finally {
-                    if (lease != null && executionId != null && armed) {
-                        // The HTTP reply is not process ownership evidence.
-                        // Keep the ticket until Runtime Core attests cleanup.
-                        Thread({
-                            try {
-                                var uncertain = 0
-                                while (true) {
-                                    val state = runCatching { RustTerminalRuntime.inspectStdio(context, executionId) }.getOrNull()
-                                    val code = state?.exitCode
-                                    if (code != null && LinuxEnvironmentLease.confirmed(context, executionId, code, true)) {
-                                        lease.complete(true)
-                                        break
-                                    }
-                                    if (!session.isAlive || state == null || state.phase.terminal) {
-                                        if (++uncertain >= 15) { lease.close(); break }
-                                    } else uncertain = 0
-                                    Thread.sleep(1000)
-                                }
-                            } catch (_: Exception) { lease.close() }
-                        }, "codex-stdio-lease").apply { isDaemon = true; start() }
-                    } else lease?.close()
+                    ticket.watchUntilReaped(session, "codex-stdio-lease")
                 }
                 Binding(session, runtime, executable, environment, componentVersion,
                     sharedSocket?.let { "unix://$it" }, generation).also { instance.binding = it }

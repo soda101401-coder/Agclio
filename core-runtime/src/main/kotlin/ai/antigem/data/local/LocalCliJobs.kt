@@ -80,7 +80,7 @@ object LocalCliJobs {
                 val currentId = RuntimeEnvironments.current(app).identity.id
                 val envTarget = SharedTools.installedEnvironments(app).firstOrNull { it.id == currentId }
                 if (envTarget != null) {
-                    val outcome = SharedTools.importCliToEnvironment(app, agent, envTarget, requestedVersion = version)
+                    val outcome = SharedTools.importCliToEnvironment(app, agent, envTarget, requestedVersion = version, force = true)
                     check(outcome.success) { outcome.message }
                 }
             } catch (cancelled: CancellationException) {
@@ -213,7 +213,7 @@ object LocalCliJobs {
             // so the environment runs its own independent installed CLI.
             val envTarget = SharedTools.installedEnvironments(context).firstOrNull { it.id == origin.id }
             if (envTarget != null) {
-                val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v)
+                val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v, force = action == "update")
                 append(agent, imported.message)
                 check(imported.success) { imported.message }
             }

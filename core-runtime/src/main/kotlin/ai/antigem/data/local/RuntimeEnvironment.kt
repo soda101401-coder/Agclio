@@ -76,6 +76,11 @@ sealed class RuntimeEnvironment {
         redirectErrorStream: Boolean = false
     ): RuntimeExecutionHandle = unsupported()
 
+    /** Unified launch-plan entry point consumed by Rust Core and Agents.
+     * Inherits each environment's validated executor, glibc/Crest/PRoot adaptation,
+     * and compatibility parameters without duplicating logic in Agent runtimes. */
+    internal open fun buildLaunchPlan(request: RuntimeLaunchRequest): LocalPtyLaunch = unsupported()
+
     /** The returned handle owns the background process and its output streams. */
     open fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle {
         require(request.workspace == null) { "This runtime does not accept a host workspace mapping" }
@@ -141,6 +146,8 @@ sealed class RuntimeEnvironment {
     // These environments share the Android-owned supervisor and raw stdio contract.
     internal sealed class Owned(val context: Context) : RuntimeEnvironment() {
         abstract fun plan(request: RuntimeLaunchRequest): LocalPtyLaunch
+
+        final override fun buildLaunchPlan(request: RuntimeLaunchRequest): LocalPtyLaunch = plan(request)
 
         final override fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle =
             startOwned(request)
@@ -387,6 +394,9 @@ sealed class RuntimeEnvironment {
         ): RuntimeExecutionHandle = start(RuntimeLaunchRequest(argv, workingDir, overrides,
             redirectErrorStream = redirectErrorStream))
 
+        override fun buildLaunchPlan(request: RuntimeLaunchRequest): LocalPtyLaunch =
+            TermuxProcessEnvironment.launchPlan(context, request)
+
         override fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle {
             require(request.workspace == null) { "Termux uses host paths directly" }
             return RuntimeExecutions.start(runtimeId = id, owner = request.owner) {
@@ -506,6 +516,95 @@ object RuntimeEnvironments {
     /** Explicit Rust-only stdio binding for a caller; preserves the selected environment and HOME.
      * No change to the global engine preference and no fallback to the legacy Termux launcher.
      */
+    /** Unified supervised execution ticket shared across Agent runtimes
+     * (Codex, Claude, AGY, etc.) so environment leases, stdio cleanup receipts,
+     * and background exit observation are not duplicated per Agent. */
+    internal class SupervisedTicket(
+        private val context: Context,
+        val executionId: String,
+        val executor: String,
+        private val lease: LinuxEnvironmentLease.Use,
+    ) : AutoCloseable {
+        @Volatile private var armed = false
+        @Volatile private var released = false
+
+        fun arm() {
+            if (armed) return
+            RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
+            lease.arm("stdio", executionId, executor)
+            armed = true
+        }
+
+        fun watchUntilReaped(
+            host: RustLocalBridge.Session,
+            threadName: String,
+            pollMs: Long = 1000L,
+            isStillLive: (() -> Boolean)? = null,
+            tryAbandonUnstarted: (() -> Boolean)? = null,
+        ) {
+            if (!armed) {
+                close()
+                return
+            }
+            val app = context.applicationContext
+            Thread({
+                try {
+                    var uncertain = 0
+                    while (true) {
+                        if (isStillLive != null && host.isAlive && runCatching { isStillLive() }.getOrDefault(false)) {
+                            Thread.sleep(pollMs.coerceAtLeast(1000L))
+                            continue
+                        }
+                        val status = runCatching { RustTerminalRuntime.inspectStdio(app, executionId) }.getOrNull()
+                        val code = status?.exitCode
+                        if (code != null && LinuxEnvironmentLease.confirmed(app, executionId, code, true)) {
+                            released = true
+                            lease.complete(true)
+                            break
+                        }
+                        if (status == null && host.isAlive && tryAbandonUnstarted != null &&
+                            runCatching { tryAbandonUnstarted() }.getOrDefault(false)) {
+                            released = true
+                            lease.abandonClaudeBeforeLaunch(executionId)
+                            break
+                        }
+                        if (!host.isAlive || status == null || status.phase.terminal) {
+                            if (++uncertain >= 15) { close(); break }
+                        } else {
+                            uncertain = 0
+                        }
+                        Thread.sleep(pollMs)
+                    }
+                } catch (_: Exception) {
+                    close()
+                }
+            }, threadName).apply { isDaemon = true; start() }
+        }
+
+        override fun close() {
+            if (released) return
+            released = true
+            lease.close()
+        }
+    }
+
+    internal fun acquireTicket(context: Context, runtime: RuntimeEnvironment): SupervisedTicket {
+        val app = context.applicationContext
+        val linux = runtime as? RuntimeEnvironment.IndependentLinux
+        val lease = when {
+            linux != null -> LinuxEnvironmentLease.use(app, linux.distro)
+            runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.Native ->
+                LinuxEnvironmentLease.useTermux(app)
+            else -> error("Runtime does not support supervised execution tickets: ${runtime.id}")
+        }
+        val executor = when {
+            linux != null -> checkNotNull(linux.executorSelection().executor).id
+            runtime is RuntimeEnvironment.Native -> "android"
+            else -> "termux"
+        }
+        return SupervisedTicket(app, RustTerminalRuntime.newId(), executor, lease)
+    }
+
     /** Hold the existing environment lifetime lease across preparation and
      * supervised commands. Prevents reset/restore between individual launches.
      * This is shared use, not exclusive maintenance or package-manager locking. */

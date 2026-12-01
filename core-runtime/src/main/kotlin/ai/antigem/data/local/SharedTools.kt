@@ -779,8 +779,22 @@ object SharedTools {
         toolId: String,
         env: EnvironmentTarget,
         requestedVersion: String? = null,
+        force: Boolean = false,
     ): ImportOutcome = withContext(Dispatchers.IO) {
         val app = context.applicationContext
+        val existing = inspectEnvironmentCli(app, env, toolId)
+        if (!force && existing.installed && existing.compatible &&
+            (requestedVersion == null || existing.version == requestedVersion)) {
+            val label = existing.version ?: existing.path.orEmpty()
+            return@withContext ImportOutcome(
+                toolId = toolId,
+                environmentId = env.id,
+                environmentTitle = env.title,
+                success = true,
+                version = existing.version,
+                message = "${env.title} 已有可用 $toolId ($label)，跳过重复安装",
+            )
+        }
         val storeRoot = root(app)
         val resolved = resolveCompatibleStoreRelease(storeRoot, toolId, env, requestedVersion)
             ?: return@withContext ImportOutcome(

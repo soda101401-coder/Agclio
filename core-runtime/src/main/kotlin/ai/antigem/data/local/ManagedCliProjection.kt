@@ -20,22 +20,6 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 internal object ManagedCliProjection {
     private val segment = Regex("[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}")
 
-    fun prepare(context: Context, distro: LinuxTerminalRuntime, mount: SharedTools.Mount,
-                purpose: String, agent: String): String = LinuxPreparationGate.withLock(context, distro) {
-        require((purpose == "managed-hub" && agent == "agy") ||
-            (purpose == "kernel-cli" && agent in setOf("opencode", "claude", "agy")))
-        val release = File(mount.source)
-        require(segment.matches(release.name))
-        val source = File(release, agent)
-        val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
-        val relative = "opt/agclio/$purpose/$agent/${release.name}/$agent"
-        val target = File(root, relative)
-        // Rust PrivateHubImage stages its own patched copy in /root/.antigem/agy-hub-preview/agy-hub
-        // without mutating this projection, so already-projected versions are safely reused.
-        materialize(root, source, target, fresh = false)
-        "/$relative"
-    }
-
     /** Multi-file release: stage a guest-owned copy without following links or
      * exposing writable mounts of the shared component store. */
     fun prepareRelease(context: Context, distro: LinuxTerminalRuntime, mount: SharedTools.Mount,

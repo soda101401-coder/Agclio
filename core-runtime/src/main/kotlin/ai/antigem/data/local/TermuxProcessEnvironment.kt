@@ -121,6 +121,28 @@ internal object TermuxProcessEnvironment {
         )
     }
 
+    /** Single unified Termux launch-plan builder for Agents, stdio, and background tasks. */
+    internal fun launchPlan(context: Context, request: RuntimeLaunchRequest): LocalPtyLaunch {
+        val cwd = File(request.workingDirectory ?: getHomeDir(context).absolutePath)
+        val defaults = buildMap {
+            val loader = File(LocalEnvironmentManager.getLibDir(context), "libtermux-exec.so")
+            if (loader.isFile) put("LD_PRELOAD", loader.absolutePath)
+            put("PATH", stdioPath(context))
+        }
+        val mergedOverrides = defaults + request.environment
+        val binary = resolveStdioExecutable(context, request.argv.first(), cwd, mergedOverrides)
+        val glibc = glibcStdioPlan(context, binary, request.argv.drop(1))
+        val args = glibc?.argv ?: (listOf(binary.absolutePath) + request.argv.drop(1))
+        val env = (variables(context) + mergedOverrides).toMutableMap()
+        glibc?.sanitize(env)
+        return LocalPtyLaunch(
+            args.first(),
+            cwd.absolutePath,
+            args.toTypedArray(),
+            env.map { "${it.key}=${it.value}" }.toTypedArray()
+        )
+    }
+
     /** Launch a protocol process with the local runtime environment and separate stdio streams. */
     fun startStdioProcess(
         context: Context,
