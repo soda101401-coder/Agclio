@@ -41,7 +41,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     }
 
     private val guestService = PaseoGuestService(context)
-    private val runtime get() = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.appRuntime(context))
+    private val runtime get() = RuntimeEnvironments.appRuntime(context)
     private val androidHome get() = File(runtime.homePath)
     private val managedRoot get() = File(context.filesDir.canonicalFile, "components/services/paseo")
     private val managedHome get() = File(context.filesDir, "service-data/paseo")

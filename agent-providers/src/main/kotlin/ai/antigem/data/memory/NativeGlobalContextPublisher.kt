@@ -130,7 +130,7 @@ class NativeGlobalContextPublisher(context: Context) {
             else -> Unit
         }
         // The default paths are only valid when custom directory overrides are absent.
-        val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
+        val runtime = RuntimeEnvironments.current(app)
         verify(runtime.id)
         val shell = runtime.resolveExecutable("sh", runtime.homePath)
         val script = when (destination) {

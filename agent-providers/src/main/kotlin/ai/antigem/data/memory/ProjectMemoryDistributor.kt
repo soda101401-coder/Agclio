@@ -270,7 +270,7 @@ class ProjectMemoryDistributor(context: Context) {
         check(projectInventory(fresh, preview.project) == preview.projectInventory) {
             "项目记忆列表已变化，请刷新后重新预览。"
         }
-        val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
+        val runtime = RuntimeEnvironments.current(app)
         verify(preview.storageScope, runtime.id)
         if (preview.selected.isNotEmpty()) {
             // A legacy local bridge must use the actual CLI HOME. Rust's independent

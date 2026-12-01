@@ -208,7 +208,7 @@ object NativeCliTuiLauncher {
             // even when optional statusline capture is disabled or unsupported.
             val agyTarget = if (agent == AgentKind.AGY && !AuthPreferences.isRemoteEndpoint()) {
                 withContext(Dispatchers.IO) {
-                    val selected = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(context))
+                    val selected = RuntimeEnvironments.current(context)
                     val requested = workingDir?.trim()?.takeIf { it.isNotEmpty() }
                     val translated = requested?.let { RuntimeEnvironments.projectPathForRuntime(context, selected, it) }
                     val distro = RuntimeEnvironments.independentDistro(selected)

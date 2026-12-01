@@ -46,6 +46,7 @@ object LocalServerManager {
     private val agyHubLock = Mutex()
     @Volatile private var rustHost: RustLocalBridge.Session? = null
     private var rustHostPaused = false
+    private val legacyCleanupDispatched = java.util.concurrent.atomic.AtomicBoolean(false)
     // Guarded by agyHubLock.
     @Volatile private var agyHubPreviewPort: Int? = null
     private var agyHubContext: Context? = null
@@ -789,20 +790,24 @@ object LocalServerManager {
                 startRustHostLocked(context.applicationContext)
             }
             val runtime = RuntimeEnvironments.current(context)
-            // Best-effort non-blocking cleanup of retired legacy Go binaries on upgrade;
-            // never block the independent Android Rust host on legacy probes.
-            if (runtime is RuntimeEnvironment.Termux && TermuxBridgeAssets.packagedBridgeAbsent(context)) {
-                runCatching {
-                    val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
-                    if (port in 1..65535 && !compatibilityPortFree(port)) {
-                        LegacyBridgeRetirement.stopUntrackedTermux(
-                            context, runtime, AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-                        )
+            // One-shot async cleanup of retired legacy Go binaries so startup never blocks.
+            if (legacyCleanupDispatched.compareAndSet(false, true)) {
+                val app = context.applicationContext
+                managerScope.launch {
+                    if (runtime is RuntimeEnvironment.Termux && TermuxBridgeAssets.packagedBridgeAbsent(app)) {
+                        runCatching {
+                            val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
+                            if (port in 1..65535 && !compatibilityPortFree(port)) {
+                                LegacyBridgeRetirement.stopUntrackedTermux(
+                                    app, runtime, AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+                                )
+                            }
+                            TermuxBridgeAssets.retireVerifiedUnpackedBridge(app)
+                        }.onFailure { Log.w(TAG, "Legacy Termux Bridge retirement deferred", it) }
+                    } else if (runtime is RuntimeEnvironment.Ubuntu && runtime.install != null) {
+                        runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(app, runtime.install) }
                     }
-                    TermuxBridgeAssets.retireVerifiedUnpackedBridge(context)
-                }.onFailure { Log.w(TAG, "Legacy Termux Bridge retirement deferred", it) }
-            } else if (runtime is RuntimeEnvironment.Ubuntu && runtime.install != null) {
-                runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(context, runtime.install) }
+                }
             }
             // Start AGY Hub independently: Hub failure must not impact the public
             // Rust host or other Agents (Codex, ACP, OpenCode, Terminal).

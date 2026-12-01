@@ -2,6 +2,9 @@ package ai.antigem.data.local
 
 import ai.antigem.data.local.chroot.ChrootManager
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+private val termuxPtyEnvPrepared = AtomicBoolean(false)
 
 internal data class LocalPtyLaunch(
     val executable: String,
@@ -58,11 +61,18 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
     val bin = LocalEnvironmentManager.getBinDir(context)
     val home = LocalEnvironmentManager.getHomeDir(context)
 
-    LocalEnvironmentManager.ensureGlibcEnvironment(context)
-    LocalEnvironmentManager.ensureClaudeWrapper(context)
-    LocalEnvironmentManager.ensureTermuxApiDispatcher(context)
-    TermuxBridgeAssets.ensureBundledHelpers(context)
-    TermuxRelocation.ensurePackageHooks(context)
+    if (termuxPtyEnvPrepared.compareAndSet(false, true)) {
+        try {
+            LocalEnvironmentManager.ensureGlibcEnvironment(context)
+            LocalEnvironmentManager.ensureClaudeWrapper(context)
+            LocalEnvironmentManager.ensureTermuxApiDispatcher(context)
+            TermuxBridgeAssets.ensureBundledHelpers(context)
+            TermuxRelocation.ensurePackageHooks(context)
+        } catch (t: Throwable) {
+            termuxPtyEnvPrepared.set(false)
+            throw t
+        }
+    }
 
     val shellCandidates = listOf("login", "bash", "zsh", "fish", "sh").map { File(bin, it) }
 

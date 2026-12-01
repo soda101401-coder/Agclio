@@ -1272,7 +1272,7 @@ private fun ScriptExecutionDialog(
                         restored.output.lineSequence().filter { it.isNotBlank() }.forEach(onLine)
                     }
                 } else if (command != null) {
-                    val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.appRuntime(context))
+                    val runtime = RuntimeEnvironments.appRuntime(context)
                     runtime.executeArgvLive(
                         listOf(ai.antigem.data.local.RustLocalBridge.componentExecutable(context).absolutePath,
                             command) + info.args,

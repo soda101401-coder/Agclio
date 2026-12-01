@@ -74,7 +74,7 @@ internal object PaseoManagedInstallation {
      * Host and guest share the same invocation and result contract.
      */
     fun prerequisitesReady(runtime: RuntimeEnvironment): Boolean {
-        val owned = RuntimeEnvironments.requireRustStdio(runtime)
+        val owned = runtime
         return owned.isInstalled && owned.supportsStdio && listOf("node", "npm", "bash").all {
             runCatching { owned.resolveExecutable(it, owned.homePath) }.isSuccess
         }
@@ -90,9 +90,9 @@ internal object PaseoManagedInstallation {
         runtimeScriptDirectory: String,
         requestedVersion: String,
         onOutput: (String) -> Unit,
-    ) = RuntimeEnvironments.withUse(RuntimeEnvironments.requireRustStdio(runtime)) {
+    ) = RuntimeEnvironments.withUse(runtime) {
         require(stableVersion.matches(requestedVersion)) { "Invalid Paseo release version" }
-        val owned = RuntimeEnvironments.requireRustStdio(runtime)
+        val owned = runtime
         check(prerequisitesReady(owned)) { "Paseo requires working Node.js, npm, bash and Rust runtime." }
         require(listOf(runtimeRoot, runtimeHome, runtimeScriptDirectory).all { it.startsWith("/") })
         for (tool in listOf("node", "npm", "bash")) {
