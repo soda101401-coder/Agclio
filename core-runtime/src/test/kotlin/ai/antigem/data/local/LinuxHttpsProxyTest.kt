@@ -100,6 +100,13 @@ class LinuxHttpsProxyTest {
         }
     }
 
+    @Test fun onlyNonBionicElfRequiresLinuxResolverTransport() {
+        assertTrue(TermuxProcessEnvironment.needsLinuxResolver(RuntimeElf("arm64-v8a", null)))
+        assertTrue(TermuxProcessEnvironment.needsLinuxResolver(RuntimeElf("arm64-v8a", "/lib/ld-linux-aarch64.so.1")))
+        assertFalse(TermuxProcessEnvironment.needsLinuxResolver(RuntimeElf("arm64-v8a", "/system/bin/linker64")))
+        assertFalse(TermuxProcessEnvironment.needsLinuxResolver(null))
+    }
+
     @Test fun proxyDefaultsDoNotReplaceExplicitProxyOrLocalExclusions() {
         val defaults = LinuxHttpsProxy.environment("http://proxy", emptyMap())
         assertEquals("http://proxy", defaults["HTTPS_PROXY"])

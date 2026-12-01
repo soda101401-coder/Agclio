@@ -208,7 +208,11 @@ internal object RustAgyHubRuntime {
             // Reuse the same validated glibc loader and syscall shim as ACP.
             // Only the AGY image argument is patched by the Rust host, never ld-linux.
             val loader = TermuxProcessEnvironment.glibcStdioPlan(context, source, args.drop(1))
-            val launchEnv = env.toMutableMap().also { loader?.sanitize(it) }
+            // AGY uses its own Go resolver; even an Android-targeted build may
+            // fall back to localhost:53. Hub has a custom image launch and must
+            // share the same runtime networking contract as ACP and stdio.
+            val launchEnv = (TermuxProcessEnvironment.networkEnvironment(context, env,
+                needsLinuxResolver = true) + env).toMutableMap().also { loader?.sanitize(it) }
             val cliResolveMs = SystemClock.elapsedRealtime() - resolveStart
             val digestStart = SystemClock.elapsedRealtime()
             val (digest, digestCacheHit) = fingerprint(context, source)

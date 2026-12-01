@@ -51,12 +51,25 @@ internal object TermuxProcessEnvironment {
     }
 
     /** Runtime-only networking: never persist a proxy port or its credentials in profiles. */
-    internal fun networkEnvironment(context: Context, explicit: Map<String, String>): Map<String, String> {
+    internal fun needsLinuxResolver(elf: RuntimeElf?): Boolean = elf != null && elf.libc != RuntimeLibc.BIONIC
+
+    internal fun networkEnvironment(context: Context, explicit: Map<String, String>,
+        needsLinuxResolver: Boolean = false): Map<String, String> {
         if (!LocalEnvironmentManager.isTermuxInstalled(context)) return emptyMap()
         return buildMap {
-            // Native Termux already uses Android networking. Do not force a guest DNS
-            // tunnel on every CLI: this changes the network path and ties OAuth to
-            // the lifetime of a separate proxy. Explicit launch overrides are retained.
+            // Native Bionic programs use Android DNS. Static Linux/Go and glibc
+            // binaries can instead look for /etc/resolv.conf and fall back to ::1:53.
+            // Scope the existing Android DNS-backed tunnel to those launches.
+            if (needsLinuxResolver && !LinuxHttpsProxy.hasExplicitProxy(explicit)) {
+                try {
+                    val endpoint = if (RuntimeHostService.isRuntimeProcess(context))
+                        LinuxGuestDns.prepareTermuxLaunchProxy(context)
+                    else RuntimeHostClient.termuxHttpsProxy(context)
+                    putAll(LinuxHttpsProxy.environment(endpoint, explicit))
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Android HTTPS transport unavailable: " + failure.javaClass.simpleName)
+                }
+            }
             try {
                 putAll(LinuxGuestCertificates.termuxEnvironment(getPrefixDir(context), explicit))
             } catch (failure: Exception) {
@@ -158,7 +171,8 @@ internal object TermuxProcessEnvironment {
         val binary = resolveStdioExecutable(context, request.argv.first(), cwd, mergedOverrides)
         val glibc = glibcStdioPlan(context, binary, request.argv.drop(1))
         val args = glibc?.argv ?: (listOf(binary.absolutePath) + request.argv.drop(1))
-        val env = (variables(context) + networkEnvironment(context, mergedOverrides) + mergedOverrides).toMutableMap()
+        val env = (variables(context) + networkEnvironment(context, mergedOverrides,
+            needsLinuxResolver(RuntimeElf.read(binary))) + mergedOverrides).toMutableMap()
         glibc?.sanitize(env)
         return LocalPtyLaunch(
             args.first(),
@@ -194,7 +208,8 @@ internal object TermuxProcessEnvironment {
             .redirectErrorStream(redirectErrorStream)
         builder.environment().apply {
             putAll(variables(context))
-            putAll(networkEnvironment(context, this + overrides))
+            putAll(networkEnvironment(context, this + overrides,
+                needsLinuxResolver(RuntimeElf.read(executable))))
             putAll(overrides)
             glibc?.sanitize(this)
         }
