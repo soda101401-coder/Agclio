@@ -51,10 +51,11 @@ object AgyHubPreviewVerification {
         val client = GrpcLanguageServerServiceClient(
             GrpcClient.Builder().client(transport).baseUrl(hub.toString().trimEnd('/')).build()
         )
-        // If GetAuthStatus RPC responds at all, the Hub RPC transport is READY even if auth_result is absent.
+        // If GetAuthStatus RPC responds at all, the Hub RPC transport is READY.
+        // Preserve tri-state login: true (signed in), false (signed out), null (auth_result absent/unknown).
         val auth = client.GetAuthStatus().executeBlocking(GetAuthStatusRequest()).auth_result
-        val signedIn = auth?.has_valid_auth == true
-        val identity = if (signedIn && includeAccountIdentity) {
+        val signedIn: Boolean? = auth?.has_valid_auth
+        val identity = if (signedIn == true && includeAccountIdentity) {
             runCatching {
                 val email = client.GetUserStatus().executeBlocking(GetUserStatusRequest(metadata = Metadata()))
                     .user_status?.email?.trim()?.lowercase(Locale.ROOT)

@@ -467,9 +467,16 @@ object RustOpenCodeRuntime {
                     bindings[id] = binding
                     if (runtime is RuntimeEnvironment.Termux) pendingOwner = null
                     scope.launch {
+                        val hostWatcher = scope.launch {
+                            host.awaitExit()
+                            lockFor(id).withLock {
+                                if (bindings[id] === binding) runCatching { stopLocked(id) }
+                            }
+                        }
                         try {
                             runCatching { handle.process.waitFor() }
                         } finally {
+                            hostWatcher.cancel()
                             lockFor(id).withLock {
                                 if (bindings[id] === binding) runCatching { stopLocked(id) }
                             }

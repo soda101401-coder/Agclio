@@ -278,9 +278,11 @@ class AgyBridgeService(
             }, port = state.optInt("port").toString())
         }
         val port = observed.port
-        currentAuthState = observed.auth.loggedIn
-        currentAuthChecking = false
-        if (observed.auth.loggedIn) clearNativeLoginFeedback()
+        observed.auth.loggedIn?.let {
+            currentAuthState = it
+            currentAuthChecking = false
+            if (it) clearNativeLoginFeedback()
+        }
         return AgyHubStatus(status = "online", port = port, csrfToken = observed.csrf)
     }
 
@@ -298,18 +300,19 @@ class AgyBridgeService(
         suspend fun request(observed: RemoteHubBinding, kind: String, args: JSONObject): JSONObject {
             verifySelection()
             val payload = JSONObject(args.toString()).put("generation", observed.generation).put("action", kind)
-                .put("nativeSignedIn", observed.auth.loggedIn)
+                .put("nativeSignedIn", observed.auth.loggedIn == true)
             observed.auth.accountIdentity?.let { payload.put("expectedAccount", it) }
             return remoteHubCall("accounts", JSONObject().put("csrf", observed.csrf).put("request", payload), accountOperation = true)
         }
         fun checkedState(value: JSONObject, observed: RemoteHubBinding): JSONObject {
             val current = value.optJSONObject("current")
-            if (value.optBoolean("success") && current != null &&
-                (current.optBoolean("signedIn") != observed.auth.loggedIn ||
-                    (observed.auth.loggedIn && (current.optString("email").isBlank() ||
+            val nativeLoggedIn = observed.auth.loggedIn
+            if (value.optBoolean("success") && current != null && nativeLoggedIn != null &&
+                (current.optBoolean("signedIn") != nativeLoggedIn ||
+                    (nativeLoggedIn && (current.optString("email").isBlank() ||
                         digest(current.optString("email")) != observed.auth.accountIdentity)))) {
                 value.put("supported", false)
-                current.put("signedIn", observed.auth.loggedIn).put("saved", false)
+                current.put("signedIn", nativeLoggedIn).put("saved", false)
                 current.remove("email")
                 current.put("error", "原生认证与远程账户文件不一致")
             }
@@ -326,8 +329,8 @@ class AgyBridgeService(
         val expected = if (action == "switch") digest(body.optString("email")) else null
         if (generation == before.generation) {
             val unchanged = checkNotNull(observeRemoteHub(remoteHubCall("status"))) { "远程 Hub 账户状态未确认" }
-            check(unchanged.generation == generation && (if (expected == null) !unchanged.auth.loggedIn
-                else unchanged.auth.loggedIn && unchanged.auth.accountIdentity == expected)) { "远程 Hub 账户切换未确认" }
+            check(unchanged.generation == generation && (if (expected == null) unchanged.auth.loggedIn == false
+                else unchanged.auth.loggedIn == true && unchanged.auth.accountIdentity == expected)) { "远程 Hub 账户切换未确认" }
             return@withContext checkedState(value, unchanged)
         }
         val verified = withTimeoutOrNull(30_000L) {
@@ -337,8 +340,8 @@ class AgyBridgeService(
                     catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (_: Exception) { null }
                 if (observed != null && observed.generation == generation &&
-                    (if (expected == null) !observed.auth.loggedIn
-                     else observed.auth.loggedIn && observed.auth.accountIdentity == expected)) return@withTimeoutOrNull observed
+                    (if (expected == null) observed.auth.loggedIn == false
+                     else observed.auth.loggedIn == true && observed.auth.accountIdentity == expected)) return@withTimeoutOrNull observed
                 kotlinx.coroutines.delay(500)
             }
             @Suppress("UNREACHABLE_CODE")

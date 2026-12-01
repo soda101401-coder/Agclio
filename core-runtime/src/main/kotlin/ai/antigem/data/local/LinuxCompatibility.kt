@@ -304,6 +304,9 @@ internal object LinuxCompatibility {
         if (flags == null) {
             Log.w("LinuxCompatibility", "Shared Node.js failed all four probes")
             check(!required) { "Required shared Node.js failed its runtime probe" }
+            // Cache the negative result per (rootfs, executor, component, mode) so subsequent CLI launches
+            // do not re-run 4 failing Node.js probes until the environment or component changes.
+            nodeModes[nodeKey] = NodeResult(emptyMap())
             return emptyMap()
         }
         nodeModes[nodeKey] = NodeResult(flags)

@@ -89,7 +89,7 @@ object LocalServerManager {
     // Secret-bearing class deliberately has no generated toString.
     class AgyHubRpcBinding internal constructor(
         val hostGeneration: String, val generation: Long, val port: Int,
-        val framedHeader: String, val csrf: String, val loggedIn: Boolean,
+        val framedHeader: String, val csrf: String, val loggedIn: Boolean?,
         internal val accountIdentity: String?,
         val runtimeId: String,
     )
@@ -281,10 +281,11 @@ object LocalServerManager {
                             val digest = java.security.MessageDigest.getInstance("SHA-256")
                                 .digest(email.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
                             // A local file does not establish that AGY actually uses it.
-                            if (rpc.loggedIn != current.optBoolean("signedIn") ||
-                                (rpc.loggedIn && (email.isEmpty() || rpc.accountIdentity != digest))) {
+                            val nativeLoggedIn = rpc.loggedIn
+                            if (nativeLoggedIn != null && (nativeLoggedIn != current.optBoolean("signedIn") ||
+                                (nativeLoggedIn && (email.isEmpty() || rpc.accountIdentity != digest)))) {
                                 it.put("supported", false)
-                                current.put("signedIn", rpc.loggedIn).put("saved", false)
+                                current.put("signedIn", nativeLoggedIn).put("saved", false)
                                 current.remove("email")
                                 current.put("error", "原生认证与本地账户文件不一致")
                             }
@@ -303,7 +304,7 @@ object LocalServerManager {
                             } == true
                         }) return@withLock preflight
                 }
-                if (action == "clear" && !rpc.loggedIn && current?.optBoolean("signedIn") != true)
+                if (action == "clear" && rpc.loggedIn == false && current?.optBoolean("signedIn") != true)
                     return@withLock preflight
 
                 withContext(NonCancellable) {
@@ -339,8 +340,8 @@ object LocalServerManager {
                             val verified = withTimeoutOrNull(30_000L) {
                                 while (true) {
                                     val observed = runCatching { resumed.verifyRpc() }.getOrNull()
-                                    if (observed != null && (if (expected == null) !observed.loggedIn
-                                            else observed.loggedIn && observed.accountIdentity == expected)) {
+                                    if (observed != null && (if (expected == null) observed.loggedIn == false
+                                            else observed.loggedIn == true && observed.accountIdentity == expected)) {
                                         publishAgyHubPreview(AgyHubPreviewPhase.READY, resumed, observed)
                                         return@withTimeoutOrNull observed
                                     }
@@ -367,16 +368,20 @@ object LocalServerManager {
     private fun publishAgyHubPreview(phase: AgyHubPreviewPhase, binding: RustAgyHubRuntime.Binding? = null,
                                      rpc: AgyHubRpcBinding? = null, error: String? = null) {
         agyHubRpcBinding = rpc
-        // Unknown identity is not evidence of an account switch. Logout and
-        // positively identified accounts are the only identity observations.
-        val identity = rpc?.let { if (it.loggedIn) it.accountIdentity else "signed-out" }
+        // Unknown auth (loggedIn == null) is not evidence of an account switch.
+        val identity = when (rpc?.loggedIn) {
+            true -> rpc.accountIdentity
+            false -> "signed-out"
+            null -> null
+        }
         if (identity != null && observedAccount != identity) {
             observedAccount = identity
             accountRevision++
         }
         if (agyHubPreviewPort == null) observedAccount = null
         val preservedError = when (phase) {
-            AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STOPPED, AgyHubPreviewPhase.STARTING -> null
+            AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STOPPED -> null
+            AgyHubPreviewPhase.STARTING -> error?.takeIf { it.isNotBlank() }
             else -> error?.takeIf { it.isNotBlank() } ?: _agyHubPreviewStatus.value.error
         }
         val activeBinding = binding ?: agyHubPreviewBinding
@@ -1010,12 +1015,18 @@ object LocalServerManager {
             val deadline = android.os.SystemClock.elapsedRealtime() + 45_000L
             var ready = false
             while (isActive && agyHubPreviewBinding === initial) {
+                var probeFailure: String? = null
                 val status = try {
                     initial.probe()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    probeFailure = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
                     null
+                }
+                if (probeFailure == null && status != null) {
+                    probeFailure = status.optString("probeError").takeIf { !status.isNull("probeError") && it.isNotBlank() }
+                        ?: status.optString("error").takeIf { !status.isNull("error") && it.isNotBlank() }
                 }
                 val terminal = when {
                     !initial.session.isAlive || status?.optString("phase") == "failed" -> AgyHubPreviewPhase.FAILED
@@ -1023,18 +1034,21 @@ object LocalServerManager {
                     else -> null
                 }
                 val wasReady = ready
+                var rpcFailure: String? = null
                 val rpc = if (terminal == null && status != null) try {
                     initial.verifyRpc(includeAccountIdentity = wasReady, observation = status)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    rpcFailure = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
                     null
                 } else null
+                val observedError = rpcFailure ?: probeFailure
                 agyHubLock.withLock {
                     if (agyHubPreviewBinding !== initial) return@launch
                     if (terminal != null) {
                         if (terminal == AgyHubPreviewPhase.FAILED) initial.plan.abandon()
-                        publishAgyHubPreview(terminal, initial)
+                        publishAgyHubPreview(terminal, initial, error = observedError)
                     } else if (rpc != null) {
                         if (!ready) {
                             val totalMs = (android.os.SystemClock.elapsedRealtime() - agyHubLaunchElapsedMs).coerceAtLeast(0L)
@@ -1047,7 +1061,7 @@ object LocalServerManager {
                     } else if (!ready) {
                         val phase = if (android.os.SystemClock.elapsedRealtime() >= deadline)
                             AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
-                        publishAgyHubPreview(phase, initial)
+                        publishAgyHubPreview(phase, initial, error = observedError)
                     }
                 }
                 if (terminal != null) break
