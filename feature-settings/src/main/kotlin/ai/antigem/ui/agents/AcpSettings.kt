@@ -426,12 +426,13 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
 // Shared between the AGY permission page, the ACP transport page and the chat composer.
 @Composable
 fun AgyAcpPermissionControl() {
+    if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return
     val context = LocalContext.current
     val preferences = remember(context) { AcpPreferences.get(context) }
     val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }
     val fullAccess by preferences.agyFullAccessState.collectAsState()
     val sessions by backend.sessions.collectAsState()
-    val canChange = remember(sessions) { backend.canReloadAgyPermissions() }
+    val canChange = sessions.let { backend.canReloadAgyPermissions() }
     var confirmEnable by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 

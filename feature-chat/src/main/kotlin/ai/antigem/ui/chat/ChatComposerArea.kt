@@ -237,7 +237,10 @@ internal fun ChatComposerArea(
         else currentConv?.agent ?: draftAgent
     val teamSupported = primaryAgent?.let { ai.antigem.data.agent.paseo.teamProviderId(it) } != null
     val teamEntryAvailable = !isPaseoChat && teamSupported && currentConv?.isCloud != true
-    val isAgyAcp = currentConv?.acpProvider == "agy"
+    val isAgyAcp = currentConv?.acpProvider == "agy" ||
+        (currentConv == null && primaryAgent == AgentKind.AGY &&
+            !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
+            ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp")
     val agyPermissionEntry = !isPaseoChat && currentConv?.isCloud != true &&
         (isAgyAcp || isAgyChat && primaryAgent == AgentKind.AGY)
     val modelPanelAvailable = modelControlsReady || teamEntryAvailable || agyPermissionEntry
@@ -737,11 +740,15 @@ internal fun ChatComposerArea(
                                     viewModel.selectChatOption(workMode.id, choice.id)
                                 }
                             }.orEmpty()
-                            val modeControl = controls.options.firstOrNull { opt ->
-                                if (opt == workMode || opt == effortControl) return@firstOrNull false
+                            val modeCandidates = controls.options.filterNot { it == workMode || it == effortControl }
+                            val modeControl = modeCandidates.firstOrNull { opt ->
+                                val category = opt.category.orEmpty().lowercase()
+                                val id = opt.id.lowercase()
+                                category == "permission" || "permission" in id || "approval" in id
+                            } ?: modeCandidates.firstOrNull { opt ->
                                 val id = opt.id.lowercase()
                                 val lbl = opt.label.lowercase()
-                                "mode" in id || "permission" in id || "approval" in id || "模式" in lbl || "权限" in lbl
+                                opt.category == "mode" || "mode" in id || "模式" in lbl || "权限" in lbl
                             }
                             tierOptions = effortControl?.choices?.map { c ->
                                 ComposerTierOption(
@@ -960,6 +967,13 @@ internal fun ChatComposerArea(
                                 )
                             }
                         }
+                        isAgyAcp -> {
+                            // An ACP draft has no native session options yet. Do not show Hub controls.
+                            quotaWindows = emptyList()
+                            workModes = emptyList()
+                            tierOptions = emptyList()
+                            permissionOptions = emptyList()
+                        }
                         else -> {
                             // Native Antigravity (AGY)
                             val agyModels by viewModel.agyBackend.enabledModels.collectAsState()
@@ -1025,11 +1039,11 @@ internal fun ChatComposerArea(
                                     )
                                 }
                             } else emptyList()
-                            val isEager = policy.contains("EAGER", ignoreCase = true)
-                            val isAuto = !isEager && policy.contains("AUTO", ignoreCase = true)
+                            val isEager = policy == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
+                            val isAuto = policy == "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO"
                             permissionTitle = "Hub 全局命令策略"
                             permissionOptions = if (hubSettings == null) emptyList() else listOf(
-                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "手动确认", policy.contains("OFF", ignoreCase = true)),
+                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "手动确认", policy == "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"),
                                 Triple("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "智能安全", isAuto),
                                 Triple("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", "自动执行", isEager)
                             ).map { (id, label, sel) ->

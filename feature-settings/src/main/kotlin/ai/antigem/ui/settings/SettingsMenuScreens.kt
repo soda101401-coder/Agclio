@@ -358,9 +358,10 @@ internal fun AntigravitySettingsMenu(
         nativeSettings && fullAccess -> "ACP · 全权限启动" to c.warning
         nativeSettings -> "ACP · 原生配置" to null
         hubSettings == null -> "Hub · 未读取" to null
-        commandAutoExecutionPolicy.contains("EAGER", ignoreCase = true) -> stringResource(R.string.settings_auto_run) to QuotaGreen
-        commandAutoExecutionPolicy.contains("AUTO", ignoreCase = true) -> stringResource(R.string.settings_smart_safety) to c.accentTeal
-        else -> stringResource(R.string.settings_ask_first) to c.warning
+        commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" -> stringResource(R.string.settings_auto_run) to QuotaGreen
+        commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" -> stringResource(R.string.settings_smart_safety) to c.accentTeal
+        commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_OFF" -> stringResource(R.string.settings_ask_first) to c.warning
+        else -> "Hub · 未知策略" to null
     }
     // the CLI row shows the installed version (like Claude Code's Account & CLI row)
     val cli by ai.antigem.data.remote.BridgeInfo.agyCli.collectAsState()

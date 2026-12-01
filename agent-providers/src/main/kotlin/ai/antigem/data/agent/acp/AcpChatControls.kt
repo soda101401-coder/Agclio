@@ -48,13 +48,14 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
     val controls = options.filterNot { it === model }.mapNotNull { option ->
         val id = option.text("id") ?: return@mapNotNull null
         val choices = choices(option)
-        if (choices.isEmpty()) null else AgentControl(id, option.text("name") ?: id, option.text("currentValue"), choices)
+        if (choices.isEmpty()) null else AgentControl(id, option.text("name") ?: id, option.text("currentValue"), choices,
+            category = option.text("category"))
     }.toMutableList()
     if (options.none { it.text("category") == "mode" || it.text("id") == "mode" }) {
         setup?.obj("modes")?.let { modes ->
             val choices = (modes["availableModes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
                 .mapNotNull { item -> item.text("id")?.let { AgentControlChoice(it, item.text("name") ?: it) } }
-            if (choices.isNotEmpty()) controls += AgentControl(LEGACY_MODE, "执行模式", modes.text("currentModeId"), choices)
+            if (choices.isNotEmpty()) controls += AgentControl(LEGACY_MODE, "执行模式", modes.text("currentModeId"), choices, category = "mode")
         }
     }
     fun update(type: String) = transcript.updates.asReversed().firstNotNullOfOrNull {

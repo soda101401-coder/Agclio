@@ -347,6 +347,7 @@ fun ChatScreen(
     }
 
     var requestedSettingsSection by remember { mutableStateOf<ai.antigem.ui.settings.SettingsSection?>(null) }
+    var requestedAgyPermissionProtocol by remember { mutableStateOf<Boolean?>(null) }
 
     // Antigravity cloud agents (Remote Agents): cloud projects, through the hub
     LaunchedEffect(Unit) { ai.antigem.data.agent.agy.AgyCloud.init(context) }
@@ -1542,7 +1543,8 @@ fun ChatScreen(
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = { userSentMessageTrigger++ },
         onOpenChatTelemetry = { showSessionStats = true },
-        onOpenAgyPermissions = { _ ->
+        onOpenAgyPermissions = { useAcp ->
+            requestedAgyPermissionProtocol = useAcp
             requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.COMMANDS
             showSettingsDialog = true
         }
@@ -1809,8 +1811,9 @@ fun ChatScreen(
             initialSection = requestedSettingsSection
                 ?: if (openOpenCodeSettings) ai.antigem.ui.settings.SettingsSection.OPENCODE
                 else if (openCodexSettings) ai.antigem.ui.settings.SettingsSection.CODEX else null,
-            agyPermissionsUseAcp = if (requestedSettingsSection == ai.antigem.ui.settings.SettingsSection.COMMANDS)
-                currentConv?.let { it.acpProvider == "agy" } else null,
+            agyPermissionsUseAcp = requestedAgyPermissionProtocol.takeIf {
+                requestedSettingsSection == ai.antigem.ui.settings.SettingsSection.COMMANDS
+            },
             initialClaudePage = claudeSettingsPage,
             initialOpenCodePage = openCodeSettingsPage,
             initialCodexPage = codexSettingsPage,
@@ -1824,6 +1827,7 @@ fun ChatScreen(
                 showSettingsDialog = false
                 claudeSettingsPage = null
                 requestedSettingsSection = null
+                requestedAgyPermissionProtocol = null
                 openOpenCodeSettings = false
                 openCodeSettingsPage = null
                 openCodexSettings = false

@@ -15,6 +15,7 @@ data class AgentControl(
     val label: String,
     val selectedId: String?,
     val choices: List<AgentControlChoice>,
+    val category: String? = null,
 )
 
 data class AgentContextUsage(val used: Long, val limit: Long)
