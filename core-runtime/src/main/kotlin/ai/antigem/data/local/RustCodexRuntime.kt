@@ -199,94 +199,96 @@ object RustCodexRuntime {
                 }
                 val runtime = selectedRuntime(context, id)
                     ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
-                val componentVersion = componentVersion(context, runtime)
-                val defaults = runtime.processEnvironmentDefaults()
-                val path = defaults["PATH"].orEmpty()
-                val home = runtime.homePath
-                val environment = mapOf("PATH" to "$home/.local/bin:$home/.codex/packages/standalone/current/bin:$home/.npm-global/bin:$path")
-                val executable = try {
-                    RuntimeEnvironments.resolveManagedCli(runtime, "codex") ?: runtime.resolveExecutable("codex", home, environment)
-                } catch (_: RuntimeExecutableNotFound) {
-                    throw CliNotInstalled()
-                }
-                val guestExecutable = if (runtime is RuntimeEnvironment.IndependentLinux) {
-                    val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
-                    File(root, executable.removePrefix("/")).canonicalFile.takeIf {
-                        it.toPath().startsWith(root.toPath()) && it.isFile
+                RuntimeEnvironments.withUse(runtime) {
+                    val defaults = runtime.processEnvironmentDefaults()
+                    val path = defaults["PATH"].orEmpty()
+                    val home = runtime.homePath
+                    val environment = mapOf("PATH" to "$home/.local/bin:$home/.codex/packages/standalone/current/bin:$home/.npm-global/bin:$path")
+                    val executable = try {
+                        RuntimeEnvironments.resolveManagedCli(runtime, "codex") ?: runtime.resolveExecutable("codex", home, environment)
+                    } catch (_: RuntimeExecutableNotFound) {
+                        throw CliNotInstalled()
                     }
-                } else null
-                (runtime.hostFile(executable) ?: guestExecutable)?.let { binary ->
-                    val elf = try { RuntimeElf.read(binary) } catch (error: IllegalArgumentException) {
-                        throw java.io.IOException("Codex ELF 格式或 ABI 不受支持。", error)
-                    }
-                    elf?.let {
-                        val loaderCompatible = elf.interpreter == null || elf.libc == runtime.capabilities.libc ||
-                            runtime is RuntimeEnvironment.Termux && elf.libc == RuntimeLibc.GLIBC
-                        if (elf.abi !in android.os.Build.SUPPORTED_ABIS ||
-                            !loaderCompatible) {
-                            throw java.io.IOException("Codex ABI 或动态加载器与当前环境不兼容。")
+                    val componentVersion = SharedTools.versionForResolvedCli(runtime, "codex", executable)
+                    val guestExecutable = if (runtime is RuntimeEnvironment.IndependentLinux) {
+                        val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
+                        File(root, executable.removePrefix("/")).canonicalFile.takeIf {
+                            it.toPath().startsWith(root.toPath()) && it.isFile
+                        }
+                    } else null
+                    (runtime.hostFile(executable) ?: guestExecutable)?.let { binary ->
+                        val elf = try { RuntimeElf.read(binary) } catch (error: IllegalArgumentException) {
+                            throw java.io.IOException("Codex ELF 格式或 ABI 不受支持。", error)
+                        }
+                        elf?.let {
+                            val loaderCompatible = elf.interpreter == null || elf.libc == runtime.capabilities.libc ||
+                                runtime is RuntimeEnvironment.Termux && elf.libc == RuntimeLibc.GLIBC
+                            if (elf.abi !in android.os.Build.SUPPORTED_ABIS ||
+                                !loaderCompatible) {
+                                throw java.io.IOException("Codex ABI 或动态加载器与当前环境不兼容。")
+                            }
                         }
                     }
-                }
-                val shared = sharedTuiRequested(context)
-                val sharedSocket = if (shared) {
-                    // The shared proxy script invokes the CLI directly; a glibc
-                    // loader is not inherited by its child commands.
-                    check(runtime !is RuntimeEnvironment.Termux ||
-                        !TermuxProcessEnvironment.isGlibcExecutable(java.io.File(executable))) {
-                        "Termux glibc Codex 暂不支持共享 TUI，请关闭共享模式后重启。"
-                    }
-                    val serverHelp = runtime.executeArgv(listOf(executable, "app-server", "--help"),
-                        timeoutSeconds = 8, environment = environment)
-                    val proxyHelp = runtime.executeArgv(listOf(executable, "app-server", "proxy", "--help"),
-                        timeoutSeconds = 8, environment = environment)
-                    val tuiHelp = runtime.executeArgv(listOf(executable, "--help"),
-                        timeoutSeconds = 8, environment = environment)
-                    check(CodexSharedTransport.supported(serverHelp, proxyHelp, tuiHelp)) {
-                        "此 Codex 版本不支持共享 TUI；请关闭共享模式后重启。"
-                    }
-                    val socket = CodexSharedTransport.socketPath(runtime.temporaryPath, java.util.UUID.randomUUID().toString())
-                    // Check the path seen by the kernel as well as the guest path.
-                    // A PRoot-private shortened socket cannot be shared between independent executors.
-                    val hostSocket = when (runtime) {
-                        is RuntimeEnvironment.IndependentLinux -> {
-                            val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
-                            val tmp = java.io.File(root, runtime.temporaryPath.removePrefix("/"))
-                            check(tmp.canonicalFile == tmp.absoluteFile) { "Codex shared socket directory is not a direct guest path." }
-                            java.io.File(root, socket.removePrefix("/")).absolutePath
+                    val shared = sharedTuiRequested(context)
+                    val sharedSocket = if (shared) {
+                        // The shared proxy script invokes the CLI directly; a glibc
+                        // loader is not inherited by its child commands.
+                        check(runtime !is RuntimeEnvironment.Termux ||
+                            !TermuxProcessEnvironment.isGlibcExecutable(java.io.File(executable))) {
+                            "Termux glibc Codex 暂不支持共享 TUI，请关闭共享模式后重启。"
                         }
-                        is RuntimeEnvironment.Native, is RuntimeEnvironment.Termux -> java.io.File(socket).canonicalPath
+                        val serverHelp = runtime.executeArgv(listOf(executable, "app-server", "--help"),
+                            timeoutSeconds = 8, environment = environment)
+                        val proxyHelp = runtime.executeArgv(listOf(executable, "app-server", "proxy", "--help"),
+                            timeoutSeconds = 8, environment = environment)
+                        val tuiHelp = runtime.executeArgv(listOf(executable, "--help"),
+                            timeoutSeconds = 8, environment = environment)
+                        check(CodexSharedTransport.supported(serverHelp, proxyHelp, tuiHelp)) {
+                            "此 Codex 版本不支持共享 TUI；请关闭共享模式后重启。"
+                        }
+                        val socket = CodexSharedTransport.socketPath(runtime.temporaryPath, java.util.UUID.randomUUID().toString())
+                        // Check the path seen by the kernel as well as the guest path.
+                        // A PRoot-private shortened socket cannot be shared between independent executors.
+                        val hostSocket = when (runtime) {
+                            is RuntimeEnvironment.IndependentLinux -> {
+                                val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
+                                val tmp = java.io.File(root, runtime.temporaryPath.removePrefix("/"))
+                                check(tmp.canonicalFile == tmp.absoluteFile) { "Codex shared socket directory is not a direct guest path." }
+                                java.io.File(root, socket.removePrefix("/")).absolutePath
+                            }
+                            is RuntimeEnvironment.Native, is RuntimeEnvironment.Termux -> java.io.File(socket).canonicalPath
+                            else -> error("Unsupported Codex runtime")
+                        }
+                        CodexSharedTransport.requireSocketPath(hostSocket)
+                        socket
+                    } else null
+                    val argv = if (sharedSocket == null) listOf(executable, "app-server")
+                        else CodexSharedTransport.argv(
+                            if (runtime is RuntimeEnvironment.IndependentLinux) "/bin/sh" else "/system/bin/sh",
+                            executable, sharedSocket
+                        )
+                    val plan = runtime.buildLaunchPlan(RuntimeLaunchRequest(
+                        argv = argv, workingDirectory = home, environment = environment
+                    ))
+                    val codexHome = "$home/.codex"
+                    val hostCodexHome = when (runtime) {
+                        is RuntimeEnvironment.IndependentLinux ->
+                            java.io.File(LinuxEnvironmentManager.rootfs(context, runtime.distro), codexHome.removePrefix("/"))
+                        is RuntimeEnvironment.Native, is RuntimeEnvironment.Termux -> java.io.File(codexHome)
                         else -> error("Unsupported Codex runtime")
                     }
-                    CodexSharedTransport.requireSocketPath(hostSocket)
-                    socket
-                } else null
-                val argv = if (sharedSocket == null) listOf(executable, "app-server")
-                    else CodexSharedTransport.argv(
-                        if (runtime is RuntimeEnvironment.IndependentLinux) "/bin/sh" else "/system/bin/sh",
-                        executable, sharedSocket
-                    )
-                val plan = runtime.buildLaunchPlan(RuntimeLaunchRequest(
-                    argv = argv, workingDirectory = home, environment = environment
-                ))
-                val codexHome = "$home/.codex"
-                val hostCodexHome = when (runtime) {
-                    is RuntimeEnvironment.IndependentLinux ->
-                        java.io.File(LinuxEnvironmentManager.rootfs(context, runtime.distro), codexHome.removePrefix("/"))
-                    is RuntimeEnvironment.Native, is RuntimeEnvironment.Termux -> java.io.File(codexHome)
-                    else -> error("Unsupported Codex runtime")
+                    val session = LocalServerManager.ensureRustHost(context)
+                    val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
+                    val generation = try {
+                        ticket.arm()
+                        val instanceId = java.util.UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8)).toString()
+                        session.bindCodex(plan, executable, codexHome, hostCodexHome, instanceId, ticket.executionId)
+                    } finally {
+                        ticket.watchUntilReaped(session, "codex-stdio-lease")
+                    }
+                    Binding(session, runtime, executable, environment, componentVersion,
+                        sharedSocket?.let { "unix://$it" }, generation).also { instance.binding = it }
                 }
-                val session = LocalServerManager.ensureRustHost(context)
-                val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
-                val generation = try {
-                    ticket.arm()
-                    val instanceId = java.util.UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8)).toString()
-                    session.bindCodex(plan, executable, codexHome, hostCodexHome, instanceId, ticket.executionId)
-                } finally {
-                    ticket.watchUntilReaped(session, "codex-stdio-lease")
-                }
-                Binding(session, runtime, executable, environment, componentVersion,
-                    sharedSocket?.let { "unix://$it" }, generation).also { instance.binding = it }
             }
         }
 }
