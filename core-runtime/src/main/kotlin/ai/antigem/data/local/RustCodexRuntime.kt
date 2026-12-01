@@ -11,7 +11,11 @@ import kotlinx.coroutines.withContext
 
 /** Codex owns a runtime binding inside the shared Android Rust host, not the host process. */
 object RustCodexRuntime {
-    private val lock = Mutex()
+    private class Instance {
+        val lock = Mutex()
+        @Volatile var binding: Binding? = null
+    }
+    private val instances = java.util.concurrent.ConcurrentHashMap<String, Instance>()
     class Binding internal constructor(
         val session: RustLocalBridge.Session,
         val runtime: RuntimeEnvironment,
@@ -23,7 +27,6 @@ object RustCodexRuntime {
         val bindingId: String = java.util.UUID.randomUUID().toString(),
     )
 
-    @Volatile private var active: Binding? = null
     @Volatile private var enabled = false
 
     /** Opt-in until Android/PRoot socket interoperability is verified on real devices.
@@ -44,9 +47,11 @@ object RustCodexRuntime {
     fun managesLocal(context: Context): Boolean =
         enabled && !AuthPreferences.isRemoteEndpoint() && RustLocalBridge.packaged(context)
 
-    private fun selectedRuntime(context: Context): RuntimeEnvironment? {
+    private fun selectedRuntime(context: Context, runtimeId: String? = null): RuntimeEnvironment? {
         if (!managesLocal(context)) return null
-        val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(context))
+        val selection = if (runtimeId == null) RuntimeEnvironments.current(context)
+            else RuntimeEnvironments.byId(context, runtimeId) ?: return null
+        val runtime = RuntimeEnvironments.requireRustStdio(selection)
         if (runtime !is RuntimeEnvironment.Owned && runtime !is RuntimeEnvironment.Termux) return null
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
@@ -66,19 +71,25 @@ object RustCodexRuntime {
 
     /** Non-starting snapshot for operation/permission scope checks. The Rust
      * generation header remains authoritative if a replacement races this read. */
-    fun activeGeneration(context: Context): Long? {
-        if (!managesLocal(context)) return null
-        val binding = active ?: return null
-        return binding.generation.takeIf { LocalServerManager.isCurrentRustHost(binding.session) }
+    fun activeGeneration(context: Context, runtimeId: String? = null): Long? =
+        existingBinding(context, runtimeId)?.generation
+
+    fun existingBinding(context: Context, runtimeId: String? = null): Binding? {
+        val id = runtimeId ?: RuntimeEnvironments.current(context).identity.id
+        return instances[id]?.binding?.takeIf { isActiveBinding(context, it) }
     }
 
-    fun isActiveBinding(context: Context, binding: Binding): Boolean =
-        managesLocal(context) && isAgentEnabled(context) && active === binding &&
-            LocalServerManager.isCurrentRustHost(binding.session)
+    fun activeBindings(context: Context): List<Binding> =
+        instances.values.mapNotNull { it.binding?.takeIf { binding -> isActiveBinding(context, binding) } }
 
-    fun runtimeForPaths(context: Context): RuntimeEnvironment? {
+    fun isActiveBinding(context: Context, binding: Binding): Boolean =
+        managesLocal(context) && isAgentEnabled(context) &&
+            instances[binding.runtime.identity.id]?.binding === binding &&
+            LocalServerManager.ownsRustHostProcess(binding.session)
+
+    fun runtimeForPaths(context: Context, runtimeId: String? = null): RuntimeEnvironment? {
         if (!enabled || AuthPreferences.currentRemoteMode) return null
-        return active?.takeIf { LocalServerManager.isCurrentRustHost(it.session) }?.runtime ?: selectedRuntime(context)
+        return existingBinding(context, runtimeId)?.runtime ?: selectedRuntime(context, runtimeId)
     }
 
     fun workingDirectory(context: Context, runtime: RuntimeEnvironment, requested: String?): String {
@@ -112,31 +123,32 @@ object RustCodexRuntime {
         return "/" + root.toPath().relativize(host.toPath()).toString()
     }
 
-    private fun stopLocked() {
-        val binding = active
+    private fun stopLocked(instance: Instance) {
+        val binding = instance.binding
         if (binding?.session?.isAlive == true) binding.session.stopCodex(binding.generation)
-        active = null
+        instance.binding = null
     }
 
     suspend fun stop() = withContext(Dispatchers.IO) {
-        lock.withLock { stopLocked() }
+        instances.values.forEach { instance -> instance.lock.withLock { stopLocked(instance) } }
     }
 
     fun isAgentEnabled(context: Context): Boolean =
         !AgentPreferences.hasChosenSync(context) || AgentKind.CODEX in AgentPreferences.enabledSync(context)
 
     suspend fun stopIfDisabled(context: Context) = withContext(Dispatchers.IO) {
-        lock.withLock { if (!isAgentEnabled(context)) stopLocked() }
+        instances.values.forEach { instance ->
+            instance.lock.withLock { if (!isAgentEnabled(context)) stopLocked(instance) }
+        }
     }
 
     /** Independent, non-blocking cleanup scoped strictly to the previous runtime. */
     internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
         runCatching {
-            lock.withLock {
-                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return@withLock
-                val current = active ?: return@withLock
-                if (previousRuntime == null || current.runtime.identity == previousRuntime) {
-                    stopLocked()
+            val candidates = if (previousRuntime == null) instances.values else listOfNotNull(instances[previousRuntime.id])
+            candidates.forEach { instance ->
+                instance.lock.withLock {
+                    if (AuthPreferences.currentRemoteMode) stopLocked(instance)
                 }
             }
         }.onFailure {
@@ -148,10 +160,11 @@ object RustCodexRuntime {
      * Callers must use this binding directly, not call session()/binding() inside the lease. */
     suspend fun <T> withExistingBinding(context: Context, action: suspend (Binding) -> T): T =
         withContext(Dispatchers.IO) {
-            lock.withLock {
-                check(managesLocal(context) && isAgentEnabled(context)) { "Local Codex is unavailable." }
-                val current = active ?: error("Codex is not running. Open Codex first.")
-                check(LocalServerManager.isCurrentRustHost(current.session) && current.session.codexRunning(current.generation)) {
+            val id = RuntimeEnvironments.current(context).id
+            val instance = instances[id] ?: error("Codex is not running. Open Codex first.")
+            instance.lock.withLock {
+                val current = existingBinding(context, id) ?: error("Codex is not running. Open Codex first.")
+                check(current.session.codexRunning(current.generation) && isActiveBinding(context, current)) {
                     "Codex runtime binding changed. Reopen Codex and refresh."
                 }
                 action(current)
@@ -162,31 +175,29 @@ object RustCodexRuntime {
         binding(context, restart)?.session
 
     suspend fun binding(context: Context, restart: Boolean = false): Binding? =
-        bind(context, restart, forNewSession = false)
+        bind(context, restart, runtimeId = null)
 
     suspend fun bindForNewSession(context: Context): Binding? =
-        bind(context, restart = false, forNewSession = true)
+        bind(context, restart = false, runtimeId = null)
 
-    private suspend fun bind(context: Context, restart: Boolean, forNewSession: Boolean): Binding? =
+    suspend fun bindForRuntime(context: Context, runtimeId: String): Binding? =
+        bind(context, restart = false, runtimeId = runtimeId)
+
+    private suspend fun bind(context: Context, restart: Boolean, runtimeId: String?): Binding? =
         withContext(Dispatchers.IO) {
-            lock.withLock {
+            val id = runtimeId ?: RuntimeEnvironments.current(context).identity.id
+            val instance = instances.computeIfAbsent(id) { Instance() }
+            instance.lock.withLock {
                 if (!managesLocal(context)) return@withLock null
                 check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
-                val requestedRuntime = if (forNewSession) {
-                    checkNotNull(selectedRuntime(context)) { "默认环境无法启动 Codex。" }
-                } else null
-                active?.let { binding ->
-                    if (!restart && LocalServerManager.isCurrentRustHost(binding.session) &&
+                instance.binding?.let { binding ->
+                    if (!restart && LocalServerManager.ownsRustHostProcess(binding.session) &&
                         binding.session.codexRunning(binding.generation)) {
-                        check(requestedRuntime == null || requestedRuntime.identity == binding.runtime.identity) {
-                            "Codex 仍在原环境运行。要在当前环境新建会话，请先在 Codex 设置中重启该服务。"
-                        }
                         return@withLock binding
                     }
-                    if (binding.session.isAlive) binding.session.stopCodex(binding.generation)
-                    active = null
+                    stopLocked(instance)
                 }
-                val runtime = requestedRuntime ?: selectedRuntime(context)
+                val runtime = selectedRuntime(context, id)
                 val componentVersion = componentVersion(context, runtime)
                 if (runtime == null) return@withLock null
 
@@ -303,7 +314,8 @@ object RustCodexRuntime {
                         lease.arm("stdio", executionId, executor)
                         armed = true
                     }
-                    session.bindCodex(plan, executable, codexHome, hostCodexHome, executionId)
+                    val instanceId = java.util.UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8)).toString()
+                    session.bindCodex(plan, executable, codexHome, hostCodexHome, instanceId, executionId)
                 } finally {
                     if (lease != null && executionId != null && armed) {
                         // The HTTP reply is not process ownership evidence.
@@ -328,7 +340,7 @@ object RustCodexRuntime {
                     } else lease?.close()
                 }
                 Binding(session, runtime, executable, environment, componentVersion,
-                    sharedSocket?.let { "unix://$it" }, generation).also { active = it }
+                    sharedSocket?.let { "unix://$it" }, generation).also { instance.binding = it }
             }
         }
 }

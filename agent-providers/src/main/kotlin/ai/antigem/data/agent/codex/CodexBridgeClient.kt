@@ -87,9 +87,7 @@ sealed class CodexSocketEvent {
 }
 
 /**
- * Talks to the bridge's `/api/codex/` endpoints. The bridge runs one `codex app-server` (OpenAI's JSON-RPC protocol,
- * the one the VSCode extension speaks) for every Codex chat: [rpc] calls one of its methods, [events] follows every
- * notification and request it sends, and [reply] answers a request (approval, question).
+ * Routes Codex App Server calls and events through the public bridge.
  */
 class CodexBridgeClient(
     private val bridge: AgyBridgeService = AgyBridgeService.instance,
@@ -129,7 +127,27 @@ class CodexBridgeClient(
     private suspend fun directOrRequireInstalled(restart: Boolean = false): RustCodexRuntime.Binding? =
         direct(restart).also { if (it == null && usesRustRuntime()) error("请先安装 Codex CLI") }
 
-    internal suspend fun captureLocalBinding(): RustCodexRuntime.Binding? = directOrRequireInstalled()
+    private val threadEnvironments by lazy {
+        context?.applicationContext?.getSharedPreferences("codex_thread_environments", Context.MODE_PRIVATE)
+    }
+
+    internal fun runtimeIdForThread(threadId: String?): String? =
+        if (threadId == null || AuthPreferences.isRemoteEndpoint()) null
+        else threadEnvironments?.getString(threadId, null)
+
+    internal fun rememberThreadBinding(threadId: String, binding: RustCodexRuntime.Binding?) {
+        if (binding == null || AuthPreferences.isRemoteEndpoint()) return
+        if (runtimeIdForThread(threadId) == null) {
+            threadEnvironments?.edit()?.putString(threadId, binding.runtime.identity.id)?.apply()
+        }
+    }
+
+    internal suspend fun captureLocalBinding(threadId: String? = null): RustCodexRuntime.Binding? {
+        val runtimeId = runtimeIdForThread(threadId) ?: return directOrRequireInstalled()
+        return checkNotNull(RustCodexRuntime.bindForRuntime(checkNotNull(context), runtimeId)) {
+            "此会话所属的 Codex 环境不可用：$runtimeId"
+        }
+    }
 
     internal suspend fun bindForNewSession(): RustCodexRuntime.Binding? {
         if (!usesRustRuntime()) return null
@@ -205,6 +223,12 @@ class CodexBridgeClient(
 
     internal suspend fun rpcEnvelope(method: String, params: JsonElement? = null, timeoutMs: Long? = null,
         binding: RustCodexRuntime.Binding? = null): Result<RpcEnvelope> = runCatching {
+        val threadId = params.obj().str("threadId")
+        val runtimeId = runtimeIdForThread(threadId)
+        check(runtimeId == null || binding == null || binding.runtime.identity.id == runtimeId) {
+            "Codex 会话所属的运行环境与请求绑定不一致。"
+        }
+        val route = binding ?: if (runtimeId != null) captureLocalBinding(threadId) else null
         val body = buildJsonObject {
             put("method", method)
             put("params", params ?: JsonObject(emptyMap()))
@@ -213,17 +237,17 @@ class CodexBridgeClient(
         val request = post("/rpc", body)
         val account = method == "account/login/start" || method == "account/login/cancel" || method == "account/logout"
         val reply = if (account) {
-            execute(request, accountHttp, binding = binding)
+            execute(request, accountHttp, binding = route)
         } else {
             // The local bridge accepts up to 600s RPCs. Its own deadline
             // must precede the HTTP read/call deadline, and mutations are not retried.
-            if (binding != null && timeoutMs != null) {
+            if (route != null && timeoutMs != null) {
                 val transportMs = timeoutMs.coerceIn(1L, 600_000L) + 5_000L
                 val bounded = directClient.newBuilder().retryOnConnectionFailure(false)
                     .readTimeout(transportMs, TimeUnit.MILLISECONDS)
                     .callTimeout(transportMs, TimeUnit.MILLISECONDS).build()
-                execute(request, localHttp = bounded, binding = binding)
-            } else execute(request, binding = binding)
+                execute(request, localHttp = bounded, binding = route)
+            } else execute(request, binding = route)
         }
         val result = decodeRpcReply(reply)
         val envelope = CodexJson.parseToJsonElement(reply).obj()
@@ -306,8 +330,9 @@ class CodexBridgeClient(
     }
 
     /** Authoritative pending-request snapshot from the current bridge, not replayed UI state. */
-    suspend fun pendingRequests(): Result<List<JsonObject>> = runCatching {
-        val body = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/requests")).get().build(), requestHttp, directRequestHttp)).obj()
+    suspend fun pendingRequests(binding: RustCodexRuntime.Binding? = null): Result<List<JsonObject>> = runCatching {
+        val body = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/requests")).get().build(),
+            requestHttp, directRequestHttp, binding)).obj()
             ?: error("Invalid Codex pending requests response")
         check(body.bool("success") == true) { body.str("error") ?: "Unable to read Codex requests" }
         val entries = body["requests"] as? kotlinx.serialization.json.JsonArray ?: error("Missing Codex requests")
@@ -320,8 +345,8 @@ class CodexBridgeClient(
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     /** Answers a waiting request (approval, question) with [result]. */
-    suspend fun reply(key: String, result: JsonElement): Result<Unit> = runCatching {
-        val o = CodexJson.parseToJsonElement(execute(post("/requests/$key/reply", buildJsonObject { put("result", result) }), requestHttp, directRequestHttp)).obj()
+    suspend fun reply(key: String, result: JsonElement, binding: RustCodexRuntime.Binding? = null): Result<Unit> = runCatching {
+        val o = CodexJson.parseToJsonElement(execute(post("/requests/$key/reply", buildJsonObject { put("result", result) }), requestHttp, directRequestHttp, binding)).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "Codex 没有接受这次回答")
     }
 
@@ -393,7 +418,9 @@ class CodexBridgeClient(
 
     /** Each turn's model, effort, token use and duration (read by the bridge from the thread's record on disk). */
     suspend fun turnsMeta(threadId: String): Result<Map<String, CodexTurnMeta>> = runCatching {
-        val o = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/turns-meta?thread=" + java.net.URLEncoder.encode(threadId, "UTF-8"))).get().build())).obj()
+        val binding = if (runtimeIdForThread(threadId) != null) captureLocalBinding(threadId) else null
+        val o = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/turns-meta?thread=" + java.net.URLEncoder.encode(threadId, "UTF-8"))).get().build(),
+            binding = binding)).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "no turn data")
         parseTurnsMeta(o)
     }

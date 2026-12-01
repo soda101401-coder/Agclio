@@ -195,7 +195,6 @@ class OpenCodeChatBackend(
         val unavailable: Boolean = false, val busyId: String? = null)
     private val _nativeInbox = MutableStateFlow(NativeInboxState())
     val nativeInbox = _nativeInbox.asStateFlow()
-    private var eventScope: OpenCodeBridgeClient.McpLocation? = null
     private var permissionScope: OpenCodeBridgeClient.McpLocation? = null
     private var formScope: OpenCodeBridgeClient.McpLocation? = null
     private val pendingInteractionRequests = HashSet<Pair<String, String>>()
@@ -204,7 +203,7 @@ class OpenCodeChatBackend(
     private var inboxRefreshJob: Job? = null
 
     private suspend fun refreshNativeInbox(id: String, capturedScope: OpenCodeBridgeClient.McpLocation? = null) {
-        val scope = capturedScope ?: client.mcpLocation(null)
+        val scope = capturedScope ?: client.mcpLocation(null, id)
         val sequence = ++inboxReadSequence
         val result = client.get("/session/$id/inbox", scope)
         if (sequence != inboxReadSequence || attachedId != id) return
@@ -275,7 +274,7 @@ class OpenCodeChatBackend(
             check(isCurrentNativeSession(id) && id in created) {
                 "OpenCode 会话尚未建立或已切换。"
             }
-            val location = client.mcpLocation(null)
+            val location = client.mcpLocation(null, id)
             val active = client.get("/session/active", location).getOrThrow().obj().o("data")
                 ?: error("无法确认 OpenCode 原生运行状态。")
             val inbox = client.get("/session/$id/inbox", location).getOrThrow().obj().a("data")
@@ -295,7 +294,7 @@ class OpenCodeChatBackend(
     suspend fun readNativeContext(id: String): Result<NativeContextSnapshot> = withContext(worker) {
         runCatching {
             check(isCurrentNativeSession(id) && id in created) { "当前会话尚未建立或已切换。" }
-            val location = client.mcpLocation(null)
+            val location = client.mcpLocation(null, id)
             val data = client.get("/session/$id/context", location).getOrThrow().obj().a("data")
                 ?: error("OpenCode 未返回原生上下文列表。")
             client.verifyLocation(location)
@@ -524,11 +523,36 @@ class OpenCodeChatBackend(
             }
         }
         eventsJob = backendScope.launch(worker) {
-            client.events(
+            kotlinx.coroutines.coroutineScope {
+                val jobs = mutableMapOf<OpenCodeBridgeClient.McpLocation, Job>()
+                while (isActive) {
+                    val desired = client.activeLocations().toSet()
+                    for (scope in jobs.keys.toList() - desired) jobs.remove(scope)?.cancel()
+                    for (scope in desired) {
+                        if (jobs[scope]?.isActive != true) jobs[scope] = launch { followEvents(scope) }
+                    }
+                    delay(500)
+                }
+            }
+        }
+    }
+
+    private fun ownsFocusedSession(scope: OpenCodeBridgeClient.McpLocation): Boolean {
+        if (!scope.native) return true
+        val runtimeId = client.sessionRuntimeId(attachedId)
+            ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
+        return runtimeId == scope.runtimeId
+    }
+
+    private suspend fun followEvents(pinned: OpenCodeBridgeClient.McpLocation) {
+        client.events(
                 onConnected = { scope ->
                     withContext(worker) {
+                        if (!ownsFocusedSession(scope)) {
+                            scheduleRefresh()
+                            return@withContext
+                        }
                         connected = true
-                        eventScope = scope
                         _mcpRevision.value += 1
                         _nativePluginRevision.value += 1
                         if (_state.value != OpenCodeState.READY) refreshStatus()
@@ -537,8 +561,8 @@ class OpenCodeChatBackend(
                 },
                 onDisconnected = { e ->
                     withContext(worker) {
+                        if (!ownsFocusedSession(pinned)) return@withContext
                         connected = false
-                        eventScope = null
                         permissionScope = null
                         formScope = null
                         _mcpRevision.value += 1
@@ -552,9 +576,9 @@ class OpenCodeChatBackend(
                             _notice.value = "事件连接中断，正在重新同步 CLI 状态…"
                         }
                     }
-                }
-            ).collect { handleEvent(it) }
-        }
+                },
+                pinned = pinned,
+            ).collect { handleEvent(it, pinned) }
     }
 
     /** OpenCode was turned off: stop everything and forget its chats. */
@@ -860,13 +884,16 @@ class OpenCodeChatBackend(
     }
 
     private val sessionRefreshLock = Mutex()
-    private var sessionListScope: OpenCodeBridgeClient.McpLocation? = null
+    private val sessionListScopes = mutableMapOf<String?, OpenCodeBridgeClient.McpLocation>()
 
     suspend fun refreshSessions() = sessionRefreshLock.withLock {
-        val scope = client.mcpLocation(null)
+        for (scope in client.activeLocations()) refreshSessions(scope)
+    }
+
+    private suspend fun refreshSessions(scope: OpenCodeBridgeClient.McpLocation) {
         // One unfiltered cursor walk includes both root and child sessions.
         // Never infer children from titles or discard older ones on a partial page.
-        val snapshot = client.readCursorPages("/session?limit=200&order=desc", scope, 20).getOrElse { return@withLock }
+        val snapshot = client.readCursorPages("/session?limit=200&order=desc", scope, 20).getOrElse { return }
         val active = client.get("/session/active", scope).getOrNull().obj().o("data")
         val records = snapshot.items.associateBy { it.str("id").orEmpty() }.toMutableMap()
         // A long-running child may be older than the bounded list window.
@@ -877,20 +904,19 @@ class OpenCodeChatBackend(
         withContext(worker) {
             currentCoroutineContext().ensureActive()
             try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return@withContext }
-            val same = client.sameServer(sessionListScope, scope)
-            if (!same) {
-                running.clear()
-                lastServerList = emptyList()
-                created.clear()
-            }
-            sessionListScope = scope
+            list.forEach { client.rememberSessionRuntime(it.id, scope.runtimeId) }
+            fun onScope(id: String) = !scope.native || client.sessionRuntimeId(id) == scope.runtimeId
+            val same = client.sameServer(sessionListScopes[scope.runtimeId], scope)
+            sessionListScopes[scope.runtimeId] = scope
             // A failed active-status request is not evidence that all turns stopped.
             if (active != null) {
-                running.clear()
-                running.addAll(active.keys)
+                running.removeAll { onScope(it) }
+                running.addAll(active.keys.filter { onScope(it) })
             }
-            val merged = if (snapshot.complete) list else (list + lastServerList).distinctBy { it.id }
-            val listedIds = merged.mapTo(HashSet()) { it.id }
+            val current = list.filter { onScope(it.id) }
+            val previous = if (same && !snapshot.complete) lastServerList else lastServerList.filterNot { onScope(it.id) }
+            val merged = (current + previous).distinctBy { it.id }
+            val listedIds = current.mapTo(HashSet()) { it.id }
             created.addAll(listedIds)
             localConversations.keys.removeAll(listedIds)
             publishConversations(merged)
@@ -999,7 +1025,14 @@ class OpenCodeChatBackend(
     /** Loads the chat's messages, pending approvals and questions from OpenCode (on [worker]). */
     private suspend fun reload(id: String, capturedScope: OpenCodeBridgeClient.McpLocation? = null) {
         val reloadStartedAt = System.nanoTime()
-        val scope = capturedScope ?: client.mcpLocation(null)
+        val scope = capturedScope ?: try {
+            client.mcpLocation(null, id)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (attachedId == id) _conversationError.value = "无法连接此会话的 OpenCode 实例：${error.message}"
+            return
+        }
         val history = client.readCursorPages("/session/$id/message?limit=200&order=desc", scope, 10)
             .getOrElse { e ->
                 if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
@@ -1086,7 +1119,7 @@ class OpenCodeChatBackend(
             _toasts.tryEmit("原生会话移动尚未完成，请等待工作区更新或取消待处理移动。")
             return
         }
-        if (_state.value.isBlocking) {
+        if (_state.value.isBlocking && client.sessionRuntimeId(conv.id) == null) {
             _toasts.tryEmit("OpenCode 不可用：${_state.value.label}。请检查设置 → OpenCode。")
             return
         }
@@ -1315,8 +1348,8 @@ class OpenCodeChatBackend(
     /** Export only from the generation that supplied the listed session identity. */
     suspend fun exportNativeSession(id: String, sanitize: Boolean): Result<String> = withContext(worker) {
         runCatching {
-            val scope = client.mcpLocation(null)
-            check(client.sameServer(sessionListScope, scope) && lastServerList.any { it.id == id }) {
+            val scope = client.mcpLocation(null, id)
+            check(client.sameServer(sessionListScopes[scope.runtimeId], scope) && lastServerList.any { it.id == id }) {
                 "会话列表已失效或该会话尚未建立，请刷新后重试。"
             }
             client.exportNativeSession(id, sanitize, scope).getOrThrow()
@@ -1377,7 +1410,7 @@ class OpenCodeChatBackend(
     }
 
     private suspend fun readMoveSource(id: String, location: OpenCodeBridgeClient.McpLocation): JsonObject {
-        check(client.sameServer(sessionListScope, location) && lastServerList.any { it.id == id }) {
+        check(client.sameServer(sessionListScopes[location.runtimeId], location) && lastServerList.any { it.id == id }) {
             "原生会话列表已失效，请刷新。"
         }
         check(store.currentConversation.value?.id != id) { "请先离开要移动的聊天，再操作历史记录。" }
@@ -1396,7 +1429,7 @@ class OpenCodeChatBackend(
 
     suspend fun prepareNativeMove(id: String): Result<NativeMoveReview> = withContext(worker) {
         runCatching {
-            val location = client.mcpLocation(null)
+            val location = client.mcpLocation(null, id)
             check(location.supportsNativeOperation("session.move") && location.supportsNativeOperation("session.inbox.list")) {
                 "当前 OpenCode 未声明兼容的移动与待处理任务接口。"
             }
@@ -1482,7 +1515,7 @@ class OpenCodeChatBackend(
 
     /** Messages of a chat that is not open (export / share from the sidebar). */
     suspend fun loadMessages(id: String): List<ChatMessage> {
-        val scope = client.mcpLocation(null)
+        val scope = client.mcpLocation(null, id)
         val history = client.readCursorPages("/session/$id/message?limit=200&order=desc", scope, 50)
             .getOrElse { _toasts.tryEmit("无法读取会话历史：${it.message}"); return emptyList() }
         if (!history.complete) {
@@ -1763,7 +1796,7 @@ class OpenCodeChatBackend(
     }
 
     private suspend fun revertTo(sid: String, messageId: String, restoreFiles: Boolean): Boolean = revertLock.withLock {
-        val scope = client.mcpLocation(null)
+        val scope = client.mcpLocation(null, sid)
         // Stage can modify files immediately. Require a complete settlement
         // protocol before starting a new native revert, never after staging.
         if (scope.native && scope.connection?.operations?.containsAll(setOf(
@@ -1821,10 +1854,14 @@ class OpenCodeChatBackend(
 
     // ------------------------------------------------------------------ events
 
-    private fun handleEvent(e: JsonObject) {
+    private fun handleEvent(e: JsonObject, scope: OpenCodeBridgeClient.McpLocation) {
         val type = e.str("type") ?: return
         val d = e.o("data") ?: JsonObject(emptyMap())
         val sid = d.str("sessionID") ?: d.o("form").str("sessionID")
+        if (sid != null && scope.native) {
+            client.rememberSessionRuntime(sid, scope.runtimeId)
+            if (client.sessionRuntimeId(sid) != scope.runtimeId) return
+        } else if (!ownsFocusedSession(scope)) return
         when (type) {
             "server.connected" -> return
             "mcp.status.changed", "mcp.tools.changed", "mcp.resources.changed" -> {
@@ -1875,8 +1912,8 @@ class OpenCodeChatBackend(
         val changed = transcript.apply(type, d)
         // First-turn interactions may arrive before any history reload.
         // The event stream's actual binding, not the currently selected server, owns them.
-        if (changed && type == "permission.asked") permissionScope = eventScope
-        if (changed && type == "form.created") formScope = eventScope
+        if (changed && type == "permission.asked") permissionScope = scope
+        if (changed && type == "form.created") formScope = scope
         when (type) {
             "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted" -> {
                 emitNow()
@@ -1949,9 +1986,15 @@ class OpenCodeChatBackend(
         return if (path.isBlank()) "" else if (path.startsWith("file://")) path else "file://$path"
     }
 
-    private fun workspacePath(conv: Conversation): String? =
-        (conv.workingDirectory ?: conv.workspaceUri.removePrefix("file://")).takeIf { it.startsWith("/") }
-            ?.let { ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(application, it) }
+    private fun workspacePath(conv: Conversation): String? {
+        val path = (conv.workingDirectory ?: conv.workspaceUri.removePrefix("file://")).takeIf { it.startsWith("/") }
+            ?: return null
+        val environments = ai.antigem.data.local.RuntimeEnvironments
+        val runtimeId = client.sessionRuntimeId(conv.id)
+        if (runtimeId == null) return environments.projectPathForCurrent(application, path)
+        val runtime = checkNotNull(environments.byId(application, runtimeId)) { "OpenCode 会话所属的运行环境不可用。" }
+        return environments.projectPathForRuntime(application, runtime, path)
+    }
 
     /** OpenCode's model reference: {id, providerID, variant}; no variant = the model's default thinking. */
     private fun modelRefJson(modelId: String, variant: String? = null): JsonObject? {

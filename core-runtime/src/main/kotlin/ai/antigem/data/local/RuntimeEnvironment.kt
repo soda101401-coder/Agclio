@@ -491,6 +491,17 @@ object RuntimeEnvironments {
     fun independentDistro(runtime: RuntimeEnvironment): LinuxTerminalRuntime? =
         (runtime as? RuntimeEnvironment.IndependentLinux)?.distro
 
+    fun byId(context: Context, id: String): RuntimeEnvironment? {
+        val current = current(context)
+        if (current.id == id) return current
+        return when (id) {
+            "app:android" -> native(context)
+            "app:termux" -> appRuntime(context)
+            else -> LinuxTerminalRuntime.entries.firstOrNull { id == "app:linux:${it.container}" }
+                ?.let { independentLinux(context, it) }
+        }
+    }
+
     private fun selected(app: Context, type: String, chroot: () -> ChrootInstall?): RuntimeEnvironment =
         if (type == "UBUNTU_CHROOT") RuntimeEnvironment.Ubuntu(app, chroot())
         else independentDistro(type)?.let { independentLinux(app, it) } ?: appRuntime(app)

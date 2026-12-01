@@ -494,6 +494,109 @@ for line in sys.stdin:
     print("Host Codex binding lifecycle passed without Go")
 
 
+def host_codex_instances(binary, core):
+    with tempfile.TemporaryDirectory() as work:
+        token = Path(work) / "token"
+        token.write_text("Abcd01234567\n")
+        auth = {"X-AgABCD01234567_9QX": "1", "Content-Type": "application/json"}
+        cli = """import json, sys
+for line in sys.stdin:
+    call = json.loads(line)
+    if "id" in call:
+        print(json.dumps({"id": call["id"], "result": {"fixture": sys.argv[1]}}), flush=True)
+"""
+        def plan(instance):
+            return {"argv": [sys.executable, "-u", "-c", cli, instance],
+                    "cwd": work, "env": dict(os.environ), "label": instance, "instance_id": instance}
+
+        with start(binary, "--token-file", str(token),
+                   env=dict(os.environ, AGCLIO_RUNTIME_CORE=core, HOME=work)) as (port, _):
+            def post(path, payload, generation=None):
+                headers = dict(auth)
+                if generation is not None:
+                    headers["x-agclio-codex-generation"] = str(generation)
+                status, _, body = request(port, path, headers, "POST", json.dumps(payload))
+                return status, json.loads(body)
+
+            bind = "/api/local/codex/bind"
+            stop = "/api/local/codex/stop"
+            rpc = "/api/codex/rpc"
+            a = post(bind, plan("environment-a"))[1]["generation"]
+            b = post(bind, plan("environment-b"))[1]["generation"]
+            assert a != b
+            for name, generation in [("environment-a", a), ("environment-b", b)]:
+                status, value = post(rpc, {"method": "account/read"}, generation)
+                assert status == 200 and value["result"]["fixture"] == name, (status, value)
+            assert post(rpc, {"method": "account/read"})[0] == 503
+            inventory = "/api/local/codex/inventory"
+            status, _, body = request(port, inventory, auth)
+            assert status == 200 and {row["instanceId"]: row["generation"]
+                                      for row in json.loads(body)["instances"]} == {"environment-a": a, "environment-b": b}
+            assert post(stop, {"generation": a})[0] == 200
+            assert post(rpc, {"method": "account/read"}, a)[0] == 409
+            assert post(rpc, {"method": "account/read"}, b)[1]["result"]["fixture"] == "environment-b"
+            broken = dict(plan("environment-a"), argv=["/nonexistent-agclio-cli"])
+            assert post(bind, broken)[0] == 503
+            assert post(rpc, {"method": "account/read"}, b)[1]["result"]["fixture"] == "environment-b"
+            assert request(port, "/api/health")[0] == 200
+    print("Independent Codex instances and generation routing passed")
+
+
+def host_opencode_instances(binary):
+    class Upstream(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            if self.headers.get("Authorization") != self.server.authorization:
+                self.send_error(401)
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(str(self.server.server_port).encode())
+
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        token = root / "token"
+        token.write_text("Abcd01234567")
+        directory = root / "endpoints"
+        directory.mkdir(mode=0o700)
+        auth = {"X-AgABCD01234567_9QX": "1"}
+        with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as first, \
+                ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as second:
+            servers = {}
+            workers = []
+            try:
+                for index, upstream in enumerate((first, second)):
+                    generation = f"00000000-0000-4000-8000-{index:012d}"
+                    password = f"fixture-{index}"
+                    upstream.authorization = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
+                    endpoint = directory / f"{generation}.json"
+                    endpoint.write_text(json.dumps(dict(generation=generation, port=upstream.server_port, password=password)))
+                    endpoint.chmod(0o600)
+                    servers[generation] = (upstream, endpoint)
+                    worker = Thread(target=upstream.serve_forever)
+                    worker.start()
+                    workers.append(worker)
+                with start(binary, "--token-file", str(token), "--opencode-endpoint-file", str(directory)) as (port, _):
+                    route = "/api/opencode/x/session"
+                    assert request(port, route, auth)[0] == 503
+                    for generation, (upstream, _) in servers.items():
+                        headers = {**auth, "x-agclio-opencode-generation": generation}
+                        status, _, body = request(port, route, headers)
+                        assert status == 200 and int(body) == upstream.server_port
+                    retired, remaining = servers
+                    servers[retired][1].unlink()
+                    assert request(port, route, {**auth, "x-agclio-opencode-generation": retired})[0] == 409
+                    assert request(port, route, {**auth, "x-agclio-opencode-generation": remaining})[0] == 200
+            finally:
+                for upstream in (first, second)[:len(workers)]:
+                    upstream.shutdown()
+                for worker in workers:
+                    worker.join()
+    print("Independent OpenCode upstream routing passed")
+
+
 def main(binary):
     with start(binary) as (port, _):
         for path in ("/api/status", "/api/server/info", "/api/shutdown"):
@@ -994,8 +1097,10 @@ fn main() {
 
 if __name__ == "__main__":
     main(sys.argv[1])
+    host_opencode_instances(sys.argv[1])
     server_managed_lifecycle(sys.argv[1])
     if len(sys.argv) >= 3:
+        host_codex_instances(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         host_codex_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         remote_claude_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         remote_opencode_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))

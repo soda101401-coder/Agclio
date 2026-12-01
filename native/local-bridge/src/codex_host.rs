@@ -1,45 +1,88 @@
-//! One independently running host; Codex is a replaceable child binding.
+//! Codex children share the Android host and have independent instance lifecycles.
 use crate::codex_stdio::{self, Codex, LaunchPlan};
 use axum::{
     extract::{Request, State},
     http::StatusCode,
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{get, post},
     Json, Router,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{io, path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, io, path::PathBuf, sync::{Arc, RwLock}};
 use tokio::sync::{Mutex, watch};
+
+const LEGACY_INSTANCE: &str = "";
+const MAX_INSTANCES: usize = 32;
+
+#[derive(Default)]
+struct Instance {
+    child: RwLock<Option<Codex>>,
+    operation: Mutex<()>,
+}
+
+impl Instance {
+    fn current(&self) -> Option<Codex> {
+        self.child.read().unwrap().clone()
+    }
+
+    async fn retire(&self, expected: Option<u64>) -> io::Result<()> {
+        let current = self.current();
+        if let Some(generation) = expected {
+            if current.as_ref().map(Codex::generation) != Some(generation) {
+                return Err(stale_binding());
+            }
+        }
+        if let Some(child) = current {
+            child.stop().await?;
+            self.child.write().unwrap().take();
+        }
+        Ok(())
+    }
+}
+
+fn stale_binding() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, "Codex binding changed before stop")
+}
 
 #[derive(Clone)]
 struct Host {
     core: Arc<str>,
-    active: Arc<Mutex<Option<Codex>>>,
-    operations: Arc<Mutex<()>>,
+    instances: Arc<RwLock<BTreeMap<String, Arc<Instance>>>>,
     shutdown: watch::Receiver<bool>,
 }
 
 impl Host {
-    async fn stop_locked(&self, expected: Option<u64>) -> io::Result<()> {
-        let current = self.active.lock().await.clone();
-        if let Some(codex) = current {
-            if expected.is_some_and(|generation| generation != codex.generation()) {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "Codex binding changed before stop"));
-            }
-            codex.stop().await?;
-            self.active.lock().await.take();
-        }
-        Ok(())
-    }
-
-    async fn bind(&self, plan: LaunchPlan) -> io::Result<u64> {
-        let _operation = self.operations.lock().await;
+    fn instance(&self, id: &str) -> io::Result<Arc<Instance>> {
+        let mut instances = self.instances.write().unwrap();
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
         }
-        self.stop_locked(None).await?;
+        instances.retain(|_, instance| Arc::strong_count(instance) > 1 || instance.current().is_some());
+        if let Some(instance) = instances.get(id) {
+            return Ok(instance.clone());
+        }
+        if instances.len() >= MAX_INSTANCES {
+            return Err(io::Error::other("Codex instance limit reached"));
+        }
+        Ok(instances.entry(id.to_owned()).or_default().clone())
+    }
+
+    fn by_generation(&self, generation: u64) -> Option<(Arc<Instance>, Codex)> {
+        self.instances.read().unwrap().values().find_map(|instance| {
+            let child = instance.current().filter(|child| child.generation() == generation)?;
+            Some((instance.clone(), child))
+        })
+    }
+
+    async fn bind(&self, id: &str, plan: LaunchPlan) -> io::Result<u64> {
+        let instance = self.instance(id)?;
+        let _operation = instance.operation.lock().await;
+        if *self.shutdown.borrow() {
+            return Err(io::Error::other("Bridge is stopping"));
+        }
+        instance.retire(None).await?;
         let (stop, _) = watch::channel(false);
         let codex = Codex::start(&self.core, plan, stop).await?;
         if *self.shutdown.borrow() {
@@ -47,13 +90,22 @@ impl Host {
             return Err(io::Error::other("Bridge is stopping"));
         }
         let generation = codex.generation();
-        *self.active.lock().await = Some(codex);
+        *instance.child.write().unwrap() = Some(codex);
         Ok(generation)
     }
 
-    async fn stop(&self, generation: Option<u64>) -> io::Result<()> {
-        let _operation = self.operations.lock().await;
-        self.stop_locked(generation).await
+    async fn stop(&self, generation: u64) -> io::Result<()> {
+        let (instance, _) = self.by_generation(generation).ok_or_else(stale_binding)?;
+        let _operation = instance.operation.lock().await;
+        instance.retire(Some(generation)).await
+    }
+
+    async fn stop_all(&self) {
+        let instances: Vec<_> = self.instances.read().unwrap().values().cloned().collect();
+        futures_util::future::join_all(instances.into_iter().map(|instance| async move {
+            let _operation = instance.operation.lock().await;
+            let _ = instance.retire(None).await;
+        })).await;
     }
 }
 
@@ -65,9 +117,22 @@ fn outcome(result: io::Result<()>) -> (StatusCode, Json<Value>) {
     }
 }
 
-async fn bind(State(host): State<Host>, Json(plan): Json<LaunchPlan>) -> (StatusCode, Json<Value>) {
+#[derive(Deserialize)]
+struct BindRequest {
+    instance_id: Option<String>,
+    #[serde(flatten)]
+    plan: LaunchPlan,
+}
+
+async fn bind(State(host): State<Host>, Json(request): Json<BindRequest>) -> (StatusCode, Json<Value>) {
+    if request.instance_id.as_deref().is_some_and(|id| id.is_empty() || id.len() > 96
+        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')) {
+        return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Invalid Codex instance ID"})));
+    }
     // A disconnected Android request must not cancel a partially started process.
-    match tokio::spawn(async move { host.bind(plan).await }).await
+    match tokio::spawn(async move {
+        host.bind(request.instance_id.as_deref().unwrap_or(LEGACY_INSTANCE), request.plan).await
+    }).await
         .unwrap_or_else(|_| Err(io::Error::other("Codex binding task stopped"))) {
         Ok(generation) => (StatusCode::OK, Json(json!({"success": true, "generation": generation}))),
         Err(error) => outcome(Err(error)),
@@ -80,7 +145,7 @@ struct StopRequest {
 }
 
 async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> (StatusCode, Json<Value>) {
-    let result = tokio::spawn(async move { host.stop(Some(request.generation)).await }).await
+    let result = tokio::spawn(async move { host.stop(request.generation).await }).await
         .unwrap_or_else(|_| Err(io::Error::other("Codex stop task stopped")));
     if let Err(error) = &result {
         if error.kind() == io::ErrorKind::InvalidInput {
@@ -90,35 +155,40 @@ async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> (St
     outcome(result)
 }
 
+async fn inventory(State(host): State<Host>) -> Json<Value> {
+    let children: Vec<_> = host.instances.read().unwrap().iter()
+        .filter_map(|(id, instance)| Some((id.clone(), instance.current()?))).collect();
+    let instances = futures_util::future::join_all(children.into_iter().map(|(id, child)| async move {
+        let mut row = codex_stdio::codex_status(&child).await;
+        row["instanceId"] = json!(id);
+        row
+    })).await;
+    Json(json!({"success": true, "instances": instances}))
+}
+
 async fn select(State(host): State<Host>, mut request: Request, next: Next) -> Response {
-    let current = host.active.lock().await.clone();
-    // Optional for legacy callers, required by the current direct Android client.
-    // Check against the captured instance, not a second read of the active binding.
-    if let Some(expected) = request.headers().get("x-agclio-codex-generation") {
-        let matches = expected.to_str().ok().and_then(|value| value.parse::<u64>().ok())
-            .zip(current.as_ref().map(Codex::generation))
-            .is_some_and(|(expected, actual)| expected == actual);
-        if !matches {
+    let current = if let Some(expected) = request.headers().get("x-agclio-codex-generation") {
+        let selected = expected.to_str().ok().and_then(|value| value.parse::<u64>().ok())
+            .and_then(|generation| host.by_generation(generation));
+        if selected.is_none() {
             return (StatusCode::CONFLICT, Json(json!({
                 "success": false, "error": "Codex binding changed; reconnect before retrying",
                 "outcome": "notDispatched", "codex_unavailable": true
             }))).into_response();
         }
-    }
+        selected.map(|(_, child)| child)
+    } else {
+        host.instances.read().unwrap().get(LEGACY_INSTANCE).and_then(|instance| instance.current())
+    };
     if let Some(codex) = current {
         request.extensions_mut().insert(codex);
         return next.run(request).await;
     }
     if request.uri().path() == "/api/codex/status" {
         // Do not report an idle host while a bind/stop operation is in flight.
-        let Ok(_operation) = host.operations.try_lock() else {
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({
-                "success": false, "error": "Codex binding is changing"
-            }))).into_response();
-        };
-        // Recheck after the operation gate: a bind may have completed since
-        // the initial captured selection.
-        if host.active.lock().await.is_some() {
+        let instance = host.instances.read().unwrap().get(LEGACY_INSTANCE).cloned();
+        if instance.as_ref().is_some_and(|instance|
+            instance.operation.try_lock().map_or(true, |_| instance.current().is_some())) {
             return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({
                 "success": false, "error": "Codex binding changed"
             }))).into_response();
@@ -139,19 +209,19 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     let core: Arc<str> = core.into_os_string().into_string()
         .map_err(|_| io::Error::other("Invalid runtime core path encoding"))?.into();
     let host = Host {
-        core, active: Arc::new(Mutex::new(None)),
-        operations: Arc::new(Mutex::new(())), shutdown,
+        core, instances: Arc::new(RwLock::new(BTreeMap::new())), shutdown,
     };
     let stopping = host.clone();
     tokio::spawn(async move {
         crate::wait_for_shutdown(stopping.shutdown.clone()).await;
-        let _ = stopping.stop(None).await;
+        stopping.stop_all().await;
     });
     Ok(codex_stdio::protocol_routes()
         .route_layer(middleware::from_fn_with_state(host.clone(), select))
         .merge(Router::new()
             .route("/api/local/codex/bind", post(bind))
             .route("/api/local/codex/stop", post(stop))
+            .route("/api/local/codex/inventory", get(inventory))
             .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
             .with_state(host)))
 }

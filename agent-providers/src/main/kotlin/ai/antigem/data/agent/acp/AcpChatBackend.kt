@@ -351,12 +351,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     init {
         scope.launch {
-            val appRuntimeId = RuntimeEnvironments.appRuntime(app).id
             val currentRuntime = RuntimeEnvironments.current(app)
             var previousId = currentRuntime.id.takeIf { executionUnavailable(currentRuntime) == null }
             combine(RuntimeEnvironments.observeCurrent(app), AuthPreferences.getInstance(app).observeRemoteMode()) { runtime, remote ->
-                runtime.id.takeIf { !remote && runtime.supportsStdio && runtime.isInstalled }
-            }.distinctUntilChanged().collect { runtimeId ->
+                runtime.id.takeIf { !remote && runtime.supportsStdio && runtime.isInstalled } to remote
+            }.distinctUntilChanged().collect { (runtimeId, remote) ->
                 if (previousId != runtimeId) {
                     quotaJob?.cancel()
                     mutableQuota.value = QuotaState()
@@ -364,10 +363,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     mutableAgyLoginUrl.value = null
                     previousId = runtimeId
                 }
-                for (id in executors.keys.toList()) {
-                    val record = stateOrNull(id)?.transcript ?: continue
-                    if ((record.runtimeId ?: appRuntimeId) != runtimeId) disconnect(id)
-                }
+                if (remote) executors.keys.toList().forEach { id -> disconnect(id) }
             }
         }
         scope.launch {
@@ -418,19 +414,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun runtimeForSession(id: String): RuntimeEnvironment? {
         executors[id]?.runtime?.let { return it }
         val record = stateOrNull(id)?.transcript ?: return null
-        val termux = RuntimeEnvironments.appRuntime(app)
-        val owner = record.runtimeId ?: return termux
-        val current = RuntimeEnvironments.current(app)
-        if (owner == current.id) return current
-        if (owner == termux.id) return termux
-        val native = RuntimeEnvironments.native(app)
-        if (owner == native.id) return native
-        if (owner.startsWith("app:linux:")) {
-            RuntimeEnvironments.independentDistro(owner.removePrefix("app:"))?.let {
-                return RuntimeEnvironments.independentLinux(app, it)
-            }
-        }
-        return null
+        val owner = record.runtimeId ?: return RuntimeEnvironments.appRuntime(app)
+        return RuntimeEnvironments.byId(app, owner)
     }
 
     private fun executionUnavailable(id: String): String? {

@@ -21,6 +21,7 @@ use std::{
 use tokio::sync::watch;
 
 const PREFIX: &str = "/api/opencode/x";
+const GENERATION_HEADER: &str = "x-agclio-opencode-generation";
 #[derive(Deserialize)]
 struct Endpoint {
     port: u16,
@@ -37,7 +38,8 @@ impl Endpoint {
             .open(path)
             .ok()?;
         let stat = file.metadata().ok()?;
-        if !stat.is_file() || stat.permissions().mode() & 0o077 != 0 {
+        if !stat.is_file() || stat.permissions().mode() & 0o077 != 0 ||
+            stat.uid() != unsafe { libc::geteuid() } {
             return None;
         }
         let mut bytes = Vec::new();
@@ -57,6 +59,7 @@ impl Endpoint {
 enum Upstream {
     Fixed(Arc<Endpoint>),
     Published(PathBuf),
+    Instances(PathBuf),
     Owned(Arc<Endpoint>, Arc<AtomicBool>),
 }
 
@@ -94,7 +97,16 @@ impl OpenCodeProxy {
         if !path.is_absolute() {
             return Err("OpenCode endpoint file must be absolute".into());
         }
-        Self::with_upstream(Upstream::Published(path))
+        if path.is_dir() {
+            let metadata = std::fs::symlink_metadata(&path)?;
+            if !metadata.is_dir() || metadata.mode() & 0o077 != 0 ||
+                metadata.uid() != unsafe { libc::geteuid() } {
+                return Err("OpenCode instance directory must be private and owned by the service user".into());
+            }
+            Self::with_upstream(Upstream::Instances(path))
+        } else {
+            Self::with_upstream(Upstream::Published(path))
+        }
     }
 
     fn with_upstream(upstream: Upstream) -> Result<Self, Box<dyn Error>> {
@@ -114,14 +126,38 @@ impl OpenCodeProxy {
         Ok(())
     }
 
-    fn endpoint(&self) -> Option<Arc<Endpoint>> {
+    fn endpoint(&self, generation: Option<&str>) -> Option<Arc<Endpoint>> {
         let endpoint = match &self.upstream {
             Upstream::Fixed(endpoint) => endpoint.clone(),
             Upstream::Published(path) => Arc::new(Endpoint::read(path)?),
+            Upstream::Instances(directory) => {
+                let generation = generation?;
+                if generation.len() != 36 || !generation.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+                    return None;
+                }
+                let endpoint = Endpoint::read(&directory.join(format!("{generation}.json")))?;
+                if endpoint.generation.as_deref() != Some(generation) { return None; }
+                Arc::new(endpoint)
+            }
             Upstream::Owned(endpoint, live) if live.load(Ordering::Acquire) => endpoint.clone(),
             Upstream::Owned(_, _) => return None,
         };
         (endpoint.port != self.listener_port).then_some(endpoint)
+    }
+
+    fn request_endpoint(&self, headers: &HeaderMap) -> Result<Arc<Endpoint>, StatusCode> {
+        let generation = headers.get(GENERATION_HEADER).and_then(|value| value.to_str().ok());
+        let endpoint = self.endpoint(generation).ok_or_else(|| {
+            if matches!(self.upstream, Upstream::Instances(_)) && generation.is_some() {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
+        })?;
+        if endpoint.generation.as_deref().is_some_and(|expected| Some(expected) != generation) {
+            return Err(StatusCode::CONFLICT);
+        }
+        Ok(endpoint)
     }
 }
 
@@ -251,14 +287,10 @@ fn info_version(info: &serde_json::Value) -> Option<&str> {
 }
 
 async fn status(State(upstream): State<OpenCodeProxy>, headers: HeaderMap) -> Response {
-    let Some(endpoint) = upstream.endpoint() else {
-        return failure(StatusCode::SERVICE_UNAVAILABLE, "OpenCode is not configured");
+    let endpoint = match upstream.request_endpoint(&headers) {
+        Ok(endpoint) => endpoint,
+        Err(status) => return failure(status, "OpenCode binding is unavailable"),
     };
-    if let Some(generation) = endpoint.generation.as_deref() {
-        if headers.get("x-agclio-opencode-generation").and_then(|v| v.to_str().ok()) != Some(generation) {
-            return failure(StatusCode::CONFLICT, "OpenCode runtime binding changed; retry the request");
-        }
-    }
     match probe_version(&upstream.client,&endpoint).await {
         Some(version) => Json(json!({"success":true,"installed":true,"running":true,"version":version})).into_response(),
         None => failure(StatusCode::SERVICE_UNAVAILABLE,"OpenCode v2 did not pass authenticated readiness"),
@@ -279,8 +311,11 @@ async fn probe_version(client:&Client, endpoint:&Endpoint)->Option<String> {
 }
 
 // Keep the old masked credential contract. Never return native token values.
-async fn credentials(State(upstream):State<OpenCodeProxy>)->Response {
-    let Some(endpoint)=upstream.endpoint()else{return failure(StatusCode::SERVICE_UNAVAILABLE,"OpenCode unavailable");};
+async fn credentials(State(upstream):State<OpenCodeProxy>, headers: HeaderMap)->Response {
+    let endpoint = match upstream.request_endpoint(&headers) {
+        Ok(endpoint) => endpoint,
+        Err(status) => return failure(status, "OpenCode binding is unavailable"),
+    };
     let result=async{
         let mut response=upstream.client.get(format!("http://127.0.0.1:{}/api/credential",endpoint.port))
             .basic_auth("opencode",Some(&endpoint.password)).timeout(Duration::from_secs(20)).send().await.ok()?;
@@ -308,7 +343,7 @@ async fn credentials(State(upstream):State<OpenCodeProxy>)->Response {
 #[serde(deny_unknown_fields)]
 struct Callback {url:String}
 async fn oauth_callback(State(upstream):State<OpenCodeProxy>,Json(req):Json<Callback>)->Response{
-    let Some(owner)=upstream.owner.filter(|_|upstream.endpoint().is_some()) else{
+    let Some(owner)=upstream.owner.filter(|_|upstream.endpoint(None).is_some()) else{
         return failure(StatusCode::CONFLICT,"OpenCode callback requires its managed Runtime owner");
     };
     let Ok(mut target)=Url::parse(req.url.trim()) else{return failure(StatusCode::BAD_REQUEST,"Invalid OAuth callback");};
@@ -319,7 +354,7 @@ async fn oauth_callback(State(upstream):State<OpenCodeProxy>,Json(req):Json<Call
         return failure(StatusCode::BAD_REQUEST,"Invalid loopback OAuth callback");
     }
     let Some(port)=target.port()else{return failure(StatusCode::BAD_REQUEST,"Callback port required");};
-    if port==upstream.listener_port || upstream.endpoint().is_some_and(|e|e.port==port) ||
+    if port==upstream.listener_port || upstream.endpoint(None).is_some_and(|e|e.port==port) ||
         crate::agy_hub_owner::owned_listeners(owner,port).is_err(){
         return failure(StatusCode::CONFLICT,"OAuth callback listener is not owned by OpenCode");
     }
@@ -334,14 +369,10 @@ async fn oauth_callback(State(upstream):State<OpenCodeProxy>,Json(req):Json<Call
 }
 
 async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Response {
-    let Some(endpoint) = upstream.endpoint() else {
-        return failure(StatusCode::SERVICE_UNAVAILABLE, "OpenCode is not ready");
+    let endpoint = match upstream.request_endpoint(request.headers()) {
+        Ok(endpoint) => endpoint,
+        Err(status) => return failure(status, "OpenCode binding is unavailable"),
     };
-    if let Some(generation) = endpoint.generation.as_deref() {
-        if request.headers().get("x-agclio-opencode-generation").and_then(|v| v.to_str().ok()) != Some(generation) {
-            return failure(StatusCode::CONFLICT, "OpenCode runtime binding changed; retry the request");
-        }
-    }
     let Some(target) = target(&request, endpoint.port) else {
         return failure(StatusCode::BAD_REQUEST, "Invalid OpenCode API path");
     };

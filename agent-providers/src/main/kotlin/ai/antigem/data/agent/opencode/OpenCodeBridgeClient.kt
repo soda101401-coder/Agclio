@@ -147,6 +147,24 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     private suspend fun nativeSession(): RustOpenCodeRuntime.Connection =
         RustOpenCodeRuntime.session(nativeContext())
+
+    private val sessionEnvironments by lazy {
+        app?.getSharedPreferences("opencode_session_environments", Context.MODE_PRIVATE)
+    }
+
+    internal fun sessionRuntimeId(id: String?): String? =
+        if (id == null || AuthPreferences.isRemoteEndpoint()) null else sessionEnvironments?.getString(id, null)
+
+    internal fun rememberSessionRuntime(id: String, runtimeId: String?) {
+        if (runtimeId != null && !AuthPreferences.isRemoteEndpoint() && sessionRuntimeId(id) == null) {
+            sessionEnvironments?.edit()?.putString(id, runtimeId)?.apply()
+        }
+    }
+
+    internal suspend fun activeLocations(): List<McpLocation> =
+        if (usesRustRuntime()) RustOpenCodeRuntime.activeConnections(nativeContext()).map {
+            McpLocation(null, it.host.baseUrl, true, it.runtimeId, it)
+        } else listOf(mcpLocation(null))
     private val jsonType = "application/json".toMediaType()
 
     private fun url(path: String) = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/opencode" + path
@@ -174,7 +192,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         request: Request, binding: RustOpenCodeRuntime.Connection? = null,
         nativeHttp: OkHttpClient = directClient,
         scopedNative: Boolean? = null,
-        maxResponseBytes: Long? = null
+        maxResponseBytes: Long? = null,
+        runtimeId: String? = null
     ): String = withContext(Dispatchers.IO) {
         val path = request.url.encodedPath
         val native = scopedNative ?: usesRustRuntime()
@@ -200,7 +219,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                     it.writeTo(buffer)
                     org.json.JSONObject(buffer.readUtf8())
                 }
-                if (native) return@withContext RustOpenCodeRuntime.config(nativeContext(), action, id, body).toString()
+                if (native) return@withContext RustOpenCodeRuntime.config(nativeContext(), action, id, body, runtimeId).toString()
                 val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
                 val header = AuthPreferences.currentFramedHeader
                 fun verify() = check(managedRemote() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
@@ -341,11 +360,15 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         fun supportsNativeOperation(id: String): Boolean = native && connection?.operations?.contains(id) == true
     }
 
-    suspend fun mcpLocation(directory: String?): McpLocation = withContext(Dispatchers.IO) {
+    suspend fun mcpLocation(directory: String?, sessionId: String? = null): McpLocation = withContext(Dispatchers.IO) {
         require(directory == null || (directory.startsWith("/") && '\u0000' !in directory))
         val native = usesRustRuntime()
         val context = if (native) nativeContext() else null
-        val connection = context?.let { RustOpenCodeRuntime.activeConnection(it) }
+        val runtimeId = sessionRuntimeId(sessionId)
+        val connection = context?.let {
+            if (runtimeId != null) RustOpenCodeRuntime.bindForRuntime(it, runtimeId)
+            else RustOpenCodeRuntime.activeConnection(it)
+        }
         McpLocation(directory, connection?.host?.baseUrl ?: AuthPreferences.currentBridgeHttpUrl.trimEnd('/'), native,
             connection?.runtimeId ?: context?.let { ai.antigem.data.local.RuntimeEnvironments.current(it).id },
             connection)
@@ -364,7 +387,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             if (location.connection == null &&
                 ai.antigem.data.local.RuntimeEnvironments.current(context).id != location.runtimeId)
                 throw OpenCodeLocationChangedException("OpenCode 运行环境已切换，请刷新。")
-            val active = RustOpenCodeRuntime.activeConnection(context)
+            val active = RustOpenCodeRuntime.activeConnection(context, location.runtimeId)
             if (active != location.connection || (requireRunning && active == null))
                 throw OpenCodeLocationChangedException("OpenCode 服务已变化，请刷新后重试。")
         }
@@ -446,12 +469,20 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val target = (location?.base?.let { "$it/api/opencode/x$path" } ?: url("/x$path")).toHttpUrl()
             .newBuilder().apply { location?.directory?.let { addQueryParameter("location[directory]", it) } }.build()
         val native = location?.native ?: usesRustRuntime()
+        val segments = target.pathSegments
+        val sessionId = segments.getOrNull(4)?.takeIf { segments.getOrNull(3) == "session" }
+        val runtimeId = if (native) sessionRuntimeId(sessionId) else null
+        check(runtimeId == null || location == null || location.runtimeId == runtimeId) {
+            "OpenCode 会话所属的运行环境与请求绑定不一致。"
+        }
         val binding = when {
             !native -> null
+            location?.connection != null -> location.connection
             method == "POST" && path == "/session" -> RustOpenCodeRuntime.bindForNewSession(nativeContext()).also {
                 check(location == null || location.connection == it) { "OpenCode 服务已变化，请刷新后重试。" }
             }
-            else -> location?.connection ?: nativeSession()
+            runtimeId != null -> RustOpenCodeRuntime.bindForRuntime(nativeContext(), runtimeId)
+            else -> nativeSession()
         }
         val operation = optionalOperation(method, path)
         if (binding != null && operation != null && operation !in binding.operations)
@@ -459,7 +490,12 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val text = execute(Request.Builder().url(target).method(method, rb).build(), binding,
             scopedNative = native)
         if (location != null) checkLocation(location, requireRunning = true)
-        if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
+        val result = if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
+        if (binding != null && (path == "/session" && method == "POST" ||
+                sessionId != null && (segments.size == 5 && method == "GET" || path.endsWith("/fork") && method == "POST"))) {
+            result.obj().o("data").str("id")?.let { rememberSessionRuntime(it, binding.runtimeId) }
+        }
+        result
     }.onFailure { if (it is CancellationException) throw it }
 
     internal data class CursorPage(val items: List<JsonObject>, val complete: Boolean)
@@ -497,15 +533,16 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
      * OpenCode's live events (every session), reconnecting until the collector stops. [onConnected] runs after each
      * (re)connection so the caller can resync what it may have missed.
      */
-    fun events(onConnected: suspend (McpLocation) -> Unit, onDisconnected: suspend (Throwable?) -> Unit): Flow<JsonObject> = flow {
+    fun events(onConnected: suspend (McpLocation) -> Unit, onDisconnected: suspend (Throwable?) -> Unit,
+        pinned: McpLocation? = null): Flow<JsonObject> = flow {
         var backoff = 1_000L
         while (currentCoroutineContext().isActive) {
             var failure: Throwable? = null
             try {
                 // Capture the exact generation that owns the stream, including cold starts.
                 val native = usesRustRuntime()
-                val binding = if (native) nativeSession() else null
-                val location = mcpLocation(null)
+                val binding = if (native) pinned?.connection ?: nativeSession() else null
+                val location = pinned ?: mcpLocation(null)
                 check(location.native == native && location.connection == binding) { "OpenCode 事件连接已变化。" }
                 checkLocation(location, requireRunning = true)
                 val req = Request.Builder().url("${location.base}/api/opencode/x/event")
@@ -568,11 +605,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     suspend fun status(): Result<OpenCodeStatus> = runCatching {
         if (usesRustRuntime()) {
-            var status = RustOpenCodeRuntime.status(nativeContext())
-            if (status.installed && !status.running && status.error == null) {
-                nativeSession()
-                status = RustOpenCodeRuntime.status(nativeContext())
-            }
+            val status = RustOpenCodeRuntime.status(nativeContext())
             OpenCodeStatus(success = true, installed = status.installed, running = status.running,
                 binary = status.binary, version = status.version, error = status.error)
         } else OpenCodeJson.decodeFromString<OpenCodeStatus>(execute(Request.Builder().url(url("/status")).get().build()))
@@ -685,7 +718,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         if (location != null) checkLocation(location, requireRunning = true)
         if (location?.native ?: usesRustRuntime()) {
             withContext(Dispatchers.IO) {
-                checkNotNull(RustOpenCodeRuntime.activeConnection(nativeContext())) {
+                checkNotNull(RustOpenCodeRuntime.activeConnection(nativeContext(), location?.runtimeId)) {
                     "OpenCode 服务已停止，请重新开始登录。"
                 }
                 // The provider callback belongs to this device, not the legacy
@@ -918,7 +951,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     /** The servers the app added plus every server OpenCode reports (the user's own config included), with their status. */
     suspend fun mcpList(location: McpLocation? = null): Result<List<McpServer>> = runCatching {
         if (location != null) checkLocation(location, requireRunning = false)
-        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp")).get().build())).obj()
+        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp")).get().build(),
+            runtimeId = location?.runtimeId)).obj()
         if (o.bool("success") == false) error(o.str("error") ?: "Could not list the MCP servers")
         val saved = o.o("servers") ?: JsonObject(emptyMap())
         val liveStatus = if (managedRemote()) get("/mcp", location).getOrThrow().obj()

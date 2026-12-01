@@ -588,11 +588,13 @@ pub(crate) fn protocol_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
 }
 
 async fn status(Extension(codex): Extension<Codex>) -> Json<Value> {
+    Json(codex_status(&codex).await)
+}
+
+pub(crate) async fn codex_status(codex: &Codex) -> Value {
     let session = codex.inner.lock().await;
-    Json(
-        json!({"success": true, "installed": true, "running": session.running, "generation": codex.generation(), "binary": codex.binary.as_ref(),
-            "bound": true, "stopping": *codex.stop_requested.borrow(), "reaped": *codex.reaped.borrow()}),
-    )
+    json!({"success": true, "installed": true, "running": session.running, "generation": codex.generation(), "binary": codex.binary.as_ref(),
+        "bound": true, "stopping": *codex.stop_requested.borrow(), "reaped": *codex.reaped.borrow()})
 }
 
 #[derive(Deserialize)]

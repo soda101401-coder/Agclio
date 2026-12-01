@@ -34,8 +34,15 @@ internal object NativeServiceInventoryReader {
     private fun JSONObject.exitCode(): Int? = number("exitCode")?.takeIf { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }?.toInt()
 
     fun codex(value: JSONObject): List<NativeServiceEntry> {
+        val rows = value.optJSONArray("instances") ?: return listOf(codexEntry(value))
+        require(rows.length() <= 32)
+        if (rows.length() == 0) return listOf(NativeServiceEntry(RuntimeExecutionAgent.CODEX, NativeServicePhase.UNBOUND))
+        return List(rows.length()) { index -> codexEntry(rows.getJSONObject(index)) }
+    }
+
+    private fun codexEntry(value: JSONObject): NativeServiceEntry {
         val agent = RuntimeExecutionAgent.CODEX
-        if (!value.flag("bound")) return listOf(NativeServiceEntry(agent, NativeServicePhase.UNBOUND))
+        if (!value.flag("bound")) return NativeServiceEntry(agent, NativeServicePhase.UNBOUND)
         val running = value.flag("running")
         val stopping = value.flag("stopping")
         val reaped = value.flag("reaped")
@@ -45,7 +52,7 @@ internal object NativeServiceInventoryReader {
             running -> NativeServicePhase.LIVE
             else -> NativeServicePhase.UNKNOWN
         }
-        return listOf(NativeServiceEntry(agent, phase, value.generation()))
+        return NativeServiceEntry(agent, phase, value.generation())
     }
 
     fun claude(value: JSONObject): List<NativeServiceEntry> {

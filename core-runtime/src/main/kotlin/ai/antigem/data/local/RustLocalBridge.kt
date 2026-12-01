@@ -32,7 +32,7 @@ object RustLocalBridge {
         private val handle: RuntimeExecutionHandle,
         val mode: String = "standalone",
         val capabilities: List<String> = emptyList(),
-        private val ownedOpenCodeEndpoint: File? = null,
+        private val ownedOpenCodeEndpoints: File? = null,
         val generation: String = UUID.randomUUID().toString().replace("-", "")
     ) : AutoCloseable {
         private val closing = AtomicBoolean()
@@ -62,8 +62,10 @@ object RustLocalBridge {
         internal fun publishOpenCodeEndpoint(port: Int, password: String, generation: String) {
             check(isAlive && "opencode-proxy" in capabilities)
             require(port in 1..65535 && password.isNotBlank())
-            val endpoint = checkNotNull(ownedOpenCodeEndpoint)
-            val temporary = Files.createTempFile(endpoint.parentFile!!.toPath(), ".endpoint-", ".json",
+            require(UUID.fromString(generation).toString() == generation)
+            val directory = checkNotNull(ownedOpenCodeEndpoints)
+            val endpoint = File(directory, "$generation.json")
+            val temporary = Files.createTempFile(directory.toPath(), ".endpoint-", ".json",
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
             try {
                 Files.writeString(temporary, JSONObject().put("port", port).put("password", password).put("generation", generation).toString())
@@ -73,16 +75,20 @@ object RustLocalBridge {
             }
         }
 
-        internal fun clearOpenCodeEndpoint() {
-            ownedOpenCodeEndpoint?.delete()
+        internal fun clearOpenCodeEndpoint(generation: String) {
+            require(UUID.fromString(generation).toString() == generation)
+            ownedOpenCodeEndpoints?.let { File(it, "$generation.json").delete() }
         }
 
         internal fun codexRunning(generation: Long): Boolean =
-            call("/api/codex/status").let { it.optBoolean("running") && it.optLong("generation", -1L) == generation }
+            call("/api/codex/status", headers = mapOf("x-agclio-codex-generation" to generation.toString()))
+                .let { it.optBoolean("running") && it.optLong("generation", -1L) == generation }
 
         internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File,
-                               executionId: String? = null): Long {
+                               instanceId: String, executionId: String? = null): Long {
+            check("codex-instances-v1" in capabilities) { "Rust host does not support Codex instances" }
             return call("/api/local/codex/bind", JSONObject()
+                .put("instance_id", instanceId)
                 .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
                 .put("cwd", plan.cwd)
                 .put("env", JSONObject(plan.environment.associate {
@@ -149,7 +155,7 @@ object RustLocalBridge {
 
         /** Fast metadata-only reads. No binding, restart, credentials or CLI dispatch. */
         internal fun readInventory(path: String): JSONObject {
-            require(path in setOf("/api/codex/status", "/api/local/claude/inventory", "/api/local/agy/hub/status"))
+            require(path in setOf("/api/local/codex/inventory", "/api/codex/status", "/api/local/claude/inventory", "/api/local/agy/hub/status"))
             check(isAlive)
             return healthClient.newCall(Request.Builder().url(baseUrl + path)
                 .header(authHeaderName, "1").build()).execute().use { response ->
@@ -192,8 +198,8 @@ object RustLocalBridge {
                         check(handle.process.waitFor(5, TimeUnit.SECONDS)) { "Rust bridge process exit is not confirmed" }
                     }
                 } finally {
-                    clearOpenCodeEndpoint()
-                    ownedOpenCodeEndpoint?.parentFile?.delete()
+                    ownedOpenCodeEndpoints?.listFiles()?.forEach { it.delete() }
+                    ownedOpenCodeEndpoints?.delete()
                 }
             }
         }
@@ -240,13 +246,12 @@ object RustLocalBridge {
     internal fun startHost(context: Context): Session {
         val directory = Files.createTempDirectory(context.cacheDir.toPath(), "rust-host-opencode-",
             PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))).toFile()
-        val endpoint = File(directory, "endpoint.json")
         try {
             val projects = File(context.filesDir.canonicalFile, "home/projects")
             check(projects.canonicalFile == projects) { "Shared projects directory must not be redirected" }
             check(projects.isDirectory || projects.mkdirs()) { "Cannot prepare shared projects directory" }
             return startBridge(context, workspace = projects, projectsDir = projects,
-                opencodeEndpointFile = endpoint, hostMode = true)
+                opencodeEndpointFile = directory, hostMode = true)
         } catch (failure: Exception) {
             directory.delete()
             throw failure
@@ -338,7 +343,7 @@ object RustLocalBridge {
                     throw IOException("Rust host did not advertise dynamic Codex binding")
                 }
                 return Session("http://127.0.0.1:${ready.getInt("port")}", header, handle, mode, capabilities,
-                    ownedOpenCodeEndpoint = opencodeEndpointFile.takeIf { hostMode }, generation = nonce)
+                    ownedOpenCodeEndpoints = opencodeEndpointFile.takeIf { hostMode }, generation = nonce)
             } catch (failure: Exception) {
                 handle.terminateTree()
                 throw failure
