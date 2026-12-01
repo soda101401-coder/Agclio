@@ -35,6 +35,44 @@ class ClaudeAccountManager(
     private val _usage = MutableStateFlow<ClaudeUsageInfo?>(null)
     val usage: StateFlow<ClaudeUsageInfo?> = _usage.asStateFlow()
 
+    data class SessionAccount(val sessionId: String, val runtimeId: String, val state: ClaudeStatus,
+        val status: ClaudeCliStatus? = null, val usage: ClaudeUsageInfo? = null, val error: String? = null)
+    private val _sessionAccount = MutableStateFlow<SessionAccount?>(null)
+    val sessionAccount = _sessionAccount.asStateFlow()
+    private var sessionAccountJob: Job? = null
+
+    fun refreshSessionAccount(sessionId: String, runtimeId: String, force: Boolean = false) {
+        sessionAccountJob?.cancel()
+        val previous = _sessionAccount.value?.takeIf { it.sessionId == sessionId && it.runtimeId == runtimeId }
+        _sessionAccount.value = previous ?: SessionAccount(sessionId, runtimeId, ClaudeStatus.CHECKING)
+        sessionAccountJob = scope.launch {
+            val status = client.status(sessionId = sessionId, targetRuntimeId = runtimeId)
+            if (!isActive) return@launch
+            val cli = status.getOrNull()
+            val state = when {
+                cli == null -> classify(status.exceptionOrNull() ?: IllegalStateException("Claude status unavailable"))
+                !cli.installed -> ClaudeStatus.NOT_INSTALLED
+                cli.auth == null && cli.auth_error != null -> ClaudeStatus.ERROR
+                cli.auth?.loggedIn == true -> ClaudeStatus.READY
+                else -> ClaudeStatus.SIGNED_OUT
+            }
+            _sessionAccount.value = SessionAccount(sessionId, runtimeId, state, cli,
+                previous?.usage?.takeIf { state == ClaudeStatus.READY && previous.status?.auth == cli?.auth },
+                status.exceptionOrNull()?.message ?: cli?.auth_error)
+            if (state == ClaudeStatus.READY) {
+                val usage = client.usage(force, sessionId, runtimeId).getOrNull()
+                if (isActive && _sessionAccount.value?.sessionId == sessionId && _sessionAccount.value?.runtimeId == runtimeId) {
+                    _sessionAccount.value = _sessionAccount.value?.copy(usage = usage?.takeIf { it.success }?.usage)
+                }
+            }
+        }
+    }
+
+    fun clearSessionAccount() {
+        sessionAccountJob?.cancel()
+        _sessionAccount.value = null
+    }
+
     private val _login = MutableStateFlow<ClaudeLoginState?>(null)
     /** In-progress sign-in (null when none). */
     val login: StateFlow<ClaudeLoginState?> = _login.asStateFlow()
@@ -69,12 +107,25 @@ class ClaudeAccountManager(
 
     val isLoggedIn: Boolean get() = _status.value?.auth?.loggedIn == true
 
+    private var lastSettingsScope: String? = null
+
     fun refreshStatus() {
+        val origin = client.settingsScope()
+        val runtime = client.settingsRuntimeId()
+        if (lastSettingsScope != origin) {
+            lastSettingsScope = origin
+            _status.value = null
+            _failure.value = null
+            _statusError.value = null
+            _usage.value = null
+            _usageUpdatedAt.value = 0L
+            usageJob?.cancel()
+        }
         statusJob?.cancel()
         _checking.value = true
         statusJob = scope.launch {
-            val result = BridgeStartup.readStatus(read = client::status)
-            if (!isActive) return@launch
+            val result = BridgeStartup.readStatus(read = { client.status(targetRuntimeId = runtime) })
+            if (!isActive || origin != client.settingsScope()) return@launch
             if (result.isSuccess || result.exceptionOrNull() is ClaudeBridgeOutdatedException) BridgeStartup.markReached()
             result
                 .onSuccess {
@@ -135,6 +186,9 @@ class ClaudeAccountManager(
      * check after it sees the sign-out (the app then shows the sign-in instead of failing the next message).
      */
     fun refreshUsage(force: Boolean = true, recheckSignIn: Boolean = false) {
+        val origin = client.settingsScope()
+        val runtime = client.settingsRuntimeId()
+        if (origin != lastSettingsScope) { refreshStatus(); return }
         if (usageJob?.isActive == true) {
             // a manual refresh must not be swallowed by a cached check already on its way (e.g. the sheet opening)
             if (!force || usageJobForced) return
@@ -145,8 +199,9 @@ class ClaudeAccountManager(
         val gen = ++usageGen
         usageJob = scope.launch {
             try {
-                client.usage(force)
+                client.usage(force, targetRuntimeId = runtime)
                     .onSuccess { resp ->
+                        if (!isActive || origin != client.settingsScope()) return@onSuccess
                         if (resp.success) {
                             _usage.value = resp.usage
                             _usageError.value = null
@@ -154,10 +209,10 @@ class ClaudeAccountManager(
                             if (force) onFreshUsage?.invoke()
                         } else _usageError.value = resp.error ?: "Claude Code 没有返回用量信息"
                     }
-                    .onFailure { if (it !is kotlinx.coroutines.CancellationException) _usageError.value = it.message ?: "无法连接桥接服务" }
+                    .onFailure { if (origin == client.settingsScope() && it !is kotlinx.coroutines.CancellationException) _usageError.value = it.message ?: "无法连接桥接服务" }
             } finally {
                 // a newer refresh that replaced this one owns the spinner
-                if (gen == usageGen) {
+                if (gen == usageGen && origin == client.settingsScope()) {
                     _isRefreshingUsage.value = false
                     if (recheckSignIn) refreshStatus()
                 }
@@ -169,8 +224,11 @@ class ClaudeAccountManager(
     fun startLogin(method: String) {
         if (_isBusy.value) return
         _isBusy.value = true
+        val runtime = client.settingsRuntimeId()
+        val origin = client.settingsScope()
         scope.launch {
-            client.startLogin(method)
+            if (origin != client.settingsScope()) { _isBusy.value = false; return@launch }
+            client.startLogin(method, runtime)
                 .onSuccess { resp ->
                     val st = resp.login
                     if (resp.success && st != null) {
@@ -207,15 +265,18 @@ class ClaudeAccountManager(
     }
 
     fun logout() {
+        val origin = client.settingsScope()
+        val runtime = client.settingsRuntimeId()
         scope.launch {
+            if (origin != client.settingsScope()) return@launch
             _isBusy.value = true
-            client.logout()
+            client.logout(runtime)
                 .onSuccess {
                     if (it.success) _messages.tryEmit("已退出 Claude 登录") else _messages.tryEmit("退出登录失败：${it.error}")
                 }
                 .onFailure { _messages.tryEmit("退出登录失败：${it.message}") }
             _isBusy.value = false
-            _usage.value = null
+            if (origin == client.settingsScope()) _usage.value = null
             refreshStatus()
             onAccountChanged()
         }
