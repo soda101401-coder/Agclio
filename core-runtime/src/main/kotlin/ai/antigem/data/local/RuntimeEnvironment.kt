@@ -157,7 +157,12 @@ sealed class RuntimeEnvironment {
             val linux = this as? IndependentLinux
             val lease = if (linux != null) LinuxEnvironmentLease.use(context, linux.distro)
                 else LinuxEnvironmentLease.useTermux(context)
-            val recordId = RustTerminalRuntime.newId()
+            val recordId = try {
+                RustTerminalRuntime.newId()
+            } catch (failure: Throwable) {
+                try { lease.close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+                throw failure
+            }
             try {
                 val launch = plan(request)
                 val executor = if (linux != null) checkNotNull(linux.executorSelection().executor).id else "android"
@@ -177,8 +182,12 @@ sealed class RuntimeEnvironment {
                     }, "owned-stdio-lease").apply { isDaemon = true; start() }
                 }
                 return execution
-            } catch (failure: Exception) {
-                lease.finishFromRecord(context, recordId, true)
+            } catch (failure: Throwable) {
+                try { lease.finishFromRecord(context, recordId, true) }
+                catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+                finally {
+                    try { lease.close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+                }
                 throw failure
             }
         }
