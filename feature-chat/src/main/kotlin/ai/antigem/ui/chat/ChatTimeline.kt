@@ -478,6 +478,8 @@ internal fun ChatTimeline(
                                                     summaryText = "",
                                                     stepCount = feedItem.count,
                                                     categoryCounts = feedItem.categoryCounts,
+                                                    thinkingCount = feedItem.thinkingCount,
+                                                    noticeCount = feedItem.noticeCount,
                                                     expanded = feedItem.expanded,
                                                     isRunning = feedItem.isRunning,
                                                     onToggle = {
