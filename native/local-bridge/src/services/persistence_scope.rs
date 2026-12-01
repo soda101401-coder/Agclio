@@ -4,7 +4,7 @@
 use super::SharedStoreState;
 use axum::http::HeaderMap;
 use std::{
-    io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -39,6 +39,14 @@ fn resolve_home(base: &Path, id: &str) -> io::Result<PathBuf> {
     } else {
         Err(io::Error::new(io::ErrorKind::NotFound, "Requested Linux HOME not installed"))
     }
+}
+
+pub(in crate::services) fn acquire_shared_project_use() -> io::Result<Option<fs::File>> {
+    Ok(None)
+}
+
+pub(in crate::services) fn shared_project_admission_lock_path() -> io::Result<Option<PathBuf>> {
+    Ok(None)
 }
 
 pub(in crate::services) fn with_memory_scope<T>(
