@@ -58,6 +58,7 @@ pub(crate) struct Codex {
 #[derive(Default)]
 struct Session {
     running: bool,
+    exit_reason: Option<&'static str>,
     next_id: u64,
     next_seq: u64,
     events: VecDeque<(u64, Arc<str>)>,
@@ -266,7 +267,7 @@ impl Codex {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .kill_on_drop(true)
-            .spawn()?;
+            .spawn().map_err(|error| io::Error::other(format!("Codex process supervisor could not start: {error}")))?;
         let mut writer = child.stdin.take().expect("piped runtime input");
         let mut reader = BufReader::new(child.stdout.take().expect("piped runtime output"));
         let expected = format!("AGCLIO/1 {nonce} {parent}\n");
@@ -332,6 +333,7 @@ impl Codex {
             {
                 let mut session = receiver.inner.lock().await;
                 session.running = false;
+                session.exit_reason = reason;
                 session.calls.clear();
                 session.pending.clear();
                 session.answered.clear();
@@ -356,7 +358,14 @@ impl Codex {
         }), Duration::from_secs(45)).await;
         if init["success"] != true {
             server.stop().await?;
-            return Err(io::Error::other("Codex app-server initialization failed"));
+            let reason = server.inner.lock().await.exit_reason;
+            let message = match reason {
+                Some("Codex CLI closed its protocol output") =>
+                    "Codex app-server process exited before protocol initialization".to_owned(),
+                Some(reason) => format!("Codex app-server protocol initialization failed: {reason}"),
+                None => "Codex app-server protocol initialization failed".to_owned(),
+            };
+            return Err(io::Error::other(message));
         }
         if let Err(error) = server.write(&json!({"method": "initialized"})).await {
             server.stop().await?;

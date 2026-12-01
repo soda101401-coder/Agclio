@@ -741,7 +741,7 @@ object LinuxEnvironmentManager {
     ): String {
         require(name.isNotBlank() && !name.startsWith("-"))
         val handle = runtime.start(RuntimeLaunchRequest(
-            listOf("/bin/sh", "-c", "command -v \"${'$'}1\"", "sh", name), cwd, overrides))
+            listOf("/bin/sh", "-c", "command -v \"${'$'}1\" || { echo agclio-executable-not-found; exit 127; }", "sh", name), cwd, overrides))
         val process = handle.process
         try {
             process.outputStream.close()
@@ -753,6 +753,10 @@ object LinuxEnvironmentManager {
                     if ('/' in result) return "$cwd/$result"
                 }
             }
+            if (completed && process.exitValue() == 127 &&
+                process.inputStream.available() > 0 &&
+                process.inputStream.readNBytes(minOf(process.inputStream.available(), 64)).decodeToString().trim() ==
+                    "agclio-executable-not-found") throw RuntimeExecutableNotFound(name)
             val observation = if (completed) {
                 // Do not wait for EOF from descendants that may still hold the pipe.
                 val stderr = process.errorStream.let { it.readNBytes(minOf(it.available(), 4096)) }.decodeToString()

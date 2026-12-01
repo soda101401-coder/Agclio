@@ -125,7 +125,7 @@ class CodexBridgeClient(
     }
 
     private suspend fun directOrRequireInstalled(restart: Boolean = false): RustCodexRuntime.Binding? =
-        direct(restart).also { if (it == null && usesRustRuntime()) error("请先安装 Codex CLI") }
+        direct(restart).also { if (it == null && usesRustRuntime()) error("Codex 本地运行绑定不可用。") }
 
     private val threadEnvironments by lazy {
         context?.applicationContext?.getSharedPreferences("codex_thread_environments", Context.MODE_PRIVATE)
@@ -152,7 +152,7 @@ class CodexBridgeClient(
     internal suspend fun bindForNewSession(): RustCodexRuntime.Binding? {
         if (!usesRustRuntime()) return null
         val app = checkNotNull(context) { "Codex local runtime is not initialized" }
-        return checkNotNull(RustCodexRuntime.bindForNewSession(app)) { "请先安装 Codex CLI" }
+        return checkNotNull(RustCodexRuntime.bindForNewSession(app)) { "Codex 本地运行绑定不可用。" }
     }
 
     private fun requirePinnedBinding(binding: RustCodexRuntime.Binding) {
@@ -203,7 +203,7 @@ class CodexBridgeClient(
         context?.let { RustCodexRuntime.binding(it) }?.let { binding ->
             return LocalCodexCloud.execute(binding, body)
         }
-        check(!usesRustRuntime()) { "请先安装 Codex CLI" }
+        check(!usesRustRuntime()) { "Codex 本地运行绑定不可用。" }
         val reply = CodexJson.parseToJsonElement(execute(post("/cloud", body), cloudHttp)).obj()
             ?: error("Invalid Codex Cloud response")
         if (reply.bool("success") != true) error(reply.str("error") ?: "Codex Cloud unavailable")
@@ -456,10 +456,11 @@ class CodexBridgeClient(
     // ---- bridge endpoints
 
     suspend fun status(): Result<CodexStatus> = runCatching {
-        if (usesRustRuntime() && direct() == null) {
+        val binding = try { direct() } catch (_: RustCodexRuntime.CliNotInstalled) {
             return@runCatching CodexStatus(success = true, installed = false)
         }
-        CodexJson.decodeFromString<CodexStatus>(execute(Request.Builder().url(url("/status")).get().build()))
+        CodexJson.decodeFromString<CodexStatus>(execute(Request.Builder().url(url("/status")).get().build(),
+            binding = binding))
     }
 
     suspend fun restart(): Result<Unit> = runCatching {

@@ -469,7 +469,11 @@ for line in sys.stdin:
             healthy()
             assert post("/api/codex/rpc", {"method": "account/read"})[0] == 503
             bad = dict(plan, argv=["/nonexistent-agclio-cli"])
-            assert post("/api/local/codex/bind", bad)[0] == 503
+            code, error = post("/api/local/codex/bind", bad)
+            assert code == 503 and "process exited before protocol initialization" in error["error"], error
+            invalid = dict(plan, argv=[sys.executable, "-u", "-c", "print('invalid protocol')"])
+            code, error = post("/api/local/codex/bind", invalid)
+            assert code == 503 and "protocol initialization failed" in error["error"], error
             healthy()
             assert post("/api/local/codex/bind", plan)[1]["success"]
             assert status()["running"]

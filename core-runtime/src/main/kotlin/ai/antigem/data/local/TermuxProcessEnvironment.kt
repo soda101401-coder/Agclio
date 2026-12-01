@@ -73,7 +73,7 @@ internal object TermuxProcessEnvironment {
             path.split(':').asSequence()
                 .map { File(if (File(it).isAbsolute) File(it) else File(workingDir, it), name) }
                 .firstOrNull { it.isFile && it.canExecute() }
-                ?: throw java.io.IOException("Executable not found: $name")
+                ?: throw RuntimeExecutableNotFound(name)
         }
         require(executable.isFile && executable.canExecute()) { "Executable not accessible: $executable" }
         return executable.absoluteFile

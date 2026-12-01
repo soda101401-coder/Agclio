@@ -63,4 +63,32 @@ class SharedToolBindingTest {
         Files.createSymbolicLink(File(store, "node").toPath(), File(other, "node").toPath())
         assertNull(SharedTools.activeRelease(store, SharedTool.NODE))
     }
+
+    @Test fun codexBindingAcceptsVerifiedLegacyStaticAndBundledLayouts() {
+        val store = File(temp.root, "components")
+        val target = File(store, "codex/linux-arm64")
+        val release = File(target, "0.169.0").apply { mkdirs() }
+        File(target, "active").writeText("0.169.0\n")
+        val marker = File(release, ".agclio-source-sha256").apply { writeText("a".repeat(64)) }
+        val elf = java.nio.ByteBuffer.allocate(120).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        elf.put(byteArrayOf(0x7f, 69, 76, 70, 2, 1, 1))
+        elf.putShort(16, 2)
+        elf.putShort(18, 183)
+        elf.putLong(32, 64)
+        elf.putShort(54, 56)
+        elf.putShort(56, 1)
+        val legacy = File(release, "codex").apply { writeBytes(elf.array()); assertTrue(setExecutable(true)) }
+        fun binding() = SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT)
+        assertEquals("/opt/agclio/cli/codex/codex", binding().cliPath("codex"))
+        assertEquals(release.canonicalPath, binding().cliMount("codex")?.source)
+        val bundled = File(release, "bin/codex")
+        bundled.parentFile!!.mkdirs()
+        legacy.copyTo(bundled)
+        assertTrue(bundled.setExecutable(true))
+        assertEquals("/opt/agclio/cli/codex/bin/codex", binding().cliPath("codex"))
+        assertTrue(marker.delete())
+        assertNull(binding().cliPath("codex"))
+        assertEquals("0.169.0", SharedTools.Binding(emptyList(),
+            privateCliPaths = listOf("/opt/agclio/kernel-tools/codex/0.169.0")).cliVersion("codex"))
+    }
 }

@@ -80,7 +80,7 @@ internal object SharedCliReuse {
     }
 
     private fun legacy(home: File, name: String, fromTermux: Boolean): File? {
-        if (fromTermux && name !in listOf("claude", "opencode")) return null
+        if (fromTermux && name !in listOf("claude", "opencode", "codex")) return null
         val direct = candidates(name).mapNotNull { source(home, it, !fromTermux) }
         val claude = if (name == "claude") {
             child(home, ".local/share/claude/versions")?.listFiles()
@@ -136,12 +136,12 @@ internal object SharedCliReuse {
             }
 
     /** The official Codex package includes adjacent helper binaries and libraries. */
-    private fun codexBundle(home: File, executable: File): File? = runCatching {
+    private fun codexBundle(home: File, executable: File, guest: Boolean): File? = runCatching {
         val parent = child(home, ".codex/packages/standalone") ?: return@runCatching null
-        val current = resolveInHome(home, ".codex/packages/standalone/current", true) ?: return@runCatching null
+        val current = resolveInHome(home, ".codex/packages/standalone/current", guest) ?: return@runCatching null
         current.takeIf {
             it.isDirectory && it.toPath().startsWith(parent.toPath()) && it != parent &&
-                resolveInHome(home, it.relativeTo(home.canonicalFile).invariantSeparatorsPath + "/bin/codex", true) == executable
+                resolveInHome(home, it.relativeTo(home.canonicalFile).invariantSeparatorsPath + "/bin/codex", guest) == executable
         }
     }.getOrNull()
 
@@ -159,7 +159,7 @@ internal object SharedCliReuse {
         })
     }
 
-    private fun copyBundle(context: Context, bundle: File, sourceHome: File, home: File, dest: File) {
+    private fun copyBundle(context: Context, bundle: File, sourceHome: File, home: File, dest: File, guest: Boolean) {
         val target = child(home, ".local/share/agclio/cli/codex") ?: return
         if (present(target) || present(dest)) return
         target.parentFile!!.mkdirs()
@@ -176,7 +176,7 @@ internal object SharedCliReuse {
                     val output = stage.resolve(origin.relativize(file))
                     if (attrs.isSymbolicLink) {
                         val relative = sourceHome.canonicalFile.toPath().relativize(file).toString()
-                        val linked = resolveInHome(sourceHome, relative, true)?.toPath()
+                        val linked = resolveInHome(sourceHome, relative, guest)?.toPath()
                         require(linked != null && linked.startsWith(origin) && Files.exists(linked)) {
                             "Codex bundle contains an external or broken link"
                         }
@@ -203,7 +203,7 @@ internal object SharedCliReuse {
         }
     }
 
-    fun prepare(context: Context, distro: LinuxTerminalRuntime, kernelExec: Boolean = false) =
+    fun prepare(context: Context, distro: LinuxTerminalRuntime, kernelExec: Boolean = false, only: String? = null) =
         LinuxPreparationGate.withLock(context, distro) {
         if (distro.libc != RuntimeLibc.GLIBC || !LinuxEnvironmentManager.installed(context, distro)) return@withLock
         val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
@@ -213,7 +213,8 @@ internal object SharedCliReuse {
         val sources: List<LinuxTerminalRuntime?> = listOf(null) + LinuxTerminalRuntime.entries.filter {
             it != distro && it.libc == RuntimeLibc.GLIBC && LinuxEnvironmentManager.installed(context, it)
         }
-        for (name in if (kernelExec) listOf("opencode") else names) {
+        val selected = if (kernelExec) listOf("opencode") else names
+        for (name in selected.filter { only == null || it == only }) {
             try {
                 if (installed(root, home, name)) continue
                 val dest = child(home, ".local/bin/$name") ?: continue
@@ -232,12 +233,13 @@ internal object SharedCliReuse {
                             else continue
                         val file = legacy(sourceHome, name, source == null) ?: continue
                         if (name == "codex") {
-                            val bundle = codexBundle(sourceHome, file)
+                            val bundle = codexBundle(sourceHome, file, guest = source != null)
                             if (bundle != null) {
-                                copyBundle(context, bundle, sourceHome, home, dest)
+                                copyBundle(context, bundle, sourceHome, home, dest, guest = source != null)
                             } else {
                                 // Never separate an executable from an unknown multi-file package.
-                                if (file != File(sourceHome.canonicalFile, ".local/bin/codex")) continue
+                                if (file != File(sourceHome.canonicalFile, ".local/bin/codex") ||
+                                    !LegacyCodexComponent.isStaticArm64(file)) continue
                                 copyExecutable(context, file, dest, RuntimeLibc.GLIBC)
                             }
                         } else {
@@ -247,6 +249,7 @@ internal object SharedCliReuse {
                     } finally { sourceLease.close() }
                 }
             } catch (failure: Exception) {
+                if (only == name) throw java.io.IOException("Failed to map the existing $name release into the guest", failure)
                 // Reuse is optional; a failed migration must not prevent the existing runtime from launching.
                 Log.w(TAG, "Could not reuse $name in " + distro.container, failure)
             }

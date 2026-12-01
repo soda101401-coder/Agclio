@@ -106,14 +106,18 @@ object SharedTools {
     private fun bindCli(root: File, id: String, libc: RuntimeLibc): Mount? = runCatching {
         val target = target(root, id) ?: return@runCatching null
         val version = activeVersion(target) ?: return@runCatching null
-        val relative = if (id == "codex") "bin/codex" else id
+        val relative = if (id == "codex") {
+            val legacy = File(target, "$version/codex")
+            if (!Files.exists(File(target, "$version/bin/codex").toPath(), NOFOLLOW_LINKS) &&
+                LegacyCodexComponent.isStaticArm64(legacy)) "codex" else "bin/codex"
+        } else id
         val release = verifiedRelease(target, version, relative) ?: return@runCatching null
         if (':' in release.path || '\n' in release.path) return@runCatching null
         val entry = File(release, relative)
         val elf = RuntimeElf.read(entry) ?: return@runCatching null
         if (elf.abi != "arm64-v8a" || (elf.interpreter != null && elf.libc != libc)) return@runCatching null
         val guest = "/opt/agclio/cli/$id"
-        Mount(release.absolutePath, guest, if (id == "codex") "$guest/bin" else guest)
+        Mount(release.absolutePath, guest, if (relative == "bin/codex") "$guest/bin" else guest)
     }.getOrNull()
 
     internal fun configuredCliVersion(context: Context, id: String): String? =
@@ -125,7 +129,24 @@ object SharedTools {
     internal fun hasPortableCli(context: Context, id: String): Boolean = portableCliVersion(context, id) != null
 
     internal fun portableCodexBinary(context: Context, libc: RuntimeLibc): File? =
-        bindCli(root(context), "codex", libc)?.let { File(it.source, "bin/codex") }
+        bindCli(root(context), "codex", libc)?.let {
+            File(it.source, if (it.pathEntry == it.guest) "codex" else "bin/codex")
+        }
+
+    internal fun requireCompatibleCodex(context: Context, libc: RuntimeLibc) {
+        val store = target(root(context), "codex") ?: return
+        val version = activeVersion(store) ?: return
+        val release = File(store, version)
+        val bundled = File(release, "bin/codex")
+        val binary = if (Files.exists(bundled.toPath(), NOFOLLOW_LINKS)) bundled else File(release, "codex")
+        if (!binary.isFile || binary.canonicalFile != binary.absoluteFile) return
+        val elf = try { RuntimeElf.read(binary) } catch (error: IllegalArgumentException) {
+            throw java.io.IOException("Codex $version has an unsupported or invalid ELF header.", error)
+        } ?: return
+        if (elf.abi != "arm64-v8a" || (elf.interpreter != null && elf.libc != libc)) {
+            throw java.io.IOException("Codex $version ABI or loader is incompatible (${elf.abi} / ${elf.interpreter}).")
+        }
+    }
 
     internal fun portableClaudeBinary(context: Context): File? =
         bindCli(root(context), "claude", RuntimeLibc.GLIBC)?.let { File(it.source, "claude") }
@@ -320,7 +341,7 @@ object SharedTools {
         fun cliPath(id: String): String? {
             cliMount(id)?.let { return "${it.pathEntry}/$id" }
             val paths = when (id) {
-                "codex" -> Regex("/opt/agclio/kernel-tools/codex/[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}/bin")
+                "codex" -> Regex("/opt/agclio/kernel-tools/codex/[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}(/bin)?")
                 "opencode", "claude", "agy" -> Regex("/opt/agclio/kernel-cli/$id/[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}")
                 else -> return null
             }
@@ -330,7 +351,7 @@ object SharedTools {
             cliMount(id)?.let { return File(it.source).name }
             val path = cliPath(id) ?: return null
             val directory = path.substringBeforeLast('/')
-            return if (id == "codex") directory.substringBeforeLast('/').substringAfterLast('/')
+            return if (id == "codex") directory.removePrefix("/opt/agclio/kernel-tools/codex/").substringBefore('/')
                 else directory.substringAfterLast('/')
         }
         fun guestRoot(tool: SharedTool): String = privateTools[tool] ?: mounts.firstOrNull {
@@ -410,7 +431,9 @@ object SharedTools {
                 val source = bindCli(store, id, distro.libc) ?: return@mapNotNull null
                 runCatching {
                     if (id == "codex") {
-                        ManagedCliProjection.prepareRelease(context, distro, source, id, "bin/codex") + "/bin"
+                        val bundled = source.pathEntry != source.guest
+                        ManagedCliProjection.prepareRelease(context, distro, source, id,
+                            if (bundled) "bin/codex" else "codex") + if (bundled) "/bin" else ""
                     } else {
                         ManagedCliProjection.prepare(context, distro, source, "kernel-cli", id).substringBeforeLast('/')
                     }

@@ -4,6 +4,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.domain.model.AgentKind
 import android.content.Context
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -11,6 +12,7 @@ import kotlinx.coroutines.withContext
 
 /** Codex owns a runtime binding inside the shared Android Rust host, not the host process. */
 object RustCodexRuntime {
+    class CliNotInstalled : java.io.IOException("当前环境未安装可用的 Codex CLI。")
     private class Instance {
         val lock = Mutex()
         @Volatile var binding: Binding? = null
@@ -63,7 +65,7 @@ object RustCodexRuntime {
         is RuntimeEnvironment.IndependentLinux -> if (runtime.distro.libc == RuntimeLibc.GLIBC)
             SharedTools.configuredCliVersion(context, "codex") else null
         is RuntimeEnvironment.Native -> SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
-            ?.parentFile?.parentFile?.name
+            ?.parentFile?.let { if (it.name == "bin") it.parentFile?.name else it.name }
         else -> null
     }
 
@@ -198,44 +200,56 @@ object RustCodexRuntime {
                     stopLocked(instance)
                 }
                 val runtime = selectedRuntime(context, id)
+                    ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
                 val componentVersion = componentVersion(context, runtime)
-                if (runtime == null) return@withLock null
-
+                if (runtime is RuntimeEnvironment.IndependentLinux) {
+                    LinuxEnvironmentLease.use(context, runtime.distro).use {
+                        SharedCliReuse.prepare(context, runtime.distro, only = "codex")
+                    }
+                }
                 val defaults = runtime.processEnvironmentDefaults()
                 val path = defaults["PATH"].orEmpty()
                 val home = runtime.homePath
-                val environment = mapOf("PATH" to "$path:$home/.local/bin:$home/.npm-global/bin")
-                val nativeCodex = when (runtime) {
-                    is RuntimeEnvironment.Native -> SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
-                        ?: LegacyCodexComponent.activeBinary(context)
-                    is RuntimeEnvironment.Termux -> {
+                val environment = mapOf("PATH" to "$path:$home/.local/bin:$home/.npm-global/bin:$home/.codex/packages/standalone/current/bin")
+                val managed = when (runtime) {
+                    is RuntimeEnvironment.IndependentLinux -> runtime.resolveManagedCli("codex")
+                    is RuntimeEnvironment.Termux, is RuntimeEnvironment.Native -> {
                         val release = SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
-                            ?: SharedTools.portableCodexBinary(context, RuntimeLibc.GLIBC)
-                        if (componentVersion != null && release?.parentFile?.parentFile?.name != componentVersion)
-                            throw java.io.IOException("Selected Codex component is unavailable in Termux")
-                        release ?: LegacyCodexComponent.activeBinary(context)
+                            ?: if (runtime is RuntimeEnvironment.Termux)
+                                SharedTools.portableCodexBinary(context, RuntimeLibc.GLIBC) else null
+                        if (release == null && componentVersion != null) {
+                            SharedTools.requireCompatibleCodex(context,
+                                if (runtime is RuntimeEnvironment.Termux) RuntimeLibc.GLIBC else RuntimeLibc.BIONIC)
+                            throw java.io.IOException("Codex $componentVersion 的本地发行包不完整或无法解析。")
+                        }
+                        release?.absolutePath
                     }
                     else -> null
                 }
-                val managedExecutable = (runtime as? RuntimeEnvironment.IndependentLinux)?.resolveManagedCli("codex")
-                val selectedHostExecutable = if (runtime is RuntimeEnvironment.Termux && componentVersion != null)
-                    runtime.resolveExecutable(checkNotNull(nativeCodex).absolutePath, home, environment)
-                else if (runtime is RuntimeEnvironment.Native && componentVersion != null)
-                    runtime.resolveExecutable(checkNotNull(nativeCodex).absolutePath, home, environment)
-                else null
-                val executable = managedExecutable ?: selectedHostExecutable
-                    ?: sequenceOf(nativeCodex?.absolutePath, "codex", "$home/.codex/packages/standalone/current/bin/codex")
-                        .filterNotNull()
-                        .firstNotNullOfOrNull { candidate ->
-                            try {
-                                runtime.resolveExecutable(candidate, home, environment)
-                            } catch (_: java.io.IOException) {
-                                null
-                            } catch (_: IllegalArgumentException) {
-                                null
-                            }
+                val executable = managed ?: try {
+                    runtime.resolveExecutable("codex", home, environment)
+                } catch (_: RuntimeExecutableNotFound) {
+                    throw CliNotInstalled()
+                }
+                val guestExecutable = if (runtime is RuntimeEnvironment.IndependentLinux && managed == null) {
+                    val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
+                    File(root, executable.removePrefix("/")).canonicalFile.takeIf {
+                        it.toPath().startsWith(root.toPath()) && it.isFile
+                    }
+                } else null
+                (runtime.hostFile(executable) ?: guestExecutable)?.let { binary ->
+                    val elf = try { RuntimeElf.read(binary) } catch (error: IllegalArgumentException) {
+                        throw java.io.IOException("Codex ELF 格式或 ABI 不受支持。", error)
+                    }
+                    elf?.let {
+                        val loaderCompatible = elf.interpreter == null || elf.libc == runtime.capabilities.libc ||
+                            runtime is RuntimeEnvironment.Termux && elf.libc == RuntimeLibc.GLIBC
+                        if (elf.abi !in android.os.Build.SUPPORTED_ABIS ||
+                            !loaderCompatible) {
+                            throw java.io.IOException("Codex ABI 或动态加载器与当前环境不兼容。")
                         }
-                    ?: return@withLock null
+                    }
+                }
                 val shared = sharedTuiRequested(context)
                 val sharedSocket = if (shared) {
                     // The shared proxy script invokes the CLI directly; a glibc

@@ -50,7 +50,7 @@ object AndroidHostRuntime {
         val paths = if ('/' in name) sequenceOf(resolve(cwd, name)) else
             environment["PATH"].orEmpty().split(':').asSequence().map { resolve(resolve(cwd, it), name) }
         return paths.firstOrNull { it.isFile && it.canExecute() }?.absolutePath
-            ?: throw java.io.IOException("Android executable is unavailable: $name")
+            ?: throw RuntimeExecutableNotFound(name)
     }
 
     internal fun plan(context: Context, request: RuntimeLaunchRequest): LocalPtyLaunch {

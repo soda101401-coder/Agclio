@@ -26,6 +26,8 @@ enum class RuntimeEnvironmentType { TERMUX, UBUNTU_CHROOT, ANDROID_NATIVE, INDEP
 
 data class RuntimeEnvironmentIdentity(val id: String, val type: RuntimeEnvironmentType)
 
+internal class RuntimeExecutableNotFound(name: String) : java.io.IOException("Executable not found: $name")
+
 enum class RuntimeLibc { BIONIC, GLIBC, MUSL }
 
 data class RuntimeCapabilities(
@@ -279,7 +281,8 @@ sealed class RuntimeEnvironment {
             val installed = SharedTools.configuredCliVersion(context, id) ?: return null
             val selected = sharedCliPath(id)
             if (selected == null || tools.cliVersion(id) != installed) {
-                throw java.io.IOException("Selected $id $installed cannot be bound to the independent Linux runtime")
+                if (id == "codex") SharedTools.requireCompatibleCodex(context, distro.libc)
+                throw java.io.IOException("Selected $id $installed cannot be mapped into the independent Linux runtime")
             }
             return selected
         }
