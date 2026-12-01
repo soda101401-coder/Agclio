@@ -1812,6 +1812,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 }
             }
         }
+        // A local default changes settings targets, not the ownership of existing sessions.
+        viewModelScope.launch {
+            combine(RuntimeEnvironments.observeCurrent(application), authPreferences.observeRemoteMode(),
+                authPreferences.agyBridgeHttpUrl, authPreferences.agyHubUrl) { runtime, _, _, _ ->
+                if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
+                else runtime.id
+            }.distinctUntilChanged().drop(1).collect {
+                if (isCodexEnabled) codexBackend.onDefaultRuntimeChanged()
+                if (isOpenCodeEnabled) openCodeBackend.onDefaultRuntimeChanged()
+                if (isClaudeEnabled) claudeAccount.refreshStatus()
+            }
+        }
         // a chat hit "not logged in": the cached status is stale
         viewModelScope.launch {
             claudeBackend.needsLogin.filter { it }.collect { claudeAccount.refreshStatus() }
