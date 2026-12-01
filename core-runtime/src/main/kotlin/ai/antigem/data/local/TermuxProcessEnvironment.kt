@@ -100,9 +100,6 @@ internal object TermuxProcessEnvironment {
                 if (forwardArguments) append(" \"${'$'}@\"")
             }
         }
-    }}@\"")
-            }
-        }
     }
 
     internal fun glibcStdioPlan(context: Context, executable: File, arguments: List<String>): GlibcStdioPlan? {
