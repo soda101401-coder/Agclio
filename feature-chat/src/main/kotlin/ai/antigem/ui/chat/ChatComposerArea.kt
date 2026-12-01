@@ -151,6 +151,7 @@ internal fun ChatComposerArea(
     callbacks: ChatComposerCallbacks,
     composerWidthPx: Int,
     onComposerWidthChanged: (Int) -> Unit,
+    onTurnStatusChanged: (AgentRunSnapshot?) -> Unit,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
@@ -445,18 +446,12 @@ internal fun ChatComposerArea(
                             showTerminal = false
                         }
                     }
-                    if (snapshot.isActive || (snapshot.phase.isTerminal && (sawActive || showTerminal))) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            ai.antigem.ui.components.TurnStatusPill(
-                                snapshot = snapshot,
-                                onClick = callbacks.onOpenChatTelemetry
-                            )
-                        }
+                    val visibleSnapshot = snapshot.takeIf {
+                        it.isActive || (it.phase.isTerminal && (sawActive || showTerminal))
                     }
-
+                    SideEffect { onTurnStatusChanged(visibleSnapshot) }
+                } else {
+                    SideEffect { onTurnStatusChanged(null) }
                 }
 
                 // Workspace shares the composer's action row rather than reserving another row.
