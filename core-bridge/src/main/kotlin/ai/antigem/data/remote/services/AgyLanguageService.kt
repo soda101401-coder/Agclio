@@ -36,6 +36,7 @@ suspend fun <T> withAgyHubAccount(hubUrl: String, block: suspend (LanguageServer
 
 private class BoundAgyHub(
     val client: LanguageServerServiceClient,
+    val localBinding: LocalServerManager.AgyHubRpcBinding?,
     val verify: () -> Unit,
     val pool: okhttp3.ConnectionPool,
 )
@@ -74,7 +75,8 @@ class AgyHubPinnedOperation private constructor(
     }
 }
 
-private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount: Boolean): BoundAgyHub {
+private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount: Boolean,
+    cascadeId: String? = null, createCloud: Boolean? = null): BoundAgyHub {
     val operation = kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]
     operation?.verify()
     val bridge = AuthPreferences.currentBridgeHttpUrl
@@ -85,6 +87,7 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
     val accountRevision = LocalServerManager.agyHubPreviewStatus.value.accountRevision
     val rust = if (rustOwned) LocalServerManager.currentAgyHubRpcBinding()
         ?: error("Rust Hub RPC not verified") else null
+    if (rust != null && cascadeId != null) LocalServerManager.requireAgyHubCascade(rust, cascadeId, createCloud)
     val hub = boundHubEndpoint(rust?.let { "http://127.0.0.1:${it.port}" } ?: hubUrl)
     require(hub.username.isEmpty() && hub.password.isEmpty() && hub.query == null && hub.fragment == null)
     val remote = if (remoteOwned) AgyBridgeService.instance.currentRemoteHubBinding()
@@ -145,7 +148,7 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
     val transport = builder.build()
     val client = GrpcLanguageServerServiceClient(GrpcClient.Builder().client(transport)
         .baseUrl(hub.toString().trimEnd('/')).build())
-    return BoundAgyHub(client, ::verify, pool)
+    return BoundAgyHub(client, rust, ::verify, pool)
 }
 
 internal suspend fun <T> withAgyHubTimeout(hubUrl: String, seconds: Long,
@@ -160,6 +163,25 @@ internal suspend fun <T> withAgyHubTimeout(hubUrl: String, seconds: Long,
         } finally { bound.pool.evictAll() }
     } catch (cancelled: CancellationException) { throw cancelled }
       catch (failure: Exception) { Result.failure(IllegalStateException("Hub 请求未获确认。", failure)) }
+}
+
+/** Session RPCs share the existing verified transport but check the durable
+ * native owner before any operation; forks inherit it from the source. */
+internal suspend fun <T> withAgyHubCascade(hubUrl: String, cascadeId: String,
+    createCloud: Boolean? = null, forkedId: ((T) -> String)? = null,
+    block: suspend (LanguageServerServiceClient) -> T): Result<T> = withContext(Dispatchers.IO) {
+    try {
+        val bound = openBoundAgyHub(hubUrl, 25, strictAccount = true, cascadeId = cascadeId, createCloud = createCloud)
+        try {
+            val result = block(bound.client)
+            bound.verify()
+            if (forkedId != null) bound.localBinding?.let {
+                LocalServerManager.inheritAgyHubCascade(it, cascadeId, forkedId(result))
+            }
+            Result.success(result)
+        } finally { bound.pool.evictAll() }
+    } catch (cancelled: CancellationException) { throw cancelled }
+      catch (failure: Exception) { Result.failure(IllegalStateException(failure.message ?: "Hub 会话请求未获确认。", failure)) }
 }
 
 /** Read one native stream frame inside an already bound unary transaction.
@@ -187,12 +209,15 @@ internal suspend fun <Req : Any, Resp : Any> GrpcStreamingCall<Req, Resp>.firstH
 internal fun <Req : Any, Resp : Any> boundAgyHubStream(
     hubUrl: String, request: Req,
     onBinding: ((() -> Unit) -> Unit)? = null,
+    cascadeId: String? = null,
+    onLocalBinding: ((LocalServerManager.AgyHubRpcBinding?) -> Unit)? = null,
     open: (LanguageServerServiceClient) -> GrpcStreamingCall<Req, Resp>,
 ): Flow<Resp> = kotlinx.coroutines.flow.channelFlow {
-    val bound = openBoundAgyHub(hubUrl, 0, strictAccount = true)
+    val bound = openBoundAgyHub(hubUrl, 0, strictAccount = true, cascadeId = cascadeId)
     try {
         bound.verify()
         onBinding?.invoke(bound.verify)
+        onLocalBinding?.invoke(bound.localBinding)
         val (requests, responses) = open(bound.client).executeIn(this)
         val guard = launch {
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
