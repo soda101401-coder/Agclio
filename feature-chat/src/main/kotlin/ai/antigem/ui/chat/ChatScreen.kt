@@ -388,17 +388,31 @@ fun ChatScreen(
     val claudeModelsRefreshing by claudeBackend.isRefreshingModels.collectAsState()
     var showClaudeUsage by remember { mutableStateOf(false) }
     val claudeState by viewModel.claudeAccount.state.collectAsState()
+    val claudeNativeAccount by viewModel.claudeAccount.sessionAccount.collectAsState()
+    val claudeSessionOwner = currentConv?.id?.takeIf { isClaudeChat }?.let(claudeBackend::nativeRuntimeId)
+    val claudeBound = isClaudeChat && currentConv?.id?.let(claudeBackend::requiresNativeAccount) == true
+    val claudeSessionAccount = claudeNativeAccount?.takeIf { it.sessionId == currentConv?.id && it.runtimeId == claudeSessionOwner }
+    val claudeOwnerState = if (claudeBound) claudeSessionAccount?.state
+        ?: if (claudeSessionOwner == null) ai.antigem.data.agent.claude.ClaudeStatus.ERROR else ai.antigem.data.agent.claude.ClaudeStatus.CHECKING
+        else claudeState
     // a chat on a custom provider's model needs no Claude login: it can send (and shows no sign-in prompt) signed out
     val claudeChatState = if (
         ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(selectedModelId).isNotEmpty() &&
-        (claudeState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT || claudeState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN)
-    ) ai.antigem.data.agent.claude.ClaudeStatus.READY else claudeState
+        (claudeOwnerState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT || claudeOwnerState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN)
+    ) ai.antigem.data.agent.claude.ClaudeStatus.READY else claudeOwnerState
     val claudeStatusError by viewModel.claudeAccount.statusError.collectAsState()
     // a reply failed because the Claude sign-in expired while the app stayed open: once the re-check confirms the
     // sign-out, show the sign-in (as after a fresh start) instead of only the error; custom-provider chats need no login
     val claudeNeedsLogin by claudeBackend.needsLogin.collectAsState()
-    LaunchedEffect(claudeNeedsLogin, claudeChatState) {
-        if (claudeNeedsLogin && isClaudeChat && claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT) showClaudeLogin = true
+    val claudeForeignRuntime = claudeBound && claudeSessionOwner != codexRuntimeSelection.id
+    val openClaudeChatLogin = {
+        if (claudeForeignRuntime) ai.antigem.ui.components.AppToastHelper.showToast(
+            "请在此会话所属运行环境的 Claude 账户设置中登录：${claudeSessionOwner ?: "未知环境"}",
+            ai.antigem.ui.components.ChatToastType.INFO)
+        else showClaudeLogin = true
+    }
+    LaunchedEffect(claudeNeedsLogin, claudeChatState, claudeForeignRuntime) {
+        if (claudeNeedsLogin && isClaudeChat && claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT) openClaudeChatLogin()
     }
     val openClaudeSetup = {
         claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
@@ -503,6 +517,13 @@ fun ChatScreen(
             onRetry = recheckClaude
         )
     } else null
+    val claudeSessionEntry = if (claudeBound) ai.antigem.ui.agents.claudeStatusEntry(
+        state = claudeChatState, status = claudeSessionAccount?.status,
+        error = claudeSessionAccount?.error ?: if (claudeSessionOwner == null) "会话所属运行环境无法确认" else null,
+        serverRestarting = false,
+        onSignIn = openClaudeChatLogin, onSetup = openClaudeChatLogin,
+        onRestartServer = { viewModel.refreshClaudeChatAccount() }, onRetry = { viewModel.refreshClaudeChatAccount() }
+    ) else claudeEntry
     val openCodeEntry = if (isOpenCodeChat || ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
         ai.antigem.ui.agents.openCodeStatusEntry(
             state = if (isOpenCodeChat) scopedOpenCodeState ?: openCodeState else openCodeState,
@@ -1457,8 +1478,8 @@ fun ChatScreen(
         engineStatus = when {
             isAgyAcpChat && agyAcpAccount?.state == "unauthenticated" -> agyEntry
             isAgyChat -> agyEntry
-            isClaudeChat -> claudeEntry?.takeUnless {
-                claudeChatState != claudeState && !serverRestarting
+            isClaudeChat -> claudeSessionEntry?.takeUnless {
+                claudeChatState != claudeOwnerState && !serverRestarting
             }
             isOpenCodeChat -> openCodeEntry
             isCodexChat -> codexSessionEntry
@@ -1556,7 +1577,7 @@ fun ChatScreen(
         handleClaudeCommand = handleClaudeCommand,
         handleCodexCommand = handleCodexCommand,
         showToast = { msg, type -> showToast(msg, type) },
-        onOpenClaudeLogin = { showClaudeLogin = true },
+        onOpenClaudeLogin = openClaudeChatLogin,
         onOpenCloudProjects = { showCloudProjects = true },
         onOpenCloudPreview = { showCloudPreview = true },
         onOpenCloudRunCommand = { showCloudRunCommand = true },
