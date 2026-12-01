@@ -882,7 +882,7 @@ internal fun ChatComposerArea(
                         }
                         isCodexChat -> {
                             val codexModels by codexBackend.availableModels.collectAsState()
-                            val codexLimits by codexBackend.rateLimits.collectAsState()
+                            val codexLimits by codexBackend.chatRateLimits.collectAsState()
                             val efforts by codexBackend.efforts.collectAsState()
                             val effort by codexBackend.effort.collectAsState()
                             val mode by codexBackend.permissionMode.collectAsState()
@@ -892,7 +892,10 @@ internal fun ChatComposerArea(
                             val tierChoice by codexBackend.nativeServiceTierChoice.collectAsState()
                             LaunchedEffect(Unit) {
                                 if (codexModels.isEmpty()) codexBackend.refreshModels()
-                                codexBackend.refreshRateLimits()
+                                val id = currentConv?.id
+                                if (id != null && codexBackend.nativeRuntimeId(id) != null)
+                                    codexBackend.refreshFocusedNativeAccount(id)
+                                else codexBackend.refreshRateLimits()
                             }
                             val plan by codexBackend.planMode.collectAsState()
                             workModes = listOf(
