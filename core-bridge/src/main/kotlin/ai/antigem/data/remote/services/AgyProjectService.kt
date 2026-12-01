@@ -323,7 +323,10 @@ class AgyProjectService {
                         ?: old?.file_access_policy ?: AgentSettingPolicy.AGENT_SETTING_POLICY_UNSPECIFIED,
                     artifact_review_mode = artifactReviewMode?.let { enumValueOf<ArtifactReviewMode>(it) }
                         ?: old?.artifact_review_mode ?: ArtifactReviewMode.ARTIFACT_REVIEW_MODE_UNSPECIFIED,
-                    sandbox_mode = sandboxMode ?: old?.sandbox_mode ?: false
+                    sandbox_mode = sandboxMode ?: old?.sandbox_mode ?: false,
+                    permission_preset = if (autoExecutionPolicy != null || fileAccessPolicy != null)
+                        AgentPermissionPreset.AGENT_PERMISSION_PRESET_UNSPECIFIED
+                    else old?.permission_preset ?: AgentPermissionPreset.AGENT_PERMISSION_PRESET_UNSPECIFIED
                 )
             }
             val resources = if (folderUris.isEmpty()) project.project_resources else Resources(
