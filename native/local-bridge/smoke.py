@@ -553,7 +553,9 @@ def host_opencode_instances(binary):
                 return
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(str(self.server.server_port).encode())
+            body = (json.dumps({"version": "2.4.2", "pid": os.getpid(), "urls": [], "paths": {}})
+                    if self.path == "/api/info" else str(self.server.server_port))
+            self.wfile.write(body.encode())
 
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
@@ -580,6 +582,10 @@ def host_opencode_instances(binary):
                     workers.append(worker)
                 with start(binary, "--token-file", str(token), "--opencode-endpoint-file", str(directory)) as (port, _):
                     route = "/api/opencode/x/session"
+                    inventory = "/api/local/opencode/inventory"
+                    assert request(port, inventory)[0] == 401
+                    status, _, body = request(port, inventory, auth)
+                    assert status == 200 and {row["generation"] for row in json.loads(body)["instances"] if row["running"]} == set(servers)
                     assert request(port, route, auth)[0] == 503
                     for generation, (upstream, _) in servers.items():
                         headers = {**auth, "x-agclio-opencode-generation": generation}
@@ -589,6 +595,7 @@ def host_opencode_instances(binary):
                     servers[retired][1].unlink()
                     assert request(port, route, {**auth, "x-agclio-opencode-generation": retired})[0] == 409
                     assert request(port, route, {**auth, "x-agclio-opencode-generation": remaining})[0] == 200
+                    assert [row["generation"] for row in json.loads(request(port, inventory, auth)[2])["instances"]] == [remaining]
             finally:
                 for upstream in (first, second)[:len(workers)]:
                     upstream.shutdown()

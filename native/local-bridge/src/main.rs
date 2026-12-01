@@ -401,6 +401,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     if opencode.is_some() {
         capabilities.push("opencode-proxy");
+        if opencode.as_ref().is_some_and(opencode_proxy::OpenCodeProxy::manages_instances) {
+            capabilities.push("opencode-instances-v1");
+        }
         if owns_opencode {capabilities.extend(["opencode-owned-v1","opencode-remote-config-v1"]);}
     }
     if auth.is_none() {

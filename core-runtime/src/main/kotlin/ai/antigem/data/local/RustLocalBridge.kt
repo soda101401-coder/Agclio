@@ -155,7 +155,8 @@ object RustLocalBridge {
 
         /** Fast metadata-only reads. No binding, restart, credentials or CLI dispatch. */
         internal fun readInventory(path: String): JSONObject {
-            require(path in setOf("/api/local/codex/inventory", "/api/codex/status", "/api/local/claude/inventory", "/api/local/agy/hub/status"))
+            require(path in setOf("/api/local/codex/inventory", "/api/codex/status",
+                "/api/local/claude/inventory", "/api/local/agy/hub/status", "/api/local/opencode/inventory"))
             check(isAlive)
             return healthClient.newCall(Request.Builder().url(baseUrl + path)
                 .header(authHeaderName, "1").build()).execute().use { response ->

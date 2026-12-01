@@ -55,6 +55,20 @@ internal object NativeServiceInventoryReader {
         return NativeServiceEntry(agent, phase, value.generation())
     }
 
+    fun openCode(value: JSONObject): List<NativeServiceEntry> {
+        val agent = RuntimeExecutionAgent.OPENCODE
+        val rows = value.getJSONArray("instances")
+        require(rows.length() <= 32)
+        if (rows.length() == 0) return listOf(NativeServiceEntry(agent, NativeServicePhase.UNBOUND))
+        return List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            val id = row.getString("generation")
+            require(java.util.UUID.fromString(id).toString() == id)
+            val phase = if (row.flag("running")) NativeServicePhase.LIVE else NativeServicePhase.UNKNOWN
+            NativeServiceEntry(agent, phase, sessionId = id)
+        }
+    }
+
     fun claude(value: JSONObject): List<NativeServiceEntry> {
         val agent = RuntimeExecutionAgent.CLAUDE
         val entries = value.getJSONArray("sessions")

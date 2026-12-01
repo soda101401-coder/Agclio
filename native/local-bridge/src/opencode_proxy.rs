@@ -159,6 +159,10 @@ impl OpenCodeProxy {
         }
         Ok(endpoint)
     }
+
+    pub(crate) fn manages_instances(&self) -> bool {
+        matches!(self.upstream, Upstream::Instances(_))
+    }
 }
 
 /// Native Linux server owns the daemon through the existing Runtime stdio supervisor.
@@ -253,6 +257,7 @@ where
 {
     Router::new()
         .route("/api/opencode/status", get(status))
+        .route("/api/local/opencode/inventory", get(inventory))
         .route("/api/opencode/credentials", get(credentials))
         .route("/api/opencode/oauth-callback", axum::routing::post(oauth_callback))
         .route(PREFIX, any(forward))
@@ -295,6 +300,28 @@ async fn status(State(upstream): State<OpenCodeProxy>, headers: HeaderMap) -> Re
         Some(version) => Json(json!({"success":true,"installed":true,"running":true,"version":version})).into_response(),
         None => failure(StatusCode::SERVICE_UNAVAILABLE,"OpenCode v2 did not pass authenticated readiness"),
     }
+}
+
+async fn inventory(State(upstream): State<OpenCodeProxy>) -> Response {
+    let Upstream::Instances(directory) = &upstream.upstream else {
+        return failure(StatusCode::NOT_FOUND, "OpenCode instance inventory is unavailable");
+    };
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return failure(StatusCode::SERVICE_UNAVAILABLE, "OpenCode endpoint directory is unavailable");
+    };
+    let endpoints: Vec<_> = entries.filter_map(Result::ok).filter_map(|entry| {
+        let name = entry.file_name();
+        upstream.endpoint(name.to_str()?.strip_suffix(".json"))
+    }).take(32).collect();
+    let instances = futures_util::future::join_all(endpoints.into_iter().map(|endpoint| {
+        let client = &upstream.client;
+        async move {
+            let version = tokio::time::timeout(Duration::from_millis(850), probe_version(client, &endpoint))
+                .await.ok().flatten();
+            json!({"generation": endpoint.generation, "running": version.is_some(), "version": version})
+        }
+    })).await;
+    Json(json!({"success": true, "instances": instances})).into_response()
 }
 
 async fn probe_version(client:&Client, endpoint:&Endpoint)->Option<String> {

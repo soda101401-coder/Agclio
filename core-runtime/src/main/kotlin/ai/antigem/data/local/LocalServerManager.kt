@@ -377,7 +377,13 @@ object LocalServerManager {
                     NativeServiceInventoryReader.hub(host.readInventory("/api/local/agy/hub/status"))
                 }
             }
-            codex.await() + claude.await() + hub.await()
+            val openCode = async {
+                NativeServiceInventoryReader.query(RuntimeExecutionAgent.OPENCODE,
+                    "opencode-instances-v1" in capabilities) {
+                    NativeServiceInventoryReader.openCode(host.readInventory("/api/local/opencode/inventory"))
+                }
+            }
+            codex.await() + claude.await() + hub.await() + openCode.await()
         }
         if (isCurrentRustHost(host)) NativeServiceInventory(host.generation, rows)
         else NativeServiceInventory(null, emptyList())
