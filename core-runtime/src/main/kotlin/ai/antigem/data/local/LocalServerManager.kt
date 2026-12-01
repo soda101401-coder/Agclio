@@ -448,30 +448,29 @@ object LocalServerManager {
     suspend fun nativeServiceInventory(): NativeServiceInventory = withContext(Dispatchers.IO) {
         val host = rustHost?.takeIf(::isCurrentRustHost)
             ?: return@withContext NativeServiceInventory(null, emptyList())
-        val capabilities = host.capabilities
         val rows = coroutineScope {
             val codex = async {
                 NativeServiceInventoryReader.query(RuntimeExecutionAgent.CODEX,
-                    "codex-dynamic-binding" in capabilities) {
-                    val path = if ("codex-instances-v1" in capabilities) "/api/local/codex/inventory" else "/api/codex/status"
+                    true) {
+                    val path = "/api/local/codex/inventory"
                     NativeServiceInventoryReader.codex(host.readInventory(path))
                 }
             }
             val claude = async {
                 NativeServiceInventoryReader.query(RuntimeExecutionAgent.CLAUDE,
-                    "claude-stream-preview" in capabilities) {
+                    true) {
                     NativeServiceInventoryReader.claude(host.readInventory("/api/local/claude/inventory"))
                 }
             }
             val hub = async {
                 NativeServiceInventoryReader.query(RuntimeExecutionAgent.AGY,
-                    "agy-hub-preview" in capabilities) {
+                    true) {
                     NativeServiceInventoryReader.hub(host.readInventory("/api/local/agy/hub/status"))
                 }
             }
             val openCode = async {
                 NativeServiceInventoryReader.query(RuntimeExecutionAgent.OPENCODE,
-                    "opencode-instances-v1" in capabilities) {
+                    true) {
                     NativeServiceInventoryReader.openCode(host.readInventory("/api/local/opencode/inventory"))
                 }
             }
@@ -1098,7 +1097,7 @@ object LocalServerManager {
             } else {
                 binding?.plan?.abandon()
                 val host = rustHost
-                if (host?.isAlive == true && "agy-hub-preview" in host.capabilities) {
+                if (host?.isAlive == true) {
                     val status = host.agyHubStatus()
                     if (status.optBoolean("bound")) {
                         val stopped = host.agyHubRequest("stop", status.getLong("generation"))

@@ -158,7 +158,6 @@ object RustOpenCodeRuntime {
     private fun configLocked(context: Context, runtime: RuntimeEnvironment,
         host: RustLocalBridge.Session, action: String, id: String = "", value: JSONObject? = null,
         ownerRecord: String? = null): JSONObject {
-        check("opencode-config-v1" in host.capabilities) { "Rust host lacks OpenCode config support" }
         val body = JSONObject().put("action", action).put("id", id).put("value", value ?: JSONObject.NULL)
         fun request(): JSONObject =
             if (action != "models.fetch") host.call("/api/local/opencode/config", body)
@@ -181,7 +180,6 @@ object RustOpenCodeRuntime {
                 request()
             }
             is RuntimeEnvironment.Termux -> {
-                check("opencode-termux-config-v1" in host.capabilities) { "Rust host lacks Termux OpenCode config support" }
                 val home = java.io.File(runtime.homePath).canonicalFile
                 check(home == java.io.File(context.filesDir.canonicalFile, "home") && home.isDirectory)
                 val stat = android.system.Os.stat(home.absolutePath)
@@ -204,7 +202,6 @@ object RustOpenCodeRuntime {
             lockFor(runtime.id).withLock {
                 val host = LocalServerManager.ensureRustHost(context)
                 if (runtime is RuntimeEnvironment.Termux) {
-                    check("opencode-termux-owner-v2" in host.capabilities)
                     // A configuration request may be the first caller after
                     // host retirement; retire the old service before touching HOME.
                     bindings[runtime.id]?.takeIf {
@@ -281,7 +278,6 @@ object RustOpenCodeRuntime {
         check(LocalServerManager.isCurrentRustHost(host)) {
             "OpenCode 所有权恢复需要重启 Rust Host 后重新进入。"
         }
-        check("opencode-termux-owner-v2" in host.capabilities)
         configLocked(context, pending.runtime, host, "owner.release", ownerRecord = pending.record)
         pendingOwner = null
     }
@@ -396,12 +392,10 @@ object RustOpenCodeRuntime {
                 val host = LocalServerManager.ensureRustHost(app)
                 if (runtime is RuntimeEnvironment.Termux) {
                     recoverPendingOwner(app, host)
-                    check("opencode-termux-owner-v2" in host.capabilities) { "Rust Host 需要更新 OpenCode 所有权协议。" }
                 } else {
                     configLocked(app, runtime as RuntimeEnvironment.IndependentLinux, host, "prepare")
                 }
                 val configPath = "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
-                check("opencode-proxy" in host.capabilities) { "Rust host lacks OpenCode proxy support" }
                 val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
                 val password = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }
                 val env = environment(runtime) + mapOf(

@@ -69,7 +69,7 @@ object RustLocalBridge {
 
         @Synchronized
         internal fun publishOpenCodeEndpoint(port: Int, password: String, generation: String) {
-            check(isAlive && "opencode-proxy" in capabilities)
+            check(isAlive)
             require(port in 1..65535 && password.isNotBlank())
             require(UUID.fromString(generation).toString() == generation)
             val directory = checkNotNull(ownedOpenCodeEndpoints)
@@ -96,7 +96,6 @@ object RustLocalBridge {
 
         internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File,
                                instanceId: String, executionId: String? = null): Long {
-            check("codex-instances-v1" in capabilities) { "Rust host does not support Codex instances" }
             return call("/api/local/codex/bind", JSONObject()
                 .put("instance_id", instanceId)
                 .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
@@ -111,7 +110,6 @@ object RustLocalBridge {
         }
 
         internal fun bindAgyHub(plan: RustAgyHubRuntime.Plan): AgyHubBindResult {
-            check("agy-hub-preview" in capabilities) { "Rust Hub preview is unavailable" }
             val result = call("/api/local/agy/hub/bind", JSONObject()
                 .put("plan", JSONObject().put("argv", JSONArray(plan.argv))
                     .put("cwd", plan.cwd.absolutePath).put("env", JSONObject(plan.env))
@@ -207,7 +205,7 @@ object RustLocalBridge {
             try {
                 handle.process.outputStream.close()
                 // Rust Hub shutdown may wait for owned-tree reaping after HTTP closes.
-                val timeoutSeconds = if ("agy-hub-preview" in capabilities) 8L else 2L
+                val timeoutSeconds = 8L
                 if (handle.process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) return
             } finally {
                 try {
@@ -356,9 +354,6 @@ object RustLocalBridge {
                     if (caps != null) for (i in 0 until caps.length()) {
                         caps.optString(i).takeIf { it.isNotBlank() }?.let(::add)
                     }
-                }
-                if (hostMode && "codex-dynamic-binding" !in capabilities) {
-                    throw IOException("Rust host did not advertise dynamic Codex binding")
                 }
                 return Session("http://127.0.0.1:${ready.getInt("port")}", header, handle, mode, capabilities,
                     ownedOpenCodeEndpoints = opencodeEndpointFile.takeIf { hostMode }, generation = nonce)

@@ -188,7 +188,7 @@ object RustClaudeRuntime {
     // caller holds the Host lock, and native quiesce itself seals new binds.
     internal fun confirmHostRetirement(host: RustLocalBridge.Session) {
         val context = app ?: return
-        if ("claude-stream-preview" !in host.capabilities || !host.isAlive) return
+        if (!host.isAlive) return
         val receipt = host.call("/api/local/claude/quiesce", JSONObject(), 20)
         check(receipt.optBoolean("sealed") && receipt.optBoolean("reaped"))
         check(retiredHosts(context).edit().putBoolean(host.generation, true).commit())
@@ -211,7 +211,7 @@ object RustClaudeRuntime {
                 check(localEnabled(context)) { "Claude Rust 运行环境不可用。" }
                 check(managerRetiredLocked(context, runtime)) { "Claude 旧管理器尚未完成退役。" }
                 val host = LocalServerManager.ensureRustHost(context)
-                check("claude-stream-preview" in host.capabilities && LocalServerManager.isCurrentRustHost(host))
+                check(LocalServerManager.isCurrentRustHost(host))
                 val prefs = ownerPrefs(context, runtime)
                 if (ownsChat(context, id, runtime)) {
                     val previous = prefs.getString(id, null)
@@ -385,7 +385,7 @@ object RustClaudeRuntime {
                     .map { it.key to it.value }
                 if (context != null && LocalServerManager.rustHostConnection().generation != null) {
                     val host = runCatching { LocalServerManager.ensureRustHost(context) }.getOrNull()
-                    if (host != null && "claude-stream-preview" in host.capabilities) {
+                    if (host != null) {
                         if (previousRuntime == null) {
                             nativeLogin?.takeIf { it.second == host.generation }?.let { login ->
                                 runCatching {
@@ -535,7 +535,7 @@ object RustClaudeRuntime {
                 val use = linux?.let { LinuxEnvironmentLease.use(context, it.distro) }
                 try {
                 val host = LocalServerManager.ensureRustHost(context)
-                check("claude-stream-preview" in host.capabilities && LocalServerManager.isCurrentRustHost(host))
+                check(LocalServerManager.isCurrentRustHost(host))
                 val home = hostHome(context, runtime)
                 val config = File(home, ".claude")
                 check(config.isDirectory || config.mkdirs())
@@ -828,7 +828,6 @@ object RustClaudeRuntime {
                     val use = LinuxEnvironmentLease.use(context, runtime.distro)
                     try {
                         val host = LocalServerManager.ensureRustHost(context)
-                        check("claude-stream-preview" in host.capabilities)
                         val config = File(hostHome(context, runtime), ".claude")
                         check(config.isDirectory || config.mkdirs())
                         check(config.canonicalFile == config.absoluteFile)
@@ -861,7 +860,6 @@ object RustClaudeRuntime {
             }
             val home = File(runtime.homePath).canonicalFile
             val host = LocalServerManager.ensureRustHost(context)
-            check("claude-stream-preview" in host.capabilities) { "Rust Claude management is unavailable in this host." }
             fun stillSelected() {
                 check(stillRuntime() &&
                     LocalServerManager.isCurrentRustHost(host)) { "Claude runtime or host changed; refresh." }

@@ -22,12 +22,4 @@ class CodexSharedTransportTest {
             } catch (_: IllegalArgumentException) { }
         }
     }
-    @Test fun unsupportedVersionDoesNotSelectSharedMode() {
-        val server = LocalCommandResult(0, "--listen unix://", 0)
-        val proxy = LocalCommandResult(0, "--sock", 0)
-        val tui = LocalCommandResult(0, "--remote", 0)
-        assertTrue(CodexSharedTransport.supported(server, proxy, tui))
-        assertFalse(CodexSharedTransport.supported(server, proxy.copy(exitCode = 1), tui))
-        assertFalse(CodexSharedTransport.supported(server, proxy, tui.copy(output = "")))
-    }
 }
