@@ -664,6 +664,23 @@ class OpenCodeChatBackend(
         }
     }
 
+    /** Settings catalogue is invalidated independently of the live session catalogue. */
+    fun onDefaultRuntimeChanged() {
+        settingsCatalogRevision.incrementAndGet()
+        _status.value = null
+        _state.value = OpenCodeState.CHECKING
+        _providers.value = emptyList()
+        _connectedProviders.value = emptyList()
+        _allModels.value = emptyList()
+        _availableModels.value = emptyList()
+        _modelVariants.value = emptyMap()
+        modelLimits = emptyMap()
+        defaultModelId = null
+        _agents.value = emptyList()
+        retryConnections()
+        refreshAgents()
+    }
+
     override fun retryConnections() {
         backendScope.launch {
             refreshStatus(showProgress = true)
