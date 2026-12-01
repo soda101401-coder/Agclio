@@ -113,7 +113,7 @@ class AgyChatService {
             }
         )
 
-        withAgyHubAccount(hubUrl) { it.StartCascade().execute(req); cid }
+        withAgyHubCascade(hubUrl, cid, createCloud = cloudProjectId != null) { it.StartCascade().execute(req); cid }
     }
 
     /**
@@ -199,7 +199,7 @@ class AgyChatService {
             client_message_id = clientMessageId.orEmpty()
         )
 
-        withAgyHubAccount(hubUrl) { it.SendUserCascadeMessage().execute(req); Unit }
+        withAgyHubCascade(hubUrl, cascadeId) { it.SendUserCascadeMessage().execute(req); Unit }
     }
 
     /**
@@ -209,7 +209,7 @@ class AgyChatService {
         request: SendUserCascadeMessageRequest,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        withAgyHubAccount(hubUrl) { it.SendUserCascadeMessage().execute(request); Unit }
+        withAgyHubCascade(hubUrl, request.cascade_id) { it.SendUserCascadeMessage().execute(request); Unit }
     }
 
     /**
@@ -224,7 +224,7 @@ class AgyChatService {
             subscriber_id = UUID.randomUUID().toString(),
             trajectory_verbosity = exa.language_server_pb.ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_PROD_UI
         )
-        return boundAgyHubStream(hubUrl, req) { it.StreamAgentStateUpdates() }
+        return boundAgyHubStream(hubUrl, req, cascadeId = cascadeId) { it.StreamAgentStateUpdates() }
     }
 
 
@@ -236,7 +236,7 @@ class AgyChatService {
         cascadeId: String,
         messageId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> = withAgyHubAccount(hubUrl) { client ->
+    ): Result<Unit> = withAgyHubCascade(hubUrl, cascadeId) { client ->
         require(cascadeId.isNotBlank() && messageId.isNotBlank())
         client.DeleteAgentMessage().execute(DeleteAgentMessageRequest(message_id = messageId, recipient = cascadeId))
         Unit
@@ -246,7 +246,7 @@ class AgyChatService {
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        withAgyHubAccount(hubUrl) { client ->
+        withAgyHubCascade(hubUrl, cascadeId) { client ->
             client.CancelCascadeInvocation().execute(
                 CancelCascadeInvocationRequest(
                 cascade_id = cascadeId,
@@ -265,7 +265,7 @@ class AgyChatService {
         stepIndices: List<Int>,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        withAgyHubAccount(hubUrl) { client ->
+        withAgyHubCascade(hubUrl, cascadeId) { client ->
             client.CancelCascadeSteps().execute(
                 CancelCascadeStepsRequest(
                 cascade_id = cascadeId,
@@ -335,7 +335,7 @@ class AgyChatService {
 
         // A rejected or ambiguous approval must not be replaced with a broader
         // resolve-all operation. Only the explicit targeted native request.
-        withAgyHubAccount(hubUrl) { it.HandleCascadeUserInteraction().execute(req); Unit }
+        withAgyHubCascade(hubUrl, cascadeId) { it.HandleCascadeUserInteraction().execute(req); Unit }
     }
 
     /**
@@ -379,7 +379,7 @@ class AgyChatService {
             interaction = interaction
         )
 
-        withAgyHubAccount(hubUrl) { it.HandleCascadeUserInteraction().execute(req); Unit }
+        withAgyHubCascade(hubUrl, cascadeId) { it.HandleCascadeUserInteraction().execute(req); Unit }
     }
 
     /**
@@ -389,7 +389,7 @@ class AgyChatService {
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        withAgyHubAccount(hubUrl) { client ->
+        withAgyHubCascade(hubUrl, cascadeId) { client ->
             client.ResolveOutstandingSteps().execute(
                 ResolveOutstandingStepsRequest(cascade_id = cascadeId)
             )
