@@ -9,9 +9,22 @@ import base64
 import json
 import os
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
+
+
+def write_cli_elf_fixture(path, target, interpreter):
+    """A parser fixture for --active-path, which validates but never executes it."""
+    machine = {"linux-x64": 62, "linux-arm64": 183}[target]
+    ident = b"\x7fELF\x02\x01\x01".ljust(16, b"\0")
+    loader = interpreter.encode("ascii") + b"\0"
+    header = struct.pack("<16sHHIQQQIHHHHHH", ident, 3, machine, 1,
+                         0, 64, 0, 0, 64, 56, 1, 0, 0, 0)
+    segment = struct.pack("<IIQQQQQQ", 3, 4, 120, 0, 0, len(loader), len(loader), 1)
+    path.write_bytes(header + segment + loader)
+    path.chmod(0o700)
 
 
 @contextmanager
@@ -414,13 +427,16 @@ for line in sys.stdin:
             cli_target.mkdir(parents=True)
             (cli_target / "active").write_text("../invalid\n")
             assert subprocess.run(native_command, capture_output=True, timeout=20).returncode == 1
-            import shutil
             fixture_cli = cli_target / "fixture" / "bin" / "codex"
             fixture_cli.parent.mkdir(parents=True)
-            shutil.copyfile(binary, fixture_cli)
-            fixture_cli.chmod(0o700)
             (fixture_cli.parent.parent / ".agclio-source-sha256").write_text("a" * 64 + "\n")
             (cli_target / "active").write_text("fixture\n")
+            write_cli_elf_fixture(fixture_cli, native_target, "/system/bin/linker64")
+            result = subprocess.run(native_command, capture_output=True, text=True, timeout=20)
+            assert result.returncode == 1 and "not compatible with glibc Linux" in result.stderr, result
+            loader = {"linux-x64": "/lib64/ld-linux-x86-64.so.2",
+                      "linux-arm64": "/lib/ld-linux-aarch64.so.1"}[native_target]
+            write_cli_elf_fixture(fixture_cli, native_target, loader)
             result = subprocess.run(native_command, capture_output=True, text=True, check=True, timeout=20)
             assert Path(result.stdout.strip()) == fixture_cli
             assert post("/api/components/install", {"tool": "codex", "action": "invalid"})[0] == 400
