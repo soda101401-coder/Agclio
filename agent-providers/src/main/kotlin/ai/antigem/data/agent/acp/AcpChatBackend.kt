@@ -576,6 +576,21 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val verificationError: String? = null,
     )
 
+    /** Account evidence from the owning native session, independent of the settings selection. */
+    fun sessionAgyAccount(session: SessionState): AgyAcpAccount? {
+        val record = session.transcript
+        if (record.provider.id != "agy") return null
+        val runtimeId = record.runtimeId ?: RuntimeEnvironments.appRuntime(app).id
+        val auth = record.authentication ?: return null
+        val state = auth.str("state")
+        val email = accountIdentity(auth, legacyEmail = true)
+        val verified = session.connected && state == "authenticated" &&
+            email != null && email == record.accountIdentity
+        return AgyAcpAccount(runtimeId, state.takeIf { session.connected || it == "unauthenticated" },
+            email.takeIf { verified }, offersGoogleLogin = false, canLogout = false,
+            version = null, verifiedSession = verified)
+    }
+
     private suspend fun <T> withAgyAuthClient(
         onDiagnostic: (String) -> Unit = {},
         block: suspend (AcpClient, String, String) -> T,
@@ -718,6 +733,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }.also { publishAgyAccount(it) }
 
     private fun publishAgyAccount(next: AgyAcpAccount) {
+        // This flow is the selected environment's settings/account view, not a
+        // shared account cache for all live ACP sessions.
+        if (AuthPreferences.currentRemoteMode || RuntimeEnvironments.current(app).id != next.runtimeId) return
         val previous = mutableAgyAcpAccount.value
         if (previous?.runtimeId != next.runtimeId || previous?.email != next.email || previous?.state != next.state) {
             quotaJob?.cancel()
