@@ -722,7 +722,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         HistorySync(imported.size, existing, skipped)
     }
 
-    suspend fun probeAgyAccount(verifySession: Boolean = false): AgyAcpAccount = withAgyAuthClient { client, directory, runtimeId ->
+    suspend fun probeAgyAccount(verifySession: Boolean = false, targetRuntimeId: String? = null): AgyAcpAccount =
+        withAgyAuthClient(targetRuntimeId = targetRuntimeId) { client, directory, runtimeId ->
         var verificationError: String? = null
         val auth = try { readAgyAuthStatus(client) } catch (cancelled: CancellationException) {
             throw cancelled
@@ -873,7 +874,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtimeId = RuntimeEnvironments.current(app).id
         val operation = beginAgyAuthentication()
         try {
-            withAgyAuthClient(onDiagnostic = { line ->
+            withAgyAuthClient(targetRuntimeId = runtimeId, onDiagnostic = { line ->
                 // Browser launch is owned by AGY; expose its Google URL only if it prints one.
                 // Never log or persist the OAuth URL or the callback.
                 googleSignInUrl(line)?.let { url ->
@@ -885,7 +886,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
             }) { client, _, _ -> client.authenticate("oauth-personal") }
             check(RuntimeEnvironments.current(app).id == runtimeId && !AuthPreferences.currentRemoteMode)
-            probeAgyAccount(verifySession = true)
+            probeAgyAccount(verifySession = true, targetRuntimeId = runtimeId)
+        } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+            throw java.io.IOException("AGY 授权等待超时，请重新登录或使用终端验证码登录。", timeout)
         } finally {
             finishAgyTerminalLogin(operation)
         }
@@ -895,9 +898,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtimeId = RuntimeEnvironments.current(app).id
         val operation = beginAgyAuthentication()
         try {
-            withAgyAuthClient { client, _, _ -> client.logout() }
+            withAgyAuthClient(targetRuntimeId = runtimeId) { client, _, _ -> client.logout() }
             check(RuntimeEnvironments.current(app).id == runtimeId && !AuthPreferences.currentRemoteMode)
-            probeAgyAccount(verifySession = true)
+            probeAgyAccount(verifySession = true, targetRuntimeId = runtimeId)
         } finally {
             finishAgyTerminalLogin(operation)
         }
