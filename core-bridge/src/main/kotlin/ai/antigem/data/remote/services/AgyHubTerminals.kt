@@ -42,7 +42,7 @@ object AgyHubTerminals {
 
     suspend fun list(conversationId: String, hubUrl: String = AuthPreferences.currentHubUrl): Result<Snapshot> {
         require(conversationId.isNotBlank())
-        return withAgyHubAccount(hubUrl) { client ->
+        return withAgyHubCascade(hubUrl, conversationId) { client ->
             val before = origin(hubUrl)
             val entries = client.ListTerminals().execute(ListTerminalsRequest(conversation_id = conversationId)).terminals
             check(origin(hubUrl) == before)
@@ -51,7 +51,7 @@ object AgyHubTerminals {
     }
 
     suspend fun close(snapshot: Snapshot, terminal: Terminal): Result<CloseResult> =
-        withAgyHubAccount(snapshot.origin.endpoint) { client ->
+        withAgyHubCascade(snapshot.origin.endpoint, snapshot.conversationId) { client ->
             val id = snapshot.conversationId
             val before = snapshot.origin
             // Require a native creation identity and PID before offering a
