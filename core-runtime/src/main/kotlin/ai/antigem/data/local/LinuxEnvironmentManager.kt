@@ -1019,7 +1019,6 @@ object LinuxEnvironmentManager {
             require(it.parentFile != null && it.isDirectory && it.canExecute() &&
                 ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
         }?.path.orEmpty()
-        val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) "/root" else "/workspace"
         val projects = sharedProjects(context)
         // Both executors read the same guest file. Do not bind a resolver inode.
         refreshDns(context, distro)
@@ -1045,13 +1044,16 @@ object LinuxEnvironmentManager {
                 sdk.guestNdkBuild?.let { put("ANDROID_NDK_HOME", it) }
             }
         }
+        // Use the same guest identity for both executors. IndependentLinux exposes
+        // /root as its HOME; explicit per-launch overrides still take precedence.
+        val identity = LinuxSystemBindings.guestIdentity(root, guestEnv)
+        val finalIdentity = LinuxSystemBindings.guestIdentity(root, guestEnv + request.environment)
+        val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
         val command = guestArgv(request.argv)
         if (policy == LinuxExecPolicy.KERNEL_EXEC) {
             require(tools.mounts.isEmpty() && tools.sdk == null) { "PRoot does not provide read-only shared mounts" }
             val executor = checkNotNull(prootExecutable(context)) { "The packaged PRoot executor is unavailable" }
             val loader = File(executor.parentFile, "libagclio_proot_loader.so")
-            val identity = LinuxSystemBindings.guestIdentity(root, guestEnv - "HOME")
-            val finalIdentity = LinuxSystemBindings.guestIdentity(root, (guestEnv - "HOME") + request.environment)
             val compatibility = mode == LinuxExecutorMode.PROOT_COMPATIBLE
             val hardlinkState = LinuxCompatibility.hardlinkState(metadata,
                 LinuxCompatibility.prootCapabilities(context, root, executor, loader))
@@ -1063,8 +1065,7 @@ object LinuxEnvironmentManager {
                     prootPlan(context, root, probe, "", projects, identity.getValue("HOME"), identity + flags, compatibility, distro.libc)
                 }
             }.orEmpty()
-            val cwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
-            return@withLock prootPlan(context, root, command, workspace, projects, cwd,
+            return@withLock prootPlan(context, root, command, workspace, projects, guestCwd,
                 finalIdentity + nodeEnvironment + request.environment, compatibility, distro.libc)
         }
         val crest = distro.crestExecutable(context)
@@ -1090,9 +1091,9 @@ object LinuxEnvironmentManager {
         val nodeEnvironment = if (nodeSource != null && nodePath != null) {
             LinuxCompatibility.nodeEnvironment(context, root, crest, nodeSource, nodePath,
                 mode, SharedTool.NODE in requirements.sharedTools, distro = distro) { probe, flags ->
-                crestPlan(probe, guestEnv + flags, "/root", "")
+                crestPlan(probe, identity + flags, identity.getValue("HOME"), "")
             }
         } else emptyMap()
-        crestPlan(command, guestEnv + nodeEnvironment + request.environment, guestCwd, workspace)
+        crestPlan(command, finalIdentity + nodeEnvironment + request.environment, guestCwd, workspace)
     }
 }
