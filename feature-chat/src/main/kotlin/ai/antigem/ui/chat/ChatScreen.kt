@@ -167,9 +167,9 @@ fun ChatScreen(
     val codexAccount by codexBackend.account.collectAsState()
     val codexModelsError by codexBackend.modelsError.collectAsState()
     val codexLimits by codexBackend.rateLimits.collectAsState()
-    var scopedCodexState by remember(currentConv?.id) {
-        mutableStateOf<ai.antigem.data.agent.codex.CodexState?>(null)
-    }
+    val focusedCodexAccount by codexBackend.focusedNativeAccount.collectAsState()
+    val scopedCodex = focusedCodexAccount?.takeIf { it.first == currentConv?.id }?.second
+    val scopedCodexState = scopedCodex?.state
     var scopedOpenCodeState by remember(currentConv?.id) {
         mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeState?>(null)
     }
@@ -177,7 +177,7 @@ fun ChatScreen(
         val id = currentConv?.id ?: return@LaunchedEffect
         if (!isCodexChat && !isOpenCodeChat) return@LaunchedEffect
         while (true) {
-            if (isCodexChat) scopedCodexState = codexBackend.nativeThreadState(id)
+            if (isCodexChat) codexBackend.refreshFocusedNativeAccount(id)
             if (isOpenCodeChat) scopedOpenCodeState = openCodeBackend.nativeSessionState(id)
             delay(5_000)
         }
@@ -518,7 +518,7 @@ fun ChatScreen(
     } else null
     val codexEntry = if (isCodexChat || ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) {
         ai.antigem.ui.agents.codexStatusEntry(
-            state = if (isCodexChat) scopedCodexState ?: codexState else codexState,
+            state = codexState,
             status = codexStatus,
             account = codexAccount,
             serverRestarting = if (nativeCodex) rustRestarting else serverRestarting,
@@ -542,7 +542,21 @@ fun ChatScreen(
             onRetry = { codexBackend.retryConnections() }
         )
     } else null
-    val agentEntries = listOfNotNull(agyEntry, claudeEntry, openCodeEntry, codexEntry)
+    val codexSessionEntry = if (isCodexChat && currentConv?.id?.let(codexBackend::nativeRuntimeId) != null) {
+        val snapshot = scopedCodex
+        val state = snapshot?.state ?: ai.antigem.data.agent.codex.CodexState.CHECKING
+        ai.antigem.ui.agents.AgentStatusEntry(
+            agent = ai.antigem.domain.model.AgentKind.CODEX,
+            label = state.label,
+            color = if (state == ai.antigem.data.agent.codex.CodexState.READY) ai.antigem.theme.AppColors.success
+                else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+            detail = listOfNotNull(snapshot?.account?.email, snapshot?.account?.plan).joinToString(" · ").ifBlank { null },
+            pending = state == ai.antigem.data.agent.codex.CodexState.CHECKING,
+            isReady = state == ai.antigem.data.agent.codex.CodexState.READY,
+            isSignedOut = state == ai.antigem.data.agent.codex.CodexState.SIGNED_OUT
+        )
+    } else codexEntry
+    val agentEntries = listOfNotNull(agyEntry, claudeEntry, openCodeEntry, codexSessionEntry)
         .filter { it.agent in enabledAgents }
 
     // Codex's "/" commands that open a screen of the app instead of going to Codex
@@ -1441,7 +1455,7 @@ fun ChatScreen(
                 claudeChatState != claudeState && !serverRestarting
             }
             isOpenCodeChat -> openCodeEntry
-            isCodexChat -> codexEntry
+            isCodexChat -> codexSessionEntry
             else -> null
         },
         paseoSubmissions = paseoSubmissions,
