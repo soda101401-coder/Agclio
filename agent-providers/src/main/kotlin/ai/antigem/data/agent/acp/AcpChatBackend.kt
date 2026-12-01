@@ -1144,9 +1144,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         executionUnavailable(id)?.let { error(it) }
         val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text,
             attachments = prepared.map { it.copy(base64 = null) })
-        val checkpointStorage = ProjectCheckpoints.storageScope()
-        val checkpointEligible = !AuthPreferences.isRemoteEndpoint() && current.runtimeId == RuntimeEnvironments.current(app).id &&
-            ProjectCheckpoints.mayCheckpoint(current.conversation.workspaceUri)
+        val checkpointStorage = ProjectCheckpoints.storageScope(runtimeForSession(id)?.id ?: "unavailable")
+        val checkpointEligible = !AuthPreferences.isRemoteEndpoint() &&
+            ProjectCheckpoints.mayCheckpoint(current.conversation.workspaceUri, checkpointStorage)
         val checkpointUser = if (checkpointEligible) {
             ProjectCheckpoints.beforeTurn(current.conversation.agent, id, current.conversation.workspaceUri,
                 user.id, text, storage = checkpointStorage)
@@ -1299,9 +1299,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 check(executors[id] === executor && executor.turn === turn && turn?.isActive == true &&
                     executor.cancel?.isActive != true && state(id).generating) { "当前回合已结束，请重新发送" }
                 val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text)
-                val checkpointStorage = ProjectCheckpoints.storageScope()
-                val checkpointEligible = !AuthPreferences.isRemoteEndpoint() && session.transcript.runtimeId == RuntimeEnvironments.current(app).id &&
-                    ProjectCheckpoints.mayCheckpoint(conversation.workspaceUri)
+                val checkpointStorage = ProjectCheckpoints.storageScope(runtimeForSession(id)?.id ?: "unavailable")
+                val checkpointEligible = !AuthPreferences.isRemoteEndpoint() &&
+                    ProjectCheckpoints.mayCheckpoint(conversation.workspaceUri, checkpointStorage)
                 if (chain != null) {
                     check(executor.nativePromptChain === chain && chain.start(content)) { "当前回合已结束，请重新发送" }
                 } else {
