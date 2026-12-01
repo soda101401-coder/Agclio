@@ -731,12 +731,17 @@ class OpenCodeChatBackend(
      * start-up grace) instead of showing OpenCode as unavailable. [showProgress]: a re-check the user asked for shows
      * "Checking…" meanwhile (the periodic one does not, so the state does not flicker).
      */
+    private fun settingsRuntimeScope(): String = if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
+        else ai.antigem.data.local.RuntimeEnvironments.current(application).id
+
     suspend fun refreshStatus(showProgress: Boolean = false) {
+        val origin = settingsRuntimeScope()
         if (showProgress && _state.value != OpenCodeState.READY) _state.value = OpenCodeState.CHECKING
         val native = client.usesRustRuntime()
         val result = BridgeStartup.readStatus(retry = !native, onWaiting = {
             if (_state.value != OpenCodeState.READY) _state.value = OpenCodeState.CHECKING
         }, read = client::status)
+        if (origin != settingsRuntimeScope()) return
         if (!native && result.isSuccess) BridgeStartup.markReached()
         result
             .onSuccess { st ->
