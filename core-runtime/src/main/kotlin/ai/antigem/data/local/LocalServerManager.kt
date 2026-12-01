@@ -1213,9 +1213,11 @@ object LocalServerManager {
         publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
         val binding = agyHubPreviewBinding
         var stopError: Exception? = null
+        var ownerStopConfirmed = false
         try {
             if (binding != null && binding.session.isAlive) {
                 binding.stop()
+                ownerStopConfirmed = true
             } else {
                 binding?.plan?.abandon()
                 val host = rustHost
@@ -1235,13 +1237,13 @@ object LocalServerManager {
             stopError = failure
             Log.w(TAG, "AGY Hub stop request failed", failure)
         }
-        val portFree = withTimeoutOrNull(5_000L) {
+        // A generation-scoped stop also attests guest cleanup. A different
+        // process may acquire the released port immediately; it is not our owner.
+        // The next startup selects an available port independently.
+        val portFree = ownerStopConfirmed || withTimeoutOrNull(5_000L) {
             while (!RustAgyHubRuntime.portAvailable(port)) delay(250)
             true
         } == true
-        // Clear binding state whenever the port is free so a subsequent start
-        // can cleanly rebind (Rust HubLease handles cross-process exclusion and
-        // replaces stale crash artifacts).
         if (portFree) {
             agyHubPreviewBinding = null
             publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
