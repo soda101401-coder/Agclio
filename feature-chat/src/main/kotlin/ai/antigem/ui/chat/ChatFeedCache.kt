@@ -51,7 +51,9 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
         val count: Int,
         val expanded: Boolean,
         val categoryCounts: List<OperationSummaryCount> = emptyList(),
-        val isRunning: Boolean = false
+        val isRunning: Boolean = false,
+        val thinkingCount: Int = 0,
+        val noticeCount: Int = 0
     ) : ChatFeedItem("completed_tools_$firstBlockKey", "COMPLETED_TOOLS")
     @Immutable
     data class AssistantTyping(val messageId: String, val modelId: String) : ChatFeedItem("active_assistant_typing", "TYPING")
@@ -79,26 +81,26 @@ internal fun applyDisplayPolicyAndFolding(
     expandedKeys: Set<String>,
     foldMinimum: Int = 1
 ): List<ChatFeedItem> {
-    // One policy for live and historical events. Concise retains process details
-    // behind an explicit disclosure; critical events are never hidden.
+    // Apply the independent visibility preferences in every mode; critical and
+    // currently active operations remain accessible.
     val concise = policy.mode == ChatDisplayMode.CONCISE
     val filtered = buildList(items.size) {
         for (item in items) {
             when (item) {
                 is ChatFeedItem.AssistantThinking -> {
-                    if (policy.showThinking || concise || item.isStreaming) add(item)
+                    if (policy.showThinking || item.isStreaming) add(item)
                 }
                 is ChatFeedItem.AssistantBlock -> {
                     when (val b = item.block) {
                         is MarkdownBlock.AgentThought -> {
-                            if (policy.showThinking || concise || b.isStreaming) add(item)
+                            if (policy.showThinking || b.isStreaming) add(item)
                         }
                         is MarkdownBlock.AgentTool -> {
                             val t = b.toolCall
                             val process = t.isRoutineProcess()
                             val active = ExecutionState.fromLegacyStatus(t.status).isActive
-                            if (!process || active || policy.showToolCalls || concise) {
-                                val adjusted = if (!policy.showToolResults && !concise && process && !active &&
+                            if (!process || active || policy.showToolCalls) {
+                                val adjusted = if (!policy.showToolResults && process && !active &&
                                     t.output.isNotEmpty() && t.toolType != ToolType.SYSTEM_NOTIFICATION &&
                                     t.name != "system_notice") {
                                     item.copy(block = b.copy(toolCall = t.copy(output = "")))
@@ -123,7 +125,10 @@ internal fun applyDisplayPolicyAndFolding(
                         }
                         is StructuredBlock.FileDiff, is StructuredBlock.SubagentActivity,
                         is StructuredBlock.PlanProgress -> {
-                            if (!item.isFoldableStep() || sb.status.isActive || policy.showToolCalls || concise) add(item)
+                            if (!item.isFoldableStep() || sb.status.isActive || policy.showToolCalls) add(item)
+                        }
+                        is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent -> {
+                            if (!item.isFoldableStep() || policy.showToolCalls) add(item)
                         }
                         else -> add(item)
                     }
@@ -187,7 +192,9 @@ internal fun foldCompletedTools(
                 count = count,
                 expanded = items[index].key in expandedKeys,
                 categoryCounts = categoryCounts,
-                isRunning = slice.any { it.isLiveProcess() }
+                isRunning = slice.any { it.isLiveProcess() },
+                thinkingCount = slice.count { it.isThinkingStep() },
+                noticeCount = slice.count { it.isSystemNotice() }
             )
             add(group)
             if (group.expanded) addAll(slice)
@@ -209,6 +216,7 @@ private fun foldableMessageId(item: ChatFeedItem): String? = when (item) {
 private fun summarizeCategories(items: List<ChatFeedItem>): List<OperationSummaryCount> {
     val counts = LinkedHashMap<ToolSemanticCategory, Int>()
     for (item in items) {
+        if (item.isThinkingStep() || item.isSystemNotice()) continue
         val cat = when (item) {
             is ChatFeedItem.AssistantBlock -> {
                 val tool = (item.block as? MarkdownBlock.AgentTool)?.toolCall
@@ -236,6 +244,9 @@ private fun ToolCall.isRoutineProcess(): Boolean {
         !output.startsWith("data:image/", ignoreCase = true) &&
         !output.startsWith("file://", ignoreCase = true)
 }
+
+private fun ChatFeedItem.isThinkingStep(): Boolean =
+    this is ChatFeedItem.AssistantThinking || (this is ChatFeedItem.AssistantBlock && block is MarkdownBlock.AgentThought)
 
 private fun ChatFeedItem.isSystemNotice(): Boolean {
     val tool = ((this as? ChatFeedItem.AssistantBlock)?.block as? MarkdownBlock.AgentTool)?.toolCall ?: return false
