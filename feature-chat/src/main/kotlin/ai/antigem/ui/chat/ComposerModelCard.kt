@@ -145,8 +145,7 @@ internal fun ComposerModelCardPopover(
                     val progress = visibility.value
                     alpha = progress
                     translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
-                }
-,
+                },
             contentAlignment = Alignment.Center
         ) {
             DsFloatingPopover(
