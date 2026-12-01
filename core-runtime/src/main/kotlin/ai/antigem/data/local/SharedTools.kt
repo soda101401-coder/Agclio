@@ -976,6 +976,33 @@ object SharedTools {
             check(binDir.canonicalFile == binDir.absoluteFile) { "CLI 安装目录被重定向" }
             Files.createDirectories(binDir.toPath())
             val destBin = File(binDir, toolId)
+            // A repeated install/update of the identical unmodified package need
+            // not allocate another immutable generation. Do not reuse a Hub-patched
+            // executable, incomplete package, or launcher with stale loader arguments.
+            val activeEntry = SharedCliReuse.resolveInHome(canonicalHome, ".local/bin/$toolId", guest = env.distro != null)
+            val active = activeEntry?.let { managedEntry(canonicalHome, toolId, it) }
+            if (active?.version == version && activeEntry != null) {
+                val activePackage = File(active.payload.path.removeSuffix("/$relativeEntry"))
+                val expectedEntry = File(activePackage, relativeEntry)
+                val identical = runCatching {
+                    check(expectedEntry == active.payload && activePackage.name == "package")
+                    check(packageDigest(activePackage) == packageDigest(releaseDir))
+                    if (env.id == "app:termux") {
+                        val loader = TermuxProcessEnvironment.glibcStdioPlan(app, active.payload, emptyList())
+                        if (loader != null) {
+                            val shell = File(LocalEnvironmentManager.getBinDir(app), "bash")
+                            check(shell.canExecute())
+                            val launcher = File(activePackage.parentFile, "launcher")
+                            check(activeEntry == launcher && launcher.canExecute() &&
+                                launcher.readText() == "#!" + shell.absolutePath + "\n" +
+                                    loader.shellExec(forwardArguments = true) + "\n")
+                        } else check(activeEntry == active.payload)
+                    } else check(activeEntry == active.payload)
+                    true
+                }.getOrDefault(false)
+                if (identical) return ImportOutcome(toolId, env.id, env.title, true, version = version,
+                    message = "已复用 ${env.title} 中完整且未修改的 $toolId $version")
+            }
             val generation = File(canonicalHome,
                 ".local/share/agclio/cli/$toolId/$version/${java.util.UUID.randomUUID()}")
             check(generation.canonicalFile == generation.absoluteFile)
