@@ -105,6 +105,34 @@ object SharedTools {
     private fun libcCompatible(elf: RuntimeElf, libc: RuntimeLibc, allowGlibcLoader: Boolean): Boolean =
         elf.interpreter == null || elf.libc == libc || (allowGlibcLoader && elf.libc == RuntimeLibc.GLIBC)
 
+    /** Match the native component worker's standalone Codex package contract.
+     * An ELF executable alone cannot establish that its companion resources exist. */
+    private fun completeCodexPackage(release: File, expectedVersion: String? = null): Boolean = runCatching {
+        val metadata = File(release, "codex-package.json")
+        if (!Files.isRegularFile(metadata.toPath(), NOFOLLOW_LINKS) ||
+            metadata.canonicalFile != metadata.absoluteFile || metadata.length() !in 1L..(64L * 1024)) return@runCatching false
+        val manifest = JSONObject(metadata.readText())
+        fun value(key: String) = manifest.optString(key).ifBlank {
+            manifest.optString(key.replaceFirstChar { it.uppercaseChar() })
+        }
+        val version = value("version")
+        val entry = File(release, "bin/codex")
+        val elf = RuntimeElf.read(entry) ?: return@runCatching false
+        val expectedTarget = when (elf.abi) {
+            "arm64-v8a" -> "aarch64-unknown-linux-musl"
+            "x86_64" -> "x86_64-unknown-linux-musl"
+            else -> return@runCatching false
+        }
+        segment.matches(version) &&
+            (expectedVersion == null || version == expectedVersion.removePrefix("rust-v")) &&
+            value("target") == expectedTarget && value("entrypoint") == "bin/codex" &&
+            listOf("bin/codex", "codex-path/rg", "codex-resources/bwrap").all {
+                val file = File(release, it)
+                Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) &&
+                    file.canonicalFile == file.absoluteFile && file.canExecute() && file.length() > 0L
+            }
+    }.getOrDefault(false)
+
     private fun verifiedRelease(target: File, version: String, entryPath: String,
         sdkData: Boolean = false): File? = runCatching {
         if (!segment.matches(version)) return@runCatching null
@@ -117,7 +145,9 @@ object SharedTools {
             entry.canonicalFile != entry.absoluteFile ||
             (if (sdkData) entry.length() == 0L else !entry.canExecute()) ||
             !Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() !in 64L..65L ||
-            !Regex("[a-f0-9]{64}").matches(marker.readText().trim())) null else release
+            !Regex("[a-f0-9]{64}").matches(marker.readText().trim()) ||
+            (target.parentFile?.name == "codex" && entryPath == "bin/codex" &&
+                !completeCodexPackage(release, version.takeUnless { it.startsWith("local-") }))) null else release
     }.getOrNull()
 
     private fun verifiedRelease(target: File, tool: SharedTool, version: String): File? =
@@ -751,20 +781,22 @@ object SharedTools {
                     val out = stage.resolve(srcPath.relativize(file))
                     if (attrs.isSymbolicLink) {
                         val link = Files.readSymbolicLink(file)
-                        require(!link.isAbsolute && file.parent.resolve(link).normalize().startsWith(srcPath)) {
+                        require(!link.isAbsolute && file.parent.resolve(link).normalize().startsWith(srcPath) &&
+                            Files.exists(file) && file.toRealPath().startsWith(srcPath)) {
                             "Unsafe symlink in package"
                         }
                         Files.createSymbolicLink(out, link)
                     } else if (attrs.isRegularFile) {
                         Files.copy(file, out)
-                        if (Files.isExecutable(file)) out.toFile().setExecutable(true, true)
+                        if (Files.isExecutable(file)) check(out.toFile().setExecutable(true, true))
+                    } else {
+                        error("Unsupported package entry: $file")
                     }
                     return java.nio.file.FileVisitResult.CONTINUE
                 }
             })
-            if (Files.exists(destDir.toPath(), NOFOLLOW_LINKS)) {
-                destDir.deleteRecursively()
-            }
+            // Never replace an existing package (it may be used by a live instance).
+            check(Files.notExists(destDir.toPath(), NOFOLLOW_LINKS)) { "Package destination already exists" }
             Files.move(stage, destDir.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
         } finally {
             if (Files.exists(stage, NOFOLLOW_LINKS)) stage.toFile().deleteRecursively()
@@ -815,17 +847,23 @@ object SharedTools {
             Files.createDirectories(binDir.toPath())
             val destBin = File(binDir, toolId)
             if (toolId == "codex" && relativeEntry == "bin/codex") {
-                val bundleDest = File(home, ".local/share/agclio/cli/codex/$version")
+                // Publish a new immutable directory even for a reinstall of the same version.
+                // Existing sessions may still use the previous directory's resources.
+                val bundleDest = File(home, ".local/share/agclio/cli/codex/$version-${java.util.UUID.randomUUID()}")
                 copyDirectoryClean(releaseDir, bundleDest)
                 val targetEntry = File(bundleDest, "bin/codex")
-                check(targetEntry.isFile && targetEntry.canExecute()) { "Codex 发行包缺少可执行入口" }
+                check(completeCodexPackage(bundleDest)) { "Codex 发行包不完整" }
                 val tmpLink = Files.createTempFile(binDir.toPath(), ".codex-link-", ".tmp")
-                Files.deleteIfExists(tmpLink)
-                val relTarget = binDir.toPath().relativize(targetEntry.toPath())
-                Files.createSymbolicLink(tmpLink, relTarget)
-                Files.move(tmpLink, destBin.toPath(),
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                try {
+                    Files.deleteIfExists(tmpLink)
+                    val relTarget = binDir.toPath().relativize(targetEntry.toPath())
+                    Files.createSymbolicLink(tmpLink, relTarget)
+                    Files.move(tmpLink, destBin.toPath(),
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } finally {
+                    Files.deleteIfExists(tmpLink)
+                }
             } else {
                 val srcFile = File(releaseDir, relativeEntry)
                 val tmp = Files.createTempFile(binDir.toPath(), ".$toolId-", ".tmp").toFile()
@@ -898,6 +936,14 @@ object SharedTools {
             elf.libc == RuntimeLibc.BIONIC -> "android-arm64"
             else -> TARGET
         }
+        if (toolId == "codex") {
+            val bundle = sourceFile.parentFile?.takeIf { it.name == "bin" }?.parentFile
+            if (bundle == null || !completeCodexPackage(bundle)) {
+                return@withContext ImportOutcome(toolId, env.id, env.title, false,
+                    message = "无法确认 Codex 完整发行包；请使用包含元数据及辅助资源的独立发行包")
+            }
+            return@withContext captureCodexPackage(app, env, bundle, targetName)
+        }
         val sha256 = java.security.MessageDigest.getInstance("SHA-256").let { md ->
             sourceFile.inputStream().use { input ->
                 val buf = ByteArray(128 * 1024)
@@ -912,22 +958,16 @@ object SharedTools {
         val version = "local-${sha256.take(10)}"
         val targetDir = File(root(app), "$toolId/$targetName")
         val destDir = File(targetDir, version)
-        if (verifiedRelease(targetDir, version, if (toolId == "codex") "bin/codex" else toolId) != null ||
-            (toolId == "codex" && verifiedRelease(targetDir, version, "codex") != null)) {
+        if (verifiedRelease(targetDir, version, toolId) != null) {
             return@withContext ImportOutcome(toolId, env.id, env.title, true, version = version, message = "仓库已包含相同校验的 $toolId ($version)")
         }
         try {
             Files.createDirectories(targetDir.toPath())
             val stage = Files.createTempDirectory(root(app).toPath(), ".stage-capture-").toFile()
             try {
-                if (toolId == "codex" && sourceFile.parentFile?.name == "bin" &&
-                    File(sourceFile.parentFile!!.parentFile, "codex-package.json").isFile) {
-                    copyDirectoryClean(sourceFile.parentFile!!.parentFile!!, stage)
-                } else {
-                    val destBin = File(stage, toolId)
-                    Files.copy(sourceFile.toPath(), destBin.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-                    destBin.setExecutable(true, true)
-                }
+                val destBin = File(stage, toolId)
+                Files.copy(sourceFile.toPath(), destBin.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                check(destBin.setExecutable(true, true))
                 File(stage, ".agclio-source-sha256").writeText("$sha256\n")
                 Files.move(stage.toPath(), destDir.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
             } finally {
@@ -938,4 +978,74 @@ object SharedTools {
             ImportOutcome(toolId, env.id, env.title, false, message = failure.message ?: failure.javaClass.simpleName)
         }
     }
+
+    /** Local identity includes the entire package, not merely the CLI ELF.
+     * This does not claim publisher provenance for a locally captured release. */
+    private fun packageDigest(bundle: File): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        val base = bundle.toPath()
+        fun field(value: String) {
+            md.update(value.toByteArray(Charsets.UTF_8))
+            md.update(0.toByte())
+        }
+        Files.walk(base).use { paths ->
+            paths.sorted().forEach { file ->
+                if (file == base || base.relativize(file).toString() == ".agclio-source-sha256") return@forEach
+                field(base.relativize(file).toString())
+                when {
+                    Files.isSymbolicLink(file) -> {
+                        field("link")
+                        field(Files.readSymbolicLink(file).toString())
+                    }
+                    Files.isDirectory(file, NOFOLLOW_LINKS) -> field("directory")
+                    Files.isRegularFile(file, NOFOLLOW_LINKS) -> {
+                        field(if (Files.isExecutable(file)) "executable" else "file")
+                        field(Files.size(file).toString())
+                        Files.newInputStream(file).use { input ->
+                            val buf = ByteArray(128 * 1024)
+                            while (true) {
+                                val count = input.read(buf)
+                                if (count < 0) break
+                                md.update(buf, 0, count)
+                            }
+                        }
+                    }
+                    else -> error("Unsupported Codex package entry: $file")
+                }
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    private fun captureCodexPackage(context: Context, env: EnvironmentTarget, bundle: File, targetName: String): ImportOutcome {
+        val toolId = "codex"
+        return try {
+            val targetDir = File(root(context), "$toolId/$targetName")
+            Files.createDirectories(targetDir.toPath())
+            val stage = Files.createTempDirectory(targetDir.toPath(), ".capture-").toFile()
+            try {
+                val copied = File(stage, "package")
+                copyDirectoryClean(bundle, copied)
+                check(completeCodexPackage(copied)) { "Codex 发行包不完整" }
+                val digest = packageDigest(copied)
+                val version = "local-$digest"
+                val dest = File(targetDir, version)
+                val existing = verifiedRelease(targetDir, version, "bin/codex")
+                if (existing != null) {
+                    check(packageDigest(existing) == digest) { "现有 Codex 发行包资源校验失败" }
+                } else {
+                    File(copied, ".agclio-source-sha256").writeText("$digest\n")
+                    check(Files.notExists(dest.toPath(), NOFOLLOW_LINKS)) { "已存在不完整的 Codex 发行包" }
+                    Files.move(copied.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                }
+                ImportOutcome(toolId, env.id, env.title, true, version = version,
+                    message = "已采集完整 Codex 发行包 ($version)")
+            } finally {
+                stage.deleteRecursively()
+            }
+        } catch (failure: Exception) {
+            ImportOutcome(toolId, env.id, env.title, false, message = failure.message ?: failure.javaClass.simpleName)
+        }
+    }
+
 }
