@@ -1,0 +1,168 @@
+package ai.antigem.data.local
+
+import ai.antigem.data.local.chroot.ChrootManager
+import android.content.Context
+import android.os.Build
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+/** Native packages belong to the target's package database, not the launch PATH. */
+internal object NativeToolPackages {
+    private val supportedTools = setOf(SharedTool.GIT, SharedTool.NODE, SharedTool.PYTHON)
+
+    internal fun supports(runtime: RuntimeEnvironment, tool: SharedTool): Boolean =
+        tool in supportedTools && runtime.isInstalled && when (runtime) {
+            is RuntimeEnvironment.Termux, is RuntimeEnvironment.IndependentLinux -> runtime.supportsStdio
+            is RuntimeEnvironment.Ubuntu -> runtime.install?.let {
+                it.os.contains("ubuntu", ignoreCase = true) || it.os.contains("debian", ignoreCase = true)
+            } == true
+            else -> false
+        }
+
+    internal fun packages(tool: SharedTool, manager: String, termux: Boolean): List<String> = when (tool) {
+        SharedTool.GIT -> listOf("git")
+        SharedTool.NODE -> listOf("nodejs", "npm")
+        SharedTool.PYTHON -> when {
+            termux -> listOf("python", "python-pip")
+            manager == "apk" -> listOf("python3", "py3-pip")
+            else -> listOf("python3", "python3-pip")
+        }
+        else -> error("Unsupported native tool")
+    }
+
+    internal fun binaryName(tool: SharedTool, termux: Boolean): String =
+        if (tool == SharedTool.PYTHON) { if (termux) "python" else "python3" } else tool.executable
+
+    /** Separate cache namespaces for native package families, distro releases and ABI.
+     * Apt verifies archive hashes against the target's authenticated indexes. */
+    private fun aptCacheStore(context: Context, runtime: RuntimeEnvironment): File? {
+        val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: return null
+        val key = when (runtime) {
+            is RuntimeEnvironment.Termux -> "termux-" + context.packageName
+            is RuntimeEnvironment.IndependentLinux -> runtime.distro.container
+            else -> return null
+        }
+        return File(SharedTools.root(context), "native-packages/$key/$abi/apt")
+    }
+
+    /** Never copy package databases, partial downloads, locks, or symlinks. */
+    internal fun copyAptArchives(source: File, destination: File) {
+        if (!Files.isDirectory(source.toPath(), NOFOLLOW_LINKS)) return
+        check(source.canonicalFile == source.absoluteFile && destination.canonicalFile == destination.absoluteFile)
+        Files.createDirectories(destination.toPath())
+        source.listFiles().orEmpty().forEach { archive ->
+            if (!archive.name.endsWith(".deb") || !Files.isRegularFile(archive.toPath(), NOFOLLOW_LINKS) ||
+                archive.length() <= 0L) return@forEach
+            val target = File(destination, archive.name)
+            check(target.canonicalFile == target.absoluteFile)
+            val temp = Files.createTempFile(destination.toPath(), ".archive-", ".tmp")
+            try {
+                Files.copy(archive.toPath(), temp, REPLACE_EXISTING)
+                check(Files.size(temp) == archive.length())
+                Files.move(temp, target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(temp)
+            }
+        }
+    }
+
+    internal suspend fun install(context: Context, origin: RuntimeEnvironment, tool: SharedTool,
+        cachedOnly: Boolean, onLine: (String) -> Unit): String = withContext(Dispatchers.IO) {
+        check(supports(origin, tool)) { "目标环境不支持原生软件包安装：" + origin.id }
+        val runtime = RuntimeEnvironments.requireRustStdio(origin)
+        val termux = runtime is RuntimeEnvironment.Termux
+        val rootChroot = runtime as? RuntimeEnvironment.Ubuntu
+        val prefix = if (termux) LocalEnvironmentManager.getPrefixDir(context).canonicalPath else ""
+        val manager = runtime.capabilities.packageManager ?: error("目标环境没有原生包管理器")
+        val nativePath = if (termux) "$prefix/bin:/system/bin" else "/usr/sbin:/usr/bin:/sbin:/bin"
+        val nativeEnv = mapOf("PATH" to nativePath, "DEBIAN_FRONTEND" to "noninteractive",
+            "GIT_EXEC_PATH" to "", "GIT_TEMPLATE_DIR" to "", "GIT_SSL_CAINFO" to "")
+        val packageNames = packages(tool, manager, termux)
+        val bin = if (termux) "$prefix/bin" else "/usr/bin"
+        val executable = "$bin/" + binaryName(tool, termux)
+
+        suspend fun run(argv: List<String>, asRoot: Boolean = true): LocalCommandResult {
+            currentCoroutineContext().ensureActive()
+            if (rootChroot != null) {
+                val install = checkNotNull(rootChroot.install)
+                check(RuntimeEnvironments.byId(context, rootChroot.id)?.isInstalled == true) { "Chroot 已移除" }
+                // Explicit package management via existing root controller, NOT Agent stdio.
+                fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
+                val script = "export PATH=" + quote(nativePath) + "; export DEBIAN_FRONTEND=noninteractive; exec " +
+                    argv.joinToString(" ", transform = ::quote)
+                val args = mutableListOf("exec", "--root", install.path, "--term", "dumb")
+                if (asRoot) args += "--as-root" else args += listOf("--user", install.user)
+                args += listOf("--cmd", ChrootManager.b64(script))
+                val result = withContext(NonCancellable) {
+                    ChrootManager.runCtl(context, args, onLine = onLine, timeoutMs = 30 * 60_000L)
+                }
+                currentCoroutineContext().ensureActive()
+                return LocalCommandResult(result.exitCode, (result.out + result.err).joinToString("\n"), 0)
+            }
+            return runtime.executeArgvLive(argv, environment = nativeEnv) { onLine(it) }
+        }
+
+        suspend fun checked(argv: List<String>, asRoot: Boolean = true): LocalCommandResult =
+            run(argv, asRoot).also {
+                check(it.exitCode == 0) { argv.first() + " 执行失败 (" + it.exitCode + "): " + it.output.takeLast(2048) }
+            }
+
+        suspend fun transaction(): String {
+            check(RuntimeEnvironments.byId(context, origin.id)?.isInstalled == true) { "目标环境已移除" }
+            when (manager) {
+                "apt" -> {
+                    val cache = if (termux) "$prefix/var/cache/agclio-native/apt" else "/var/cache/agclio-native/apt"
+                    val apt = "$bin/apt-get"
+                    checked(listOf("$bin/mkdir", "-p", "$cache/partial"))
+                    val hostCache = when (runtime) {
+                        is RuntimeEnvironment.Termux -> File(cache)
+                        is RuntimeEnvironment.IndependentLinux -> File(LinuxEnvironmentManager.rootfs(context, runtime.distro), cache.removePrefix("/"))
+                        else -> null
+                    }?.absoluteFile
+                    val store = aptCacheStore(context, runtime)
+                    if (hostCache != null && store != null) copyAptArchives(store, hostCache)
+                    val options = listOf(apt, "-o", "Dir::Cache::archives=$cache",
+                        "-o", "APT::Keep-Downloaded-Packages=true",
+                        "-o", "Binary::apt::APT::Keep-Downloaded-Packages=true")
+                    if (!cachedOnly) {
+                        val download = options + listOf("-y", "--no-remove", "--download-only", "install") + packageNames
+                        val first = run(download)
+                        if (first.exitCode != 0) {
+                            check(first.exitCode >= 0) { "下载未确认退出：" + first.output.takeLast(1024) }
+                            checked(options + "update")
+                            checked(download)
+                        }
+                        if (hostCache != null && store != null) copyAptArchives(hostCache, store)
+                    }
+                    checked(options + listOf("-y", "--no-remove", "--no-download", "install") + packageNames)
+                }
+                "apk" -> {
+                    val cache = "/var/cache/agclio-native/apk"
+                    checked(listOf("/bin/mkdir", "-p", cache))
+                    val args = listOf("/sbin/apk", "--cache-dir", cache)
+                    if (!cachedOnly) checked(args + "update")
+                    checked(args + (if (cachedOnly) listOf("--no-network") else emptyList()) + "add" + packageNames)
+                }
+                "dnf" -> {
+                    val args = listOf("/usr/bin/dnf", "-y", "--setopt=keepcache=True")
+                    checked(args + (if (cachedOnly) listOf("--cacheonly") else emptyList()) + "install" + packageNames)
+                }
+                else -> error("不支持的原生包管理器：$manager")
+            }
+            val probe = checked(listOf(executable, "--version"), asRoot = false)
+            check(probe.output.isNotBlank()) { "原生工具未返回版本" }
+            if (tool == SharedTool.NODE) checked(listOf("$bin/npm", "--version"), asRoot = false)
+            if (tool == SharedTool.PYTHON) checked(listOf(executable, "-m", "pip", "--version"), asRoot = false)
+            return origin.id + " 原生安装并执行成功：" + probe.output.lineSequence().firstOrNull().orEmpty()
+        }
+        if (rootChroot != null) transaction() else RuntimeEnvironments.withUse(runtime) { transaction() }
+    }
+}
