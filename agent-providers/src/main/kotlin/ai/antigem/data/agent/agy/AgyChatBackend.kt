@@ -111,6 +111,7 @@ class AgyChatBackend(
     override val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
 
     init {
+        ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(application)
         // the usage pill under a reply names its model, as the "Switched to …" divider does
         trajectoryEngine.modelDisplayName = { id ->
             _availableModels.value.firstOrNull { it.id == id || it.key == id }?.displayName?.takeIf { it.isNotBlank() } ?: id

@@ -809,29 +809,19 @@ object LocalServerManager {
                     }
                 }
             }
-            // Start AGY Hub independently: Hub failure must not impact the public
-            // Rust host or other Agents (Codex, ACP, OpenCode, Terminal).
-            // Distinguish active user start/restart (always use currently selected
-            // runtime) from passive auto-start while an existing Hub is live.
+            // AGY Hub is lazy-started on demand (when entering AGY or explicitly restarting),
+            // keeping cold app startup fast when using Terminal, Codex, Claude, or OpenCode.
             agyHubLock.withLock {
                 if (localAgyEnabled(context)) {
-                    val currentBinding = agyHubPreviewBinding
-                    val currentPhase = agyHubPreviewStatus.value.phase
-                    val hubInactive = currentBinding == null || currentPhase in
-                        setOf(AgyHubPreviewPhase.EXITED, AgyHubPreviewPhase.FAILED, AgyHubPreviewPhase.STOPPED)
-                    val targetRuntime = when {
-                        forceRestart -> runtime
-                        hubInactive -> runtime
-                        else -> currentBinding?.plan?.environment
-                    }
-                    if (targetRuntime != null && supportsAgyHub(context, targetRuntime) &&
-                        (forceRestart || hubInactive)) {
-                        try {
-                            restartStandaloneHubLocked(context, targetRuntime)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (hubFailure: Exception) {
-                            Log.w(TAG, "[ServerManager] AGY Hub startup failed (Rust host remains online)", hubFailure)
+                    if (forceRestart) {
+                        if (supportsAgyHub(context, runtime)) {
+                            try {
+                                restartStandaloneHubLocked(context, runtime)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (hubFailure: Exception) {
+                                Log.w(TAG, "[ServerManager] AGY Hub startup failed (Rust host remains online)", hubFailure)
+                            }
                         }
                     }
                 } else if (agyHubPreviewPort != null) {
@@ -845,6 +835,35 @@ object LocalServerManager {
         } catch (failure: Exception) {
             Log.e(TAG, "[ServerManager] Could not start the bridge", failure)
             _status.value = LocalServerStatus.Error(failure.message ?: "桥接服务启动失败")
+        }
+    }
+
+    /** On-demand lazy startup for AGY Hub when the user enters AGY chat or AGY settings. */
+    fun ensureAgyHubStarted(context: Context) {
+        if (!localAgyEnabled(context) || !rustHostAvailable(context)) return
+        val app = context.applicationContext
+        managerScope.launch {
+            runCatching {
+                rustHostLock.withLock {
+                    if (!rustHostPaused) startRustHostLocked(app)
+                }
+                agyHubLock.withLock {
+                    if (!localAgyEnabled(app)) return@withLock
+                    val phase = agyHubPreviewStatus.value.phase
+                    if (agyHubPreviewBinding != null &&
+                        phase in setOf(AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING)) {
+                        return@withLock
+                    }
+                    val runtime = RuntimeEnvironments.current(app)
+                    if (supportsAgyHub(app, runtime)) {
+                        restartStandaloneHubLocked(app, runtime)
+                    }
+                }
+            }.onFailure { failure ->
+                if (failure !is CancellationException) {
+                    Log.w(TAG, "[ServerManager] On-demand AGY Hub startup failed", failure)
+                }
+            }
         }
     }
 
