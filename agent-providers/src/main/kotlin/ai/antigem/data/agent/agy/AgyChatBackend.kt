@@ -79,6 +79,7 @@ class AgyChatBackend(
     val systemConnectionState: StateFlow<ai.antigem.data.remote.SystemConnectionState> = agyBridgeService.systemConnectionState
     val hubStatus: StateFlow<ai.antigem.data.remote.AgyHubStatus> = agyBridgeService.hubStatus
     val agyHubClient = ai.antigem.data.remote.AgyHubClient()
+    val securityManager = AgySecuritySettingsManager(backendScope, agyHubClient, authPrefs, store)
     val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
     val speechManager = ai.antigem.data.audio.AgyAudioTranscriptionManager(agyHubClient) {
         AuthPreferences.currentHubUrl
@@ -1956,7 +1957,7 @@ class AgyChatBackend(
         val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(_selectedModelId.value)
         val selectedModel = _enabledModels.value.find { it.id == modelEnum }
         val supportsThinking = selectedModel?.supportsThinking ?: (modelEnum.contains("thinking", ignoreCase = true) || modelEnum.contains("flash", ignoreCase = true) || modelEnum.contains("pro", ignoreCase = true))
-        val policy = authPrefs.commandAutoExecutionPolicy.firstOrNull() ?: "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
+        val policy = securityManager.commandPolicy(_currentConversation.value)
         return Triple(modelEnum, if (supportsThinking) 8192 else 0, policy)
     }
 
@@ -2279,7 +2280,7 @@ class AgyChatBackend(
                     hasSeenTurnActivity = false
                 }
 
-                val currentAutoExecPolicy = authPrefs.commandAutoExecutionPolicy.firstOrNull() ?: "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
+                val currentAutoExecPolicy = securityManager.commandPolicy(conv)
 
                 // project checkpoint (when on): the files right before Antigravity gets the message (local projects
                 // only: a cloud chat's files are not on the bridge's machine). A queued one never holds anything up.
