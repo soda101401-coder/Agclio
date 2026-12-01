@@ -1902,6 +1902,26 @@ object LocalTerminalManager {
         managerScope.launch { openHostTerminalNow(context.applicationContext, HostTerminalTarget.Android) }
     }
 
+    /** Explicit Termux entry, independent of the selected Agent environment. */
+    fun openTermuxTerminal(context: Context) {
+        managerScope.launch {
+            val app = context.applicationContext
+            try {
+                check(LocalEnvironmentManager.isTermuxInstalled(app)) { "Termux 未安装" }
+                openHostTerminalNow(app, HostTerminalTarget.Termux, persistent = true)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                android.widget.Toast.makeText(app, failure.message ?: "终端启动未确认",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** Default entry: choose a compatible executor within the requested distro.
+     * Pin the actual choice before launching; never switch to another environment. */
+    fun openDefaultLinuxTerminal(context: Context, distro: LinuxTerminalRuntime) =
+        openLinuxHostTerminal(context, distro, policy = null, persistent = true)
+
     /** Independent Linux terminal; no Termux executable or PRoot-Distro state. */
     fun openStandaloneLinuxTerminal(context: Context, distro: LinuxTerminalRuntime,
         policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) =
@@ -1935,14 +1955,18 @@ object LocalTerminalManager {
     }
 
     private fun openLinuxHostTerminal(context: Context, distro: LinuxTerminalRuntime,
-        policy: LinuxExecPolicy, persistent: Boolean) {
+        policy: LinuxExecPolicy?, persistent: Boolean) {
         managerScope.launch {
             val app = context.applicationContext
             try {
                 check(LinuxEnvironmentManager.installed(app, distro)) { "Linux 环境未安装" }
-                check(LinuxEnvironmentManager.canExecute(app, policy)) { "当前 Linux 执行器不可用" }
+                val selectedPolicy = policy ?: withContext(Dispatchers.IO) {
+                    val selection = LinuxEnvironmentManager.selectExecutor(app, distro, LinuxExecutorPreference.AUTO)
+                    LinuxExecutorSelector.policy(checkNotNull(selection.executor) { selection.reason })
+                }
+                check(LinuxEnvironmentManager.canExecute(app, selectedPolicy)) { "当前 Linux 执行器不可用" }
                 check(!persistent || RustProcessRuntime.packaged(app)) { "Rust 持久终端运行组件不可用" }
-                openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = policy), persistent = persistent)
+                openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = selectedPolicy), persistent = persistent)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (_sessions.value.isEmpty()) _restoreStatus.value = failure.message ?: "终端启动未确认"

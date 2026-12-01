@@ -259,6 +259,14 @@ fun LocalTerminalContent(
     var ctrlState by remember { mutableStateOf(ModifierState.OFF) }
     var altState by remember { mutableStateOf(ModifierState.OFF) }
     var isTabsMenuExpanded by remember { mutableStateOf(false) }
+    var showAdvancedTerminals by remember { mutableStateOf(false) }
+    var showLegacyTerminals by remember { mutableStateOf(false) }
+    LaunchedEffect(isTabsMenuExpanded) {
+        if (!isTabsMenuExpanded) {
+            showAdvancedTerminals = false
+            showLegacyTerminals = false
+        }
+    }
     var sessionToClose by remember { mutableStateOf<LocalPtySession?>(null) }
 
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
@@ -878,47 +886,76 @@ fun LocalTerminalContent(
                                 }
                             )
                         }
+                        if (LocalEnvironmentManager.isTermuxInstalled(context)) {
+                            DsActionItem(
+                                text = { Text("Termux") },
+                                onClick = {
+                                    isTabsMenuExpanded = false
+                                    LocalTerminalManager.openTermuxTerminal(context)
+                                }
+                            )
+                        }
                         val independent = LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
                         val policies = LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
-                        independent.forEach { distro ->
-                            policies.forEach { policy ->
-                                val executorName = if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
-                                DsActionItem(
-                                    text = { Text("${distro.title} · $executorName") },
-                                    onClick = {
-                                        isTabsMenuExpanded = false
-                                        LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy)
-                                    }
-                                )
-                                if (AndroidHostRuntime.rustAvailable(context)) {
+                        if (policies.isNotEmpty()) independent.forEach { distro ->
+                            DsActionItem(
+                                text = { Text(distro.title) },
+                                onClick = {
+                                    isTabsMenuExpanded = false
+                                    LocalTerminalManager.openDefaultLinuxTerminal(context, distro)
+                                }
+                            )
+                        }
+                        if (independent.isNotEmpty() && policies.isNotEmpty()) {
+                            DsActionItem(
+                                text = { Text(if (showAdvancedTerminals) "收起高级终端选项" else "高级终端选项") },
+                                onClick = { showAdvancedTerminals = !showAdvancedTerminals }
+                            )
+                            if (showAdvancedTerminals) independent.forEach { distro ->
+                                policies.forEach { policy ->
+                                    val executorName = if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
                                     DsActionItem(
-                                        text = { Text("${distro.title} · $executorName · 后台持久") },
+                                        text = { Text("${distro.title} · $executorName") },
                                         onClick = {
                                             isTabsMenuExpanded = false
-                                            LocalTerminalManager.openPersistentLinuxTerminal(context, distro, policy)
+                                            LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy)
                                         }
                                     )
+                                    if (AndroidHostRuntime.rustAvailable(context)) {
+                                        DsActionItem(
+                                            text = { Text("${distro.title} · $executorName · 后台持久") },
+                                            onClick = {
+                                                isTabsMenuExpanded = false
+                                                LocalTerminalManager.openPersistentLinuxTerminal(context, distro, policy)
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
-                        if (independent.isNotEmpty() && policies.isNotEmpty()) DsHairlineDivider()
 
                         if (!activeSession.isSsh && LocalEnvironmentManager.isTermuxInstalled(context) &&
                             android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
                             val legacy = LinuxTerminalRuntime.entries.filter { it.legacyInstalled(context) }
-                            legacy.forEach { distro ->
-                                LinuxExecutor.entries.filter { LinuxTerminalRuntime.isLegacyExecutorAvailable(context, it) }.forEach { executor ->
-                                    DsActionItem(
-                                        text = { Text("${distro.title} · ${executor.title} (旧环境)") },
-                                        onClick = {
-                                            isTabsMenuExpanded = false
-                                            LocalTerminalManager.openLinuxTerminal(context, distro, executor)
-                                        }
-                                    )
+                            if (legacy.isNotEmpty()) {
+                                DsActionItem(
+                                    text = { Text(if (showLegacyTerminals) "收起旧环境" else "旧环境 · 兼容入口") },
+                                    onClick = { showLegacyTerminals = !showLegacyTerminals }
+                                )
+                                if (showLegacyTerminals) legacy.forEach { distro ->
+                                    LinuxExecutor.entries.filter { LinuxTerminalRuntime.isLegacyExecutorAvailable(context, it) }.forEach { executor ->
+                                        DsActionItem(
+                                            text = { Text("${distro.title} · ${executor.title} (旧环境)") },
+                                            onClick = {
+                                                isTabsMenuExpanded = false
+                                                LocalTerminalManager.openLinuxTerminal(context, distro, executor)
+                                            }
+                                        )
+                                    }
                                 }
                             }
-                            if (legacy.isNotEmpty()) DsHairlineDivider()
                         }
+                        DsHairlineDivider()
 
                         Surface(
                             color = Color.Transparent,
