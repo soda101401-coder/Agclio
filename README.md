@@ -11,7 +11,7 @@
 [![License](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
 [![Releases](https://img.shields.io/github/v/release/Soda14615/Agclio?style=flat-square&label=Releases)](https://github.com/Soda14615/Agclio/releases)
 
-[下载安装包](https://github.com/Soda14615/Agclio/releases) · [插件开发文档](extension_docs/README.md) · [用户手册](user_docs/README.md)
+[下载安装包](https://github.com/Soda14615/Agclio/releases) · [用户手册](user_docs/README.md)
 
 </div>
 
