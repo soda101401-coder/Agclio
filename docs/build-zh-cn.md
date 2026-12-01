@@ -26,7 +26,7 @@ git fetch upstream --tags
 构建直接使用 `ANTIGEM_KEYSTORE` 指向的密钥文件；未设置时兼容仓库忽略的 `app/release.jks`。密钥别名默认 `antigem`，可用 `RELEASE_KEY_ALIAS` 指定，口令取自 `RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_PASSWORD`。
 请保留同一签名密钥以供后续构建，并妥善备份。Android 只允许同包名、同证书的 APK 原地升级；本地与 CI 构建须共享同一密钥，换一次密钥就意味着所有用户卸载重装。严禁将密钥文件、Base64 内容或口令提交到 Git、Issue 或发布附件。完整规则见 [`SIGNING.md`](SIGNING.md)。
 
-在手机上先运行一次 `adev` 进入交互式 Ubuntu 会话，再在同一会话内串行执行 Gradle 命令。逐条从外层运行 `adev '<命令>'` 会结束对应 PRoot 会话，实测下一次调用需要启动新的 Gradle Daemon。依赖缓存已准备好时可加 `--offline`。日常只跑当前模块所需的测试，改动跨模块后再运行应用级测试。现有 APK 脚本在本地 F2FS 工作树自动开启 Gradle 文件监视，可以用 `--no-watch-fs` 关闭。直接使用 Gradle 时，在手机的 F2FS 工作树加 `--watch-fs`。实测数据和复测方法见[构建性能诊断](ANDROID_BUILD_PERFORMANCE.md)。
+在手机上先运行一次 `adev` 进入交互式 Ubuntu 会话，再在同一会话内串行执行 Gradle 命令。逐条从外层运行 `adev '<命令>'` 会结束对应 PRoot 会话，实测下一次调用需要启动新的 Gradle Daemon。依赖缓存已准备好时可加 `--offline`。日常只跑当前模块所需的测试，改动跨模块后再运行应用级测试。现有 APK 脚本在本地 F2FS 工作树自动开启 Gradle 文件监视，可以用 `--no-watch-fs` 关闭。直接使用 Gradle 时，在手机的 F2FS 工作树加 `--watch-fs`。
 
 ```sh
 ./gradlew :core-domain:testDebugUnitTest --watch-fs
@@ -82,7 +82,7 @@ bash scripts/build_all_apks.sh --release
 
 `Build zh-CN ARM64 APK` 生成调试预览和单测报告，并独立检查 Paseo 安装脚本及 npm 包元数据。Android PTY 元数据检查在 Linux 上运行。
 
-正式 APK 发布按 [构建与发布流程](ANDROID_BUILD_AND_RELEASE.md) 执行。发布工作流默认只上传验签后的 Actions Artifact。公开发布需显式启用 `publish`。
+正式 APK 发布按 CI 发布工作流执行。发布工作流默认只上传验签后的 Actions Artifact。公开发布需显式启用 `publish`。
 
 完整 Termux 运行环境通过 `runtime.json` 独立发布。自动下载要求兼容的 ABI、APK 版本、Android SDK 和 SHA-256。更新 APK 时无需同步发布运行环境。
 
