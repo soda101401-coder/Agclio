@@ -5,6 +5,10 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
+import ai.antigem.ui.designsystem.dsReportButtonAnchor
+import androidx.compose.ui.unit.IntRect
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -151,6 +155,7 @@ internal fun ChatComposerArea(
     callbacks: ChatComposerCallbacks,
     composerWidthPx: Int,
     onComposerWidthChanged: (Int) -> Unit,
+    onAttachmentAnchorChanged: (IntRect) -> Unit,
     onTurnStatusChanged: (AgentRunSnapshot?) -> Unit,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
@@ -159,6 +164,8 @@ internal fun ChatComposerArea(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var workspaceExpanded by remember { mutableStateOf(false) }
+    var workspaceAnchor by remember { mutableStateOf<IntRect?>(null) }
+    var modelAnchor by remember { mutableStateOf<IntRect?>(null) }
     val workspaceTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }
     workspaceTransition.targetState = workspaceExpanded
     LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning) {
@@ -475,6 +482,8 @@ internal fun ChatComposerArea(
                 // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
                 if (!isReadOnlyChat) ChatInputBar(
                     onComposerWidthChanged = onComposerWidthChanged,
+                    onAttachmentAnchorChanged = onAttachmentAnchorChanged,
+                    onModelAnchorChanged = { modelAnchor = it },
                     showTopFade = !isAtBottom && messages.isNotEmpty(),
                     isAttachmentMenuOpen = state.isAttachmentMenuOpen,
                     contextState = if (state.showContextUsage) state.activeContextState else null,
@@ -510,6 +519,7 @@ internal fun ChatComposerArea(
                                         keyboardController?.hide()
                                         workspaceExpanded = !workspaceExpanded
                                     },
+                                    modifier = Modifier.dsReportButtonAnchor { workspaceAnchor = it },
                                     shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                                     color = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
                                         else MaterialTheme.colorScheme.surfaceVariant,
@@ -532,40 +542,29 @@ internal fun ChatComposerArea(
                                         }
                                     }
                                 }
-                                if (workspaceExpanded || workspaceTransition.currentState || !workspaceTransition.isIdle) {
-                                    androidx.compose.ui.window.Dialog(
+                                val anchor = workspaceAnchor
+                                if (anchor != null && (workspaceExpanded || workspaceTransition.currentState || !workspaceTransition.isIdle)) {
+                                    DsButtonAnchoredPopup(
+                                        anchor = anchor,
                                         onDismissRequest = { workspaceExpanded = false },
-                                        properties = androidx.compose.ui.window.DialogProperties(
-                                            usePlatformDefaultWidth = false,
-                                            decorFitsSystemWindows = true
-                                        )
+                                        horizontalAlignment = Alignment.End
                                     ) {
-                                        ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(
-                                            gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL,
-                                            yOffsetDp = ComposerPopoverBottomOffset,
-                                            matchParentWidth = true
-                                        )
-                                        Box(
-                                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                            contentAlignment = Alignment.Center
+                                        AnimatedVisibility(
+                                            visibleState = workspaceTransition,
+                                            enter = AppMotion.Transitions.popoverEnter(
+                                                reducedMotion, androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                                            ),
+                                            exit = AppMotion.Transitions.popoverExit(
+                                                reducedMotion, androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                                            )
                                         ) {
-                                            AnimatedVisibility(
-                                                visibleState = workspaceTransition,
-                                                enter = AppMotion.Transitions.popoverEnter(
-                                                    reducedMotion, androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                                                ),
-                                                exit = AppMotion.Transitions.popoverExit(
-                                                    reducedMotion, androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                                                )
+                                            ai.antigem.ui.designsystem.DsFloatingPopover(
+                                                modifier = Modifier.width(panelWidth).heightIn(max = panelHeight),
+                                                contentPadding = PaddingValues(0.dp),
+                                                cornerRadius = AntiGemDesign.radii.composer,
+                                                backdrop = true
                                             ) {
-                                                ai.antigem.ui.designsystem.DsFloatingPopover(
-                                                    modifier = Modifier.width(panelWidth).heightIn(max = panelHeight),
-                                                    contentPadding = PaddingValues(0.dp),
-                                                    cornerRadius = AntiGemDesign.radii.composer,
-                                                    backdrop = true
-                                                ) {
-                                                    workspacePicker { workspaceExpanded = false }
-                                                }
+                                                workspacePicker { workspaceExpanded = false }
                                             }
                                         }
                                     }
@@ -672,7 +671,8 @@ internal fun ChatComposerArea(
                 )
 
                 // Compact floating model, quota, reasoning-tier & execution-permission popover card
-                if (state.isModelPopoverOpen && !isReadOnlyChat && modelPanelAvailable && composerWidthPx > 0) {
+                val activeModelAnchor = modelAnchor
+                if (state.isModelPopoverOpen && !isReadOnlyChat && modelPanelAvailable && composerWidthPx > 0 && activeModelAnchor != null) {
                     val quotaWindows: List<ai.antigem.domain.model.QuotaWindowUi>
                     var quotaSections: List<Pair<String, List<ai.antigem.domain.model.QuotaWindowUi>>> = emptyList()
                     val workModes: List<ComposerTierOption>
@@ -1159,6 +1159,7 @@ internal fun ChatComposerArea(
                     ComposerModelCardPopover(
                         currentModel = currentModel,
                         composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
+                        anchor = activeModelAnchor,
                         quotaWindows = quotaWindows.takeIf { state.showModelQuota }.orEmpty(),
                         quotaSections = quotaSections.takeIf { state.showModelQuota }.orEmpty(),
                         quotaLoading = state.showModelQuota && hasBackendControls && chatControlQuota?.loading == true,
