@@ -275,7 +275,10 @@ async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Res
     // A pending discovery record is normal during CLI startup. Return the
     // actual process state in the same response rather than requiring a
     // second status request or treating not-yet-ready as a transport error.
-    let candidate = host.manager.probe(request.generation).await.ok().flatten();
+    let (candidate, probe_error) = match host.manager.probe(request.generation).await {
+        Ok(found) => (found, None),
+        Err(err) => (None, Some(err.to_string())),
+    };
     let Some(current) = host.manager.status().await.filter(|s| s.generation == request.generation) else {
         return failure(StatusCode::CONFLICT, "Hub generation changed");
     };
@@ -284,6 +287,9 @@ async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Res
     let mut value = snapshot(current);
     value["csrfCandidate"] = json!(token);
     value["lsVersion"] = json!(version);
+    if let Some(err) = probe_error {
+        value["probeError"] = json!(err);
+    }
     reply(StatusCode::OK, value)
 }
 

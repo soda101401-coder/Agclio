@@ -468,8 +468,7 @@ object RustOpenCodeRuntime {
                     if (runtime is RuntimeEnvironment.Termux) pendingOwner = null
                     scope.launch {
                         try {
-                            while (handle.process.isAlive && isAgentEnabled(app) &&
-                                LocalServerManager.ownsRustHostProcess(host)) delay(1_000)
+                            runCatching { handle.process.waitFor() }
                         } finally {
                             lockFor(id).withLock {
                                 if (bindings[id] === binding) runCatching { stopLocked(id) }

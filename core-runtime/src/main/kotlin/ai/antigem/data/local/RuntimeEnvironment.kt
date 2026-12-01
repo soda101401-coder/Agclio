@@ -350,7 +350,7 @@ sealed class RuntimeEnvironment {
             }
             return LinuxEnvironmentManager.launchPlan(context, distro,
                 request.copy(workspace = request.workspace ?: workspace), actualPolicy, tools,
-                requirements)
+                requirements, pinnedMode = choice.selected?.mode)
         }
     }
 

@@ -1034,7 +1034,8 @@ object LinuxEnvironmentManager {
     internal fun launchPlan(
         context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
         policy: LinuxExecPolicy, tools: SharedTools.Binding,
-        requirements: LinuxExecutorRequirements = LinuxExecutorRequirements()
+        requirements: LinuxExecutorRequirements = LinuxExecutorRequirements(),
+        pinnedMode: LinuxExecutorMode? = null,
     ): LocalPtyLaunch = LinuxPreparationGate.withLock(context, distro) {
         require(installed(context, distro) && RustProcessRuntime.packaged(context)) {
             "Linux environment or host supervisor unavailable"
@@ -1044,10 +1045,11 @@ object LinuxEnvironmentManager {
         require(metadata == LinuxSystemBindings.HardlinkMetadata.CLEAR) { "Rootfs hardlink metadata is not accepted: " + metadata }
         require(tools.compatibleWith(policy, distro.libc)) { "Shared component binding does not match selected executor/libc" }
         require(canExecute(context, policy)) { "Selected Linux executor unavailable" }
-        // Revalidate cache identity before every launch, without changing the bound executor.
-        val preflight = selectExecutor(context, distro, LinuxExecutorSelector.preference(policy),
-            requirements)
-        val mode = checkNotNull(preflight.selected?.mode) { preflight.reason }
+        val mode = pinnedMode ?: run {
+            val preflight = selectExecutor(context, distro, LinuxExecutorSelector.preference(policy),
+                requirements)
+            checkNotNull(preflight.selected?.mode) { preflight.reason }
+        }
         tools.requireComponents(requirements)
         val workspace = request.workspace?.canonicalFile?.also {
             require(it.parentFile != null && it.isDirectory && it.canExecute() &&
