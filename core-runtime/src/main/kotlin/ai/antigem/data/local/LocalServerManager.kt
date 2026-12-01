@@ -415,9 +415,10 @@ object LocalServerManager {
                 try {
                     val rebindHub = agyHubPreviewPort != null &&
                         (restart || rustHost?.isAlive != true)
-                    // The Hub owns a child of this host. Confirm its retirement
-                    // before closing the host; never clear an uncertain owner.
-                    if (rebindHub) stopLocalAgyHubLocked()
+                    if (rebindHub) {
+                        runCatching { stopLocalAgyHubLocked() }
+                            .onFailure { Log.w(TAG, "AGY Hub stop before host restart failed; continuing host restart", it) }
+                    }
                     rustHostLock.withLock {
                         if (restart || rustHost?.let { !it.isAlive && !it.processExited } == true) {
                             rustHostPaused = true
@@ -426,12 +427,15 @@ object LocalServerManager {
                         rustHostPaused = false
                         startRustHostLocked(app)
                     }
-                    if (rebindHub && localAgyEnabled(app)) beginAgyHubLocked(app)
+                    if (rebindHub && localAgyEnabled(app) && agyHubSelectionAvailable(app)) {
+                        runCatching { restartStandaloneHubLocked(app) }
+                            .onFailure { Log.w(TAG, "AGY Hub rebind after host restart failed (Rust host remains online)", it) }
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
                     Log.e(TAG, "Rust host could not start", failure)
-                    if (_rustHostStatus.value !is LocalServerStatus.Running || agyHubPreviewPort == null) {
+                    if (_rustHostStatus.value !is LocalServerStatus.Running) {
                         _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host startup failed")
                     }
                 }
@@ -443,7 +447,8 @@ object LocalServerManager {
         managerScope.launch {
             operationLock.withLock {
                 try {
-                    stopLocalAgyHubLocked()
+                    runCatching { stopLocalAgyHubLocked() }
+                        .onFailure { Log.w(TAG, "AGY Hub stop before host shutdown failed; continuing host shutdown", it) }
                     rustHostLock.withLock {
                         rustHostPaused = true
                         stopRustHostLocked()
@@ -724,7 +729,9 @@ object LocalServerManager {
             // Start AGY Hub independently: Hub failure must not impact the public
             // Rust host or other Agents (Codex, ACP, OpenCode, Terminal).
             if (localAgyEnabled(context) && agyHubSelectionAvailable(context)) {
-                if (forceRestart || agyHubPreviewBinding == null || agyHubPreviewStatus.value.phase in
+                val currentBinding = agyHubPreviewBinding
+                val runtimeChanged = currentBinding != null && currentBinding.plan.runtime != runtime.identity
+                if (forceRestart || runtimeChanged || currentBinding == null || agyHubPreviewStatus.value.phase in
                     setOf(AgyHubPreviewPhase.EXITED, AgyHubPreviewPhase.FAILED, AgyHubPreviewPhase.STOPPED)) {
                     try {
                         restartStandaloneHubLocked(context)
@@ -776,7 +783,8 @@ object LocalServerManager {
 
     /** Explicit full stop, not a Hub-only selection update. */
     private suspend fun stopNativeServicesLocked() {
-        stopServerInternal()
+        runCatching { stopServerInternal() }
+            .onFailure { Log.w(TAG, "AGY Hub stop during native shutdown failed; continuing host shutdown", it) }
         rustHostLock.withLock {
             rustHostPaused = true
             stopRustHostLocked()
@@ -802,24 +810,31 @@ object LocalServerManager {
     suspend fun applyLocalRuntimeSelection(context: Context? = null, apply: suspend () -> Unit) {
         check(!AuthPreferences.currentRemoteMode)
         activeJob?.cancelAndJoin()
+        val app = context?.applicationContext
+        val previousRuntime = app?.let { RuntimeEnvironments.current(it).identity }
         operationLock.withLock {
             check(!AuthPreferences.currentRemoteMode)
             // Environment selection is public configuration, never gated by any
-            // single Agent's lock, startup wait, or cleanup result. Commit the
-            // new selection first so stale Agent bindings immediately see the
-            // identity mismatch, then reclaim old Agent instances independently.
+            // Agent's lock, startup wait, or cleanup. Commit the new selection
+            // first so stale bindings immediately observe the identity mismatch.
             hasInitialAutoStarted = true
             apply()
             rustHostLock.withLock { rustHostPaused = false }
-            runCatching { stopLocalAgyHubLocked() }
-                .onFailure { Log.w(TAG, "AGY Hub cleanup during runtime switch failed", it) }
         }
-        // Decoupled per-Agent cleanup: failure or in-flight startup in one Agent
-        // never blocks switching environments or other Agents.
-        managerScope.launch { RustCodexRuntime.onRuntimeChanged() }
-        managerScope.launch { RustOpenCodeRuntime.onRuntimeChanged() }
-        managerScope.launch { RustClaudeRuntime.onRuntimeChanged() }
-        val app = context?.applicationContext
+        // Decoupled per-Agent cleanup scoped strictly to the previous runtime so
+        // delayed cleanup can never stop a newly bound instance in the new runtime.
+        managerScope.launch {
+            operationLock.withLock {
+                val stale = agyHubPreviewBinding
+                if (previousRuntime == null || stale?.plan?.runtime == previousRuntime) {
+                    runCatching { stopLocalAgyHubLocked() }
+                        .onFailure { Log.w(TAG, "AGY Hub cleanup for previous runtime failed", it) }
+                }
+            }
+        }
+        managerScope.launch { RustCodexRuntime.onRuntimeChanged(previousRuntime) }
+        managerScope.launch { RustOpenCodeRuntime.onRuntimeChanged(previousRuntime) }
+        managerScope.launch { RustClaudeRuntime.onRuntimeChanged(previousRuntime) }
         if (app != null && !AuthPreferences.isRemoteEndpoint() && rustHostAvailable(app)) {
             if (RuntimeEnvironments.current(app).isInstalled) {
                 startServer(app, forceRestart = false)

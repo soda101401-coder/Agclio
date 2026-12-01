@@ -126,10 +126,15 @@ object RustCodexRuntime {
         lock.withLock { if (!isAgentEnabled(context)) stopLocked() }
     }
 
-    /** Independent, non-blocking cleanup when the active local runtime changes. */
-    internal suspend fun onRuntimeChanged() = withContext(Dispatchers.IO) {
+    /** Independent, non-blocking cleanup scoped strictly to the previous runtime. */
+    internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
         runCatching {
-            lock.withLock { stopLocked() }
+            lock.withLock {
+                val current = active ?: return@withLock
+                if (previousRuntime == null || current.runtime.identity == previousRuntime) {
+                    stopLocked()
+                }
+            }
         }.onFailure {
             android.util.Log.w("RustCodexRuntime", "Codex cleanup after runtime switch failed", it)
         }

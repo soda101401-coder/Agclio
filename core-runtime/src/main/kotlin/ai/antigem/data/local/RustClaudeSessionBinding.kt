@@ -18,10 +18,10 @@ import org.json.JSONObject
  */
 class RustClaudeSessionBinding internal constructor(
     private val context: Context,
-    private val host: RustLocalBridge.Session,
+    internal val host: RustLocalBridge.Session,
     val id: String,
     val generation: Long,
-    private val runtime: RuntimeEnvironmentIdentity,
+    internal val runtime: RuntimeEnvironmentIdentity,
     private val startSequence: Long
 ) {
     fun isCurrent(): Boolean = !AuthPreferences.isRemoteEndpoint() &&

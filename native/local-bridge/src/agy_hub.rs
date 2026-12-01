@@ -137,7 +137,36 @@ impl HubManager {
     /// Staged internal entry point. The eventual caller must first complete
     /// security-header preparation and acquire the exclusive Hub owner lease.
     /// Never adopt or kill an already listening external process.
+    /// Verify real process exit and port availability before clearing a Failed
+    /// instance and releasing its exclusive HubLease. Never clears an active
+    /// process or occupied port.
+    pub(crate) async fn recover_failed(&self) -> io::Result<()> {
+        let mut active = self.active.lock().await;
+        let Some(previous) = active.as_ref() else { return Ok(()) };
+        if *previous.done.borrow() != Some(HubPhase::Failed) {
+            return Ok(());
+        }
+        let owner = previous.owner;
+        let port = previous.port;
+        let still_alive = tokio::task::spawn_blocking(move || {
+            Identity::capture(owner.pid).is_ok_and(|current| current == owner)
+        })
+        .await
+        .map_err(|_| io::Error::other("Hub process verification aborted"))?;
+        if still_alive {
+            return Err(io::Error::other("Previous AGY Hub supervisor process is still alive"));
+        }
+        TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            .map_err(|_| io::Error::other(format!("Previous AGY Hub port {port} is still occupied")))?;
+        // Real supervisor process is dead and Hub port is free: release the
+        // retained HubLease and clear the failed slot so rebinding can proceed.
+        *previous._failed_owner.lock().await = None;
+        *active = None;
+        Ok(())
+    }
+
     pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, mut image: PrivateHubImage, guest: Option<(&str, &Path)>, native_record: Option<&Path>, home: PathBuf) -> io::Result<HubStatus> {
+        self.recover_failed().await?;
         let mut active = self.active.lock().await;
         if let Some(previous) = active.as_ref() {
             if !matches!(*previous.done.borrow(), Some(HubPhase::Stopped | HubPhase::Exited(_))) {
@@ -357,20 +386,29 @@ impl HubManager {
         Ok(candidate)
     }
 
-    /// Retain ownership until the shared supervisor confirms exit. Timeout
-    /// is not success; do not admit another launch over an unreaped instance.
+    /// Wait for the shared supervisor to exit. If it entered Failed, verify
+    /// real supervisor process exit and port release before releasing ownership.
     pub(crate) async fn stop(&self, generation: u64) -> io::Result<HubStatus> {
-        let active = self.active.lock().await;
-        let instance = active.as_ref().filter(|v| v.generation == generation)
-            .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
-        instance.stop.send_replace(true);
-        let mut done = instance.done.clone();
+        let (done, port) = {
+            let active = self.active.lock().await;
+            let instance = active.as_ref().filter(|v| v.generation == generation)
+                .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
+            instance.stop.send_replace(true);
+            (instance.done.clone(), instance.port)
+        };
+        let mut done = done;
         timeout(STOP_TIMEOUT, done.wait_for(|value| value.is_some())).await
             .map_err(|_| io::Error::other("AGY Hub stop timed out"))?
             .map_err(|_| io::Error::other("AGY Hub supervisor lost"))?;
-        let status = instance.status();
+        let status = {
+            let active = self.active.lock().await;
+            active.as_ref().filter(|v| v.generation == generation)
+                .map(Instance::status)
+                .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?
+        };
         if status.phase == HubPhase::Failed {
-            return Err(io::Error::other("AGY Hub cleanup unconfirmed"));
+            self.recover_failed().await?;
+            return Ok(HubStatus { generation, port, phase: HubPhase::Stopped });
         }
         Ok(status)
     }
@@ -543,5 +581,50 @@ mod tests {
         assert!(plan.frame().is_ok());
         plan.port = 0;
         assert!(plan.frame().is_err());
+    }
+
+    #[tokio::test]
+    async fn recover_failed_releases_lease_only_when_process_dead_and_port_free() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let lease = HubLease::acquire(dir.path()).unwrap();
+        // Hold a real loopback port to verify occupied port blocks recovery.
+        let occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = occupied.local_addr().unwrap().port();
+        // Spawn and immediately reap a short-lived child to obtain a dead Identity.
+        let mut short = std::process::Command::new("/system/bin/sh")
+            .args(["-c", "exit 0"])
+            .spawn()
+            .or_else(|_| std::process::Command::new("/bin/sh").args(["-c", "exit 0"]).spawn())
+            .unwrap();
+        let dead_owner = Identity::capture(short.id()).unwrap();
+        let _ = short.wait();
+
+        let manager = HubManager::new(std::env::current_exe().unwrap()).unwrap();
+        let (stop, _) = watch::channel(false);
+        let (_, done) = watch::channel(Some(HubPhase::Failed));
+        *manager.active.lock().await = Some(Instance {
+            generation: 1,
+            port,
+            owner: dead_owner,
+            home: dir.path().to_path_buf(),
+            launched: SystemTime::now(),
+            feedback: Arc::new(Mutex::new(Feedback::default())),
+            stop,
+            done,
+            _failed_owner: Arc::new(Mutex::new(Some(lease))),
+        });
+
+        // Port still occupied: must refuse recovery and keep HubLease held.
+        assert!(manager.recover_failed().await.is_err());
+        assert!(HubLease::acquire(dir.path()).is_err());
+
+        // Free port: dead supervisor + free port -> recovery succeeds and releases HubLease.
+        drop(occupied);
+        manager.recover_failed().await.unwrap();
+        assert!(manager.status().await.is_none());
+        let reacquired = HubLease::acquire(dir.path()).unwrap();
+        drop(reacquired);
     }
 }

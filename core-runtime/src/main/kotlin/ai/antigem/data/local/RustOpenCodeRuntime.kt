@@ -583,12 +583,14 @@ object RustOpenCodeRuntime {
         lock.withLock { if (!isAgentEnabled(context)) stopLocked() }
     }
 
-    /** Independent, non-blocking runtime-switch cleanup. Never blocks public
-     * environment selection or other Agents on OpenCode startup or Termux cleanup. */
-    internal suspend fun onRuntimeChanged() = withContext(Dispatchers.IO) {
+    /** Independent, non-blocking cleanup scoped strictly to the previous runtime. */
+    internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
         runCatching {
             lock.withLock {
-                stopLocked()
+                val current = active ?: return@withLock
+                if (previousRuntime == null || current.runtime == previousRuntime) {
+                    stopLocked()
+                }
             }
         }.onFailure {
             android.util.Log.w("RustOpenCodeRuntime", "OpenCode cleanup after runtime switch failed", it)
