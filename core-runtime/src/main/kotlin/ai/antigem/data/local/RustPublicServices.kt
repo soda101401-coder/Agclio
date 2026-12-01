@@ -57,9 +57,9 @@ object RustPublicServices {
 
     // Selection identifies the intended native store. Admission is checked
     // separately at dispatch, never inferred from an executable or a timeout.
-    private fun managesPersistence(context: Context): Boolean =
+    private fun managesPersistence(context: Context, runtime: RuntimeEnvironment): Boolean =
         LocalServerManager.rustHostAvailable(context) &&
-            when (val runtime = RuntimeEnvironments.current(context)) {
+            when (runtime) {
                 is RuntimeEnvironment.IndependentLinux -> runtime.isInstalled
                 is RuntimeEnvironment.Termux -> runtime.isInstalled && TermuxStdioBackends.rustPackaged(context)
                 else -> false
@@ -111,16 +111,39 @@ object RustPublicServices {
 
     /** Public history is scoped to the selected environment, not an Agent account.
      * Capture selection before opening an editor; never route a stale editor to a new store. */
-    fun memoryScope(): String {
+    fun memoryScope(runtimeId: String? = null): String {
         val context = app
         val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-        if (AuthPreferences.isRemoteEndpoint()) return "remote:$endpoint"
-        val runtime = context?.let { RuntimeEnvironments.current(it) }
-        val rust = context?.let(::managesPersistence) == true
+        if (AuthPreferences.isRemoteEndpoint()) return if (runtimeId == null) "remote:$endpoint" else "unavailable"
+        val runtime = context?.let {
+            if (runtimeId == null) RuntimeEnvironments.current(it) else RuntimeEnvironments.byId(it, runtimeId)
+        }
+        val rust = context != null && runtime != null && managesPersistence(context, runtime)
         val identity = if (rust && context != null && runtime != null)
             runCatching { persistenceHomeIdentity(context, runtime) }.getOrDefault("unavailable")
         else ""
-        return "local:$endpoint:${runtime?.id.orEmpty()}:$rust:$identity"
+        val scope = "local:$endpoint:${runtime?.id.orEmpty()}:$rust:$identity"
+        return if (runtimeId == null) scope else "session:$scope"
+    }
+
+    // A settings page remains selection-bound. A session request instead carries
+    // the exact runtime and HOME identity captured by its caller.
+    private fun persistenceRuntime(context: Context, scope: String): RuntimeEnvironment? {
+        if (!scope.startsWith("session:")) return RuntimeEnvironments.current(context)
+            .takeIf { scope == memoryScope() }
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        val prefix = "session:local:" + AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + ":"
+        if (!scope.startsWith(prefix)) return null
+        val id = scope.removePrefix(prefix).substringBeforeLast(':').substringBeforeLast(':').substringBeforeLast(':')
+        val runtime = RuntimeEnvironments.byId(context, id) ?: return null
+        return runtime.takeIf { managesPersistence(context, it) &&
+            scope == memoryScope(it.id) && !scope.endsWith(":unavailable") }
+    }
+
+    fun isPersistenceScopeCurrent(scope: String): Boolean {
+        if (!scope.startsWith("session:")) return scope == memoryScope()
+        val context = app ?: return false
+        return persistenceRuntime(context, scope) != null
     }
 
     private fun persistenceHomeIdentity(context: Context, runtime: RuntimeEnvironment): String {
@@ -164,11 +187,12 @@ object RustPublicServices {
         }
 
     private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest, checkpoint: Boolean = false): Request? {
-        if (tag.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
+        if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("历史存储环境已切换，请重新打开页面。")
         if (AuthPreferences.isRemoteEndpoint()) return null
-        if (!managesPersistence(context))
+        val runtime = persistenceRuntime(context, tag.scope)
+            ?: throw IOException("历史存储所属运行环境不可用。")
+        if (!managesPersistence(context, runtime))
             throw IOException("当前运行环境或 Rust 持久化服务不可用，请检查本地运行服务。")
-        val runtime = RuntimeEnvironments.current(context)
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
         if (!termux && distro == null) throw IOException("当前环境不支持 Rust 历史存储。")
@@ -191,7 +215,7 @@ object RustPublicServices {
         val environment = distro?.container ?: "termux"
         val session = host(context)
         if ((if (checkpoint) "checkpoint-runtime-scope-v1" else "memory-runtime-scope-v1") !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
-        if (tag.scope != memoryScope() || !tag.scope.endsWith(":$homeIdentity") || !managesPersistence(context))
+        if (!isPersistenceScopeCurrent(tag.scope) || !tag.scope.endsWith(":$homeIdentity") || !managesPersistence(context, runtime))
             throw IOException("历史存储环境已切换，请重试。")
         if (termux && "termux-persistence-scope-v1" !in session.capabilities) throw IOException("Rust 宿主缺少 Termux 存储能力。")
         if (checkpoint && operation == "restore") {
@@ -261,7 +285,7 @@ object RustPublicServices {
                 builder.header("X-Agclio-Git-Generation", generation)
             }
         }
-        if (tag.scope != memoryScope()) throw IOException("存储环境已切换，请重新打开页面。")
+        if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("存储环境已切换，请重新打开页面。")
         return builder.url(target.build())
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization").removeHeader("Cookie")
@@ -317,7 +341,7 @@ object RustPublicServices {
             (request.tag(EditorRequest::class.java) != null && !AuthPreferences.isRemoteEndpoint()))
             throw IOException("本地存储尚未初始化。") else return null
         if (memory != null) {
-            if (memory.scope != memoryScope()) throw IOException("历史存储环境已切换，请重新打开页面。")
+            if (!isPersistenceScopeCurrent(memory.scope)) throw IOException("历史存储环境已切换，请重新打开页面。")
             val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
                 ?: throw IOException("无效历史连接。")
             val url = request.url
