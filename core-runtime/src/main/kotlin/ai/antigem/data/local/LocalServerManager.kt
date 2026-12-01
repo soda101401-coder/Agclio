@@ -125,10 +125,10 @@ object LocalServerManager {
     // current settings selection when an existing cascade is opened.
     private const val CLOUD_CASCADE = "cloud"
     private fun cascadeOwners() = checkNotNull(agyHubContext) { "Hub context unavailable" }
-        .getSharedPreferences("agy_hub_cascade_environments", Context.MODE_PRIVATE)
+        .getSharedPreferences("agy_hub_cascade_owners_v1", Context.MODE_PRIVATE)
 
     fun agyHubCascadeRuntimeId(cascadeId: String): String? =
-        agyHubContext?.getSharedPreferences("agy_hub_cascade_environments", Context.MODE_PRIVATE)
+        agyHubContext?.getSharedPreferences("agy_hub_cascade_owners_v1", Context.MODE_PRIVATE)
             ?.getString(cascadeId, null)?.takeUnless { it == CLOUD_CASCADE }
 
     @Synchronized
