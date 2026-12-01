@@ -1495,7 +1495,7 @@ class CodexChatBackend(
         check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { "请在当前轮次及队列结束后切换权限配置。" }
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
             ?: error("请先打开 Codex 会话。")
-        val binding = client.captureLocalBinding(conv.id)
+        val binding = client.captureLocalBinding(conv.id.takeIf { it in created })
         val scope = permissionScope(conv)
         if (binding != null) check(scope.generation == binding.generation) { "Codex 服务已切换。" }
         val profile = nativePolicy(binding).getOrThrow().profiles?.singleOrNull { it.id == id && it.allowed }
@@ -2118,8 +2118,9 @@ class CodexChatBackend(
         requireCurrentCodexThread(threadId)
         if (threadId !in created) return@runCatching emptyList()
         val pinned = if (binding != null || !client.usesRustRuntime()) binding else
-            RustCodexRuntime.existingBinding(application, client.runtimeIdForThread(threadId))
-                ?: return@runCatching emptyList()
+            RustCodexRuntime.existingBinding(application, checkNotNull(client.runtimeIdForThread(threadId)) {
+                "无法确认 Codex 会话所属运行环境。"
+            }) ?: return@runCatching emptyList()
         val values = linkedMapOf<String, NativeBackgroundTerminal>()
         val seen = mutableSetOf<String>()
         var cursor: String? = null
@@ -2149,7 +2150,9 @@ class CodexChatBackend(
 
     suspend fun terminateNativeBackgroundTerminal(threadId: String, terminal: NativeBackgroundTerminal): Result<Boolean> = runCatching {
         val binding = if (!client.usesRustRuntime()) null else
-            checkNotNull(RustCodexRuntime.existingBinding(application, client.runtimeIdForThread(threadId))) {
+            checkNotNull(RustCodexRuntime.existingBinding(application, checkNotNull(client.runtimeIdForThread(threadId)) {
+                "无法确认 Codex 会话所属运行环境。"
+            })) {
                 "当前 Codex 实例已退出。"
             }
         check(terminal.generation == binding?.generation) { "Codex 实例已重启，请重新查询后台终端。" }
@@ -2222,6 +2225,7 @@ class CodexChatBackend(
     suspend fun nativeChildren(parentId: String): Result<NativeChildInventory> = runCatching {
         requireCurrentCodexThread(parentId)
         if (parentId !in created) return@runCatching NativeChildInventory(emptyList(), false)
+        val binding = client.captureLocalBinding(parentId)
         val children = linkedMapOf<String, NativeChild>()
         var truncated = false
         for (archived in listOf(false, true)) {
@@ -2233,13 +2237,14 @@ class CodexChatBackend(
                     put("archived", archived)
                     put("sourceKinds", buildJsonArray { add(JsonPrimitive("subAgentThreadSpawn")) })
                     cursor?.let { put("cursor", it) }
-                }, timeoutMs = 10_000).getOrThrow().obj()
+                }, timeoutMs = 10_000, binding = binding).getOrThrow().obj()
                 requireCurrentCodexThread(parentId)
                 val page = result.a("data") ?: error("Invalid child thread list")
                 check(page.size <= 100) { "Unexpected child thread page size" }
                 for (thread in page.mapNotNull { it.obj() }) {
                     if (nativeParentId(thread) != parentId) continue
                     val child = conversationOf(thread, archived) ?: continue
+                    client.rememberThreadBinding(child.id, binding)
                     rememberNativeChild(child.id, parentId)
                     children[child.id] = NativeChild(child.id, child.title, child.subagentRole,
                         child.modelId.takeIf { it.isNotBlank() }, thread.o("status").str("type") ?: "unknown", archived)
@@ -2258,12 +2263,14 @@ class CodexChatBackend(
     suspend fun nativeChildHistory(parentId: String, childId: String): Result<NativeChildHistory> = runCatching {
         requireCurrentCodexThread(parentId)
         check(childId.isNotBlank() && childId != parentId)
+        val binding = client.captureLocalBinding(parentId)
         val thread = client.rpc("thread/read", buildJsonObject {
             put("threadId", childId)
-        }, timeoutMs = 10_000).getOrThrow().obj().o("thread")
+        }, timeoutMs = 10_000, binding = binding).getOrThrow().obj().o("thread")
         check(thread.str("id") == childId && nativeParentId(thread) == parentId) {
             "无法确认子 Agent 属于当前会话。"
         }
+        client.rememberThreadBinding(childId, binding)
         rememberNativeChild(childId, parentId)
         val turns = mutableListOf<JsonObject>()
         var cursor: String? = null
@@ -2277,7 +2284,7 @@ class CodexChatBackend(
                 put("itemsView", "full")
                 put("sortDirection", "desc")
                 cursor?.let { put("cursor", it) }
-            }, timeoutMs = 10_000).getOrThrow().obj()
+            }, timeoutMs = 10_000, binding = binding).getOrThrow().obj()
             val page = response.a("data") ?: error("Invalid child history")
             check(page.size <= 30)
             turns.addAll(page.mapNotNull { it.obj() })
@@ -2628,17 +2635,18 @@ class CodexChatBackend(
 
     /** Read all pages of the native status snapshot. A returned row is not proof of connection. */
     suspend fun mcpList(): Result<List<McpServer>> = runCatching {
-        val cfg = configuredMcpServers().getOrThrow()
+        val threadId = mcpThreadId()
+        val binding = client.captureLocalBinding(threadId)
+        val cfg = configuredMcpServers(binding).getOrThrow()
         val live = mutableMapOf<String, JsonObject>()
         val cursors = mutableSetOf<String>()
-        val threadId = mcpThreadId()
         var cursor: String? = null
         do {
             val page = client.rpc("mcpServerStatus/list", buildJsonObject {
                 put("detail", "toolsAndAuthOnly")
                 threadId?.let { put("threadId", it) }
                 cursor?.let { put("cursor", it) }
-            }, timeoutMs = 60_000).getOrThrow().obj() ?: error("Invalid MCP status response")
+            }, timeoutMs = 60_000, binding = binding).getOrThrow().obj() ?: error("Invalid MCP status response")
             val rows = page.a("data") ?: error("Missing MCP status data")
             rows.mapNotNull { it.obj() }.forEach { row ->
                 val name = row.str("name") ?: return@forEach
@@ -2665,13 +2673,15 @@ class CodexChatBackend(
 
     /** Start the Agent's own OAuth flow, not an application-owned MCP client. */
     suspend fun startMcpOAuth(name: String): Result<String> = runCatching {
-        val config = configuredMcpServers().getOrThrow()[name].obj()
+        val threadId = mcpThreadId()
+        val binding = client.captureLocalBinding(threadId)
+        val config = configuredMcpServers(binding).getOrThrow()[name].obj()
             ?: error("MCP server is not in the native configuration")
         check(!config.str("url").isNullOrBlank()) { "Only configured HTTP MCP servers can use OAuth" }
         val response = client.rpc("mcpServer/oauth/login", buildJsonObject {
             put("name", name)
-            mcpThreadId()?.let { put("threadId", it) }
-        }, timeoutMs = 60_000).getOrThrow().obj() ?: error("Invalid MCP authorization response")
+            threadId?.let { put("threadId", it) }
+        }, timeoutMs = 60_000, binding = binding).getOrThrow().obj() ?: error("Invalid MCP authorization response")
         val url = response.str("authorizationUrl") ?: response.str("authorization_url")
             ?: error("Codex did not return an authorization URL")
         val uri = java.net.URI(url)
@@ -2682,19 +2692,20 @@ class CodexChatBackend(
     }
 
     /** Names of the MCP servers in Codex's config. */
-    suspend fun configuredMcpServers(): Result<JsonObject> = runCatching {
-        client.rpc("config/read", buildJsonObject { put("includeLayers", false) }).getOrThrow().obj()
+    suspend fun configuredMcpServers(binding: RustCodexRuntime.Binding? = null): Result<JsonObject> = runCatching {
+        client.rpc("config/read", buildJsonObject { put("includeLayers", false) }, binding = binding).getOrThrow().obj()
             .o("config").o("mcp_servers") ?: JsonObject(emptyMap())
     }
 
     suspend fun mcpServerNames(): Result<Set<String>> = configuredMcpServers().map { it.keys }
 
     private suspend fun writeMcp(name: String, value: JsonElement): Result<Unit> = runCatching {
+        val binding = client.captureLocalBinding()
         client.rpc("config/batchWrite", buildJsonObject {
             put("edits", JsonArray(listOf(buildJsonObject { put("keyPath", "mcp_servers.$name"); put("value", value); put("mergeStrategy", "replace") })))
             put("reloadUserConfig", true)
-        }).getOrThrow()
-        client.rpc("config/mcpServer/reload").getOrThrow()
+        }, binding = binding).getOrThrow()
+        client.rpc("config/mcpServer/reload", binding = binding).getOrThrow()
         Unit
     }
 
@@ -3093,7 +3104,10 @@ class CodexChatBackend(
         val model = if (TITLE_MODEL in allModelIds) TITLE_MODEL else _selectedModelId.value
         backendScope.launch {
             // like Codex's own app: no MCP servers for the hidden thread (nothing to start, nothing it could call)
-            val mcp = mcpServerNames().getOrDefault(emptySet())
+            val binding = try { client.captureLocalBinding(threadId) } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { return@launch }
+            val mcp = configuredMcpServers(binding).getOrDefault(JsonObject(emptyMap())).keys
             val temp = client.rpc("thread/start", buildJsonObject {
                 if (model.isNotBlank()) put("model", model)
                 put("sandbox", "read-only")
@@ -3109,7 +3123,7 @@ class CodexChatBackend(
                 if (mcp.isNotEmpty()) put("config", buildJsonObject {
                     put("mcp_servers", buildJsonObject { mcp.forEach { name -> put(name, buildJsonObject { put("enabled", false) }) } })
                 })
-            }).getOrNull().obj().o("thread").str("id") ?: return@launch
+            }, binding = binding).getOrNull().obj().o("thread").str("id") ?: return@launch
             val done = kotlinx.coroutines.CompletableDeferred<String?>()
             titleRuns[temp] = done
             try {
@@ -3119,18 +3133,18 @@ class CodexChatBackend(
                     put("input", JsonArray(listOf(textInput(prompt))))
                     put("outputSchema", TITLE_SCHEMA)
                     if (model == TITLE_MODEL) put("effort", "low")
-                })
+                }, binding = binding)
                 if (started.isFailure) return@launch
                 val answer = kotlinx.coroutines.withTimeoutOrNull(90_000) { done.await() } ?: return@launch
                 val title = runCatching { CodexJson.parseToJsonElement(answer).obj().str("title") }.getOrNull()
                     ?.let { ai.antigem.data.remote.PromptExpansion.cleanTitle(it).trim().take(60) }
                     ?.takeIf { it.isNotBlank() } ?: return@launch
-                client.rpc("thread/name/set", buildJsonObject { put("threadId", threadId); put("name", title) })
+                client.rpc("thread/name/set", buildJsonObject { put("threadId", threadId); put("name", title) }, binding = binding)
                     .onSuccess { backendScope.launch(worker) { applyTitle(threadId, title) } }
             } finally {
                 titleRuns.remove(temp)
                 titleAnswers.remove(temp)
-                client.rpc("thread/unsubscribe", buildJsonObject { put("threadId", temp) })
+                client.rpc("thread/unsubscribe", buildJsonObject { put("threadId", temp) }, binding = binding)
             }
         }
     }
