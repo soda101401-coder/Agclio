@@ -249,24 +249,8 @@ paseo_config() {
   "$bridge" paseo-config "$team_home" "$@"
 }
 
-init_config() { paseo_config init "$port"; };
-try {
-  fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-} catch (e) {
-  if (e.code !== "EEXIST") throw e;
-}
-const actual = JSON.parse(fs.readFileSync(file, "utf8"));
-if (actual.daemon?.listen !== listen || actual.daemon?.relay?.enabled !== false || actual.features?.webUi?.enabled !== true) {
-  console.error("监听地址、Relay 或 Web UI 配置不符合独立本地模式；请检查 " + file);
-  process.exit(1);
-}
-JS
-}
-
-has_password() { paseo_config has-password; } catch {}
-process.exit(ok ? 0 : 1);
-JS
-}
+init_config() { paseo_config init "$port"; }
+has_password() { paseo_config has-password; }
 
 daemon_running() {
   run_paseo daemon status --home "$team_home" 2>/dev/null | grep -Fxq 'localDaemon: running'
@@ -479,15 +463,6 @@ cmd_providers() {
     info "  作用：绕过 Paseo 的 /usr/bin/which 与 2 秒 --version 探测（手机冷启动常超 2s）"
   fi
 }
-fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + "\n");
-console.log("已写入 " + n + " 条路径覆盖 → agents.providers.<id>.command");
-JS
-    info "执行 paseo-team start 后生效"
-  else
-    info "未写入。加 --write 可固定写入 agents.providers.<id>.command"
-    info "  作用：绕过 Paseo 的 /usr/bin/which 与 2 秒 --version 探测（手机冷启动常超 2s）"
-  fi
-}
 
 cmd_profiles() {
   init_config
@@ -499,33 +474,6 @@ cmd_profiles() {
   [[ $# -eq 2 && -f "$2" ]] || fail "请指定 JSON 文件：paseo-team profiles --write 文件.json"
   if daemon_running; then fail "导入岗位前请先 paseo-team stop"; fi
   paseo_config profiles "$2"
-}
-JS
-    info "导入岗位：paseo-team profiles --write /path/to/profiles.json（JSON 数组，模型须真实存在）"
-    return
-  fi
-  [[ $# -eq 2 && -f "$2" ]] || fail "请指定 JSON 文件：paseo-team profiles --write 文件.json"
-  if daemon_running; then fail "导入岗位前请先 paseo-team stop"; fi
-  node - "$team_home/config.json" "$2" <<\JS
-const fs = require("node:fs");
-const [file, source] = process.argv.slice(2);
-const data = JSON.parse(fs.readFileSync(source, "utf8"));
-if (!Array.isArray(data) || !data.length || data.length > 100) throw Error("Expected a nonempty JSON array (max 100)");
-const config = JSON.parse(fs.readFileSync(file, "utf8"));
-const existing = config.daemon?.agentProfiles || [];
-const used = new Set(existing.map(p=>p.id));
-for (const p of data) {
- if (!p || typeof p !== "object" || !["id", "name", "provider"].every(k=>typeof p[k]==="string" && p[k].trim()) || used.has(p.id)) throw Error("Invalid/duplicate profile: " + p?.id);
- if (p.model !== undefined && typeof p.model !== "string") throw Error("model must be a string");
- used.add(p.id);
-}
-config.daemon = config.daemon || {};
-config.daemon.agentProfiles = existing.concat(data);
-const tmp = file + "." + process.pid + ".tmp";
-fs.writeFileSync(tmp, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
-fs.renameSync(tmp, file);
-console.log("已添加岗位数：" + data.length);
-JS
 }
 
 cmd_patch_terminal() {
