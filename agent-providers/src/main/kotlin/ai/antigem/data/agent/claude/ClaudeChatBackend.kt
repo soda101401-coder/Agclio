@@ -520,6 +520,12 @@ class ClaudeChatBackend(
     }
 
     /** The bridge lists the chat (its transcript exists); a chat only known locally has not been written yet. */
+    fun nativeRuntimeId(id: String): String? = if (AuthPreferences.isRemoteEndpoint()) null else
+        runCatching { ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(application, id) }.getOrNull()
+
+    fun requiresNativeAccount(id: String): Boolean = !AuthPreferences.isRemoteEndpoint() &&
+        (nativeRuntimeId(id) != null || isOnDisk(id))
+
     private fun isOnDisk(id: String) =
         _conversations.value.any { it.id == id } && synchronized(localConversations) { id !in localConversations }
 
@@ -1748,6 +1754,9 @@ class ClaudeChatBackend(
     }
 
     private fun detachLocked() {
+        _rateLimits.value = emptyMap()
+        supersededLimits = null
+        _needsLogin.value = false
         contextReceipts.clear()
         socketJob?.cancel()
         socketJob = null
@@ -1793,7 +1802,7 @@ class ClaudeChatBackend(
         _pendingPermissions.value = transcript.pendingList().filter { it.toolName != "AskUserQuestion" }
         _cacheInfo.value = transcript.cacheInfo
         // identity check: each rate-limit event builds a new map, so only the dropped one stays hidden
-        if (transcript.rateLimits.isNotEmpty() && transcript.rateLimits !== supersededLimits) _rateLimits.value = transcript.rateLimits
+        _rateLimits.value = transcript.rateLimits.takeUnless { it === supersededLimits }.orEmpty()
         if (transcript.sessionCostUsd > 0) _sessionCost.value = transcript.sessionCostUsd
         _needsLogin.value = transcript.needsLogin
         transcript.sessionModel?.let { _activeModel.value = it }
