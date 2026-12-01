@@ -98,6 +98,7 @@ object GlobalContext {
 
     private fun saveEntries(list: List<Entry>) {
         _entries.value = list
+        val preferences = sp ?: return
         val arr = JSONArray()
         list.forEach { e ->
             arr.put(
@@ -105,7 +106,7 @@ object GlobalContext {
                     .put("everyMessage", e.everyMessage).put("nativeOnly", e.nativeOnly)
             )
         }
-        sp?.edit()?.putString("entries", arr.toString())?.apply()
+        preferences.edit().putString("entries", arr.toString()).apply()
     }
 
     // ------------------------------------------------------------------ the built-in text
@@ -241,9 +242,10 @@ object GlobalContext {
     }
 
     private fun persistSent() {
+        val preferences = sp ?: return
         val o = JSONObject()
         synchronized(sent) { sent.forEach { (k, v) -> o.put(k, v) } }
-        sp?.edit()?.putString("sent", o.toString())?.apply()
+        preferences.edit().putString("sent", o.toString()).apply()
     }
 
 }

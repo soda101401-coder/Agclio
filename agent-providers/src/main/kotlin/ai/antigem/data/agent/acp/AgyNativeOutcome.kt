@@ -32,7 +32,7 @@ internal data class AgyNativeOutcome(val kind: AgyFailureKind, val code: String?
 
 internal object AgyNativeOutcomeReader {
     private val duration = Regex("""(\d+(?:\.\d+)?)(ns|us|µs|μs|ms|h|m|s)""")
-    private val resetClause = Regex("""\bResets in ((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?![\w.])""")
+    private val resetClause = Regex("""\bResets in ((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?!\w|\.\d)""")
     private val resetStamp = Regex("""\bquotaResetTimeStamp:([^\s\]]+)""")
     private val quotaReason = Regex("""\breason:\s*QUOTA_EXHAUSTED\b""")
     private fun goSeconds(value: String): Long? {
