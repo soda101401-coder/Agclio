@@ -146,7 +146,7 @@ class AgyChatService {
             "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_AUTO
             "CASCADE_COMMANDS_AUTO_EXECUTION_OFF" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_OFF
             "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX
-            else -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_EAGER
+            else -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED
         }
 
         val mediaItems = media.map { m ->
@@ -174,7 +174,7 @@ class AgyChatService {
                         run_command = RunCommandToolConfig(
                             auto_command_config = AutoCommandConfig(
                                 auto_execution_policy = autoPolicyVal
-                            )
+                            ).takeUnless { autoPolicyVal == CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED }
                         ),
                         notify_user = NotifyUserConfig()
                     ),
