@@ -54,7 +54,8 @@ fun AttachmentSelectorBottomSheet(
     showCamera: Boolean = true,
     showWorkspace: Boolean = true,
     onOpenCodexGoal: (() -> Unit)? = null,
-    onOpenCodexBackgroundTerminals: (() -> Unit)? = null
+    onOpenCodexBackgroundTerminals: (() -> Unit)? = null,
+    bottomOffset: androidx.compose.ui.unit.Dp = 76.dp
 ) {
     val reducedMotion = AntiGemDesign.reducedMotion
     val menuPadding = AntiGemDesign.spacing.sm
@@ -94,7 +95,7 @@ fun AttachmentSelectorBottomSheet(
         ApplyPlainPopoverWindow(
             gravity = Gravity.BOTTOM or Gravity.START,
             xOffsetDp = 8.dp,
-            yOffsetDp = 76.dp
+            yOffsetDp = bottomOffset
         )
         // Animate the padded parent, so the surface and its shadow share one layer.
         Box(
