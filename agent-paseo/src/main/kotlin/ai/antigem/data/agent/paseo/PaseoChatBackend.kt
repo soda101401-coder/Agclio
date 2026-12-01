@@ -615,6 +615,22 @@ class PaseoChatBackend(
             .also { _toolsInjected.value = it }
     }
 
+    /** New root agents use the selected local execution environment. Child agents
+     * continue to use the parent daemon, and manual connections are explicit. */
+    private fun requireNewAgentRuntime(connection: PaseoLocalDaemonAccess.Connection) {
+        if (_connectionConfig.value.mode != PaseoConnectionMode.AUTO) return
+        check(connection.discoveredLocally) { "Paseo 本机 Daemon 归属未确认。" }
+        val owner = connection.linuxRuntime?.let { selection ->
+            val distro = checkNotNull(RuntimeEnvironments.independentDistro(selection)) {
+                "Paseo 原有 Linux 环境不可识别。"
+            }
+            RuntimeEnvironments.independentLinux(app, distro)
+        } ?: RuntimeEnvironments.appRuntime(app)
+        check(owner.identity == RuntimeEnvironments.current(app).identity) {
+            "Paseo Daemon 尚未连接所选运行环境；不会在其他环境创建新任务。"
+        }
+    }
+
     suspend fun createAgent(
         title: String,
         cwd: String,
@@ -635,8 +651,13 @@ class PaseoChatBackend(
             require(!requestedWorkspaceId.isNullOrBlank()) { "请为 Paseo 子 Agent 选择工作区。" }
         }
         val serverId = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
+        val connection = checkNotNull(client.activeConnection) { "Paseo 连接未确认。" }
+        if (parentId == null) requireNewAgentRuntime(connection)
         val resolvedWorkspace = resolveWorkspace(cwd, requestedWorkspaceId)
-        check(client.connected && client.serverId == serverId) { "Paseo 连接已变化，请重新选择工作区。" }
+        check(client.connected && client.serverId == serverId && client.activeConnection == connection) {
+            "Paseo 连接已变化，请重新选择工作区。"
+        }
+        if (parentId == null) requireNewAgentRuntime(connection)
         val actualCwd = resolvedWorkspace.workspaceDirectory.takeIf(String::isNotBlank)
             ?: resolvedWorkspace.projectRootPath.takeIf(String::isNotBlank)
             ?: throw IllegalStateException("Paseo Daemon 没有可用工作区，请先在 Paseo 中添加工作区。")
@@ -775,6 +796,9 @@ class PaseoChatBackend(
     ) {
         val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
         if (text.isBlank() && attachments.isEmpty()) return
+        val originServer = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
+        val originConnection = checkNotNull(client.activeConnection) { "Paseo 连接未确认。" }
+        if (conv.id.startsWith("paseo-draft:")) requireNewAgentRuntime(originConnection)
         if (conv.id.startsWith("paseo-draft:") && paseoAgentKind(conv.paseoProvider)?.let(::teamProviderId) != null) {
             require(conv.modelId.isNotBlank()) { "请先选择 Paseo 服务支持的模型。" }
         }
@@ -787,7 +811,7 @@ class PaseoChatBackend(
             id = UUID.randomUUID().toString(),
             conversationId = conv.id,
             text = text,
-            serverId = client.serverId,
+            serverId = originServer,
             attachments = attachments
         )
         _submissions.update { it + (submission.id to submission) }
@@ -795,9 +819,16 @@ class PaseoChatBackend(
             var agentId = conv.id
             try {
                 _error.value = null
-                val server = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
+                val server = originServer
+                fun requireOrigin() {
+                    check(client.connected && client.serverId == server && client.activeConnection == originConnection) {
+                        "Paseo 连接已切换，请重新发送。"
+                    }
+                    if (conv.id.startsWith("paseo-draft:")) requireNewAgentRuntime(originConnection)
+                }
+                requireOrigin()
                 val uploaded = files.map { uploadAttachment(it, server) }
-                check(client.connected && client.serverId == server) { "Paseo 连接已切换，请重新发送。" }
+                requireOrigin()
                 // Do not change native slash commands or active-turn steering.
                 val context = if (activeTurnBehavior == null && text.isNotBlank() && !text.trimStart().startsWith("/"))
                     prepareContext?.invoke(server, conv.id) else null
@@ -814,6 +845,7 @@ class PaseoChatBackend(
                     val profile = selection.profileId?.let { id -> _profiles.value.firstOrNull {
                         it.id == id && it.provider == conv.paseoProvider && it.model.orEmpty() == conv.modelId
                     } }
+                    requireOrigin()
                     createAgent(
                         title = "Paseo Agent",
                         cwd = conv.workspaceUri.removePrefix("file://"),
@@ -837,6 +869,7 @@ class PaseoChatBackend(
                         }
                     )
                 } else {
+                    requireOrigin()
                     val response = client.sendPrompt(agentId, wireText, messageId = submission.id, activeTurnBehavior = activeTurnBehavior, images = images, attachments = uploaded)
                     val payload = response.optJSONObject("payload") ?: response
                     check(payload.optBoolean("accepted", false)) {
