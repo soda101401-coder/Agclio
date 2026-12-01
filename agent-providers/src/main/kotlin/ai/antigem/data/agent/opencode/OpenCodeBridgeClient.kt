@@ -380,27 +380,24 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             connection)
     }
 
-    /** Pin the full catalogue query to one authenticated generation, including cold start. */
-    internal suspend fun catalogLocation(sessionId: String? = null): McpLocation = withContext(Dispatchers.IO) {
-        if (!usesRustRuntime()) return@withContext mcpLocation(null)
-        val context = nativeContext()
-        val owner = sessionRuntimeId(sessionId)
-        check(sessionId == null || owner != null) { "OpenCode 会话所属运行环境尚未确认。" }
-        val binding = if (owner == null) nativeSession()
-            else RustOpenCodeRuntime.bindForRuntime(context, owner)
-        McpLocation(null, binding.host.baseUrl, true, binding.runtimeId, binding)
-    }
-
-    /** A catalog query must pin its receiving server before reading any of its endpoints. */
-    internal suspend fun catalogLocation(runtimeId: String?): McpLocation = withContext(Dispatchers.IO) {
-        if (!usesRustRuntime()) {
-            check(runtimeId == null) { "OpenCode 连接已切换。" }
-            return@withContext mcpLocation(null)
+    /** Pin the full catalogue query to one authenticated generation, including cold start.
+     * A caller may capture the selected runtime before scheduling the read. */
+    internal suspend fun catalogLocation(sessionId: String? = null, expectedRuntimeId: String? = null): McpLocation =
+        withContext(Dispatchers.IO) {
+            if (!usesRustRuntime()) {
+                check(expectedRuntimeId == null) { "OpenCode 连接已切换。" }
+                return@withContext mcpLocation(null)
+            }
+            val context = nativeContext()
+            val owner = sessionRuntimeId(sessionId)
+            check(sessionId == null || owner != null) { "OpenCode 会话所属运行环境尚未确认。" }
+            check(owner == null || expectedRuntimeId == null || owner == expectedRuntimeId) {
+                "OpenCode 会话所属运行环境已变化。"
+            }
+            val id = owner ?: expectedRuntimeId ?: ai.antigem.data.local.RuntimeEnvironments.current(context).id
+            val binding = RustOpenCodeRuntime.bindForRuntime(context, id)
+            McpLocation(null, binding.host.baseUrl, true, binding.runtimeId, binding)
         }
-        val id = checkNotNull(runtimeId) { "无法确认 OpenCode 运行环境。" }
-        val connection = RustOpenCodeRuntime.bindForRuntime(nativeContext(), id)
-        McpLocation(null, connection.host.baseUrl, true, connection.runtimeId, connection)
-    }
 
     internal suspend fun verifyLocation(location: McpLocation) = checkLocation(location, requireRunning = true)
 
