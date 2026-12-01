@@ -11,7 +11,7 @@ import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import org.json.JSONObject
 
-/** LocalServerManager serializes preview ownership with Go and runtime changes. */
+/** Launch AGY Hub in the selected runtime using the Rust host. */
 internal object RustAgyHubRuntime {
 
     class Plan(
@@ -147,7 +147,7 @@ internal object RustAgyHubRuntime {
                     RuntimeEnvironments.resolveManagedCli(runtime, "agy") ?: configured
                 else configured
             }
-        is RuntimeEnvironment.IndependentLinux -> RuntimeEnvironments.resolveManagedCli(runtime, "agy") ?: "agy"
+        is RuntimeEnvironment.IndependentLinux -> "agy"
         else -> error("Unsupported Rust Hub execution environment")
     }
 
@@ -171,7 +171,7 @@ internal object RustAgyHubRuntime {
     fun plan(context: Context, runtime: RuntimeEnvironment, name: String, port: Int): Plan {
         require(port in 1..65535)
         if (runtime is RuntimeEnvironment.IndependentLinux) return linuxPlan(context, runtime, name, port)
-        check(runtime is RuntimeEnvironment.Termux && runtime.isInstalled)
+        check(runtime is RuntimeEnvironment.Termux)
         val lease = LinuxEnvironmentLease.useTermux(context)
         try {
             val resolveStart = SystemClock.elapsedRealtime()
@@ -280,7 +280,6 @@ internal object RustAgyHubRuntime {
                 "--add-dir=$home/.antigem/memory")
             val launch = runtime.plan(RuntimeLaunchRequest(args, home, env))
             val hostArgv = listOf(launch.executable) + launch.args.drop(1)
-            check(hostArgv.count { it == guestImage } == 1) { "Guest executor plan does not contain Hub image" }
             val executor = checkNotNull(runtime.executorSelection().executor).id
             val cliResolveMs = SystemClock.elapsedRealtime() - resolveStart
             val guest = Guest(context.applicationContext, runtime.distro, source, executor, lease)

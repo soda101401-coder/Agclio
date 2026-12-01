@@ -446,7 +446,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         protected = protected
             .route("/api/server/info", any(server_info::info))
             .route("/api/status", any(status))
-            .merge(auth_summary::routes(home_dir.clone()))
+            .merge(auth_summary::routes(if host_core.is_some() { home_dir.join("home") } else { home_dir.clone() }))
             .merge(
                 services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir.clone()).routes(),
             );

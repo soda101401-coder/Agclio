@@ -209,9 +209,6 @@ impl Host {
             return Err(io::Error::other("Unexpected native Hub HOME"));
         }
         let account_scope = AccountScope::new(account_home.clone())?;
-        if guest_paths.is_some() && plan.argv.iter().filter(|arg| arg.as_str() == GUEST_IMAGE).count() != 1 {
-            return Err(io::Error::other("Missing prepared guest image in runtime plan"));
-        }
         if plan.argv.iter().filter(|arg| arg.as_str() == "--hub").count() != 1
             || plan.argv.iter().filter(|arg| arg.starts_with("--hub-port=")).count() != 1
             || !plan.argv.contains(&format!("--hub-port={}", plan.port)) {

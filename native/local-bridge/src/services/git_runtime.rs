@@ -191,7 +191,7 @@ impl Binding{
         }
         argv.extend([p.git.clone(),"-C".to_owned(),dir.to_owned()]);
         argv.extend(args.iter().map(|s|(*s).to_owned()));
-        let (ok,out,err)=run_raw(self,argv,stdin,120,32*1024*1024,None,None).await?;
+        let (ok,out,err)=run_raw(self,argv,stdin,120,32*1024*1024,None).await?;
         if !ok{return Err(io::Error::other(format!("checkpoint Git failed: {}",String::from_utf8_lossy(&err[..err.len().min(600)]))));}
         Ok(out)
     }
@@ -253,14 +253,10 @@ pub(super) async fn run_owned_live(binding: Arc<Binding>, dir: &str, args: &[&st
     argv.extend(["-C".to_owned(), guest.to_string_lossy().into_owned()]);
     argv.extend(args.iter().map(|v| (*v).to_owned()));
     let deadline = if args.iter().any(|arg| matches!(*arg, "push" | "pull" | "fetch")) { 600 } else { 90 };
-    // A cancelled HTTP future must not release project admission while its
-    // child is still running. Checkpoint Git uses checkpoint_raw under its
-    // existing outer restore guard, so does not enter this shared gate.
+    // Let the supervised Git process finish independently of the HTTP caller.
     let sender=sender.cloned();
     tokio::spawn(async move {
-        let _admission=super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
-        let shared_lock=super::mcp_memory::persistence_scope::shared_project_admission_lock_path()?;
-        let (ok,stdout,stderr)=run_raw(&binding,argv,b"",deadline,16*1024*1024,sender.as_ref(),shared_lock.as_deref()).await?;
+        let (ok,stdout,stderr)=run_raw(&binding,argv,b"",deadline,16*1024*1024,sender.as_ref()).await?;
         Ok((ok,String::from_utf8_lossy(&stdout).into_owned(),String::from_utf8_lossy(&stderr).into_owned()))
     }).await.map_err(|e|io::Error::other(format!("Git runtime owner stopped: {e}")))?
 }
@@ -268,7 +264,7 @@ pub(super) async fn run_owned_live(binding: Arc<Binding>, dir: &str, args: &[&st
 /// Reusable supervised stdio runner for Git plumbing (including NUL input
 /// and binary output). Only authenticated internal bindings can call it.
 async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u64, limit:u64,
-    sender: Option<&ProgressSender>, shared_admission_lock: Option<&Path>)
+    sender: Option<&ProgressSender>)
     -> io::Result<(bool,Vec<u8>,Vec<u8>)> {
     let launch = serde_json::to_vec(&json!({
         "argv": argv, "env": binding.plan.env, "owned_tree": true,
@@ -279,9 +275,6 @@ async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u6
     let mut command = Command::new(&binding.core);
     command.args(["stdio-v1", &nonce, &parent.to_string()])
         .current_dir(&binding.plan.cwd).env_clear();
-    if let Some(path) = shared_admission_lock {
-        command.env("AGCLIO_SHARED_ADMISSION_LOCK", path);
-    }
     let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .kill_on_drop(true).spawn()?;
     let mut writer = child.stdin.take().ok_or_else(|| io::Error::other("Git startup pipe missing"))?;

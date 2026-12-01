@@ -4,7 +4,7 @@
 use super::SharedStoreState;
 use axum::http::HeaderMap;
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
@@ -26,7 +26,9 @@ fn resolve_home(base: &Path, id: &str) -> io::Result<PathBuf> {
     let root = base.canonicalize()?;
     if id == "termux" {
         let candidate = root.join("home");
-        return Ok(if candidate.is_dir() { candidate } else { root });
+        return if candidate.is_dir() { Ok(candidate) } else {
+            Err(io::Error::new(io::ErrorKind::NotFound, "Termux HOME not installed"))
+        };
     }
     if !distro(id) {
         return Err(invalid("invalid persistence environment"));
@@ -35,16 +37,8 @@ fn resolve_home(base: &Path, id: &str) -> io::Result<PathBuf> {
     if path.is_dir() {
         Ok(path)
     } else {
-        Ok(root)
+        Err(io::Error::new(io::ErrorKind::NotFound, "Requested Linux HOME not installed"))
     }
-}
-
-pub(in crate::services) fn acquire_shared_project_use() -> io::Result<Option<fs::File>> {
-    Ok(None)
-}
-
-pub(in crate::services) fn shared_project_admission_lock_path() -> io::Result<Option<PathBuf>> {
-    Ok(None)
 }
 
 pub(in crate::services) fn with_memory_scope<T>(
@@ -72,9 +66,10 @@ pub(in crate::services) fn with_scope<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
-    fn resolves_termux_and_distro_or_falls_back_to_host_home() {
+    fn resolves_only_the_requested_installed_environment() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
         let termux = root.join("home");
@@ -84,7 +79,7 @@ mod tests {
         let guest = root.join("linux-runtimes/agclio-test/rootfs/root");
         fs::create_dir_all(&guest).unwrap();
         assert_eq!(resolve_home(&root, "agclio-test").unwrap(), guest);
-        assert_eq!(resolve_home(&root, "agclio-missing").unwrap(), root);
+        assert_eq!(resolve_home(&root, "agclio-missing").unwrap_err().kind(), io::ErrorKind::NotFound);
         assert!(resolve_home(&root, "../escape").is_err());
     }
 }
