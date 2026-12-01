@@ -320,9 +320,19 @@ do_install() {
     info "已安装 $target，复用现有目录"
   else
     [[ ! -e "$dest" && ! -L "$dest" ]] || fail "$dest 已有未完成目录，拒绝覆盖。请先检查并手工处理。"
-    install_stage="$(mktemp -d "$root/runtimes/.stage-$target.XXXXXXXX")"
-    stage="$install_stage"
-    node - "$stage/package.json" "$target" "$pty_version" <<\JS
+    if [[ -n "${PASEO_TEAM_IMPORT_DIR:-}" ]]; then
+      # Android already copied and verified the complete dependency tree.
+      # Only consume a private, unpublished candidate in this service root.
+      stage="$PASEO_TEAM_IMPORT_DIR"
+      [[ "$(dirname "$stage")" == "$root/runtimes" && "$(basename "$stage")" =~ ^\.restore-[a-f0-9-]{36}$ &&
+         -d "$stage" && ! -L "$stage" && -f "$stage/package-lock.json" && -f "$stage/.verified-install" ]] ||
+        fail "非法或不完整的 Paseo 导入候选目录"
+      install_stage="$stage"
+      info "验证软件仓库中的完整 Paseo $target 发行包"
+    else
+      install_stage="$(mktemp -d "$root/runtimes/.stage-$target.XXXXXXXX")"
+      stage="$install_stage"
+      node - "$stage/package.json" "$target" "$pty_version" <<\JS
 const fs = require("node:fs");
 const [file, version, ptyVersion] = process.argv.slice(2);
 const manifest = { name: "antigem-paseo-runtime", private: true, version: "1.0.0", dependencies: { "@getpaseo/cli": version } };
@@ -334,6 +344,7 @@ fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600 }
 JS
     info "安装 Paseo $target → 临时独立目录"
     npm install --prefix "$stage" --no-audit --no-fund || { local npm_rc=$?; printf 'npm 安装失败（exit=%s），旧运行时未更改；请检查原始 npm 错误\n' "$npm_rc" >&2; exit "$npm_rc"; }
+    fi
     runtime="$stage"
     paseo="$runtime/node_modules/@getpaseo/cli/bin/paseo"
     core_check "$target" || fail "核心模块检查失败，旧运行时未更改"
