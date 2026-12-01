@@ -136,7 +136,8 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, installed: List<Linu
     report?.let { (backend, value) ->
         Text(selected.title + " · " + backend + " · " + value.configuration.name)
         val checks = listOf("Android A" to value.systemA, "Android AAAA" to value.systemAAAA,
-            "Guest DNS" to value.guestDns, "HTTPS" to value.https)
+            "Guest DNS" to value.guestDns, "HTTPS" to value.https,
+            "OpenAI OAuth" to value.openAiAuth, "Google OAuth" to value.googleAuth)
         for ((name, observation) in checks) {
             Text(name + " · " + observation.status.name + " · " + observation.detail,
                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)

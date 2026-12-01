@@ -20,7 +20,8 @@ enum class LinuxNetworkCheck { PASSED, FAILED, NO_DATA, MISSING, SKIPPED, STALE,
 data class LinuxNetworkObservation(val status: LinuxNetworkCheck, val detail: String = "", val rcode: Int? = null) : java.io.Serializable
 data class LinuxNetworkReport(val configuration: LinuxDnsConfiguration, val network: LinuxNetworkSnapshot,
     val systemA: LinuxNetworkObservation, val systemAAAA: LinuxNetworkObservation,
-    val guestDns: LinuxNetworkObservation, val https: LinuxNetworkObservation) : java.io.Serializable
+    val guestDns: LinuxNetworkObservation, val https: LinuxNetworkObservation,
+    val openAiAuth: LinuxNetworkObservation = https, val googleAuth: LinuxNetworkObservation = https) : java.io.Serializable
 
 /** Explicit diagnostics, not a DNS forwarding service. Never issue raw port-53
  * requests from the Android side; use the current default system resolver. */
@@ -89,6 +90,36 @@ internal object LinuxNetworkDiagnostics {
             printf '%s\n' 'agclio-network=ready'
     """.trimIndent()
 
+    internal enum class AuthEndpoint(val url: String) {
+        OPENAI("https://auth.openai.com/oauth/token"),
+        GOOGLE("https://oauth2.googleapis.com/token")
+    }
+
+    /** Deliberately empty request; never read or submit an actual authorization code,
+     * access token, refresh token, cookies, or the endpoint response body. */
+    internal fun authProbeScript(endpoint: AuthEndpoint): String = """
+        command -v curl >/dev/null 2>&1 || { printf '%s\n' 'agclio-network=missing'; exit 127; }
+        curl -q -s --no-insecure --no-proxy-insecure --proto '=https' --connect-timeout 5 --max-time 12 \
+            --request POST --data '' -o /dev/null -w 'HTTP %{http_code} · CONNECT %{http_connect} · TLS %{ssl_verify_result}\n' '${endpoint.url}'
+        status=$?
+        printf 'curl exit=%s\n' "${'"
+        [ "$status" -eq 0 ] || exit "$status"
+        printf '%s\n' 'agclio-network=ready'
+    """.trimIndent()
+
+    internal fun guestResult(exit: Int, output: String): LinuxNetworkObservation = when {}status"
+        [ "${'" -eq 0 ] || exit "$status"
+        printf '%s\n' 'agclio-network=ready'
+    """.trimIndent()
+
+    internal fun guestResult(exit: Int, output: String): LinuxNetworkObservation = when {}status" -eq 0 ] || exit "${'"
+        printf '%s\n' 'agclio-network=ready'
+    """.trimIndent()
+
+    internal fun guestResult(exit: Int, output: String): LinuxNetworkObservation = when {}status"
+        printf '%s\n' 'agclio-network=ready'
+    """.trimIndent()
+
     internal fun guestResult(exit: Int, output: String): LinuxNetworkObservation = when {
         output.lineSequence().any { it == "agclio-network=missing" } && exit == 127 ->
             LinuxNetworkObservation(LinuxNetworkCheck.MISSING, "Required guest tool unavailable")
@@ -133,10 +164,14 @@ internal object LinuxNetworkDiagnostics {
             val resolution = if (direct) guest(guestDnsScript) else reason
             // Require the actual transport in automatic mode. A missing proxy
             // must not cause this diagnostic to fall back to prohibited raw DNS.
-            val https = if (systemHttps) guest("test -n \"\$HTTPS_PROXY\" || { echo \"Android HTTPS transport unavailable\"; exit 1; };\n" + httpsScript)
-                else guest(httpsScript)
+            suspend fun httpsProbe(script: String): LinuxNetworkObservation =
+                if (systemHttps) guest("test -n \"\$HTTPS_PROXY\" || { echo \"Android HTTPS transport unavailable\"; exit 1; };\n" + script)
+                else guest(script)
+            val https = httpsProbe(httpsScript)
+            val openAi = httpsProbe(authProbeScript(AuthEndpoint.OPENAI))
+            val google = httpsProbe(authProbeScript(AuthEndpoint.GOOGLE))
             if (!LinuxGuestDns.isCurrent(target)) LinuxNetworkReport(state.configuration, state.network,
-                stale, stale, stale, stale)
-            else LinuxNetworkReport(state.configuration, state.network, a, aaaa, resolution, https)
+                stale, stale, stale, stale, stale, stale)
+            else LinuxNetworkReport(state.configuration, state.network, a, aaaa, resolution, https, openAi, google)
         }
 }

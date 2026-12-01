@@ -301,5 +301,5 @@ object RuntimeHostClient {
             putString("operation", operation)
             putStringArrayList("servers", servers?.let { ArrayList(it) })
             putString("policy", policy?.name)
-        }, if (operation == "inspect") 90 else 20)
+        }, if (operation == "inspect") 120 else 20)
 }

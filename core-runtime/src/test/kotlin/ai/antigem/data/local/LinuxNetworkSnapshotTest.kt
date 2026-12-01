@@ -41,6 +41,17 @@ class LinuxNetworkSnapshotTest {
         }
     }
 
+    @Test fun authProbesAreEmptyPostRequestsToFixedEndpoints() {
+        for (endpoint in LinuxNetworkDiagnostics.AuthEndpoint.entries) {
+            val script = LinuxNetworkDiagnostics.authProbeScript(endpoint)
+            assertTrue(script.contains(endpoint.url))
+            assertTrue(script.contains("--request POST --data ''"))
+            assertTrue(script.contains("-o /dev/null"))
+            assertTrue(script.contains("--no-insecure"))
+            assertTrue(script.contains("curl exit="))
+        }
+    }
+
     @Test fun systemResponsesAndGuestMarkersAreDistinct() {
         assertEquals(LinuxNetworkCheck.PASSED, LinuxNetworkDiagnostics.classify(listOf("192.0.2.1"), 0).status)
         assertEquals(LinuxNetworkCheck.NO_DATA, LinuxNetworkDiagnostics.classify(emptyList(), 0).status)
