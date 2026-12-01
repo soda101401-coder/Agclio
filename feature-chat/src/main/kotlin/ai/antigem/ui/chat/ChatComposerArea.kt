@@ -931,7 +931,7 @@ internal fun ChatComposerArea(
                                     val label = when (profile.id.removePrefix(":").lowercase()) {
                                         "read-only" -> "只读"
                                         "default", "workspace-write" -> "默认"
-                                        "full-access", "danger-full-access" -> "完全授权"
+                                        "full-access", "danger-full-access" -> "全访问"
                                         else -> profile.id
                                     }
                                     ComposerPermissionOption(
@@ -1099,7 +1099,12 @@ internal fun ChatComposerArea(
                                 Triple("全机", off, allow),
                                 Triple("Turbo", eager, allow)
                             )
-                            permissionTitle = if (project != null) "权限" else "权限 · 全局"
+                            val customPreset = !inherited && presets.none { (_, auto, file) -> command == auto && fileAccess == file }
+                            permissionTitle = if (project != null) {
+                                if (customPreset) "权限 · 自定义" else "权限"
+                            } else {
+                                if (customPreset) "权限 · 全局自定义" else "权限 · 全局"
+                            }
                             permissionOptions = if (global == null) emptyList() else buildList {
                                 project?.let { p ->
                                     add(ComposerPermissionOption("inherit", "继承", inherited) { manager.setProjectInheritGlobal(p) })
