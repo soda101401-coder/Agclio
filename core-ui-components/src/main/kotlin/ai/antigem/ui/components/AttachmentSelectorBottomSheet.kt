@@ -7,6 +7,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import ai.antigem.ui.designsystem.ApplyPlainPopoverWindow
+import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,7 +61,7 @@ fun AttachmentSelectorBottomSheet(
     showWorkspace: Boolean = true,
     onOpenCodexGoal: (() -> Unit)? = null,
     onOpenCodexBackgroundTerminals: (() -> Unit)? = null,
-    bottomOffset: androidx.compose.ui.unit.Dp = 76.dp
+    anchor: IntRect? = null
 ) {
     val reducedMotion = AntiGemDesign.reducedMotion
     val menuPadding = AntiGemDesign.spacing.sm
@@ -85,31 +91,20 @@ fun AttachmentSelectorBottomSheet(
         }
     }
 
-    Dialog(
-        onDismissRequest = { close() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
-        )
-    ) {
-        ApplyPlainPopoverWindow(
-            gravity = Gravity.BOTTOM or Gravity.START,
-            xOffsetDp = 8.dp,
-            yOffsetDp = bottomOffset
-        )
-        // Animate the padded parent, so the surface and its shadow share one layer.
+    val menu: @Composable () -> Unit = {
         Box(
             Modifier.graphicsLayer {
                 val progress = visibility.value
                 alpha = progress
                 translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
-            }.padding(menuPadding)
+            }
         ) {
             DsFloatingPopover(
                 modifier = Modifier.widthIn(min = minOf(132.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max),
                 contentPadding = PaddingValues(horizontal = AntiGemDesign.spacing.xs, vertical = AntiGemDesign.spacing.xs),
                 backdrop = true
             ) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (showCamera) AttachmentAction(stringResource(R.string.agclio_attachment_menu_camera), DsRoundedIcons.Camera, afterClose == null) { close { onTakePhoto() } }
                 AttachmentAction(stringResource(R.string.agclio_attachment_menu_gallery), DsRoundedIcons.Image, afterClose == null) { close { onPickImage() } }
                 AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
@@ -138,7 +133,22 @@ fun AttachmentSelectorBottomSheet(
                         close { onOpenNativeCli() }
                     }
                 }
+                }
             }
+        }
+    }
+    if (anchor != null) {
+        DsButtonAnchoredPopup(anchor, onDismissRequest = { close() }, horizontalAlignment = Alignment.Start) {
+            menu()
+        }
+    } else {
+        // Other screens without a composer trigger retain their existing presentation.
+        Dialog(
+            onDismissRequest = { close() },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
+        ) {
+            ApplyPlainPopoverWindow(gravity = Gravity.BOTTOM or Gravity.START, xOffsetDp = 8.dp, yOffsetDp = 76.dp)
+            Box(Modifier.padding(menuPadding)) { menu() }
         }
     }
 }
