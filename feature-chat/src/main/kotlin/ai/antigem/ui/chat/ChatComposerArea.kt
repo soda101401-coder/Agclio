@@ -961,12 +961,12 @@ internal fun ChatComposerArea(
                         }
                         isOpenCodeChat -> {
                             val ocSelected by openCodeBackend.selectedModelId.collectAsState()
-                            val variantsByModel by openCodeBackend.modelVariants.collectAsState()
+                            val variantsByModel by openCodeBackend.chatModelVariants.collectAsState()
                             val variant by openCodeBackend.variant.collectAsState()
                             val mode by openCodeBackend.permissionMode.collectAsState()
                             val variants = variantsByModel[ocSelected].orEmpty()
                             val activeWorkMode by openCodeBackend.agent.collectAsState()
-                            val liveModes by openCodeBackend.agents.collectAsState()
+                            val liveModes by openCodeBackend.chatAgents.collectAsState()
                             val availableModes = liveModes.map { it.id to it.name }.ifEmpty { listOf("build" to "Build", "plan" to "Plan") }
                             workModes = availableModes.map { (id, name) ->
                                 ComposerTierOption(id, name.replaceFirstChar { it.uppercase() }, id == activeWorkMode) {
