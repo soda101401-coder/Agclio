@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.promptFacts
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
@@ -992,15 +993,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (expanded.isBlank()) return SendMessageResult.REJECTED
         rememberCopies(chatId, refs, origin)
         val gc = ai.antigem.data.context.GlobalContext
-        val localFacts = currentConversation.value?.isCloud != true &&
-            !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+        val facts = targetRuntime?.promptFacts
+        val localFacts = facts != null
         val nativeSlash = content.trimStart().startsWith("/")
         val (prompt, fp) = if (nativeSlash) expanded to null else
-            gc.prepare(chatId, messages.value.any { it.role == MessageRole.USER }, expanded, includeBuiltIn = localFacts)
+            gc.prepare(chatId, messages.value.any { it.role == MessageRole.USER }, expanded, includeBuiltIn = localFacts, facts = facts)
         return if (runCatching {
             backendRegistry.backendOf(origin.agent).sendMessageWithReceipt(prompt) { acceptedId ->
                 if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
-                    gc.markAccepted(acceptedId, fp, includeBuiltIn = localFacts)
+                    gc.markAccepted(acceptedId, fp, includeBuiltIn = localFacts, facts = facts)
             }
         }.isSuccess) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
     }
