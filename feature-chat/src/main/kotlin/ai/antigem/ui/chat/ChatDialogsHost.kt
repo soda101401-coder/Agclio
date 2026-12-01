@@ -453,7 +453,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onOpenNativeCli = onOpenNativeCli,
             onOpenNativeChildren = onOpenNativeChildren,
             onOpenCodexGoal = onOpenCodexGoal,
-            onOpenCodexBackgroundTerminals = onOpenCodexBackgroundTerminals
+            onOpenCodexBackgroundTerminals = onOpenCodexBackgroundTerminals,
+            bottomOffset = ComposerPopoverBottomOffset
         )
     }
 
