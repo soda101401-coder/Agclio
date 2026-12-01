@@ -242,8 +242,14 @@ internal object NativeToolPackages {
                     if (hostCache != null && store != null) copyApkArchives(hostCache, store)
                 }
                 "dnf" -> {
-                    val dnf5 = runtime is RuntimeEnvironment.IndependentLinux &&
-                        runtime.distro == LinuxTerminalRuntime.FEDORA
+                    // Detect the actual installed DNF generation rather than assuming
+                    // a particular image's package manager survived a system upgrade.
+                    val dnfVersion = checked(listOf("/usr/bin/dnf", "--version")).output
+                    val dnf5 = dnfVersion.lineSequence().any { line ->
+                        val value = line.trim()
+                        value.startsWith("dnf5 version", ignoreCase = true) ||
+                            value.startsWith("dnf5 ", ignoreCase = true)
+                    }
                     val family = if (dnf5) "dnf5" else "dnf4"
                     val cache = "/var/cache/agclio-native/$family"
                     checked(listOf("/usr/bin/mkdir", "-p", cache))
