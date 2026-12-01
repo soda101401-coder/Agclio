@@ -416,6 +416,7 @@ class CodexChatBackend(
             refreshStatus(showProgress = true)
             refreshModels()
             refreshThreads()
+            backendScope.launch(worker) { attachedId?.takeIf { it in created }?.let { reload(it) } }
         }
     }
 
@@ -1497,12 +1498,18 @@ class CodexChatBackend(
 
     /** Messages of a chat that is not open (export / share from the sidebar). */
     suspend fun loadMessages(id: String): List<ChatMessage> {
+        val origin = defaultAccountScope()
+        val binding = try { client.captureLocalBinding(id) } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { return emptyList() }
         val res = client.rpc("thread/turns/list", buildJsonObject {
             put("threadId", id); put("limit", 100); put("itemsView", "full"); put("sortDirection", "desc")
-        }).getOrNull() ?: return emptyList()
+        }, binding = binding).getOrNull() ?: return emptyList()
         val t = CodexTranscript(id)
         t.loadHistory(res.obj().a("data").orEmpty().mapNotNull { it.obj() }.asReversed(), active = false)
-        client.turnsMeta(id).getOrNull()?.let { t.applyMeta(it) }
+        client.turnsMeta(id, binding).getOrNull()?.let { t.applyMeta(it) }
+        if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return emptyList()
+        if (binding == null && origin != defaultAccountScope()) return emptyList()
         return t.toChatMessages(id, emptySet(), null)
     }
 
@@ -2761,12 +2768,27 @@ class CodexChatBackend(
     private val _mcpAuthEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val mcpAuthEvents: SharedFlow<Unit> = _mcpAuthEvents
 
-    private fun mcpThreadId(): String? = attachedId?.takeIf { it in created }
+    /** Settings targets remain independent of the thread currently displayed. */
+    fun mcpSettingsTarget(): String = defaultAccountScope()
+
+    private suspend fun mcpBinding(threadId: String?, expectedTarget: String): RustCodexRuntime.Binding? {
+        check(threadId == null || threadId in created) { "请先连接 Codex 会话。" }
+        if (threadId == null) check(expectedTarget == mcpSettingsTarget()) { "MCP 设置环境已变化，请刷新。" }
+        val binding = client.captureLocalBinding(threadId)
+        if (threadId == null) checkMcpSettingsBinding(binding, expectedTarget)
+        return binding
+    }
+
+    private fun checkMcpSettingsBinding(binding: RustCodexRuntime.Binding?, expectedTarget: String) {
+        check(expectedTarget == mcpSettingsTarget() && (binding == null ||
+            (binding.runtime.id == expectedTarget && RustCodexRuntime.isActiveBinding(application, binding)))) {
+            "MCP 设置环境或服务已变化，请刷新。"
+        }
+    }
 
     /** Read all pages of the native status snapshot. A returned row is not proof of connection. */
-    suspend fun mcpList(): Result<List<McpServer>> = runCatching {
-        val threadId = mcpThreadId()
-        val binding = client.captureLocalBinding(threadId)
+    suspend fun mcpList(threadId: String? = null, expectedTarget: String = mcpSettingsTarget()): Result<List<McpServer>> = runCatching {
+        val binding = mcpBinding(threadId, expectedTarget)
         val cfg = configuredMcpServers(binding).getOrThrow()
         val live = mutableMapOf<String, JsonObject>()
         val cursors = mutableSetOf<String>()
@@ -2787,6 +2809,8 @@ class CodexChatBackend(
             cursor = page.str("nextCursor")?.takeIf { it.isNotBlank() }
             cursor?.let { check(cursors.size < 100 && cursors.add(it)) { "Invalid MCP status pagination" } }
         } while (cursor != null)
+        if (threadId == null) checkMcpSettingsBinding(binding, expectedTarget)
+        else if (binding != null) check(RustCodexRuntime.isActiveBinding(application, binding)) { "Codex 服务已变化。" }
         cfg.keys.sorted().map { name ->
             val st = live[name]
             val config = cfg[name].obj() ?: JsonObject(emptyMap())
@@ -2802,12 +2826,13 @@ class CodexChatBackend(
     }
 
     /** Start the Agent's own OAuth flow, not an application-owned MCP client. */
-    suspend fun startMcpOAuth(name: String): Result<String> = runCatching {
-        val threadId = mcpThreadId()
-        val binding = client.captureLocalBinding(threadId)
+    suspend fun startMcpOAuth(name: String, threadId: String? = null,
+        expectedTarget: String = mcpSettingsTarget()): Result<String> = runCatching {
+        val binding = mcpBinding(threadId, expectedTarget)
         val config = configuredMcpServers(binding).getOrThrow()[name].obj()
             ?: error("MCP server is not in the native configuration")
         check(!config.str("url").isNullOrBlank()) { "Only configured HTTP MCP servers can use OAuth" }
+        if (threadId == null) checkMcpSettingsBinding(binding, expectedTarget)
         val response = client.rpc("mcpServer/oauth/login", buildJsonObject {
             put("name", name)
             threadId?.let { put("threadId", it) }
@@ -2829,8 +2854,8 @@ class CodexChatBackend(
 
     suspend fun mcpServerNames(): Result<Set<String>> = configuredMcpServers().map { it.keys }
 
-    private suspend fun writeMcp(name: String, value: JsonElement): Result<Unit> = runCatching {
-        val binding = client.captureLocalBinding()
+    private suspend fun writeMcp(name: String, value: JsonElement, expectedTarget: String): Result<Unit> = runCatching {
+        val binding = mcpBinding(null, expectedTarget)
         client.rpc("config/batchWrite", buildJsonObject {
             put("edits", JsonArray(listOf(buildJsonObject { put("keyPath", "mcp_servers.$name"); put("value", value); put("mergeStrategy", "replace") })))
             put("reloadUserConfig", true)
@@ -2840,23 +2865,26 @@ class CodexChatBackend(
     }
 
     /** Adds (or replaces) a local MCP server (a command Codex starts) for every Codex chat. */
-    suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>): Result<Unit> {
+    suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>,
+        expectedTarget: String = mcpSettingsTarget()): Result<Unit> {
         if (command.isEmpty()) return Result.failure(IllegalArgumentException("命令为空"))
         return writeMcp(name, buildJsonObject {
             put("command", command.first())
             if (command.size > 1) put("args", JsonArray(command.drop(1).map { JsonPrimitive(it) }))
             if (env.isNotEmpty()) put("env", JsonObject(env.mapValues { JsonPrimitive(it.value) }))
-        })
+        }, expectedTarget)
     }
 
     /** Adds (or replaces) a remote (HTTP) MCP server for every Codex chat. */
-    suspend fun addRemoteMcp(name: String, url: String, headers: Map<String, String>): Result<Unit> =
+    suspend fun addRemoteMcp(name: String, url: String, headers: Map<String, String>,
+        expectedTarget: String = mcpSettingsTarget()): Result<Unit> =
         writeMcp(name, buildJsonObject {
             put("url", url)
             if (headers.isNotEmpty()) put("http_headers", JsonObject(headers.mapValues { JsonPrimitive(it.value) }))
-        })
+        }, expectedTarget)
 
-    suspend fun removeMcp(name: String): Result<Unit> = writeMcp(name, JsonNull)
+    suspend fun removeMcp(name: String, expectedTarget: String = mcpSettingsTarget()): Result<Unit> =
+        writeMcp(name, JsonNull, expectedTarget)
 
     // ------------------------------------------------------------------ approvals & questions
 
