@@ -549,6 +549,14 @@ object RuntimeEnvironments {
             }
         }
 
+        /** Finish an execution whose supervisor has reported a terminal exit. */
+        fun finish(exitCode: Int) {
+            if (released) return
+            val confirmed = armed && LinuxEnvironmentLease.confirmed(context, executionId, exitCode, true)
+            try { lease.complete(confirmed) } finally { close() }
+            check(confirmed) { "Runtime cleanup not confirmed" }
+        }
+
         fun watchUntilReaped(
             host: RustLocalBridge.Session,
             threadName: String,

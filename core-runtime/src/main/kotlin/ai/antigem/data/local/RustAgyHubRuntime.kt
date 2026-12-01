@@ -21,7 +21,8 @@ internal object RustAgyHubRuntime {
         val env: Map<String, String>,
         val port: Int,
         val framedToken: String,
-        val guest: Guest? = null,
+        val ticket: RuntimeEnvironments.SupervisedTicket,
+        val guestSource: File? = null,
         val imageArgIndex: Int = 0,
         val componentVersion: String? = null,
         val cliPath: String = "",
@@ -36,45 +37,14 @@ internal object RustAgyHubRuntime {
             is RuntimeEnvironment.Native -> "Android Native"
         }
 
-        fun abandon() { guest?.close() }
-    }
-
-    /** Existing Linux execution ticket survives a lost HTTP reply or app
-     * process. It is never deleted on the basis of port availability. */
-    class Guest(
-        private val context: Context,
-        val distro: LinuxTerminalRuntime?,
-        val source: File,
-        private val executor: String,
-        private val lease: LinuxEnvironmentLease.Use,
-    ) {
-        val executionId = RustTerminalRuntime.newId()
-        private var completed = false
-
-        fun arm() {
-            RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
-            lease.arm("stdio", executionId, executor)
-        }
+        fun abandon() = ticket.close()
 
         fun observe(status: JSONObject) {
-            if (completed) return
-            val phase = status.optString("phase")
-            if (phase == "failed") {
-                close()
-                return
+            when (status.optString("phase")) {
+                "failed" -> ticket.close()
+                "stopped" -> ticket.finish(143)
+                "exited" -> ticket.finish(status.getInt("exitCode"))
             }
-            if (phase !in setOf("stopped", "exited")) return
-            val code = if (phase == "stopped") 143 else status.getInt("exitCode")
-            val confirmed = LinuxEnvironmentLease.confirmed(context, executionId, code, true)
-            lease.complete(confirmed)
-            completed = true
-            check(confirmed) { "Hub runtime cleanup not attested" }
-        }
-
-        fun close() {
-            if (completed) return
-            lease.close()
-            completed = true
         }
     }
 
@@ -117,11 +87,11 @@ internal object RustAgyHubRuntime {
 
         fun status(): JSONObject = session.agyHubStatus().also {
             check(it.optLong("generation", -1L) == generation) { "Hub binding changed" }
-            plan.guest?.observe(it)
+            plan.observe(it)
         }
-        fun probe(): JSONObject = session.agyHubRequest("probe", generation).also { plan.guest?.observe(it) }
+        fun probe(): JSONObject = session.agyHubRequest("probe", generation).also { plan.observe(it) }
         fun stop() = session.agyHubRequest("stop", generation).also {
-            plan.guest?.observe(it)
+            plan.observe(it)
             check(it.optString("phase") in setOf("stopped", "exited")) { "Hub stop not confirmed" }
         }
     }
@@ -172,7 +142,7 @@ internal object RustAgyHubRuntime {
         require(port in 1..65535)
         if (runtime is RuntimeEnvironment.IndependentLinux) return linuxPlan(context, runtime, name, port)
         check(runtime is RuntimeEnvironment.Termux)
-        val lease = LinuxEnvironmentLease.useTermux(context)
+        val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
         try {
             val resolveStart = SystemClock.elapsedRealtime()
             val source = executable(runtime, name)
@@ -207,7 +177,6 @@ internal object RustAgyHubRuntime {
                 needsLinuxResolver = true) + env).toMutableMap().also { loader?.sanitize(it) }
             val cliResolveMs = SystemClock.elapsedRealtime() - resolveStart
             val token = AuthPreferences.getInstance(context).getSecurityTokenSync()
-            val ownership = Guest(context.applicationContext, null, source, "termux", lease)
             return Plan(
                 environment = runtime,
                 argv = loader?.argv ?: args,
@@ -215,7 +184,7 @@ internal object RustAgyHubRuntime {
                 env = launchEnv,
                 port = port,
                 framedToken = token,
-                guest = ownership,
+                ticket = ticket,
                 imageArgIndex = if (loader == null) 0 else 3,
                 componentVersion = SharedTools.versionForResolvedCli(runtime, "agy", source.absolutePath),
                 cliPath = source.absolutePath,
@@ -223,7 +192,7 @@ internal object RustAgyHubRuntime {
                 cliResolveMs = cliResolveMs,
             )
         } catch (failure: Exception) {
-            lease.close()
+            ticket.close()
             throw failure
         }
     }
@@ -246,7 +215,7 @@ internal object RustAgyHubRuntime {
                           name: String, port: Int): Plan {
         check(runtime.isInstalled && runtime.supportsStdio && runtime.distro.libc == RuntimeLibc.GLIBC)
         val resolveStart = SystemClock.elapsedRealtime()
-        val lease = LinuxEnvironmentLease.use(context, runtime.distro)
+        val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
         try {
             val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
             val installedSource = runtime.resolveManagedCli("agy")
@@ -280,9 +249,8 @@ internal object RustAgyHubRuntime {
                 "--add-dir=$home/.antigem/memory")
             val launch = runtime.plan(RuntimeLaunchRequest(args, home, env))
             val hostArgv = listOf(launch.executable) + launch.args.drop(1)
-            val executor = checkNotNull(runtime.executorSelection().executor).id
+            val executor = ticket.executor
             val cliResolveMs = SystemClock.elapsedRealtime() - resolveStart
-            val guest = Guest(context.applicationContext, runtime.distro, source, executor, lease)
             return Plan(
                 environment = runtime,
                 argv = hostArgv,
@@ -290,14 +258,15 @@ internal object RustAgyHubRuntime {
                 env = launch.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
                 port = port,
                 framedToken = AuthPreferences.getInstance(context).getSecurityTokenSync(),
-                guest = guest,
+                ticket = ticket,
+                guestSource = source,
                 componentVersion = SharedTools.versionForResolvedCli(runtime, "agy", guestSource),
                 cliPath = guestSource,
                 executor = executor,
                 cliResolveMs = cliResolveMs,
             )
         } catch (failure: Exception) {
-            lease.close()
+            ticket.close()
             throw failure
         }
     }
@@ -320,7 +289,7 @@ internal object RustAgyHubRuntime {
 
     fun bind(session: RustLocalBridge.Session, plan: Plan, expectedDigest: String = "", beforeRequest: () -> Unit = {}): Binding {
         try {
-            plan.guest?.arm()
+            plan.ticket.arm()
             beforeRequest()
             val result = session.bindAgyHub(plan, expectedDigest)
             return Binding(session, result.generation, plan, result)

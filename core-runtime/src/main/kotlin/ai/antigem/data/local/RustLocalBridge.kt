@@ -118,13 +118,11 @@ object RustLocalBridge {
                 .put("source_sha256", expectedDigest).put("framed_token", plan.framedToken)
                 .put("image_arg_index", plan.imageArgIndex)
                 .apply {
-                    plan.guest?.let { guest ->
-                        val distro = guest.distro
-                        if (distro == null) put("execution_id", guest.executionId)
-                        else put("guest", JSONObject().put("distro", distro.container)
-                            .put("source", guest.source.absolutePath)
-                            .put("execution_id", guest.executionId))
-                    }
+                    val linux = plan.environment as? RuntimeEnvironment.IndependentLinux
+                    if (linux == null) put("execution_id", plan.ticket.executionId)
+                    else put("guest", JSONObject().put("distro", linux.distro.container)
+                        .put("source", checkNotNull(plan.guestSource).absolutePath)
+                        .put("execution_id", plan.ticket.executionId))
                 }, timeoutSeconds = 90)
             val generation = result.getLong("generation").also { require(it > 0) }
             return AgyHubBindResult(
