@@ -1957,8 +1957,9 @@ class CodexChatBackend(
 
     /** Read effective policy; expose only safe, relevant fields, never provider credentials/config dumps. */
     suspend fun nativePolicy(binding: RustCodexRuntime.Binding? = null): Result<NativePolicy> = runCatching {
-        val pinned = binding ?: client.captureLocalBinding()
-        val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
+        val conversation = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
+        val pinned = binding ?: client.captureLocalBinding(conversation?.id?.takeIf { it in created })
+        val cwd = conversation?.let { executionDirectory(it) }
         val diagnostics = mutableListOf<String>()
         val restrictions = linkedMapOf<String, String>()
         val featureRequirements = linkedMapOf<String, Boolean>()
