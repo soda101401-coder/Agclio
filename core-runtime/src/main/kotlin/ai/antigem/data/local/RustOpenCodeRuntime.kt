@@ -663,107 +663,110 @@ object RustOpenCodeRuntime {
                 }
             }
             val runtime = selected(app, id)
-            val version = componentVersion(app, runtime)
-            val executable = resolve(runtime, version) ?: error(if (version != null)
-                "已选 OpenCode 版本与当前运行环境不兼容；请检查组件和运行环境。" else "请先安装 OpenCode CLI。")
-            stopLocked(id)
-            val host = LocalServerManager.ensureRustHost(app)
-            if (runtime is RuntimeEnvironment.Termux) {
-                recoverPendingOwner(app, host)
-                check("opencode-termux-owner-v2" in host.capabilities) { "Rust Host 需要更新 OpenCode 所有权协议。" }
-            } else {
-                configLocked(app, runtime as RuntimeEnvironment.IndependentLinux, host, "prepare")
-            }
-            val configPath = "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
-            check("opencode-proxy" in host.capabilities) { "Rust host lacks OpenCode proxy support" }
-            val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
-            val password = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }
-            val env = environment(runtime) + mapOf(
-                // OpenCode v2's official variable; retain the documented old alias
-                // for already installed v2 builds.
-                "OPENCODE_PASSWORD" to password,
-                "OPENCODE_SERVER_PASSWORD" to password,
-                "OPENCODE_DISABLE_AUTOUPDATE" to "1",
-                "OPENCODE_CONFIG" to configPath
-            )
-            val argv = listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", port.toString())
-            val owner = RuntimeExecutionOwner(RuntimeExecutionRole.OPENCODE_SERVER, RuntimeExecutionAgent.OPENCODE)
-            val record = if (runtime is RuntimeEnvironment.Termux) RustTerminalRuntime.newId() else null
-            val handle = if (runtime is RuntimeEnvironment.Termux && record != null) {
-                val launch = runtime.buildLaunchPlan(RuntimeLaunchRequest(argv, runtime.homePath, env))
-                val launchArgs = listOf(launch.executable) + launch.args.drop(1)
-                val launchEnv = launch.environment.associate { it.substringBefore('=') to it.substringAfter('=') }
-                try {
-                    RuntimeExecutions.start(recordId = record, runtimeId = runtime.id, owner = owner) {
-                        RustProcessRuntime.startTermuxOwned(app, launchArgs, java.io.File(launch.cwd), launchEnv,
-                            redirectErrorStream = true, recordId = record, beforeLaunch = {
-                                pendingOwner = PendingOwner(runtime, host, record)
-                                configLocked(app, runtime, host, "owner.acquire", ownerRecord = record)
-                            })
-                    }
-                } catch (failure: Exception) {
-                    // start() can fail before returning a handle. Its supervisor
-                    // already closed the startup stream; release only on receipt.
-                    if (pendingOwner?.record == record) runCatching { recoverPendingOwner(app, host) }
-                    throw failure
+            RuntimeEnvironments.withUse(runtime) {
+                val selectedVersion = componentVersion(app, runtime)
+                val executable = resolve(runtime, selectedVersion) ?: error(if (selectedVersion != null)
+                    "已选 OpenCode 版本与当前运行环境不兼容；请检查组件和运行环境。" else "请先安装 OpenCode CLI。")
+                val version = SharedTools.versionForResolvedCli(runtime, "opencode", executable)
+                stopLocked(id)
+                val host = LocalServerManager.ensureRustHost(app)
+                if (runtime is RuntimeEnvironment.Termux) {
+                    recoverPendingOwner(app, host)
+                    check("opencode-termux-owner-v2" in host.capabilities) { "Rust Host 需要更新 OpenCode 所有权协议。" }
+                } else {
+                    configLocked(app, runtime as RuntimeEnvironment.IndependentLinux, host, "prepare")
                 }
-            } else runtime.start(RuntimeLaunchRequest(argv, runtime.homePath, env,
-                redirectErrorStream = true, owner = owner))
-            val generation = java.util.UUID.randomUUID().toString()
-            try {
-                handle.process.outputStream.close()
-                // CLI output can contain the listener password or provider data.
-                // Drain it without persisting or displaying unredacted text.
-                Thread({
-                    runCatching { handle.process.inputStream.use { input ->
-                        val buffer = ByteArray(4096)
-                        while (input.read(buffer) >= 0) Unit
-                    } }
-                }, "opencode-stdio-drain").apply { isDaemon = true }.start()
-                val deadline = SystemClock.elapsedRealtime() + 45_000
-                var serverVersion: String? = null
-                while (SystemClock.elapsedRealtime() < deadline && handle.process.isAlive && host.isAlive &&
-                    LocalServerManager.isCurrentRustHost(host) && isAgentEnabled(app)) {
-                    serverVersion = probeVersion("http://127.0.0.1:$port", password)
-                    if (serverVersion != null) break
-                    delay(300)
-                }
-                check(serverVersion != null && handle.process.isAlive && host.isAlive && isAgentEnabled(app) &&
-                    LocalServerManager.isCurrentRustHost(host)) {
-                    "OpenCode 未能通过原生 v2 启动健康检查。"
-                }
-                val operations = probeContract("http://127.0.0.1:$port", password)
-                check(handle.process.isAlive && host.isAlive && isAgentEnabled(app) &&
-                    LocalServerManager.isCurrentRustHost(host)) {
-                    "OpenCode 协议检查期间宿主或服务已退出。"
-                }
-                val connection = Connection(host, generation, operations, runtime.id)
-                host.publishOpenCodeEndpoint(port, password, connection.generation)
-                val terminal = TerminalTarget(runtime, executable, "http://127.0.0.1:$port",
-                    mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))
-                val binding = Binding(runtime.identity, version, executable, connection, handle, terminal, checkNotNull(serverVersion), record)
-                bindings[id] = binding
-                if (runtime is RuntimeEnvironment.Termux) pendingOwner = null
-                scope.launch {
+                val configPath = "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
+                check("opencode-proxy" in host.capabilities) { "Rust host lacks OpenCode proxy support" }
+                val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+                val password = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }
+                val env = environment(runtime) + mapOf(
+                    // OpenCode v2's official variable; retain the documented old alias
+                    // for already installed v2 builds.
+                    "OPENCODE_PASSWORD" to password,
+                    "OPENCODE_SERVER_PASSWORD" to password,
+                    "OPENCODE_DISABLE_AUTOUPDATE" to "1",
+                    "OPENCODE_CONFIG" to configPath
+                )
+                val argv = listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", port.toString())
+                val owner = RuntimeExecutionOwner(RuntimeExecutionRole.OPENCODE_SERVER, RuntimeExecutionAgent.OPENCODE)
+                val record = if (runtime is RuntimeEnvironment.Termux) RustTerminalRuntime.newId() else null
+                val handle = if (runtime is RuntimeEnvironment.Termux && record != null) {
+                    val launch = runtime.buildLaunchPlan(RuntimeLaunchRequest(argv, runtime.homePath, env))
+                    val launchArgs = listOf(launch.executable) + launch.args.drop(1)
+                    val launchEnv = launch.environment.associate { it.substringBefore('=') to it.substringAfter('=') }
                     try {
-                        while (handle.process.isAlive && isAgentEnabled(app) &&
-                            LocalServerManager.ownsRustHostProcess(host)) delay(1_000)
-                    } finally {
-                        lockFor(id).withLock {
-                            if (bindings[id] === binding) runCatching { stopLocked(id) }
+                        RuntimeExecutions.start(recordId = record, runtimeId = runtime.id, owner = owner) {
+                            RustProcessRuntime.startTermuxOwned(app, launchArgs, java.io.File(launch.cwd), launchEnv,
+                                redirectErrorStream = true, recordId = record, beforeLaunch = {
+                                    pendingOwner = PendingOwner(runtime, host, record)
+                                    configLocked(app, runtime, host, "owner.acquire", ownerRecord = record)
+                                })
+                        }
+                    } catch (failure: Exception) {
+                        // start() can fail before returning a handle. Its supervisor
+                        // already closed the startup stream; release only on receipt.
+                        if (pendingOwner?.record == record) runCatching { recoverPendingOwner(app, host) }
+                        throw failure
+                    }
+                } else runtime.start(RuntimeLaunchRequest(argv, runtime.homePath, env,
+                    redirectErrorStream = true, owner = owner))
+                val generation = java.util.UUID.randomUUID().toString()
+                try {
+                    handle.process.outputStream.close()
+                    // CLI output can contain the listener password or provider data.
+                    // Drain it without persisting or displaying unredacted text.
+                    Thread({
+                        runCatching { handle.process.inputStream.use { input ->
+                            val buffer = ByteArray(4096)
+                            while (input.read(buffer) >= 0) Unit
+                        } }
+                    }, "opencode-stdio-drain").apply { isDaemon = true }.start()
+                    val deadline = SystemClock.elapsedRealtime() + 45_000
+                    var serverVersion: String? = null
+                    while (SystemClock.elapsedRealtime() < deadline && handle.process.isAlive && host.isAlive &&
+                        LocalServerManager.isCurrentRustHost(host) && isAgentEnabled(app)) {
+                        serverVersion = probeVersion("http://127.0.0.1:$port", password)
+                        if (serverVersion != null) break
+                        delay(300)
+                    }
+                    check(serverVersion != null && handle.process.isAlive && host.isAlive && isAgentEnabled(app) &&
+                        LocalServerManager.isCurrentRustHost(host)) {
+                        "OpenCode 未能通过原生 v2 启动健康检查。"
+                    }
+                    val operations = probeContract("http://127.0.0.1:$port", password)
+                    check(handle.process.isAlive && host.isAlive && isAgentEnabled(app) &&
+                        LocalServerManager.isCurrentRustHost(host)) {
+                        "OpenCode 协议检查期间宿主或服务已退出。"
+                    }
+                    val connection = Connection(host, generation, operations, runtime.id)
+                    host.publishOpenCodeEndpoint(port, password, connection.generation)
+                    val terminal = TerminalTarget(runtime, executable, "http://127.0.0.1:$port",
+                        mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))
+                    val binding = Binding(runtime.identity, version, executable, connection, handle, terminal, checkNotNull(serverVersion), record)
+                    bindings[id] = binding
+                    if (runtime is RuntimeEnvironment.Termux) pendingOwner = null
+                    scope.launch {
+                        try {
+                            while (handle.process.isAlive && isAgentEnabled(app) &&
+                                LocalServerManager.ownsRustHostProcess(host)) delay(1_000)
+                        } finally {
+                            lockFor(id).withLock {
+                                if (bindings[id] === binding) runCatching { stopLocked(id) }
+                            }
                         }
                     }
+                    connection
+                } catch (failure: Exception) {
+                    runCatching { host.clearOpenCodeEndpoint(generation) }
+                    runCatching { handle.terminateTree() }
+                    if (record != null && runtime is RuntimeEnvironment.Termux) {
+                        runCatching {
+                            if (handle.process.waitFor(6, TimeUnit.SECONDS)) recoverPendingOwner(app)
+                        }.onFailure { android.util.Log.w("RustOpenCodeRuntime", "OpenCode cleanup not confirmed") }
+                    }
+                    throw failure
                 }
-                connection
-            } catch (failure: Exception) {
-                runCatching { host.clearOpenCodeEndpoint(generation) }
-                runCatching { handle.terminateTree() }
-                if (record != null && runtime is RuntimeEnvironment.Termux) {
-                    runCatching {
-                        if (handle.process.waitFor(6, TimeUnit.SECONDS)) recoverPendingOwner(app)
-                    }.onFailure { android.util.Log.w("RustOpenCodeRuntime", "OpenCode cleanup not confirmed") }
-                }
-                throw failure
             }
         }
     }
