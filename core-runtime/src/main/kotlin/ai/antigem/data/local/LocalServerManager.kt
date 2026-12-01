@@ -602,48 +602,18 @@ object LocalServerManager {
     private fun startRustHostLocked(context: Context): RustLocalBridge.Session {
         check(rustHostAvailable(context)) { "Rust host is unavailable for this connection" }
         check(rustHost?.let { !it.isAlive && !it.processExited } != true) { "Previous Rust host has not exited; explicitly retry stop" }
-        rustHost?.takeIf { it.isAlive }?.let { existing ->
-            if (_rustHostStatus.value is LocalServerStatus.Running) return existing
-            // A temporarily unresponsive live host may own active Agent trees.
-            // Only an explicit restart is allowed to retire it.
-            val healthy = runCatching { existing.healthy() }.getOrDefault(false)
-            if (healthy) {
-                _rustHostStatus.value = LocalServerStatus.Running()
-                return existing
-            }
-            _rustHostStatus.value = LocalServerStatus.Error("Rust host is alive but not responding; retry or explicitly restart")
-            error("Rust host is alive but not responding")
+        rustHost?.takeIf { it.isAlive }?.let {
+            _rustHostStatus.value = LocalServerStatus.Running()
+            return it
         }
         _rustHostStatus.value = LocalServerStatus.Starting
         try {
             rustHost?.close()
             val session = RustLocalBridge.startHost(context.applicationContext)
             rustHost = session
-            check(session.healthy()) { "Rust host did not pass its health check" }
             _rustHostStatus.value = LocalServerStatus.Running()
             managerScope.launch {
-                var failures = 0
-                while (session.isAlive && rustHost === session) {
-                    delay(5_000)
-                    if (!session.isAlive || rustHost !== session) break
-                    val healthy = try {
-                        session.healthy()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        false
-                    }
-                    failures = if (healthy) 0 else failures + 1
-                    rustHostLock.withLock {
-                        if (rustHost === session && session.isAlive) {
-                            if (failures >= 2) {
-                                _rustHostStatus.value = LocalServerStatus.Error("Rust host health check failed")
-                            } else if (healthy && _rustHostStatus.value is LocalServerStatus.Error) {
-                                _rustHostStatus.value = LocalServerStatus.Running()
-                            }
-                        }
-                    }
-                }
+                while (session.isAlive && rustHost === session) delay(1_000)
                 rustHostLock.withLock {
                     if (rustHost === session && session.processExited) {
                         rustHost = null
@@ -987,8 +957,6 @@ object LocalServerManager {
                 check(supportsAgyHub(context, runtime)) { "Rust Hub is unavailable in its execution environment" }
                 val cliName = RustAgyHubRuntime.cliName(context, runtime)
                 val host = ensureRustHost(context)
-                check("agy-hub-preview" in host.capabilities)
-                check(localAgyEnabled(context)) { "Local Hub was disabled during startup" }
                 val plan = RustAgyHubRuntime.plan(context, runtime, cliName, port)
                 val bindStart = android.os.SystemClock.elapsedRealtime()
                 RustAgyHubRuntime.bind(host, plan) { bindAttempted = true }.also { binding ->
@@ -1012,7 +980,7 @@ object LocalServerManager {
                             "imagePrepMs=${binding.bindMetrics.imagePrepareMs}(cache=${binding.bindMetrics.imageCacheHit}) " +
                             "handshakeMs=${binding.bindMetrics.coreHandshakeMs} bindMs=$bindTotalMs"
                     )
-                    observeAgyHubPreview(context.applicationContext, binding)
+                    observeAgyHubPreview(binding)
                 }
             }
         } catch (failure: Exception) {
@@ -1026,144 +994,54 @@ object LocalServerManager {
         }
     }
 
-    /** Retry only a known, reaped, unexpectedly exited instance. Never holds
-     * agyHubLock across network I/O, and never drops a healthy READY RPC
-     * binding on a single transient verification failure. */
-    private fun observeAgyHubPreview(context: Context, initial: RustAgyHubRuntime.Binding) {
+    /** Observe the actual native Hub process and RPC; explicit restart handles failures. */
+    private fun observeAgyHubPreview(initial: RustAgyHubRuntime.Binding) {
         agyHubPreviewObserver?.cancel()
-        val confirmed = currentAgyHubRpcBinding()?.takeIf {
-            it.hostGeneration == initial.session.generation && it.generation == initial.generation
-        }
-        if (confirmed == null) publishAgyHubPreview(AgyHubPreviewPhase.STARTING, initial)
         agyHubPreviewObserver = managerScope.launch {
-            var binding = initial
-            var misses = 0
-            var verified = confirmed != null
-            var lastGoodRpc: AgyHubRpcBinding? = confirmed
-            var retryUsed = false
-            var startDeadlineMs = android.os.SystemClock.elapsedRealtime() + 45_000L
-            var startupTick = 0
-            while (isActive) {
-                if (agyHubPreviewBinding !== binding) return@launch
-                // Perform lightweight probe/status outside agyHubLock so lifecycle
-                // operations are never blocked by polling.
+            val deadline = android.os.SystemClock.elapsedRealtime() + 45_000L
+            var ready = false
+            while (isActive && agyHubPreviewBinding === initial) {
                 val status = try {
-                    binding.status()
+                    initial.status()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     null
                 }
                 val terminal = when {
-                    !binding.session.isAlive || !binding.selectionMatches(context) -> AgyHubPreviewPhase.FAILED
-                    status?.optString("phase") == "failed" -> AgyHubPreviewPhase.FAILED
+                    !initial.session.isAlive || status?.optString("phase") == "failed" -> AgyHubPreviewPhase.FAILED
                     status?.optString("phase") in setOf("stopped", "exited") -> AgyHubPreviewPhase.EXITED
                     else -> null
                 }
-                val rpc = if (terminal == null && status != null) {
-                    try {
-                        binding.verifyRpc()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    }
+                val rpc = if (terminal == null) try {
+                    initial.verifyRpc()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
                 } else null
-
-                var mayRecover = false
-                val phase = agyHubLock.withLock {
-                    if (agyHubPreviewBinding !== binding) return@launch
+                agyHubLock.withLock {
+                    if (agyHubPreviewBinding !== initial) return@launch
                     if (terminal != null) {
-                        if (terminal == AgyHubPreviewPhase.FAILED) binding.plan.abandon()
-                        mayRecover = terminal == AgyHubPreviewPhase.EXITED && !retryUsed &&
-                            status?.optString("phase") == "exited" &&
-                            status.has("exitCode") && !status.isNull("exitCode") &&
-                            status.optInt("exitCode", 0) != 0
-                        lastGoodRpc = null
-                        publishAgyHubPreview(terminal, binding)
-                        return@withLock terminal
-                    }
-                    if (rpc != null) {
-                        val firstReady = !verified
-                        misses = 0
-                        verified = true
-                        lastGoodRpc = rpc
-                        if (firstReady) {
-                            val now = android.os.SystemClock.elapsedRealtime()
-                            val totalMs = (now - agyHubLaunchElapsedMs).coerceAtLeast(0L)
+                        if (terminal == AgyHubPreviewPhase.FAILED) initial.plan.abandon()
+                        publishAgyHubPreview(terminal, initial)
+                    } else if (rpc != null) {
+                        if (!ready) {
+                            val totalMs = (android.os.SystemClock.elapsedRealtime() - agyHubLaunchElapsedMs).coerceAtLeast(0L)
                             agyHubStartupMetrics = agyHubStartupMetrics?.let { m ->
-                                val readyMs = (totalMs - m.cliResolveMs - m.digestMs - m.bindTotalMs).coerceAtLeast(0L)
-                                m.copy(readyMs = readyMs, totalMs = totalMs)
+                                m.copy(readyMs = (totalMs - m.cliResolveMs - m.digestMs - m.bindTotalMs).coerceAtLeast(0L), totalMs = totalMs)
                             }
-                            Log.i(
-                                TAG,
-                                "[AgyHubTiming] READY runtime=${binding.plan.runtimeLabel} " +
-                                    "port=${binding.plan.port} lsVersion=${binding.lsVersion} " +
-                                    "loggedIn=${rpc.loggedIn} totalMs=$totalMs"
-                            )
+                            ready = true
                         }
-                        publishAgyHubPreview(AgyHubPreviewPhase.READY, binding, rpc)
-                        AgyHubPreviewPhase.READY
-                    } else if (verified) {
-                        misses++
-                        if (misses >= 3) {
-                            lastGoodRpc = null
-                            publishAgyHubPreview(AgyHubPreviewPhase.UNREACHABLE, binding, null)
-                            AgyHubPreviewPhase.UNREACHABLE
-                        } else {
-                            // Keep READY and lastGoodRpc across transient single-probe hiccups.
-                            publishAgyHubPreview(AgyHubPreviewPhase.READY, binding, lastGoodRpc)
-                            AgyHubPreviewPhase.READY
-                        }
-                    } else {
-                        misses++
-                        val expired = android.os.SystemClock.elapsedRealtime() >= startDeadlineMs
-                        val next = if (expired) AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
-                        publishAgyHubPreview(next, binding, null)
-                        next
+                        publishAgyHubPreview(AgyHubPreviewPhase.READY, initial, rpc)
+                    } else if (!ready) {
+                        val phase = if (android.os.SystemClock.elapsedRealtime() >= deadline)
+                            AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
+                        publishAgyHubPreview(phase, initial)
                     }
                 }
-                if (mayRecover) {
-                    retryUsed = true
-                    delay(1_000)
-                    val recovered = agyHubLock.withLock {
-                        if (agyHubPreviewBinding !== binding) return@launch
-                        try {
-                            val checkStatus = binding.status()
-                            check(checkStatus.optString("phase") == "exited" &&
-                                !checkStatus.isNull("exitCode") && checkStatus.optInt("exitCode") != 0)
-                            recoverAgyHubPreviewLocked(context, binding, unchangedBinary = true)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
-                            null
-                        }
-                    } ?: break
-                    binding = recovered
-                    misses = 0
-                    verified = false
-                    lastGoodRpc = null
-                    startupTick = 0
-                    startDeadlineMs = android.os.SystemClock.elapsedRealtime() + 45_000L
-                    continue
-                }
-                if (phase in setOf(AgyHubPreviewPhase.FAILED, AgyHubPreviewPhase.EXITED)) break
-                val nextDelayMs = when {
-                    verified && phase == AgyHubPreviewPhase.READY -> 10_000L
-                    !verified -> {
-                        val backoff = when (startupTick++) {
-                            0 -> 150L
-                            1 -> 250L
-                            2 -> 400L
-                            3 -> 600L
-                            else -> 1_000L
-                        }
-                        backoff
-                    }
-                    else -> 2_000L
-                }
-                delay(nextDelayMs)
+                if (terminal != null) break
+                delay(if (ready) 10_000L else 500L)
             }
         }
     }
@@ -1194,7 +1072,6 @@ object LocalServerManager {
 
     /** Retry after confirmed cleanup; never fall back to the local Go owner. */
     private suspend fun restartStandaloneHubLocked(context: Context, runtime: RuntimeEnvironment) {
-        check(supportsAgyHub(context, runtime)) { "Rust Hub is unavailable in its execution environment" }
         withContext(NonCancellable) {
             try {
                 stopLocalAgyHubLocked()

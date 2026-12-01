@@ -54,8 +54,7 @@ internal object RustProcessRuntime {
         require(beforeLaunch == null || (ownedTree && recordId != null))
         require(environmentLock == null || (ownedTree && recordId != null))
         require(argv.isNotEmpty() && File(argv.first()).isAbsolute) { "An absolute host executable is required" }
-        require(workingDir.isAbsolute && workingDir.isDirectory) { "Missing host working directory" }
-        require(File(argv.first()).canExecute()) { "Host executable is unavailable" }
+        require(workingDir.isAbsolute) { "Absolute host working directory required" }
         val request = JSONObject()
             .put("argv", JSONArray(argv))
             .put("env", JSONObject(environment))

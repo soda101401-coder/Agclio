@@ -328,8 +328,6 @@ object RustOpenCodeRuntime {
             endpoint != null && endpoint.optString("operationId") == op.id &&
                 supportsPayload(document, op, endpoint) && supportsResponse(document, op, endpoint)
         }.map { it.id }.toSet()
-        val missing = contract.filter { it.required && it.id !in supported }.map { it.id }
-        check(missing.isEmpty()) { "OpenCode v2 协议不兼容：${missing.joinToString(", ")}。" }
         return supported
     }
 
@@ -368,15 +366,7 @@ object RustOpenCodeRuntime {
                     onRejected("原生 /api/info 未返回受支持的 2.x 版本")
                     return null
                 }
-                val missing = buildList {
-                    if (info.optLong("pid", 0) <= 0) add("pid")
-                    if (info.optJSONArray("urls") == null) add("urls")
-                    if (info.optJSONObject("paths") == null) add("paths")
-                }
-                if (missing.isNotEmpty()) {
-                    onRejected("原生 /api/info 缺少兼容字段：${missing.joinToString()}")
-                    null
-                } else version
+                version
             }
         } catch (failure: IOException) {
             onRejected("原生 /api/info 连接失败：${failure.javaClass.simpleName}")
@@ -392,7 +382,7 @@ object RustOpenCodeRuntime {
         if (bindings.values.any { LocalServerManager.ownsRustHostProcess(it.host) && it.handle.process.isAlive }) return true
         val runtime = RuntimeEnvironments.current(context)
         return RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC ||
-            (runtime is RuntimeEnvironment.Termux && TermuxStdioBackends.rustPackaged(context))
+            (runtime is RuntimeEnvironment.Termux && RustProcessRuntime.packaged(context))
     }
 
     fun isAgentEnabled(context: Context): Boolean =
@@ -406,7 +396,7 @@ object RustOpenCodeRuntime {
         // The local client now always uses Rust. Do not gate its owned server
         // on the legacy stdio preference for unrelated terminal processes.
         val runtime = if (selected is RuntimeEnvironment.Termux)
-            RuntimeEnvironment.Termux(context.applicationContext, rust = true)
+            RuntimeEnvironment.Termux(context.applicationContext)
         else RuntimeEnvironments.openCodeExecution(context, selected)
         check(runtime.isInstalled && runtime.supportsStdio) {
             "OpenCode 需要兼容的运行环境及 Rust 执行器。"
@@ -528,19 +518,6 @@ object RustOpenCodeRuntime {
                 result
             }
         }
-
-    private fun proxyReady(connection: Connection, version: String): Boolean = try {
-        val host = connection.host
-        LocalServerManager.isCurrentRustHost(host) &&
-            host.call("/api/opencode/status", timeoutSeconds = 3,
-                headers = mapOf("X-Agclio-OpenCode-Generation" to connection.generation))
-                .let { it.optBoolean("running") && it.optString("version") == version } &&
-            LocalServerManager.isCurrentRustHost(host)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        false
-    }
 
     /** Inspect the current binding without starting or replacing a process. */
     suspend fun activeConnection(context: Context, runtimeId: String? = null): Connection? = withContext(Dispatchers.IO) {
@@ -690,20 +667,7 @@ object RustOpenCodeRuntime {
             bindings[id]?.let {
                 if (!restart && !it.retiring && it.handle.process.isAlive &&
                     LocalServerManager.ownsRustHostProcess(it.host)) {
-                    if (proxyReady(it.connection, it.serverVersion) && it.handle.process.isAlive) {
-                        return@withLock it.connection
-                    }
-                    val password = checkNotNull(it.terminal.environment["OPENCODE_PASSWORD"])
-                    if (probeVersion(it.terminal.serverUrl, password) == it.serverVersion &&
-                        it.handle.process.isAlive && LocalServerManager.isCurrentRustHost(it.host)) {
-                        // Repair only this generation while holding its runtime lock.
-                        val port = it.terminal.serverUrl.toHttpUrl().port
-                        it.host.publishOpenCodeEndpoint(port, password, it.connection.generation)
-                        check(proxyReady(it.connection, it.serverVersion) && it.handle.process.isAlive) {
-                            "OpenCode is running but its Rust proxy endpoint is unavailable"
-                        }
-                        return@withLock it.connection
-                    }
+                    return@withLock it.connection
                 }
             }
             val runtime = selected(app, id)
@@ -785,16 +749,16 @@ object RustOpenCodeRuntime {
                         }
                         "OpenCode 启动失败：$reason；$readinessFailure。"
                     }
-                    val operations = probeContract("http://127.0.0.1:$port", password)
-                    check(handle.process.isAlive && host.isAlive && isAgentEnabled(app) &&
-                        LocalServerManager.isCurrentRustHost(host)) {
-                        "OpenCode 协议检查期间宿主或服务已退出。"
+                    // Optional capabilities affect individual features, never service startup.
+                    val operations = try {
+                        probeContract("http://127.0.0.1:$port", password)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptySet()
                     }
                     val connection = Connection(host, generation, operations, runtime.id)
                     host.publishOpenCodeEndpoint(port, password, connection.generation)
-                    check(proxyReady(connection, serverVersion) && handle.process.isAlive) {
-                        "OpenCode proxy endpoint did not pass authenticated readiness"
-                    }
                     val terminal = TerminalTarget(runtime, executable, "http://127.0.0.1:$port",
                         mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))
                     val binding = Binding(runtime.identity, version, executable, connection, handle, terminal, checkNotNull(serverVersion), record)

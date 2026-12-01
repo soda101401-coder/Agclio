@@ -30,7 +30,7 @@ object RustClaudeRuntime {
         if (!localEnabled(context)) return null
         val target = if (runtimeId == null) RuntimeEnvironments.current(context)
             else RuntimeEnvironments.byId(context, runtimeId) ?: return null
-        val runtime = RuntimeEnvironments.requireRustStdio(target)
+        val runtime = target
         if (runtime !is RuntimeEnvironment.Termux && runtime !is RuntimeEnvironment.IndependentLinux) return null
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
@@ -132,7 +132,7 @@ object RustClaudeRuntime {
     private fun supportedRuntimes(context: Context): List<RuntimeEnvironment> =
         (listOf(RuntimeEnvironments.appRuntime(context)) + LinuxTerminalRuntime.entries.map {
             RuntimeEnvironments.independentLinux(context, it)
-        }).map(RuntimeEnvironments::requireRustStdio)
+        })
 
     // Reuse the existing per-environment durable ownership store. Native history
     // may also establish identity without claiming process ownership.

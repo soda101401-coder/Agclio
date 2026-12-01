@@ -228,7 +228,7 @@ object LocalCliJobs {
     ) {
         val bound = checkNotNull(RuntimeEnvironments.byId(context, origin.id)) { "目标运行环境已失效" }
         check(bound.identity == origin && bound.isInstalled) { "目标运行环境已失效" }
-        val runtime = RuntimeEnvironments.requireRustStdio(bound)
+        val runtime = bound
         check(runtime.supportsStdio) { "目标运行环境不支持受监管执行" }
         val installed = SharedTools.inspectEnvironmentCli(context, requireTarget(context, origin), agent)
         val path = installed.path

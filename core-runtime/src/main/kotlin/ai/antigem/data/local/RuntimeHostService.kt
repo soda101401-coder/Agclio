@@ -219,7 +219,7 @@ class RuntimeHostService : Service() {
                 else RuntimeEnvironments.independentLinux(this, distro, policy)
             val shell = if (distro == null) "/system/bin/sh" else "/bin/sh"
             val execution = if (entry.session.kind == RuntimeHostKind.TERMUX) {
-                val termux = RuntimeEnvironment.Termux(this, rust = true)
+                val termux = RuntimeEnvironment.Termux(this)
                 check(termux.isInstalled && RustProcessRuntime.packaged(this))
                 val plan = RustTerminalRuntime.foregroundServerPlan(termux)
                 val id = RustTerminalRuntime.newId()
