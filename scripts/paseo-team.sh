@@ -13,7 +13,7 @@ umask 077
 root="${PASEO_TEAM_ROOT:-$HOME/.local/share/antigem-paseo-team}"
 team_home="${PASEO_TEAM_HOME:-$root/state}"
 manual_stop_file="$team_home/antigem-manual-stop"
-version="${PASEO_TEAM_VERSION:-0.17.0-beta.1}"
+version="${PASEO_TEAM_VERSION:-0.18.2}"
 pty_version="${PASEO_TEAM_PTY_VERSION:-1.1.2}"
 port="${PASEO_TEAM_PORT:-6799}"
 tmpd="${TMPDIR:-$root}"
@@ -56,7 +56,7 @@ usage() {
 Paseo 团队运行时（Termux 适配版）
 
   安装与切换
-    install [版本]      安装固定版本（默认 $version），PTY 失败不阻塞
+    install [版本]      安装固定版本（默认 $version），PASEO_TEAM_REQUIRE_PTY=1 时严格验证 PTY
     update  [版本]      新版本独立安装并切换；已装版本不覆盖
     rollback            切回上一次正在使用的运行时
     versions            列出已安装运行时
@@ -133,20 +133,11 @@ if (!native.length) {
   console.error("NO_NATIVE_BUILD: 缺少 " + platformDir + "；现有: " + have);
   process.exit(1);
 }
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), "paseo-pty-"));
-process.on("exit", () => fs.rmSync(temp, { recursive: true, force: true }));
-const dest = path.join(temp, "node_modules", "node-pty");
-fs.mkdirSync(dest, { recursive: true });
-for (const part of ["package.json", "lib"]) {
-  fs.cpSync(path.join(source, part), path.join(dest, part), { recursive: true });
-}
-for (const part of native) {
-  fs.mkdirSync(path.dirname(path.join(dest, part)), { recursive: true });
-  fs.cpSync(path.join(source, part), path.join(dest, part), { recursive: true });
-}
-const copied = createRequire(path.join(temp, "worker.cjs"))("node-pty");
+// Probe the exact module the installed daemon resolves, including its
+// actual native loader and runtime dependency tree. No cross-ABI copy.
+const installedPty = load("node-pty");
 const shell = path.join(process.env.PREFIX || "/usr", "bin", "bash");
-const child = copied.spawn(shell, ["-c", "printf PASEO_PTY_OK"],
+const child = installedPty.spawn(shell, ["-c", "printf PASEO_PTY_OK"],
   { name: "xterm", cols: 80, rows: 24, cwd: process.env.HOME, env: process.env });
 let out = "";
 const timer = setTimeout(() => {
@@ -334,6 +325,9 @@ do_install() {
     paseo="$runtime/node_modules/@getpaseo/cli/bin/paseo"
     core_check "$target" || fail "现有版本核心检查未通过，不会覆盖，请先查看 doctor 日志"
     run_paseo --version || fail "现有版本 CLI 已损坏"
+    if [[ "${PASEO_TEAM_REQUIRE_PTY:-0}" == 1 ]]; then
+      pty_check || fail "现有发行包 PTY 验证失败：$(cat "$pty_reason" 2>/dev/null)"
+    fi
     info "已安装 $target，复用现有目录"
   else
     [[ ! -e "$dest" && ! -L "$dest" ]] || fail "$dest 已有未完成目录，拒绝覆盖。请先检查并手工处理。"
@@ -360,6 +354,9 @@ JS
       info "PTY 可用"
     else
       cp "$pty_reason" "$stage/.pty-status" 2>/dev/null || true
+      if [[ "${PASEO_TEAM_REQUIRE_PTY:-0}" == 1 ]]; then
+        fail "PTY 验证失败，旧运行时未更改：$(cat "$pty_reason" 2>/dev/null)"
+      fi
       warn "PTY 不可用，不阻断团队服务：$(cat "$pty_reason" 2>/dev/null)"
     fi
     touch "$stage/.verified-install"
