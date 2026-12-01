@@ -91,6 +91,7 @@ object LocalServerManager {
         val hostGeneration: String, val generation: Long, val port: Int,
         val framedHeader: String, val csrf: String, val loggedIn: Boolean,
         internal val accountIdentity: String?,
+        val runtimeId: String,
     )
 
     @Volatile private var agyHubRpcBinding: AgyHubRpcBinding? = null
@@ -117,6 +118,62 @@ object LocalServerManager {
         val current = currentAgyHubRpcBinding() ?: return false
         return current.hostGeneration == value.hostGeneration && current.generation == value.generation &&
             current.port == value.port && current.framedHeader == value.framedHeader && current.csrf == value.csrf
+    }
+
+    // Durable cascade ownership is discovered from the authenticated native
+    // summary stream or reserved before StartCascade. Never infer it from the
+    // current settings selection when an existing cascade is opened.
+    private const val CLOUD_CASCADE = "cloud"
+    private fun cascadeOwners() = checkNotNull(agyHubContext) { "Hub context unavailable" }
+        .getSharedPreferences("agy_hub_cascade_environments", Context.MODE_PRIVATE)
+
+    fun agyHubCascadeRuntimeId(cascadeId: String): String? =
+        agyHubContext?.getSharedPreferences("agy_hub_cascade_environments", Context.MODE_PRIVATE)
+            ?.getString(cascadeId, null)?.takeUnless { it == CLOUD_CASCADE }
+
+    @Synchronized
+    fun observeAgyHubCascade(rpc: AgyHubRpcBinding, cascadeId: String, cloud: Boolean): Boolean {
+        check(isCurrentAgyHubRpcBinding(rpc)) { "Hub binding changed" }
+        require(cascadeId.isNotBlank())
+        val owner = if (cloud) CLOUD_CASCADE else rpc.runtimeId
+        val prefs = cascadeOwners()
+        val prior = prefs.getString(cascadeId, null)
+        if (prior != null) return prior == owner
+        prefs.edit().putString(cascadeId, owner).apply()
+        return true
+    }
+
+    @Synchronized
+    fun requireAgyHubCascade(rpc: AgyHubRpcBinding, cascadeId: String, createCloud: Boolean? = null) {
+        check(isCurrentAgyHubRpcBinding(rpc)) { "Hub binding changed" }
+        require(cascadeId.isNotBlank())
+        val prefs = cascadeOwners()
+        val prior = prefs.getString(cascadeId, null)
+        if (createCloud == null) {
+            check(prior == rpc.runtimeId || prior == CLOUD_CASCADE) {
+                "AGY 会话所属运行环境无法确认或未连接，请切回原环境并刷新会话。"
+            }
+        } else {
+            val owner = if (createCloud) CLOUD_CASCADE else rpc.runtimeId
+            check(prior == null || prior == owner) { "AGY 会话属于其他运行环境。" }
+            if (prior == null) {
+                if (!createCloud) check(RuntimeEnvironments.current(checkNotNull(agyHubContext)).id == rpc.runtimeId) {
+                    "AGY Hub 尚未连接所选运行环境。"
+                }
+                check(prefs.edit().putString(cascadeId, owner).commit()) { "无法保存 AGY 会话运行环境。" }
+            }
+        }
+    }
+
+    @Synchronized
+    fun inheritAgyHubCascade(rpc: AgyHubRpcBinding, sourceId: String, newId: String) {
+        requireAgyHubCascade(rpc, sourceId)
+        require(newId.isNotBlank())
+        val prefs = cascadeOwners()
+        val owner = checkNotNull(prefs.getString(sourceId, null))
+        check(prefs.getString(newId, owner) == owner && prefs.edit().putString(newId, owner).commit()) {
+            "无法确认分叉会话所属运行环境。"
+        }
     }
 
     class AgyHubLoginAttempt internal constructor(
