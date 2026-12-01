@@ -294,6 +294,11 @@ object RuntimeHostClient {
         }
     }
 
+    internal fun termuxHttpsProxy(context: Context): String? =
+        call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
+            putString("operation", "prepare-termux-launch")
+        }).getString("https_proxy")
+
     internal fun dnsCall(context: Context, distro: LinuxTerminalRuntime, operation: String,
         servers: List<String>? = null, policy: LinuxExecPolicy? = null): Bundle =
         call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {

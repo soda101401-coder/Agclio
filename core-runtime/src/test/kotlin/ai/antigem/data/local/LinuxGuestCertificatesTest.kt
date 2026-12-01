@@ -16,9 +16,29 @@ class LinuxGuestCertificatesTest {
             val native = etc.resolve("ssl/certs/ca-certificates.crt")
             native.parentFile.mkdirs()
             native.writeText("distribution trust")
-            assertTrue(LinuxGuestCertificates.environment(root, emptyMap()) { error("must not export") }.isEmpty())
+            val nativeEnv = LinuxGuestCertificates.environment(root, emptyMap()) { error("must not export") }
+            assertEquals("/etc/ssl/certs/ca-certificates.crt", nativeEnv.getValue("SSL_CERT_FILE"))
+            assertEquals(nativeEnv.getValue("SSL_CERT_FILE"), nativeEnv.getValue("NODE_EXTRA_CA_CERTS"))
             assertEquals("distribution trust", native.readText())
         } finally { root.deleteRecursively() }
+    }
+
+    @Test fun termuxUsesPrefixTrustAndFallsBackToPrivateSystemBundle() {
+        val prefix = Files.createTempDirectory("agclio-termux-ca").toFile()
+        try {
+            val etc = prefix.resolve("etc").apply { mkdir() }
+            val fallback = LinuxGuestCertificates.termuxEnvironment(prefix, emptyMap()) { "system".toByteArray() }
+            assertEquals("system", java.io.File(fallback.getValue("SSL_CERT_FILE")).readText())
+            val native = etc.resolve("tls/cert.pem")
+            native.parentFile.mkdirs()
+            native.writeText("termux trust")
+            val env = LinuxGuestCertificates.termuxEnvironment(prefix, emptyMap()) { error("must not export") }
+            assertEquals(native.absolutePath, env.getValue("SSL_CERT_FILE"))
+            assertEquals(native.absolutePath, env.getValue("NODE_EXTRA_CA_CERTS"))
+            assertTrue(LinuxGuestCertificates.termuxEnvironment(prefix, mapOf("SSL_CERT_FILE" to "/custom")) {
+                error("must not export")
+            }.isEmpty())
+        } finally { prefix.deleteRecursively() }
     }
 
     @Test fun explicitTrustAndSymlinkTargetsAreNotOverwritten() {

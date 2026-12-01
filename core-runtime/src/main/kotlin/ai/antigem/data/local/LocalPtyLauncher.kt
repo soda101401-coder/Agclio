@@ -16,10 +16,11 @@ internal fun RuntimeEnvironment.ptyLaunch(
     execShellAfterCommand: Boolean,
     forceShell: String?,
     safeCols: Int,
-    safeRows: Int
+    safeRows: Int,
+    environmentOverrides: Map<String, String> = emptyMap()
 ): LocalPtyLaunch = when (this) {
     is RuntimeEnvironment.Termux -> termuxPtyLaunch(
-        workingDirectory, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows
+        workingDirectory, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, environmentOverrides
     )
     is RuntimeEnvironment.Ubuntu -> {
         val filesPath = context.filesDir.absolutePath
@@ -51,7 +52,8 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
     execShellAfterCommand: Boolean,
     forceShell: String?,
     safeCols: Int,
-    safeRows: Int
+    safeRows: Int,
+    environmentOverrides: Map<String, String>
 ): LocalPtyLaunch {
     val bin = LocalEnvironmentManager.getBinDir(context)
     val home = LocalEnvironmentManager.getHomeDir(context)
@@ -82,12 +84,14 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
     } catch (_: Exception) {}
 
     envMap.putAll(TermuxProcessEnvironment.variables(context))
+    envMap.putAll(TermuxProcessEnvironment.networkEnvironment(context, envMap + environmentOverrides))
     envMap["TERMUX__USER_ID"] = "0"
     envMap["SHELL"] = shellBinary
     envMap["COLUMNS"] = "$safeCols"
     envMap["LINES"] = "$safeRows"
     envMap["PS1"] = "$ "
 
+    envMap.putAll(environmentOverrides)
     val envList = envMap.map { "${it.key}=${it.value}" }.toTypedArray()
 
     val isLoginShell = shellBinary != "/system/bin/sh"

@@ -50,6 +50,28 @@ internal object TermuxProcessEnvironment {
         put("LC_ALL", "en_US.UTF-8")
     }
 
+    /** Runtime-only networking: never persist a proxy port or its credentials in profiles. */
+    internal fun networkEnvironment(context: Context, explicit: Map<String, String>): Map<String, String> {
+        if (!LocalEnvironmentManager.isTermuxInstalled(context)) return emptyMap()
+        return buildMap {
+            if (!LinuxHttpsProxy.hasExplicitProxy(explicit)) {
+                try {
+                    val endpoint = if (RuntimeHostService.isRuntimeProcess(context))
+                        LinuxGuestDns.prepareTermuxLaunchProxy(context)
+                    else RuntimeHostClient.termuxHttpsProxy(context)
+                    putAll(LinuxHttpsProxy.environment(endpoint, explicit))
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Android HTTPS transport unavailable: " + failure.javaClass.simpleName)
+                }
+            }
+            try {
+                putAll(LinuxGuestCertificates.termuxEnvironment(getPrefixDir(context), explicit))
+            } catch (failure: Exception) {
+                Log.w(TAG, "Termux CA bundle unavailable: " + failure.javaClass.simpleName)
+            }
+        }
+    }
+
     // A persisted login profile must not contain the PID of the installer.
     fun profileExports(context: Context): String = variables(context)
         .filterKeys { it != "TERMUX_APP_PID" }
@@ -143,7 +165,7 @@ internal object TermuxProcessEnvironment {
         val binary = resolveStdioExecutable(context, request.argv.first(), cwd, mergedOverrides)
         val glibc = glibcStdioPlan(context, binary, request.argv.drop(1))
         val args = glibc?.argv ?: (listOf(binary.absolutePath) + request.argv.drop(1))
-        val env = (variables(context) + mergedOverrides).toMutableMap()
+        val env = (variables(context) + networkEnvironment(context, mergedOverrides) + mergedOverrides).toMutableMap()
         glibc?.sanitize(env)
         return LocalPtyLaunch(
             args.first(),
@@ -179,6 +201,7 @@ internal object TermuxProcessEnvironment {
             .redirectErrorStream(redirectErrorStream)
         builder.environment().apply {
             putAll(variables(context))
+            putAll(networkEnvironment(context, this + overrides))
             putAll(overrides)
             glibc?.sanitize(this)
         }

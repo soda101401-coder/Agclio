@@ -51,12 +51,10 @@ private object RustStdioBackend : TermuxStdioBackend {
         redirectErrorStream: Boolean
     ): RuntimeStdioProcess {
         require(argv.isNotEmpty()) { "Missing executable" }
-        val executable = TermuxProcessEnvironment.resolveStdioExecutable(context, argv.first(), workingDir, overrides)
-        val glibc = TermuxProcessEnvironment.glibcStdioPlan(context, executable, argv.drop(1))
-        val arguments = glibc?.argv ?: (listOf(executable.absolutePath) + argv.drop(1))
-        val environment = (TermuxProcessEnvironment.variables(context) + overrides).toMutableMap()
-        glibc?.sanitize(environment)
-        return RustProcessRuntime.startTermuxOwned(context, arguments, workingDir, environment,
+        val plan = TermuxProcessEnvironment.launchPlan(context, RuntimeLaunchRequest(
+            argv = argv, workingDirectory = workingDir.absolutePath, environment = overrides))
+        val environment = plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }
+        return RustProcessRuntime.startTermuxOwned(context, plan.args.toList(), workingDir, environment,
             redirectErrorStream, RustTerminalRuntime.newId())
     }
 }

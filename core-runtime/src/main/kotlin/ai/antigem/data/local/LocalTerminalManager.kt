@@ -264,14 +264,9 @@ class LocalPtySession(
                     initialCommand?.let { listOf("/bin/sh", "-c", it) } ?: activeRuntime.terminalArgv(),
                     workingDirectory, initialEnvironment))
                 else -> activeRuntime.ptyLaunch(
-                    workingDirectory.takeIf { initialWorkingDir != null }, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows
-                ).let { base ->
-                    if (activeRuntime is RuntimeEnvironment.Termux && initialEnvironment.isNotEmpty()) {
-                        base.copy(environment = (base.environment.filterNot {
-                            it.substringBefore('=') in initialEnvironment
-                        } + initialEnvironment.map { (key, value) -> "$key=$value" }).toTypedArray())
-                    } else base
-                }
+                    workingDirectory.takeIf { initialWorkingDir != null }, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows,
+                    environmentOverrides = initialEnvironment
+                )
             }
             val launch = executionId?.let {
                 if (activeRuntime is RuntimeEnvironment.Owned) RustTerminalRuntime.launchOwned(context, baseLaunch, it, environmentLease?.supervisorUseLock())

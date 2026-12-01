@@ -218,6 +218,17 @@ internal object LinuxGuestDns {
     fun prepareLaunchProxy(context: Context, distro: LinuxTerminalRuntime): String? = synchronized(lock) {
         val state = prepare(context, distro)
         if (!systemHttpsEnabled(context, distro, state)) return@synchronized null
+        sharedLaunchProxyLocked()
+    }
+
+    /** The same Android resolver-backed tunnel serves Termux's Linux binaries.
+     * It is owned by the runtime service, not by a distro's DNS subscription. */
+    fun prepareTermuxLaunchProxy(context: Context): String? = synchronized(lock) {
+        check(RuntimeHostService.isRuntimeProcess(context)) { "HTTPS transport belongs to the runtime process" }
+        sharedLaunchProxyLocked()
+    }
+
+    private fun sharedLaunchProxyLocked(): String? {
         // Failure must not prevent launching offline tools or shells.
         val proxy = httpsProxy?.takeIf { it.isAlive } ?: try {
                 httpsProxy?.close()
@@ -226,9 +237,9 @@ internal object LinuxGuestDns {
             }
             catch (error: Exception) {
                 Log.w("LinuxGuestDns", "Android HTTPS transport unavailable: " + error.javaClass.simpleName)
-                return@synchronized null
+                return null
             }
-        proxy.endpoint
+        return proxy.endpoint
     }
 
     private fun normalize(servers: List<String>?): List<String>? = servers?.let {

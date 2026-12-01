@@ -557,8 +557,22 @@ class RuntimeHostService : Service() {
         })
 
     private fun dnsRequest(reply: Messenger, data: Bundle) {
-        val distro = LinuxTerminalRuntime.valueOf(checkNotNull(data.getString("distro")))
         val operation = data.getString("operation")
+        if (operation == "prepare-termux-launch") {
+            val binder = reply.binder
+            require(binder in clients) { "Runtime client is not registered" }
+            scope.launch(dnsDispatcher) {
+                val result = runCatching { LinuxGuestDns.prepareTermuxLaunchProxy(this@RuntimeHostService) }
+                main.post {
+                    if (!destroyed && binder in clients) respond(reply, data) {
+                        result.fold({ putString("https_proxy", it) },
+                            { putString("error", "Android HTTPS transport unavailable: " + it.javaClass.simpleName) })
+                    }
+                }
+            }
+            return
+        }
+        val distro = LinuxTerminalRuntime.valueOf(checkNotNull(data.getString("distro")))
         val servers = data.getStringArrayList("servers")
         require(servers == null || servers.size <= 3 && servers.all { it.length <= 128 })
         val binder = reply.binder

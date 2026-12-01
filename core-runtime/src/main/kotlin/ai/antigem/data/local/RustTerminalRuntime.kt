@@ -97,7 +97,9 @@ internal object RustTerminalRuntime {
         }
         val shell = File(LocalEnvironmentManager.getBinDir(runtime.context), "bash").takeIf(File::canExecute)
             ?.absolutePath ?: "/system/bin/sh"
-        val env = TermuxProcessEnvironment.variables(runtime.context) + runtime.processEnvironmentDefaults() +
+        val defaults = runtime.processEnvironmentDefaults()
+        val env = TermuxProcessEnvironment.variables(runtime.context) +
+            TermuxProcessEnvironment.networkEnvironment(runtime.context, defaults) + defaults +
             mapOf("SHELL" to shell)
         return LocalPtyLaunch(binary.absolutePath, runtime.homePath,
             arrayOf(binary.absolutePath, "-D", "-f", "/dev/null", "-S", socket.absolutePath),

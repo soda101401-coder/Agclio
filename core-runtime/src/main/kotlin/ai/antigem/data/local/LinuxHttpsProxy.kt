@@ -235,11 +235,12 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
             }
         }
 
+        fun hasExplicitProxy(overrides: Map<String, String>): Boolean =
+            overrides.keys.any { it.uppercase() in setOf("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY") }
+
         /** Preserve explicitly configured proxies and keep callbacks on loopback. */
         fun environment(endpoint: String?, overrides: Map<String, String>): Map<String, String> {
-            if (endpoint == null || overrides.keys.any {
-                    it.uppercase() in setOf("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
-                }) return emptyMap()
+            if (endpoint == null || hasExplicitProxy(overrides)) return emptyMap()
             val exclusions = overrides.entries.firstOrNull { it.key.equals("NO_PROXY", true) }?.value
                 ?: "localhost,127.0.0.1,::1"
             val socks = "socks5h://" + endpoint.removePrefix("http://")

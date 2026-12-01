@@ -27,13 +27,34 @@ internal object LinuxGuestCertificates {
         systemBundle: () -> ByteArray = ::androidSystemBundle): Map<String, String> {
         // Explicit trust configuration is authoritative for the launch.
         if (explicit.keys.any { it in overrides }) return emptyMap()
-        if (nativeBundles.any { path ->
-                LinuxRootfsIdentity.resolve(root, path)?.let { it.isFile && it.length() > 0 && it.canRead() } == true
-            }) return emptyMap()
+        nativeBundles.firstOrNull { path ->
+            LinuxRootfsIdentity.resolve(root, path)?.let { it.isFile && it.length() > 0 && it.canRead() } == true
+        }?.let { return bundleEnvironment(it) }
         val etc = File(root, "etc")
         if (!Files.isDirectory(etc.toPath(), NOFOLLOW_LINKS) ||
             etc.canonicalFile != File(root.canonicalFile, "etc")) return emptyMap()
-        val target = File(root, fallback.removePrefix("/")).toPath()
+        return fallbackEnvironment(etc, fallback, systemBundle)
+    }
+
+    /** Termux has no conventional /etc trust store. Prefer its package-managed CA. */
+    internal fun termuxEnvironment(prefix: File, explicit: Map<String, String>,
+        systemBundle: () -> ByteArray = ::androidSystemBundle): Map<String, String> {
+        if (explicit.keys.any { it in overrides }) return emptyMap()
+        val etc = File(prefix, "etc")
+        val root = prefix.canonicalFile.toPath()
+        listOf("tls/cert.pem", "tls/certs/ca-certificates.crt", "ssl/cert.pem", "ssl/certs/ca-certificates.crt").forEach { relative ->
+            val candidate = File(etc, relative)
+            if (candidate.isFile && candidate.canRead() && candidate.length() > 0 &&
+                candidate.canonicalFile.toPath().startsWith(root)) return bundleEnvironment(candidate.absolutePath)
+        }
+        if (!Files.isDirectory(etc.toPath(), NOFOLLOW_LINKS) ||
+            etc.canonicalFile != File(prefix.canonicalFile, "etc")) return emptyMap()
+        return fallbackEnvironment(etc, File(etc, fallback.substringAfterLast('/')).absolutePath, systemBundle)
+    }
+
+    private fun fallbackEnvironment(etc: File, launchPath: String,
+        systemBundle: () -> ByteArray): Map<String, String> {
+        val target = File(etc, fallback.substringAfterLast('/')).toPath()
         if (Files.exists(target, NOFOLLOW_LINKS) && !Files.isRegularFile(target, NOFOLLOW_LINKS))
             return emptyMap()
         val bundle = systemBundle()
@@ -49,9 +70,12 @@ internal object LinuxGuestCertificates {
                 Files.deleteIfExists(temp)
             }
         }
-        return mapOf("SSL_CERT_FILE" to fallback, "CURL_CA_BUNDLE" to fallback,
-            "REQUESTS_CA_BUNDLE" to fallback, "NODE_EXTRA_CA_CERTS" to fallback)
+        return bundleEnvironment(launchPath)
     }
+
+    private fun bundleEnvironment(path: String): Map<String, String> = mapOf(
+        "SSL_CERT_FILE" to path, "CURL_CA_BUNDLE" to path,
+        "REQUESTS_CA_BUNDLE" to path, "NODE_EXTRA_CA_CERTS" to path)
 
     private fun androidSystemBundle(): ByteArray {
         val store = KeyStore.getInstance("AndroidCAStore").apply { load(null, null) }

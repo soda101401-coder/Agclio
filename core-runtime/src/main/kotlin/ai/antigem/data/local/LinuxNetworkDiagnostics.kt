@@ -99,7 +99,7 @@ internal object LinuxNetworkDiagnostics {
      * access token, refresh token, cookies, or the endpoint response body. */
     internal fun authProbeScript(endpoint: AuthEndpoint): String = """
         command -v curl >/dev/null 2>&1 || { printf '%s\n' 'agclio-network=missing'; exit 127; }
-        curl -q -s --no-insecure --no-proxy-insecure --proto '=https' --connect-timeout 5 --max-time 12 \
+        curl -q -sS --no-insecure --no-proxy-insecure --proto '=https' --connect-timeout 5 --max-time 12 \
             --request POST --data '' -o /dev/null -w 'HTTP %{http_code} · CONNECT %{http_connect} · TLS %{ssl_verify_result}\n' '${endpoint.url}'
         status=$?
         printf 'curl exit=%s\n' "${'$'}status"
