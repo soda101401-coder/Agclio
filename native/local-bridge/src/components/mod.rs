@@ -243,6 +243,27 @@ where
     L: FnMut(&str),
 {
     let work = ToolWorkspace::open(store, name).map_err(|e| e.to_string())?;
+    if !requested.is_empty() {
+        let key = Key {
+            name: name.to_owned(),
+            target: store.target_for(name).to_owned(),
+            version: requested.to_owned(),
+        };
+        let release = store.release_dir(&key).map_err(|e| e.to_string())?;
+        match fs::symlink_metadata(&release) {
+            Ok(_) => {
+                if is_cli_tool(name) {
+                    let entry = store.path(&key).map_err(|e| e.to_string())?;
+                    validate_cli_elf(&entry, &key.target).map_err(|e| e.to_string())?;
+                }
+                store.activate(&key).map_err(|e| e.to_string())?;
+                log(&format!("Reusing {name} {requested}"));
+                return Ok(key.version);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+    }
     let client = build_http_client()?;
 
     let releases = if !requested.is_empty() {

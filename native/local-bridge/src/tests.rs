@@ -21,8 +21,8 @@ use zip::{write::SimpleFileOptions, ZipWriter};
 const SAMPLE_SHA256: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const SAMPLE_SHA256_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-#[test]
-fn store_publish_activate_inventory_and_deactivate() {
+#[tokio::test]
+async fn store_publish_activate_inventory_and_deactivate() {
     let tmp = TempDir::new().unwrap();
     let store = Store::new(tmp.path());
     let stage = tmp.path().join(".stage-test-node");
@@ -35,15 +35,15 @@ fn store_publish_activate_inventory_and_deactivate() {
     let key = Key {
         name: "node".to_owned(),
         target: TOOL_TARGET.to_owned(),
-        version: "v22.14.0".to_owned(),
+        version: "local-fixture".to_owned(),
     };
     store.publish(&key, &stage).unwrap();
 
     let active_path = store.active("node", TOOL_TARGET).unwrap();
-    assert!(active_path.ends_with("node/linux-arm64/v22.14.0/bin/node"));
+    assert!(active_path.ends_with("node/linux-arm64/local-fixture/bin/node"));
 
     let inv = store.inventory_tool("node");
-    assert_eq!(inv.active.as_deref(), Some("v22.14.0"));
+    assert_eq!(inv.active.as_deref(), Some("local-fixture"));
     assert_eq!(inv.releases.len(), 1);
     assert!(inv.bytes > 0);
 
@@ -51,6 +51,14 @@ fn store_publish_activate_inventory_and_deactivate() {
     let inv2 = store.inventory_tool("node");
     assert_eq!(inv2.active, None);
     assert_eq!(inv2.releases.len(), 1);
+
+    let version = crate::components::install_tool_version(&store, "node", &key.version, |line| {
+        assert_eq!(line, format!("Reusing node {}", key.version));
+    })
+    .await
+    .unwrap();
+    assert_eq!(version, key.version);
+    assert_eq!(store.active("node", TOOL_TARGET).unwrap(), active_path);
 }
 
 #[test]
