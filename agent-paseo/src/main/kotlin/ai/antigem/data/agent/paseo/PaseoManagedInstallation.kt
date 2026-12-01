@@ -22,7 +22,8 @@ data class PaseoLocalServiceStatus(
 }
 
 internal object PaseoManagedInstallation {
-    const val COMPATIBLE_VERSION = "0.17.0-beta.1"
+    // Installation target; actual activation is gated on runtime probes.
+    const val COMPATIBLE_VERSION = "0.18.2"
     // App-owned component tasks outlive an individual chat/settings backend.
     val status = MutableStateFlow(PaseoLocalServiceStatus())
     data class Release(val version: String, val cli: File)
@@ -84,6 +85,7 @@ internal object PaseoManagedInstallation {
                     environment = mapOf(
                         "PASEO_TEAM_ROOT" to runtimeRoot,
                         "PASEO_TEAM_HOME" to runtimeHome,
+                        "PASEO_TEAM_REQUIRE_PTY" to "1",
                         "npm_config_registry" to "https://registry.npmjs.org",
                         "npm_config_logs_dir" to runtimeRoot.trimEnd('/') + "/npm-logs",
                         "npm_config_logs_max" to "10",
