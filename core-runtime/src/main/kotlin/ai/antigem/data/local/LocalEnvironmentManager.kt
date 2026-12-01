@@ -2188,6 +2188,10 @@ $builtInCase            |    *)
         return prepareTermuxGlibc(context, refresh = false)
     }
 
+    /** Explicit target preparation is independent of the currently selected environment. */
+    internal fun ensureTermuxGlibcEnvironment(context: Context): Boolean =
+        isTermuxInstalled(context) && prepareTermuxGlibc(context, refresh = false)
+
     // Installation prepares the Termux prefix even when another runtime is selected.
     private fun prepareTermuxGlibc(context: Context, refresh: Boolean): Boolean {
         val prefixDir = getPrefixDir(context)
