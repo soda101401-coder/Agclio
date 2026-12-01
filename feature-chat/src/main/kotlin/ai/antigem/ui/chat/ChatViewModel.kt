@@ -386,11 +386,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
      * Claude's plan limits as the model pill's quota: the 5-hour limit, or the weekly one (the user's choice in the
      * model sheet). A model with its own weekly share (Fable) shows the tighter of its share and the all-models limit.
      */
+    val claudeChatUsage = combine(store.currentConversation, claudeAccount.usage, claudeAccount.sessionAccount) { conv, defaults, native ->
+        if (conv?.agent != AgentKind.CLAUDE || !claudeBackend.requiresNativeAccount(conv.id)) defaults
+        else native?.takeIf { it.sessionId == conv.id && it.runtimeId == claudeBackend.nativeRuntimeId(conv.id) }?.usage
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun refreshClaudeChatAccount(force: Boolean = false) {
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE && it.acpProvider == null && !it.paseo } ?: return
+        if (claudeBackend.requiresNativeAccount(conv.id)) {
+            val runtimeId = claudeBackend.nativeRuntimeId(conv.id)
+            if (runtimeId == null) claudeAccount.clearSessionAccount()
+            else claudeAccount.refreshSessionAccount(conv.id, runtimeId, force)
+        } else {
+            claudeAccount.clearSessionAccount()
+            if (force) claudeAccount.refreshUsage(force = true, recheckSignIn = true)
+            else claudeAccount.refreshStatus()
+        }
+    }
+
     private val claudeQuotas: StateFlow<List<ModelQuota>> =
         combine(
             claudeBackend.selectedModelId,
             claudeBackend.rateLimits,
-            claudeAccount.usage,
+            claudeChatUsage,
             ai.antigem.domain.model.ModelGroupPrefs.overrides(ai.antigem.domain.model.QuotaAgent.CLAUDE),
             ai.antigem.domain.model.ModelGroupPrefs.pillWindow(ai.antigem.domain.model.QuotaAgent.CLAUDE)
         ) { modelId, live, usage, overrides, pill ->
@@ -1115,7 +1133,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             openCodeBackend.refreshChatModels()
         } else if (isClaudeActive) {
             claudeBackend.refreshInfo(force)
-            agyBackend.refreshQuotas(force, showToastFeedback = false)
+            refreshClaudeChatAccount(force)
         } else {
             agyBackend.refreshQuotas(force, showToastFeedback)
         }
@@ -1740,8 +1758,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             claudeBackend.refreshInfo(force = true)
             viewModelScope.launch { claudeBackend.refreshSessions() }
         }
-        claudeBackend.onTurnFinished = { claudeAccount.refreshUsage(force = false) }
-        claudeAccount.onFreshUsage = { claudeBackend.dropLiveRateLimits() }
+        claudeBackend.onTurnFinished = { refreshClaudeChatAccount() }
+        claudeAccount.onFreshUsage = {
+            val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE }?.id
+            if (id != null && !claudeBackend.requiresNativeAccount(id)) claudeBackend.dropLiveRateLimits()
+        }
         claudeConfig.onSettingsChanged = {
             claudeBackend.refreshInfo(force = true)
             claudeBackend.loadChatDefaults()
@@ -1835,7 +1856,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         // a chat hit "not logged in": the cached status is stale
         viewModelScope.launch {
-            claudeBackend.needsLogin.filter { it }.collect { claudeAccount.refreshStatus() }
+            claudeBackend.needsLogin.filter { it }.collect { refreshClaudeChatAccount() }
+        }
+        viewModelScope.launch {
+            combine(store.currentConversation, claudeBackend.conversations) { conv, _ ->
+                conv?.takeIf { it.agent == AgentKind.CLAUDE && it.acpProvider == null && !it.paseo }?.let {
+                    Triple(it.id, claudeBackend.requiresNativeAccount(it.id), claudeBackend.nativeRuntimeId(it.id))
+                }
+            }.distinctUntilChanged().collect { target ->
+                if (target == null) claudeAccount.clearSessionAccount() else refreshClaudeChatAccount()
+            }
         }
         // models and slash commands could not load before Claude was reachable and signed in
         viewModelScope.launch {
