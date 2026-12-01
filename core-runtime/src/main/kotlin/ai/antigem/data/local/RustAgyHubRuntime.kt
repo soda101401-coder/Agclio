@@ -121,7 +121,7 @@ internal object RustAgyHubRuntime {
         else -> error("Unsupported Rust Hub execution environment")
     }
 
-    fun executable(runtime: RuntimeEnvironment, name: String): File {
+    private fun executableWithElf(runtime: RuntimeEnvironment, name: String): Pair<File, RuntimeElf> {
         check(runtime is RuntimeEnvironment.Termux && runtime.isInstalled) {
             "Hub preview requires the installed Termux runtime"
         }
@@ -134,8 +134,11 @@ internal object RustAgyHubRuntime {
             (elf.interpreter == null || elf.libc in setOf(RuntimeLibc.BIONIC, RuntimeLibc.GLIBC))) {
             "Rust Hub does not support this CLI loader"
         }
-        return source
+        return source to elf
     }
+
+    fun executable(runtime: RuntimeEnvironment, name: String): File =
+        executableWithElf(runtime, name).first
 
     /** Resolve the CLI in the selected environment. Rust prepares the Hub image. */
     fun plan(context: Context, runtime: RuntimeEnvironment, name: String, port: Int): Plan {
@@ -145,7 +148,7 @@ internal object RustAgyHubRuntime {
         val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
         try {
             val resolveStart = SystemClock.elapsedRealtime()
-            val source = executable(runtime, name)
+            val (source, sourceElf) = executableWithElf(runtime, name)
             val home = File(runtime.homePath).canonicalFile
             val defaults = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
             val env = defaults + mapOf(
@@ -169,7 +172,7 @@ internal object RustAgyHubRuntime {
             }
             // Reuse the same validated glibc loader and syscall shim as ACP.
             // Only the AGY image argument is patched by the Rust host, never ld-linux.
-            val loader = TermuxProcessEnvironment.glibcStdioPlan(context, source, args.drop(1))
+            val loader = TermuxProcessEnvironment.glibcStdioPlan(context, source, args.drop(1), preReadElf = sourceElf)
             // AGY uses its own Go resolver; even an Android-targeted build may
             // fall back to localhost:53. Hub has a custom image launch and must
             // share the same runtime networking contract as ACP and stdio.

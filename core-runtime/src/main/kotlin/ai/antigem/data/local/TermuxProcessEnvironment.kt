@@ -113,8 +113,13 @@ internal object TermuxProcessEnvironment {
         }
     }
 
-    internal fun glibcStdioPlan(context: Context, executable: File, arguments: List<String>): GlibcStdioPlan? {
-        val elf = runCatching { RuntimeElf.read(executable) }.getOrNull()
+    internal fun glibcStdioPlan(
+        context: Context,
+        executable: File,
+        arguments: List<String>,
+        preReadElf: RuntimeElf? = null,
+    ): GlibcStdioPlan? {
+        val elf = preReadElf ?: runCatching { RuntimeElf.read(executable) }.getOrNull()
         if (elf?.libc != RuntimeLibc.GLIBC) {
             // Preserve the previous conservative rejection of ambiguous glibc launchers;
             // never feed a shell script or malformed ELF directly to ld-linux.
@@ -152,10 +157,11 @@ internal object TermuxProcessEnvironment {
         }
         val mergedOverrides = defaults + request.environment
         val binary = resolveStdioExecutable(context, request.argv.first(), cwd, mergedOverrides)
-        val glibc = glibcStdioPlan(context, binary, request.argv.drop(1))
+        val binaryElf = runCatching { RuntimeElf.read(binary) }.getOrNull()
+        val glibc = glibcStdioPlan(context, binary, request.argv.drop(1), preReadElf = binaryElf)
         val args = glibc?.argv ?: (listOf(binary.absolutePath) + request.argv.drop(1))
         val env = (variables(context) + networkEnvironment(context, mergedOverrides,
-            needsLinuxResolver(RuntimeElf.read(binary))) + mergedOverrides).toMutableMap()
+            needsLinuxResolver(binaryElf)) + mergedOverrides).toMutableMap()
         glibc?.sanitize(env)
         return LocalPtyLaunch(
             args.first(),

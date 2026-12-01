@@ -48,6 +48,10 @@ object RustLocalBridge {
         val isAlive: Boolean get() = !closing.get() && handle.process.isAlive
         internal val processExited: Boolean get() = !handle.process.isAlive
 
+        internal fun awaitExit() {
+            runCatching { handle.process.waitFor() }
+        }
+
         // A public /health alone cannot identify the process that owns the
         // current port. The per-launch credential and status contract can.
         internal fun healthy(): Boolean = healthyVersion() != null

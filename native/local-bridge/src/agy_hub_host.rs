@@ -159,9 +159,10 @@ impl Host {
         if self.store_reservation.lock().await.is_some() {
             return Err(io::Error::other("Native conversation store is reserved"));
         }
-        // If a previous Hub entered Failed, verify real supervisor process exit
-        // and port availability and release its retained HubLease before rebinding.
-        self.manager.recover_failed().await?;
+        // Recover only if a previous Hub actually entered Failed; normal binds skip redundant probing.
+        if self.manager.status().await.is_some_and(|s| matches!(s.phase, HubPhase::Failed)) {
+            self.manager.recover_failed().await?;
+        }
         if self.manager.status().await.is_some_and(|s|
             matches!(s.phase, HubPhase::Starting | HubPhase::Failed)) {
             return Err(io::Error::other("Previous Hub must stop and be reaped"));

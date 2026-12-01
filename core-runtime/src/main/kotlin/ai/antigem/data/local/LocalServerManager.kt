@@ -605,7 +605,7 @@ object LocalServerManager {
             rustHost = session
             _rustHostStatus.value = LocalServerStatus.Running()
             managerScope.launch {
-                while (session.isAlive && rustHost === session) delay(1_000)
+                session.awaitExit()
                 rustHostLock.withLock {
                     if (rustHost === session && session.processExited) {
                         rustHost = null
