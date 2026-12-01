@@ -432,11 +432,13 @@ class CodexChatBackend(
      * "Checking…" and is asked again every 2 s (the local server is still coming up).
      */
     suspend fun refreshStatus(showProgress: Boolean = false) {
+        val origin = defaultAccountScope()
         if (showProgress && _state.value != CodexState.READY) _state.value = CodexState.CHECKING
         val usesRust = client.usesRustRuntime()
         val result = BridgeStartup.readStatus(retry = !usesRust, onWaiting = {
             if (_state.value != CodexState.READY) _state.value = CodexState.CHECKING
         }, read = client::status)
+        if (origin != defaultAccountScope()) return
         if (!usesRust && result.isSuccess) BridgeStartup.markReached()
         result
             .onSuccess { st ->
