@@ -102,21 +102,8 @@ internal object LinuxNetworkDiagnostics {
         curl -q -s --no-insecure --no-proxy-insecure --proto '=https' --connect-timeout 5 --max-time 12 \
             --request POST --data '' -o /dev/null -w 'HTTP %{http_code} · CONNECT %{http_connect} · TLS %{ssl_verify_result}\n' '${endpoint.url}'
         status=$?
-        printf 'curl exit=%s\n' "${'"
-        [ "$status" -eq 0 ] || exit "$status"
-        printf '%s\n' 'agclio-network=ready'
-    """.trimIndent()
-
-    internal fun guestResult(exit: Int, output: String): LinuxNetworkObservation = when {}status"
-        [ "${'" -eq 0 ] || exit "$status"
-        printf '%s\n' 'agclio-network=ready'
-    """.trimIndent()
-
-    internal fun guestResult(exit: Int, output: String): LinuxNetworkObservation = when {}status" -eq 0 ] || exit "${'"
-        printf '%s\n' 'agclio-network=ready'
-    """.trimIndent()
-
-    internal fun guestResult(exit: Int, output: String): LinuxNetworkObservation = when {}status"
+        printf 'curl exit=%s\n' "${'$'}status"
+        [ "${'$'}status" -eq 0 ] || exit "${'$'}status"
         printf '%s\n' 'agclio-network=ready'
     """.trimIndent()
 
