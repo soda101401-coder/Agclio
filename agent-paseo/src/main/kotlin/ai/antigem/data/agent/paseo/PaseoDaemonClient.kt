@@ -65,6 +65,11 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
             return
         }
         hello = CompletableDeferred()
+        lastError = null
+        fun diagnostic(raw: String): String {
+            val redacted = connection.secret?.takeIf(String::isNotBlank)?.let { raw.replace(it, "[redacted]") } ?: raw
+            return redacted.filterNot { it.isISOControl() }.take(512)
+        }
         val request = Request.Builder().url(connection.endpoint).build()
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -96,14 +101,14 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
                 when (root.optString("type")) {
                     "hello.rejected" -> {
                         isConnected = false
-                        hello.complete(false)
-                        val reason = root.optString("reason")
+                        val reason = diagnostic(root.optString("reason"))
                         val detail = when {
                             "protocol" in reason.lowercase() || "version" in reason.lowercase() -> "Paseo 协议版本不兼容：$reason"
-                            "credential" in reason.lowercase() || "auth" in reason.lowercase() || "password" in reason.lowercase() -> "Paseo 本机凭据无效或 Daemon 已重启，请重新获取凭据"
+                            "credential" in reason.lowercase() || "auth" in reason.lowercase() || "password" in reason.lowercase() -> "Paseo 本机凭据无效或 Daemon 已重启，请重新获取凭据（${reason.ifBlank { "auth rejected" }}）"
                             else -> "Paseo 握手被拒绝：${reason.ifBlank { "未知原因" }}"
                         }
                         lastError = detail
+                        hello.complete(false)
                         onDisconnected?.invoke(detail)
                         webSocket.close(1008, "Hello rejected")
                     }
@@ -158,13 +163,14 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
                 if (socket !== webSocket) return
                 socket = null
                 isConnected = false
-                hello.complete(false)
                 val httpCode = response?.code
-                lastError = when (httpCode) {
-                    404, 400 -> "Paseo WebSocket 路径或协议版本不兼容（HTTP $httpCode）"
-                    401, 403 -> "Paseo 本机凭据被拒绝（HTTP $httpCode）"
-                    else -> "Paseo Daemon 进程锁存在，但本机 WebSocket 连接失败：${t.message ?: "服务不可达"}"
+                val cause = diagnostic(t.message ?: t.javaClass.simpleName)
+                lastError = lastError ?: when (httpCode) {
+                    404, 400 -> "Paseo WebSocket 路径或协议版本不兼容（HTTP $httpCode）：$cause"
+                    401, 403 -> "Paseo 本机凭据被拒绝（HTTP $httpCode）：$cause"
+                    else -> "Paseo WebSocket 连接失败（HTTP ${httpCode ?: "无响应"}）：$cause"
                 }
+                hello.complete(false)
                 if (configuredConnection === connection) configuredConnection = connection.copy(secret = null)
                 failPending(t)
                 onDisconnected?.invoke(lastError!!)
@@ -174,8 +180,9 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
                 if (socket !== webSocket) return
                 socket = null
                 isConnected = false
+                val detail = diagnostic(reason).ifBlank { "Paseo 连接已关闭" }
+                lastError = lastError?.let { "$it（WebSocket close=$code）" } ?: "$detail（WebSocket close=$code）"
                 hello.complete(false)
-                lastError = reason.ifBlank { "Paseo 连接已关闭" }
                 if (configuredConnection === connection) configuredConnection = connection.copy(secret = null)
                 failPending(IllegalStateException(lastError!!))
                 onDisconnected?.invoke(lastError!!)
