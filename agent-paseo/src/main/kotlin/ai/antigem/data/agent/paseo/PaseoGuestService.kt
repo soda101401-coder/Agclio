@@ -3,7 +3,7 @@ package ai.antigem.data.agent.paseo
 import android.content.Context
 import android.system.Os
 import ai.antigem.data.local.LinuxEnvironmentManager
-import ai.antigem.data.local.LinuxExecPolicy
+import ai.antigem.data.local.LinuxExecutorPreference
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
@@ -13,7 +13,6 @@ import ai.antigem.data.local.RuntimeLibc
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
@@ -32,7 +31,7 @@ internal class PaseoGuestService(private val context: Context) {
         val home: File get() = File(directory, "state")
         val guestHome: String get() = "$guestRoot/state"
         fun runtime(context: Context): RuntimeEnvironment =
-            RuntimeEnvironments.independentLinux(context, distro, LinuxExecPolicy.KERNEL_EXEC)
+            RuntimeEnvironments.independentLinux(context, distro, LinuxExecutorPreference.AUTO)
     }
 
     val pinned: Boolean get() = preferences.contains("linux")
@@ -94,14 +93,7 @@ internal class PaseoGuestService(private val context: Context) {
             redirectErrorStream = true
         ))
         handle.process.outputStream.close()
-        // The Rust process owner retains the handle. Drain logs without unbounded
-        // memory accumulation; Paseo writes its own persistent daemon log.
-        outputScope.launch {
-            runCatching { handle.process.inputStream.use { stream ->
-                val buffer = ByteArray(8192)
-                while (stream.read(buffer) >= 0) Unit
-            } }
-        }
+        capturePaseoStartupOutput(context, handle, "guest-${location.distro.container}", outputScope)
         handle
         }
     }
