@@ -343,6 +343,7 @@ fun ChatScreen(
         }
     }
     var showAttachmentSelector by remember { mutableStateOf(false) }
+    var attachmentAnchor by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
     var showAttachFromFiles by remember { mutableStateOf(false) }
     var showProjectPickerDialog by remember { mutableStateOf(false) }
     var showGitCloneDialog by remember { mutableStateOf(false) }
@@ -1588,7 +1589,7 @@ fun ChatScreen(
         onOpenCloudRunCommand = { showCloudRunCommand = true },
         onOpenModelSelector = { showModelSelector = true },
         onSetModelPopoverOpen = { showModelPopover = it },
-        onOpenAttachmentSelector = { showAttachmentSelector = true },
+        onOpenAttachmentSelector = { if (attachmentAnchor != null) showAttachmentSelector = true },
         onOpenStopConfirm = { showStopConfirmDialog = true },
         onOpenPaseoUsage = { showSessionStats = true },
         onSetPaseoDelegateParent = { paseoDelegateParent = it },
@@ -1793,6 +1794,7 @@ fun ChatScreen(
                     callbacks = composerCallbacks,
                     composerWidthPx = composerWidthPx,
                     onComposerWidthChanged = { composerWidthPx = it },
+                    onAttachmentAnchorChanged = { attachmentAnchor = it },
                     onTurnStatusChanged = { floatingTurnStatus = it },
                     workspacePicker = { close ->
                         ChatWorkspacePicker(
@@ -2121,6 +2123,7 @@ fun ChatScreen(
         showRawPayloadDialog = showRawPayloadDialog,
         onDismissRawPayload = { showRawPayloadDialog = null },
         showAttachmentSelector = showAttachmentSelector,
+        attachmentAnchor = attachmentAnchor,
         onDismissAttachmentSelector = { showAttachmentSelector = false },
         onOpenSkills = {
             inputState.setTextAndPlaceCursorAtEnd("/")
