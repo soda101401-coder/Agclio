@@ -150,7 +150,7 @@ fun AgentToolCallCard(
         isRunning && isSystemNotice -> "系统事件…"
         isRunning -> "正在 Termux 中执行…"
 
-        isSuccess && isSystemNotice -> "系统："
+        isSuccess && isSystemNotice -> "通知"
         isSuccess && isSearch -> "网页搜索"
         isSuccess && isReader -> "读取页面"
         isSuccess && isMath -> "已计算数学"
@@ -192,14 +192,18 @@ fun AgentToolCallCard(
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
 
-    ai.antigem.ui.designsystem.DsGroupedCard(
-        modifier = modifier.padding(vertical = AntiGemDesign.spacing.xxs)
-    ) {
+    val attention = isPendingApproval || isFailed || isTerminated || isRejected || isImageOutput
+    val container = if (attention) modifier
+        .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
+        .background(dsGroupedCardColor()) else modifier
+    Column(container.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
                     .clickable { ToolCallExpansionCache.setExpanded(toolCall, !isExpanded) }
-                    .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
+                    .heightIn(min = if (attention) AntiGemDesign.sizes.touchTarget else 36.dp)
+                    .padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xxs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -215,8 +219,8 @@ fun AgentToolCallCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = actionPrefix,
-                            style = AntiGemDesign.typography.sectionTitle,
-                            color = if (isFailed || isTerminated) ai.antigem.theme.AppColors.danger else MaterialTheme.colorScheme.onSurface,
+                            style = if (attention) AntiGemDesign.typography.sectionTitle else AntiGemDesign.typography.rowSubtitle,
+                            color = if (attention) actionColor else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -247,10 +251,10 @@ fun AgentToolCallCard(
                         }
                     }
 
-                    if (toolCall.command.isNotBlank()) {
+                    if (toolCall.command.isNotBlank() || (isSystemNotice && toolCall.output.isNotBlank())) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = toolCall.command,
+                            text = if (isSystemNotice) toolCall.output.ifBlank { toolCall.command } else toolCall.command,
                             fontFamily = if (isBash || isMcp || isViewFile || isEditFile) FontFamily.Monospace else FontFamily.Default,
                             style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
