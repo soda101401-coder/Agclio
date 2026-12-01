@@ -250,8 +250,8 @@ object LocalCliJobs {
 
     private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
         try {
-            requireTarget(context, origin)
-            val v = SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
+            val downloadTarget = requireTarget(context, origin)
+            val v = SharedTools.installPortableCli(context, agent, downloadTarget, reuseInstalled = action == "install") { line ->
                 append(agent, line)
             }
             synchronized(lock) {

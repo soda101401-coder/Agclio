@@ -568,14 +568,15 @@ internal fun ServersSubScreen(
     val liveBridge = runtime == activeRuntime && (if (remote)
         bridgeText.trim().trimEnd('/') == currentBridgeUrl.trim().trimEnd('/') && isBridgeOnline
         else rustHostStatus is LocalServerStatus.Running && LocalServerManager.rustHostConnection().generation != null)
-    val currentLocalRuntime = remember(savedEnvironment, phoneChroot, phoneLinux) {
-        RuntimeEnvironments.current(context)
-    }
+    val currentRuntimeFlow = remember(context) { RuntimeEnvironments.observeCurrent(context) }
+    val currentLocalRuntime by currentRuntimeFlow.collectAsState(
+        initial = remember(context) { RuntimeEnvironments.current(context) }
+    )
     val liveHub = runtime == activeRuntime && (if (remote)
         hubText.trim().trimEnd('/') == currentHubUrl.trim().trimEnd('/') && isServerOnline
         else nativeHub.phase == LocalServerManager.AgyHubPreviewPhase.READY &&
             LocalServerManager.currentAgyHubRpcBinding() != null &&
-            (nativeHub.runtimeId == null || nativeHub.runtimeId == currentLocalRuntime.id))
+            nativeHub.runtimeId == currentLocalRuntime.id)
     var previousInstallerState by remember { mutableStateOf(installerState) }
     LaunchedEffect(installerState) {
         if (previousInstallerState !is ai.antigem.data.local.LocalInstallerState.Success && installerState is ai.antigem.data.local.LocalInstallerState.Success && !remote && !phoneChroot) {
@@ -730,19 +731,15 @@ internal fun ServersSubScreen(
                 coroutineScope.launch {
                     try {
                     val switchingLocalRuntime = !AuthPreferences.currentRemoteMode && runtime != activeRuntime
-                    if (!remote && phoneLinux != null) {
+                    if (!remote && runtime != activeRuntime && phoneLinux != null) {
                         val distro = checkNotNull(phoneLinux)
                         val target = RuntimeEnvironments.independentLinux(context, distro)
-                        if (runtime != activeRuntime) {
-                            when (val health = target.health()) {
-                                RuntimeEnvironmentHealth.Available -> Unit
-                                RuntimeEnvironmentHealth.Missing -> error("所选独立 Linux 环境尚未安装。")
-                                is RuntimeEnvironmentHealth.Unavailable -> error(health.reason)
-                            }
+                        when (val health = target.health()) {
+                            RuntimeEnvironmentHealth.Available -> Unit
+                            RuntimeEnvironmentHealth.Missing -> error("所选独立 Linux 环境尚未安装。")
+                            is RuntimeEnvironmentHealth.Unavailable -> error(health.reason)
                         }
                         check(target.supportsStdio) { "所选环境不支持当前执行引擎。" }
-                        // Prepare the target before stopping the current environment
-                        // or writing connection preferences.
                         LinuxEnvironmentManager.prepareCliReuse(context, distro)
                     }
                     suspend fun applySettings() {

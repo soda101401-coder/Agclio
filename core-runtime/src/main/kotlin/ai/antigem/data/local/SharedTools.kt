@@ -258,18 +258,29 @@ object SharedTools {
         portableCliBinary(context, "opencode", RuntimeLibc.GLIBC)
 
     internal suspend fun installPortableCli(
-        context: Context, agent: String, reuseInstalled: Boolean, onOutput: (String) -> Unit
+        context: Context, agent: String, env: EnvironmentTarget,
+        reuseInstalled: Boolean, onOutput: (String) -> Unit
     ): String {
-        if (reuseInstalled) portableCliVersion(context, agent)?.let {
-            onOutput("Reusing the app's existing compatible CLI release.")
-            return it
+        // Import can prepare the supported Termux glibc loader on demand.
+        val compatibleEnvironment = if (env.id == "app:termux") {
+            env.copy(supportsGlibcLoader = true)
+        } else env
+        val storeRoot = root(context)
+        if (reuseInstalled) resolveCompatibleStoreRelease(storeRoot, agent, compatibleEnvironment)?.let { (release, _) ->
+            onOutput("Reusing the app's existing CLI release compatible with ${env.title}.")
+            return release.name
         }
         val result = ComponentTasks.execute(context, listOf(agent), 3600, onOutput = { onOutput(it) })
-        val version = portableCliVersion(context, agent)
-        check(result.exitCode == 0 && version != null) {
+        check(result.exitCode == 0) {
             result.output.takeLast(2048).ifBlank { "CLI installation failed" }
         }
-        return version
+        val downloadedVersion = checkNotNull(configuredCliVersion(context, agent)) {
+            "CLI download did not select a version."
+        }
+        val (release, _) = checkNotNull(resolveCompatibleStoreRelease(
+            storeRoot, agent, compatibleEnvironment, requestedVersion = downloadedVersion
+        )) { "CLI $downloadedVersion is incompatible with ${env.title}." }
+        return release.name
     }
 
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
