@@ -122,8 +122,10 @@ object GlobalContext {
     val canReadAppFiles: Boolean get() = runtimeFacts?.canReadAppFiles == true
 
     /** The built-in context for the current setup (Settings shows exactly this). [h]: the heading level of its sections. */
-    fun builtInText(h: String = "##"): String = buildString {
-        runtimeFacts?.executionNotes?.let { append("$h Where you run\n").append(it).append("\n\n") }
+    fun builtInText(h: String = "##"): String = builtInText(h, runtimeFacts)
+
+    private fun builtInText(h: String, facts: RuntimePromptFacts?): String = buildString {
+        facts?.executionNotes?.let { append("$h Where you run\n").append(it).append("\n\n") }
         append("$h Showing things in this chat (paths absolute, no spaces, each on its own line)\n")
         append("- Image: `![caption](/abs/path/pic.png)` · Video: `![caption](/abs/path/clip.mp4)` (plays in the chat)\n")
         append("- File: `[name](/abs/path/file.ext)` (the user taps to open)\n")
@@ -146,11 +148,13 @@ object GlobalContext {
     }
 
     /** The first-message context of a normal chat, or null when there is nothing to send. */
-    fun firstMessageBody(includeBuiltIn: Boolean = true): String? {
+    fun firstMessageBody(includeBuiltIn: Boolean = true): String? = firstMessageBody(includeBuiltIn, runtimeFacts)
+
+    private fun firstMessageBody(includeBuiltIn: Boolean, facts: RuntimePromptFacts?): String? {
         val parts = mutableListOf<String>()
-        if (includeBuiltIn && _builtInEnabled.value) parts += builtInText()
+        if (includeBuiltIn && _builtInEnabled.value) parts += builtInText("##", facts)
         // Settings → STEM & diagrams: the extra blocks this chat renders.
-        if (includeBuiltIn) ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = canReadAppFiles)?.let { parts += it }
+        if (includeBuiltIn) ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = facts?.canReadAppFiles == true)?.let { parts += it }
         val own = active().filter { !it.everyMessage }
         if (own.isNotEmpty()) parts += "## The user's own instructions\n" + entriesBlock(own)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
@@ -171,8 +175,11 @@ object GlobalContext {
     fun fingerprint(includeBuiltIn: Boolean = true): String = digest(firstMessageBody(includeBuiltIn))
 
     /** A late receipt for obsolete instructions must not overwrite the current delivery marker. */
-    fun markAccepted(chatId: String, fp: String, includeBuiltIn: Boolean = true) {
-        if (fp == fingerprint(includeBuiltIn)) markSent(chatId, fp)
+    fun markAccepted(chatId: String, fp: String, includeBuiltIn: Boolean = true) =
+        markAccepted(chatId, fp, includeBuiltIn, runtimeFacts)
+
+    fun markAccepted(chatId: String, fp: String, includeBuiltIn: Boolean, facts: RuntimePromptFacts?) {
+        if (fp == digest(firstMessageBody(includeBuiltIn, facts))) markSent(chatId, fp)
     }
 
     /**
@@ -194,8 +201,17 @@ object GlobalContext {
         hasEarlierMessages: Boolean,
         text: String,
         includeBuiltIn: Boolean = true
+    ): Pair<String, String?> = prepare(chatId, hasEarlierMessages, text, includeBuiltIn, runtimeFacts)
+
+    /** Use the receiving session's facts, independent of the settings selection. */
+    fun prepare(
+        chatId: String?,
+        hasEarlierMessages: Boolean,
+        text: String,
+        includeBuiltIn: Boolean,
+        facts: RuntimePromptFacts?
     ): Pair<String, String?> {
-        val first = firstMessageBody(includeBuiltIn)
+        val first = firstMessageBody(includeBuiltIn, facts)
         val fp = digest(first)
         val known = chatId?.takeIf { it.isNotBlank() }?.let { id -> synchronized(sent) { sent[id] } }
         // The empty revision also supersedes a previously delivered non-empty
