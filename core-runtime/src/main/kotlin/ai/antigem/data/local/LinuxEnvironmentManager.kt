@@ -730,6 +730,38 @@ object LinuxEnvironmentManager {
         return expected.absolutePath
     }
 
+    /**
+     * Shared host CLI credential directories mounted into every independent Linux guest so switching
+     * between Termux, PRoot, and Crest preserves login state for AGY, Claude, Codex, and OpenCode.
+     */
+    private fun sharedAuthBinds(context: Context, root: File): List<String> {
+        val hostHome = File(context.filesDir.canonicalFile, "home")
+        if (!hostHome.isDirectory) hostHome.mkdirs()
+        val dirs = listOf(
+            ".gemini" to "/root/.gemini",
+            ".claude" to "/root/.claude",
+            ".codex" to "/root/.codex",
+            ".local/share/opencode" to "/root/.local/share/opencode",
+        )
+        return buildList {
+            for ((rel, guest) in dirs) {
+                val hostDir = File(hostHome, rel)
+                if (!hostDir.exists()) hostDir.mkdirs()
+                if (!hostDir.isDirectory || ':' in hostDir.path || '\n' in hostDir.path) continue
+                val guestDir = File(root, guest.removePrefix("/"))
+                if (!Files.exists(guestDir.toPath(), NOFOLLOW_LINKS)) guestDir.mkdirs()
+                add("${hostDir.absolutePath}:$guest")
+            }
+            val claudeJson = File(hostHome, ".claude.json")
+            if (claudeJson.isFile && ':' !in claudeJson.path && '\n' !in claudeJson.path) {
+                val guestFile = File(root, "root/.claude.json")
+                guestFile.parentFile?.let { if (!Files.exists(it.toPath(), NOFOLLOW_LINKS)) it.mkdirs() }
+                if (!Files.exists(guestFile.toPath(), NOFOLLOW_LINKS)) runCatching { guestFile.createNewFile() }
+                add("${claudeJson.absolutePath}:/root/.claude.json")
+            }
+        }
+    }
+
     internal val GUEST_PATH = SharedTools.cliHomePath("/root") + ":/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
     internal fun guestArgv(argv: List<String>): List<String> =
@@ -980,6 +1012,7 @@ object LinuxEnvironmentManager {
             if (!isolatedProbe) {
                 addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
                 if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
+                sharedAuthBinds(context, root).forEach { addAll(listOf("-b", it)) }
             }
             addAll(listOf("-w", guestCwd, "/usr/bin/env", "-i"))
             addAll(effectiveGuestEnv.map { (key, value) -> "$key=$value" })
@@ -1086,6 +1119,7 @@ object LinuxEnvironmentManager {
                 environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
                 addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
                 if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
+                sharedAuthBinds(context, root).forEach { addAll(listOf("--bind", it)) }
                 (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
                 add(root.absolutePath)
                 addAll(argv)

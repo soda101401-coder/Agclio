@@ -1,4 +1,5 @@
 mod auth;
+mod auth_summary;
 mod codex_attachment;
 mod codex_cloud;
 mod runtime_stdio;
@@ -303,10 +304,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if claude_stdio_arg.is_some() && (!server_managed || auth.is_none() || host_core.is_some()) {
         return Err("fixed Claude requires authenticated server-managed mode, not Android host mode".into());
     }
-    let claude_preview = env::var_os("AGCLIO_CLAUDE_PREVIEW").as_deref() == Some(std::ffi::OsStr::new("1"));
-    if claude_preview && host_core.is_none() {
+    let claude_preview_flag = env::var_os("AGCLIO_CLAUDE_PREVIEW");
+    if claude_preview_flag.as_deref() == Some(std::ffi::OsStr::new("1")) && host_core.is_none() {
         return Err("Claude preview requires the authenticated Rust host".into());
     }
+    let claude_enabled = host_core.is_some()
+        && claude_preview_flag.as_deref() != Some(std::ffi::OsStr::new("0"));
     // Explicit staging opt-in. The production Android host does not set this yet.
     let agy_hub_preview = env::var_os("AGCLIO_AGY_HUB_PREVIEW_DIR").map(PathBuf::from);
     if agy_hub_preview.is_some() && host_core.is_none() {
@@ -401,6 +404,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "checkpoint-settings-read",
         "agent-skills",
         "ws-hub",
+        "auth-summary-v1",
     ]);
     if host_core.is_some() {
         if env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some() { capabilities.extend(["memory-runtime-scope-v1","checkpoint-runtime-scope-v1","checkpoint-restore-idle-v1","termux-persistence-scope-v1","archive-restore-idle-v1"]); }
@@ -409,7 +413,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             capabilities.extend(["shared-mcp-catalog-v1", "shared-mcp-credentials-v1", "guest-skills-catalog-v1", "guest-skills-scope-v1"]);
         }
         if agy_hub_preview.is_some() { capabilities.push("agy-hub-preview"); }
-        if claude_preview { capabilities.push("claude-stream-preview"); }
+        if claude_enabled { capabilities.push("claude-stream-preview"); }
     }
     if opencode.is_some() {
         capabilities.push("opencode-proxy");
@@ -442,6 +446,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         protected = protected
             .route("/api/server/info", any(server_info::info))
             .route("/api/status", any(status))
+            .merge(auth_summary::routes(home_dir.clone()))
             .merge(
                 services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir.clone()).routes(),
             );
@@ -497,7 +502,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         } else if let Some(core) = host_core {
             let core = PathBuf::from(core);
             protected = protected.merge(codex_host::routes(core.clone(), shutdown_requested.subscribe())?);
-            if claude_preview {
+            if claude_enabled {
                 protected = protected.merge(claude_stdio::routes(core.clone(), shutdown_requested.subscribe())?);
             }
             if let Some(directory) = agy_hub_preview {

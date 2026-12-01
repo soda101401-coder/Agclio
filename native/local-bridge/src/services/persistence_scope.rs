@@ -304,6 +304,9 @@ pub(in crate::services) fn with_scope<T>(state:&SharedStoreState,headers:&Header
         if headers.contains_key(HEADER)||headers.contains_key(IDENTITY){return Err(invalid("unexpected environment on standalone bridge"));}
         return action(state);
     }
+    if !restore && !headers.contains_key(HEADER) && !headers.contains_key(IDENTITY) {
+        return action(state);
+    }
     let id=headers.get(HEADER).and_then(|v|v.to_str().ok())
         .filter(|v|*v=="termux"||distro(v)).ok_or_else(||invalid("explicit persistence environment required"))?;
     let _guard=ENVIRONMENT_GATE.lock().map_err(|_|io::Error::other("environment gate poisoned"))?;

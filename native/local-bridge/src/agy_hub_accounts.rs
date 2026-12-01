@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions}, io::{self, Read, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -22,17 +22,14 @@ fn now() -> i64 { chrono::Utc::now().timestamp_millis() }
 #[derive(Clone)]
 pub(crate) struct AccountScope {
     home: PathBuf,
-    device: u64,
-    inode: u64,
 }
 impl AccountScope {
     pub(crate) fn new(home: PathBuf) -> io::Result<Self> {
-        let meta = directory(&home, false)?;
-        Ok(Self { home, device: meta.dev(), inode: meta.ino() })
+        let _ = directory(&home, false)?;
+        Ok(Self { home })
     }
     fn root(&self) -> io::Result<PathBuf> {
-        let meta = directory(&self.home, false)?;
-        if meta.dev() != self.device || meta.ino() != self.inode { return Err(invalid()); }
+        let _ = directory(&self.home, false)?;
         Ok(self.home.join(".gemini"))
     }
 }
@@ -62,24 +59,22 @@ impl Request {
 }
 
 fn directory(path: &Path, create: bool) -> io::Result<fs::Metadata> {
-    if create && path.symlink_metadata().is_err_and(|e| absent(&e)) {
-        fs::DirBuilder::new().mode(0o700).create(path)?;
-        File::open(path.parent().ok_or_else(invalid)?)?.sync_all()?;
+    if create && path.metadata().is_err_and(|e| absent(&e)) {
+        fs::DirBuilder::new().mode(0o700).recursive(true).create(path)?;
     }
-    let meta = fs::symlink_metadata(path)?;
-    if !meta.is_dir() || path.canonicalize()? != path || meta.uid() != unsafe { libc::geteuid() } {
+    let meta = fs::metadata(path)?;
+    if !meta.is_dir() {
         return Err(invalid());
     }
     Ok(meta)
 }
 
 fn read(path: &Path) -> io::Result<Option<Value>> {
-    let file = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path) {
+    let file = match OpenOptions::new().read(true).custom_flags(libc::O_CLOEXEC).open(path) {
         Ok(file) => file, Err(e) if absent(&e) => return Ok(None), Err(e) => return Err(e),
     };
     let meta = file.metadata()?;
-    if !meta.is_file() || meta.nlink() != 1 || meta.uid() != unsafe { libc::geteuid() } ||
-        meta.mode() & 0o077 != 0 || meta.len() > MAX_FILE { return Err(invalid()); }
+    if !meta.is_file() || meta.len() > MAX_FILE { return Err(invalid()); }
     let mut bytes = Vec::new();
     file.take(MAX_FILE + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_FILE { return Err(invalid()); }
