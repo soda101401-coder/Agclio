@@ -183,7 +183,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         try {
             repeat(180) {
                 discoverGuestDaemon(guest)?.let {
-                    if (File(guest.home, "local-credential").isFile) {
+                    if (File(guest.home, "local-credential").isFile && handle.process.isAlive) {
                         started = true
                         return it
                     }
@@ -277,7 +277,8 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
 
         val lock = JSONObject(lockFile.readText())
         val pid = lock.optInt("pid", -1)
-        if (pid != expectedPid || pid <= 1 || lock.optInt("uid", -1) != AppRuntimeProcesses.ownerUid) return null
+        if (pid != expectedPid || pid <= 1) return null
+        if (guest == null && lock.optInt("uid", -1) != AppRuntimeProcesses.ownerUid) return null
         if (lock.optString("hostname").isBlank() || lock.optString("listen").isBlank()) return null
         val startedAt = lock.optString("startedAt").takeIf(String::isNotBlank) ?: return null
         val process = AppRuntimeProcesses.find(pid) ?: return null
@@ -287,7 +288,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         }
         val processHome = process.environment("PASEO_HOME")
         if (guest != null) {
-            if (processHome != guest.guestHome) return null
+            if (processHome != guest.guestHome || !guestService.ownsDaemon(guest, lock.optInt("uid", -1), process)) return null
         } else if (processHome != null && !samePath(File(processHome), paseoHome)) return null
 
         val lockBoot = lock.optString("bootId")
