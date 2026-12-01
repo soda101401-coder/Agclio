@@ -97,7 +97,7 @@ internal object TermuxProcessEnvironment {
                 append("unset LD_PRELOAD LD_AUDIT; ")
                 audit?.let { append("export LD_AUDIT=").append(quote(it)).append("; ") }
                 append("exec ").append(argv.joinToString(" ", transform = ::quote))
-                if (forwardArguments) append(" \"${'@\"")
+                if (forwardArguments) append(" \"${'$'}@\"")
             }
         }
     }}@\"")

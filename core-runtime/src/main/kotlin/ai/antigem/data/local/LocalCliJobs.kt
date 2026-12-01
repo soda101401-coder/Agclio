@@ -235,7 +235,7 @@ object LocalCliJobs {
         val shell = if (runtime is RuntimeEnvironment.Termux)
             java.io.File(LocalEnvironmentManager.getBinDir(context), "bash").absolutePath else "/bin/sh"
         // Exercise the normal terminal PATH as well as the pinned supervisor executable.
-        val terminal = runtime.executeArgv(listOf(shell, "-c", "exec \"${'1\" --version", "sh", agent),
+        val terminal = runtime.executeArgv(listOf(shell, "-c", "exec \"${'$'}1\" --version", "sh", agent),
             timeoutSeconds = 30)
         check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }}1\" --version", "sh", agent),
             timeoutSeconds = 30)
