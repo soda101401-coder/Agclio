@@ -1239,15 +1239,28 @@ class CodexChatBackend(
 
     fun nativeRuntimeId(threadId: String): String? = client.runtimeIdForThread(threadId)
 
-    suspend fun nativeThreadState(threadId: String): CodexState? {
+    data class NativeThreadAccount(val state: CodexState, val account: CodexAccount?, val limits: CodexRateLimits?)
+
+    /** Query account and limits on one owning service, never the selected environment. */
+    suspend fun nativeThreadAccount(threadId: String): NativeThreadAccount? {
         val runtimeId = nativeRuntimeId(threadId) ?: return null
-        val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return CodexState.OFFLINE
-        val account = client.rpc("account/read", buildJsonObject { put("refreshToken", false) },
-            timeoutMs = 3_000, binding = binding).getOrNull().obj() ?: return CodexState.OFFLINE
-        if (!RustCodexRuntime.isActiveBinding(application, binding)) return CodexState.OFFLINE
-        return if (account.o("account") == null && account.str("requiresOpenaiAuth") == "true")
-            CodexState.SIGNED_OUT else CodexState.READY
+        val offline = NativeThreadAccount(CodexState.OFFLINE, null, null)
+        val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return offline
+        val response = client.rpc("account/read", buildJsonObject { put("refreshToken", false) },
+            timeoutMs = 3_000, binding = binding).getOrNull().obj() ?: return offline
+        val account = response.o("account")?.let {
+            CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType"))
+        }
+        val limits = if (account != null) client.rpc("account/rateLimits/read",
+            timeoutMs = 3_000, binding = binding).getOrNull()?.obj()?.o("rateLimits")?.let(::limitsOf) else null
+        if (!RustCodexRuntime.isActiveBinding(application, binding) || nativeRuntimeId(threadId) != runtimeId) return offline
+        return NativeThreadAccount(
+            if (account == null && response.str("requiresOpenaiAuth") == "true") CodexState.SIGNED_OUT else CodexState.READY,
+            account, limits
+        )
     }
+
+    suspend fun nativeThreadState(threadId: String): CodexState? = nativeThreadAccount(threadId)?.state
 
     /** Verify the official server's state before launching another UI for this thread.
      * This is a conservative preflight, not an exclusive ownership lease. */
@@ -3089,7 +3102,7 @@ class CodexChatBackend(
             requestTitleOnce(tid)
             onTurnFinished()
             // the plan's usage after each reply (like Claude's and Antigravity's)
-            refreshRateLimitsSoon()
+            if (controlsDefault(binding)) refreshRateLimitsSoon()
             // the stored chat is the reference (final items): load it again once the turn is over
             val id = tid
             backendScope.launch(worker) {
