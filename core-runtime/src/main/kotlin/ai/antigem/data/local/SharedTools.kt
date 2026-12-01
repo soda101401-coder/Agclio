@@ -441,7 +441,8 @@ object SharedTools {
 
     /** A single launch snapshot: paths and mounts cannot disagree during an update. */
     internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null,
-        val privateCliPaths: List<String> = emptyList(), val privateTools: Map<SharedTool, String> = emptyMap()) {
+        val privateCliPaths: List<String> = emptyList(), val privateTools: Map<SharedTool, String> = emptyMap(),
+        val nativeTools: Map<SharedTool, String> = emptyMap()) {
         fun compatibleWith(policy: LinuxExecPolicy, libc: RuntimeLibc): Boolean =
             when {
                 libc != RuntimeLibc.GLIBC -> sdk == null && privateTools.isEmpty() &&
@@ -452,7 +453,7 @@ object SharedTools {
             }
         fun requireComponents(requirements: LinuxExecutorRequirements) {
             require(!requirements.sharedSdk || sdk != null) { "Required shared SDK is unavailable" }
-            val missing = requirements.sharedTools.filter { guestRoot(it).isBlank() }
+            val missing = requirements.sharedTools.filter { it !in nativeTools && guestRoot(it).isBlank() }
             require(missing.isEmpty()) { "Required shared components unavailable: " + missing.joinToString { it.id } }
         }
         fun path(base: String): String = (privateCliPaths + privateTools.values.map { "$it/bin" } + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
@@ -484,20 +485,21 @@ object SharedTools {
      * not the component repository, active index or unrelated app files.
      * Do not inject glibc into musl or silently substitute writable PRoot mounts.
      */
-    internal fun binding(root: File, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
-        if (policy != LinuxExecPolicy.DEFAULT) return Binding(emptyList())
+    internal fun binding(root: File, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
+        nativeTools: Map<SharedTool, String> = emptyMap()): Binding {
+        if (policy != LinuxExecPolicy.DEFAULT) return Binding(emptyList(), nativeTools = nativeTools)
         // Agent CLIs are explicitly imported into this environment. Mounting store
         // releases into PATH here would shadow the terminal's selected generation.
-        if (distro.libc != RuntimeLibc.GLIBC) return Binding(emptyList())
+        if (distro.libc != RuntimeLibc.GLIBC) return Binding(emptyList(), nativeTools = nativeTools)
         // Resolve each selected release once for both ordinary tools and the SDK view.
         val active = SharedTool.entries.mapNotNull { tool ->
             activeRelease(root, tool)?.takeIf { tool.sdkData || compatibleTool(it, tool, distro.libc) }?.let { tool to it }
         }.toMap()
-        val mounts = active.filterKeys { !it.sdkData }.map { (tool, release) ->
+        val mounts = active.filterKeys { !it.sdkData && it !in nativeTools }.map { (tool, release) ->
             require(':' !in release.path && '\n' !in release.path)
             Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}")
         }
-        return Binding(mounts, SharedAndroidSdk.layout(root, active))
+        return Binding(mounts, SharedAndroidSdk.layout(root, active), nativeTools = nativeTools)
     }
 
     private fun compatibleTool(release: File, tool: SharedTool, libc: RuntimeLibc): Boolean = runCatching {
@@ -522,10 +524,12 @@ object SharedTools {
     /** Read-only inventory check; never project, download or assemble during selection. */
     internal fun missingRequirements(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
         requirements: LinuxExecutorRequirements): String? {
-        componentMappingFailure(distro.libc, policy, requirements)?.let { return it }
-        if (requirements.sharedTools.isEmpty() && !requirements.sharedSdk) return null
+        val nativeTools = NativeToolPackages.verifiedGuestTools(LinuxEnvironmentManager.rootfs(context, distro), distro)
+        val mapped = requirements.copy(sharedTools = requirements.sharedTools - nativeTools.keys)
+        componentMappingFailure(distro.libc, policy, mapped)?.let { return it }
+        if (mapped.sharedTools.isEmpty() && !requirements.sharedSdk) return null
         val store = root(context)
-        val missing = requirements.sharedTools.filter { tool ->
+        val missing = mapped.sharedTools.filter { tool ->
             tool.sdkData || activeRelease(store, tool)?.let { compatibleTool(it, tool, distro.libc) } != true
         }
         if (missing.isNotEmpty()) return "Missing or incompatible shared components: " + missing.joinToString { it.id }
@@ -541,13 +545,14 @@ object SharedTools {
 
     internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding =
         LinuxPreparationGate.withLock(context, distro) {
+        val nativeTools = NativeToolPackages.verifiedGuestTools(LinuxEnvironmentManager.rootfs(context, distro), distro)
         if (policy == LinuxExecPolicy.KERNEL_EXEC &&
             LinuxEnvironmentManager.installed(context, distro)) {
             val store = root(context)
             // CLIs are imported directly into the environment's own rootfs
             // (/root/.local/bin), never runtime-projected during Agent launch.
             val projected = if (distro.libc == RuntimeLibc.GLIBC) {
-                kernelProjectionTools.mapNotNull { tool ->
+                (kernelProjectionTools - nativeTools.keys).mapNotNull { tool ->
                     val release = activeRelease(store, tool)?.takeIf { compatibleTool(it, tool, distro.libc) }
                         ?: return@mapNotNull null
                     runCatching {
@@ -556,9 +561,9 @@ object SharedTools {
                     }.onFailure { android.util.Log.w("SharedTools", "Private tool projection failed: ${tool.id}", it) }.getOrNull()
                 }.toMap()
             } else emptyMap()
-            return@withLock Binding(emptyList(), privateCliPaths = emptyList(), privateTools = projected)
+            return@withLock Binding(emptyList(), privateCliPaths = emptyList(), privateTools = projected, nativeTools = nativeTools)
         }
-        binding(root(context), distro, policy)
+        binding(root(context), distro, policy, nativeTools)
     }
 
     // =========================================================================
@@ -735,6 +740,11 @@ object SharedTools {
      * is already installed in the given environment's fixed bin directories. */
     fun inspectEnvironmentDevTool(context: Context, env: EnvironmentTarget, tool: SharedTool): EnvToolStatus {
         if (tool.sdkData) return EnvToolStatus(env.id, tool.id, false, null, null, false, false)
+        env.distro?.let { distro ->
+            NativeToolPackages.verifiedGuestTool(LinuxEnvironmentManager.rootfs(context, distro), distro, tool)?.let {
+                return EnvToolStatus(env.id, tool.id, true, it.path, it.version, true, true)
+            }
+        }
         val names = buildList {
             add(tool.executable)
             if (tool == SharedTool.PYTHON) {
