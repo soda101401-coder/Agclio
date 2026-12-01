@@ -546,8 +546,9 @@ class OpenCodeChatBackend(
 
     private fun ownsFocusedSession(scope: OpenCodeBridgeClient.McpLocation): Boolean {
         if (!scope.native) return true
-        val runtimeId = client.sessionRuntimeId(attachedId)
-            ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
+        val id = attachedId
+        val runtimeId = client.sessionRuntimeId(id)
+            ?: if (id == null || id !in created) ai.antigem.data.local.RuntimeEnvironments.current(application).id else return false
         return runtimeId == scope.runtimeId
     }
 
@@ -847,8 +848,16 @@ class OpenCodeChatBackend(
     /** Reads OpenCode's server config (`compaction` buffer and official `warming` cache keepalive settings) if available. */
     fun refreshConfig() {
         backendScope.launch {
-            val directory = mcpDirectory(store.currentConversation.value) ?: nativeTransferDirectory()
-            val scope = client.mcpLocation(directory)
+            val conversation = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }
+            val sessionId = conversation?.id?.takeIf { client.sessionRuntimeId(it) != null || it in created }
+            val directory = mcpDirectory(conversation) ?: nativeTransferDirectory()
+            val scope = try {
+                client.mcpLocation(directory, sessionId)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@launch
+            }
             val res = client.get("/config", scope).getOrNull() ?: return@launch
             // Config.latest chooses the last document declaring the requested field.
             val documents = (res as? JsonArray)?.mapNotNull { entry ->
@@ -859,7 +868,11 @@ class OpenCodeChatBackend(
                     documents.lastOrNull { it.containsKey(key) }?.get(key)?.let { put(key, it) }
                 }
             } else res.obj()?.let { it.o("data") ?: it } ?: return@launch
-            if ((mcpDirectory(store.currentConversation.value) ?: nativeTransferDirectory()) != directory) return@launch
+            val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }
+            if (current?.id != conversation?.id ||
+                (mcpDirectory(current) ?: nativeTransferDirectory()) != directory) return@launch
+            if (scope.native && sessionId == null &&
+                scope.runtimeId != ai.antigem.data.local.RuntimeEnvironments.current(application).id) return@launch
             compactionConfig = OpenCodeTranscript.parseCompactionConfig(root.o("compaction"))
             _warmingState.value = parseWarmingStatus(root["warming"])
             backendScope.launch(worker) { if (attachedId != null) emitNow() }
