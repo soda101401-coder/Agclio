@@ -272,10 +272,13 @@ object HubMediaResolver {
         onProgress: (Float?) -> Unit = {}
     ): File? = withContext(Dispatchers.IO) {
         downloadMutex.withLock {
-            cachedBridgeMedia(context, url)?.let { return@withLock it }
             val target = mediaCacheFile(context, url)
+            if (target.isFile && target.length() > 0) {
+                ai.antigem.data.files.CacheJanitor.touch(target)
+                return@withLock target
+            }
             val ok = (listOf(url) + alternatives).distinct().any { streamToFile(it, target, onProgress) }
-            ai.antigem.data.files.CacheJanitor.trimAll(context, force = true)
+            if (ok) ai.antigem.data.files.CacheJanitor.trim(target.parentFile!!)
             target.takeIf { ok && it.exists() }
         }
     }
