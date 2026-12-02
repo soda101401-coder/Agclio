@@ -115,7 +115,10 @@ object RuntimeHostClient {
                 // Restore subscriptions once after a live service dies. A failed
                 // bind is not recursively retried; the next real use can reconnect.
                 if (synchronized(lock) { dnsSubscriptions.isNotEmpty() || observeTermux })
-                    runCatching { endpoint(value.context) }
+                    runCatching {
+                        endpoint(value.context)
+                        if (synchronized(lock) { observeTermux }) termuxHttpsProxy(value.context)
+                    }
             }
         }
     }
@@ -320,12 +323,12 @@ object RuntimeHostClient {
     }
 
     internal fun observeTermuxNetwork(context: Context) {
+        // Prepare the inexpensive loopback listener independently of resolver writes.
+        reconnectScope.launch { runCatching { termuxHttpsProxy(context) } }
         call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
             putString("operation", "observe-termux")
         })
         synchronized(lock) { observeTermux = true }
-        // The installed environment's observer runs off the launch path.
-        runCatching { termuxHttpsProxy(context) }
     }
 
     internal fun termuxHttpsProxy(context: Context): String? {
