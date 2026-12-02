@@ -81,21 +81,13 @@ jobs:
           ./gradlew :core-ui-components:updateDebugChatStylesDefaultTestSuite
           -Pandroid.experimental.enableScreenshotTest=true
           -Pandroid.experimental.testSuiteSupport=true
-          --parallel --max-workers=4 --console=plain
-      - name: Report preview rendering failures
+          --parallel --max-workers=4 --console=plain --info
+      - name: Upload preview rendering report
         if: ${{ !cancelled() && steps.chat-previews.outcome == 'failure' }}
-        run: |
-          python3 - <<'PYTHON'
-          from pathlib import Path
-          from xml.etree import ElementTree
-
-          for report in Path("core-ui-components/build/test-results/updateDebugChatStylesDefaultTestSuite").glob("TEST-*.xml"):
-              failure = ElementTree.parse(report).find(".//failure")
-              if failure is not None:
-                  print(failure.get("message"))
-                  print(failure.text)
-                  break
-          PYTHON
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-style-rendering-report
+          path: core-ui-components/build/reports/tests/updateDebugChatStylesDefaultTestSuite/
       - name: Upload chat style previews
         if: ${{ !cancelled() && steps.chat-previews.outcome == 'success' }}
         uses: actions/upload-artifact@v4
