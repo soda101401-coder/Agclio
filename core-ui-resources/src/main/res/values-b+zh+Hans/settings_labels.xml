@@ -231,4 +231,6 @@
     <string name="settings_group_backup">"备份与恢复"</string>
     <string name="settings_group_protection">"数据保护"</string>
     <string name="settings_group_configuration">"配置"</string>
+    <string name="settings_group_service">"服务"</string>
+    <string name="settings_group_extensions_only">"扩展能力"</string>
 </resources>

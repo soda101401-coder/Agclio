@@ -231,4 +231,6 @@
     <string name="settings_group_backup">"Backup &amp; recovery"</string>
     <string name="settings_group_protection">"Protection"</string>
     <string name="settings_group_configuration">"Configuration"</string>
+    <string name="settings_group_service">"Service"</string>
+    <string name="settings_group_extensions_only">"Extensions"</string>
 </resources>

@@ -8,6 +8,7 @@ import androidx.compose.runtime.produceState
 import ai.antigem.data.agent.paseo.PaseoStartupPhase
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -180,7 +181,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        DsSectionHeader(stringResource(R.string.settings_group_account_service))
+        DsSectionHeader(stringResource(R.string.settings_group_service))
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = "Paseo",

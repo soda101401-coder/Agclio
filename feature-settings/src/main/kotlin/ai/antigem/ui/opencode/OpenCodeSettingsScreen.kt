@@ -151,7 +151,7 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
         ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
-        groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_models_execution), stringResource(R.string.settings_group_extensions)),
+        groupLabels = listOf(stringResource(R.string.settings_group_service), stringResource(R.string.settings_group_models_execution), stringResource(R.string.settings_group_extensions_only)),
         groups = listOf(
             listOf(row(OpenCodeSettingsPage.SERVER, DsRoundedIcons.Server,
                 if (state == OpenCodeState.READY) status?.version ?: state.label else state.label,

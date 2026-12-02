@@ -128,6 +128,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                 row(CodexSettingsPage.ACCOUNT, DsRoundedIcons.Account,
                     if (state == CodexState.READY && account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" } ?: "已登录" else state.label,
                     agentStatusColor(state)),
+                row(CodexSettingsPage.SIWC, DsRoundedIcons.Model),
                 row(CodexSettingsPage.USAGE, DsRoundedIcons.Usage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" }),
                 row(CodexSettingsPage.SERVER, DsRoundedIcons.Server,
                     if (state == CodexState.NOT_INSTALLED) state.label else status?.version ?: state.label,
@@ -148,7 +149,6 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
             ),
             listOf(
                 row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud),
-                row(CodexSettingsPage.SIWC, DsRoundedIcons.Model),
                 row(CodexSettingsPage.REMOTE_CONTROL, DsRoundedIcons.Security)
             )
         )
