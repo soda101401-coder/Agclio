@@ -781,7 +781,7 @@ internal fun ChatComposerArea(
                         }
                         hasBackendControls && activeControls != null -> {
                             val controls = activeControls
-                            permissionSource = currentConv?.acpProvider?.let { "acp:$it" }
+                            permissionPreResolved = true
                             // ACP reports account quota groups, not a native ModelQuota per model.
                             // Retain the server group names rather than guessing which group a model belongs to.
                             quotaWindows = emptyList()
@@ -965,7 +965,7 @@ internal fun ChatComposerArea(
                                     viewModel.paseoBackend.selectPaseoThinking(option.id)
                                 }
                             }
-                            permissionSource = provider?.id?.let { "paseo:$it" }
+                            permissionPreResolved = true
                             permissionOptions = provider?.modes.orEmpty().filter { draft || it.id in native?.availableModes.orEmpty() }.map { option ->
                                 ComposerPermissionOption(option.id, option.label, option.id == modeId) {
                                     viewModel.paseoBackend.selectPaseoMode(option.id)
