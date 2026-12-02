@@ -90,6 +90,23 @@ object LinuxEnvironmentManager {
     internal fun observeSelectedNetwork(context: Context) {
         val app = context.applicationContext
         scope.launch {
+            // The installer also emits after prefix replacement, even if Termux
+            // was already installed. Re-register after a successful replacement.
+            LocalEnvironmentManager.installerState.map { state ->
+                if (!LocalEnvironmentManager.isTermuxInstalled(app)) null else state
+            }.distinctUntilChanged().collect { state ->
+                if (state != null && (state is LocalInstallerState.Idle || state is LocalInstallerState.Success)) {
+                    try {
+                        RuntimeHostClient.observeTermuxNetwork(app)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        android.util.Log.w("LinuxEnvironmentManager", "Termux DNS observation unavailable", failure)
+                    }
+                }
+            }
+        }
+        scope.launch {
             RuntimeEnvironments.observeCurrent(app).map { runtime ->
                 RuntimeEnvironments.independentDistro(runtime)?.takeIf { runtime.isInstalled }?.let { distro ->
                     runCatching { LinuxMaintenanceTransaction.environmentIdentity(app, distro) }
