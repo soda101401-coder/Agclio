@@ -238,6 +238,32 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
         fun hasExplicitProxy(overrides: Map<String, String>): Boolean =
             overrides.keys.any { it.uppercase() in setOf("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY") }
 
+        /** Translate a direct Android system proxy, not the VPN itself.
+         * No connection attempt, proxy discovery or PAC evaluation is performed. */
+        fun systemEnvironment(context: android.content.Context, overrides: Map<String, String>): Map<String, String> {
+            if (hasExplicitProxy(overrides)) return emptyMap()
+            return runCatching {
+                val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+                val proxy = cm?.defaultProxy ?: return emptyMap()
+                if (proxy.pacFileUrl != null && proxy.pacFileUrl != android.net.Uri.EMPTY) return emptyMap()
+                directEnvironment(proxy.host.orEmpty(), proxy.port, proxy.exclusionList.toList(), overrides)
+            }.getOrDefault(emptyMap())
+        }
+
+        internal fun directEnvironment(host: String, port: Int, exclusions: List<String>,
+            overrides: Map<String, String>): Map<String, String> {
+            if (hasExplicitProxy(overrides) || host.isBlank() || port !in 1..65535) return emptyMap()
+            val endpoint = runCatching { URI("http", null, host.removeSurrounding("[", "]"), port, null, null, null).toASCIIString() }
+                .getOrNull() ?: return emptyMap()
+            val noProxy = overrides.entries.firstOrNull { it.key.equals("NO_PROXY", true) }?.value
+                ?: (listOf("localhost", "127.0.0.1", "::1") + exclusions.map { it.trim() }
+                    .filter(String::isNotEmpty).map { it.removePrefix("*").ifBlank { "*" } }).distinct().joinToString(",")
+            return mapOf("HTTP_PROXY" to endpoint, "http_proxy" to endpoint,
+                "HTTPS_PROXY" to endpoint, "https_proxy" to endpoint,
+                "NO_PROXY" to noProxy, "no_proxy" to noProxy,
+                "NODE_USE_ENV_PROXY" to (overrides["NODE_USE_ENV_PROXY"] ?: "1"))
+        }
+
         /** Preserve explicitly configured proxies and keep callbacks on loopback. */
         fun environment(endpoint: String?, overrides: Map<String, String>): Map<String, String> {
             if (endpoint == null || hasExplicitProxy(overrides)) return emptyMap()
