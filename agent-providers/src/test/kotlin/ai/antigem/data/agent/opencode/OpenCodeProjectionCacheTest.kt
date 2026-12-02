@@ -1,0 +1,64 @@
+package ai.antigem.data.agent.opencode
+
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.StructuredBlock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class OpenCodeProjectionCacheTest {
+    private fun obj(text: String) = Json.parseToJsonElement(text).jsonObject
+    private fun replies(transcript: OpenCodeTranscript) =
+        transcript.toChatMessages("chat").filter { it.role == MessageRole.ASSISTANT }
+
+    @Test
+    fun completedRepliesReusedDuringLiveDeltaAndLateEventsInvalidateThem() {
+        val transcript = OpenCodeTranscript("chat")
+        transcript.loadHistory(listOf(
+            obj("""{"id":"p1","type":"user","time":{"created":1},"text":"First"}"""),
+            obj("""{"id":"a1","type":"assistant","time":{"created":2,"completed":3},"content":[{"type":"text","text":"Old"}]}"""),
+            obj("""{"id":"p2","type":"user","time":{"created":4},"text":"Next"}"""),
+            obj("""{"id":"a2","type":"assistant","time":{"created":5},"content":[{"type":"text","text":"Live"}]}""")
+        ), true)
+        val first = replies(transcript)
+        transcript.apply("session.text.delta", obj("""{"assistantMessageID":"a2","delta":" delta"}"""))
+        val second = replies(transcript)
+        assertSame(first[0], second[0])
+        assertEquals("Live delta", second[1].content)
+        transcript.apply("session.text.ended", obj("""{"assistantMessageID":"a1","text":"Edited"}"""))
+        val third = replies(transcript)
+        assertNotSame(first[0], third[0])
+        assertEquals("Edited", third[0].content)
+    }
+
+    @Test
+    fun permissionAndEndTurnInvalidateCachedToolState() {
+        val transcript = OpenCodeTranscript("chat")
+        transcript.loadHistory(listOf(
+            obj("""{"id":"a1","type":"assistant","time":{"created":1},"content":[{"type":"tool","id":"tool","name":"bash","state":{"status":"running"}}]}"""),
+            obj("""{"id":"p2","type":"user","time":{"created":2},"text":"Next"}""")
+        ), true)
+        val first = replies(transcript).single()
+        assertEquals("RUNNING", first.toolCalls.single().status)
+        transcript.apply("permission.asked", obj("""{"id":"perm","source":{"id":"tool","messageID":"a1"}}"""))
+        val approval = replies(transcript).single()
+        assertEquals("PENDING_APPROVAL", approval.toolCalls.single().status)
+        transcript.removePermission("perm", false)
+        assertEquals("RUNNING", replies(transcript).single().toolCalls.single().status)
+        transcript.apply("session.execution.interrupted", obj("{}"))
+        assertEquals("TERMINATED", replies(transcript).single().toolCalls.single().status)
+    }
+
+    @Test
+    fun textBeforeToolIsIntermediateAndLastTextIsFinal() {
+        val transcript = OpenCodeTranscript("chat")
+        transcript.loadHistory(listOf(obj("""{"id":"a","type":"assistant","time":{"created":1,"completed":2},"content":[
+            {"type":"text","text":"Before"},{"type":"tool","id":"t","name":"bash","state":{"status":"completed"}},
+            {"type":"text","text":"After"}
+        ]}""")), false)
+        val blocks = replies(transcript).single().structuredBlocks.filterIsInstance<StructuredBlock.Text>()
+        assertEquals(listOf(true, false), blocks.map { it.isIntermediate })
+        assertEquals(listOf(false, true), blocks.map { it.isFinal })
+    }
+}

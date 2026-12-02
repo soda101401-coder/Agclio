@@ -99,6 +99,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
     }
 
     class Msg(val id: String, val role: String, var created: Long) {
+        internal var projectionVersion = 0L
         // user
         var text: String = ""
         var attachmentNames: List<String> = emptyList()
@@ -151,6 +152,13 @@ class OpenCodeTranscript(var sessionId: String = "") {
         val toolCallId: String? get() = metadata.o("tool").str("id")?.takeIf { it.isNotBlank() }
     }
 
+    private data class StepVersion(val id: String, val version: Long)
+    private data class AssistantProjectionKey(
+        val conversationId: String,
+        val trailing: Boolean,
+        val steps: List<StepVersion>,
+    )
+    private val completedProjections = HashMap<AssistantProjectionKey, ChatMessage>()
     private val messages = LinkedHashMap<String, Msg>()
     val pendingPermissions = LinkedHashMap<String, Permission>()
     val pendingForms = LinkedHashMap<String, Form>()
@@ -175,6 +183,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
 
     fun reset(id: String) {
         sessionId = id
+        completedProjections.clear()
         messages.clear()
         pendingPermissions.clear()
         pendingForms.clear()
@@ -200,6 +209,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
         // to the answer before it
         val storedIds = items.mapNotNull { it.str("id") }.toHashSet()
         val keep = messages.values.filter { (it.local || it.pending) && it.id !in storedIds }
+        completedProjections.clear()
         messages.clear()
         val sorted = items.sortedWith(compareBy({ it.o("time").long("created") ?: 0L }, { it.str("id") ?: "" }))
         for (m in sorted) applyStored(m)
@@ -410,6 +420,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
             }
             "session.step.ended" -> {
                 val msg = messages[d.str("assistantMessageID")] ?: return false
+                msg.projectionVersion++
                 msg.finish = d.str("finish")
                 msg.completed = System.currentTimeMillis()
                 applyTokens(msg, d.o("tokens"), d.dbl("cost"))
@@ -422,6 +433,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
             }
             "session.step.failed" -> {
                 val msg = messages[d.str("assistantMessageID")] ?: return false
+                msg.projectionVersion++
                 d.o("error")?.let { setError(msg, it) }
                 msg.parts.forEach { it.streaming = false }
             }
@@ -587,10 +599,18 @@ class OpenCodeTranscript(var sessionId: String = "") {
         retryStatusActive = false
         for (msg in messages.values) {
             msg.pending = false
+            var changed = false
             for (p in msg.parts) {
-                p.streaming = false
-                if (p.kind == Part.Kind.TOOL && p.toolStatus == "RUNNING") p.toolStatus = "TERMINATED"
+                if (p.streaming) {
+                    p.streaming = false
+                    changed = true
+                }
+                if (p.kind == Part.Kind.TOOL && p.toolStatus == "RUNNING") {
+                    p.toolStatus = "TERMINATED"
+                    changed = true
+                }
             }
+            if (changed) msg.projectionVersion++
         }
         if (error != null) {
             val target = lastAssistant()
@@ -601,14 +621,18 @@ class OpenCodeTranscript(var sessionId: String = "") {
     }
 
     private fun assistant(id: String, started: Long?): Msg =
-        messages[id] ?: Msg(id, "assistant", started ?: System.currentTimeMillis()).also { messages[id] = it }
+        (messages[id] ?: Msg(id, "assistant", started ?: System.currentTimeMillis()).also { messages[id] = it })
+            .also { it.projectionVersion++ }
 
     private fun lastAssistant(): Msg? = messages.values.lastOrNull { it.role == "assistant" }
 
     private fun findTool(toolId: String?): Part? {
         if (toolId == null) return null
         val key = "tool:$toolId"
-        for (msg in messages.values.reversed()) msg.parts.find { it.key == key }?.let { return it }
+        for (msg in messages.values.reversed()) msg.parts.find { it.key == key }?.let {
+            msg.projectionVersion++
+            return it
+        }
         return null
     }
 
@@ -623,6 +647,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
     }
 
     private fun setError(msg: Msg, err: JsonObject) {
+        msg.projectionVersion++
         msg.errorTitle = errorTitle(err)
         msg.error = err.str("message") ?: err.toString()
         msg.errorAuth = isAuthError(err)
@@ -647,10 +672,20 @@ class OpenCodeTranscript(var sessionId: String = "") {
 
     fun toChatMessages(conversationId: String): List<ChatMessage> {
         val out = mutableListOf<ChatMessage>()
+        val retained = HashSet<AssistantProjectionKey>()
         val group = mutableListOf<Msg>()
         // [trailing]: the replies after the last prompt (only those can be the one streaming now)
         fun flush(trailing: Boolean = false) {
-            if (group.isNotEmpty()) out.add(assistantMessage(conversationId, group.toList(), trailing))
+            if (group.isNotEmpty()) {
+                // A form can target an older step; keep pending form projections live.
+                val message = if (!(trailing && isTurnActive) && pendingForms.isEmpty()) {
+                    val key = AssistantProjectionKey(conversationId, trailing,
+                        group.map { StepVersion(it.id, it.projectionVersion) })
+                    retained.add(key)
+                    completedProjections.getOrPut(key) { assistantMessage(conversationId, group, trailing) }
+                } else assistantMessage(conversationId, group, trailing)
+                out.add(message)
+            }
             group.clear()
         }
         for (m in messages.values) {
@@ -698,6 +733,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
             }
         }
         flush(trailing = true)
+        completedProjections.keys.retainAll(retained)
         // the last assistant block streams while the turn runs (keep live tokenUsage/turnUsage visible!)
         if (isTurnActive) {
             val i = out.indexOfLast { it.role == MessageRole.ASSISTANT }
@@ -724,15 +760,23 @@ class OpenCodeTranscript(var sessionId: String = "") {
         val active = isTurnActive && trailing
         var seq = 0
 
-        // Flatten parts across steps so we can determine intermediate vs final text blocks accurately
-        val flatParts = steps.flatMap { st -> st.parts.map { st to it } }
-        val lastTextFlatIdx = flatParts.indexOfLast { (_, p) ->
-            p.kind == Part.Kind.TEXT && p.text.toString().trim().isNotBlank()
-        }
-        val hasTrailingExtraForms = trailing && pendingForms.values.any { f ->
-            f.toolCallId == null || messages.values.none { m -> m.parts.any { it.key == "tool:${f.toolCallId}" } }
-        }
+        // Scan once: text before any later tool is intermediate, without allocating
+        // a flattened list or scanning its remaining suffix for each text part.
+        var lastTextFlatIdx = -1
+        var lastToolFlatIdx = -1
         var flatIdx = 0
+        for (step in steps) for (part in step.parts) {
+            if (part.kind == Part.Kind.TEXT && part.text.isNotBlank()) lastTextFlatIdx = flatIdx
+            if (part.kind == Part.Kind.TOOL) lastToolFlatIdx = flatIdx
+            flatIdx++
+        }
+        val trailingForms = if (trailing && pendingForms.isNotEmpty()) {
+            val toolKeys = messages.values.asSequence().flatMap { it.parts.asSequence() }
+                .map { it.key }.toHashSet()
+            pendingForms.values.filter { it.toolCallId == null || "tool:${it.toolCallId}" !in toolKeys }
+        } else emptyList()
+        val hasTrailingExtraForms = trailingForms.isNotEmpty()
+        flatIdx = 0
 
         for (step in steps) {
             model = step.model ?: model
@@ -761,7 +805,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                     }
                     Part.Kind.TEXT -> p.text.toString().trim().takeIf { it.isNotBlank() }?.let { txt ->
                         content.add(txt)
-                        val hasFollowingTool = hasTrailingExtraForms || flatParts.drop(curIdx + 1).any { (_, np) -> np.kind == Part.Kind.TOOL }
+                        val hasFollowingTool = hasTrailingExtraForms || lastToolFlatIdx > curIdx
                         val isFinal = !active && !hasFollowingTool && curIdx == lastTextFlatIdx
                         blocks.add(
                             StructuredBlock.Text(
@@ -820,10 +864,8 @@ class OpenCodeTranscript(var sessionId: String = "") {
             cost += step.cost
         }
         // any other question (form) is shown as a choice card at the end of the newest reply only
-        if (trailing) {
-            val toolKeys = messages.values.flatMap { m -> m.parts.map { it.key } }.toSet()
-            for (f in pendingForms.values) {
-                if (f.toolCallId != null && "tool:${f.toolCallId}" in toolKeys) continue // shown in place of its tool call
+        if (trailingForms.isNotEmpty()) {
+            for (f in trailingForms) {
                 val call = formCall(f) ?: continue
                 if (tools.any { it.id == call.id }) continue
                 tools.add(call)
