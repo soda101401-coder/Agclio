@@ -219,8 +219,8 @@ class DesignSystemTest {
         )
         assertEquals(1, ideFocusCount)
 
-        // Rapid switch: IDE -> TERMINAL (unmounted) -> NOTES (unmounted)
-        // When TERMINAL eventually mounts after user already moved to NOTES, it must NOT steal focus
+        // Rapid switch: IDE -> TERMINAL (unmounted) -> FILES (unmounted)
+        // When TERMINAL eventually mounts after user already moved to FILES, it must NOT steal focus
         var ideCleared = false
         var terminalFocusCount = 0
         coordinator.registerScreen(
@@ -231,7 +231,7 @@ class DesignSystemTest {
         )
         assertFalse(coordinator.transition(AppViewMode.IDE, AppViewMode.TERMINAL, isKeyboardOpen = true))
         assertTrue(ideCleared)
-        assertFalse(coordinator.transition(AppViewMode.TERMINAL, AppViewMode.NOTES, isKeyboardOpen = true))
+        assertFalse(coordinator.transition(AppViewMode.TERMINAL, AppViewMode.FILES, isKeyboardOpen = true))
 
         coordinator.registerScreen(
             mode = AppViewMode.TERMINAL,
