@@ -49,10 +49,13 @@ object LocalServerManager {
     @Volatile private var rustHostPaused = false
     private val legacyCleanupDispatched = java.util.concurrent.atomic.AtomicBoolean(false)
     // The UI projects one foreground Hub; native execution belongs to its runtime.
+    private class PendingHubBind(val session: RustLocalBridge.Session, val plan: RustAgyHubRuntime.Plan)
+
     private class HubInstance(val runtimeId: String) {
         val operation = Mutex()
         @Volatile var port: Int? = null
         @Volatile var binding: RustAgyHubRuntime.Binding? = null
+        var pending: PendingHubBind? = null
         var observer: Job? = null
         var launchElapsedMs: Long = 0L
         var startupMetrics: AgyHubStartupMetrics? = null
@@ -631,6 +634,11 @@ object LocalServerManager {
                             runCatching { it.plan.finishFromRecord() }
                                 .onFailure { error -> Log.w(TAG, "Hub execution receipt unavailable", error) }
                         }
+                        instance.pending?.let {
+                            runCatching { it.plan.finishFromRecord() }
+                                .onFailure { error -> Log.w(TAG, "Pending Hub receipt unavailable", error) }
+                        }
+                        instance.pending = null
                         instance.binding = null
                         instance.port = null
                         publishAgyHubPreview(
@@ -920,6 +928,7 @@ object LocalServerManager {
                     if (!localAgyEnabled(app) || rustHostPaused) return@withLock
                     val runtime = RuntimeEnvironments.byId(app, runtimeId) ?: return@withLock
                     selectHub(app, runtimeId)
+                    if (!restart && recoverPendingHub(instance)) return@withLock
                     val current = instance.binding
                     if (!restart && current?.session?.isAlive == true &&
                         (instance.status.phase in setOf(AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING) ||
@@ -1014,6 +1023,30 @@ object LocalServerManager {
     }
 
     /** No compatibility bridge is started or required to bind a local Hub. */
+    /** Reattach a lost bind response without submitting a new execution. */
+    private fun recoverPendingHub(instance: HubInstance): Boolean {
+        val pending = instance.pending ?: return false
+        if (pending.session.isAlive) {
+            val binding = RustAgyHubRuntime.recoverBinding(pending.session, pending.plan)
+            if (binding != null) {
+                instance.pending = null
+                instance.binding = binding
+                instance.port = binding.plan.port
+                publishAgyHubPreview(AgyHubPreviewPhase.STARTING, binding, instance = instance)
+                observeAgyHubPreview(binding)
+                return true
+            }
+            val status = pending.session.agyHubStatus(instance.runtimeId)
+            check(status.optString("phase") != "starting") { "AGY Hub 已有其他运行实例，请显式重启" }
+        } else if (pending.session.processExited) {
+            pending.plan.finishFromRecord()
+        } else {
+            error("AGY Hub 所属 Rust Host 正在退出")
+        }
+        instance.pending = null
+        return false
+    }
+
     private suspend fun beginAgyHubLocked(context: Context, runtime: RuntimeEnvironment,
         instance: HubInstance): RustAgyHubRuntime.Binding {
         check(localAgyEnabled(context)) { "Local AGY is not enabled" }
@@ -1042,7 +1075,11 @@ object LocalServerManager {
                     throw failure
                 }
                 val bindStart = android.os.SystemClock.elapsedRealtime()
-                RustAgyHubRuntime.bind(host, plan) { bindAttempted = true }.also { binding ->
+                RustAgyHubRuntime.bind(host, plan) {
+                    bindAttempted = true
+                    instance.pending = PendingHubBind(host, plan)
+                }.also { binding ->
+                    instance.pending = null
                     val bindTotalMs = android.os.SystemClock.elapsedRealtime() - bindStart
                     instance.startupMetrics = AgyHubStartupMetrics(
                         cliResolveMs = plan.cliResolveMs,
@@ -1217,7 +1254,10 @@ object LocalServerManager {
         val plan = RustAgyHubRuntime.plan(context, runtime,
             RustAgyHubRuntime.cliName(context, runtime), port)
         val expectedDigest = if (unchangedBinary) previous.bindMetrics.sourceSha256 else ""
-        return RustAgyHubRuntime.bind(previous.session, plan, expectedDigest).also {
+        return RustAgyHubRuntime.bind(previous.session, plan, expectedDigest) {
+            instance.pending = PendingHubBind(previous.session, plan)
+        }.also {
+            instance.pending = null
             instance.binding = it
             publishAgyHubPreview(AgyHubPreviewPhase.STARTING, it, instance = instance)
         }
@@ -1268,6 +1308,11 @@ object LocalServerManager {
         instance.observer?.cancel()
         instance.observer = null
         binding?.plan?.abandon()
+        instance.pending?.let {
+            runCatching { it.plan.finishFromRecord() }
+                .onFailure { error -> Log.w(TAG, "Pending Hub receipt unavailable", error) }
+        }
+        instance.pending = null
         instance.binding = null
         publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance, observation = finalObservation)
     }

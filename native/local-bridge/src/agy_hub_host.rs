@@ -296,6 +296,24 @@ async fn bind(State(host): State<Host>, Json(request): Json<Bind>) -> Response {
     }
 }
 
+#[derive(Deserialize)]
+struct BindingRequest {
+    execution_id: String,
+}
+
+async fn binding(State(host): State<Host>, Json(request): Json<BindingRequest>) -> Response {
+    let _operation = host.operations.lock().await;
+    let body = match host.manager.replay_bind(&request.execution_id).await {
+        Some((status, digest)) if status.phase == HubPhase::Starting => {
+            let mut body = snapshot(status);
+            body["sourceSha256"] = json!(digest);
+            body
+        }
+        _ => json!({"success": true, "bound": false}),
+    };
+    reply(StatusCode::OK, body)
+}
+
 async fn stop(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
     match tokio::spawn(async move {
         let _operation = host.operations.lock().await;
@@ -757,6 +775,7 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
 fn local_routes<S: Clone + Send + Sync + 'static>(host: Host, prefix: &str) -> Router<S> {
     Router::new()
         .route(&format!("{prefix}/bind"), post(bind))
+        .route(&format!("{prefix}/binding"), post(binding))
         .route(&format!("{prefix}/stop"), post(stop))
         .route(&format!("{prefix}/status"), get(status))
         .route(&format!("{prefix}/probe"), post(probe))
