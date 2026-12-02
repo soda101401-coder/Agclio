@@ -40,39 +40,43 @@ impl Plan {
     }
 }
 
-async fn request(proc:&Instance,body:Value,duration:Duration)->io::Result<Value> {
+// Both a running conversation and a management subprocess use the same native
+// request/reply transport. Tool callbacks in a conversation remain normal events.
+async fn native_response(proc:&Instance,body:Value,duration:Duration,management:bool)->io::Result<Value> {
     let id=format!("bridge_{}",generation());
     let mut changed=proc.changed.subscribe();
     let mut cursor=proc.stream.lock().await.next;
     proc.send(json!({"type":"control_request","request_id":id,"request":body})).await?;
-    let result=timeout(duration,async {
+    timeout(duration,async {
         loop {
             {
                 let stream=proc.stream.lock().await;
                 if cursor<stream.first() { return Err(invalid("Claude control response replay gap")); }
-                for (seq,_,value) in stream.replay.iter().filter(|e|e.0>=cursor) {
+                for (_,_,value) in stream.replay.iter().filter(|e|e.0>=cursor) {
                     if value["type"]=="control_response" && value["response"]["request_id"]==id {
-                        let resp=&value["response"];
-                        return if resp["subtype"]=="success" {
-                            Ok(resp["response"].clone())
-                        } else { Err(invalid("Claude native control request rejected or unsupported")) };
+                        return Ok(value["response"].clone());
                     }
-                    // A management subprocess must never ask to execute a tool.
-                    if value["type"]=="control_request" {
+                    if management && value["type"]=="control_request" {
                         return Err(invalid("Unexpected Claude management control callback"));
                     }
-                    let _=seq;
                 }
                 cursor=stream.next;
                 if !stream.live { return Err(invalid("Claude control process exited")); }
             }
             changed.changed().await.map_err(|_|invalid("Claude control process disconnected"))?;
         }
-    }).await;
-    match result {
-        Ok(Ok(value))=>Ok(value),
-        Ok(Err(e))=>{proc.stop.send_replace(true);Err(e)}
-        Err(_)=>{proc.stop.send_replace(true);Err(invalid("Claude control request timed out"))}
+    }).await.map_err(|_|invalid("Claude control request timed out"))?
+}
+
+pub(super) async fn session_request(proc:&Instance,body:Value,duration:Duration)->io::Result<Value> {
+    native_response(proc,body,duration,false).await
+}
+
+async fn request(proc:&Instance,body:Value,duration:Duration)->io::Result<Value> {
+    match native_response(proc,body,duration,true).await {
+        Ok(resp) if resp["subtype"]=="success"=>Ok(resp["response"].clone()),
+        Ok(_)=>{proc.stop.send_replace(true);Err(invalid("Claude native control request rejected or unsupported"))},
+        Err(e)=>{proc.stop.send_replace(true);Err(e)}
     }
 }
 
