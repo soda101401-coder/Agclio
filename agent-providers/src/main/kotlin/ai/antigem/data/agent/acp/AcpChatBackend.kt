@@ -997,10 +997,21 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
 
     private fun accountSnapshot(client: AcpClient, runtimeId: String, auth: JsonObject?, state: String?, verified: Boolean = false) =
-        AgyAcpAccount(runtimeId, state,
+        accountSnapshot(client.initialization, runtimeId, auth, state, verified)
+
+    // Cold account RPCs and connected ACP sessions expose the same native
+    // initialization and authentication results.
+    private fun accountSnapshot(init: JsonObject, runtimeId: String, auth: JsonObject?,
+        state: String?, verified: Boolean = false): AgyAcpAccount {
+        val offersLogin = (init["authMethods"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().any {
+            it["id"] == JsonPrimitive("oauth-personal") &&
+                (it["type"] == null || it["type"] == JsonPrimitive("agent"))
+        }
+        return AgyAcpAccount(runtimeId, state,
             auth?.takeIf { state != "unauthenticated" }?.let { accountIdentity(it, legacyEmail = true) },
-            client.supportsAuthentication("oauth-personal"), client.canLogout,
-            client.initialization.obj("agentInfo")?.str("version"), verified)
+            offersLogin, init.obj("agentCapabilities")?.obj("auth")?.obj("logout") != null,
+            init.obj("agentInfo")?.str("version"), verified)
+    }
 
     private fun beginAgyAuthentication(): String {
         val runtimeId = RuntimeEnvironments.current(app).id
@@ -1062,20 +1073,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val init = checkNotNull(result.obj("initialization")) { "AGY 未返回原生初始化结果" }
             val auth = result.obj("authentication")
             val state = auth?.str("state")
-            val offersLogin = (init["authMethods"] as? JsonArray).orEmpty().any {
-                val method = it as? JsonObject
-                method != null && method.str("id") == "oauth-personal" &&
-                    (method["type"] == null || method.str("type") == "agent")
-            }
             val current = RuntimeEnvironments.byId(app, runtimeId)
             check(current != null && current.identity == runtime.identity && current.isInstalled &&
                 !AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint()) {
                 "原运行环境不可用"
             }
-            AgyAcpAccount(runtimeId, state,
-                auth?.takeIf { state != "unauthenticated" }?.let { accountIdentity(it, legacyEmail = true) },
-                offersLogin, init.obj("agentCapabilities")?.obj("auth")?.obj("logout") != null,
-                init.obj("agentInfo")?.str("version"),
+            accountSnapshot(init, runtimeId, auth, state).copy(
                 verificationError = result["statusError"]?.let {
                     (it as? JsonObject)?.str("message") ?: (it as? JsonPrimitive)?.contentOrNull
                 })
@@ -2822,7 +2825,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val previous = mutableAgyAcpAccount.value?.takeIf { it.runtimeId == runtimeId }
             if (previous != null && !agyAuthBusy(runtimeId) && record.runtimeId == runtimeId) {
                 val authState = auth.str("state")
-                val email = accountIdentity(auth, legacyEmail = true)
+                val email = auth.takeIf { authState != "unauthenticated" }?.let { accountIdentity(it, legacyEmail = true) }
                 publishAgyAccount(previous.copy(state = authState, email = email,
                     verifiedSession = previous.verifiedSession && authState == "authenticated" && previous.email == email))
             }
