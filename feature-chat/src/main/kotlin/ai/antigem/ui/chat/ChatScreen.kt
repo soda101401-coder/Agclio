@@ -354,7 +354,7 @@ fun ChatScreen(
     var showLocalToolsInstallDialog by remember { mutableStateOf(false) }
     var showLocalServerOutputDialog by remember { mutableStateOf(false) }
     val serverStatus by ai.antigem.data.local.LocalServerManager.status.collectAsStateWithLifecycle()
-    var showRawPayloadDialog by remember { mutableStateOf<String?>(null) }
+    var showRawPayloadDialog by remember(currentConv?.id) { mutableStateOf<String?>(null) }
     var showSessionStats by remember(currentConv?.id, newChatAgent) { mutableStateOf(false) }
     LaunchedEffect(showSessionStats, currentConv?.id) {
         if (showSessionStats && currentConv?.agent == ai.antigem.domain.model.AgentKind.CLAUDE &&
@@ -400,13 +400,13 @@ fun ChatScreen(
             showSettingsDialog = true
         }
     }
-    var showAttachmentSelector by remember { mutableStateOf(false) }
+    var showAttachmentSelector by remember(currentConv?.id) { mutableStateOf(false) }
     var attachmentAnchor by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
-    var showAttachFromFiles by remember { mutableStateOf(false) }
+    var showAttachFromFiles by remember(currentConv?.id) { mutableStateOf(false) }
     var showProjectPickerDialog by remember { mutableStateOf(false) }
     var showGitCloneDialog by remember { mutableStateOf(false) }
     var showWorkspaceFolderBrowserDialog by remember { mutableStateOf(false) }
-    var showStopConfirmDialog by remember { mutableStateOf(false) }
+    var showStopConfirmDialog by remember(currentConv?.id) { mutableStateOf(false) }
     var isInitialGracePeriod by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
@@ -1644,7 +1644,7 @@ fun ChatScreen(
             }
         }
     )
-    var showModelPopover by remember { mutableStateOf(false) }
+    var showModelPopover by remember(currentConv?.id) { mutableStateOf(false) }
     var composerWidthPx by remember { mutableIntStateOf(0) }
     val composerUiState = ChatComposerUiState(
         currentConv = currentConv,
