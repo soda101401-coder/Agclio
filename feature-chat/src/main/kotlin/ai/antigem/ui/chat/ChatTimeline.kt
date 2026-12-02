@@ -173,8 +173,8 @@ internal fun ChatTimeline(
         nativeChildrenFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
     }
 
-    val bridgeStatusMessage by viewModel.bridgeStatusMessage.collectAsState()
-    val isReconnecting by viewModel.isReconnecting.collectAsState()
+    val bridgeStatusMessage = if (state.isAgyChat) viewModel.bridgeStatusMessage.collectAsStateWithLifecycle().value else null
+    val isReconnecting = state.isAgyChat && viewModel.isReconnecting.collectAsStateWithLifecycle().value
     val chatFontScale by viewModel.chatFontScale.collectAsState(initial = 1.0f)
 
     val currentConv = state.currentConv
@@ -188,6 +188,7 @@ internal fun ChatTimeline(
     val messageCheckpoints = state.messageCheckpoints
     val expandedToolRuns = state.expandedToolRuns
     val activeConversationKey = state.activeConversationKey
+    val latestConversationKey by androidx.compose.runtime.rememberUpdatedState(activeConversationKey)
     val activeChatProject = state.activeChatProject
     val agyHubUrl = state.agyHubUrl
     val isAgyChat = state.isAgyChat
@@ -733,13 +734,20 @@ internal fun ChatTimeline(
                                     slashRunsOnTap(item) -> {
                                         // e.g. /compact: Claude Code runs a command sent as a message
                                         val originKey = activeConversationKey
+                                        val originalText = inputState.text.toString()
                                         viewModel.sendMessage(item.command) { result ->
                                             if (result == SendMessageResult.SUBMITTED) {
                                                 callbacks.onUserSentMessage()
-                                                viewModel.clearDraft(originKey)
-                                                inputState.clearText()
-                                                focusManager.clearFocus(force = true)
-                                                keyboardController?.hide()
+                                                if (latestConversationKey == originKey) {
+                                                    if (inputState.text.toString() == originalText) {
+                                                        viewModel.clearDraft(originKey)
+                                                        inputState.clearText()
+                                                        focusManager.clearFocus(force = true)
+                                                        keyboardController?.hide()
+                                                    } else {
+                                                        viewModel.setDraft(originKey, androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection))
+                                                    }
+                                                } else viewModel.clearDraft(originKey)
                                             }
                                         }
                                     }
