@@ -357,7 +357,9 @@ fun ChatHistoryDrawer(
         mutableStateOf(emptyMap<String, List<String>>())
     }
     val groupKeys = rankedGroups.keys
-    val chatKeys = rankedGroups.mapValues { (_, chats) -> chats.map { it.id }.toSet() }
+    val chatKeys = remember(rankedGroups) {
+        rankedGroups.mapValues { (_, chats) -> chats.map { it.id }.toSet() }
+    }
     LaunchedEffect(isOpen, groupByWorkspace, agentFilter, showArchived, teamsOnly, searchQuery, groupKeys, chatKeys) {
         if (isOpen && groupByWorkspace) {
             groupOrder = historyStableOrder(groupOrder, groupKeys.toList())
@@ -412,7 +414,7 @@ fun ChatHistoryDrawer(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(searchQuery, agentFilter, teamsOnly, showArchived) {
+    LaunchedEffect(isOpen, searchQuery, agentFilter, teamsOnly, showArchived, groupByWorkspace) {
         if (isOpen && listState.firstVisibleItemIndex > 0) listState.scrollToItem(1)
     }
 
@@ -1254,6 +1256,7 @@ internal fun buildVisibleChatTree(
     return result
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatHistoryItemRow(
     conv: Conversation,
