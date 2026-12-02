@@ -968,9 +968,18 @@ object LocalServerManager {
         var bindAttempted = false
         try {
             return withContext(NonCancellable) {
+                // Public host startup is independent of resolving the target
+                // CLI and preparing its environment (including the DNS service).
+                // Overlap the two cold paths without admitting a CLI before both finish.
+                val pendingHost = async(Dispatchers.IO) { runCatching { ensureRustHost(context) } }
                 val cliName = RustAgyHubRuntime.cliName(context, runtime)
-                val host = ensureRustHost(context)
                 val plan = RustAgyHubRuntime.plan(context, runtime, cliName, port)
+                val host = try {
+                    pendingHost.await().getOrThrow()
+                } catch (failure: Throwable) {
+                    plan.abandon()
+                    throw failure
+                }
                 val bindStart = android.os.SystemClock.elapsedRealtime()
                 RustAgyHubRuntime.bind(host, plan) { bindAttempted = true }.also { binding ->
                     val bindTotalMs = android.os.SystemClock.elapsedRealtime() - bindStart
