@@ -108,8 +108,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     )
 
     private val isAcpActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.ACP
-    val activeAcp = combine(store.currentConversation, acpBackend.sessions) { conv, sessions ->
-        conv?.takeIf { it.acpProvider != null && !it.paseo }?.id?.let(sessions::get)
+    val activeAcp = combine(
+        store.currentConversation.map { conversation ->
+            conversation?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP }?.id
+        }.distinctUntilChanged(),
+        acpBackend.sessions,
+    ) { id, sessions ->
+        id?.let(sessions::get)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -244,6 +249,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private val noQuotas = MutableStateFlow<List<ModelQuota>>(emptyList())
     private val alwaysFalse = MutableStateFlow(false)
 
+    // All chat projections follow the same display owner. Metadata changes to the
+    // focused conversation do not require new backend subscriptions.
+    private fun routeForDisplay(conversation: Conversation?): Triple<AgentBackendRegistry.Owner, Int, String?> {
+        val owner = backendRegistry.ownerOf(conversation)
+        return Triple(owner, backendRegistry.nativeIndex(conversation?.agent),
+            conversation?.id?.takeIf { owner == AgentBackendRegistry.Owner.ACP || owner == AgentBackendRegistry.Owner.SIWC })
+    }
+
+    private val displayRoute = store.currentConversation.map(::routeForDisplay)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, routeForDisplay(store.currentConversation.value))
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun <T> routed(
         agy: StateFlow<T>, claude: StateFlow<T>, openCode: StateFlow<T>, codex: StateFlow<T>,
@@ -253,20 +270,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         acp: (ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T,
     ): StateFlow<T> {
         val nativeFlows = listOf(agy, claude, openCode, codex)
-        return store.currentConversation.map { conversation ->
-            // Native flows already follow their own focused chat. Only a change of
-            // owner, native backend or ACP session requires a new subscription.
-            val owner = backendRegistry.ownerOf(conversation)
-            Triple(owner, backendRegistry.nativeIndex(conversation?.agent),
-                conversation?.id?.takeIf { owner == AgentBackendRegistry.Owner.ACP || owner == AgentBackendRegistry.Owner.SIWC })
-        }.distinctUntilChanged().flatMapLatest { (owner, index, id) ->
+        return displayRoute.flatMapLatest { (owner, index, id) ->
             when {
                 owner == AgentBackendRegistry.Owner.SIWC -> if (siwc == null) flowOf(acpFallback) else
                     combine(siwc, siwcProvider.current) { value, focused -> if (focused?.id == id) value else acpFallback }
                 owner == AgentBackendRegistry.Owner.ACP ->
-                    acpBackend.sessions.map { sessions ->
-                        val session = id?.let(sessions::get)
-                        if (session != null) acp(session) else acpFallback
+                    activeAcp.map { session ->
+                        if (session != null && session.transcript.conversation.id == id) acp(session) else acpFallback
                     }
                 owner == AgentBackendRegistry.Owner.PASEO && paseo != null -> paseo
                 else -> nativeFlows[index]
@@ -1735,24 +1745,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
 
-    fun updateSummaryMessage(messageId: String, newSummary: String) {
-        val conv = _currentConversation.value ?: return
-        val updated = _messages.value.map {
-            if (it.id == messageId) it.copy(content = newSummary) else it
-        }
-        _messages.value = updated
-        val lastSummary = updated.filter { it.role == MessageRole.SUMMARY }.lastOrNull()?.content
-        val updatedConv = conv.copy(summary = lastSummary)
-        _currentConversation.value = updatedConv
-        _conversations.value = _conversations.value.map { if (it.id == updatedConv.id) updatedConv else it }
+    fun updateSummaryMessage(messageId: String, newSummary: String) = editSummaryMessages { messages ->
+        messages.map { if (it.id == messageId) it.copy(content = newSummary) else it }
     }
 
-    fun deleteSummaryMessage(messageId: String) {
+    fun deleteSummaryMessage(messageId: String) = editSummaryMessages { messages ->
+        messages.filterNot { it.id == messageId }
+    }
+
+    private fun editSummaryMessages(edit: (List<ChatMessage>) -> List<ChatMessage>) {
         val conv = _currentConversation.value ?: return
-        val updated = _messages.value.filterNot { it.id == messageId }
+        val updated = edit(_messages.value)
         _messages.value = updated
-        val lastSummary = updated.filter { it.role == MessageRole.SUMMARY }.lastOrNull()?.content
-        val updatedConv = conv.copy(summary = lastSummary)
+        val updatedConv = conv.copy(summary = updated.lastOrNull { it.role == MessageRole.SUMMARY }?.content)
         _currentConversation.value = updatedConv
         _conversations.value = _conversations.value.map { if (it.id == updatedConv.id) updatedConv else it }
     }
