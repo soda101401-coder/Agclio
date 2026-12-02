@@ -72,6 +72,10 @@ pub(super) struct FsItemNode {
 
 pub(super) fn node_from_path(path: &Path) -> Option<FsItemNode> {
     let meta = fs::symlink_metadata(path).ok()?;
+    Some(node_from_metadata(path, &meta))
+}
+
+pub(super) fn node_from_metadata(path: &Path, meta: &fs::Metadata) -> FsItemNode {
     let mod_time = meta
         .modified()
         .ok()
@@ -84,7 +88,7 @@ pub(super) fn node_from_path(path: &Path) -> Option<FsItemNode> {
         .unwrap_or_else(|| path.to_string_lossy().into_owned());
     let hidden = name.starts_with('.');
     let ext = if meta.is_dir() { String::new() } else { path.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())).unwrap_or_default() };
-    Some(FsItemNode {
+    FsItemNode {
         name,
         hidden,
         symlink: meta.file_type().is_symlink(),
@@ -94,7 +98,7 @@ pub(super) fn node_from_path(path: &Path) -> Option<FsItemNode> {
         size: meta.len(),
         mod_time,
         mode: Some(format!("{:o}", meta.permissions().mode() & 0o7777)),
-    })
+    }
 }
 
 #[derive(Deserialize)]
@@ -131,11 +135,12 @@ fn fd_path(dir: &File) -> PathBuf {
 fn build_tree(root: &Path, dir: &Path, displayed: &Path, depth: usize, count: &mut usize) -> Vec<TreeNode> {
     if depth == 0 || *count > 5000 { return Vec::new(); }
     let Ok(fd) = super::fs_actions::open_directory(root, dir) else { return Vec::new(); };
-    let Ok(entries) = fs::read_dir(fd_path(&fd)) else { return Vec::new(); };
+    let base = fd_path(&fd);
+    let Ok(entries) = fs::read_dir(&base) else { return Vec::new(); };
     let mut items: Vec<(std::ffi::OsString, fs::Metadata)> = entries.flatten()
         .filter_map(|entry| {
             let name = entry.file_name();
-            let meta = fs::symlink_metadata(fd_path(&fd).join(&name)).ok()?;
+            let meta = fs::symlink_metadata(base.join(&name)).ok()?;
             Some((name, meta))
         }).collect();
     items.sort_by(|(an,am),(bn,bm)| bm.is_dir().cmp(&am.is_dir()).then_with(|| an.cmp(bn)));
@@ -445,7 +450,7 @@ pub(super) fn file_patch_under(root: &Path, path: &Path, displayed: &Path, req: 
         return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response();
     }
     if bytes.len() > 16 << 20 { return (StatusCode::PAYLOAD_TOO_LARGE,Json(json!({"success":false,"error":"file too large"}))).into_response(); }
-    let content = match String::from_utf8(bytes.clone()) {
+    let content = match std::str::from_utf8(&bytes) {
         Ok(content) if !content.contains('\0') => content,
         _ => return (StatusCode::UNSUPPORTED_MEDIA_TYPE,Json(json!({"success":false,"error":"file is not UTF-8 text"}))).into_response(),
     };
@@ -606,9 +611,10 @@ pub(super) fn file_copy_under(root:&Path,from:&Path,to:&Path,displayed:&Path)->R
     let result=(|| -> io::Result<()> {
         let (source_parent,_,source_name)=super::fs_stream::parent_and_name(root,from)?;
         let source=super::fs_stream::open_at(&source_parent,OsStr::from_bytes(source_name.as_bytes()),libc::O_RDONLY|libc::O_NONBLOCK,0)?;
-        if !source.metadata()?.is_file() && !source.metadata()?.is_dir(){return Err(io::Error::new(io::ErrorKind::InvalidInput,"unsupported source type"));}
+        let metadata = source.metadata()?;
+        if !metadata.is_file() && !metadata.is_dir(){return Err(io::Error::new(io::ErrorKind::InvalidInput,"unsupported source type"));}
         let (dest_parent,_,dest_name)=super::fs_stream::parent_and_name(root,to)?;
-        if source.metadata()?.is_dir() && super::fs_actions::inside(&source,&dest_parent)? {
+        if metadata.is_dir() && super::fs_actions::inside(&source,&dest_parent)? {
             return Err(io::Error::new(io::ErrorKind::InvalidInput,"cannot copy a directory into itself"));
         }
         let stage=super::fs_actions::Stage::new(&dest_parent)?;
@@ -691,15 +697,14 @@ pub async fn file_search(State(state): State<FsState>, Query(q): Query<SearchQue
                         display.strip_prefix(&root).map(|p|p.to_string_lossy().to_lowercase().contains(&needle)).unwrap_or(false)
                     } else {label.to_lowercase().contains(&needle)};
                     if matched && (!files_only || !is_dir) {
-                        if let Some(mut node)=node_from_path(&entry_path) {
-                            node.path=display.to_string_lossy().into_owned();
-                            results.push(node);
-                        }
+                        let mut node = node_from_metadata(&entry_path, &meta);
+                        node.path = display.to_string_lossy().into_owned();
+                        results.push(node);
                     }
                 }
             }
         }
-        results.sort_by(|a,b|b.is_dir.cmp(&a.is_dir).then_with(||a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        results.sort_by_cached_key(|node| (!node.is_dir, node.name.to_lowercase()));
         (results,truncated)
     }).await;
     match result {
@@ -926,7 +931,7 @@ pub async fn fs_stat(State(state): State<FsState>, Query(q): Query<PathQuery>) -
         let (meta,node)=if path==root {
             let fd=match super::fs_actions::open_directory(&root,&root){Ok(fd)=>fd,Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
             let meta=match fd.metadata(){Ok(meta)=>meta,Err(error)=>return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
-            let Some(mut node)=node_from_path(&root) else{return StatusCode::NOT_FOUND.into_response()};
+            let mut node = node_from_metadata(&root, &meta);
             node.path=root.to_string_lossy().into_owned();
             (meta,node)
         } else {
@@ -936,7 +941,7 @@ pub async fn fs_stat(State(state): State<FsState>, Query(q): Query<PathQuery>) -
             };
             let entry=fd_path(&parent).join(OsStr::from_bytes(name.as_bytes()));
             let meta=match fs::symlink_metadata(&entry){Ok(meta)=>meta,Err(error)=>return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
-            let Some(mut node)=node_from_path(&entry) else{return StatusCode::NOT_FOUND.into_response()};
+            let mut node = node_from_metadata(&entry, &meta);
             node.path=path.to_string_lossy().into_owned();
             (meta,node)
         };
