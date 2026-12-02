@@ -95,8 +95,8 @@ fun terminalSessionTone(
 fun AgentRunPhase.toDsStatusTone(): DsStatusTone = when (this) {
     AgentRunPhase.COMPLETED -> DsStatusTone.SUCCESS
     AgentRunPhase.FAILED -> DsStatusTone.DANGER
-    AgentRunPhase.NEEDS_APPROVAL,
-    AgentRunPhase.NEEDS_INPUT,
+    AgentRunPhase.WAITING_APPROVAL,
+    AgentRunPhase.WAITING_INPUT,
     AgentRunPhase.RATE_LIMITED,
     AgentRunPhase.RETRYING,
     AgentRunPhase.RECONNECTING -> DsStatusTone.WARNING

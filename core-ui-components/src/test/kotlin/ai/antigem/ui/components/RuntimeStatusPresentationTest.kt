@@ -45,8 +45,8 @@ class RuntimeStatusPresentationTest {
     fun agentRunPhaseMapsTerminalAndAttentionStates() {
         assertEquals(DsStatusTone.SUCCESS, AgentRunPhase.COMPLETED.toDsStatusTone())
         assertEquals(DsStatusTone.DANGER, AgentRunPhase.FAILED.toDsStatusTone())
-        assertEquals(DsStatusTone.WARNING, AgentRunPhase.NEEDS_APPROVAL.toDsStatusTone())
-        assertEquals(DsStatusTone.WARNING, AgentRunPhase.NEEDS_INPUT.toDsStatusTone())
+        assertEquals(DsStatusTone.WARNING, AgentRunPhase.WAITING_APPROVAL.toDsStatusTone())
+        assertEquals(DsStatusTone.WARNING, AgentRunPhase.WAITING_INPUT.toDsStatusTone())
         assertEquals(DsStatusTone.NEUTRAL, AgentRunPhase.THINKING.toDsStatusTone())
     }
 }
