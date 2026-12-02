@@ -2233,16 +2233,12 @@ fun ChatScreen(
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
                 val target = action.message
-                if ((isClaudeChat || isOpenCodeChat || isCodexChat) && action.type == MessageActionType.EDIT) {
-                    viewModel.editClaudeMessage(target, restoreCode = false) { restoredText ->
-                        inputState.setTextAndPlaceCursorAtEnd(restoredText)
-                    }
-                } else if (action.type == MessageActionType.EDIT) {
+                if (action.type == MessageActionType.EDIT) {
                     viewModel.revertAndEditLastUserMessage(target) { restoredText ->
                         inputState.setTextAndPlaceCursorAtEnd(restoredText)
                     }
                 } else {
-                    viewModel.retryMessage(target.id)
+                    viewModel.retryMessage(target)
                     userSentMessageTrigger++
                 }
                 pendingMessageAction = null

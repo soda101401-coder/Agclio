@@ -2283,8 +2283,9 @@ class OpenCodeChatBackend(
 
     /** Asks again: the chat goes back to right before the prompt of reply [assistantMessageId] and sends it again. */
     fun regenerate(assistantMessageId: String) {
+        val sid = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }?.id ?: return
         backendScope.launch(worker) {
-            val sid = attachedId ?: return@launch
+            if (attachedId != sid) return@launch
             if (transcript.isTurnActive) { _toasts.tryEmit("请先停止回复"); return@launch }
             val prompt = transcript.promptBefore(assistantMessageId)
             if (prompt == null || prompt.local) { _toasts.tryEmit("此处没有可重试的内容"); return@launch }
@@ -2299,8 +2300,9 @@ class OpenCodeChatBackend(
 
     /** Edits a sent prompt: the chat goes back to right before it (optionally restoring the files changed since) and its text returns to the input. */
     fun editMessage(userMessageId: String, restoreFiles: Boolean, onRestored: (String) -> Unit) {
+        val sid = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }?.id ?: return
         backendScope.launch(worker) {
-            val sid = attachedId ?: return@launch
+            if (attachedId != sid) return@launch
             if (transcript.isTurnActive) { _toasts.tryEmit("请先停止回复"); return@launch }
             val prompt = transcript.userMessage(userMessageId)
             if (prompt == null || prompt.local) { _toasts.tryEmit("此消息暂时无法编辑"); return@launch }

@@ -1158,45 +1158,52 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }?.id?.let { ai.antigem.data.files.AttachedFiles.rememberCopies(app, it, refs) }
         }
     }
-    /** Editing the first message drops the hidden context with it: send it again with the next message. */
-    private fun forgetContextIfFirst(targetId: String) {
-        val firstUser = messages.value.firstOrNull { it.role == MessageRole.USER } ?: return
-        if (firstUser.id == targetId) ai.antigem.data.context.GlobalContext.forget(currentConversation.value?.id)
+    fun retryMessage(target: ChatMessage) {
+        val conversation = store.currentConversation.value?.takeIf { it.id == target.conversationId } ?: return
+        when (backendRegistry.ownerOf(conversation)) {
+            AgentBackendRegistry.Owner.SIWC -> agentUiHooks.onErrorMessage("ChatGPT: retry is not supported; send a new message.")
+            AgentBackendRegistry.Owner.ACP -> agentUiHooks.onErrorMessage("ACP 会话暂不支持重新生成。")
+            AgentBackendRegistry.Owner.PASEO -> ai.antigem.ui.components.AppToastHelper.showToast("请在 Paseo Agent 会话中继续发送消息。", ai.antigem.ui.components.ChatToastType.INFO)
+            AgentBackendRegistry.Owner.NATIVE -> when (nativeAgentForMessage(target.id)) {
+                AgentKind.CLAUDE -> claudeBackend.regenerate(target.id)
+                AgentKind.OPENCODE -> openCodeBackend.regenerate(target.id)
+                AgentKind.CODEX -> codexBackend.regenerate(target.id)
+                AgentKind.AGY -> agyBackend.retryMessage(target.id)
+                null -> Unit
+            }
+        }
     }
 
-    fun retryMessage(messageId: String) = when {
-        isSiwcActive -> agentUiHooks.onErrorMessage("ChatGPT: retry is not supported; send a new message.")
-        isAcpActive -> agentUiHooks.onErrorMessage("ACP 会话暂不支持重新生成。")
-        isPaseoActive -> ai.antigem.ui.components.AppToastHelper.showToast("请在 Paseo Agent 会话中继续发送消息。", ai.antigem.ui.components.ChatToastType.INFO)
-        isClaudeActive -> claudeBackend.regenerate(messageId)
-        isOpenCodeActive -> openCodeBackend.regenerate(messageId)
-        isCodexActive -> codexBackend.regenerate(messageId)
-        else -> agyBackend.retryMessage(messageId)
-    }
+    /** Rewind through the owning agent and restore the original prompt in the same chat. */
     fun revertAndEditLastUserMessage(targetMsg: ChatMessage, onRestored: (String) -> Unit) {
-        if (isSiwcActive) return
-        if (isAcpActive) {
-            agentUiHooks.onErrorMessage("ACP 会话暂不支持回退已发送消息。")
-            return
+        val conversation = store.currentConversation.value?.takeIf { it.id == targetMsg.conversationId } ?: return
+        when (backendRegistry.ownerOf(conversation)) {
+            AgentBackendRegistry.Owner.SIWC -> return
+            AgentBackendRegistry.Owner.ACP -> {
+                agentUiHooks.onErrorMessage("ACP 会话暂不支持回退已发送消息。")
+                return
+            }
+            AgentBackendRegistry.Owner.PASEO -> {
+                ai.antigem.ui.components.AppToastHelper.showToast("Paseo 时间线消息不能由 Agclio 本地回退。", ai.antigem.ui.components.ChatToastType.INFO)
+                return
+            }
+            AgentBackendRegistry.Owner.NATIVE -> Unit
         }
-        if (isPaseoActive) {
-            ai.antigem.ui.components.AppToastHelper.showToast("Paseo 时间线消息不能由 Agclio 本地回退。", ai.antigem.ui.components.ChatToastType.INFO)
-            return
+        val agent = nativeAgentForMessage(targetMsg.id) ?: return
+        val firstUser = backendOf(agent).messages.value.firstOrNull { it.role == MessageRole.USER }?.id == targetMsg.id
+        val restored: (String) -> Unit = { text ->
+            if (firstUser) ai.antigem.data.context.GlobalContext.forget(conversation.id)
+            if (store.currentConversation.value?.id == conversation.id) {
+                restoreAttachedFiles(text)
+                onRestored(editableText(text))
+            }
         }
-        forgetContextIfFirst(targetMsg.id)
-        val restored: (String) -> Unit = { restoreAttachedFiles(it); onRestored(editableText(it)) }
-        if (isCodexActive) codexBackend.editMessage(targetMsg.id, restored)
-        else if (isOpenCodeActive) openCodeBackend.editMessage(targetMsg.id, restoreFiles = false, restored)
-        else if (isClaudeActive) claudeBackend.editMessage(targetMsg.id, restoreCode = false, restored)
-        else agyBackend.revertAndEditLastUserMessage(targetMsg, restored)
-    }
-
-    /** Claude: edit a sent prompt in a copy of the chat that ends before it; optionally restore the files changed since. */
-    fun editClaudeMessage(targetMsg: ChatMessage, restoreCode: Boolean, onRestored: (String) -> Unit) {
-        val restored: (String) -> Unit = { restoreAttachedFiles(it); onRestored(editableText(it)) }
-        if (isCodexActive) codexBackend.editMessage(targetMsg.id, restored)
-        else if (isOpenCodeActive) openCodeBackend.editMessage(targetMsg.id, restoreCode, restored)
-        else claudeBackend.editMessage(targetMsg.id, restoreCode, restored)
+        when (agent) {
+            AgentKind.CODEX -> codexBackend.editMessage(targetMsg.id, restored)
+            AgentKind.OPENCODE -> openCodeBackend.editMessage(targetMsg.id, restoreFiles = false, restored)
+            AgentKind.CLAUDE -> claudeBackend.editMessage(targetMsg.id, restoreCode = false, restored)
+            AgentKind.AGY -> agyBackend.revertAndEditLastUserMessage(targetMsg, restored)
+        }
     }
 
     /** Sidebar export / share of a Claude chat that is not open. */
@@ -1231,8 +1238,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     /** Messages sent while the agent was working, waiting to be delivered (queued-messages card). */
     val queuedMessages = routed(agyBackend.queuedMessages, claudeBackend.queuedMessages, noQueued, codexBackend.queuedMessages, paseoBackend.queuedMessages, acpFallback = emptyList(), acp = { emptyList() })
-    fun sendQueuedNow(id: String) { if (isSiwcActive || isAcpActive || isPaseoActive) return; if (isCodexActive) codexBackend.sendQueuedNow(id) else if (isClaudeActive) claudeBackend.sendQueuedNow(id) else if (!isOpenCodeActive) agyBackend.sendQueuedNow(id) }
-    fun deleteQueued(id: String) { if (isSiwcActive || isAcpActive || isPaseoActive) return; if (isCodexActive) codexBackend.deleteQueued(id) else if (!isClaudeActive && !isOpenCodeActive) agyBackend.deleteQueued(id) }
+    fun sendQueuedNow(conversationId: String?, id: String) {
+        val conversation = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
+        if (backendRegistry.ownerOf(conversation) != AgentBackendRegistry.Owner.NATIVE) return
+        when (conversation.agent) {
+            AgentKind.CODEX -> codexBackend.sendQueuedNow(id)
+            AgentKind.CLAUDE -> claudeBackend.sendQueuedNow(id)
+            AgentKind.AGY -> agyBackend.sendQueuedNow(id)
+            AgentKind.OPENCODE -> Unit
+        }
+    }
+
+    fun deleteQueued(conversationId: String?, id: String) {
+        val conversation = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
+        if (backendRegistry.ownerOf(conversation) != AgentBackendRegistry.Owner.NATIVE) return
+        when (conversation.agent) {
+            AgentKind.CODEX -> codexBackend.deleteQueued(id)
+            AgentKind.AGY -> agyBackend.deleteQueued(id)
+            AgentKind.CLAUDE, AgentKind.OPENCODE -> Unit
+        }
+    }
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {
         if (isSiwcActive) { reconnectChatControls(); return }
         if (isAcpActive) { refreshChatControlQuota(); return }

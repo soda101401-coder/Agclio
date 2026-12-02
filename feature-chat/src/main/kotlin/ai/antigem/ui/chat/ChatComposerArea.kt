@@ -739,8 +739,8 @@ internal fun ChatComposerArea(
                     onAttachClick = { callbacks.onOpenAttachmentSelector() },
                     focusRequester = chatInputFocusRequester,
                     queuedMessages = queuedMessages,
-                    onSendQueuedNow = { viewModel.sendQueuedNow(it) },
-                    onDeleteQueued = { viewModel.deleteQueued(it) }
+                    onSendQueuedNow = { viewModel.sendQueuedNow(currentConv?.id, it) },
+                    onDeleteQueued = { viewModel.deleteQueued(currentConv?.id, it) }
                 )
 
                 // Compact floating model, quota, reasoning-tier & execution-permission popover card

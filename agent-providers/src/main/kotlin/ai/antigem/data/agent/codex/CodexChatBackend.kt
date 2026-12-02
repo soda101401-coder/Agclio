@@ -2916,15 +2916,18 @@ class CodexChatBackend(
 
     /** Asks again: the chat goes back to right before the turn of reply [assistantMessageId] and its prompt is sent again. */
     fun regenerate(assistantMessageId: String) {
+        val sid = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id ?: return
         backendScope.launch(worker) {
-            val sid = attachedId ?: return@launch
+            if (attachedId != sid || wantedId != sid) return@launch
             if (transcript.isTurnActive) { _toasts.tryEmit("请先停止回复"); return@launch }
             val turn = transcript.turnOfItem(assistantMessageId)
             val prompt = turn?.let { transcript.promptOf(it) }
             if (turn == null || prompt.isNullOrBlank()) { _toasts.tryEmit("此处没有可重试的内容"); return@launch }
             if (!revertTo(sid, turn.id)) return@launch
             reload(sid)
-            kotlinx.coroutines.withContext(Dispatchers.Main) { sendMessage(prompt) }
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                if (store.currentConversation.value?.id == sid && attachedId == sid) sendMessage(prompt)
+            }
         }
     }
 
@@ -2933,8 +2936,9 @@ class CodexChatBackend(
      * undo file changes (only the chat history goes back).
      */
     fun editMessage(userMessageId: String, onRestored: (String) -> Unit) {
+        val sid = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id ?: return
         backendScope.launch(worker) {
-            val sid = attachedId ?: return@launch
+            if (attachedId != sid || wantedId != sid) return@launch
             if (transcript.isTurnActive) { _toasts.tryEmit("请先停止回复"); return@launch }
             val turn = transcript.turnOfItem(userMessageId)
             if (turn == null) { _toasts.tryEmit("此消息暂时无法编辑"); return@launch }
@@ -2943,7 +2947,9 @@ class CodexChatBackend(
                 .ifBlank { transcript.promptOf(turn).orEmpty() }
             if (!revertTo(sid, turn.id)) return@launch
             reload(sid)
-            kotlinx.coroutines.withContext(Dispatchers.Main) { onRestored(text) }
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                if (store.currentConversation.value?.id == sid && attachedId == sid) onRestored(text)
+            }
         }
     }
 
@@ -3219,8 +3225,9 @@ class CodexChatBackend(
 
     /** "Send now": the queued message joins the running turn (Codex reads it at its next step) instead of waiting. */
     fun sendQueuedNow(id: String) {
+        val tid = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id ?: return
         backendScope.launch(worker) {
-            val tid = attachedId ?: return@launch
+            if (attachedId != tid || wantedId != tid || _queuedMessages.value.none { it.id == id }) return@launch
             val turnId = transcript.activeTurnId
             if (turnId == null) {
                 client.rpc("thread/queue/start", buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) })
@@ -3228,7 +3235,12 @@ class CodexChatBackend(
             }
             val item = client.rpc("thread/queue/list", buildJsonObject { put("threadId", tid) }).getOrNull()
                 .obj().a("data").orEmpty().mapNotNull { it.obj() }.firstOrNull { it.str("id") == id } ?: return@launch
-            client.rpc("thread/queue/delete", buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) })
+            val removed = client.rpc("thread/queue/delete", buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) })
+            if (removed.isFailure) {
+                _toasts.tryEmit("无法移除消息：${removed.exceptionOrNull()?.message}")
+                refreshQueue(tid)
+                return@launch
+            }
             client.rpc("turn/steer", buildJsonObject {
                 put("threadId", tid); put("expectedTurnId", turnId); put("input", item.a("input") ?: JsonArray(emptyList()))
                 item.str("clientUserMessageId")?.let { put("clientUserMessageId", it) }
@@ -3244,8 +3256,9 @@ class CodexChatBackend(
     }
 
     fun deleteQueued(id: String) {
+        val tid = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id ?: return
         backendScope.launch(worker) {
-            val tid = attachedId ?: return@launch
+            if (attachedId != tid || wantedId != tid || _queuedMessages.value.none { it.id == id }) return@launch
             client.rpc("thread/queue/delete", buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) })
                 .onFailure { _toasts.tryEmit("无法移除消息：${it.message}") }
             refreshQueue(tid)

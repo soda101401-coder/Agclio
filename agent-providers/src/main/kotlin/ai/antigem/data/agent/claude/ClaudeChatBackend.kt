@@ -450,7 +450,14 @@ class ClaudeChatBackend(
     }
 
     /** "Send now": interrupts the current reply; the CLI then runs the queued messages. */
-    fun sendQueuedNow(@Suppress("UNUSED_PARAMETER") id: String) = stopStreaming()
+    fun sendQueuedNow(id: String) {
+        val chatId = store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE }?.id ?: return
+        backendScope.launch(worker) {
+            if (attachedId != chatId || store.currentConversation.value?.id != chatId) return@launch
+            if (synchronized(queuedByChat) { queuedByChat[chatId]?.containsKey(id) == true })
+                interruptAttachedTurn()
+        }
+    }
 
     /** Check history and native process ownership before handing a saved chat to the TUI. */
     suspend fun verifyNativeTuiHandoff(id: String): Result<Unit> = withContext(worker) {
@@ -475,14 +482,19 @@ class ClaudeChatBackend(
     }
 
     override fun stopStreaming() {
+        val chatId = store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE }?.id ?: return
         backendScope.launch(worker) {
-            if (socket == null) {
-                transcript.endTurn()
-                emitNow()
-                return@launch
-            }
-            sendControl(ClaudeControlRequestBody(subtype = "interrupt"))
+            if (attachedId == chatId) interruptAttachedTurn()
         }
+    }
+
+    private suspend fun interruptAttachedTurn() {
+        if (socket == null) {
+            transcript.endTurn()
+            emitNow()
+            return
+        }
+        sendControl(ClaudeControlRequestBody(subtype = "interrupt"))
     }
 
     override fun deleteConversation(id: String) {
@@ -928,9 +940,12 @@ class ClaudeChatBackend(
         val conv = store.currentConversation.value ?: return
         val userUuid = userMessageId.removePrefix("user_")
         backendScope.launch(worker) {
+            if (attachedId != conv.id) return@launch
             val text = transcript.userText(userUuid).orEmpty()
             if (restoreCode) rewindFilesLocked(userUuid)
-            if (rewindLocked(conv.id, userUuid)) withContext(Dispatchers.Main) { onRestored(text) }
+            if (rewindLocked(conv.id, userUuid)) withContext(Dispatchers.Main) {
+                if (store.currentConversation.value?.id == conv.id) onRestored(text)
+            }
         }
     }
 
@@ -938,10 +953,13 @@ class ClaudeChatBackend(
     fun regenerate(assistantMessageId: String) {
         val conv = store.currentConversation.value ?: return
         backendScope.launch(worker) {
+            if (attachedId != conv.id) return@launch
             val userUuid = transcript.userBefore(assistantMessageId) ?: return@launch
             val text = transcript.userText(userUuid).orEmpty()
             if (rewindLocked(conv.id, userUuid)) {
-                withContext(Dispatchers.Main) { sendPrompt(store.currentConversation.value ?: conv, text, emptyList()) }
+                withContext(Dispatchers.Main) {
+                    store.currentConversation.value?.takeIf { it.id == conv.id }?.let { sendPrompt(it, text, emptyList()) }
+                }
             }
         }
     }

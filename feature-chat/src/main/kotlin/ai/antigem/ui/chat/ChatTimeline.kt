@@ -528,7 +528,7 @@ internal fun ChatTimeline(
                                                 modifier = dsObjectItemMotion(appearanceOnly = true),
                                                 canRetry = !isReadOnlyChat && state.currentConv?.siwcAccountId == null,
                                                 onRetry = { targetMsg ->
-                                                    viewModel.retryMessage(targetMsg.id)
+                                                    viewModel.retryMessage(targetMsg)
                                                     callbacks.onUserSentMessage()
                                                 },
                                                 onViewRawPayload = { payloadJson ->
