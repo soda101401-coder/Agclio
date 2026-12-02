@@ -314,6 +314,15 @@ pub(super) fn capture_cli(store: &Store, tool: &str, request: CaptureRequest) ->
     result
 }
 
+fn activate_generation(home: &Path, tool: &str, executable: &Path) -> io::Result<()> {
+    let bin = home.join(".local/bin");
+    let alias = tempfile::Builder::new().prefix(".cli-alias-").tempdir_in(&bin)?;
+    let temporary_alias = alias.path().join(tool);
+    let relative = executable.strip_prefix(home.join(".local")).map_err(io::Error::other)?;
+    symlink(Path::new("..").join(relative), &temporary_alias)?;
+    fs::rename(temporary_alias, bin.join(tool))
+}
+
 // Retain the environment's immutable version layout. Existing processes can
 // keep their pinned payload while the terminal alias atomically switches.
 pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> io::Result<ImportedCli> {
@@ -373,18 +382,48 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
                 (package.join(entry) == resolved).then(|| package.to_path_buf())
             }
         });
-    if let Some(active) = active_package {
-        if active.file_name().and_then(|v| v.to_str()) == Some("package")
-            && active.parent().and_then(Path::parent) == Some(versions.as_path())
-            && canonical_directory(&active).is_ok()
-            && identical_package(&source, &active).unwrap_or(false)
-        {
-            return Ok(ImportedCli {
-                version: version.to_owned(),
-                reused: true,
-                payload: active.join(&request.entry).strip_prefix(&request.home)
-                    .map_err(io::Error::other)?.to_path_buf(),
-            });
+    let reusable = |package: &Path| {
+        if package.parent().and_then(Path::parent) != Some(versions.as_path())
+            || canonical_directory(package).is_err() {
+            return false;
+        }
+        if let Some(platform) = &request.termux {
+            let Some(generation) = package.parent() else { return false; };
+            let launcher = generation.join("launcher");
+            if require_executable(&launcher).is_err()
+                || fs::read_to_string(launcher).ok().as_deref() != Some(platform.script(&package.join(entry)).as_str()) {
+                return false;
+            }
+        }
+        identical_package(&source, package).unwrap_or(false)
+    };
+    let result_for = |package: &Path| -> io::Result<ImportedCli> {
+        Ok(ImportedCli {
+            version: version.to_owned(), reused: true,
+            payload: package.join(entry).strip_prefix(&request.home)
+                .map_err(io::Error::other)?.to_path_buf(),
+        })
+    };
+    if let Some(active) = &active_package {
+        if reusable(active) { return result_for(active); }
+    }
+    // Returning to a retained version should switch the alias, not copy a
+    // second complete package. Old running instances keep their pinned paths.
+    if let Ok(generations) = fs::read_dir(&versions) {
+        for generation in generations.flatten() {
+            if !generation.file_type().is_ok_and(|kind| kind.is_dir())
+                || !generation.file_name().to_str().is_some_and(is_valid_segment) {
+                continue;
+            }
+            let package = generation.path().join("package");
+            if active_package.as_ref() == Some(&package) || !reusable(&package) {
+                continue;
+            }
+            let executable = if request.termux.is_some() {
+                generation.path().join("launcher")
+            } else { package.join(entry) };
+            activate_generation(&request.home, tool, &executable)?;
+            return result_for(&package);
         }
     }
 
@@ -411,16 +450,12 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
         Path::new("package").join(&request.entry)
     };
 
-    let alias = tempfile::Builder::new().prefix(".cli-alias-").tempdir_in(&bin)?;
-    let temporary_alias = alias.path().join(tool);
     let generation = versions.join(&request.generation);
     if generation.symlink_metadata().is_ok() {
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, "CLI generation already exists"));
     }
-    let target = Path::new("../share/agclio/cli").join(tool).join(version).join(&request.generation).join(relative_entry);
-    symlink(target, &temporary_alias)?;
     fs::rename(stage.path(), &generation)?;
-    if let Err(error) = fs::rename(temporary_alias, bin.join(tool)) {
+    if let Err(error) = activate_generation(&request.home, tool, &generation.join(relative_entry)) {
         let _ = fs::remove_dir_all(generation);
         return Err(error);
     }
@@ -594,6 +629,12 @@ mod tests {
         assert_eq!(linux.join(alias).canonicalize()?, pinned_linux);
         assert_eq!(fs::read(linux.join(alias))?, b"old-release");
         assert_eq!(fs::read(termux.join(auth_path))?, b"termux-account");
+        assert_eq!(fs::read(linux.join(auth_path))?, b"linux-account!");
+        let rollback = import_cli(&store, "opencode", request(&termux, "1.2.3", "third"))?;
+        assert!(rollback.reused);
+        assert_eq!(termux.join(rollback.payload), pinned_termux);
+        assert_eq!(termux.join(alias).canonicalize()?, pinned_termux);
+        assert!(!termux.join(CLI_HOME).join("opencode/1.2.3/third").exists());
         assert_eq!(fs::read(linux.join(auth_path))?, b"linux-account!");
         assert_eq!(
             fs::read(store.root.join("opencode/linux-arm64/1.2.3/opencode"))?,
