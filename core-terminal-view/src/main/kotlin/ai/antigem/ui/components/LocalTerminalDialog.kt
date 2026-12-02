@@ -10,6 +10,9 @@ import ai.antigem.ui.designsystem.DsActionItem
 
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsStatusContentColor
+import ai.antigem.data.local.RuntimeHostClient
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -75,6 +78,21 @@ import com.termux.view.TerminalViewClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** Shared terminal-session presentation; consumes the existing session and service state. */
+fun terminalSessionTone(
+    exited: Boolean,
+    exitCode: Int?,
+    serviceOwned: Boolean,
+    connected: Boolean,
+    hasDetail: Boolean
+): DsStatusTone = when {
+    exited && exitCode != null && exitCode != 0 -> DsStatusTone.DANGER
+    exited -> DsStatusTone.NEUTRAL
+    serviceOwned && (!connected || hasDetail) -> DsStatusTone.WARNING
+    serviceOwned -> DsStatusTone.SUCCESS
+    else -> DsStatusTone.NEUTRAL
+}
 
 enum class ModifierState {
     OFF,
@@ -199,6 +217,9 @@ fun LocalTerminalContent(
     val isExited by activeSession.isExited.collectAsState()
     val title by activeSession.title.collectAsState()
     val hostStatus by activeSession.hostStatus.collectAsState()
+    val exitCode by activeSession.exitCode.collectAsState()
+    val terminalConnected by RuntimeHostClient.connected.collectAsState()
+    val activeSessionTone = terminalSessionTone(isExited, exitCode, activeSession.serviceOwned, terminalConnected, hostStatus != null)
 
     var terminalTextSize by remember {
         mutableIntStateOf((initialFontSizeSp * density.density).roundToInt().coerceIn(16, 60))
@@ -346,7 +367,6 @@ fun LocalTerminalContent(
                 .background(backgroundColor)
         ) {
             if (customSession != null && showSessionHeader) {
-                val isSessExited by activeSession.isExited.collectAsState()
                 val activeTitle by activeSession.title.collectAsState()
                 val currentOnDragDelta by rememberUpdatedState(onDragDelta)
                 Surface(
@@ -398,7 +418,7 @@ fun LocalTerminalContent(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(if (isSessExited) ai.antigem.theme.AppColors.danger else ai.antigem.theme.AppColors.success)
+                                    .background(dsStatusContentColor(activeSessionTone))
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -847,12 +867,15 @@ fun LocalTerminalContent(
                             val isSelected = sess.id == activeSession.id
                             val sessExited by sess.isExited.collectAsState()
                             val sessTitle by sess.title.collectAsState()
+                            val sessExitCode by sess.exitCode.collectAsState()
+                            val sessDetail by sess.hostStatus.collectAsState()
+                            val sessTone = terminalSessionTone(sessExited, sessExitCode, sess.serviceOwned, terminalConnected, sessDetail != null)
                             DsActionItem(
                                 text = { Text(sessTitle, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal) },
                                 leadingIcon = {
                                     Box(
                                         Modifier.size(6.dp).clip(CircleShape)
-                                            .background(if (sessExited) AppColors.danger else QuotaGreen)
+                                            .background(dsStatusContentColor(sessTone))
                                     )
                                 },
                                 trailingIcon = {

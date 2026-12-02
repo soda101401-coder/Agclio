@@ -78,20 +78,6 @@ fun terminalServiceVisualStatus(
     else -> RuntimeStatusVisual(R.string.workspace_runtime_not_connected, DsStatusTone.NEUTRAL)
 }
 
-fun terminalSessionTone(
-    exited: Boolean,
-    exitCode: Int?,
-    serviceOwned: Boolean,
-    connected: Boolean,
-    hasDetail: Boolean
-): DsStatusTone = when {
-    exited && exitCode != null && exitCode != 0 -> DsStatusTone.DANGER
-    exited -> DsStatusTone.NEUTRAL
-    serviceOwned && (!connected || hasDetail) -> DsStatusTone.WARNING
-    serviceOwned -> DsStatusTone.SUCCESS
-    else -> DsStatusTone.NEUTRAL
-}
-
 fun AgentRunPhase.toDsStatusTone(): DsStatusTone = when (this) {
     AgentRunPhase.COMPLETED -> DsStatusTone.SUCCESS
     AgentRunPhase.FAILED -> DsStatusTone.DANGER
