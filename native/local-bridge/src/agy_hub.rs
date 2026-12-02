@@ -4,6 +4,7 @@
 use crate::agy_hub_image::{HubLease, PrivateHubImage};
 use crate::agy_hub_feedback::{self, Diagnostic, Feedback};
 use crate::agy_hub_owner::{Discovery, Identity, owned_listeners, private_discovery};
+use crate::runtime_stdio::{launch_runtime_with_admission, terminate};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -11,13 +12,11 @@ use std::{
     io,
     net::{Ipv4Addr, TcpListener},
     path::{Path, PathBuf},
-    process::Stdio,
     sync::{Arc, atomic::{AtomicU64, Ordering}},
     time::{Duration, Instant, SystemTime},
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    process::{Child, Command},
+    process::Command,
     sync::{watch, Mutex},
     time::timeout,
 };
@@ -247,55 +246,25 @@ impl HubManager {
             .and_then(|id| id.to_str()).map(str::to_owned);
         let source_sha256 = image.source_sha256().to_owned();
         let generation = self.next.fetch_add(1, Ordering::Relaxed);
-        let parent = std::process::id();
-        let nonce = format!("{parent:032x}");
-        let mut command = Command::new(&self.core);
-        command.args(["stdio-v1", &nonce, &parent.to_string()]);
-        if let Some(directory) = &record { command.arg(directory); }
         let image_cache_hit = image.cache_hit();
         let handshake_start = Instant::now();
         let launched = SystemTime::now();
-        let mut child = command
-            .current_dir(&plan.cwd)
-            .env_clear()
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()?;
-        let owner = match child.id().ok_or_else(|| io::Error::other("Hub supervisor missing"))
-            .and_then(Identity::capture) {
-            Ok(owner) => owner,
+        let mut owner = None;
+        let (mut child, input, output, errors) = match launch_runtime_with_admission(
+            &self.core, &plan.cwd, &frame, record.as_deref(), START_TIMEOUT, |pid| {
+                owner = Some(Identity::capture(pid)?);
+                drop(reservation.take());
+                Ok(())
+            }
+        ).await {
+            Ok(launched) => launched,
             Err(error) => {
-                terminate(&mut child);
-                let _ = child.wait().await;
-                // A record may be armed already, and cleanup is not attested.
+                // Preserve the existing image recovery contract for an armed record.
                 if record.is_some() { image.preserve_on_failure(); }
                 return Err(error);
             }
         };
-        let mut input = child.stdin.take().expect("piped runtime input");
-        let mut output = child.stdout.take().expect("piped runtime output");
-        let errors = child.stderr.take().expect("piped runtime errors");
-        let startup = timeout(START_TIMEOUT, async {
-            let expected = format!("AGCLIO/1 {nonce} {parent}\n");
-            let mut received = vec![0; expected.len()];
-            output.read_exact(&mut received).await?;
-            if received != expected.as_bytes() {
-                return Err(io::Error::other("Invalid AGY Hub runtime handshake"));
-            }
-            drop(reservation.take());
-            input.write_all(&(frame.len() as u32).to_be_bytes()).await?;
-            input.write_all(&frame).await?;
-            Ok(())
-        }).await;
-        if !matches!(startup, Ok(Ok(()))) {
-            drop(input);
-            terminate(&mut child);
-            let _ = child.wait().await;
-            if record.is_some() { image.preserve_on_failure(); }
-            return Err(io::Error::other("AGY Hub runtime startup failed"));
-        }
+        let owner = owner.expect("admitted Hub supervisor identity");
         let core_handshake_ms = handshake_start.elapsed().as_millis() as u64;
         // Drain both native output streams without exposing raw credentials.
         drop(input);
@@ -321,8 +290,7 @@ impl HubManager {
                     Err(_) => HubPhase::Failed,
                 },
                 _ = crate::wait_for_shutdown(stop_rx) => {
-                    terminate(&mut child);
-                    match child.wait().await {
+                    match terminate(&mut child).await {
                         Ok(status) if status.code() == Some(143) => HubPhase::Stopped,
                         Ok(status) if status.code() == Some(125) || status.code().is_none() => HubPhase::Failed,
                         Ok(status) => HubPhase::Exited(status.code().unwrap_or(-1)),
@@ -579,13 +547,6 @@ async fn record_cleanup_confirmed(core: &Path, directory: &Path, code: Option<i3
         && status["cleanup_confirmed"] == true && status["lease_inactive"] == true
 }
 
-fn terminate(child: &mut Child) {
-    if let Some(pid) = child.id() {
-        // Signal the owned Runtime Core supervisor, not a guessed Hub PID.
-        // It reaps its own process tree and descendants.
-        unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM); }
-    }
-}
 
 const DEFAULT_CSRF_HEADER: &[u8; 20] = b"x-codeium-csrf-token";
 

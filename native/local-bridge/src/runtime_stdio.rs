@@ -19,19 +19,27 @@ pub(crate) async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8],record:O
 
 pub(crate) async fn launch_runtime_admitted(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPath>,
     admit: impl FnOnce() -> io::Result<()>) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,tokio::process::ChildStderr)> {
-    let (child, input, reader, errors) = launch_runtime_with_stderr(core, cwd, frame, record, Stdio::piped(), admit).await?;
+    launch_runtime_with_admission(core, cwd, frame, record, Duration::from_secs(3), |_| admit()).await
+}
+
+// Hub captures the supervisor identity and releases its reserved port at
+// the same admission point as other native CLI launchers.
+pub(crate) async fn launch_runtime_with_admission(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPath>,
+    startup_timeout: Duration, admit: impl FnOnce(u32) -> io::Result<()>) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,tokio::process::ChildStderr)> {
+    let (child, input, reader, errors) = launch_runtime_with_stderr(core, cwd, frame, record,
+        Stdio::piped(), startup_timeout, admit).await?;
     Ok((child, input, reader, errors.expect("piped runtime errors")))
 }
 
 // Codex already uses the host's stderr stream.
 pub(crate) async fn launch_runtime_inherited_stderr(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPath>)
     -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>)> {
-    let (child, input, reader, _) = launch_runtime_with_stderr(core, cwd, frame, record, Stdio::inherit(), || Ok(())).await?;
+    let (child, input, reader, _) = launch_runtime_with_stderr(core, cwd, frame, record, Stdio::inherit(), Duration::from_secs(3), |_| Ok(())).await?;
     Ok((child, input, reader))
 }
 
 async fn launch_runtime_with_stderr(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPath>,
-    stderr: Stdio, admit: impl FnOnce() -> io::Result<()>) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,Option<tokio::process::ChildStderr>)> {
+    stderr: Stdio, startup_timeout: Duration, admit: impl FnOnce(u32) -> io::Result<()>) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,Option<tokio::process::ChildStderr>)> {
         let parent = std::process::id();
         let nonce = format!("{parent:032x}");
         let mut command=Command::new(core);
@@ -43,12 +51,12 @@ async fn launch_runtime_with_stderr(core:&FsPath,cwd:&FsPath,frame:&[u8],record:
         let mut input = child.stdin.take().expect("piped input");
         let mut reader = BufReader::new(child.stdout.take().expect("piped output"));
         let errors = child.stderr.take();
-        let startup = timeout(Duration::from_secs(3), async {
+        let startup = timeout(startup_timeout, async {
             let expected = format!("AGCLIO/1 {nonce} {parent}\n");
             let mut received = vec![0; expected.len()];
             reader.read_exact(&mut received).await?;
             if received != expected.as_bytes() { return Err(invalid("Runtime handshake mismatch")); }
-            admit()?;
+            admit(child.id().ok_or_else(|| invalid("Runtime supervisor exited before admission"))?)?;
             input.write_all(&(frame.len() as u32).to_be_bytes()).await?;
             input.write_all(frame).await?;
             Ok::<(),io::Error>(())
