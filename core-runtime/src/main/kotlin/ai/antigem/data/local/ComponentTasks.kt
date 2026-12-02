@@ -52,6 +52,8 @@ object ComponentTasks {
         true
     }
 
+    internal class CommandFailed(val exitCode: Int, message: String) : java.io.IOException(message)
+
     internal fun downloadedBytes(line: String): Long? =
         line.takeIf { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
             ?.substringAfter(' ')?.toLongOrNull()?.takeIf { it >= 0 }
