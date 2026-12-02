@@ -1129,7 +1129,7 @@ mod cli_worker_tests {
             reuse_installed: true, download: false,
             query: store::CliReleaseQuery {
                 abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false,
-                preferred_targets: vec![TOOL_TARGET.into()], version: Some(version.into()),
+                version: Some(version.into()),
             },
         };
         assert!(matches!(deploy_cli(&store, "opencode", request("missing"), |_| {}).await.unwrap(),
@@ -1222,7 +1222,7 @@ mod cli_worker_tests {
         let mut log = Vec::new();
         let query = store::CliReleaseQuery {
             abi: "arm64-v8a".into(), libc: "musl".into(), allow_glibc_loader: false,
-            preferred_targets: vec![key.target.clone()], version: None,
+            version: None,
         };
         let release = prepare_cli_release(&store, "opencode", query, true, |line| log.push(line.to_owned()))
             .await.unwrap();
