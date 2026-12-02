@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-enum class LinuxDnsMode { AUTO, MANUAL, GUEST, UNAVAILABLE }
+enum class LinuxDnsMode { AUTO, MANUAL, GUEST, ANDROID, UNAVAILABLE }
 
 data class LinuxDnsState(
     val mode: LinuxDnsMode,
@@ -208,18 +208,13 @@ internal object LinuxGuestDns {
         refresh(app, distro)
     }
 
-    /** Automatic HTTPS transport is independent of resolver-file ownership:
-     * an OCI image may ship its own resolv.conf. Never rewrite guest-owned files
-     * or override an explicitly selected guest/manual DNS policy. */
-    fun systemHttpsEnabled(context: Context, distro: LinuxTerminalRuntime, state: LinuxDnsState): Boolean = synchronized(lock) {
-        setting(context, distro) == null && state.configuration != LinuxDnsConfiguration.UNAVAILABLE
-    }
+    /** Explicit compatibility mode, independent of guest resolver ownership. */
+    fun systemHttpsEnabled(state: LinuxDnsState): Boolean = state.mode == LinuxDnsMode.ANDROID
 
     fun prepareLaunchProxy(context: Context, distro: LinuxTerminalRuntime): String? = synchronized(lock) {
-        val state = _states.value[distro]?.takeIf {
-            it.network == snapshot && it.configuration != LinuxDnsConfiguration.UNAVAILABLE
-        } ?: prepare(context, distro)
-        if (!systemHttpsEnabled(context, distro, state)) return@synchronized null
+        check(RuntimeHostService.isRuntimeProcess(context))
+        if (!LinuxGuestDnsFiles.androidTransportRequested(LinuxEnvironmentManager.rootfs(context, distro)))
+            return@synchronized null
         sharedLaunchProxyLocked()
     }
 
@@ -264,12 +259,12 @@ internal object LinuxGuestDns {
         prepare(app, distro)
     }
 
-    fun guest(context: Context, distro: LinuxTerminalRuntime): LinuxDnsState = synchronized(lock) {
+    fun guest(context: Context, distro: LinuxTerminalRuntime, androidTransport: Boolean = false): LinuxDnsState = synchronized(lock) {
         check(RuntimeHostService.isRuntimeProcess(context)) { "DNS writer belongs to the runtime process" }
         require(LinuxEnvironmentManager.installed(context, distro)) { "Linux environment not installed" }
         LinuxEnvironmentLease.dnsWrite(context, distro).use {
             require(LinuxEnvironmentManager.installed(context, distro)) { "Environment changed during DNS request" }
-            save(context, distro, "guest")
+            save(context, distro, if (androidTransport) "android" else "guest")
         }
         prepare(context, distro)
     }
@@ -283,11 +278,13 @@ internal object LinuxGuestDns {
         tracked.add(distro)
         observe(app)
         val root = LinuxEnvironmentManager.rootfs(app, distro)
+        val addresses = snapshot.directServers(manual)
+        require(addresses.isNotEmpty()) { "No usable DNS addresses; enter explicit servers or retain guest DNS" }
         // A failed preference commit must not resume automatic writes after takeover.
         LinuxEnvironmentLease.dnsWrite(app, distro).use {
             require(LinuxEnvironmentManager.installed(app, distro)) { "Environment changed during DNS request" }
             save(app, distro, "guest")
-            check(LinuxGuestDnsFiles.takeover(root, snapshot.directServers(manual)) ==
+            check(LinuxGuestDnsFiles.takeover(root, addresses) ==
                 LinuxGuestDnsFiles.Result.MANAGED) { "Unsafe resolver path" }
             save(app, distro, manual?.joinToString(","))
         }
@@ -323,13 +320,22 @@ internal object LinuxGuestDns {
             LinuxEnvironmentLease.dnsWrite(context, distro).use {
             require(LinuxEnvironmentManager.installed(context, distro)) { "Environment unavailable or maintenance pending" }
             val stored = setting(context, distro)
-            val guest = stored == "guest"
+            val androidTransport = stored == "android"
+            val guest = stored == "guest" || androidTransport
             val manual = stored?.takeUnless { guest }?.split(',')?.let(LinuxGuestDnsFiles::normalizeServers)
             val addresses = snapshot.directServers(manual)
-            val mode = if (guest) LinuxDnsMode.GUEST else if (manual == null) LinuxDnsMode.AUTO else LinuxDnsMode.MANUAL
+            val mode = when {
+                androidTransport -> LinuxDnsMode.ANDROID
+                guest -> LinuxDnsMode.GUEST
+                manual != null -> LinuxDnsMode.MANUAL
+                else -> LinuxDnsMode.AUTO
+            }
             val outcome = if (guest) LinuxGuestDnsFiles.Result.GUEST_OWNED else LinuxGuestDnsFiles.update(root, addresses)
             val resolver = LinuxResolverStatus.valueOf(LinuxGuestDnsFiles.resolver(root).name)
+            val configured = if (outcome == LinuxGuestDnsFiles.Result.MANAGED)
+                LinuxGuestDnsFiles.configuredServers(root) else emptyList()
             val diagnostic = when {
+                androidTransport -> "Android HTTPS compatibility enabled; native DNS remains guest-managed"
                 outcome == LinuxGuestDnsFiles.Result.UNSAFE_PATH -> "Guest resolver directory is missing or unsafe"
                 resolver == LinuxResolverStatus.BROKEN_LINK -> "Broken guest resolver symbolic link; explicit repair available"
                 outcome == LinuxGuestDnsFiles.Result.GUEST_OWNED && !snapshot.directAllowed ->
@@ -337,24 +343,21 @@ internal object LinuxGuestDns {
                 outcome == LinuxGuestDnsFiles.Result.GUEST_OWNED -> "Guest resolver preserved"
                 snapshot.present == false -> "No default network"
                 snapshot.blocked == true -> "Android reports network access blocked"
-                snapshot.privateDns == LinuxPrivateDns.STRICT -> "Strict Private DNS: direct DNS disabled; Guest system resolver transport unavailable"
-                snapshot.privateDns == LinuxPrivateDns.OPPORTUNISTIC -> "Encrypted Android DNS active; Guest system resolver transport unavailable"
-                LinuxNetworkTransport.VPN in snapshot.transports -> "VPN DNS policy: direct DNS disabled; Guest system resolver transport unavailable"
-                !snapshot.capabilitiesKnown || !snapshot.linkKnown -> "Network DNS policy not yet known"
-                callback == null -> "Network listener unavailable; direct DNS disabled without ordered policy updates"
-                snapshot.blocked == null -> "Waiting for Android network access status"
-                addresses.isEmpty() -> "No supported DNS addresses"
+                manual != null -> null
+                addresses.isEmpty() && !snapshot.directAllowed ->
+                    "Android DNS policy differs from native Linux DNS; existing resolver preserved. Use explicit Android HTTPS compatibility if needed."
+                configured.isEmpty() -> "No usable configured DNS servers; set DNS or enable Android HTTPS compatibility"
                 else -> null
             }
             LinuxDnsState(
                 when (outcome) {
                     LinuxGuestDnsFiles.Result.MANAGED -> mode
-                    LinuxGuestDnsFiles.Result.GUEST_OWNED -> LinuxDnsMode.GUEST
+                    LinuxGuestDnsFiles.Result.GUEST_OWNED -> if (androidTransport) LinuxDnsMode.ANDROID else LinuxDnsMode.GUEST
                     LinuxGuestDnsFiles.Result.UNSAFE_PATH -> LinuxDnsMode.UNAVAILABLE
-                }, if (outcome == LinuxGuestDnsFiles.Result.MANAGED) addresses else emptyList(),
+                }, configured,
                 snapshot.present, diagnostic, snapshot, callback != null,
                 when (outcome) {
-                    LinuxGuestDnsFiles.Result.MANAGED -> LinuxDnsConfiguration.WRITTEN
+                    LinuxGuestDnsFiles.Result.MANAGED -> if (configured.isNotEmpty()) LinuxDnsConfiguration.WRITTEN else LinuxDnsConfiguration.UNAVAILABLE
                     LinuxGuestDnsFiles.Result.GUEST_OWNED -> LinuxDnsConfiguration.GUEST
                     LinuxGuestDnsFiles.Result.UNSAFE_PATH -> LinuxDnsConfiguration.UNAVAILABLE
                 }, resolver, LinuxGuestDnsFiles.hasBackup(root), manual.orEmpty())
