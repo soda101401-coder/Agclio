@@ -662,7 +662,9 @@ class Upstream(BaseHTTPRequestHandler):
             log.write("reload\\n")
         self.send_response(204)
         self.end_headers()
-HTTPServer(("127.0.0.1", int(port)), Upstream).serve_forever()
+with HTTPServer(("127.0.0.1", int(port)), Upstream) as server:
+    Path("fixture-started").touch()
+    server.serve_forever()
 """
     with tempfile.TemporaryDirectory() as work:
         app = Path(work).resolve()
@@ -728,9 +730,26 @@ HTTPServer(("127.0.0.1", int(port)), Upstream).serve_forever()
             assert request(port, inventory)[0] == 401
             assert request(port, health)[0] == 401
             assert request(port, health, auth)[0] == 503
+            # Disconnect the initial client after the native process starts
+            # but before consuming its bind response. Replay its exact request.
+            first_generation = next(iter(plans))
+            first_plan = plans[first_generation]
+            connection = HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                connection.request("POST", bind, body=json.dumps(first_plan), headers=auth)
+                started = Path(first_plan["cwd"]) / "fixture-started"
+                deadline = time.monotonic() + 10
+                while not started.exists() and time.monotonic() < deadline:
+                    time.sleep(.02)
+                assert started.exists(), "OpenCode did not start before client disconnect"
+            finally:
+                connection.close()
             for generation, plan in plans.items():
                 code, _, body = post(bind, plan)
                 assert code == 200 and json.loads(body)["version"] == fixtures[generation][0].read_text(), body
+            first_receipt = json.loads(subprocess.check_output(
+                [core, "session-status-v1", str(fixtures[first_generation][2])]))
+            assert first_receipt["phase"] == "running" and not first_receipt["lease_inactive"], first_receipt
             status, _, body = request(port, inventory, auth)
             assert status == 200 and {row["generation"] for row in json.loads(body)["instances"] if row["running"]} == set(plans)
             assert request(port, route, auth)[0] == 503

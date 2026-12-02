@@ -5,6 +5,8 @@ import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -15,6 +17,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.security.SecureRandom
@@ -341,7 +344,15 @@ object RustOpenCodeRuntime {
                             body.put("termux_home_identity", termuxHomeIdentity(app, runtime))
                         }
                         ticket.arm()
-                        host.call("/api/local/opencode/bind", body, timeoutSeconds = 65)
+                        try {
+                            host.call("/api/local/opencode/bind", body, timeoutSeconds = 65)
+                        } catch (failure: IOException) {
+                            currentCoroutineContext().ensureActive()
+                            if (!host.isAlive) throw failure
+                            // The native host serializes this exact generation.
+                            // A lost response is not a new launch or restart.
+                            host.call("/api/local/opencode/bind", body, timeoutSeconds = 65)
+                        }
                     } finally {
                         ticket.watchUntilReaped(host, "opencode-stdio-lease", onTerminal = {
                             if (exited.compareAndSet(false, true)) _bindingRevision.update { it + 1 }
