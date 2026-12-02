@@ -122,6 +122,7 @@ fun IdeScreen(
     val activeProject by IdeDaemonManager.activeProject.collectAsState()
     val openTabs by IdeDaemonManager.openTabs.collectAsState()
     val activeTabPath by IdeDaemonManager.activeTabPath.collectAsState()
+    val sourceLocation by IdeDaemonManager.sourceLocation.collectAsState()
 
     var isWordWrap by remember { mutableStateOf(false) }
     var showFileManager by remember { mutableStateOf(false) }
@@ -1255,6 +1256,18 @@ fun IdeScreen(
                                     view.isWordWrapEnabled = isWordWrap
                                     view.isReadOnly = activeTab.isReadOnly
                                     view.setFile(activeTab.path, activeTab.name, activeTab.content)
+                                    val location = sourceLocation?.takeIf { isVisible && it.path == activeTab.path }
+                                    if (location != null) {
+                                        IdeDaemonManager.consumeSourceLocation(location)
+                                        view.editor.post {
+                                            if (IdeDaemonManager.activeTabPath.value == location.path) {
+                                                val line = (location.line - 1).coerceIn(0, (view.editor.lineCount - 1).coerceAtLeast(0))
+                                                val lineLength = view.getText().lineSequence().elementAtOrNull(line)?.length ?: 0
+                                                view.editor.setSelection(line, (location.column - 1).coerceIn(0, lineLength))
+                                                view.editor.ensureSelectionVisible()
+                                            }
+                                        }
+                                    }
                                     canUndo = view.canUndo()
                                     canRedo = view.canRedo()
                                     view.onContentChangeListener = { newText ->
