@@ -1,11 +1,10 @@
 package ai.antigem.data.agent.claude
 
-import ai.antigem.data.agent.awaitLocalAgentCliJob
+import ai.antigem.data.agent.observeCliJob
+import ai.antigem.data.agent.resumeCliJob
 import ai.antigem.data.preferences.AuthPreferences
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -489,68 +488,36 @@ class ClaudeConfigManager(
     /** Called when an install/update finishes. */
     var onCliChanged: () -> Unit = {}
 
-    private var cliJobMonitor: Job? = null
+    private var remoteCliMonitor: Job? = null
+
+    private suspend fun readCliJob(): Result<ClaudeCliJob?> = client.cliJob().mapCatching { response ->
+        check(response.success) { response.error ?: "CLI 任务不可用" }
+        response.job
+    }
+
+    private suspend fun launchCliJob(action: String): Result<ClaudeCliJob> =
+        client.startCliJob(action).mapCatching { response ->
+            check(response.success) { response.error ?: "${actionZh(action)}无法启动" }
+            checkNotNull(response.job) { "CLI 未返回组件任务" }
+        }
 
     fun refreshCliJob() {
-        if (cliJobMonitor?.isActive != true) {
-            cliJobMonitor = scope.launch { monitorCliJob() }
+        if (!AuthPreferences.isRemoteEndpoint() || remoteCliMonitor?.isActive == true) return
+        remoteCliMonitor = scope.launch {
+            resumeCliJob("Claude", _cliJob, ::readCliJob, waitThroughMissing = false,
+                notify = { _messages.tryEmit(it) }, onFinished = { onCliChanged() })
         }
     }
 
     fun startCliJob(action: String) {
-        if (_cliJob.value?.running == true) return
-        scope.launch {
-            client.startCliJob(action)
-                .onSuccess { resp ->
-                    if (!resp.success) {
-                        _messages.tryEmit(resp.error ?: "${actionZh(action)}无法启动")
-                        return@onSuccess
-                    }
-                    _cliJob.value = resp.job
-                    cliJobMonitor?.cancel()
-                    cliJobMonitor = scope.launch { monitorCliJob() }
-                }
-                .onFailure { _messages.tryEmit("${actionZh(action)}失败：${it.message}") }
+        val remote = AuthPreferences.isRemoteEndpoint()
+        if (remote && remoteCliMonitor?.isActive == true) return
+        val monitor = scope.launch {
+            observeCliJob("Claude", action, _cliJob, ::launchCliJob, ::readCliJob,
+                waitThroughMissing = false, notify = { _messages.tryEmit(it) },
+                onFinished = { onCliChanged() })
         }
+        if (remote) remoteCliMonitor = monitor
     }
 
-    private fun finishCliJob(job: ClaudeCliJob) {
-        _messages.tryEmit(if (job.exit_code == 0) "Claude Code ${actionZh(job.kind)}完成" else "Claude Code ${actionZh(job.kind)}失败（退出码 ${job.exit_code}）")
-        onCliChanged()
-    }
-
-    private suspend fun monitorCliJob() {
-        if (!AuthPreferences.isRemoteEndpoint()) {
-            val previous = _cliJob.value
-            val response = client.cliJob().getOrElse {
-                if (it is CancellationException) throw it
-                return
-            }
-            if (!response.success) return
-            val job = response.job
-            _cliJob.value = job
-            if (job?.running == true) {
-                job.runtime_id?.let { awaitLocalAgentCliJob(it, "claude", job.id, _cliJob) }?.let(::finishCliJob)
-            }
-            else if (previous?.running == true && job != null) finishCliJob(job)
-            return
-        }
-        while (true) {
-            val previous = _cliJob.value
-            val response = client.cliJob().onFailure { if (it is CancellationException) throw it }.getOrNull()
-            if (response?.success == true) {
-                val job = response.job
-                _cliJob.value = job
-                if (job?.running != true) {
-                    if (previous?.running == true && job != null) {
-                        finishCliJob(job)
-                    }
-                    return
-                }
-            } else if (previous?.running != true) {
-                return
-            }
-            delay(1500)
-        }
-    }
 }
