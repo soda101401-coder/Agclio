@@ -6,6 +6,8 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.withUpdatedConversation
+import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.ChatProjectionScheduler
 import ai.antigem.data.agent.mergeAgentConversations
@@ -1674,10 +1676,10 @@ class OpenCodeChatBackend(
 
     /** A chat's new title, in the list and on the open chat. */
     private fun applyTitle(sessionId: String, title: String) {
-        lastServerList = lastServerList.map { if (it.id == sessionId) it.copy(title = title) else it }
+        lastServerList = lastServerList.withUpdatedConversation(sessionId) { it.copy(title = title) }
         localConversations[sessionId]?.let { localConversations[sessionId] = it.copy(title = title) }
         publishConversations()
-        store.currentConversation.value?.takeIf { it.id == sessionId }?.let { store.currentConversation.value = it.copy(title = title) }
+        store.currentConversation.updateFocusedConversation(sessionId) { it.copy(title = title) }
     }
 
     override fun renameConversation(id: String, title: String) {

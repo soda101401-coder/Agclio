@@ -3,6 +3,9 @@ package ai.antigem.data.agent.paseo
 import android.app.Application
 import android.net.Uri
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.agent.mergeAgentConversations
+import ai.antigem.data.agent.updateConversationRow
+import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.ComponentTasks
 import ai.antigem.data.remote.SlashCommandItem
@@ -1408,9 +1411,8 @@ class PaseoChatBackend(
                 hasMore = pageInfo?.optBoolean("hasMore") == true
                 cursor = pageInfo?.optString("nextCursor")?.takeIf(String::isNotBlank)
                 if (hasMore && cursor == null) error("Paseo Agent 目录分页缺少 nextCursor")
-                val loaded = if (hasMore) entries.values + _conversations.value.filterNot { it.id in entries }
-                    else entries.values
-                _conversations.value = loaded.sortedByDescending { it.updatedAt }
+                _conversations.value = mergeAgentConversations(entries.values,
+                    if (hasMore) _conversations.value else emptyList())
                 turnPhases.update { phases -> phases.filter { (id, phase) ->
                     val listed = entries[id]
                     if (listed != null) !listed.isRunning && !phase.isActive && listed.runStatus !in setOf("error", "closed")
@@ -1845,13 +1847,9 @@ class PaseoChatBackend(
         _conversations.value.firstOrNull { it.id == id }?.isRunning ?: (turnPhases.value[id]?.isActive == true)
 
     private fun setAgentRunning(id: String, running: Boolean) {
-        _conversations.update { list ->
-            if (list.none { it.id == id && it.isRunning != running }) list
-            else list.map { if (it.id == id) it.copy(isRunning = running) else it }
-        }
-        store.currentConversation.update { current ->
-            if (current?.paseo == true && current.id == id && current.isRunning != running)
-                current.copy(isRunning = running) else current
+        _conversations.updateConversationRow(id) { if (it.isRunning == running) it else it.copy(isRunning = running) }
+        store.currentConversation.updateFocusedConversation(id) { current ->
+            if (current.paseo && current.isRunning != running) current.copy(isRunning = running) else current
         }
     }
 

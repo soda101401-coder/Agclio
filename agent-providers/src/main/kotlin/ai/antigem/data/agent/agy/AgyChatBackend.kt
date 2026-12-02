@@ -37,6 +37,8 @@ import android.util.Log
 import org.json.JSONObject
 import java.util.UUID
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.updateConversationRow
+import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.mergeAgentConversations
@@ -1751,14 +1753,14 @@ class AgyChatBackend(
         val clean = title.trim().ifBlank { return }
         val pinned = pinCascadeAction(id) ?: return
         val oldTitle = _conversations.value.find { it.id == id }?.title
-        _conversations.value = _conversations.value.map { if (it.id == id) it.copy(title = clean) else it }
-        _currentConversation.value?.let { if (it.id == id) _currentConversation.value = it.copy(title = clean) }
+        _conversations.updateConversationRow(id) { it.copy(title = clean) }
+        _currentConversation.updateFocusedConversation(id) { it.copy(title = clean) }
         backendScope.launch(pinned) {
             agyHubClient.updateConversationTitle(id, clean, AuthPreferences.currentHubUrl).onFailure { e ->
                 Log.w("AgyChatBackend", "rename failed: ${e.message}")
                 if (oldTitle != null) {
-                    _conversations.value = _conversations.value.map { if (it.id == id && it.title == clean) it.copy(title = oldTitle) else it }
-                    _currentConversation.value?.let { if (it.id == id && it.title == clean) _currentConversation.value = it.copy(title = oldTitle) }
+                    _conversations.updateConversationRow(id) { if (it.title == clean) it.copy(title = oldTitle) else it }
+                    _currentConversation.updateFocusedConversation(id) { if (it.title == clean) it.copy(title = oldTitle) else it }
                 }
                 uiHooks.onErrorMessage("无法重命名：${e.message}")
             }
@@ -1770,13 +1772,13 @@ class AgyChatBackend(
         val before = _conversations.value.find { it.id == id }?.archived ?: return
         if (before == archived) return
         val pinned = pinCascadeAction(id) ?: return
-        _conversations.value = _conversations.value.map { if (it.id == id) it.copy(archived = archived) else it }
-        _currentConversation.value?.let { if (it.id == id) _currentConversation.value = it.copy(archived = archived) }
+        _conversations.updateConversationRow(id) { it.copy(archived = archived) }
+        _currentConversation.updateFocusedConversation(id) { it.copy(archived = archived) }
         backendScope.launch(pinned) {
             agyHubClient.setConversationArchived(id, archived, AuthPreferences.currentHubUrl).onFailure { e ->
                 Log.w("AgyChatBackend", "archive failed: ${e.message}")
-                _conversations.value = _conversations.value.map { if (it.id == id) it.copy(archived = before) else it }
-                _currentConversation.value?.let { if (it.id == id) _currentConversation.value = it.copy(archived = before) }
+                _conversations.updateConversationRow(id) { it.copy(archived = before) }
+                _currentConversation.updateFocusedConversation(id) { it.copy(archived = before) }
                 uiHooks.onErrorMessage("Could not ${if (archived) "archive" else "unarchive"}: ${e.message}")
             }
         }

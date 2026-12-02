@@ -10,6 +10,8 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.withUpdatedConversation
+import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.ChatProjectionScheduler
 import ai.antigem.data.agent.mergeAgentConversations
@@ -3552,10 +3554,10 @@ class CodexChatBackend(
     }
 
     private fun applyTitle(id: String, title: String) {
-        lastServerList = lastServerList.map { if (it.id == id) it.copy(title = title) else it }
+        lastServerList = lastServerList.withUpdatedConversation(id) { it.copy(title = title) }
         localConversations[id]?.let { localConversations[id] = it.copy(title = title) }
         publishConversations()
-        store.currentConversation.value?.takeIf { it.id == id }?.let { store.currentConversation.value = it.copy(title = title) }
+        store.currentConversation.updateFocusedConversation(id) { it.copy(title = title) }
     }
 
     /** Everything that may have been missed while the event stream was down (on [worker]). */

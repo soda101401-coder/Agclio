@@ -3,6 +3,8 @@ package ai.antigem.data.agent.claude
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.updateConversationRow
+import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.ChatProjectionScheduler
 import ai.antigem.data.agent.mergeAgentConversations
@@ -1004,8 +1006,8 @@ class ClaudeChatBackend(
 
     override fun renameConversation(id: String, title: String) {
         val clean = title.trim().ifBlank { return }
-        _conversations.value = _conversations.value.map { if (it.id == id) it.copy(title = clean) else it }
-        store.currentConversation.value?.let { if (it.id == id) store.currentConversation.value = it.copy(title = clean) }
+        _conversations.updateConversationRow(id) { it.copy(title = clean) }
+        store.currentConversation.updateFocusedConversation(id) { it.copy(title = clean) }
         backendScope.launch {
             client.rename(id, clean).onFailure { Log.w(TAG, "rename failed: ${it.message}") }
             refreshSessions()
@@ -1016,14 +1018,14 @@ class ClaudeChatBackend(
     override fun setArchived(id: String, archived: Boolean) {
         val before = _conversations.value.find { it.id == id }?.archived ?: return
         if (before == archived) return
-        _conversations.value = _conversations.value.map { if (it.id == id) it.copy(archived = archived) else it }
-        store.currentConversation.value?.let { if (it.id == id) store.currentConversation.value = it.copy(archived = archived) }
+        _conversations.updateConversationRow(id) { it.copy(archived = archived) }
+        store.currentConversation.updateFocusedConversation(id) { it.copy(archived = archived) }
         backendScope.launch {
             client.archive(id, archived)
                 .mapCatching { if (!it.success) error(it.error ?: "桥接服务拒绝了请求") }
                 .onFailure { e ->
                     Log.w(TAG, "archive $id failed: ${e.message}")
-                    _conversations.value = _conversations.value.map { if (it.id == id) it.copy(archived = before) else it }
+                    _conversations.updateConversationRow(id) { it.copy(archived = before) }
                     uiHooks.onErrorMessage("无法${if (archived) "归档" else "取消归档"}聊天：${e.message}")
                 }
             refreshSessions()
@@ -1359,9 +1361,9 @@ class ClaudeChatBackend(
                 Log.w(TAG, "no title for $id: ${reply?.error ?: "no reply"}")
                 return@launch
             }
-            _conversations.value = _conversations.value.map { if (it.id == id) it.copy(title = title) else it }
+            _conversations.updateConversationRow(id) { it.copy(title = title) }
             synchronized(localConversations) { localConversations[id]?.let { localConversations[id] = it.copy(title = title) } }
-            store.currentConversation.value?.let { if (it.id == id) store.currentConversation.value = it.copy(title = title) }
+            store.currentConversation.updateFocusedConversation(id) { it.copy(title = title) }
         }
     }
 
@@ -1679,7 +1681,7 @@ class ClaudeChatBackend(
                             val cur = store.currentConversation.value
                             if (!title.isNullOrBlank() && cur != null && cur.id == attachedId) {
                                 store.currentConversation.value = cur.copy(title = title)
-                                _conversations.value = _conversations.value.map { if (it.id == cur.id) it.copy(title = title) else it }
+                                _conversations.updateConversationRow(cur.id) { it.copy(title = title) }
                                 synchronized(localConversations) { localConversations[cur.id]?.let { localConversations[cur.id] = it.copy(title = title) } }
                             }
                         }
@@ -1873,9 +1875,7 @@ class ClaudeChatBackend(
         val active = transcript.isTurnActive
         _runState.value = transcript.runSnapshot(_isCompacting.value)
         _isTurnActive.value = active
-        if (_conversations.value.any { it.id == id && it.isRunning != active }) {
-            _conversations.value = _conversations.value.map { if (it.id == id) it.copy(isRunning = active) else it }
-        }
+        _conversations.updateConversationRow(id) { if (it.isRunning == active) it else it.copy(isRunning = active) }
         _isStreaming.value = active && !transcript.hasPending()
         _pendingPermissions.value = transcript.pendingList().filter { it.toolName != "AskUserQuestion" }
         _cacheInfo.value = transcript.cacheInfo

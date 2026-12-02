@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
+import ai.antigem.data.agent.updateConversationRow
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.promptFacts
@@ -1775,7 +1776,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         _messages.value = updated
         val updatedConv = conv.copy(summary = updated.lastOrNull { it.role == MessageRole.SUMMARY }?.content)
         _currentConversation.value = updatedConv
-        _conversations.value = _conversations.value.map { if (it.id == updatedConv.id) updatedConv else it }
+        _conversations.updateConversationRow(updatedConv.id) { updatedConv }
     }
 
     fun setThinkingPreference(pref: ai.antigem.domain.model.ThinkingPreference) {

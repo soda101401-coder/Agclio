@@ -6,6 +6,7 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +32,34 @@ class AgentApiContractTest {
         val newer = Conversation(id = "newer", title = "Newer", updatedAt = 20L)
         assertEquals(listOf(newer, local), mergeAgentConversations(listOf(local), listOf(remote, newer)))
         assertEquals(listOf(remote), mergeAgentConversations(emptyList(), listOf(remote)))
+    }
+
+    @Test
+    fun catalogUpdatesPreserveOrderingAndUnchangedRows() {
+        val first = Conversation(id = "first", title = "First", updatedAt = 10L)
+        val second = Conversation(id = "second", title = "Second", updatedAt = 10L)
+        val rows = listOf(first, second)
+        assertSame(rows, rows.withUpdatedConversation("missing") { it.copy(title = "Ignored") })
+        assertSame(rows, rows.withUpdatedConversation("first") { it.copy(title = "First") })
+        val updated = rows.withUpdatedConversation("second") { it.copy(title = "Renamed") }
+        assertSame(first, updated[0])
+        assertEquals("Renamed", updated[1].title)
+        assertEquals(listOf(first, second), mergeAgentConversations(listOf(first), listOf(second, first)))
+    }
+
+    @Test
+    fun focusedUpdateDoesNotReplaceAnotherConversation() {
+        val store = ChatSessionStore()
+        val first = Conversation(id = "first", title = "First")
+        val second = Conversation(id = "second", title = "Second")
+        store.conversations.value = listOf(first, second)
+        store.currentConversation.value = second
+        store.conversations.updateConversationRow("first") { it.copy(archived = true) }
+        store.currentConversation.updateFocusedConversation("first") { it.copy(archived = true) }
+        assertTrue(store.conversations.value[0].archived)
+        assertSame(second, store.currentConversation.value)
+        store.currentConversation.updateFocusedConversation("second") { it.copy(title = "Updated") }
+        assertEquals("Updated", store.currentConversation.value?.title)
     }
 
     @Test
