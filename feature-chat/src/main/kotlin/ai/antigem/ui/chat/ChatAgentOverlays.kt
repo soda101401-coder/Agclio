@@ -216,10 +216,10 @@ internal fun ChatModelSheetsHost(
         val paseoSelection = paseoConfig.selection
         PaseoModelSelectorSheet(
             providers = paseoProviders.filter { it.id == (currentConv?.paseoProvider ?: paseoSelection.provider) },
-            profiles = paseoProfiles.filter { it.provider == (currentConv?.paseoProvider ?: paseoSelection.provider) && !it.model.isNullOrBlank() },
+            profiles = paseoProfiles.filter { currentConv?.id?.startsWith("paseo-draft:") == true && it.provider == (currentConv?.paseoProvider ?: paseoSelection.provider) && !it.model.isNullOrBlank() },
             selection = paseoSelection,
             activeProviderId = currentConv?.paseoProvider ?: paseoSelection.provider,
-            activeModelId = selectedModelId.takeIf(String::isNotBlank) ?: paseoSelection.model,
+            activeModelId = selectedModelId.takeIf(String::isNotBlank) ?: paseoSelection.model.takeIf { currentConv?.id?.startsWith("paseo-draft:") == true },
             draft = currentConv?.id?.startsWith("paseo-draft:") == true,
             onSelectProviderModel = { providerId, modelId ->
                 paseoBackend.selectPaseoProvider(providerId, modelId)
