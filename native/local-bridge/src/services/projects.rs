@@ -110,16 +110,14 @@ impl ProjectsState {
         atomic_save(&path, body.as_bytes())
     }
 
-    fn load_for_write(&self) -> std::io::Result<Vec<ProjectSummary>> {
-        self.load_custom()
-    }
-
     pub fn list(&self) -> std::io::Result<Vec<ProjectSummary>> {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
-        for mut item in self.load_custom()? {
+        let custom = self.load_custom()?;
+        let canonical_root = if custom.is_empty() { None } else { self.projects_dir.canonicalize().ok() };
+        for mut item in custom {
             if let Ok(path) = shared_project_directory(&self.projects_dir, Path::new(&item.path)) {
-                if !path.is_dir() || path == self.projects_dir.canonicalize()? { continue; }
+                if !path.is_dir() || canonical_root.as_ref() == Some(&path) { continue; }
                 item.path = path.to_string_lossy().into_owned();
                 item.is_custom = true;
                 if seen.insert(item.path.clone()) { out.push(item); }
@@ -201,7 +199,7 @@ pub async fn add_project(
     let path = canonical.to_string_lossy().into_owned();
     let name = if req.name.trim().is_empty() { canonical.file_name().unwrap_or_default().to_string_lossy().into_owned() }
         else { req.name.trim().to_owned() };
-    let mut custom = match state.load_for_write() { Ok(v) => v, Err(e) => return registry_error(e) };
+    let mut custom = match state.load_custom() { Ok(v) => v, Err(e) => return registry_error(e) };
     custom.retain(|p| p.path != path && p.path != trimmed);
     custom.insert(0, ProjectSummary { name: name.clone(), path: path.clone(), is_custom: true });
     if let Err(e) = state.save_custom(&custom) { return registry_error(e); }
@@ -214,7 +212,7 @@ pub async fn remove_project(
 ) -> impl IntoResponse {
     let trimmed = req.path.trim();
     let _guard = PROJECT_WRITES.lock().unwrap_or_else(|e| e.into_inner());
-    let mut custom = match state.load_for_write() { Ok(v) => v, Err(e) => return registry_error(e) };
+    let mut custom = match state.load_custom() { Ok(v) => v, Err(e) => return registry_error(e) };
     custom.retain(|p| p.path != trimmed);
     if let Err(e) = state.save_custom(&custom) {
         return (
@@ -270,7 +268,7 @@ pub async fn create_project(
         _ => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid shared project parent"}))),
     };
     let dir = parent.join(name);
-    let mut custom = match state.load_for_write() { Ok(v) => v, Err(e) => return registry_error(e) };
+    let mut custom = match state.load_custom() { Ok(v) => v, Err(e) => return registry_error(e) };
     let published = (|| -> io::Result<()> {
         let parent_fd = open_directory(&state.projects_dir, &parent)?;
         let stage = Stage::new(&parent_fd)?;

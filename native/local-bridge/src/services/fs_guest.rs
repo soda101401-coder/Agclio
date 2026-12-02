@@ -1,5 +1,5 @@
 //! Scoped local HOME explorer; system scopes remain read-only.
-use super::{fs::{FsState, FsItemNode, node_from_path, guess_mime},
+use super::{fs::{FsState, FsItemNode, node_from_path, node_from_metadata, guess_mime},
     fs_actions::{self, open_directory, result_response, ProgressSender},
     fs_archive,
     fs_stream::{open_regular, stream_file, parent_and_name},
@@ -123,14 +123,18 @@ fn stat(root: &Path, prefix: &Path, rel: &Path, system: bool) -> io::Result<Valu
     let (meta, item) = if rel.as_os_str().is_empty() {
         let dir = open_directory(root, root)?;
         let meta = dir.metadata()?;
-        let mut item = node_from_path(root).ok_or_else(|| bad("guest HOME unavailable"))?;
+        let mut item = node_from_metadata(root, &meta);
         item.path = prefix.to_string_lossy().into_owned();
         (meta,item)
     } else {
         let (parent, _, name) = parent_and_name(root, &root.join(rel))?;
         let name = std::ffi::OsStr::from_bytes(name.as_bytes());
-        let meta = fs::symlink_metadata(fd_path(&parent).join(name))?;
-        let item = node(&parent, name, &prefix.join(rel)).ok_or_else(|| bad("file not found"))?;
+        let path = fd_path(&parent).join(name);
+        let meta = fs::symlink_metadata(&path)?;
+        let shown = prefix.join(rel);
+        name.to_str().ok_or_else(|| bad("file not found"))?;
+        let mut item = node_from_metadata(&path, &meta);
+        item.path = shown.to_str().ok_or_else(|| bad("file not found"))?.to_owned();
         (meta,item)
     };
     let mode = meta.permissions().mode() & 0o777;

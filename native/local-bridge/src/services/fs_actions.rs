@@ -367,8 +367,9 @@ fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes
     let (parent, shown, name) = parent_and_name(root, Path::new(source))?;
     let original = OsStr::from_bytes(name.as_bytes());
     let input = open_at(&parent, original, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
-    if !input.metadata()?.is_file() && !input.metadata()?.is_dir() { return Err(bad("unsupported file type")); }
-    if input.metadata()?.is_dir() && inside(&input, dest)? { return Err(bad("cannot put a folder inside itself")); }
+    let metadata = input.metadata()?;
+    if !metadata.is_file() && !metadata.is_dir() { return Err(bad("unsupported file type")); }
+    if metadata.is_dir() && inside(&input, dest)? { return Err(bad("cannot put a folder inside itself")); }
     let same_parent = same_file(&parent, dest)?;
     if same_parent && req.moving {
         return Ok(json!({"source": source, "target": source, "skipped": true}));
