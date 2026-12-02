@@ -205,7 +205,8 @@ fun SettingsDialog(
     codexMcpThreadId: String? = null,
     agyConfigRuntimeId: String? = null,
     agyConfigWorkspace: String? = null,
-    claudeMcpConversation: ai.antigem.domain.model.Conversation? = null
+    claudeMcpConversation: ai.antigem.domain.model.Conversation? = null,
+    openCodeMcpConversation: ai.antigem.domain.model.Conversation? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val entrySection = when {
@@ -574,7 +575,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.OPENCODE_PAGE -> if (openCode != null) {
-                            ai.antigem.ui.opencode.OpenCodeSettingsScreen(openCode, openCodePage)
+                            ai.antigem.ui.opencode.OpenCodeSettingsScreen(openCode, openCodePage, mcpConversation = openCodeMcpConversation)
                         }
 
                         SettingsSection.CLAUDE_PAGE -> if (claude != null) {

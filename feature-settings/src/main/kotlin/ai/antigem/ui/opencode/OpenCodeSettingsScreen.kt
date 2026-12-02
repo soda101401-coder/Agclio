@@ -239,7 +239,8 @@ private fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRevi
 @Composable
 fun OpenCodeSettingsScreen(
     backend: OpenCodeChatBackend,
-    page: OpenCodeSettingsPage = OpenCodeSettingsPage.SERVER
+    page: OpenCodeSettingsPage = OpenCodeSettingsPage.SERVER,
+    mcpConversation: ai.antigem.domain.model.Conversation? = null
 ) {
     if (page == OpenCodeSettingsPage.SKILLS) {
         var skillRevision by remember(backend) { mutableStateOf(0) }
@@ -471,7 +472,7 @@ fun OpenCodeSettingsScreen(
                 leadingIcon = DsRoundedIcons.Add
             )
         }
-        if (page == OpenCodeSettingsPage.MCP) OpenCodeMcpPage(backend)
+        if (page == OpenCodeSettingsPage.MCP) OpenCodeMcpPage(backend, mcpConversation, permissionDirectory)
         Spacer(Modifier.height(24.dp))
     }
 

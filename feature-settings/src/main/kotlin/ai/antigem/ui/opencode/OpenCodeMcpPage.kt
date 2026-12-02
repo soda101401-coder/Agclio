@@ -109,23 +109,23 @@ private fun parsePairs(text: String, sep: Char): Map<String, String> =
  * but changed there.
  */
 @Composable
-fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
+fun OpenCodeMcpPage(backend: OpenCodeChatBackend, conversation: ai.antigem.domain.model.Conversation? = null,
+    globalDirectory: String? = null) {
     val context = LocalContext.current
-    val conversation by backend.currentConversation.collectAsState()
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
     val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
     val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     val direct = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.OPENCODE && !it.paseo && it.acpProvider == null && it.siwcAccountId == null }
-    key(backend, direct?.id, direct?.workspaceUri, direct?.workingDirectory, runtime.id, remote, endpoint) {
-        OpenCodeMcpPageContent(backend, direct, runtime.id, endpoint, remote)
+    key(backend, direct?.id, direct?.workspaceUri, direct?.workingDirectory, globalDirectory, runtime.id, remote, endpoint) {
+        OpenCodeMcpPageContent(backend, direct, globalDirectory, runtime.id, endpoint, remote)
     }
 }
 
 @Composable
 private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: ai.antigem.domain.model.Conversation?,
-    selectedRuntimeId: String, endpoint: String, remote: Boolean) {
+    globalDirectory: String?, selectedRuntimeId: String, endpoint: String, remote: Boolean) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var servers by remember { mutableStateOf<List<OpenCodeBridgeClient.McpServer>>(emptyList()) }
@@ -147,7 +147,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
         loading = true
         resourceLoading = true
         try {
-            val current = backend.mcpSettingsLocation(conversation)
+            val current = backend.mcpSettingsLocation(conversation, globalDirectory)
             val result = backend.client.mcpList(current).getOrThrow()
             location = current
             servers = result

@@ -509,10 +509,10 @@ class OpenCodeChatBackend(
     fun mcpDirectory(conversation: Conversation?): String? =
         conversation?.takeIf { it.agent == AgentKind.OPENCODE && !it.paseo && it.acpProvider == null && it.siwcAccountId == null }?.let { workspacePath(it) }
 
-    suspend fun mcpSettingsLocation(conversation: Conversation?): OpenCodeBridgeClient.McpLocation = withContext(worker) {
+    suspend fun mcpSettingsLocation(conversation: Conversation?, globalDirectory: String? = null): OpenCodeBridgeClient.McpLocation = withContext(worker) {
         val direct = conversation?.takeIf { it.agent == AgentKind.OPENCODE && !it.paseo && it.acpProvider == null && it.siwcAccountId == null }
         val sessionId = direct?.id?.takeIf { client.sessionRuntimeId(it) != null || it in created }
-        client.mcpLocation(mcpDirectory(direct), sessionId)
+        client.mcpLocation(if (direct != null) mcpDirectory(direct) else globalDirectory, sessionId)
     }
 
     /** Called after each finished turn. */
