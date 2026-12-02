@@ -1654,6 +1654,8 @@ fun ChatScreen(
     var composerWidthPx by remember { mutableIntStateOf(0) }
     val composerUiState = ChatComposerUiState(
         currentConv = currentConv,
+        draftAgent = newChatAgent,
+        routedControls = backendControls,
         messages = messages,
         attachments = attachments,
         chatSubagents = chatSubagents,
