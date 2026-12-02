@@ -144,9 +144,11 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             stringResource(R.string.runtime_native_inventory_boundary),
             stringResource(R.string.linux_guide_services))
     }
-    if (!status?.sessions.isNullOrEmpty()) DsSectionHeader(stringResource(R.string.linux_settings_background_tasks))
-    status?.sessions?.forEach { session ->
-        key(session.requestId) {
+    val sessions = status?.sessions.orEmpty()
+    if (sessions.isNotEmpty()) {
+        DsSectionHeader(stringResource(R.string.linux_settings_background_tasks))
+        DsSettingsGroup(sessions.size, containerColor = cardBg) { index ->
+            val session = sessions[index]
             val label = stringResource(when (session.phase) {
                 RuntimeHostPhase.STARTING -> R.string.runtime_host_starting
                 RuntimeHostPhase.RUNNING -> R.string.runtime_host_running
@@ -163,13 +165,12 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 RuntimeHostKind.TERMUX -> R.string.runtime_host_kind_termux
                 RuntimeHostKind.SSH -> R.string.runtime_host_kind_ssh
             })
-            DsSettingsGroup(1, containerColor = cardBg) {
-                DsSettingsRow(title = session.environment + " · " + session.executor,
-                    subtitle = listOfNotNull(kind, label, session.packageAction, session.packageName?.takeIf { it.isNotBlank() },
-                        session.exitCode?.let { "exit=$it" }).joinToString(" · "),
-                    icon = DsRoundedIcons.Terminal,
-                    showChevron = true, onClick = { detailId = session.requestId })
-            }
+            DsSettingsRow(title = session.environment + " · " + session.executor,
+                subtitle = listOfNotNull(kind, if (!connected && session.phase.active)
+                    stringResource(R.string.runtime_host_unknown) else label, session.packageAction, session.packageName?.takeIf { it.isNotBlank() },
+                    session.exitCode?.let { "exit=$it" }).joinToString(" · "),
+                icon = DsRoundedIcons.Terminal,
+                showChevron = true, onClick = { detailId = session.requestId })
         }
     }
     DsSectionHeader(stringResource(R.string.runtime_local_executions_title))

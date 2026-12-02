@@ -616,7 +616,22 @@ internal fun ServersSubScreen(
                     trailing = { if (checked) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) })
             }
         }
-        if (!remote && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+        DsSectionHeader(stringResource(R.string.linux_settings_local_management))
+        val needsInstall = !builtinInstalled
+        DsSettingsGroup(if (needsInstall) 3 else 2, containerColor = cardBg) { index ->
+            if (needsInstall && index == 0) {
+                DsSettingsRow(title = stringResource(R.string.linux_settings_install_builtin),
+                    icon = DsRoundedIcons.Download, enabled = !applying, showChevron = true, onClick = onInstallTermux)
+            } else when (index - if (needsInstall) 1 else 0) {
+                0 -> DsSettingsRow(title = stringResource(R.string.linux_independent_title),
+                    icon = DsRoundedIcons.Runtime, enabled = !applying, showChevron = true,
+                    onClick = { runtimePage = RuntimePage.LINUX })
+                1 -> DsSettingsRow(title = stringResource(R.string.linux_settings_host_tasks),
+                    icon = DsRoundedIcons.Server, enabled = !applying, showChevron = true,
+                    onClick = { runtimePage = RuntimePage.HOST_TASKS })
+            }
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             val allFilesGranted by rememberStoragePermission()
             DsSettingsGroup(1, containerColor = cardBg) {
                 DsSettingsRow(title = stringResource(R.string.runtime_all_files_access),
@@ -626,41 +641,31 @@ internal fun ServersSubScreen(
                     }) })
             }
         }
-        DsSectionHeader("当前环境")
+        DsSectionHeader(stringResource(R.string.linux_settings_connection_group))
         val pages = buildList {
-            // Local environment management remains available even with a remote runtime selected.
-            add(RuntimePage.LINUX)
             if (!remote && phoneChroot) add(RuntimePage.UBUNTU)
             add(RuntimePage.CONNECTION)
-            if (!remote) add(RuntimePage.HOST_TASKS)
             if (remote || phoneLinux == null) add(RuntimePage.PATHS)
             if (remote) add(RuntimePage.SSH)
             if (remote && !tunnel) add(RuntimePage.PROXY)
             if (remote) add(RuntimePage.FORWARDS)
             add(RuntimePage.SECURITY)
         }
-        val needsInstall = !remote && !phoneChroot && phoneLinux == null && !builtinInstalled
-        DsSettingsGroup(pages.size + if (needsInstall) 1 else 0, containerColor = cardBg) { index ->
-            if (needsInstall && index == 0) {
-                DsSettingsRow(title = "安装运行环境", icon = DsRoundedIcons.Runtime, showChevron = true, onClick = onInstallTermux)
-            } else {
-                val page = pages[index - if (needsInstall) 1 else 0]
-                val value = when (page) {
-                    RuntimePage.CONNECTION -> if (!remote)
-                        stringResource(if (liveBridge) R.string.linux_guide_host_connected else R.string.linux_guide_host_disconnected)
-                    else if (liveHub && liveBridge) "已连接" else "未完全连接"
-                    RuntimePage.UBUNTU -> ubuntuInstalls.size.toString()
-                    else -> null
-                }
-                DsSettingsRow(title = when (page) {
-                    RuntimePage.LINUX -> stringResource(R.string.linux_independent_title)
-                    RuntimePage.HOST_TASKS -> stringResource(R.string.linux_settings_host_tasks)
-                    else -> page.title
-                }, icon = page.icon, enabled = !applying, showChevron = true,
-                    trailing = { if (value != null) Text(value, style = AntiGemDesign.typography.rowSubtitle,
-                        color = if (page == RuntimePage.CONNECTION && liveBridge && (!remote || liveHub)) QuotaGreen else subtle) },
-                    onClick = { runtimePage = page })
+        DsSettingsGroup(pages.size, containerColor = cardBg) { index ->
+            val page = pages[index]
+            val value = when (page) {
+                RuntimePage.CONNECTION -> if (!remote)
+                    stringResource(if (liveBridge) R.string.linux_guide_host_connected else R.string.linux_guide_host_disconnected)
+                else if (liveHub && liveBridge) "已连接" else "未完全连接"
+                RuntimePage.UBUNTU -> ubuntuInstalls.size.toString()
+                else -> null
             }
+            DsSettingsRow(title = if (page == RuntimePage.CONNECTION && !remote)
+                    stringResource(R.string.rust_host_title) else page.title,
+                icon = page.icon, enabled = !applying, showChevron = true,
+                trailing = { if (value != null) Text(value, style = AntiGemDesign.typography.rowSubtitle,
+                    color = if (page == RuntimePage.CONNECTION && liveBridge && (!remote || liveHub)) QuotaGreen else subtle) },
+                onClick = { runtimePage = page })
         }
         DsSectionHeader(stringResource(R.string.agclio_ui_runtime_profiles))
         val profileCount = remember(profileTick) { authPrefs.listProfiles(true).size + authPrefs.listProfiles(false).size }

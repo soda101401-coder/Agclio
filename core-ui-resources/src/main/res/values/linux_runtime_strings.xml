@@ -115,4 +115,8 @@
     <string name="linux_apply_default_runtime">Apply default runtime</string>
     <string name="linux_save_runtime_settings">Save runtime settings</string>
     <string name="linux_guide_guest_cli">Independent Linux resolves CLIs in the selected distribution rather than using manual Termux or Ubuntu chroot paths.</string>
+    <string name="linux_settings_local_management">Local environment management</string>
+    <string name="linux_settings_install_builtin">Install built-in environment</string>
+    <string name="linux_settings_connection_group">Runtime connection &amp; configuration</string>
+    <string name="linux_settings_package_history">Package transactions</string>
 </resources>

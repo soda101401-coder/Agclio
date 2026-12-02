@@ -75,6 +75,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     var storage by remember { mutableStateOf<LinuxSystemStorage.Report?>(null) }
     var term by remember { mutableStateOf("") }
     var selectedPath by remember { mutableStateOf<String?>(null) }
+    var selectedPackageJob by remember { mutableStateOf<String?>(null) }
     var confirmation by remember { mutableStateOf<PackageConfirmation?>(null) }
     var requested by remember { mutableStateOf<String?>(null) }
     val snapshot by RuntimeHostClient.snapshot.collectAsState()
@@ -168,12 +169,12 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 Text("Executor: " + (info.executor ?: "unknown") + " · " + (info.mode ?: "unknown") +
                     "\n" + info.executorDetail, style = AntiGemDesign.typography.rowSubtitle)
                 Text("Executor version: " + (info.executorVersion ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
-                Text(info.artifacts.joinToString("\n"), style = AntiGemDesign.typography.rowSubtitle)
+                if (info.artifacts.isNotEmpty()) LogBox(info.artifacts)
                 Text(stringResource(R.string.linux_system_host_info, info.hostKernel ?: "unknown",
                     info.hostPageSize?.toString() ?: "unknown", info.hostAbi ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
                 Text(stringResource(R.string.linux_system_host_sdk, info.hostApi?.toString() ?: "unknown",
                     info.targetSdk?.toString() ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
-                Text(info.guest.output.ifBlank { "exit=" + info.guest.exitCode }, style = AntiGemDesign.typography.rowSubtitle)
+                LogBox(info.guest.output.ifBlank { "exit=" + info.guest.exitCode }.lines())
             }
         }
         SystemSection.PACKAGES -> {
@@ -197,13 +198,32 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy); onOpenTerminal()
             }
             requested?.let { Text(stringResource(R.string.runtime_host_pending, it), style = AntiGemDesign.typography.rowSubtitle) }
-            packageJobs.sortedByDescending { it.startedAt }.take(8).forEach { task ->
-                Text((task.packageAction ?: "") + " " + task.packageName.orEmpty() + " · " +
-                    (if (!connected && task.phase.active) "UNKNOWN" else task.phase.name), style = AntiGemDesign.typography.rowTitle)
-                Text(task.requestId + " · " + DateFormat.getDateTimeInstance().format(Date(task.startedAt)) +
-                    (task.exitCode?.let { " · exit=" + it } ?: ""), style = AntiGemDesign.typography.rowSubtitle)
-                task.detail?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
-                if (task.outputTail.isNotBlank()) Text(task.outputTail, style = AntiGemDesign.typography.rowSubtitle)
+            val jobs = packageJobs.sortedByDescending { it.startedAt }.take(8)
+            if (jobs.isNotEmpty()) {
+                DsSectionHeader(stringResource(R.string.linux_settings_package_history))
+                DsSettingsGroup(jobs.size, containerColor = cardBg) { index ->
+                    val task = jobs[index]
+                    DsSettingsRow(
+                        title = listOfNotNull(task.packageAction, task.packageName?.takeIf { it.isNotBlank() }).joinToString(" "),
+                        subtitle = (if (!connected && task.phase.active) "UNKNOWN" else task.phase.name) +
+                            " · " + DateFormat.getDateTimeInstance().format(Date(task.startedAt)),
+                        icon = DsRoundedIcons.History, showChevron = true,
+                        onClick = { selectedPackageJob = task.requestId }
+                    )
+                }
+            }
+            selectedPackageJob?.let { id ->
+                val task = packageJobs.firstOrNull { it.requestId == id }
+                SettingsSubPage(title = stringResource(R.string.linux_settings_package_history),
+                    onBack = { selectedPackageJob = null }) {
+                    if (task == null) Hint(stringResource(R.string.runtime_host_unknown))
+                    else {
+                        Text(task.requestId + " · " + task.phase.name +
+                            (task.exitCode?.let { " · exit=" + it } ?: ""), style = AntiGemDesign.typography.rowSubtitle)
+                        task.detail?.let { Hint(it) }
+                        if (task.outputTail.isNotBlank()) LogBox(task.outputTail.lines())
+                    }
+                }
             }
         }
         SystemSection.PROCESSES -> {
@@ -324,9 +344,9 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                     icon = DsRoundedIcons.Terminal, showChevron = false, onClick = { term = pkg.name })
             }
             if (visible.size > shown.size) Text(stringResource(R.string.linux_system_filter_more), style = AntiGemDesign.typography.rowSubtitle)
-        } else Text(observed.output.take(24000).ifBlank {
+        } else LogBox(observed.output.take(24000).ifBlank {
             if (observed.exitCode == 0) "No rows reported" else "Unavailable"
-        }, style = AntiGemDesign.typography.rowSubtitle)
+        }.lines())
     }
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     confirmation?.let { request ->

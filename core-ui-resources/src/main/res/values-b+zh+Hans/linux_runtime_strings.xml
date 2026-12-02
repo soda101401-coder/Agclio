@@ -115,4 +115,8 @@
     <string name="linux_apply_default_runtime">应用默认运行环境</string>
     <string name="linux_save_runtime_settings">保存运行环境配置</string>
     <string name="linux_guide_guest_cli">独立 Linux 从所选发行版解析 CLI，不使用 Termux 或 Ubuntu chroot 的手动路径设置。</string>
+    <string name="linux_settings_local_management">本机环境管理</string>
+    <string name="linux_settings_install_builtin">安装内置运行环境</string>
+    <string name="linux_settings_connection_group">连接与运行配置</string>
+    <string name="linux_settings_package_history">软件包事务记录</string>
 </resources>
