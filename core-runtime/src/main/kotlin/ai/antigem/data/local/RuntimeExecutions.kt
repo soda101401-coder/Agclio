@@ -31,7 +31,8 @@ data class RuntimeExecutionStatus(
     val persistedId: String? = null,
     val stopRequested: Boolean = false,
     val owner: RuntimeExecutionOwner = RuntimeExecutionOwner(),
-    val registeredAt: Long? = null
+    val registeredAt: Long? = null,
+    val exitObservedAt: Long? = null
 )
 
 data class PersistedRuntimeExecution(
@@ -41,7 +42,9 @@ data class PersistedRuntimeExecution(
     val exitCode: Int?,
     val transport: String? = null,
     val cleanupConfirmed: Boolean = false,
-    val leaseInactive: Boolean = false
+    val leaseInactive: Boolean = false,
+    val registeredAtMs: Long? = null,
+    val terminalAtMs: Long? = null
 ) {
     /** Outer-supervisor cleanup proof is independent of the guest exit result.
      * Code 125 remains reserved until the native protocol can distinguish it. */
@@ -62,6 +65,7 @@ class RuntimeExecutionHandle internal constructor(
     override val process: Process get() = handle.process
     private val stopping = AtomicBoolean()
     private val registeredAt = System.currentTimeMillis()
+    private val exitObservedAt = java.util.concurrent.atomic.AtomicLong(0)
 
     fun status(): RuntimeExecutionStatus {
         val code = try {
@@ -73,7 +77,9 @@ class RuntimeExecutionHandle internal constructor(
         }
         // This is the transport process exit, not proof that every descendant
         // was reaped. Native registration remains the source for that phase.
-        return RuntimeExecutionStatus(id, RuntimeExecutionPhase.EXITED, code, runtimeId, persistedId, stopping.get(), owner, registeredAt)
+        exitObservedAt.compareAndSet(0, System.currentTimeMillis())
+        return RuntimeExecutionStatus(id, RuntimeExecutionPhase.EXITED, code, runtimeId, persistedId, stopping.get(),
+            owner, registeredAt, exitObservedAt.get())
     }
 
     override fun terminateTree() {

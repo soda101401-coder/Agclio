@@ -24,9 +24,18 @@ pub struct Snapshot {
     phase: Phase,
     exit_code: Option<i32>,
     #[serde(default)]
+    registered_at_ms: Option<u64>,
+    #[serde(default)]
+    terminal_at_ms: Option<u64>,
+    #[serde(default)]
     cleanup_confirmed: bool,
     #[serde(default)]
     lease_inactive: bool,
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default().as_millis() as u64
 }
 
 pub struct Registration {
@@ -198,6 +207,8 @@ impl Registration {
                 revision: 1,
                 phase: Phase::Launching,
                 exit_code: None,
+                registered_at_ms: Some(now_ms()),
+                terminal_at_ms: None,
                 cleanup_confirmed: false,
                 lease_inactive: false,
             },
@@ -211,6 +222,10 @@ impl Registration {
     pub fn transition(&mut self, phase: Phase, exit_code: Option<i32>) -> io::Result<()> {
         self.snapshot.phase = phase;
         self.snapshot.exit_code = exit_code;
+        if matches!(phase, Phase::Exited | Phase::Cancelled | Phase::Failed) &&
+            self.snapshot.terminal_at_ms.is_none() {
+            self.snapshot.terminal_at_ms = Some(now_ms());
+        }
         self.snapshot.revision += 1;
         self.save()
     }
@@ -318,7 +333,8 @@ pub fn seal_unstarted(directory: &Path, mode: &str) -> io::Result<()> {
     }
     write_snapshot(directory, &Snapshot {
         id, transport: mode.to_owned(), revision: 3, phase: Phase::Cancelled,
-        exit_code: Some(143), cleanup_confirmed: true, lease_inactive: false,
+        exit_code: Some(143), registered_at_ms: None, terminal_at_ms: Some(now_ms()),
+        cleanup_confirmed: true, lease_inactive: false,
     }, true)
 }
 

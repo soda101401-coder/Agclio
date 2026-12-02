@@ -48,6 +48,9 @@ class RuntimeExecutionRegistryTest {
         assertEquals(23, exited.exitCode)
         assertEquals("native-id", exited.persistedId)
         assertEquals("app:linux:ubuntu", exited.runtimeId)
+        assertNotNull(exited.registeredAt)
+        assertNotNull(exited.exitObservedAt)
+        assertTrue(exited.exitObservedAt!! >= exited.registeredAt!!)
         registry.start(null, "app:termux") { TestHandle() }
         assertEquals(exited, registry.inspect(execution.id))
         assertTrue(registry.snapshot().contains(exited))

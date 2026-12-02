@@ -317,7 +317,9 @@ internal object RustTerminalRuntime {
                 if (value.isNull("exit_code")) null else value.getInt("exit_code"),
                 value.optString("transport").takeIf { it.isNotBlank() },
                 value.optBoolean("cleanup_confirmed", false),
-                value.optBoolean("lease_inactive", false)
+                value.optBoolean("lease_inactive", false),
+                value.optLong("registered_at_ms").takeIf { it > 0 },
+                value.optLong("terminal_at_ms").takeIf { it > 0 }
             )
         } finally {
             if (process.isAlive) process.destroy()

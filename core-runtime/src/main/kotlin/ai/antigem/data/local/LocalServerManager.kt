@@ -435,11 +435,11 @@ object LocalServerManager {
             cliPath = plan?.cliPath?.takeIf { it.isNotBlank() },
             startupMetrics = instance.startupMetrics,
             startedAtMs = observation?.optLong("startedAtMs")?.takeIf { it > 0 }
-                ?: instance.status.startedAtMs.takeIf { instance.status.generation == activeBinding?.generation },
+                ?: instance.status.startedAtMs.takeIf { (activeBinding != null && instance.status.generation == activeBinding.generation) || phase == AgyHubPreviewPhase.STOPPED },
             exitedAtMs = observation?.optLong("exitedAtMs")?.takeIf { it > 0 }
-                ?: instance.status.exitedAtMs.takeIf { instance.status.generation == activeBinding?.generation },
+                ?: instance.status.exitedAtMs.takeIf { (activeBinding != null && instance.status.generation == activeBinding.generation) || phase == AgyHubPreviewPhase.STOPPED },
             exitCode = observation?.takeUnless { it.isNull("exitCode") }?.optInt("exitCode")
-                ?: instance.status.exitCode.takeIf { instance.status.generation == activeBinding?.generation },
+                ?: instance.status.exitCode.takeIf { (activeBinding != null && instance.status.generation == activeBinding.generation) || phase == AgyHubPreviewPhase.STOPPED },
         )
         _agyHubStatuses.value = _agyHubStatuses.value + (instance.runtimeId to instance.status)
         if (foregroundHub === instance) _agyHubPreviewStatus.value = instance.status
@@ -1221,9 +1221,10 @@ object LocalServerManager {
         val binding = instance.binding
         var stopError: Exception? = null
         var ownerStopConfirmed = false
+        var finalObservation: JSONObject? = null
         try {
             if (binding != null && binding.session.isAlive) {
-                binding.stop()
+                finalObservation = binding.stop()
                 ownerStopConfirmed = true
             } else {
                 binding?.plan?.abandon()
@@ -1232,6 +1233,7 @@ object LocalServerManager {
                     val status = host.agyHubStatus(instance.runtimeId)
                     if (status.optBoolean("bound")) {
                         val stopped = host.agyHubRequest(instance.runtimeId, "stop", status.getLong("generation"))
+                        finalObservation = stopped
                         check(stopped.optString("phase") in setOf("stopped", "exited")) {
                             "AGY Hub 未确认退出 (${stopped.optString("phase")})"
                         }
@@ -1253,7 +1255,7 @@ object LocalServerManager {
         } == true
         if (portFree) {
             instance.binding = null
-            publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance)
+            publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance, observation = finalObservation)
             return
         }
         throw IllegalStateException(

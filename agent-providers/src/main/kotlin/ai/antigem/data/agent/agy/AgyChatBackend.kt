@@ -576,32 +576,40 @@ class AgyChatBackend(
     private data class StreamRunState(val conversationId: String, val loopRunning: Boolean, val fullyIdle: Boolean)
     private val _streamRun = MutableStateFlow<StreamRunState?>(null)
 
-    private var quotaAfterRunJob: Job? = null
+    private val quotaAfterRunJobs = mutableMapOf<String?, Job>()
 
     init {
-        // A finished run used quota: when the last running chat (the open one or one in the background) stops,
-        // fetch the quota numbers again so the model picker and the chat pill show what is left now.
+        // The last running chat in each environment owns its own quota refresh.
         backendScope.launch {
-            combine(
-                _conversations.map { list -> list.any { it.isRunning } },
-                _streamRun.map { it?.loopRunning == true }
-            ) { anyChat, openChat -> anyChat || openChat }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect { running -> if (!running) refreshQuotaAfterRun() }
+            fun owner(id: String): String? =
+                if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) nativeRuntimeId(id) else null
+            var previous = emptySet<String?>()
+            combine(_conversations, _streamRun) { chats, stream ->
+                buildSet<String?> {
+                    chats.filter { it.isRunning }.forEach { add(owner(it.id)) }
+                    stream?.takeIf { it.loopRunning }?.let { add(owner(it.conversationId)) }
+                }
+            }.distinctUntilChanged().collect { running ->
+                (previous - running).forEach { id ->
+                    if (id != null || !ai.antigem.data.local.LocalServerManager.ownsAgyHub())
+                        refreshQuotaAfterRun(id)
+                }
+                previous = running
+            }
         }
     }
 
-    /** Only the quota summary (not the model list, so no spinner); runs ending close together refresh once. */
-    private fun refreshQuotaAfterRun() {
-        quotaAfterRunJob?.cancel()
-        val origin = queueOrigin()
+    private fun refreshQuotaAfterRun(runtimeId: String?) {
+        quotaAfterRunJobs.remove(runtimeId)?.cancel()
+        val origin = queueOrigin(runtimeId)
         val pinned = runCatching { AgyHubPinnedOperation.capture(origin.runtimeId) }.getOrNull() ?: return
-        quotaAfterRunJob = backendScope.launch(pinned) {
-            delay(3_000) // the server books a run's usage a moment after it ends
-            if (queueOrigin() != origin) return@launch
+        quotaAfterRunJobs[runtimeId] = backendScope.launch(pinned) {
+            delay(3_000)
+            if (queueOrigin(runtimeId) != origin) return@launch
             agyHubClient.retrieveUserQuotaSummary(forceRefresh = true, hubUrl = origin.hub)
-                .onSuccess { if (queueOrigin() == origin) applyQuotaSummary(it) }
+                .onSuccess { summary ->
+                    if (queueOrigin(runtimeId) == origin) cacheQuotaForOrigin(origin, summary)
+                }
                 .onFailure { Log.w("AgyQuota", "quota refresh after run failed: ${it.message}") }
         }
     }
@@ -674,11 +682,22 @@ class AgyChatBackend(
         val models: List<AiModel>,
         val summary: ai.antigem.domain.model.QuotaSummaryResponse?,
         val auth: ai.antigem.data.remote.AgyHubClient.AgyAuthInfo,
-        val username: String,
+        val username: String?,
         val modelId: String
     )
     private val accountPresentations = mutableMapOf<String, Pair<QueueOrigin, AccountPresentation>>()
     private var presentedOrigin: QueueOrigin? = null
+
+    @Synchronized
+    private fun cacheQuotaForOrigin(origin: QueueOrigin, summary: ai.antigem.domain.model.QuotaSummaryResponse) {
+        if (queueOrigin() == origin && presentedOrigin == origin) {
+            applyQuotaSummary(summary)
+        } else origin.runtimeId?.let { id ->
+            accountPresentations[id]?.takeIf { it.first == origin }?.let {
+                accountPresentations[id] = origin to it.second.copy(summary = summary)
+            }
+        }
+    }
 
     @Synchronized
     private fun projectAccount(origin: QueueOrigin) {
@@ -697,7 +716,7 @@ class AgyChatBackend(
         _availableModels.value = saved?.models.orEmpty()
         _agyAuthInfo.value = saved?.auth ?: ai.antigem.data.remote.AgyHubClient.AgyAuthInfo(
             status = ai.antigem.data.remote.AgyHubClient.AgyAuthStatus.CHECKING)
-        _userEmail.value = saved?.username.orEmpty()
+        _userEmail.value = saved?.username
         _selectedModelId.value = saved?.modelId.orEmpty()
         recomputeEnabledModels()
         saved?.summary?.let(::applyQuotaSummary)
@@ -3008,7 +3027,7 @@ class AgyChatBackend(
 
     fun resetQuotaState() {
         quotaReadRevision.incrementAndGet()
-        quotaAfterRunJob?.cancel()
+        quotaAfterRunJobs.remove(presentedOrigin?.runtimeId)?.cancel()
         _isRefreshingModels.value = false
         _quotas.value = emptyList()
         _quotaSummary.value = null
@@ -3037,7 +3056,8 @@ class AgyChatBackend(
         quotaReadRevision.incrementAndGet()
         loginRpcJob?.cancel()
         loginPollJob?.cancel()
-        quotaAfterRunJob?.cancel()
+        quotaAfterRunJobs.values.forEach { it.cancel() }
+        quotaAfterRunJobs.clear()
         agyBridgeService.clearNativeLoginFeedback()
         persistentStreamJob?.cancel()
         streamingJob?.cancel()
