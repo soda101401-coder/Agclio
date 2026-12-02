@@ -666,7 +666,8 @@ internal fun ChatTimeline(
                                             ai.antigem.ui.designsystem.DsCompactRow(
                                                 title = "后台任务 · $backgroundCount",
                                                 subtitle = if (callbacks.onOpenBackgroundTasks != null) "查看运行记录" else null,
-                                                onClick = callbacks.onOpenBackgroundTasks,
+                                                onClick = { callbacks.onOpenBackgroundTasks?.invoke() },
+                                                enabled = callbacks.onOpenBackgroundTasks != null,
                                                 leading = { Icon(DsRoundedIcons.Clock, null, modifier = Modifier.size(DsRoundedIcons.messageSize)) },
                                                 trailing = if (callbacks.onOpenBackgroundTasks != null) {
                                                     { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
