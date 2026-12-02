@@ -123,7 +123,7 @@ internal object LinuxGuestDnsFiles {
 
     private fun checkedPolicy(value: String?): String? {
         if (value == null || value == "auto") return null
-        if (value == "guest") return value
+        if (value == "guest" || value == "android") return value
         val parts = value.split(',')
         require(parts.size in 1..3 && parts.all { normalizeServers(listOf(it)).isNotEmpty() }) {
             "Invalid environment DNS policy"
@@ -142,6 +142,12 @@ internal object LinuxGuestDnsFiles {
     fun writePolicy(root: File, value: String?) {
         writeMetadata(policyPath(root), checkedPolicy(value) ?: "auto")
     }
+
+    /** Normal launch only reads the explicit opt-in, never resolves or repairs DNS. */
+    fun androidTransportRequested(root: File): Boolean = runCatching {
+        val policy = root.parentFile!!.toPath().resolve("android-resolver-policy")
+        metadata(policy, 512) == "android"
+    }.getOrDefault(false)
 
     /** Snapshot metadata without modifying the live resolver. A pending
      * DNS transaction requires resolution before the environment is backed up. */
@@ -279,7 +285,10 @@ internal object LinuxGuestDnsFiles {
         val p = paths(root) ?: return Result.UNSAFE_PATH
         val owner = ownership(root)
         if (owner != Result.MANAGED) return owner
-        val next = content(servers)
+        val addresses = normalizeServers(servers)
+        // Missing link information is not permission to erase a working resolver.
+        if (addresses.isEmpty()) return Result.MANAGED
+        val next = content(addresses)
         val current = entry(p.resolver)
         if (!(current.kind == "missing" && metadata(p.receipt) == null || receiptMatches(current, metadata(p.receipt))))
             return Result.GUEST_OWNED
@@ -302,7 +311,9 @@ internal object LinuxGuestDnsFiles {
                 "Guest resolver has changed since the original backup; preserve both before another takeover"
             }
         }
-        val next = content(servers)
+        val addresses = normalizeServers(servers)
+        require(addresses.isNotEmpty()) { "No usable DNS addresses; enter explicit servers or retain guest DNS" }
+        val next = content(addresses)
         transact(p, Change(current, managed(next), next, false))
         return Result.MANAGED
     }
