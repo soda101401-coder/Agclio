@@ -1079,7 +1079,7 @@ internal fun ChatComposerArea(
                                     label = label,
                                     selected = opt.selected,
                                     onSelect = {
-                                        if (resolvedCodex.source == "codex-native") {
+                                        if (resolvedCodex?.source == "codex-native") {
                                             policyScope.launch {
                                                 codexBackend.setNativePermissionProfile(opt.id).onFailure {
                                                     showToast(it.message ?: "权限切换失败", ChatToastType.ERROR)
