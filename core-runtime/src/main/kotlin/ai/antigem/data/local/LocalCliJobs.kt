@@ -8,11 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
-/**
- * Local install/update jobs are app-owned, not tied to a Go Bridge generation
- * or guest HOME. Keep the established job response contract at the app boundary
- * so existing Agent settings can poll while the bridge is being rebound.
- */
+/** Application projection of native component operations for the selected environment. */
 object LocalCliJobs {
     private val lock = ComponentTasks.lock
     @Volatile private var app: Context? = null
@@ -76,55 +72,44 @@ object LocalCliJobs {
         origin: RuntimeEnvironmentIdentity) {
         val app = context.applicationContext
         require(agent in supportedAgents && available(app))
-        val key = origin.id to agent
         val done = CompletableDeferred<Unit>()
-        var operationFailure: Exception? = null
-        check(ComponentTasks.start(
-            id = taskId(key), exclusiveGroup = "agent-cli:${origin.id}",
-            onStart = {
-                _states.value = jobs + (key to JobState("select", runtimeId = origin.id,
-                    inventoryRevision = jobs[key]?.inventoryRevision ?: 0L))
-            },
-            onComplete = { failure ->
-                val error = failure ?: operationFailure
-                finish(key, if (error == null) 0 else if (error is CancellationException) 130 else 1,
-                    activationPending = agent == "agy" && error == null)
-                if (error == null) done.complete(Unit) else done.completeExceptionally(error)
-            }
-        ) {
-            try {
-                RuntimeEnvironments.withUse(requireRuntime(app, origin)) {
-                    val envTarget = requireTarget(app, origin)
-                    val outcome = SharedTools.importCliToEnvironment(app, agent, envTarget, requestedVersion = version, force = true)
-                    check(outcome.success) { outcome.message }
-                    verifyExecution(app, origin, agent, version)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                operationFailure = failure
-            }
-        }) { "已有 CLI 组件任务正在进行" }
+        check(startTask(app, origin, agent, "select", version, done) != null) {
+            "已有 CLI 组件任务正在进行"
+        }
         done.await()
     }
 
-    /** One app-owned task entry for native UI and the established HTTP compatibility contract. */
     fun start(context: Context, agent: String, action: String,
         origin: RuntimeEnvironmentIdentity = RuntimeEnvironments.current(context).identity): JobState? {
         val app = context.applicationContext
         if (!available(app) || agent !in supportedAgents || action !in setOf("install", "update")) return null
+        return startTask(app, origin, agent, action)
+    }
+
+    // All operations use the same completion path. Different Agents can download
+    // concurrently; the native repository and existing environment preparation
+    // gate own their respective writes.
+    private fun startTask(context: Context, origin: RuntimeEnvironmentIdentity, agent: String,
+        action: String, selectedVersion: String? = null, done: CompletableDeferred<Unit>? = null): JobState? {
         val key = origin.id to agent
         val initial = JobState(action, runtimeId = origin.id)
         val started = ComponentTasks.start(
-            id = taskId(key), exclusiveGroup = "agent-cli:${origin.id}",
-            onStart = { _states.value = jobs + (key to initial.copy(inventoryRevision = jobs[key]?.inventoryRevision ?: 0L)) },
+            id = taskId(key),
+            onStart = {
+                _states.value = jobs + (key to initial.copy(inventoryRevision = jobs[key]?.inventoryRevision ?: 0L))
+            },
             onComplete = { failure ->
-                if (jobs[key]?.running == true) {
-                    append(key, if (failure is CancellationException) "Cancelled" else "CLI operation ended unexpectedly")
-                    finish(key, if (failure is CancellationException) 130 else 1)
+                val code = when (failure) {
+                    null -> 0
+                    is CancellationException -> 130
+                    else -> 1
                 }
+                if (failure != null) append(key, if (code == 130) "Cancelled"
+                    else failure.message ?: "CLI operation failed")
+                finish(key, code, activationPending = agent == "agy" && code == 0)
+                if (failure == null) done?.complete(Unit) else done?.completeExceptionally(failure)
             }
-        ) { runJob(app, origin, agent, action) }
+        ) { runJob(context, origin, agent, action, selectedVersion) }
         return initial.takeIf { started }
     }
 
@@ -195,59 +180,39 @@ object LocalCliJobs {
         }
     }
 
-    private suspend fun verifyExecution(
-        context: Context, origin: RuntimeEnvironmentIdentity, agent: String, expectedVersion: String
-    ) {
-        val bound = checkNotNull(RuntimeEnvironments.byId(context, origin.id)) { "目标运行环境已失效" }
-        check(bound.identity == origin && bound.isInstalled) { "目标运行环境已失效" }
-        val runtime = bound
-        check(runtime.supportsStdio) { "目标运行环境不支持受监管执行" }
-        val installed = SharedTools.inspectEnvironmentCli(context, requireTarget(context, origin), agent)
-        val path = installed.path
-        check(installed.installed && installed.compatible && !path.isNullOrBlank() &&
-            installed.version == expectedVersion) { "导入后未找到预期版本的兼容 CLI" }
-        val result = runtime.executeArgv(listOf(path, "--version"), timeoutSeconds = 30)
-        check(result.exitCode == 0) {
-            "$agent 实际执行失败：${result.output.takeLast(2048)}"
-        }
-
-    }
-
-    private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
+    private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String,
+        action: String, selectedVersion: String?) {
         val key = origin.id to agent
-        try {
-            RuntimeEnvironments.withUse(requireRuntime(context, origin)) {
-                val downloadTarget = requireTarget(context, origin)
-                val release = SharedTools.installPortableCli(context, agent, downloadTarget, reuseInstalled = action == "install") { line ->
+        val runtime = requireRuntime(context, origin)
+        RuntimeEnvironments.withUse(runtime) {
+            val target = requireTarget(context, origin)
+            val release = if (selectedVersion == null) {
+                SharedTools.installPortableCli(context, agent, target, reuseInstalled = action == "install") { line ->
                     append(key, line)
                 }
-                val v = release.first.name
+            } else null
+            val version = selectedVersion ?: checkNotNull(release).first.name
+            if (release != null) {
                 synchronized(lock) {
-                    _states.value = jobs + (key to jobs.getValue(key).copy(repositoryVersion = v))
+                    _states.value = jobs + (key to jobs.getValue(key).copy(repositoryVersion = version))
                 }
-                append(key, "CLI $v saved in the app software repository.")
-                val envTarget = downloadTarget
-                val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v,
-                    force = action == "update", preparedRelease = release)
-                append(key, imported.message)
-                check(imported.success) { imported.message }
-                synchronized(lock) {
-                    _states.value = jobs + (key to jobs.getValue(key).copy(importedVersion = imported.version ?: v))
-                }
-                verifyExecution(context, origin, agent, v)
-                synchronized(lock) {
-                    _states.value = jobs + (key to jobs.getValue(key).copy(executionVerified = true))
-                }
-                append(key, "$agent --version executed successfully in ${envTarget.title}.")
-                finish(key, 0, activationPending = agent == "agy")
             }
-        } catch (cancelled: CancellationException) {
-            append(key, "Cancelled")
-            finish(key, 130)
-            throw cancelled
-        } catch (failure: Exception) {
-            append(key, failure.message ?: "CLI operation failed")
-            finish(key, 1)
+            val imported = SharedTools.importCliToEnvironment(context, agent, target, requestedVersion = version,
+                force = action != "install", preparedRelease = release)
+            append(key, imported.message)
+            check(imported.success) { imported.message }
+            check(imported.version == version) { "CLI 返回的导入版本不一致" }
+            synchronized(lock) {
+                _states.value = jobs + (key to jobs.getValue(key).copy(
+                    repositoryVersion = version, importedVersion = imported.version))
+            }
+            val path = checkNotNull(imported.executablePath) { "CLI 未返回已安装的执行文件" }
+            val result = runtime.executeArgv(listOf(path, "--version"), timeoutSeconds = 30)
+            check(result.exitCode == 0) { "$agent 实际执行失败：${result.output.takeLast(2048)}" }
+            synchronized(lock) {
+                _states.value = jobs + (key to jobs.getValue(key).copy(executionVerified = true))
+            }
+            append(key, "$agent --version executed successfully in ${target.title}.")
         }
     }
 }
