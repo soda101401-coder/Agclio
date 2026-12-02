@@ -39,6 +39,17 @@ pub(crate) struct HubLaunchPlan {
 }
 
 impl HubLaunchPlan {
+    fn reserve_local_port(&mut self) -> io::Result<TcpListener> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, self.port))
+            .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))?;
+        let requested = format!("--hub-port={}", self.port);
+        self.port = listener.local_addr()?.port();
+        for arg in &mut self.argv {
+            if *arg == requested { *arg = format!("--hub-port={}", self.port); }
+        }
+        Ok(listener)
+    }
+
     fn frame(&self) -> io::Result<Vec<u8>> {
         if self.port == 0
             || !self.cwd.is_absolute()
@@ -206,7 +217,7 @@ impl HubManager {
         Ok(())
     }
 
-    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, mut image: PrivateHubImage, guest: Option<(&str, &Path)>, native_record: Option<&Path>, home: PathBuf) -> io::Result<HubStatus> {
+    pub(crate) async fn start(&self, mut plan: HubLaunchPlan, lease: HubLease, mut image: PrivateHubImage, guest: Option<(&str, &Path)>, native_record: Option<&Path>, home: PathBuf) -> io::Result<HubStatus> {
         self.recover_failed().await?;
         let mut active = self.active.lock().await;
         if let Some(previous) = active.as_ref() {
@@ -228,6 +239,9 @@ impl HubManager {
             }
             native_record.map(Path::to_owned)
         };
+        // A local Android execution requests a preferred port. The remote
+        // deployment retains its configured fixed endpoint.
+        let mut reservation = if record.is_some() { Some(plan.reserve_local_port()?) } else { None };
         let frame = plan.frame()?;
         let execution_id = record.as_ref().and_then(|path| path.file_name())
             .and_then(|id| id.to_str()).map(str::to_owned);
@@ -270,6 +284,7 @@ impl HubManager {
             if received != expected.as_bytes() {
                 return Err(io::Error::other("Invalid AGY Hub runtime handshake"));
             }
+            drop(reservation.take());
             input.write_all(&(frame.len() as u32).to_be_bytes()).await?;
             input.write_all(&frame).await?;
             Ok(())
@@ -702,6 +717,23 @@ mod tests {
         assert!(csrf_from_body(br#"{"csrfToken": ""}"#).is_none());
         assert!(csrf_from_body(&vec![b'x'; MAX_CSRF_BODY + 1]).is_none());
         assert!(valid_csrf("bad\nvalue").is_none());
+    }
+
+    #[test]
+    fn native_port_reservation_excludes_other_local_instances() {
+        let occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let preferred = occupied.local_addr().unwrap().port();
+        let mut first = HubLaunchPlan { argv: vec!["/tmp/agy".into(), format!("--hub-port={preferred}")],
+            cwd: "/tmp".into(), env: BTreeMap::new(), port: preferred };
+        let mut second = first.clone();
+        let first_listener = first.reserve_local_port().unwrap();
+        let second_listener = second.reserve_local_port().unwrap();
+        assert_ne!(first.port, preferred);
+        assert_ne!(first.port, second.port);
+        assert_eq!(first.argv[1], format!("--hub-port={}", first.port));
+        assert_eq!(second.argv[1], format!("--hub-port={}", second.port));
+        assert_eq!(first_listener.local_addr().unwrap().port(), first.port);
+        assert_eq!(second_listener.local_addr().unwrap().port(), second.port);
     }
 
     #[test]

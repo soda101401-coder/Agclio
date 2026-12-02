@@ -173,7 +173,7 @@ impl Host {
         if let Some(id) = request.guest.as_ref().map(|guest| guest.execution_id.as_str())
             .or(request.execution_id.as_deref()) {
             if let Some((status, digest)) = self.manager.replay_bind(id).await {
-                if status.phase == HubPhase::Starting && status.port == request.plan.port {
+                if status.phase == HubPhase::Starting {
                     return Ok((status, 0, digest));
                 }
                 return Err(io::Error::other("Original Hub execution is no longer active"));

@@ -55,7 +55,7 @@ object LocalServerManager {
         val operation = Mutex()
         @Volatile var port: Int? = null
         @Volatile var binding: RustAgyHubRuntime.Binding? = null
-        var pending: PendingHubBind? = null
+        @Volatile var pending: PendingHubBind? = null
         var observer: Job? = null
         var launchElapsedMs: Long = 0L
         var startupMetrics: AgyHubStartupMetrics? = null
@@ -78,11 +78,6 @@ object LocalServerManager {
             foregroundHub = instance
             _agyHubPreviewStatus.value = instance.status
         }
-    }
-
-    private fun reserveHubPort(instance: HubInstance, preferred: Int): Int = synchronized(hubProjectionLock) {
-        val reserved = hubInstances.values.filter { it !== instance }.mapNotNull { it.port }.toSet()
-        RustAgyHubRuntime.selectPort(preferred, reserved).also { instance.port = it }
     }
 
     data class AgyHubStartupMetrics(
@@ -140,7 +135,7 @@ object LocalServerManager {
         if (!current.selectionMatches(context)) return null
         return rpc.takeIf { ownsAgyHub() && ownsRustHostProcess(current.session) &&
             rpc.hostGeneration == current.session.generation && rpc.generation == current.generation &&
-            rpc.port == current.plan.port &&
+            rpc.port == current.port &&
             rpc.framedHeader == AuthPreferences.currentFramedHeader }
     }
 
@@ -436,7 +431,7 @@ object LocalServerManager {
             phase = phase,
             generation = activeBinding?.generation,
             loggedIn = rpc?.loggedIn,
-            selected = instance.port != null,
+            selected = instance.port != null || instance.pending != null || phase == AgyHubPreviewPhase.STARTING,
             port = instance.port,
             hostGeneration = activeBinding?.session?.generation,
             accountRevision = instance.accountRevision,
@@ -628,7 +623,7 @@ object LocalServerManager {
                     instance.operation.withLock {
                         val binding = instance.binding
                         if (binding != null && binding.session !== stoppedHost && binding.session.isAlive) return@withLock null
-                        val wasBound = instance.port != null || binding != null
+                        val wasBound = instance.port != null || binding != null || instance.pending != null
                         clearHubProjection(instance, releasePort = true,
                             phase = if (clean || !wasBound) AgyHubPreviewPhase.STOPPED else AgyHubPreviewPhase.FAILED,
                             error = if (!clean && wasBound) "Rust Host 退出时未确认清理结果" else null)
@@ -676,7 +671,8 @@ object LocalServerManager {
         // also runs when an ordinary CLI request recreates the shared Host.
         val retired = rustHost?.takeIf { it.processExited }
         val hubRuntimes = if (retired != null) hubInstances.values
-            .filter { it.port != null && (it.binding == null || it.binding?.session === retired) }
+            .filter { (it.port != null || it.pending != null) &&
+                (it.pending?.session ?: it.binding?.session ?: retired) === retired }
             .mapTo(mutableSetOf()) { it.runtimeId } else emptySet()
         val codexRuntimes = retired?.let { RustCodexRuntime.recoveryRuntimeIds(it) }.orEmpty()
         val openCodeRuntimes = retired?.let { RustOpenCodeRuntime.recoveryRuntimeIds(it) }.orEmpty()
@@ -1053,7 +1049,7 @@ object LocalServerManager {
             if (binding != null) {
                 instance.pending = null
                 instance.binding = binding
-                instance.port = binding.plan.port
+                instance.port = binding.port
                 publishAgyHubPreview(AgyHubPreviewPhase.STARTING, binding, instance = instance)
                 observeAgyHubPreview(binding)
                 return true
@@ -1072,10 +1068,9 @@ object LocalServerManager {
     private suspend fun beginAgyHubLocked(context: Context, runtime: RuntimeEnvironment,
         instance: HubInstance): RustAgyHubRuntime.Binding {
         check(localAgyEnabled(context)) { "Local AGY is not enabled" }
-        check(instance.runtimeId == runtime.id && instance.port == null)
+        check(instance.runtimeId == runtime.id && instance.port == null && instance.pending == null)
         val uri = java.net.URI(AuthPreferences.currentHubUrl)
         check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost") && uri.port in 1..65535)
-        val port = reserveHubPort(instance, uri.port)
         val launchStart = android.os.SystemClock.elapsedRealtime()
         instance.launchElapsedMs = launchStart
         instance.startupMetrics = null
@@ -1089,7 +1084,7 @@ object LocalServerManager {
                 // Overlap the two cold paths without admitting a CLI before both finish.
                 val pendingHost = async(Dispatchers.IO) { runCatching { ensureRustHost(context) } }
                 val cliName = RustAgyHubRuntime.cliName(context, runtime)
-                val plan = RustAgyHubRuntime.plan(context, runtime, cliName, port)
+                val plan = RustAgyHubRuntime.plan(context, runtime, cliName, uri.port)
                 val host = try {
                     pendingHost.await().getOrThrow()
                 } catch (failure: Throwable) {
@@ -1102,6 +1097,7 @@ object LocalServerManager {
                     instance.pending = PendingHubBind(host, plan)
                 }.also { binding ->
                     instance.pending = null
+                    instance.port = binding.port
                     val bindTotalMs = android.os.SystemClock.elapsedRealtime() - bindStart
                     instance.startupMetrics = AgyHubStartupMetrics(
                         cliResolveMs = plan.cliResolveMs,
@@ -1272,18 +1268,18 @@ object LocalServerManager {
         context: Context, previous: RustAgyHubRuntime.Binding, unchangedBinary: Boolean,
         instance: HubInstance = foregroundHub
     ): RustAgyHubRuntime.Binding {
-        check(instance.port == previous.plan.port &&
+        check(instance.port == previous.port &&
             previous.selectionMatches(context) && isCurrentRustHost(previous.session))
         val runtime = previous.plan.environment
-        val port = reserveHubPort(instance, previous.plan.port)
         val plan = RustAgyHubRuntime.plan(context, runtime,
-            RustAgyHubRuntime.cliName(context, runtime), port)
+            RustAgyHubRuntime.cliName(context, runtime), previous.port)
         val expectedDigest = if (unchangedBinary) previous.bindMetrics.sourceSha256 else ""
         return RustAgyHubRuntime.bind(previous.session, plan, expectedDigest) {
             instance.pending = PendingHubBind(previous.session, plan)
         }.also {
             instance.pending = null
             instance.binding = it
+            instance.port = it.port
             publishAgyHubPreview(AgyHubPreviewPhase.STARTING, it, instance = instance)
         }
     }
@@ -1306,7 +1302,7 @@ object LocalServerManager {
     }
 
     private suspend fun stopAgyHubPreviewLocked(instance: HubInstance = foregroundHub) {
-        if (instance.port == null) return
+        if (instance.port == null && instance.pending == null && instance.binding == null) return
         val binding = instance.binding
         val pending = instance.pending
         val host = pending?.session ?: binding?.session ?: rustHost
@@ -1350,7 +1346,7 @@ object LocalServerManager {
     }
 
     private suspend fun stopLocalAgyHubLocked(instance: HubInstance = foregroundHub) {
-        if (instance.port == null) return
+        if (instance.port == null && instance.pending == null && instance.binding == null) return
         try {
             stopAgyHubPreviewLocked(instance)
             instance.port = null

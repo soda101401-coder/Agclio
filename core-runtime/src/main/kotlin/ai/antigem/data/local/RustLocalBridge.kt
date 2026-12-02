@@ -32,6 +32,7 @@ object RustLocalBridge {
 
     internal data class AgyHubBindResult(
         val generation: Long,
+        val port: Int,
         val ownerPid: Long = 0L,
         val imagePrepareMs: Long = 0L,
         val coreHandshakeMs: Long = 0L,
@@ -148,6 +149,7 @@ object RustLocalBridge {
             val generation = result.getLong("generation").also { require(it > 0) }
             return AgyHubBindResult(
                 generation = generation,
+                port = result.getInt("port"),
                 ownerPid = result.optLong("ownerPid", 0L),
                 imagePrepareMs = result.optLong("imagePrepareMs", 0L),
                 coreHandshakeMs = result.optLong("coreHandshakeMs", 0L),

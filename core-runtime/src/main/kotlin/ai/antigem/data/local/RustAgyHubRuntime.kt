@@ -5,8 +5,6 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import java.io.File
-import java.net.InetSocketAddress
-import java.net.ServerSocket
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import org.json.JSONObject
@@ -54,8 +52,9 @@ internal object RustAgyHubRuntime {
         val session: RustLocalBridge.Session,
         val generation: Long,
         val plan: Plan,
-        val bindMetrics: RustLocalBridge.AgyHubBindResult = RustLocalBridge.AgyHubBindResult(generation),
+        val bindMetrics: RustLocalBridge.AgyHubBindResult,
     ) {
+        val port: Int get() = bindMetrics.port
         @Volatile var lsVersion: String? = null
             private set
         fun selectionMatches(context: Context): Boolean {
@@ -71,8 +70,8 @@ internal object RustAgyHubRuntime {
                 AuthPreferences.currentFramedHeader != expectedHeader) return null
             val observed = observation ?: probe(includeAccountIdentity)
             val phase = observed.optString("phase")
-            val observedPort = observed.optInt("port", plan.port)
-            if ((phase.isNotEmpty() && phase != "starting") || observedPort != plan.port) return null
+            val observedPort = observed.optInt("port", port)
+            if ((phase.isNotEmpty() && phase != "starting") || observedPort != port) return null
             val candidate = observed.optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } ?: return null
             if (!observed.optBoolean("rpcReady")) return null
             if (!session.isAlive || AuthPreferences.isRemoteEndpoint() ||
@@ -81,7 +80,7 @@ internal object RustAgyHubRuntime {
                 !observed.isNull("lsVersion") && it.isNotBlank()
             }?.let { lsVersion = it }
             return LocalServerManager.AgyHubRpcBinding(session.generation, generation,
-                plan.port, expectedHeader, candidate, observed.opt("loggedIn") as? Boolean,
+                port, expectedHeader, candidate, observed.opt("loggedIn") as? Boolean,
                 observed.opt("accountIdentity") as? String, plan.runtime.id)
         }
 
@@ -295,25 +294,6 @@ internal object RustAgyHubRuntime {
             throw failure
         }
     }
-
-    fun selectPort(preferred: Int, reserved: Set<Int> = emptySet()): Int {
-        if (preferred > 0 && preferred !in reserved && portAvailable(preferred)) return preferred
-        while (true) {
-            val port = ServerSocket().use {
-                it.bind(InetSocketAddress("127.0.0.1", 0))
-                it.localPort
-            }
-            if (port !in reserved) return port
-        }
-    }
-
-    fun portAvailable(port: Int): Boolean = try {
-        ServerSocket().use {
-            it.reuseAddress = false
-            it.bind(InetSocketAddress("127.0.0.1", port))
-        }
-        true
-    } catch (_: java.io.IOException) { false }
 
     fun recoverBinding(session: RustLocalBridge.Session, plan: Plan): Binding? =
         session.agyHubBinding(plan)?.let { Binding(session, it.generation, plan, it) }
