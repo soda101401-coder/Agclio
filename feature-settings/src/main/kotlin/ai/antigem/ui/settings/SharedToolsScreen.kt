@@ -311,11 +311,18 @@ private fun CliRepositoryImportSection(
             SharedTools.installedEnvironments(context)
         }
     }
-    val envStatuses by produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(null, environments, refreshTick, refreshRevision, revisions) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val envStatuses by produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(null, environments, runtime, refreshTick, refreshRevision, revisions) {
+        val inspected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             environments.associate { env -> env.id to SharedTools.cliTools.map { tool ->
                 SharedTools.inspectEnvironmentCli(context, env, tool.id)
             } }
+        }
+        value = inspected
+        // Only the selected environment needs live version fallback; known releases are immediate.
+        val current = inspected[runtime.id].orEmpty()
+        if (current.any { it.installed && it.compatible && it.version == null }) {
+            val resolved = current.map { SharedTools.readCliVersionForDisplay(runtime, it) }
+            value = inspected + (runtime.id to resolved)
         }
     }
     val cliInventoryResult by produceState<Result<Map<String, SharedToolInventory>>?>(null, refreshTick, refreshRevision, revisions) {
@@ -369,7 +376,8 @@ private fun CliRepositoryImportSection(
             installed?.installed == true && !installed.compatible -> "当前环境：不兼容 · $installedLabel"
             cliInventoryResult == null -> "当前环境：$installedLabel · 正在读取仓库"
             cliInventoryResult?.isFailure == true -> "当前环境：$installedLabel · 仓库读取失败"
-            cachedVersions.isNotEmpty() -> "仓库：${inv?.active ?: cachedVersions.first()}"
+            inv?.active != null -> "仓库：${inv.active}"
+            cachedVersions.isNotEmpty() -> "仓库缓存：${cachedVersions.joinToString(", ")}"
             else -> "仓库未缓存"
         }
         DsSettingsRow(

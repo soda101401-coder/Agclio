@@ -766,6 +766,28 @@ object SharedTools {
         return EnvToolStatus(env.id, toolId, false, null, null, false, false)
     }
 
+    // Management-page fallback for CLI binaries installed outside the app's versioned repository.
+    // Do not run a subprocess for known versions, or during Agent startup.
+    suspend fun readCliVersionForDisplay(runtime: RuntimeEnvironment, status: EnvToolStatus): EnvToolStatus {
+        val path = status.path ?: return status
+        if (status.version != null || !status.installed || !status.compatible ||
+            runtime.id != status.environmentId || !runtime.supportsStdio) return status
+        return try {
+            val result = runtime.executeArgv(listOf(path, "--version"), timeoutSeconds = 5)
+            if (result.exitCode != 0) status
+            else status.copy(version = parseCliVersionOutput(result.output))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            status
+        }
+    }
+
+    internal fun parseCliVersionOutput(output: String): String? {
+        val pattern = Regex("""^\s*(?:(?:agy|antigravity|codex(?:-cli)?|opencode|claude(?: code)?)\s+(?:version\s+)?)?v?(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)(?:\s+\(Claude Code\))?\s*$""", RegexOption.IGNORE_CASE)
+        return output.lineSequence().mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.firstOrNull()
+    }
+
     fun inspectCurrentEnvironmentCli(context: Context, toolId: String): EnvToolStatus? {
         val currentId = RuntimeEnvironments.current(context).identity.id
         val env = installedEnvironments(context).firstOrNull { it.id == currentId } ?: return null
