@@ -731,44 +731,27 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         HistorySync(imported.size, existing, skipped)
     }
 
-    suspend fun probeAgyAccount(verifySession: Boolean = false, targetRuntimeId: String? = null): AgyAcpAccount =
-        withAgyAuthClient(targetRuntimeId = targetRuntimeId) { client, directory, runtimeId ->
-        var verificationError: String? = null
-        val auth = try { readAgyAuthStatus(client) } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            verificationError = "无法查询 AGY 账号状态，可以重试登录或连接验证。"
-            null
-        }
-        var state = auth?.str("state")
-        var verified = false
-        if (verifySession && client.isOpen) {
-            val session = try { client.newSession(directory) } catch (cancelled: CancellationException) {
+    suspend fun probeAgyAccount(targetRuntimeId: String? = null): AgyAcpAccount =
+        withAgyAuthClient(targetRuntimeId = targetRuntimeId) { client, _, runtimeId ->
+            var verificationError: String? = null
+            val auth = try { readAgyAuthStatus(client) } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (failure: AcpRpcException) {
-                verificationError = "AGY 会话连接失败，请检查网络与 CLI 版本。"
-                null
             } catch (_: Exception) {
-                verificationError = "AGY 会话连接失败，请检查运行环境与网络。"
+                verificationError = "无法查询 AGY 账号状态，可以重试登录。"
                 null
             }
-            if (session != null) {
-                val sessionId = session.str("sessionId")?.takeIf { it.isNotBlank() }
-                if (sessionId == null) {
-                    verificationError = "AGY 未返回会话标识。"
-                } else {
-                    verified = true
-                    state = "authenticated"
-                    verificationError = null
-                    // Session creation, not cleanup, is the authentication evidence.
-                    try { client.closeSessionIfSupported(sessionId) }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: java.io.IOException) { }
+            val state = auth?.str("state")
+            val email = auth?.let { accountIdentity(it, legacyEmail = true) }
+            // Only real connected conversations supply session verification.
+            // Account discovery never creates a temporary native conversation.
+            val verified = state == "authenticated" && email != null &&
+                sessions.value.values.any { session ->
+                    sessionAgyAccount(session)?.let {
+                        it.runtimeId == runtimeId && it.email == email && it.verifiedSession
+                    } == true
                 }
-            }
-        }
-        accountSnapshot(client, runtimeId, auth, state, verified).copy(verificationError = verificationError)
-    }.also { publishAgyAccount(it) }
+            accountSnapshot(client, runtimeId, auth, state, verified).copy(verificationError = verificationError)
+        }.also { publishAgyAccount(it) }
 
     private fun publishAgyAccount(next: AgyAcpAccount) {
         // This flow is the selected environment's settings/account view, not a
