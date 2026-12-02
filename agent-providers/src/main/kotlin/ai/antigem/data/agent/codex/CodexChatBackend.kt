@@ -3275,6 +3275,25 @@ class CodexChatBackend(
                         // and skip the obsolete replay prefix instead.
                         if (stream.lastSeq < 0 || changed || missed) {
                             stream.lastSeq = next - 1
+                            // Restore the owning Rust instance's raw account/usage observations.
+                            st.o("account")?.let { response ->
+                                val nativeAccount = response.o("account")?.let {
+                                    CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType"))
+                                }
+                                val nativeState = nativeAccountState(response)
+                                val nativeLimits = st.o("rate_limits")?.let(::limitsOf)
+                                if (controlsDefault(binding)) {
+                                    _account.value = nativeAccount
+                                    _state.value = nativeState
+                                    _rateLimits.value = nativeLimits
+                                } else if (binding != null) {
+                                    store.currentConversation.value?.takeIf {
+                                        it.agent == AgentKind.CODEX && nativeRuntimeId(it.id) == binding.runtime.id
+                                    }?.let { conversation ->
+                                        _focusedNativeAccount.value = conversation.id to NativeThreadAccount(nativeState, nativeAccount, nativeLimits)
+                                    }
+                                }
+                            }
                             if (changed || missed) {
                                 running.removeAll { threadOnBinding(it, binding) }
                                 publishConversations()
