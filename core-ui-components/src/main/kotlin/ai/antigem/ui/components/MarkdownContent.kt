@@ -1976,10 +1976,11 @@ internal val WEB_LINK = Regex("""(?i)(?<![\w@])(?:(?:https?://|www\.)[^\s<>"`\u3
 internal val ARTIFACT_PATH = Regex("""(?<![\w:/@.-])(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*[\w.%~+@-]+\.(?:md|markdown|mdx|pdf|apk|apks|xapk|zip|tar|gz|7z|docx|xlsx|pptx|txt|log|json|jsonl|xml|yaml|yml|toml|ini|cfg|conf|properties|csv|kt|kts|rs|py|js|ts|tsx|html|css|java|sh|png|jpg|jpeg|webp|gif|svg|mp4|mp3|wav|diff|patch)(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)?(?![\w./-])""", RegexOption.IGNORE_CASE)
 
 // Directories with a trailing slash and well-known extensionless project files.
-internal val PROJECT_REFERENCE = Regex("""(?<![\w:/@.-])(?:(?:/|(?:\.\.?/)+)(?:[\w.%~+@-]+/)+|(?:[\w.%~+@-]+/)+(?:[\w.%~+@-]+/)?|(?:[\w.%~+@-]+/)*(?:Dockerfile|Makefile|Jenkinsfile|README|LICENSE|\.gitignore|\.gitattributes|\.editorconfig|\.env|\.npmrc|\.bashrc))(?![\w./-])""", RegexOption.IGNORE_CASE)
+internal val PROJECT_REFERENCE = Regex("""(?<![\w:/@.-])(?:(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)+|(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*(?:Dockerfile|Makefile|Jenkinsfile|README|LICENSE|\.gitignore|\.gitattributes|\.editorconfig|\.env|\.npmrc|\.bashrc))(?![\w./-])""", RegexOption.IGNORE_CASE)
+internal val FILE_URI_REFERENCE = Regex("""(?i)file:///[^\s<>"`,;，。；：！？、（）【】《》]+""")
 internal val GIT_HASH = Regex("""(?i)(?<![\w#])(?=[a-f0-9]{7,40}(?![\w]))(?=[a-f0-9]*[0-9])(?=[a-f0-9]*[a-f])[a-f0-9]{7,40}(?![\w])""")
 private val OUTPUT_REFERENCE = Regex(
-    "(?:${WEB_LINK.pattern})|(?:${ARTIFACT_PATH.pattern})|(?:${PROJECT_REFERENCE.pattern})",
+    "(?:${WEB_LINK.pattern})|(?:${FILE_URI_REFERENCE.pattern})|(?:${ARTIFACT_PATH.pattern})|(?:${PROJECT_REFERENCE.pattern})|(?:${GIT_HASH.pattern})",
     RegexOption.IGNORE_CASE
 )
 
@@ -1993,12 +1994,15 @@ fun rememberLinkedOutput(text: String): AnnotatedString {
             OUTPUT_REFERENCE.findAll(text).forEach { match ->
                 val raw = match.value
                 val isWeb = WEB_LINK.matches(raw)
-                val target = if (isWeb) trimBareWebLink(raw) else raw
+                val target = if (isWeb || FILE_URI_REFERENCE.matches(raw)) trimBareWebLink(raw) else raw
                 if (target.isNotEmpty()) {
                     val start = match.range.first
                     val end = start + target.length
                     val style = TextLinkStyles(style = SpanStyle(color = color, textDecoration = TextDecoration.Underline))
                     if (isWeb) addLink(LinkAnnotation.Url(webLinkTarget(target), style), start, end)
+                    else if (GIT_HASH.matches(target)) handler.onOpenCommit?.let { openCommit ->
+                        addLink(LinkAnnotation.Clickable(target, style, linkInteractionListener = { openCommit(target) }), start, end)
+                    }
                     else addLink(LinkAnnotation.Clickable(target, style, linkInteractionListener = { handler.onOpenFile(target) }), start, end)
                 }
             }
@@ -2037,7 +2041,7 @@ private val INLINE_MARKDOWN_PATTERN: Pattern = Pattern.compile(
     // no scheme, and a "/" or "." in it so plain words in parentheses stay text
     "(\\[(.*?)\\]\\(((?:https?|file|conversation)://[^\\s)]+|/[^\\s)]+|(?![A-Za-z][A-Za-z0-9+.\\-]*:)(?=[^\\s)]*[./])[A-Za-z0-9_.~\\-][^\\s)]*)\\))|" +       // 1: Markdown Link [text](url)
     "(<a\\s+href=[\"']((?:https?|file|conversation)://[^\"']+|/[^\"']+)[\"']\\s*>(.*?)</a>)|" + // 4: HTML Link
-    "(file:///[a-zA-Z0-9_./\\-#]+)|" +                                                // 7: Bare file link
+    "(${FILE_URI_REFERENCE.pattern})|" +
     "(?:<(?i:${WEB_LINK.pattern})>)|" +
     "(?i:${WEB_LINK.pattern})|" +
     "(?i:${ARTIFACT_PATH.pattern})|" +
@@ -2406,14 +2410,15 @@ private fun buildRichAnnotatedString(
                 builder.pop()
                 builder.pop()
             }
-        } else if (fullMatch.startsWith("file:///", ignoreCase = true) || ARTIFACT_PATH.matches(fullMatch) || PROJECT_REFERENCE.matches(fullMatch)) {
+        } else if (FILE_URI_REFERENCE.matches(fullMatch) || ARTIFACT_PATH.matches(fullMatch) || PROJECT_REFERENCE.matches(fullMatch)) {
             // Bare file link
+            val reference = if (FILE_URI_REFERENCE.matches(fullMatch)) trimBareWebLink(fullMatch) else fullMatch
             builder.pushLink(
                 LinkAnnotation.Clickable(
-                    tag = fullMatch,
+                    tag = reference,
                     linkInteractionListener = {
                         val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
-                        handler?.onOpenFile?.invoke(fullMatch)
+                        handler?.onOpenFile?.invoke(reference)
                     }
                 )
             )
@@ -2427,20 +2432,21 @@ private fun buildRichAnnotatedString(
                         textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                 )
             )
-            builder.append(fullMatch)
+            builder.append(reference)
             builder.pop()
             builder.pop()
+            builder.append(fullMatch.substring(reference.length))
         } else if ((fullMatch.startsWith("`") && fullMatch.endsWith("`")) || fullMatch.startsWith("<code", ignoreCase = true)) {
             // Inline code `...` or <code>...</code> with Color Swatch preview support
             val codeContent = if (fullMatch.startsWith("`")) fullMatch.removeSurrounding("`") else fullMatch.replace(Regex("<[^>]+>"), "")
             val parsedColor = parseHexOrRgbColor(codeContent)
             val fileCandidate = codeContent.trim()
             val isFileReference = ARTIFACT_PATH.matches(fileCandidate) || PROJECT_REFERENCE.matches(fileCandidate) ||
-                (fileCandidate.startsWith("file:///", true) && !fileCandidate.any { it.isWhitespace() })
+                FILE_URI_REFERENCE.matches(fileCandidate)
             if (WEB_LINK.matches(fileCandidate)) {
                 builder.appendWebLink(fileCandidate, fileCandidate)
             } else if (GIT_HASH.matches(fileCandidate) && fileLinkHandler?.onOpenCommit != null) {
-                val openCommit = fileLinkHandler.onOpenCommit
+                val openCommit = fileLinkHandler?.onOpenCommit
                 builder.pushLink(LinkAnnotation.Clickable(fileCandidate, linkInteractionListener = { openCommit?.invoke(fileCandidate) }))
                 builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = inlineAccent ?: AppColors.primary, textDecoration = TextDecoration.Underline))
                 builder.append(fileCandidate)
