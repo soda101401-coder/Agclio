@@ -66,6 +66,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
@@ -234,7 +236,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         var runtime: RuntimeEnvironment? = null
         var steering: Job? = null
         var nativePromptChain: AgyAcpPromptChain? = null
-        var idleClose: Job? = null
+        var sharedAgy: AgyTransport? = null
         var client: AcpClient? = null
         var turn: Job? = null
         var cancel: Job? = null
@@ -259,6 +261,148 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val executors = mutableMapOf<String, Executor>()
+
+    // A guest can expose a private host workspace only through its launch-time
+    // mount. Ordinary sessions in the same runtime share a single ACP transport.
+    private data class AgyTransportKey(val runtimeId: String, val mountedWorkspace: String?)
+    private class AgyTransport(val key: AgyTransportKey) {
+        var client: AcpClient? = null
+        var feedback: AgyNativeFeedbackLease? = null
+        val members = linkedMapOf<String, Pair<Executor, Long>>()
+        var setupId: String? = null
+    }
+    private val agyTransports = mutableMapOf<AgyTransportKey, AgyTransport>()
+    private val agyTransportLocks = mutableMapOf<AgyTransportKey, Mutex>()
+
+    private fun agyTransportKey(runtime: RuntimeEnvironment, selection: String): AgyTransportKey {
+        val mount = if (RuntimeEnvironments.independentDistro(runtime) != null &&
+            RuntimeEnvironments.projectPathForRuntime(app, runtime, selection) == selection)
+            hostWorkspace(selection)?.absolutePath else null
+        return AgyTransportKey(runtime.id, mount)
+    }
+
+    private fun closeAgyTransports(runtimeId: String? = null) {
+        agyTransports.values.filter { runtimeId == null || it.key.runtimeId == runtimeId }.toList().forEach { transport ->
+            agyTransports.remove(transport.key)
+            transport.client?.close()
+        }
+    }
+
+    private fun transportMembers(transport: AgyTransport) = transport.members.filter { (id, member) ->
+        executors[id] === member.first && member.first.connectionRevision == member.second
+    }
+
+    private fun transportOwner(transport: AgyTransport, envelope: JsonObject): Map.Entry<String, Pair<Executor, Long>>? {
+        val nativeId = envelope.obj("params")?.str("sessionId") ?: return null
+        return transportMembers(transport).entries.singleOrNull { (id, member) ->
+            member.first.subagents?.registry?.owns(nativeId) == true ||
+                stateOrNull(id)?.transcript?.conversation?.sessionId == nativeId
+        }
+    }
+
+    private suspend fun routeAgyInteraction(transport: AgyTransport, request: JsonObject,
+        registered: () -> Unit = {}): JsonObject {
+        val owner = withContext(Dispatchers.Main.immediate) { transportOwner(transport, request) }
+        val elicitation = request.str("method") == "elicitation/create"
+        if (owner == null) {
+            registered()
+            return if (elicitation) elicitationResult("cancel") else permissionResult(null)
+        }
+        val (id, member) = owner
+        return if (elicitation) requestElicitation(id, member.first, member.second, request, registered)
+            else requestApproval(id, member.first, member.second, request, registered)
+    }
+
+    private suspend fun getAgyTransport(runtime: RuntimeEnvironment, key: AgyTransportKey): AgyTransport {
+        agyTransports[key]?.takeIf { it.client?.isOpen == true }?.let { return it }
+        check(!agyAuthBusy(runtime.id)) { "AGY 账号操作正在进行" }
+        executionUnavailable(runtime)?.let { error(it) }
+        val transport = AgyTransport(key)
+        agyTransports[key] = transport
+        val provider = checkNotNull(AcpPreferences.builtIn(AgentKind.AGY))
+        var connection: AcpConnection? = null
+        try {
+            connection = withContext(NonCancellable + Dispatchers.IO) {
+                val feedback = AgyNativeFeedbackLease.open(app, runtime, requireHooks = true)
+                transport.feedback = feedback
+                val process = try {
+                    launch(runtime, provider, key.mountedWorkspace.orEmpty(),
+                        feedbackEnvironment = feedback?.environment().orEmpty(), sharedTransport = true)
+                } catch (failure: Throwable) {
+                    feedback?.close()
+                    throw failure
+                }
+                AcpConnection(
+                    process.process,
+                    onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
+                        if (agyTransports[key] !== transport) return@withContext
+                        if (envelope.str("method") == "auth/status_update") {
+                            transportMembers(transport).forEach { (id, member) -> update(id, member.first, envelope) }
+                        } else {
+                            val owner = transportOwner(transport, envelope)
+                            if (owner != null) update(owner.key, owner.value.first, envelope)
+                            else if (envelope.str("method") == "session/update") {
+                                val id = transport.setupId
+                                val member = id?.let { transportMembers(transport)[it] }
+                                if (id != null && member != null) update(id, member.first, envelope)
+                            }
+                        }
+                    } },
+                    onPermission = { request -> routeAgyInteraction(transport, request) },
+                    onElicitation = { request -> routeAgyInteraction(transport, request) },
+                    onOrderedInteraction = { request, registered -> routeAgyInteraction(transport, request, registered) },
+                    onDiagnostic = {},
+                    terminateTree = process::terminateTree,
+                    onClosed = { scope.launch {
+                        feedback?.close()
+                        if (agyTransports[key] === transport) agyTransports.remove(key)
+                        transportMembers(transport).forEach { (id, member) ->
+                            val executor = member.first
+                            executor.feedbackJob?.cancel()
+                            executor.feedbackLease = null
+                            executor.client = null
+                            executor.sharedAgy = null
+                            ++executor.connectionRevision
+                            cancelApprovals(id)
+                            executor.subagents = null
+                            executor.childCheckpoint?.cancel()
+                            executor.childCheckpoint = null
+                            change(id, persist = true) { it.copy(connected = false, canSteer = false,
+                                nativeHooksLive = false, nativeRootTools = emptyMap(),
+                                nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
+                        }
+                        transport.members.clear()
+                    } },
+                )
+            }
+            currentCoroutineContext().ensureActive()
+            val client = AcpClient.initialize(connection, supportsSubagents = true)
+            check(agyTransports[key] === transport && client.isOpen && !agyAuthBusy(runtime.id) &&
+                !AuthPreferences.currentRemoteMode) { "AGY ACP 连接已失效" }
+            transport.client = client
+            return transport
+        } catch (failure: Throwable) {
+            connection?.close()
+            transport.feedback?.close()
+            if (agyTransports[key] === transport) agyTransports.remove(key)
+            throw failure
+        }
+    }
+
+    private fun warmAgyTransport(runtime: RuntimeEnvironment, selection: String) {
+        val key = agyTransportKey(runtime, selection)
+        if (agyTransports[key]?.client?.isOpen == true || agyAuthBusy(runtime.id)) return
+        scope.launch {
+            val lock = agyTransportLocks.getOrPut(key) { Mutex() }
+            try {
+                lock.withLock { getAgyTransport(runtime, key) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // An actual chat connection reports a launch failure to its owner.
+            }
+        }
+    }
     private val mutableAgyAcpAccount = MutableStateFlow<AgyAcpAccount?>(null)
     val agyAcpAccount = mutableAgyAcpAccount.asStateFlow()
     private val mutableAgyLoginUrl = MutableStateFlow<String?>(null)
@@ -391,6 +535,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
                 if (remote) {
                     clearSessionQuota()
+                    closeAgyTransports()
                     executors.keys.toList().forEach { id -> disconnect(id) }
                 }
             }
@@ -512,7 +657,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String, applyPermissionMode: Boolean = true,
-        feedbackEnvironment: Map<String, String> = emptyMap(), conversationId: String? = null): RuntimeStdioProcess {
+        feedbackEnvironment: Map<String, String> = emptyMap(), conversationId: String? = null,
+        sharedTransport: Boolean = false): RuntimeStdioProcess {
         require(provider.id == "agy" || !provider.usesManagedAgyAccount) {
             "AGY 账号仅使用官方内置 ACP Provider。"
         }
@@ -551,7 +697,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             "opencode" -> RuntimeExecutionAgent.OPENCODE
             else -> RuntimeExecutionAgent.OTHER
         }
-        val role = if (conversationId == null) RuntimeExecutionRole.ACP_PROBE else RuntimeExecutionRole.ACP_SESSION
+        val role = if (conversationId == null && !sharedTransport) RuntimeExecutionRole.ACP_PROBE else RuntimeExecutionRole.ACP_SESSION
         return selected.start(RuntimeLaunchRequest(command, directory,
             environment + if (provider.id == "agy") feedbackEnvironment else emptyMap(),
             owner = RuntimeExecutionOwner(role, agent, conversationId)))
@@ -809,6 +955,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }) { "请先结束当前环境正在运行的 AGY 任务" }
         val id = UUID.randomUUID().toString()
         agyAuthOperations[runtimeId] = id
+        closeAgyTransports(runtimeId)
         affected.forEach { disconnect(it.transcript.conversation.id) }
         mutableAgyAcpAccount.value = null
         mutableAgyLoginUrl.value = null
@@ -942,6 +1089,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             workingDirectory = provider.directory.ifBlank { project },
         )
         mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtime.id))
+        if (provider.id == "agy") warmAgyTransport(runtime, selectedDirectory(conversation))
         return conversation
     }
 
@@ -1758,6 +1906,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     fun disconnectProvider(providerId: String) {
+        if (providerId == "agy") closeAgyTransports()
         sessions.value.values.filter { it.transcript.provider.id == providerId }
             .forEach { disconnect(it.transcript.conversation.id) }
     }
@@ -1766,17 +1915,25 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         cancelApprovals(id)
         val executor = executors.remove(id) ?: return
         executor.feedbackJob?.cancel()
-        executor.feedbackLease?.close()
+        val shared = executor.sharedAgy
+        if (shared == null) executor.feedbackLease?.close()
+        shared?.members?.remove(id)
+        executor.sharedAgy = null
+        executor.feedbackLease = null
         executor.subagents = null
         executor.childCheckpoint?.cancel()
         // finishTurn below flushes the current transcript, including pending child history.
         change(id) { it.copy(nativeHooksLive = false, nativeRootTools = emptyMap(),
             nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
-        executor.idleClose?.cancel()
         executor.steering?.cancel()
         executor.turn?.cancel()
         executor.cancel?.cancel()
-        executor.client?.close()
+        val client = executor.client
+        val nativeId = stateOrNull(id)?.transcript?.conversation?.sessionId.orEmpty()
+        if (shared == null) client?.close()
+        else if (client?.isOpen == true && nativeId.isNotBlank() && client.canCloseSession) {
+            scope.launch { runCatching { client.closeSessionIfSupported(nativeId) } }
+        }
         executor.client = null
         finishTurn(id, connected = false)
     }
@@ -1804,7 +1961,6 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             return
         }
         val executor = executors.getOrPut(id) { Executor() }
-        executor.idleClose?.cancel()
         if (executor.turn?.isActive == true) return
         if (executor.steering?.isActive == true) return
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -1840,7 +1996,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         publishAgyAccount(observed.copy(state = "unauthenticated", email = null, verifiedSession = false))
                     }
                 }
-                if (failure !is AcpRpcException) {
+                if (failure !is AcpRpcException && executor.sharedAgy == null) {
                     executor.client?.close()
                     executor.client = null
                 }
@@ -1888,12 +2044,30 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private suspend fun connect(id: String, executor: Executor): AcpClient {
         val record = state(id).transcript
+        if (record.provider.id != "agy") return connectSession(id, executor)
+        val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
+        val key = agyTransportKey(runtime, selectedDirectory(record.conversation))
+        return agyTransportLocks.getOrPut(key) { Mutex() }.withLock {
+            val transport = getAgyTransport(runtime, key)
+            transport.setupId = id
+            try {
+                connectSession(id, executor, transport)
+            } finally {
+                transport.setupId = null
+            }
+        }
+    }
+
+    private suspend fun connectSession(id: String, executor: Executor, shared: AgyTransport? = null): AcpClient {
+        val record = state(id).transcript
         val conversation = record.conversation
         if (record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
         val revision = ++executor.connectionRevision
         executor.feedbackJob?.cancel()
-        executor.feedbackLease?.close()
-        executor.feedbackLease = null
+        if (executor.sharedAgy == null) executor.feedbackLease?.close()
+        executor.feedbackLease = shared?.feedback
+        executor.sharedAgy = shared
+        shared?.members?.set(id, executor to revision)
         change(id) { it.copy(nativeHooksLive = false, nativeHookEvents = emptyList(), nativeMcpCalls = emptyList(),
             nativeRootTools = emptyMap(), nativeActivityAtMs = 0L) }
         executor.subagents = null
@@ -1905,6 +2079,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
         executor.runtime = runtime
         val directory = resolveDirectory(selectedDirectory(conversation), runtime)
+        val client = if (shared != null) checkNotNull(shared.client).also { check(it.isOpen) } else {
         val connection = withContext(NonCancellable + Dispatchers.IO) {
             executionUnavailable(runtime, record)?.let { error(it) }
             val feedback = if (record.provider.id == "agy")
@@ -1951,14 +2126,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 } },
             )
         }
-        val client = try {
+        try {
             currentCoroutineContext().ensureActive()
-            // Only the built-in AGY chat receiver owns the registry, transcript,
-            // interaction and restricted-control paths. Probes stay opt-out.
-            AcpClient.initialize(connection, supportsSubagents = record.provider.id == "agy")
+            AcpClient.initialize(connection, supportsSubagents = false)
         } catch (failure: Exception) {
             connection.close()
             throw failure
+        }
         }
         try {
             if (record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
@@ -2098,7 +2272,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             executor.subagents?.failSetup()
             executor.subagents = null
-            client.close()
+            if (shared == null) client.close()
+            else {
+                shared.members.remove(id)
+                executor.sharedAgy = null
+                executor.feedbackLease = null
+                executor.client = null
+            }
             throw failure
         } finally {
             executor.restoring = false
