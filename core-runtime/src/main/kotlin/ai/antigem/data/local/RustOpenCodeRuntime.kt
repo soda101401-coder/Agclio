@@ -3,7 +3,6 @@ package ai.antigem.data.local
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.domain.model.AgentKind
 import android.content.Context
-import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,12 +44,10 @@ object RustOpenCodeRuntime {
     )
 
     private class Binding(val componentVersion: String?, val connection: Connection, val terminal: TerminalTarget,
-        val ownerRecord: String?, val exited: AtomicBoolean, serverVersion: String) {
+        val ownerRecord: String?, val exited: AtomicBoolean) {
         val host get() = connection.host
         val executable get() = terminal.executable
         val live get() = host.isAlive && !exited.get()
-        @Volatile var lastHealthCheck = SystemClock.elapsedRealtime()
-        @Volatile var reportedVersion: String? = serverVersion
     }
     private val bindings = java.util.concurrent.ConcurrentHashMap<String, Binding>()
     private val _bindingRevision = MutableStateFlow(0L)
@@ -241,20 +238,12 @@ object RustOpenCodeRuntime {
         }
     }
 
-    private fun checkedVersion(binding: Binding): String? = synchronized(binding) {
-        if (SystemClock.elapsedRealtime() - binding.lastHealthCheck >= 3_000) {
-            binding.reportedVersion = probeVersion(binding.connection)
-            binding.lastHealthCheck = SystemClock.elapsedRealtime()
-        }
-        binding.reportedVersion
-    }
-
     fun isStarting(runtimeId: String): Boolean = runtimeId in starting
 
     suspend fun connectionHealthy(context: Context, runtimeId: String): Boolean = withContext(Dispatchers.IO) {
         val connection = activeConnection(context, runtimeId) ?: return@withContext false
         val binding = bindings[runtimeId]?.takeIf { it.connection == connection } ?: return@withContext false
-        checkedVersion(binding) != null && activeConnection(context, runtimeId) == connection
+        probeVersion(binding.connection) != null && activeConnection(context, runtimeId) == connection
     }
 
     suspend fun status(context: Context): Status = withContext(Dispatchers.IO) {
@@ -268,7 +257,7 @@ object RustOpenCodeRuntime {
             val version = if (binding != null) binding.componentVersion else componentVersion(context, runtime)
             val binary = binding?.executable ?: resolve(runtime)
             val running = binding != null
-            val reported = binding?.let(::checkedVersion)
+            val reported = binding?.let { probeVersion(it.connection) }
             Status(binary != null, reported != null, binary,
                 reported ?: version.takeIf {
                     binary != null && (binding != null ||
@@ -341,7 +330,7 @@ object RustOpenCodeRuntime {
                     val connection = Connection(host, generation, runtime.id)
                     val ticket = RuntimeEnvironments.acquireTicket(app, runtime)
                     val exited = AtomicBoolean()
-                    val result = try {
+                    try {
                         val body = JSONObject().put("runtime_id", runtime.id).put("generation", generation)
                             .put("execution_id", ticket.executionId).put("port", port).put("password", password)
                             .put("argv", JSONArray(listOf(launch.executable) + launch.args.drop(1)))
@@ -361,7 +350,7 @@ object RustOpenCodeRuntime {
                     val terminal = TerminalTarget(runtime, executable, "http://127.0.0.1:$port", credentials)
                     bindings[id] = Binding(version, connection, terminal,
                         ticket.executionId.takeIf { runtime is RuntimeEnvironment.Termux },
-                        exited, result.getString("version"))
+                        exited)
                     _bindingRevision.update { it + 1 }
                     connection
                 }

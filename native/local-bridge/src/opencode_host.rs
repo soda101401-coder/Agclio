@@ -111,7 +111,7 @@ impl Host {
                 }
             }) => result.map_err(|_| io::Error::other("OpenCode native readiness timed out")),
         };
-        let publication = ready.and_then(|version| self.proxy.publish(plan.port, &plan.password, &plan.generation)
+        let publication = ready.and_then(|version| self.proxy.publish(plan.port, &plan.password, &plan.generation, &version)
             .map(|path| (version, path)));
         let (version, endpoint) = match publication {
             Ok(publication) => publication,
@@ -127,6 +127,8 @@ impl Host {
         let (stop, stopping) = watch::channel(false);
         let (done, completion) = watch::channel(None);
         let config = self.config.clone();
+        let proxy = self.proxy.clone();
+        let generation = plan.generation.clone();
         let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
             let status = tokio::select! {
@@ -135,7 +137,7 @@ impl Host {
                 _ = wait_for_shutdown(shutdown) => terminate(&mut child).await,
             };
             drop(input);
-            let _ = std::fs::remove_file(endpoint);
+            proxy.unpublish(&generation, &endpoint);
             stdout.abort();
             stderr.abort();
             let cleanup = status.and_then(|status| {

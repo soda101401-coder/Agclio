@@ -20,6 +20,9 @@ use std::{
 };
 use tokio::sync::watch;
 
+type Health = Arc<tokio::sync::Mutex<(tokio::time::Instant, Option<String>)>>;
+const HEALTH_TTL: Duration = Duration::from_secs(3);
+
 const PREFIX: &str = "/api/opencode/x";
 const GENERATION_HEADER: &str = "x-agclio-opencode-generation";
 #[derive(Deserialize)]
@@ -68,6 +71,7 @@ pub(crate) struct OpenCodeProxy {
     client: Client,
     upstream: Upstream,
     listener_port: u16,
+    health: Arc<std::sync::Mutex<std::collections::BTreeMap<String, Health>>>,
     owner:Option<crate::agy_hub_owner::Identity>,
 }
 
@@ -113,6 +117,7 @@ impl OpenCodeProxy {
         Ok(Self {
             upstream,
             listener_port: 0,
+            health: Arc::default(),
             owner:None,
             client: loopback_client()?,
         })
@@ -168,7 +173,7 @@ impl OpenCodeProxy {
         probe_version(&self.client, &Endpoint { port, password: password.to_owned(), generation: None }).await
     }
 
-    pub(crate) fn publish(&self, port: u16, password: &str, generation: &str) -> std::io::Result<PathBuf> {
+    pub(crate) fn publish(&self, port: u16, password: &str, generation: &str, version: &str) -> std::io::Result<PathBuf> {
         use std::io;
         let Upstream::Instances(directory) = &self.upstream else {
             return Err(io::Error::other("OpenCode instance directory is unavailable"));
@@ -179,7 +184,29 @@ impl OpenCodeProxy {
         }))?;
         let path = directory.join(format!("{generation}.json"));
         file.persist_noclobber(&path).map_err(|failure| failure.error)?;
+        self.health.lock().unwrap().insert(generation.to_owned(), Arc::new(tokio::sync::Mutex::new(
+            (tokio::time::Instant::now(), Some(version.to_owned())))));
         Ok(path)
+    }
+
+    pub(crate) fn unpublish(&self, generation: &str, path: &Path) {
+        let _ = std::fs::remove_file(path);
+        self.health.lock().unwrap().remove(generation);
+    }
+
+    async fn observed_version(&self, endpoint: &Endpoint) -> Option<String> {
+        let health = endpoint.generation.as_ref()
+            .and_then(|generation| self.health.lock().unwrap().get(generation).cloned());
+        let Some(health) = health else {
+            return probe_version(&self.client, endpoint).await;
+        };
+        let mut observation = health.lock().await;
+        if observation.0.elapsed() >= HEALTH_TTL {
+            let version = tokio::time::timeout(Duration::from_millis(1500), probe_version(&self.client, endpoint))
+                .await.ok().flatten();
+            *observation = (tokio::time::Instant::now(), version);
+        }
+        observation.1.clone()
     }
 
     pub(crate) async fn reload(&self, headers: &HeaderMap) -> Result<(), StatusCode> {
@@ -316,7 +343,7 @@ async fn status(State(upstream): State<OpenCodeProxy>, headers: HeaderMap) -> Re
         Ok(endpoint) => endpoint,
         Err(status) => return failure(status, "OpenCode binding is unavailable"),
     };
-    match probe_version(&upstream.client,&endpoint).await {
+    match upstream.observed_version(&endpoint).await {
         Some(version) => Json(json!({"success":true,"installed":true,"running":true,"version":version})).into_response(),
         None => failure(StatusCode::SERVICE_UNAVAILABLE,"OpenCode did not return native status"),
     }
@@ -335,9 +362,8 @@ impl OpenCodeProxy {
             self.endpoint(name.to_str()?.strip_suffix(".json"))
         }).take(32).collect();
         let instances = futures_util::future::join_all(endpoints.into_iter().map(|endpoint| {
-            let client = &self.client;
             async move {
-                let version = tokio::time::timeout(Duration::from_millis(850), probe_version(client, &endpoint))
+                let version = tokio::time::timeout(Duration::from_millis(850), self.observed_version(&endpoint))
                     .await.ok().flatten();
                 json!({"generation": endpoint.generation, "running": version.is_some(), "version": version})
             }
@@ -495,6 +521,22 @@ mod tests {
         for status in ["complete", "failed", "expired", "unknown"] {
             assert!(!oauth_pending(&json!({"data": {"status": status}})));
         }
+    }
+
+    #[tokio::test]
+    async fn published_health_is_shared_and_removed_with_generation() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let proxy = OpenCodeProxy::published(directory.path().to_path_buf()).unwrap();
+        let generation = "00000000-0000-0000-0000-000000000001";
+        let path = proxy.publish(12345, "test-password", generation, "native-version").unwrap();
+        let endpoint = proxy.endpoint(Some(generation)).unwrap();
+        assert_eq!(proxy.observed_version(&endpoint).await.as_deref(), Some("native-version"));
+        let snapshot = proxy.snapshot().await.unwrap();
+        assert_eq!(snapshot["instances"][0]["version"], "native-version");
+        proxy.unpublish(generation, &path);
+        assert!(proxy.endpoint(Some(generation)).is_none());
+        assert!(!proxy.health.lock().unwrap().contains_key(generation));
     }
 
     #[test]
