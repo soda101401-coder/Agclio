@@ -450,10 +450,9 @@ An interactive timeline of every release of AntiGem. Changes are organized by ve
 ---
 
 ## 25. About & Info (`ABOUT`)
-*Subtitle: "App version, package details, and bridge export"*
+*App version and package details*
 - **App Branding & Version**: Displays the current version number and Git commit hash.
 - **Check for Updates**: Queries GitHub releases for new APK versions.
-- **Export Bridge Binary**: Exports the `agy_ide_bridge` binary directly into your phone's public `Downloads` directory so you can easily copy it to an external server or PC.
 - **System Information**: Displays device architecture (e.g. `aarch64`), Android API level, and package details.
 
 

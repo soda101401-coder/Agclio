@@ -75,7 +75,7 @@ When using **Server** or **SSH tunnel** mode, AntiGem manages the remote server 
 
 ### Advanced Server Binary Paths:
 Tapping **"Show"** under **Advanced (server paths and ports)** exposes:
-- **Bridge binary on the server**: Path to `agy_ide_bridge` on the server.
+- **Bridge binary on the server**: Path to the Linux `agclio-local-bridge` executable on the server (default `~/.antigem/agclio-local-bridge`). Install the matching `agclio-runtime-core` in the same directory. Use the Linux server artifacts for the app's revision, not the Android APK binaries.
 - **agy binary on the server**: Path to the `agy` CLI executable.
 - **claude binary on the server**: Path to `claude` CLI.
 - **opencode binary on the server**: Path to `opencode` CLI.

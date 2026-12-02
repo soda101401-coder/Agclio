@@ -160,7 +160,7 @@
     <string name="main_ui_the_antigravity_hub_is_starting">"Antigravity hub 正在启动。"</string>
     <string name="main_ui_the_antigravity_hub_is_stopped">"Antigravity hub 已停止。"</string>
     <string name="main_ui_the_claude_cli_is_not_installed_on">"此设备尚未安装 claude CLI。"</string>
-    <string name="main_ui_the_ide_bridge_is_version_but_this">"%1$s IDE 桥接服务的版本为 %2$s，当前应用版本为 %3$s。\n\n请更新桥接服务。新版应用的部分功能可能无法在旧版桥接服务上运行。\n\n使用当前应用版本的源码构建桥接程序（agy_ide_bridge），将其复制到服务器上的 %4$s，执行 chmod +x 后点按「重启服务器」。详细步骤请参阅 docs/remote-server.md 的 Updating 一节。"</string>
+    <string name="main_ui_the_ide_bridge_is_version_but_this">"%1$s IDE 桥接服务的版本为 %2$s，当前应用版本为 %3$s。\n\n请更新桥接服务。新版应用的部分功能可能无法在旧版桥接服务上运行。\n\n在服务器安装与当前应用版本对应的 Linux Rust 程序（agclio-local-bridge 和 agclio-runtime-core）。将桥接程序路径设为 %4$s，运行时核心与桥接程序放在同一目录，赋予两者执行权限后点按「重启服务器」。详细步骤请参阅 docs/remote-server.md 的 Updating 一节。"</string>
     <string name="main_ui_the_ide_bridge_is_version_but_this_2">"%1$s IDE 桥接服务的版本为 %2$s，当前应用版本为 %3$s。\n\n桥接服务随应用一起更新。点按「重启服务器」，以启动应用自带的桥接服务。如果版本仍不一致，请重新安装应用。"</string>
     <string name="main_ui_the_ide_bridge_is_version_newer_than">"%1$s IDE 桥接服务版本为 %2$s，高于当前应用版本（%3$s）。请更新应用，使两者版本一致。"</string>
     <string name="main_ui_the_local_server_is_not_running">"本地服务器未运行。"</string>
