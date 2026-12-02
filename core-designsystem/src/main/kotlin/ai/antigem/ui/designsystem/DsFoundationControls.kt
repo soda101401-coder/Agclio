@@ -5,6 +5,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
@@ -579,4 +581,35 @@ fun DsAnimatedSelectionCheck(selected: Boolean, enabled: Boolean = true) {
         enter = AppMotion.Transitions.selectionEnter(reduced),
         exit = AppMotion.Transitions.selectionExit(reduced)
     ) { DsSelectionCheck(enabled) }
+}
+
+/** Two established choice treatments; both share selection geometry and border policy. */
+enum class DsChoiceSurfaceKind { QUESTION, PICKER }
+
+@Composable
+fun DsChoiceSurface(
+    selected: Boolean,
+    onClick: () -> Unit,
+    kind: DsChoiceSurfaceKind,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val question = kind == DsChoiceSurfaceKind.QUESTION
+    val dark = isAppInDarkTheme()
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        color = if (selected) dsSoftSelectedFill() else if (question) Color.Transparent else dsGroupedCardColor(),
+        border = BorderStroke(
+            width = if (selected) AntiGemDesign.borders.thin else AntiGemDesign.borders.hairline,
+            color = if (selected) colors.onSurface.copy(alpha = if (question) 0.22f else 0.2f)
+            else colors.outlineVariant.copy(alpha = if (question) 0.5f else if (dark) 0.55f else 0.25f)
+        ),
+        shadowElevation = if (question || dark || selected) 0.dp else 0.5.dp,
+        content = content
+    )
 }

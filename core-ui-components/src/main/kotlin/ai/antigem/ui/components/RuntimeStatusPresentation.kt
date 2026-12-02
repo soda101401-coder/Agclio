@@ -16,12 +16,7 @@ data class RuntimeStatusVisual(
     val tone: DsStatusTone
 )
 
-fun LocalServerStatus.toDsStatusTone(): DsStatusTone = when (this) {
-    is LocalServerStatus.Running -> DsStatusTone.SUCCESS
-    is LocalServerStatus.Starting, is LocalServerStatus.Stopping -> DsStatusTone.WARNING
-    is LocalServerStatus.Error -> DsStatusTone.DANGER
-    is LocalServerStatus.Idle, is LocalServerStatus.Stopped -> DsStatusTone.NEUTRAL
-}
+fun LocalServerStatus.toDsStatusTone(): DsStatusTone = toVisualStatus().tone
 
 fun LocalServerStatus.toVisualStatus(): RuntimeStatusVisual = when (this) {
     is LocalServerStatus.Running -> RuntimeStatusVisual(R.string.runtime_host_running, DsStatusTone.SUCCESS)
@@ -32,15 +27,7 @@ fun LocalServerStatus.toVisualStatus(): RuntimeStatusVisual = when (this) {
         RuntimeStatusVisual(R.string.workspace_runtime_not_connected, DsStatusTone.NEUTRAL)
 }
 
-fun RuntimeHostPhase.toDsStatusTone(): DsStatusTone = when (this) {
-    RuntimeHostPhase.RUNNING -> DsStatusTone.SUCCESS
-    RuntimeHostPhase.STARTING, RuntimeHostPhase.STOPPING -> DsStatusTone.WARNING
-    RuntimeHostPhase.FAILED, RuntimeHostPhase.NONZERO -> DsStatusTone.DANGER
-    RuntimeHostPhase.EXITED,
-    RuntimeHostPhase.CANCELLED,
-    RuntimeHostPhase.LOST,
-    RuntimeHostPhase.UNKNOWN -> DsStatusTone.NEUTRAL
-}
+fun RuntimeHostPhase.toDsStatusTone(): DsStatusTone = toVisualStatus().tone
 
 fun RuntimeHostPhase.toVisualStatus(): RuntimeStatusVisual = when (this) {
     RuntimeHostPhase.STARTING -> RuntimeStatusVisual(R.string.runtime_host_starting, DsStatusTone.WARNING)

@@ -11,7 +11,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,10 +26,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,11 +55,12 @@ import ai.antigem.ui.components.formatSelectionsSummary
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsChoiceSurface
+import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsHighContrastFill
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
 
 /** A question an agent is waiting on (Claude's AskUserQuestion, Antigravity's ask-choice step). */
 class PendingQuestion(val agent: AgentKind, val toolCall: ToolCall, val messageId: String)
@@ -286,18 +283,11 @@ internal fun QuestionnaireRequestPanel(
 
 @Composable
 fun QuestionOptionCard(label: String, description: String?, selected: Boolean, multi: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(AntiGemDesign.radii.md)
-    Surface(
+    DsChoiceSurface(
+        selected = selected,
         onClick = onClick,
         enabled = enabled,
-        shape = shape,
-        color = if (selected) dsSoftSelectedFill() else Color.Transparent,
-        border = BorderStroke(
-            if (selected) 1.dp else AntiGemDesign.borders.hairline,
-            if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        ),
-        modifier = Modifier.fillMaxWidth()
+        kind = DsChoiceSurfaceKind.QUESTION
     ) {
         Row(Modifier.heightIn(min = AntiGemDesign.sizes.touchTarget).padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             if (multi) {

@@ -60,6 +60,14 @@ class RuntimeStatusPresentationTest {
     }
 
     @Test
+    fun fullVisualStatusAndToneHaveOneMapping() {
+        val serverStates = listOf(LocalServerStatus.Idle, LocalServerStatus.Starting, LocalServerStatus.Running,
+            LocalServerStatus.Stopping, LocalServerStatus.Stopped, LocalServerStatus.Error("test"))
+        serverStates.forEach { assertEquals(it.toVisualStatus().tone, it.toDsStatusTone()) }
+        RuntimeHostPhase.entries.forEach { assertEquals(it.toVisualStatus().tone, it.toDsStatusTone()) }
+    }
+
+    @Test
     fun workspaceRuntimeDotReflectsCombinedTruthStreams() {
         assertEquals(DsStatusTone.NEUTRAL, workspaceRuntimeTone(null, LocalServerStatus.Running, true))
         assertEquals(DsStatusTone.DANGER, workspaceRuntimeTone("app:termux", LocalServerStatus.Error("err"), true))

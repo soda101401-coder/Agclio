@@ -3,7 +3,6 @@ package ai.antigem.ui.claude
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,11 +35,10 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.agents.AgentSheetHeader
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.designsystem.DsChoiceSurface
+import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 
 /** Color of a permission mode (chip, picker icon). */
 @Composable
@@ -89,18 +86,10 @@ fun PickerOption(
     icon: ImageVector? = null,
     leading: (@Composable () -> Unit)? = null
 ) {
-    val isDark = isAppInDarkTheme()
-    Surface(
+    DsChoiceSurface(
+        selected = selected,
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) dsSoftSelectedFill() else dsGroupedCardColor(),
-        border = BorderStroke(
-            width = if (selected) 1.dp else AntiGemDesign.borders.hairline,
-            color = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.25f)
-        ),
-        shadowElevation = if (isDark || selected) 0.dp else 0.5.dp,
-        modifier = Modifier.fillMaxWidth()
+        kind = DsChoiceSurfaceKind.PICKER
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(DsRoundedIcons.settingsSize), contentAlignment = Alignment.Center) {
