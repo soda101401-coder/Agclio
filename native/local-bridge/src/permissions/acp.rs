@@ -1,11 +1,9 @@
-//! ACP permission management: per-provider quick mode catalogs and launch/restore
+//! ACP native launch/restore
 //! permission overrides (AGY `--dangerously-skip-permissions`, OpenCode `OPENCODE_PERMISSION`,
 //! Codex `agent-full-access`).
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-
-use super::PermissionOption;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,67 +17,6 @@ pub(crate) struct AcpLaunchRequest {
     pub(crate) opencode_mode: Option<String>,
     #[serde(default)]
     pub(crate) codex_mode: Option<String>,
-}
-
-pub(crate) fn shortcut_mapping(source: &str) -> &'static [(&'static str, &'static str)] {
-    match source {
-        "acp:agy" => &[
-            ("agy-auto-approve", "auto"),
-            ("agy-ask", "manual"),
-            ("default", "manual"),
-            ("accept-edits", "edit"),
-            ("auto", "smart"),
-            ("plan", "plan"),
-        ],
-        "acp:claude" => &[
-            ("default", "manual"),
-            ("acceptEdits", "edit"),
-            ("auto", "smart"),
-            ("plan", "plan"),
-        ],
-        "acp:codex" => &[("agent-full-access", "full_access")],
-        _ => &[],
-    }
-}
-
-pub(crate) fn resolve_catalog(
-    source: &str,
-    ids: &[String],
-    current_mode: Option<&str>,
-) -> (Vec<PermissionOption>, Vec<PermissionOption>) {
-    let shortcuts: Vec<PermissionOption> = shortcut_mapping(source)
-        .iter()
-        .filter(|(id, _)| ids.iter().any(|candidate| candidate.as_str() == *id))
-        .map(|(id, kind)| PermissionOption {
-            id: (*id).to_owned(),
-            kind: (*kind).to_owned(),
-            selected: current_mode == Some(*id),
-            supported: true,
-            approval_policy: None,
-            file_access_scope: None,
-            unadapted_reason: None,
-        })
-        .collect();
-    let options: Vec<PermissionOption> = ids
-        .iter()
-        .map(|id| {
-            let kind = shortcut_mapping(source)
-                .iter()
-                .find(|(mapped_id, _)| *mapped_id == id.as_str())
-                .map(|(_, kind)| (*kind).to_owned())
-                .unwrap_or_else(|| "custom".to_owned());
-            PermissionOption {
-                id: id.clone(),
-                kind,
-                selected: current_mode == Some(id.as_str()),
-                supported: true,
-                approval_policy: None,
-                file_access_scope: None,
-                unadapted_reason: None,
-            }
-        })
-        .collect();
-    (shortcuts, options)
 }
 
 /// Compute ACP launch permission flags/env and session restore mode from Rust.
