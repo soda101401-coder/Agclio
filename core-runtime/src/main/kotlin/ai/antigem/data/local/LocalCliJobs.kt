@@ -218,15 +218,17 @@ object LocalCliJobs {
         try {
             RuntimeEnvironments.withUse(requireRuntime(context, origin)) {
                 val downloadTarget = requireTarget(context, origin)
-                val v = SharedTools.installPortableCli(context, agent, downloadTarget, reuseInstalled = action == "install") { line ->
+                val release = SharedTools.installPortableCli(context, agent, downloadTarget, reuseInstalled = action == "install") { line ->
                     append(key, line)
                 }
+                val v = release.first.name
                 synchronized(lock) {
                     _states.value = jobs + (key to jobs.getValue(key).copy(repositoryVersion = v))
                 }
                 append(key, "CLI $v saved in the app software repository.")
                 val envTarget = downloadTarget
-                val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v, force = action == "update")
+                val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v,
+                    force = action == "update", preparedRelease = release)
                 append(key, imported.message)
                 check(imported.success) { imported.message }
                 synchronized(lock) {
