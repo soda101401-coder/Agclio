@@ -471,7 +471,10 @@ sealed interface RuntimeEnvironmentHealth {
 }
 
 object RuntimeEnvironments {
-    fun initialize(context: Context) = ChrootManager.init(context.applicationContext)
+    fun initialize(context: Context) {
+        ChrootManager.init(context.applicationContext)
+        LinuxEnvironmentManager.observeSelectedNetwork(context)
+    }
 
     fun onAppExit(context: Context) {
         // UI exit releases only this process's connection and legacy executions.
