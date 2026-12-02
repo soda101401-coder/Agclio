@@ -134,9 +134,13 @@ fun ChatScreen(
     // a Claude Code subagent's transcript: it can only be read
     val isReadOnlyChat = currentConv?.readOnly == true
     // subagents of the chat on screen (and theirs), newest first: the agents chip of the Claude strip
-    val chatSubagents = remember(conversations, currentConv?.id) {
-        val root = currentConv?.id
-        if (root == null) emptyList() else {
+    val subagentRoot = currentConv?.takeIf {
+        !it.paseo && it.acpProvider == null && it.siwcAccountId == null &&
+            (it.agent == ai.antigem.domain.model.AgentKind.CLAUDE || it.agent == ai.antigem.domain.model.AgentKind.OPENCODE)
+    }?.id
+    val chatSubagents = if (subagentRoot == null) emptyList() else remember(conversations, subagentRoot) {
+        val root = subagentRoot
+        run {
             val byParent = conversations.filter { it.parentConversationId != null }.groupBy { it.parentConversationId }
             val seen = HashSet<String>()
             val out = ArrayList<ai.antigem.domain.model.Conversation>()
@@ -285,7 +289,7 @@ fun ChatScreen(
     val isActivelyRunning by viewModel.isCurrentChatActivelyRunning.collectAsStateWithLifecycle()
     val isBackgroundActive by viewModel.isCurrentChatBackgroundActive.collectAsStateWithLifecycle()
     val quotaSummary = if (isAgyChat) viewModel.quotaSummary.collectAsStateWithLifecycle().value else null
-    val preferredModelName by viewModel.preferredModelName.collectAsStateWithLifecycle()
+    val preferredModelName = if (isAgyChat) viewModel.preferredModelName.collectAsStateWithLifecycle().value else viewModel.preferredModelName.value
     val isLocalToolsEnabled by viewModel.isLocalToolsEnabled.collectAsStateWithLifecycle(initialValue = false)
     val isLocalToolsInstalled by viewModel.isLocalToolsInstalled.collectAsStateWithLifecycle(initialValue = false)
     val useSshTerminal by viewModel.useSshTerminal.collectAsStateWithLifecycle(initialValue = false)
@@ -909,14 +913,16 @@ fun ChatScreen(
         },
         projectId = currentConv?.cloudProjectId.orEmpty()
     )
-    val agySlashSnapshot by ai.antigem.data.remote.SlashCommandsCache.snapshot.collectAsStateWithLifecycle()
-    val allSlashCommands = agySlashSnapshot.items.takeIf { agySlashSnapshot.scope == agySlashScope }.orEmpty()
-    val agyAccountRevision by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-    LaunchedEffect(agySlashScope, isAgyChat, systemConnectionState.isHubOnline, agyAccountRevision.accountRevision, agyAccountRevision.generation) {
-        if (isAgyChat && systemConnectionState.isHubOnline) {
-            ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = agySlashScope)
+    val allSlashCommands = if (isAgyChat) {
+        val agySlashSnapshot by ai.antigem.data.remote.SlashCommandsCache.snapshot.collectAsStateWithLifecycle()
+        val agyAccountRevision by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
+        LaunchedEffect(agySlashScope, systemConnectionState.isHubOnline, agyAccountRevision.accountRevision, agyAccountRevision.generation) {
+            if (systemConnectionState.isHubOnline) {
+                ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = agySlashScope)
+            }
         }
-    }
+        agySlashSnapshot.items.takeIf { agySlashSnapshot.scope == agySlashScope }.orEmpty()
+    } else emptyList()
     val codexSlashCommands = if (isCodexChat) codexBackend.slashCommands.collectAsStateWithLifecycle().value else emptyList()
     val openCodeSlashCommands = if (isOpenCodeChat) openCodeBackend.slashCommands.collectAsStateWithLifecycle().value else emptyList()
     val paseoSlashCommands = if (isPaseoChat) viewModel.paseoBackend.slashCommands.collectAsStateWithLifecycle().value else emptyList()
