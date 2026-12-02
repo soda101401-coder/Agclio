@@ -1789,6 +1789,13 @@ class ClaudeChatBackend(
 
     /** Sends a control request and waits for its reply (null on timeout). Starts the process if needed. */
     private suspend fun request(body: ClaudeControlRequestBody, timeoutMs: Long = 30_000): ClaudeControlResponseInner? {
+        val owner = attachedId ?: return null
+        if (client.ownsRustChat(owner)) {
+            if (!processLive || socket == null) return null
+            return client.requestControl(owner, body, timeoutMs).getOrElse {
+                ClaudeControlResponseInner(subtype = "error", error = it.message)
+            }
+        }
         val id = "app_${UUID.randomUUID()}"
         val deferred = CompletableDeferred<ClaudeControlResponseInner>()
         replies[id] = deferred
