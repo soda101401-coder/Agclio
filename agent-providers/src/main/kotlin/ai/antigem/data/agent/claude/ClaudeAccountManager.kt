@@ -51,10 +51,7 @@ class ClaudeAccountManager(
             val cli = status.getOrNull()
             val state = when {
                 cli == null -> classify(status.exceptionOrNull() ?: IllegalStateException("Claude status unavailable"))
-                !cli.installed -> ClaudeStatus.NOT_INSTALLED
-                cli.auth == null && cli.auth_error != null -> ClaudeStatus.ERROR
-                cli.auth?.loggedIn == true -> ClaudeStatus.READY
-                else -> ClaudeStatus.SIGNED_OUT
+                else -> nativeState(cli)
             }
             _sessionAccount.value = SessionAccount(sessionId, runtimeId, state, cli,
                 previous?.usage?.takeIf { state == ClaudeStatus.READY && previous.status?.auth == cli?.auth },
@@ -95,12 +92,18 @@ class ClaudeAccountManager(
             checking && (failure != null || st == null) -> ClaudeStatus.CHECKING
             failure != null -> failure
             st == null -> ClaudeStatus.CHECKING
-            !st.installed -> ClaudeStatus.NOT_INSTALLED
-            st.auth == null && st.auth_error != null -> ClaudeStatus.ERROR
-            st.auth?.loggedIn == true -> ClaudeStatus.READY
-            else -> ClaudeStatus.SIGNED_OUT
+            else -> nativeState(st)
         }
     }.stateIn(scope, SharingStarted.Eagerly, ClaudeStatus.CHECKING)
+
+    private fun nativeState(status: ClaudeCliStatus): ClaudeStatus = when {
+        !status.success -> ClaudeStatus.ERROR
+        !status.installed -> ClaudeStatus.NOT_INSTALLED
+        status.auth?.loggedIn == true -> ClaudeStatus.READY
+        status.auth?.loggedIn == false -> ClaudeStatus.SIGNED_OUT
+        status.auth_error != null -> ClaudeStatus.ERROR
+        else -> ClaudeStatus.CHECKING
+    }
 
     private var pollJob: Job? = null
     private var statusJob: Job? = null
@@ -231,9 +234,14 @@ class ClaudeAccountManager(
             client.startLogin(method, runtime)
                 .onSuccess { resp ->
                     val st = resp.login
+                    if (origin != client.settingsScope()) {
+                        if (st != null) scope.launch { client.cancelLogin(st.login_id) }
+                        _isBusy.value = false
+                        return@onSuccess
+                    }
                     if (resp.success && st != null) {
                         _login.value = st
-                        pollLogin(st.login_id)
+                        pollLogin(st.login_id, origin)
                     } else {
                         _messages.tryEmit("登录无法启动：${resp.error ?: "unknown error"}")
                         _isBusy.value = false
@@ -282,12 +290,20 @@ class ClaudeAccountManager(
         }
     }
 
-    private fun pollLogin(id: String) {
+    private fun pollLogin(id: String, origin: String) {
         pollJob?.cancel()
         pollJob = scope.launch {
-            while (isActive) {
+            val deadline = android.os.SystemClock.elapsedRealtime() + 15 * 60_000L
+            while (isActive && _login.value?.login_id == id) {
                 delay(1500)
+                if (origin != client.settingsScope() || android.os.SystemClock.elapsedRealtime() >= deadline) {
+                    _login.value = null
+                    _isBusy.value = false
+                    client.cancelLogin(id)
+                    return@launch
+                }
                 val st = client.loginState(id).getOrNull()?.login ?: continue
+                if (_login.value?.login_id != id || origin != client.settingsScope()) continue
                 _login.value = st
                 when (st.state) {
                     "success" -> {
