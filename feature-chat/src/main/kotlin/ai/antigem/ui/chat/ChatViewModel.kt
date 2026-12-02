@@ -470,6 +470,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /**
      * Keeps the screen on while an agent is running.
      */
+    // Sidebar and background-work indicators depend on conversation summaries,
+    // not on the transcript deltas emitted by each ACP session.
+    private val acpConversationSummaries = acpBackend.sessions.map { sessions ->
+        sessions.values.map { session ->
+            val conversation = session.transcript.conversation
+            if (conversation.isRunning == session.busy) conversation else conversation.copy(isRunning = session.busy)
+        }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     private val nativeGenerationOrTaskActive = combine(
         agyBackend.isAnyGenerationOrTaskActive,
         claudeBackend.isCurrentChatActivelyRunning,
@@ -484,9 +493,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         agy || claudeTurn || claudeChats.any { it.isRunning } || openCodeOrCodex
     }
     val isAnyGenerationOrTaskActive: StateFlow<Boolean> = combine(
-        nativeGenerationOrTaskActive, paseoBackend.conversations, acpBackend.sessions, siwcProvider.conversations,
+        nativeGenerationOrTaskActive, paseoBackend.conversations, acpConversationSummaries, siwcProvider.conversations,
     ) { active, paseo, acp, siwc ->
-        active || paseo.any { it.isRunning } || acp.values.any { it.busy } || siwc.any { it.isRunning }
+        active || paseo.any { it.isRunning } || acp.any { it.isRunning } || siwc.any { it.isRunning }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /**
@@ -501,7 +510,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         combine(codexBackend.isCurrentChatActivelyRunning, codexBackend.conversations, ::Pair),
     ) { (agyChats, instances), (claudeTurn, current), claudeChats, (openCodeTurn, openCodeSessions), (codexTurn, codexSessions) ->
         fun names(titles: List<String>): String {
-            val shown = titles.map { "“${it.ifBlank { getApplication<Application>().getString(R.string.main_ui_untitled_chat) }.take(40)}”" }.take(2).joinToString(", ")
+            val shown = titles.take(2).joinToString(", ") { "“${it.ifBlank { getApplication<Application>().getString(R.string.main_ui_untitled_chat) }.take(40)}”" }
             return if (titles.size > 2) getApplication<Application>().getString(R.string.main_ui_and_more, shown, titles.size - 2) else shown
         }
         buildList {
@@ -528,9 +537,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val active = paseo.filter { it.isRunning }
             if (active.isEmpty()) reasons else reasons + "Paseo Agent 正在运行：${active.take(3).joinToString { it.title }}"
         }
-        .combine(acpBackend.sessions) { reasons, sessions ->
-            val active = sessions.values.filter { it.busy }
-            if (active.isEmpty()) reasons else reasons + "ACP Agent 正在运行：${active.take(3).joinToString { it.transcript.conversation.title }}"
+        .combine(acpConversationSummaries) { reasons, sessions ->
+            val active = sessions.filter { it.isRunning }
+            if (active.isEmpty()) reasons else reasons + "ACP Agent 正在运行：${active.take(3).joinToString { it.title }}"
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val isCurrentChatActivelyRunning = routed(agyBackend.isCurrentChatActivelyRunning, claudeBackend.isCurrentChatActivelyRunning, openCodeBackend.isCurrentChatActivelyRunning, codexBackend.isCurrentChatActivelyRunning, paseoBackend.isStreaming, siwc = siwcProvider.streaming, acpFallback = false, acp = { it.busy && !it.connecting })
@@ -1278,14 +1287,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** Every conversation of the enabled agents. */
     private val providerConversations = combine(_conversations, claudeBackend.conversations, openCodeBackend.conversations, codexBackend.conversations, enabledAgents) { agy, claude, openCode, codex, enabled ->
         // a disabled agent's chats stay on disk but are not listed
-        ((if (AgentKind.AGY in enabled) agy else emptyList()) + (if (AgentKind.CLAUDE in enabled) claude else emptyList()) +
-            (if (AgentKind.OPENCODE in enabled) openCode else emptyList()) + (if (AgentKind.CODEX in enabled) codex else emptyList()))
-    }
-    override val allConversations: StateFlow<List<Conversation>> = combine(providerConversations, paseoBackend.conversations, acpBackend.sessions, siwcProvider.conversations) { providers, paseo, acp, siwc ->
-        val acpConversations = acp.values.map { session ->
-            session.transcript.conversation.copy(isRunning = session.busy)
+        buildList {
+            if (AgentKind.AGY in enabled) addAll(agy)
+            if (AgentKind.CLAUDE in enabled) addAll(claude)
+            if (AgentKind.OPENCODE in enabled) addAll(openCode)
+            if (AgentKind.CODEX in enabled) addAll(codex)
         }
-        (providers + paseo + acpConversations + siwc).sortedByDescending { it.updatedAt }
+    }.distinctUntilChanged()
+    override val allConversations: StateFlow<List<Conversation>> = combine(providerConversations, paseoBackend.conversations, acpConversationSummaries, siwcProvider.conversations) { providers, paseo, acp, siwc ->
+        ArrayList<Conversation>(providers.size + paseo.size + acp.size + siwc.size).apply {
+            addAll(providers)
+            addAll(paseo)
+            addAll(acp)
+            addAll(siwc)
+            sortByDescending { it.updatedAt }
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val conversations: StateFlow<List<Conversation>> = allConversations
