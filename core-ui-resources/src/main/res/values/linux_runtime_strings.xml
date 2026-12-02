@@ -129,4 +129,9 @@
     <string name="linux_install_guide_logs">If installation fails, open the installation log to inspect the actual error before retrying.</string>
     <string name="linux_install_root_required">Root required</string>
     <string name="linux_install_chroot_description">Install or adopt a root-enabled Ubuntu chroot in its own setup page.</string>
+    <string name="linux_catalog_installed">Installed</string>
+    <string name="linux_catalog_available">Available to download</string>
+    <string name="linux_catalog_current">Current runtime</string>
+    <string name="linux_catalog_builtin">Built-in Termux</string>
+    <string name="linux_catalog_unsupported">ARM64 is required to install this distribution</string>
 </resources>
