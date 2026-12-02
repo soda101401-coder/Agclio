@@ -914,7 +914,6 @@ object SharedTools {
     private fun cliReleaseQuery(env: EnvironmentTarget, requestedVersion: String?): JSONObject =
         JSONObject().put("abi", env.abi).put("libc", env.libc.name.lowercase())
             .put("allowGlibcLoader", env.supportsGlibcLoader)
-            .put("preferredTargets", org.json.JSONArray(preferredTargetsFor(env.abi, env.libc, env.supportsGlibcLoader)))
             .put("version", requestedVersion)
 
     private fun copyDirectoryClean(sourceDir: File, destDir: File) {
