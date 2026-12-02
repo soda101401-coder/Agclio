@@ -166,6 +166,8 @@ internal fun TerminalSettingsScreen(
             }
         }
 
+        if (!remoteMode && !useSshTerminal) TerminalShellSettings()
+
         if (useSshTerminal && !remoteMode) {
             SettingsContentCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
@@ -350,5 +352,91 @@ internal fun TerminalSettingsScreen(
         }
 
         TerminalLauncherSettings(authPrefs, MaterialTheme.colorScheme.surface)
+    }
+}
+
+
+/** Only new local interactive terminals use this setting. */
+@Composable
+private fun TerminalShellSettings() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val shells = ai.antigem.data.local.TerminalShells
+    val installs by shells.installs.collectAsState()
+    val install = installs[runtime.id]
+    val busy = install?.running == true
+    var snapshot by remember(runtime.id) { mutableStateOf<ai.antigem.data.local.TerminalShells.Snapshot?>(null) }
+    var error by remember(runtime.id) { mutableStateOf<String?>(null) }
+    var saving by remember(runtime.id) { mutableStateOf(false) }
+    var refresh by remember(runtime.id) { mutableIntStateOf(0) }
+
+    if (!shells.supported(runtime)) return
+    LaunchedEffect(runtime.id, busy, refresh) {
+        try {
+            snapshot = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                shells.snapshot(context, runtime)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.message
+        }
+    }
+
+    SettingsContentCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.settings_terminal_default_shell), style = AntiGemDesign.typography.rowTitle)
+                Text("仅用于当前环境的新建交互式终端", style = AntiGemDesign.typography.rowSubtitle)
+            }
+            DsButton(text = stringResource(R.string.agent_sheet_ui_refresh), kind = DsButtonKind.TEXT,
+                enabled = !busy && !saving, onClick = { refresh++ })
+        }
+        val current = snapshot
+        if (current != null) {
+            ai.antigem.data.local.TerminalShells.Choice.entries.forEach { choice ->
+                val auto = choice == ai.antigem.data.local.TerminalShells.Choice.AUTO
+                val available = auto || choice in current.installed
+                val selected = current.selected == choice
+                DsHairlineDivider()
+                SettingsDetailRow(
+                    title = if (auto) stringResource(R.string.settings_terminal_shell_auto) else choice.title,
+                    description = if (auto) "使用环境原有默认值" else if (available) "已安装" else "未安装",
+                    value = if (selected) "当前" else null,
+                    showChevron = false,
+                    onClick = if (available && !selected && !busy && !saving) ({
+                        val target = runtime
+                        saving = true
+                        error = null
+                        scope.launch {
+                            try {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    shells.select(context, target, choice)
+                                }
+                                refresh++
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                error = failure.message
+                            } finally { saving = false }
+                        }
+                    }) else null,
+                    trailing = if (!available && current.canInstall &&
+                        choice != ai.antigem.data.local.TerminalShells.Choice.SH) ({
+                        DsButton(text = "安装", kind = DsButtonKind.TEXT, enabled = !busy && !saving,
+                            onClick = {
+                                error = if (shells.install(context, runtime, choice)) null
+                                    else "当前环境已有软件包任务，请稍后重试。"
+                            })
+                    }) else null
+                )
+            }
+        }
+        if (busy) Text(install?.message?.ifBlank { "正在安装 Shell…" } ?: "正在安装 Shell…",
+            style = AntiGemDesign.typography.rowSubtitle)
+        val failure = error ?: install?.takeIf { it.failed }?.message
+        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
     }
 }

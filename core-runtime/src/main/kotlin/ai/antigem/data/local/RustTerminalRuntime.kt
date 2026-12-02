@@ -206,9 +206,12 @@ internal object RustTerminalRuntime {
             val programArgs = if (restoring) {
                 listOf("attach-session", "-t", "=$target")
             } else {
-                listOf("new-session", "-d", "-s", target, "-c", base.cwd,
-                    ";", "set-option", "-s", "exit-empty", "on",
-                    ";", "attach-session", "-t", "=$target")
+                val shell = base.interactiveShell
+                val explicitShell = if (shell == null) emptyList() else
+                    listOf("-e", "SHELL=$shell", shell) + base.args.drop(1)
+                listOf("new-session", "-d", "-s", target, "-c", base.cwd) + explicitShell +
+                    listOf(";", "set-option", "-s", "exit-empty", "on",
+                        ";", "attach-session", "-t", "=$target")
             }
             listOf(tmux.first(), "tmux") + tmux.drop(1) + programArgs
         }

@@ -258,12 +258,12 @@ class LocalPtySession(
                 is RuntimeEnvironment.Native -> activeRuntime.plan(RuntimeLaunchRequest(
                     initialCommand?.let { listOf("/system/bin/sh", "-c", it) } ?: listOf("/system/bin/sh", "-i"),
                     workingDirectory, initialEnvironment))
-                is RuntimeEnvironment.IndependentLinux -> activeRuntime.plan(RuntimeLaunchRequest(
-                    initialCommand?.let { listOf("/bin/sh", "-c", it) } ?: activeRuntime.terminalArgv(),
-                    workingDirectory, initialEnvironment))
+                is RuntimeEnvironment.IndependentLinux -> activeRuntime.plan(
+                    initialCommand?.let { RuntimeLaunchRequest(listOf("/bin/sh", "-c", it), workingDirectory, initialEnvironment) }
+                        ?: activeRuntime.terminalRequest(workingDirectory, initialEnvironment))
                 else -> activeRuntime.ptyLaunch(
                     workingDirectory.takeIf { initialWorkingDir != null }, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows,
-                    environmentOverrides = initialEnvironment
+                    environmentOverrides = initialEnvironment, usePreferredShell = !restoringTerminal
                 )
             }
             val launch = executionId?.let {
@@ -1439,8 +1439,9 @@ object LocalTerminalManager {
                 } else workingDir?.let { RuntimeEnvironments.projectPathForRuntime(app, runtime, it) } ?: runtime.homePath
                 val lease = LinuxEnvironmentLease.use(app, runtime.distro)
                 try {
-                    val launch = runtime.plan(RuntimeLaunchRequest(
-                        command?.let { listOf("/bin/sh", "-c", it) } ?: runtime.terminalArgv(), cwd, environment))
+                    val launch = runtime.plan(
+                        command?.let { RuntimeLaunchRequest(listOf("/bin/sh", "-c", it), cwd, environment) }
+                            ?: runtime.terminalRequest(cwd, environment))
                     val executor = checkNotNull(runtime.executorSelection().executor).id
                     prepared = PreparedLinuxPty(runtime, cwd, launch, executor, lease)
                 } catch (failure: Throwable) {

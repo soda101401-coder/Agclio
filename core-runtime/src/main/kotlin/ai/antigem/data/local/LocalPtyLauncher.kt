@@ -10,7 +10,8 @@ internal data class LocalPtyLaunch(
     val executable: String,
     val cwd: String,
     val args: Array<String>,
-    val environment: Array<String>
+    val environment: Array<String>,
+    val interactiveShell: String? = null
 )
 
 internal fun RuntimeEnvironment.ptyLaunch(
@@ -20,10 +21,12 @@ internal fun RuntimeEnvironment.ptyLaunch(
     forceShell: String?,
     safeCols: Int,
     safeRows: Int,
-    environmentOverrides: Map<String, String> = emptyMap()
+    environmentOverrides: Map<String, String> = emptyMap(),
+    usePreferredShell: Boolean = true
 ): LocalPtyLaunch = when (this) {
     is RuntimeEnvironment.Termux -> termuxPtyLaunch(
-        workingDirectory, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, environmentOverrides
+        workingDirectory, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, environmentOverrides,
+        usePreferredShell
     )
     is RuntimeEnvironment.Ubuntu -> {
         val filesPath = context.filesDir.absolutePath
@@ -56,7 +59,8 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
     forceShell: String?,
     safeCols: Int,
     safeRows: Int,
-    environmentOverrides: Map<String, String>
+    environmentOverrides: Map<String, String>,
+    usePreferredShell: Boolean
 ): LocalPtyLaunch {
     val bin = LocalEnvironmentManager.getBinDir(context)
     val home = LocalEnvironmentManager.getHomeDir(context)
@@ -75,7 +79,9 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
 
     val shellCandidates = listOf("login", "bash", "zsh", "fish", "sh").map { File(bin, it) }
 
-    val configuredShell = forceShell?.takeIf { it.isNotBlank() }?.let { name ->
+    val preferred = if (usePreferredShell && initialCommand.isNullOrBlank() && forceShell.isNullOrBlank())
+        TerminalShells.selectedPath(context, this) else null
+    val configuredShell = (forceShell?.takeIf { it.isNotBlank() } ?: preferred)?.let { name ->
         val requested = File(name)
         val candidate = if (requested.isAbsolute) requested else File(bin, name)
         require(candidate.isFile && candidate.canExecute()) { "Requested Termux shell is unavailable: $name" }
@@ -117,8 +123,10 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
         } else {
             arrayOf(processName, "-c", initialCommand)
         }
+    } else if (preferred != null) {
+        arrayOf(processName, "-l")
     } else {
         arrayOf(processName)
     }
-    return LocalPtyLaunch(shellBinary, cwd, shellArgs, envList)
+    return LocalPtyLaunch(shellBinary, cwd, shellArgs, envList, preferred)
 }

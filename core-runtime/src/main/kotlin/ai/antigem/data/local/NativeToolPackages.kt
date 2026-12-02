@@ -19,7 +19,13 @@ internal object NativeToolPackages {
     private val supportedTools = setOf(SharedTool.GIT, SharedTool.NODE, SharedTool.PYTHON)
 
     internal fun supports(runtime: RuntimeEnvironment, tool: SharedTool): Boolean =
-        tool in supportedTools && runtime.isInstalled && when (runtime) {
+        tool in supportedTools && supportsRuntime(runtime)
+
+    internal fun supportsShell(runtime: RuntimeEnvironment): Boolean =
+        TerminalShells.supported(runtime) && supportsRuntime(runtime)
+
+    private fun supportsRuntime(runtime: RuntimeEnvironment): Boolean =
+        runtime.isInstalled && when (runtime) {
             is RuntimeEnvironment.Termux -> runtime.supportsStdio &&
                 runtime.capabilities.packageManager == "pkg" &&
                 File(LocalEnvironmentManager.getBinDir(runtime.context), "apt-get").canExecute()
@@ -194,8 +200,20 @@ internal object NativeToolPackages {
     }
 
     internal suspend fun install(context: Context, origin: RuntimeEnvironment, tool: SharedTool,
-        cachedOnly: Boolean, onLine: (String) -> Unit): String = withContext(Dispatchers.IO) {
+        cachedOnly: Boolean, onLine: (String) -> Unit): String {
         check(supports(origin, tool)) { "目标环境不支持原生软件包安装：" + origin.id }
+        return installPackage(context, origin, tool, null, cachedOnly, onLine)
+    }
+
+    internal suspend fun installShell(context: Context, origin: RuntimeEnvironment, shell: TerminalShells.Choice,
+        onLine: (String) -> Unit): String {
+        check(supportsShell(origin) && shell in setOf(TerminalShells.Choice.BASH,
+            TerminalShells.Choice.ZSH, TerminalShells.Choice.FISH)) { "目标环境不支持 Shell 安装" }
+        return installPackage(context, origin, null, shell, false, onLine)
+    }
+
+    private suspend fun installPackage(context: Context, origin: RuntimeEnvironment, tool: SharedTool?,
+        shell: TerminalShells.Choice?, cachedOnly: Boolean, onLine: (String) -> Unit): String = withContext(Dispatchers.IO) {
         val runtime = origin
         val termux = runtime is RuntimeEnvironment.Termux
         val rootChroot = runtime as? RuntimeEnvironment.Ubuntu
@@ -203,9 +221,8 @@ internal object NativeToolPackages {
         val manager = if (termux) "apt" else runtime.capabilities.packageManager ?: error("目标环境没有原生包管理器")
         val nativePath = if (termux) "$prefix/bin:/system/bin" else "/usr/sbin:/usr/bin:/sbin:/bin"
         val nativeEnv = mapOf("PATH" to nativePath, "DEBIAN_FRONTEND" to "noninteractive")
-        val packageNames = packages(tool, manager, termux)
+        val packageNames = tool?.let { packages(it, manager, termux) } ?: listOf(checkNotNull(shell).command)
         val bin = if (termux) "$prefix/bin" else "/usr/bin"
-        val executable = "$bin/" + binaryName(tool, termux)
 
         suspend fun run(argv: List<String>, asRoot: Boolean = true,
             stdin: ((java.io.OutputStream) -> Unit)? = null): LocalCommandResult {
@@ -377,12 +394,14 @@ internal object NativeToolPackages {
                 }
                 else -> error("不支持的原生包管理器：$manager")
             }
+            val executable = if (tool != null) "$bin/" + binaryName(tool, termux)
+                else checkNotNull(TerminalShells.installedPath(runtime, checkNotNull(shell))) { "Shell 安装后未找到可执行文件" }
             val probe = checked(listOf(executable, "--version"), asRoot = false)
             check(probe.output.isNotBlank()) { "原生工具未返回版本" }
             if (tool == SharedTool.NODE) checked(listOf("$bin/npm", "--version"), asRoot = false)
             if (tool == SharedTool.PYTHON) checked(listOf(executable, "-m", "pip", "--version"), asRoot = false)
             val version = probe.output.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()
-            if (runtime is RuntimeEnvironment.IndependentLinux) {
+            if (runtime is RuntimeEnvironment.IndependentLinux && tool != null) {
                 // Only a successful native execution may supersede a portable projection.
                 recordGuestTool(LinuxEnvironmentManager.rootfs(context, runtime.distro), runtime.distro, tool, version)
             }

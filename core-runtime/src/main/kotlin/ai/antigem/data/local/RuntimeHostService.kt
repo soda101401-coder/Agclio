@@ -419,7 +419,7 @@ class RuntimeHostService : Service() {
                     val directory = cwd?.let { RuntimeEnvironments.projectPathForRuntime(this, runtime, it) }
                     runtime.ptyLaunch(directory, null, false, null, cols, rows)
                 }
-                is RuntimeEnvironment.IndependentLinux -> runtime.plan(RuntimeLaunchRequest(runtime.terminalArgv(),
+                is RuntimeEnvironment.IndependentLinux -> runtime.plan(runtime.terminalRequest(
                     cwd?.let { RuntimeEnvironments.projectPathForRuntime(this, runtime, it) } ?: runtime.homePath))
                 else -> AndroidHostRuntime.terminalLaunch(this, cwd)
             }

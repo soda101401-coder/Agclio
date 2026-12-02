@@ -305,6 +305,14 @@ sealed class RuntimeEnvironment {
         }
 
         internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateTools.isEmpty()) "-l" else "-i")
+
+        internal fun terminalRequest(cwd: String, environment: Map<String, String> = emptyMap()): RuntimeLaunchRequest {
+            val preferred = TerminalShells.selectedPath(context, this)
+            val defaults = terminalArgv()
+            val argv = if (preferred == null) defaults else listOf(preferred, defaults.last())
+            return RuntimeLaunchRequest(argv, cwd,
+                if (preferred == null) environment else environment + ("SHELL" to preferred))
+        }
         override val capabilities get(): RuntimeCapabilities {
             val available = isInstalled && LinuxSystemBindings.hardlinkMetadata(
                 LinuxEnvironmentManager.rootfs(context, distro)) == LinuxSystemBindings.HardlinkMetadata.CLEAR && when (preference) {
