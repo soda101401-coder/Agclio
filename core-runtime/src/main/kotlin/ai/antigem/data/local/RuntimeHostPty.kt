@@ -10,12 +10,19 @@ import kotlin.coroutines.coroutineContext
 /** Byte offsets, not characters. A gap is explicit; a truncated suffix is not a screen snapshot. */
 internal class RuntimeHostPtyHistory(private val capacity: Int = 256 * 1024) {
     init { require(capacity > 0) }
-    private val ring = ByteArray(capacity)
+    // Most terminals produce far less than the replay limit. Grow only as output arrives.
+    private var ring = ByteArray(0)
     private var end = 0L
     data class Chunk(val start: Long, val end: Long, val next: Long, val gap: Boolean, val bytes: ByteArray)
 
     @Synchronized fun append(bytes: ByteArray, count: Int) {
         require(count in 0..bytes.size)
+        val required = minOf(capacity.toLong(), end + count).toInt()
+        if (required > ring.size) {
+            val grown = maxOf(required.toLong(), ring.size.toLong() * 2, 4096L)
+                .coerceAtMost(capacity.toLong()).toInt()
+            ring = ring.copyOf(grown)
+        }
         val skip = (count - capacity).coerceAtLeast(0)
         var src = skip
         while (src < count) {

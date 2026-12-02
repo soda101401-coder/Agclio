@@ -20,6 +20,22 @@ class RuntimeHostPtyHistoryTest {
         assertArrayEquals(b, history.read(first.next).bytes)
     }
 
+    @Test fun growthPreservesOffsetsAndWraparound() {
+        val history = RuntimeHostPtyHistory(16 * 1024)
+        assertArrayEquals(byteArrayOf(), history.read(0).bytes)
+        val first = ByteArray(3000) { (it % 127).toByte() }
+        val second = ByteArray(5000) { ((it + 3) % 127).toByte() }
+        val third = ByteArray(12000) { ((it + 7) % 127).toByte() }
+        history.append(first, first.size)
+        history.append(second, second.size)
+        assertArrayEquals(first + second, history.read(0).bytes)
+        history.append(third, third.size)
+        val all = first + second + third
+        val offset = all.size - 16 * 1024
+        assertTrue(history.read(0).gap)
+        assertArrayEquals(all.copyOfRange(offset, all.size), history.read(offset.toLong()).bytes)
+    }
+
     @Test fun gapDoesNotPretendToRestoreAnsiState() {
         val history = RuntimeHostPtyHistory(4)
         history.append(byteArrayOf(1, 2, 3, 4, 5, 6), 6)

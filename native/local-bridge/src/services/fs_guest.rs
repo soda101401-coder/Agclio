@@ -214,7 +214,7 @@ async fn read_home(state:FsState,op:String,q:GuestQuery,headers:HeaderMap,termux
             Ok(match op.as_str() {
                 "ide-tree"=>super::fs::file_tree_under(root,&actual,displayed,q.depth.unwrap_or(2),true),
                 "ide-search"=>super::fs::content_search_under(root,&actual,displayed,&q.query,q.limit.unwrap_or(100)),
-                _=>super::fs::file_read_under(root,&actual,true),
+                _=>super::fs::file_read_under(root,&actual,true,&headers),
             })
         })).await;
         return match result {

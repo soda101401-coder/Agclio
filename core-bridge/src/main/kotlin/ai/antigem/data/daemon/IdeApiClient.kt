@@ -353,7 +353,7 @@ object IdeApiClient {
         return list
     }
 
-    suspend fun readFileDetailed(path: String): FileReadResult? {
+    suspend fun readFileDetailed(path: String, knownHash: String? = null): FileReadResult? {
         val tab = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }
         val marker = tab?.homeMarker ?: ideHomeMarker(listOf(path))
         val editorScope = tab?.editorScope ?: ai.antigem.data.local.RustPublicServices.editorConnectionScope()
@@ -361,6 +361,7 @@ object IdeApiClient {
         try {
             val url = "$baseUrl/api/file/read?path=${java.net.URLEncoder.encode(path, "UTF-8")}"
             val request = Request.Builder().url(url).apply {
+                if (!knownHash.isNullOrBlank()) header("If-None-Match", "\"$knownHash\"")
                 if (marker != null) header("X-Agclio-Home-Mutation", marker)
                 tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
                     ai.antigem.data.local.RustPublicServices.EditorRequest(editorScope))

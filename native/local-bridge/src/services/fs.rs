@@ -193,15 +193,15 @@ pub struct FileReadQuery {
     pub android_compat: bool,
 }
 
-pub async fn file_read(State(state): State<FsState>, Query(q): Query<FileReadQuery>) -> Response {
+pub async fn file_read(State(state): State<FsState>, Query(q): Query<FileReadQuery>, headers: HeaderMap) -> Response {
     let path = match state.resolve_project_path(q.project.as_deref(), &q.path) {
         Ok(path) => path,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
     };
-    file_read_under(&state.projects_dir, &path, q.android_compat)
+    file_read_under(&state.projects_dir, &path, q.android_compat, &headers)
 }
 
-pub(super) fn file_read_under(root: &Path, path: &Path, android_compat: bool) -> Response {
+pub(super) fn file_read_under(root: &Path, path: &Path, android_compat: bool, headers: &HeaderMap) -> Response {
     let read = super::fs_stream::open_regular(root, path).and_then(|file| {
         let mut bytes = Vec::new();
         file.take((16 << 20) + 1).read_to_end(&mut bytes)?;
@@ -224,7 +224,14 @@ pub(super) fn file_read_under(root: &Path, path: &Path, android_compat: bool) ->
                     .header(header::CONTENT_TYPE, if category == "text" {"text/plain; charset=utf-8"} else {mime})
                     .header("X-File-Category", category).header("X-File-Mime", mime);
                 if category == "text" {
-                    response = response.header("X-Agclio-Text-Sha256", digest(&bytes));
+                    let hash = digest(&bytes);
+                    let etag = format!("\"{hash}\"");
+                    if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(etag.as_str()) {
+                        return Response::builder().status(StatusCode::NOT_MODIFIED)
+                            .header(header::ETAG, etag).header("X-Agclio-Text-Sha256", hash)
+                            .body(Body::empty()).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+                    }
+                    response = response.header(header::ETAG, etag).header("X-Agclio-Text-Sha256", hash);
                 }
                 return response.body(Body::from(bytes)).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
             }
@@ -1059,10 +1066,28 @@ mod editor_tests {
         let file = root.join("bom.txt");
         let original = b"\xef\xbb\xbfhello\n";
         fs::write(&file, original).unwrap();
-        let response = file_read_under(&root, &file, true);
+        let response = file_read_under(&root, &file, true, &HeaderMap::new());
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["X-Agclio-Text-Sha256"].to_str().unwrap(), digest(original));
         assert_eq!(&to_bytes(response.into_body(), 1024).await.unwrap()[..], original);
+    }
+
+    #[tokio::test]
+    async fn editor_conditional_read_uses_exact_bytes_and_returns_changed_content() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("text.txt");
+        fs::write(&file, b"first").unwrap();
+        let response = file_read_under(&root, &file, true, &HeaderMap::new());
+        let mut headers = HeaderMap::new();
+        headers.insert(header::IF_NONE_MATCH, response.headers()[header::ETAG].clone());
+        let unchanged = file_read_under(&root, &file, true, &headers);
+        assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
+        assert!(to_bytes(unchanged.into_body(), 1024).await.unwrap().is_empty());
+        fs::write(&file, b"other").unwrap();
+        let changed = file_read_under(&root, &file, true, &headers);
+        assert_eq!(changed.status(), StatusCode::OK);
+        assert_eq!(&to_bytes(changed.into_body(), 1024).await.unwrap()[..], b"other");
     }
 
     #[tokio::test]
@@ -1108,7 +1133,7 @@ mod editor_tests {
         assert_eq!(response.status(), StatusCode::OK);
         let response = file_read(State(state), Query(FileReadQuery {
             project: None, path: file.to_string_lossy().into_owned(), android_compat: true,
-        })).await;
+        }), HeaderMap::new()).await;
         assert_eq!(response.headers()["X-File-Category"], "text");
         assert_eq!(&to_bytes(response.into_body(), 1024).await.unwrap()[..], b"new");
     }

@@ -303,7 +303,7 @@ fun IdeScreen(
                 val currentTab = IdeDaemonManager.openTabs.value.find { it.path == activeTabPath }
                 if (currentTab != null && !currentTab.isDiff && !currentTab.isExternal &&
                     currentTab.editorScope != null) {
-                    val disk = IdeApiClient.readFileDetailed(currentTab.path)
+                    val disk = IdeApiClient.readFileDetailed(currentTab.path, currentTab.originalHash)
                     val latest = IdeDaemonManager.openTabs.value.find { it.path == currentTab.path }
                     if (disk != null && disk.category == "text" && latest != null &&
                         latest.editorScope == currentTab.editorScope && latest.homeMarker == currentTab.homeMarker &&
