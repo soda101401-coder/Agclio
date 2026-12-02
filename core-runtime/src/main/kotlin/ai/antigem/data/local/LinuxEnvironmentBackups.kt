@@ -223,6 +223,7 @@ object LinuxEnvironmentBackups {
 
     suspend fun create(context: Context, distro: LinuxTerminalRuntime,
         progress: (Progress) -> Unit): Info = exclusive(context) { app, check ->
+        LinuxEnvironmentLease.recoverTickets(app, distro)
         LinuxEnvironmentLease.maintenance(app, distro).use {
             require(!LinuxMaintenanceTransaction.pending(app, distro)) { "Recover interrupted maintenance first" }
             val image = requireNotNull(LinuxEnvironmentManager.installedImage(app, distro)) { "No valid installed image" }
