@@ -55,7 +55,6 @@ import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsProgress
-import ai.antigem.ui.designsystem.DsStatusTone
 import java.util.Locale
 
 private fun formatBlockDuration(ms: Long): String = when {
@@ -154,7 +153,7 @@ fun PlanProgressCard(
     ) {
         if (total > 0) {
             DsProgress(progress = (done.toFloat() / total).coerceIn(0f, 1f),
-                tone = if (done == total) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL)
+                color = chatContentColors().success)
             block.steps.forEach { step ->
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                     ExecutionStateGlyph(step.executionState)
