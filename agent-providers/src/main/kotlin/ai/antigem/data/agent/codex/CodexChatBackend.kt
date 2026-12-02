@@ -465,6 +465,7 @@ class CodexChatBackend(
     /** Selection changes reset only settings state; active threads retain their bindings. */
     fun onDefaultRuntimeChanged() {
         cliObserver.refresh()
+        limitsJob?.cancel(); limitsJob = null
         _account.value = null
         _rateLimits.value = null
         _status.value = null
@@ -546,6 +547,11 @@ class CodexChatBackend(
             }
             return
         }
+        refreshAccountOn(binding, origin, ignoreTransientFailure)
+    }
+
+    private suspend fun refreshAccountOn(binding: RustCodexRuntime.Binding?, origin: String,
+        ignoreTransientFailure: Boolean = false) {
         fun current() = origin == defaultAccountScope() && controlsDefault(binding)
         if (!current()) return
         client.rpc("account/read", buildJsonObject { put("refreshToken", false) }, binding = binding)
@@ -577,11 +583,13 @@ class CodexChatBackend(
     private var limitsJob: Job? = null
 
     /** Reads the usage limits again shortly (a burst of finished turns asks once). */
-    private fun refreshRateLimitsSoon() {
+    private fun refreshRateLimitsSoon(binding: RustCodexRuntime.Binding?) {
         if (limitsJob?.isActive == true) return
+        val origin = defaultAccountScope()
+        val account = _account.value
         limitsJob = backendScope.launch {
             delay(1_500)
-            refreshRateLimits()
+            refreshRateLimitsOn(binding, origin, account)
         }
     }
 
@@ -741,12 +749,14 @@ class CodexChatBackend(
 
     private fun finishSuccessfulLogin(binding: RustCodexRuntime.Binding?) {
         _toasts.tryEmit("已登录 Codex")
+        val origin = defaultAccountScope()
         backendScope.launch {
-            if (controlsDefault(binding)) {
-                refreshAccount()
-                refreshModels()
+            if (origin == defaultAccountScope() && controlsDefault(binding)) {
+                refreshAccountOn(binding, origin)
+                if (origin == defaultAccountScope() && controlsDefault(binding)) refreshModels()
             }
-            refreshThreads()
+            if (binding != null) refreshThreads(binding)
+            else if (origin == defaultAccountScope() && controlsDefault(null)) refreshThreads()
         }
     }
 
@@ -759,7 +769,7 @@ class CodexChatBackend(
                 if (origin != defaultAccountScope() || !controlsDefault(binding)) return@launch
                 client.rpc("account/logout", binding = binding)
                     .onSuccess {
-                        if (origin == defaultAccountScope() && controlsDefault(binding)) refreshAccount()
+                        if (origin == defaultAccountScope() && controlsDefault(binding)) refreshAccountOn(binding, origin)
                     }
                     .onFailure { _toasts.tryEmit("无法退出登录：${it.message}") }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -3469,7 +3479,11 @@ class CodexChatBackend(
                 }
             }
             "account/updated" -> {
-                if (controlsDefault(binding)) backendScope.launch { refreshAccount() }
+                if (controlsDefault(binding)) {
+                    val origin = defaultAccountScope()
+                    _rateLimits.value = null
+                    backendScope.launch { refreshAccountOn(binding, origin) }
+                }
                 val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id
                 if (!controlsDefault(binding) && id != null && binding != null && nativeRuntimeId(id) == binding.runtime.id) {
                     backendScope.launch { refreshFocusedNativeAccount(id) }
@@ -3517,7 +3531,7 @@ class CodexChatBackend(
             requestTitleOnce(tid)
             onTurnFinished()
             // Native rate-limit events update the observed account. Only recover a missing snapshot.
-            if (controlsDefault(binding) && _rateLimits.value == null) refreshRateLimitsSoon()
+            if (controlsDefault(binding) && _rateLimits.value == null) refreshRateLimitsSoon(binding)
             // the stored chat is the reference (final items): load it again once the turn is over
             val id = tid
             backendScope.launch(worker) {
