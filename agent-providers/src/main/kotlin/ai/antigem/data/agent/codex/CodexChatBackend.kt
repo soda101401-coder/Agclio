@@ -331,7 +331,7 @@ class CodexChatBackend(
                 if (_state.value == CodexState.READY) refreshSkills()
             }
             while (isActive) {
-                refreshThreads()
+                refreshThreadsPeriodically()
                 delay(if (_state.value == CodexState.READY) 60_000 else 15_000)
                 if (_state.value != CodexState.READY &&
                     (!client.usesRustRuntime() || isFocusedDefaultChat() ||
@@ -398,6 +398,7 @@ class CodexChatBackend(
         refreshJob?.cancel(); refreshJob = null
         emitJob?.cancel(); emitJob = null
         historyRefreshQueue.cancel()
+        lastHistoryRead.clear()
         detach()
         _conversations.value = emptyList()
         _login.value = null
@@ -841,6 +842,27 @@ class CodexChatBackend(
     }
 
     private val historyLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    private val lastHistoryRead = java.util.concurrent.ConcurrentHashMap<String, Pair<RustCodexRuntime.Binding, Long>>()
+
+    private suspend fun refreshThreadsPeriodically() = kotlinx.coroutines.coroutineScope {
+        if (!client.usesRustRuntime()) {
+            refreshThreads()
+            return@coroutineScope
+        }
+        val selected = ai.antigem.data.local.RuntimeEnvironments.current(application).id
+        val focused = store.currentConversation.value?.takeIf { isFocusedNativeChat(it) }?.id?.let(::nativeRuntimeId)
+        val runningOwners = _conversations.value.asSequence().filter { it.isRunning }
+            .mapNotNull { nativeRuntimeId(it.id) }.toSet()
+        val now = android.os.SystemClock.elapsedRealtime()
+        RustCodexRuntime.activeBindings(application).forEach { binding ->
+            val id = binding.runtime.id
+            val previous = lastHistoryRead[id]
+            val interval = if (id == selected || id == focused || id in runningOwners) 60_000L else 300_000L
+            if (previous == null || previous.first !== binding || now - previous.second >= interval) launch { refreshThreads(binding) }
+        }
+        Unit
+    }
+
     private fun historyKey(binding: RustCodexRuntime.Binding?) =
         binding?.runtime?.id ?: "remote:" + AuthPreferences.currentBridgeHttpUrl
 
@@ -896,6 +918,8 @@ class CodexChatBackend(
                     if (old.archived) !archiveComplete else !normalComplete)
             }
             publishConversations(retained + scoped)
+            if (binding != null) lastHistoryRead[binding.runtime.id] =
+                binding to android.os.SystemClock.elapsedRealtime()
         }
     }
 

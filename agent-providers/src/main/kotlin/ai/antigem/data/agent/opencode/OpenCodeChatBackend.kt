@@ -633,7 +633,7 @@ class OpenCodeChatBackend(
                         reload(id)
                     }
                 }
-                refreshSessions()
+                refreshSessionsPeriodically()
                 delay(if (_state.value == OpenCodeState.READY) 60_000 else 15_000)
                 if (_state.value != OpenCodeState.READY &&
                     (!client.usesRustRuntime() || isFocusedNativeChat())) refreshStatus()
@@ -727,6 +727,7 @@ class OpenCodeChatBackend(
         eventsJob?.cancel(); eventsJob = null
         refreshJob?.cancel(); refreshJob = null
         historyRefreshQueue.cancel()
+        lastHistoryRead.clear()
         emitJob?.cancel(); emitJob = null
         watchdogJob?.cancel(); watchdogJob = null
         connected = false
@@ -1130,6 +1131,28 @@ class OpenCodeChatBackend(
     }
 
     private val historyLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    private val lastHistoryRead = java.util.concurrent.ConcurrentHashMap<String, Pair<OpenCodeBridgeClient.McpLocation, Long>>()
+
+    private suspend fun refreshSessionsPeriodically() = kotlinx.coroutines.coroutineScope {
+        if (!client.usesRustRuntime()) {
+            refreshSessions()
+            return@coroutineScope
+        }
+        val selected = ai.antigem.data.local.RuntimeEnvironments.current(application).id
+        val focused = store.currentConversation.value?.takeIf { isFocusedNativeChat(it) }?.id?.let(client::sessionRuntimeId)
+        val runningOwners = _conversations.value.asSequence().filter { it.isRunning }
+            .mapNotNull { client.sessionRuntimeId(it.id) }.toSet()
+        val now = android.os.SystemClock.elapsedRealtime()
+        client.activeLocations().forEach { scope ->
+            val id = scope.runtimeId
+            val previous = lastHistoryRead[historyKey(scope)]
+            val interval = if (id == selected || id == focused || id in runningOwners) 60_000L else 300_000L
+            if (previous == null || !client.sameServer(previous.first, scope) || now - previous.second >= interval)
+                launch { refreshSessions(scope) }
+        }
+        Unit
+    }
+
     private val sessionListScopes = mutableMapOf<String?, OpenCodeBridgeClient.McpLocation>()
     private fun historyKey(scope: OpenCodeBridgeClient.McpLocation) =
         scope.runtimeId ?: "remote:" + scope.base
@@ -1174,6 +1197,8 @@ class OpenCodeChatBackend(
             created.addAll(listedIds)
             localConversations.keys.removeAll(listedIds)
             publishConversations(merged)
+            if (scope.native) lastHistoryRead[historyKey(scope)] =
+                scope to android.os.SystemClock.elapsedRealtime()
         }
     }
 
