@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.claude
 
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.chat.ChatErrorPresentation
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
@@ -20,7 +21,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
@@ -29,7 +29,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import kotlinx.serialization.json.put
 
 /**
  * Builds the chat feed of one Claude conversation from stream-json events (live) and transcript entries (history),
@@ -780,16 +779,11 @@ class ClaudeTranscript {
                     }
                 }
                 is Part.Error -> {
-                    val err = buildJsonObject {
-                        put("title", part.title)
-                        put("userMessage", part.message)
-                        put("shortError", part.message)
-                        put("fullError", "")
-                    }
-                    contentParts.add("<!-- error -->\n${ClaudeJson.encodeToString(err)}\n<!-- /error -->")
+                    val error = ChatErrorPresentation(part.title, part.message)
+                    contentParts.add(error.marker())
                     blocks += StructuredBlock.ErrorDetail(blockId, sequence = index,
                         title = part.title, userMessage = part.message, shortError = part.message,
-                        rawJson = ClaudeJson.encodeToString(err))
+                        rawJson = error.json)
                 }
             }
         }

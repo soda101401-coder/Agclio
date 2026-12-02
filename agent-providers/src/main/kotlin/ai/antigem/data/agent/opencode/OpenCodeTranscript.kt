@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.opencode
 
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.chat.ChatErrorPresentation
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
@@ -792,14 +793,8 @@ class OpenCodeTranscript(var sessionId: String = "") {
             }
             step.error?.let { e ->
                 val title = step.errorTitle ?: "OpenCode error"
-                val err = buildJsonObject {
-                    put("title", title)
-                    put("userMessage", e)
-                    put("shortError", e)
-                    put("fullError", "")
-                    if (step.errorAuth) put("action", "opencode_providers")
-                }
-                content.add("<!-- error -->\n${OpenCodeJson.encodeToString(JsonObject.serializer(), err)}\n<!-- /error -->")
+                val action = if (step.errorAuth) "opencode_providers" else null
+                content.add(ChatErrorPresentation(title, e, action = action).marker())
                 blocks.add(
                     StructuredBlock.ErrorDetail(
                         id = "err_${safeId(step.id)}",
@@ -810,7 +805,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                         title = title,
                         userMessage = e,
                         shortError = e,
-                        actionHint = if (step.errorAuth) "opencode_providers" else null
+                        actionHint = action
                     )
                 )
             }

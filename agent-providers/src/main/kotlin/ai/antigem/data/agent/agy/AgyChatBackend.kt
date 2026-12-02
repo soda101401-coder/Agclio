@@ -14,6 +14,7 @@ import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.domain.model.AiModel
+import ai.antigem.domain.chat.ChatErrorPresentation
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.Conversation
@@ -1693,10 +1694,10 @@ class AgyChatBackend(
             val msg = list[i]
             if (msg.role == MessageRole.ASSISTANT && msg.isStreaming) {
                 val newContent = if (msg.content.isBlank() && msg.toolCalls.isEmpty()) {
-                    formatStructuredErrorMessage(
+                    ChatErrorPresentation(
                         title = "Connection interrupted",
                         userMessage = "Connection to Antigravity daemon was interrupted."
-                    )
+                    ).marker()
                 } else {
                     msg.content
                 }
@@ -2346,12 +2347,11 @@ class AgyChatBackend(
                         val rawErr = startRes.exceptionOrNull()?.message ?: "Failed to start conversation on daemon"
                         val err = if (conv.isCloud) AgyCloud.friendlyError(rawErr) else rawErr
                         Log.e("ChatViewModel", "startCascade error: $rawErr")
-                        val formattedErr = formatStructuredErrorMessage(
+                        val formattedErr = ChatErrorPresentation(
                             title = if (conv.isCloud) "The cloud agent couldn't start"
                                 else if (err.contains("auth", ignoreCase = true)) "Authentication Required" else "Failed to Start Conversation",
-                            userMessage = err,
-                            shortError = err
-                        )
+                            userMessage = err
+                        ).marker()
                         if (queued) {
                             failQueued(err)
                             return@launch
@@ -2479,7 +2479,7 @@ class AgyChatBackend(
                     // a cloud chat: Google's limits (busy, daily VM time, chat limits) in plain words
                     val err = if (conv.isCloud) AgyCloud.friendlyError(rawErr) else rawErr
                     Log.e("ChatViewModel", "sendUserPrompt final error: $rawErr")
-                    val formattedErr = formatStructuredErrorMessage(
+                    val formattedErr = ChatErrorPresentation(
                         title = when {
                             conv.isCloud -> "Cloud agent"
                             err.contains("auth", ignoreCase = true) -> "Authentication Required"
@@ -2488,9 +2488,8 @@ class AgyChatBackend(
                             err.contains("connect", ignoreCase = true) || err.contains("network", ignoreCase = true) -> "Server Connection Error"
                             else -> "Message Delivery Error"
                         },
-                        userMessage = err,
-                        shortError = err
-                    )
+                        userMessage = err
+                    ).marker()
                     withContext(Dispatchers.Main) {
                         clearOptimisticSend()
                         _isServerOnline.value = false
@@ -2512,12 +2511,13 @@ class AgyChatBackend(
                     failQueued(e.message ?: "未知错误")
                     return@launch
                 }
-                val formattedErr = formatStructuredErrorMessage(
+                val errorMessage = e.message ?: "未知错误"
+                val formattedErr = ChatErrorPresentation(
                     title = "执行失败",
-                    userMessage = e.message ?: "未知错误",
-                    shortError = e.message ?: "",
+                    userMessage = errorMessage,
+                    shortError = errorMessage,
                     fullError = e.stackTraceToString()
-                )
+                ).marker()
                 withContext(Dispatchers.Main) {
                     clearOptimisticSend()
                     _isServerOnline.value = false
@@ -2533,29 +2533,6 @@ class AgyChatBackend(
                     )
                 }
             }
-        }
-    }
-
-    private fun formatStructuredErrorMessage(
-        title: String,
-        userMessage: String,
-        shortError: String = "",
-        fullError: String = "",
-        errorCode: Int? = null,
-        errorId: String = ""
-    ): String {
-        return try {
-            val json = org.json.JSONObject().apply {
-                put("title", title)
-                put("userMessage", userMessage)
-                put("shortError", shortError.ifBlank { userMessage })
-                put("fullError", fullError)
-                if (errorCode != null) put("errorCode", errorCode)
-                if (errorId.isNotBlank()) put("errorId", errorId)
-            }.toString()
-            "<!-- error -->\n$json\n<!-- /error -->"
-        } catch (_: Exception) {
-            "<!-- error -->\n$title: $userMessage\n<!-- /error -->"
         }
     }
 

@@ -1458,13 +1458,15 @@ class TrajectoryEngine {
                                 }
                             }
                             is TurnBlock.ErrorNotice -> {
-                                val errJson = buildString {
-                                    append("{\"title\":\"${block.title}\",\"userMessage\":\"${block.userMessage}\",\"shortError\":\"${block.shortError}\",\"fullError\":\"${block.fullError}\"")
-                                    if (block.errorCode != null) append(",\"errorCode\":${block.errorCode}")
-                                    if (block.errorId.isNotBlank()) append(",\"errorId\":\"${block.errorId}\"")
-                                    append("}")
-                                }
-                                contentParts.add("<!-- error:${block.stepIndex} -->\n$errJson\n<!-- /error -->")
+                                val error = ChatErrorPresentation(
+                                    title = block.title,
+                                    userMessage = block.userMessage,
+                                    shortError = block.shortError,
+                                    fullError = block.fullError,
+                                    errorCode = block.errorCode,
+                                    errorId = block.errorId
+                                )
+                                contentParts.add(error.marker(block.stepIndex))
                                 structuredBlocks.add(
                                     StructuredBlock.ErrorDetail(
                                         id = "${aId}_err_${block.stepIndex}",

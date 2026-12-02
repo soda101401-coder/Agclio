@@ -7,6 +7,7 @@ import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.chat.ChatErrorPresentation
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
@@ -1463,14 +1464,7 @@ class CodexTranscript(var threadId: String = "") {
             }
         }
 
-        fun errorMarker(title: String, message: String, details: String?): String {
-            val err = buildJsonObject {
-                put("title", title)
-                put("userMessage", message)
-                put("shortError", message)
-                put("fullError", details.orEmpty())
-            }
-            return "<!-- error -->\n${CodexJson.encodeToString(JsonObject.serializer(), err)}\n<!-- /error -->"
-        }
+        fun errorMarker(title: String, message: String, details: String?): String =
+            ChatErrorPresentation(title, message, fullError = details.orEmpty()).marker()
     }
 }
