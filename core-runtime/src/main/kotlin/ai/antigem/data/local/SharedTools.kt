@@ -1050,6 +1050,44 @@ object SharedTools {
     /** Offline-first import from App Software Repository into the target environment's
      * native install directory (~/.local/bin and ~/.local/share/agclio/cli).
      * Never copies accounts, auth, HOME, config, or user data. */
+    /** The native worker owns the full guest install/update/select operation.
+     * The caller holds the environment's existing use lease. */
+    internal suspend fun deployGuestCli(
+        context: Context, toolId: String, env: EnvironmentTarget, requestedVersion: String?,
+        reuseInstalled: Boolean, onVersion: (String) -> Unit, onOutput: (String) -> Unit,
+    ): ImportOutcome {
+        val app = context.applicationContext
+        val distro = checkNotNull(env.distro)
+        val home = checkNotNull(hostHomeDir(app, env)).canonicalFile
+        val request = JSONObject().put("home", home.absolutePath)
+            .put("generation", java.util.UUID.randomUUID().toString())
+            .put("query", cliReleaseQuery(env, requestedVersion))
+            .put("reuseInstalled", reuseInstalled)
+            .put("preparationLock", LinuxPreparationGate.lockFile(app, distro).absolutePath)
+        val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), 3600,
+            onOutput = { line ->
+                when {
+                    line.startsWith("AGCLIO_CLI_VERSION ") -> onVersion(line.substringAfter(' '))
+                    !line.startsWith("AGCLIO_CLI_IMPORTED ") -> onOutput(line)
+                }
+            })
+        check(result.exitCode == 0) { result.output.takeLast(2048).ifBlank { "CLI 安装失败" } }
+        val payload = checkNotNull(result.output.lineSequence().lastOrNull {
+            it.startsWith("AGCLIO_CLI_IMPORTED ")
+        }?.substringAfter(' ')) { "CLI 未返回安装结果" }
+        return importedOutcome(toolId, env, home, JSONObject(payload))
+    }
+
+    private fun importedOutcome(toolId: String, env: EnvironmentTarget, home: File, imported: JSONObject): ImportOutcome {
+        val version = imported.getString("version")
+        val payload = imported.getString("payload")
+        val path = if (env.distro != null) "/root/$payload" else File(home, payload).absolutePath
+        val message = if (imported.getBoolean("reused")) "已复用 ${env.title} 中完整且未修改的 $toolId $version"
+            else "已导入 $toolId $version 到 ${env.title}"
+        return ImportOutcome(toolId, env.id, env.title, true, version = version,
+            message = message, executablePath = path)
+    }
+
     suspend fun importCliToEnvironment(
         context: Context,
         toolId: String,
@@ -1139,13 +1177,7 @@ object SharedTools {
             check(result.exitCode == 0) { result.output.ifBlank { "CLI 导入失败" } }
             val imported = JSONObject(result.output)
             if (imported.optBoolean("missing")) return missing()
-            val importedVersion = imported.getString("version")
-            val payload = imported.getString("payload")
-            val executablePath = if (env.distro != null) "/root/$payload" else File(canonicalHome, payload).absolutePath
-            val message = if (imported.getBoolean("reused")) "已复用 ${env.title} 中完整且未修改的 $toolId $importedVersion"
-                else "已导入 $toolId $importedVersion 到 ${env.title}"
-            return ImportOutcome(toolId, env.id, env.title, true, version = importedVersion,
-                message = message, executablePath = executablePath)
+            return importedOutcome(toolId, env, canonicalHome, imported)
         }
 
         return@withContext try {
