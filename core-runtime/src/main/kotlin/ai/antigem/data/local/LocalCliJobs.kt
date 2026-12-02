@@ -193,22 +193,9 @@ object LocalCliJobs {
             fun repositoryVersion(version: String) = synchronized(lock) {
                 _states.value = jobs + (key to jobs.getValue(key).copy(repositoryVersion = version))
             }
-            val imported = if (target.distro != null) {
-                SharedTools.deployGuestCli(context, agent, target, selectedVersion,
-                    reuseInstalled = action == "install", onVersion = ::repositoryVersion,
-                    onOutput = { append(key, it) })
-            } else {
-                // Android owns the installation of its optional glibc loader.
-                val release = if (selectedVersion == null) {
-                    SharedTools.installPortableCli(context, agent, target, reuseInstalled = action == "install") {
-                        append(key, it)
-                    }
-                } else null
-                val version = selectedVersion ?: checkNotNull(release).first.name
-                repositoryVersion(version)
-                SharedTools.importCliToEnvironment(context, agent, target, requestedVersion = version,
-                    force = action != "install", preparedRelease = release)
-            }
+            val imported = SharedTools.deployCli(context, agent, target, selectedVersion,
+                download = selectedVersion == null, reuseInstalled = action == "install",
+                onVersion = ::repositoryVersion, onOutput = { append(key, it) })
             append(key, imported.message)
             check(imported.success) { imported.message }
             synchronized(lock) {
