@@ -559,9 +559,9 @@ fun ChatScreen(
                 codexSettingsPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
                 showSettingsDialog = true
             },
-            // starts the sign-in; Settings → Codex shows the code or the browser link
+            // Account page owns the login method and authorization state.
             onSignIn = {
-                codexBackend.startLogin(deviceCode = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE
                 codexSettingsPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
                 showSettingsDialog = true
             },

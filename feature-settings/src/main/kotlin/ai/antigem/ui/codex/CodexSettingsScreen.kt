@@ -96,7 +96,8 @@ enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     MEMORY(R.string.agent_settings_memory, R.string.agent_settings_memory),
     REMOTE_CONTROL(R.string.codex_remote_control_title, R.string.codex_remote_control_subtitle),
     RULES(R.string.codex_rules_title, R.string.codex_rules_subtitle),
-    SERVER(R.string.codex_settings_screen_server_install, R.string.agent_settings_install_update_and_restart_codex)
+    SERVER(R.string.codex_settings_screen_server_install, R.string.agent_settings_install_update_and_restart_codex),
+    SIWC(R.string.siwc_title, R.string.siwc_scope)
 }
 
 /** Settings → Codex: one row per page, each with its current state. */
@@ -142,6 +143,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
             ),
             listOf(
                 row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud),
+                row(CodexSettingsPage.SIWC, DsRoundedIcons.Model),
                 row(CodexSettingsPage.REMOTE_CONTROL, DsRoundedIcons.Security)
             )
         )
@@ -154,6 +156,10 @@ fun CodexSettingsScreen(
     backend: CodexChatBackend,
     page: CodexSettingsPage = CodexSettingsPage.ACCOUNT
 ) {
+    if (page == CodexSettingsPage.SIWC) {
+        SiwcAccountPage(onBack = {}, embedded = true)
+        return
+    }
     if (page == CodexSettingsPage.REMOTE_CONTROL) {
         CodexRemoteControlPage(backend)
         return
@@ -219,6 +225,8 @@ fun CodexSettingsScreen(
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val headless = !remote && runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX
+    var alternateLogin by remember(runtime.identity, remote) { mutableStateOf(false) }
+    var loginTried by remember(runtime.identity, remote) { mutableStateOf(false) }
 
     val managedLocal = RustCodexRuntime.managesLocal(context)
     val hostStatus by LocalServerManager.rustHostStatus.collectAsState()
@@ -254,7 +262,6 @@ fun CodexSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         // ---- account
-        if (page == CodexSettingsPage.ACCOUNT) SiwcAccountEntry()
         if (page == CodexSettingsPage.ACCOUNT) SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
@@ -310,26 +317,27 @@ fun CodexSettingsScreen(
                         style = AntiGemDesign.typography.rowSubtitle
                     )
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        DsButton(
-                            text = stringResource(if (headless) R.string.codex_settings_screen_use_a_code
-                                else R.string.codex_settings_screen_sign_in_with_chatgpt),
-                            onClick = { backend.startLogin(deviceCode = remote || headless) },
-                            kind = DsButtonKind.PRIMARY
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        if (!remote) DsButton(
-                            text = stringResource(if (headless) R.string.codex_settings_screen_sign_in_with_chatgpt
-                                else R.string.codex_settings_screen_use_a_code),
-                            onClick = { backend.startLogin(deviceCode = !headless) },
-                            kind = DsButtonKind.TEXT
-                        )
-                    }
+                    val useDeviceCode = remote || (headless != alternateLogin)
+                    DsButton(
+                        text = stringResource(R.string.claude_settings_screen_sign_in),
+                        onClick = {
+                            loginTried = true
+                            backend.startLogin(deviceCode = useDeviceCode)
+                        },
+                        kind = DsButtonKind.PRIMARY
+                    )
                     Text(
-                        if (remote) stringResource(R.string.codex_settings_screen_the_server_is_remote_you_get_a)
-                        else stringResource(R.string.codex_settings_screen_use_a_code_works_when_the_browser),
-                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (useDeviceCode) stringResource(R.string.codex_settings_screen_use_a_code)
+                        else stringResource(R.string.codex_settings_screen_sign_in_with_chatgpt),
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp)
+                    )
+                    if (!remote && loginTried) DsButton(
+                        text = stringResource(if (useDeviceCode) R.string.codex_settings_screen_sign_in_with_chatgpt
+                            else R.string.codex_settings_screen_use_a_code),
+                        onClick = { alternateLogin = !alternateLogin },
+                        kind = DsButtonKind.TEXT
                     )
                 }
                 state == CodexState.READY && account != null -> {

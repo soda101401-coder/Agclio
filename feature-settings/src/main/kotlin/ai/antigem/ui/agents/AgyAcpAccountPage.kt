@@ -56,6 +56,8 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     var signingIn by remember { mutableStateOf(false) }
     var loginAttempt by remember { mutableStateOf<String?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
+    var alternateLogin by remember(runtime.id) { mutableStateOf(false) }
+    var loginTried by remember(runtime.id) { mutableStateOf(false) }
     var historyResult by remember(runtime.id, account?.email) { mutableStateOf<String?>(null) }
     var terminal by remember { mutableStateOf<LocalPtySession?>(null) }
     var terminalOperation by remember { mutableStateOf<String?>(null) }
@@ -229,53 +231,68 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         }
         (failure ?: account?.verificationError)?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         val headless = runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX
-        DsSettingsGroup(3) { index ->
-            when (if (headless && index < 2) 1 - index else index) {
-            0 -> DsSettingsRow(title = "使用 Google 登录", icon = DsRoundedIcons.Login,
-                enabled = !busy && !installing && cliAvailable == true && terminal == null && account?.offersGoogleLogin != false &&
-                    !AuthPreferences.currentRemoteMode && runtime.supportsStdio,
-                showChevron = true,
-                onClick = { run(login = true) {
-                    account = backend.signInAgy()
-                    if (account?.verifiedSession != true) failure = account?.verificationError ?: "授权尚未通过连接验证，请重试。"
-                } })
-            1 -> DsSettingsRow(title = "终端验证码登录", subtitle = if (headless) "适用于无桌面的 Linux 环境" else null,
-                icon = DsRoundedIcons.Terminal,
-                enabled = !busy && !installing && cliAvailable == true && terminal == null && runtime.isInstalled &&
-                    runtime.capabilities.supportsPty && runtime.supportsStdio &&
-                    !AuthPreferences.currentRemoteMode &&
-                    runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX), showChevron = true,
-                onClick = {
-                    run {
-                        check(!AuthPreferences.currentRemoteMode)
-                        check(runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX))
-                        val selected = runtime
-                        val bin = withContext(Dispatchers.IO) {
-                            RuntimeEnvironments.resolveManagedCli(selected, "agy") ?: selected.resolveExecutable("agy", selected.homePath)
+        val canBrowser = account?.offersGoogleLogin != false && runtime.supportsStdio
+        val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&
+            runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX)
+        val preferTerminal = canTerminal && (headless || !canBrowser)
+        val useTerminal = if (canTerminal && canBrowser && alternateLogin) !preferTerminal else preferTerminal
+        val signedIn = account?.state == "authenticated"
+        val canLogin = !busy && !installing && cliAvailable == true && terminal == null &&
+            !AuthPreferences.currentRemoteMode && (canBrowser || canTerminal)
+        if (!signedIn && !busy && terminal == null && cliAvailable == true) {
+            DsSettingsGroup(1) {
+                DsSettingsRow(title = "登录", icon = DsRoundedIcons.Login,
+                    subtitle = if (useTerminal) "终端验证码" else "Google 授权",
+                    enabled = canLogin, showChevron = true,
+                    onClick = {
+                        loginTried = true
+                        if (useTerminal) {
+                                run {
+                                    check(!AuthPreferences.currentRemoteMode)
+                                    check(runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX))
+                                    val selected = runtime
+                                    val bin = withContext(Dispatchers.IO) {
+                                        RuntimeEnvironments.resolveManagedCli(selected, "agy") ?: selected.resolveExecutable("agy", selected.homePath)
+                                    }
+                                    check(RuntimeEnvironments.current(context).id == selected.id)
+                                    val token = backend.prepareAgyTerminalLogin()
+                                    try {
+                                        account = null
+                                        val id = "agy-login-" + UUID.randomUUID()
+                                        terminal = ai.antigem.data.local.LocalTerminalManager.openDedicatedSession(
+                                            context = context.applicationContext,
+                                            id = id,
+                                            title = "AGY 登录",
+                                            tmuxSessionName = id,
+                                            workingDirectory = selected.homePath,
+                                            command = RuntimeEnvironments.nativeCliPtyCommand(selected, bin, listOf("acp", "--login")),
+                                            localRuntime = selected,
+                                        )
+                                        terminalOperation = token
+                                    } catch (failure: Exception) {
+                                        backend.finishAgyTerminalLogin(token)
+                                        throw failure
+                                    }
+                                }
+                        } else {
+                            run(login = true) {
+                                account = backend.signInAgy()
+                                if (account?.verifiedSession != true)
+                                    failure = account?.verificationError ?: "授权尚未通过连接验证，请重试。"
+                            }
                         }
-                        check(RuntimeEnvironments.current(context).id == selected.id)
-                        val token = backend.prepareAgyTerminalLogin()
-                        try {
-                            account = null
-                            val id = "agy-login-" + UUID.randomUUID()
-                            terminal = ai.antigem.data.local.LocalTerminalManager.openDedicatedSession(
-                                context = context.applicationContext,
-                                id = id,
-                                title = "AGY 登录",
-                                tmuxSessionName = id,
-                                workingDirectory = selected.homePath,
-                                command = RuntimeEnvironments.nativeCliPtyCommand(selected, bin, listOf("acp", "--login")),
-                                localRuntime = selected,
-                            )
-                            terminalOperation = token
-                        } catch (failure: Exception) {
-                            backend.finishAgyTerminalLogin(token)
-                            throw failure
-                        }
-                    }
-                })
-            else -> DsSettingsRow(title = "验证 ACP 连接", icon = DsRoundedIcons.Refresh,
-                enabled = !busy && !installing, showChevron = true, onClick = { refresh(verify = true) })
+                    })
+            }
+            if (loginTried && canBrowser && canTerminal) {
+                DsButton(text = if (useTerminal) "改用浏览器授权" else "改用终端验证码",
+                    kind = DsButtonKind.TEXT, enabled = canLogin,
+                    onClick = { alternateLogin = !alternateLogin })
+            }
+        }
+        if (!busy && terminal == null && cliAvailable == true && (signedIn || account?.state != "unauthenticated")) {
+            DsSettingsGroup(1) {
+                DsSettingsRow(title = "验证 ACP 连接", icon = DsRoundedIcons.Refresh,
+                    enabled = !installing, showChevron = true, onClick = { refresh(verify = true) })
             }
         }
         if (cliAvailable == true && account?.state == "authenticated") {

@@ -233,7 +233,7 @@ fun AccountsDialog(
                                 }
                             }
                         }
-                        SectionButton(stringResource(R.string.accounts_ui_agy_settings), DsRoundedIcons.Settings) {
+                        if (!entry.isSignedOut && !entry.pending) SectionButton(stringResource(R.string.accounts_ui_agy_settings), DsRoundedIcons.Settings) {
                             onAgySettings()
                             onDismiss()
                         }
@@ -265,7 +265,7 @@ fun AccountsDialog(
                                 }
                             }
                         }
-                        SectionButton(stringResource(R.string.accounts_ui_claude_settings), DsRoundedIcons.Settings) {
+                        if (!entry.isSignedOut && !entry.pending) SectionButton(stringResource(R.string.accounts_ui_claude_settings), DsRoundedIcons.Settings) {
                             onClaudeSettings()
                             onDismiss()
                         }

@@ -242,7 +242,7 @@ fun AgyAccountsCard(
             }
             }
             }
-            if (st?.supported == true) {
+            if (st?.supported == true && auth.isLoggedIn && entry?.isReady == true) {
                 DsSettingsRow(title = stringResource(R.string.upgrade_201_add_account),
                     showChevron = true, enabled = !busy, onClick = { addAccount() })
             }
