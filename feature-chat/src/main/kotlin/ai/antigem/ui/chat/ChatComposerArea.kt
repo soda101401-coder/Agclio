@@ -184,7 +184,13 @@ internal fun ChatComposerArea(
     val codexBackend = viewModel.codexBackend
 
     val isUploadingAttachment by viewModel.isUploadingAttachment.collectAsState()
-    val attachmentProgress by viewModel.attachmentProgress.collectAsState()
+    val attachmentIds = remember(state.attachments) { state.attachments.mapTo(HashSet()) { it.id } }
+    val focusedProgress = remember(viewModel, attachmentIds) {
+        viewModel.attachmentProgress.map { progress -> progress.filterKeys { it in attachmentIds } }.distinctUntilChanged()
+    }
+    val attachmentProgress = key(state.currentConv?.id, attachmentIds) {
+        focusedProgress.collectAsStateWithLifecycle(initialValue = emptyMap()).value
+    }
 
     val currentConv = state.currentConv
     val routedControls by viewModel.activeControls.collectAsState()
@@ -204,14 +210,13 @@ internal fun ChatComposerArea(
     val isSiwc = currentConv?.siwcAccountId != null
     val hasBackendControls = isSiwc || activeControls != null || currentConv?.acpProvider != null
     val draftAgent by viewModel.newChatAgent.collectAsState()
-    val registeredAgents by viewModel.acpProviders.collectAsState()
     val chatControlQuota by viewModel.activeChatQuota.collectAsState()
     val messages = state.messages
     val attachments = state.attachments
     val queuedMessages by viewModel.queuedMessages.collectAsStateWithLifecycle()
     val chatSubagents = state.chatSubagents
     val cloudProjects = state.cloudProjects
-    val pendingApprovals by viewModel.pendingApprovals.collectAsStateWithLifecycle()
+    val pendingApprovals = if (state.isAgyChat) viewModel.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
     val claudePending = state.claudePending
     val openCodePending = state.openCodePending
     val codexPending = state.codexPending
@@ -732,11 +737,12 @@ internal fun ChatComposerArea(
                         ) { result ->
                             if (result == SendMessageResult.SUBMITTED) {
                                 callbacks.onUserSentMessage()
-                                viewModel.clearDraft(originKey)
-                                // Only clear the live editor if we are still on the originating conversation
-                                // and the user has not edited the input further while uploads finished.
-                                if (latestConversationKey == originKey && inputState.text.toString() == text) {
-                                    inputState.clearText()
+                                // Preserve text typed while attachment uploads were finishing.
+                                if (latestConversationKey == originKey && inputState.text.toString() != text) {
+                                    viewModel.setDraft(originKey, androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection))
+                                } else {
+                                    viewModel.clearDraft(originKey)
+                                    if (latestConversationKey == originKey) inputState.clearText()
                                 }
                             }
                         }
