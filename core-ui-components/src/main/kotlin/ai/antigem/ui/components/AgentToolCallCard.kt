@@ -247,7 +247,11 @@ fun AgentToolCallCard(
                         Text(
                             text = actionPrefix,
                             style = if (attention) AntiGemDesign.typography.sectionTitle else AntiGemDesign.typography.rowSubtitle,
-                            color = if (attention || isRunning) actionColor.takeUnless { isRunning } ?: agentThinkingForeground(true) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = when {
+                                isRunning -> agentThinkingForeground(true)
+                                attention -> actionColor
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
