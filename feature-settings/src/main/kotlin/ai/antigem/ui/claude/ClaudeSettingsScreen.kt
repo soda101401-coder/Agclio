@@ -395,7 +395,6 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
     val settings by deps.config.settings.collectAsState()
     val models by deps.backend.modelInfos.collectAsState()
     val styles by deps.backend.outputStyles.collectAsState()
-    val voiceLang by deps.prefs.voiceLanguage.collectAsState()
     LaunchedEffect(Unit) {
         deps.config.loadSettings()
         if (models.isEmpty()) deps.backend.refreshInfo(force = false)
@@ -465,21 +464,7 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
         }
     }
 
-    SettingsContentCard {
-        SectionTitle(stringResource(R.string.claude_settings_screen_dictation_language))
-        Hint(stringResource(R.string.claude_settings_screen_language_code_for_voice_input_in_claude))
-        Spacer(Modifier.height(6.dp))
-        var lang by remember(voiceLang) { mutableStateOf(voiceLang) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            DsTextField(value = lang, onValueChange = { lang = it.trim() }, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            DsButton(
-                text = stringResource(R.string.claude_providers_page_save),
-                onClick = { deps.prefs.setVoiceLanguage(lang.ifBlank { "en" }) },
-                kind = DsButtonKind.PRIMARY
-            )
-        }
-    }
+
 }
 
 // ======================================================================== Permission rules
