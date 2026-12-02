@@ -26,7 +26,7 @@ fun ThinkingAccordion(
         else -> stringResource(R.string.agclio_execution_thinking)
     }
     AgentThinkingDisclosure(title, expanded, { expanded = !expanded }, modifier, isStreaming = isStreaming) {
-        CompositionLocalProvider(LocalChatVisualStyle provides null) {
+        CompositionLocalProvider(LocalChatVisualStyle provides null, LocalChatContentMuted provides true) {
             SelectionContainer {
                 FormattedInlineText(
                     text = thoughtText,

@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.chatContentColors
+
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.AntiGemDesign
 
@@ -397,14 +399,15 @@ fun UserMessageBubble(
                 var isTextOverflowing by remember(message.id, displayContent) { mutableStateOf(false) }
 
                 // Slash commands that expanded (plugins, custom commands) stand out from the typed text
-                val styledContent = remember(displayContent) {
+                val technicalColor = chatContentColors().inlineCode
+                val styledContent = remember(displayContent, technicalColor) {
                     val ranges = ai.antigem.data.remote.PromptExpansion.commandRanges(displayContent)
                     androidx.compose.ui.text.buildAnnotatedString {
                         append(displayContent)
                         ranges.forEach {
                             addStyle(
                                 androidx.compose.ui.text.SpanStyle(
-                                    color = AppColors.primary,
+                                    color = technicalColor,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 it.first, it.last + 1
@@ -441,7 +444,7 @@ fun UserMessageBubble(
                                     text = if (isTextExpanded) stringResource(R.string.message_bubble_show_less) else stringResource(R.string.message_bubble_show_more_lines, lineCount.toString()),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = AppColors.primary
+                                    color = chatContentColors().link
                                 )
                             }
                         }
@@ -983,7 +986,7 @@ private fun UserMessageDocumentItem(
             Icon(
                 imageVector = DsRoundedIcons.File,
                 contentDescription = null,
-                tint = AppColors.primary,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -992,7 +995,7 @@ private fun UserMessageDocumentItem(
                     text = attachment.name,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = chatContentColors().link,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

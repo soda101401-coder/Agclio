@@ -7,7 +7,6 @@ package ai.antigem.ui.settings
 
 
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
-import ai.antigem.data.preferences.ChatInlineAccent
 import ai.antigem.data.preferences.ChatVisualStyle
 import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.components.LocalChatVisualStyle
@@ -518,28 +517,14 @@ private fun ComposerGlowSettingsSection(config: ai.antigem.data.preferences.Comp
 
 @Composable
 private fun ChatInlineAccentSettings() {
-    val selected by ChatDisplayPrefs.inlineAccent.collectAsState()
-    val isDark = isAppInDarkTheme()
-    val options = ChatInlineAccent.entries.map { accent ->
-        accent to stringResource(when (accent) {
-            ChatInlineAccent.BLUE -> R.string.agclio_inline_accent_blue
-            ChatInlineAccent.TEAL -> R.string.agclio_inline_accent_teal
-            ChatInlineAccent.INDIGO -> R.string.agclio_inline_accent_indigo
-            ChatInlineAccent.SKY -> R.string.agclio_inline_accent_sky
-            ChatInlineAccent.MONO -> R.string.agclio_inline_accent_mono
-        })
-    }
-    SettingsSegments(options, selected, ChatDisplayPrefs::setInlineAccent)
     Surface(
         shape = RoundedCornerShape(AntiGemDesign.radii.lg),
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxWidth()
     ) {
-        CompositionLocalProvider(ai.antigem.ui.components.LocalChatInlineAccent provides Color(selected.argb(isDark))) {
-            ai.antigem.ui.components.FormattedInlineText(
-                text = stringResource(R.string.agclio_inline_accent_preview),
-                modifier = Modifier.padding(AntiGemDesign.spacing.md)
-            )
-        }
+        ai.antigem.ui.components.FormattedInlineText(
+            text = stringResource(R.string.agclio_inline_accent_preview),
+            modifier = Modifier.padding(AntiGemDesign.spacing.md)
+        )
     }
 }

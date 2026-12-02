@@ -306,10 +306,8 @@ internal fun ChatTimeline(
                         val chatWebViewCache = remember(currentConv?.id) { ai.antigem.ui.components.ChatWebViewCache(context) }
                         DisposableEffect(chatWebViewCache) { onDispose { chatWebViewCache.close() } }
 
-                        val inlineAccent by ai.antigem.data.preferences.ChatDisplayPrefs.inlineAccent.collectAsState()
-                        val inlineAccentColor = Color(inlineAccent.argb(isAppInDarkTheme()))
                         CompositionLocalProvider(
-                            ai.antigem.ui.components.LocalChatInlineAccent provides inlineAccentColor,
+
                             androidx.compose.ui.platform.LocalDensity provides customDensity,
                             ai.antigem.ui.components.LocalDockedQuestionId provides state.dockedQuestionId,
                             ai.antigem.ui.components.LocalQuestionInteractionEnabled provides !isReadOnlyChat,
@@ -502,7 +500,8 @@ internal fun ChatTimeline(
                                                     feedItem.block is MarkdownBlock.AgentThought || feedItem.block is MarkdownBlock.AgentError
                                                 CompositionLocalProvider(
                                                     ai.antigem.ui.components.LocalWebViewSlot provides feedItem.key,
-                                                    ai.antigem.ui.components.LocalChatVisualStyle provides if (isProcess) null else replyStyle
+                                                    ai.antigem.ui.components.LocalChatVisualStyle provides if (isProcess) null else replyStyle,
+                                                    ai.antigem.ui.components.LocalChatContentMuted provides isProcess
                                                 ) {
                                                     val quote = when (val block = feedItem.block) {
                                                         is MarkdownBlock.Paragraph -> block.text

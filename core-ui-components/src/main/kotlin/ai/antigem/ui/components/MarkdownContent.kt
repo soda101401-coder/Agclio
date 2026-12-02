@@ -1,5 +1,8 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.chatContentColors
+import ai.antigem.theme.ChatContentColors
+
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.theme.AntiGemDesign
@@ -313,7 +316,7 @@ fun MarkdownBlockView(
                 Icon(
                     imageVector = if (block.isChecked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
                     contentDescription = if (block.isChecked) stringResource(R.string.markdown_content_completed) else stringResource(R.string.markdown_content_incomplete),
-                    tint = if (block.isChecked) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                    tint = if (block.isChecked) chatContentColors().success else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                     modifier = Modifier
                         .padding(top = 1.5.dp, end = 6.dp)
                         .size(17.dp)
@@ -394,30 +397,30 @@ fun MarkdownAlertView(
             icon = DsRoundedIcons.About
         )
         AlertType.TIP -> AlertStyle(
-            accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            accentColor = chatContentColors().interaction,
             lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             defaultTitle = "提示",
             icon = DsRoundedIcons.Lightbulb
         )
         AlertType.IMPORTANT -> AlertStyle(
-            accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            accentColor = chatContentColors().activity,
             lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             defaultTitle = "重要",
             icon = DsRoundedIcons.Warning
         )
         AlertType.WARNING -> AlertStyle(
-            accentColor = ai.antigem.theme.AppColors.warning,
-            lightBg = ai.antigem.theme.AppColors.warningContainer,
-            darkBg = ai.antigem.theme.AppColors.warning.copy(alpha = 0.13f),
+            accentColor = chatContentColors().warning,
+            lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             defaultTitle = "警告",
             icon = DsRoundedIcons.Warning
         )
         AlertType.CAUTION -> AlertStyle(
-            accentColor = ai.antigem.theme.AppColors.danger,
-            lightBg = ai.antigem.theme.AppColors.dangerContainer,
-            darkBg = ai.antigem.theme.AppColors.danger.copy(alpha = 0.13f),
+            accentColor = chatContentColors().error,
+            lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             defaultTitle = "注意",
             icon = DsRoundedIcons.Error
         )
@@ -431,14 +434,14 @@ fun MarkdownAlertView(
             .padding(vertical = 5.dp),
         shape = RoundedCornerShape(AntiGemDesign.radii.sm),
         color = if (isDark) style.darkBg else style.lightBg,
-        border = BorderStroke(AntiGemDesign.borders.hairline, style.accentColor.copy(alpha = if (isDark) 0.35f else 0.25f))
+        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
     ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min)) {
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(AntiGemDesign.borders.strong)
-                    .background(style.accentColor)
+                    .background(MaterialTheme.colorScheme.outlineVariant)
             )
             Column(
                 modifier = Modifier
@@ -459,7 +462,7 @@ fun MarkdownAlertView(
                     Text(
                         text = displayTitle,
                         style = AntiGemDesign.typography.rowTitle,
-                        color = style.accentColor,
+                        color = MaterialTheme.colorScheme.onSurface,
                         letterSpacing = 0.3.sp
                     )
                 }
@@ -555,7 +558,7 @@ fun NativeMathView(
         mathDrawableCache.get(cacheKey) ?: run {
             val built = try {
                 // First attempt: Colorized LaTeX formula with syntax highlighting (chemistry stays one colour)
-                val colorizedLatex = if (isChem) texLatex else colorizeLatexEquation(texLatex, isDark)
+                val colorizedLatex = texLatex
                 JLatexMathDrawable.builder(colorizedLatex)
                     .textSize(textSizePx)
                     .color(textColor)
@@ -1736,16 +1739,16 @@ fun MarkdownTableView(
     }
 
     // Keep table cells in sync with the same chat-only inline style.
-    val inlineAccent = LocalChatInlineAccent.current
-    val cachedHeaders = remember(normalizedHeaders, isDark, density, inlineAccent) {
+    val muted = LocalChatContentMuted.current
+    val cachedHeaders = remember(normalizedHeaders, isDark, density, muted) {
         normalizedHeaders.map { header ->
-            buildRichAnnotatedString(header, false, isDark, density, inlineAccent = inlineAccent)
+            buildRichAnnotatedString(header, false, isDark, density, muted = muted)
         }
     }
-    val cachedRows = remember(normalizedRows, isDark, density, inlineAccent) {
+    val cachedRows = remember(normalizedRows, isDark, density, muted) {
         normalizedRows.map { row ->
             row.map { cell ->
-                buildRichAnnotatedString(cell, false, isDark, density, inlineAccent = inlineAccent)
+                buildRichAnnotatedString(cell, false, isDark, density, muted = muted)
             }
         }
     }
@@ -1988,7 +1991,7 @@ private val OUTPUT_REFERENCE = Regex(
 @Composable
 fun rememberLinkedOutput(text: String): AnnotatedString {
     val handler = LocalFileLinkHandler.current
-    val color = MaterialTheme.colorScheme.primary
+    val color = chatContentColors().linkMuted
     return remember(text, handler, color) {
         AnnotatedString.Builder(text).apply {
             OUTPUT_REFERENCE.findAll(text).forEach { match ->
@@ -2028,9 +2031,9 @@ private fun webLinkTarget(target: String): String = when {
         else -> target
     }
 
-private fun AnnotatedString.Builder.appendWebLink(label: String, target: String) {
+private fun AnnotatedString.Builder.appendWebLink(label: String, target: String, color: Color) {
     pushLink(LinkAnnotation.Url(url = webLinkTarget(target)))
-    pushStyle(SpanStyle(color = AppColors.info, textDecoration = TextDecoration.Underline))
+    pushStyle(SpanStyle(color = color, textDecoration = TextDecoration.Underline))
     append(label)
     pop()
     pop()
@@ -2072,10 +2075,10 @@ private val INLINE_MARKDOWN_PATTERN: Pattern = Pattern.compile(
 )
 
 /** Provided only by the chat message timeline (and its live appearance preview). */
-val LocalChatInlineAccent = compositionLocalOf<Color?> { null }
+val LocalChatContentMuted = compositionLocalOf { false }
 
 object MarkdownTextCache {
-    private data class CacheKey(val text: String, val strikethrough: Boolean, val dark: Boolean, val accent: Color?)
+    private data class CacheKey(val text: String, val strikethrough: Boolean, val dark: Boolean, val muted: Boolean)
     private val cache = android.util.LruCache<CacheKey, FormattedInlineResult>(600)
 
     fun prewarm(text: String, isDark: Boolean = true) {
@@ -2088,11 +2091,11 @@ object MarkdownTextCache {
         isDark: Boolean = false,
         density: Density? = null,
         fileLinkHandler: FileLinkHandler? = null,
-        inlineAccent: Color? = null
+        muted: Boolean = false
     ): FormattedInlineResult {
         // File callbacks are conversation-scoped: never cache a link closure with another workspace.
         if (text.contains("file://", true) || text.contains("conversation://", true) || text.contains("](") || text.contains("href=") || text.contains('`') || ARTIFACT_PATH.containsMatchIn(text) || WEB_LINK.containsMatchIn(text) || PROJECT_REFERENCE.containsMatchIn(text) || GIT_HASH.containsMatchIn(text)) {
-            return buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, inlineAccent = inlineAccent)
+            return buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, muted = muted)
         }
         // Fast path for plain text without markdown tokens
         if (!text.contains('*') && !text.contains('_') && !text.contains('`') &&
@@ -2108,9 +2111,9 @@ object MarkdownTextCache {
             return FormattedInlineResult(str, emptyMap())
         }
 
-        val cacheKey = CacheKey(text, isStrikethrough, isDark, inlineAccent)
+        val cacheKey = CacheKey(text, isStrikethrough, isDark, muted)
         return cache.get(cacheKey) ?: run {
-            val res = buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, inlineAccent = inlineAccent)
+            val res = buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, muted = muted)
             cache.put(cacheKey, res)
             res
         }
@@ -2137,9 +2140,9 @@ fun FormattedInlineText(
     val density = LocalDensity.current
     val fileLinkHandler = LocalFileLinkHandler.current
 
-    val inlineAccent = LocalChatInlineAccent.current
-    val result = remember(text, isStrikethrough, isDark, density, fileLinkHandler, inlineAccent) {
-        MarkdownTextCache.getOrCompute(text, isStrikethrough, isDark, density, fileLinkHandler, inlineAccent)
+    val muted = LocalChatContentMuted.current
+    val result = remember(text, isStrikethrough, isDark, density, fileLinkHandler, muted) {
+        MarkdownTextCache.getOrCompute(text, isStrikethrough, isDark, density, fileLinkHandler, muted)
     }
 
     Text(
@@ -2158,7 +2161,7 @@ private fun appendFormattedContent(
     fileLinkHandler: FileLinkHandler?,
     inlineContentMap: MutableMap<String, InlineTextContent>,
     depth: Int,
-    inlineAccent: Color?
+    muted: Boolean
 ) {
     if (depth >= 3 || (!content.contains('[') && !content.contains('<') && !content.contains('`') &&
         !content.contains('$') && !content.contains('*') && !content.contains('_') &&
@@ -2176,7 +2179,7 @@ private fun appendFormattedContent(
         density = density,
         fileLinkHandler = fileLinkHandler,
         depth = depth + 1,
-        inlineAccent = inlineAccent
+        muted = muted
     )
     builder.append(nested.annotatedString)
     inlineContentMap.putAll(nested.inlineContent)
@@ -2189,9 +2192,10 @@ private fun buildRichAnnotatedString(
     density: Density? = null,
     fileLinkHandler: FileLinkHandler? = null,
     depth: Int = 0,
-    inlineAccent: Color? = null
+    muted: Boolean = false
 ): FormattedInlineResult {
     val t0 = System.nanoTime()
+    val palette = ChatContentColors.forTheme(isDark)
     val builder = AnnotatedString.Builder()
     val inlineContentMap = mutableMapOf<String, InlineTextContent>()
 
@@ -2243,13 +2247,12 @@ private fun buildRichAnnotatedString(
                 )
                 builder.pushStyle(
                     SpanStyle(
-                        color = inlineAccent ?: AppColors.accentAlt,
-                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
-                        background = if (inlineAccent == null) AppColors.accentAlt.copy(alpha = 0.12f) else Color.Transparent,
-                        textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
+                        color = palette.reference(muted),
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline
                     )
                 )
-                builder.append(" $displayLabel ")
+                builder.append(displayLabel)
                 builder.pop()
                 builder.pop()
             } else if (isFile) {
@@ -2272,22 +2275,21 @@ private fun buildRichAnnotatedString(
                 )
                 builder.pushStyle(
                     SpanStyle(
-                        color = inlineAccent ?: AppColors.primary,
-                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
+                        color = palette.reference(muted),
+                        fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace,
-                        background = if (inlineAccent == null) AppColors.primary.copy(alpha = 0.12f) else Color.Transparent,
-                        fontSize = if (inlineAccent != null) 0.92.em else androidx.compose.ui.unit.TextUnit.Unspecified,
-                        textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
+                        fontSize = 0.92.em,
+                        textDecoration = TextDecoration.Underline
                     )
                 )
-                builder.append(if (inlineAccent == null) " $displayLabel " else displayLabel)
+                builder.append(displayLabel)
                 builder.pop()
                 builder.pop()
             } else {
                 builder.pushLink(LinkAnnotation.Url(url = linkUrl))
                 builder.pushStyle(
                     SpanStyle(
-                        color = AppColors.info,
+                        color = palette.reference(muted),
                         fontWeight = FontWeight.SemiBold,
                         textDecoration = TextDecoration.Underline
                     )
@@ -2322,13 +2324,12 @@ private fun buildRichAnnotatedString(
                 )
                 builder.pushStyle(
                     SpanStyle(
-                        color = inlineAccent ?: AppColors.accentAlt,
-                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
-                        background = if (inlineAccent == null) AppColors.accentAlt.copy(alpha = 0.12f) else Color.Transparent,
-                        textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
+                        color = palette.reference(muted),
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline
                     )
                 )
-                builder.append(" $displayLabel ")
+                builder.append(displayLabel)
                 builder.pop()
                 builder.pop()
             } else if (isFile) {
@@ -2346,22 +2347,21 @@ private fun buildRichAnnotatedString(
                 )
                 builder.pushStyle(
                     SpanStyle(
-                        color = inlineAccent ?: AppColors.primary,
-                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
+                        color = palette.reference(muted),
+                        fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace,
-                        background = if (inlineAccent == null) AppColors.primary.copy(alpha = 0.12f) else Color.Transparent,
-                        fontSize = if (inlineAccent != null) 0.92.em else androidx.compose.ui.unit.TextUnit.Unspecified,
-                        textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
+                        fontSize = 0.92.em,
+                        textDecoration = TextDecoration.Underline
                     )
                 )
-                builder.append(if (inlineAccent == null) " $displayLabel " else displayLabel)
+                builder.append(displayLabel)
                 builder.pop()
                 builder.pop()
             } else {
                 builder.pushLink(LinkAnnotation.Url(url = linkUrl))
                 builder.pushStyle(
                     SpanStyle(
-                        color = AppColors.info,
+                        color = palette.reference(muted),
                         fontWeight = FontWeight.SemiBold,
                         textDecoration = TextDecoration.Underline
                     )
@@ -2372,10 +2372,10 @@ private fun buildRichAnnotatedString(
             }
         } else if (fullMatch.startsWith("<") && fullMatch.endsWith(">") && WEB_LINK.matches(fullMatch.substring(1, fullMatch.length - 1))) {
             val target = fullMatch.substring(1, fullMatch.length - 1)
-            builder.appendWebLink(target, target)
+            builder.appendWebLink(target, target, palette.reference(muted))
         } else if (WEB_LINK.matches(fullMatch)) {
             val target = trimBareWebLink(fullMatch)
-            builder.appendWebLink(target, target)
+            builder.appendWebLink(target, target, palette.reference(muted))
             builder.append(fullMatch.substring(target.length))
         } else if (fullMatch.startsWith("conversation://", ignoreCase = true)) {
             // Bare conversation link
@@ -2392,20 +2392,23 @@ private fun buildRichAnnotatedString(
             )
             builder.pushStyle(
                 SpanStyle(
-                    color = inlineAccent ?: AppColors.accentAlt,
-                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
-                        background = if (inlineAccent == null) AppColors.accentAlt.copy(alpha = 0.12f) else Color.Transparent,
-                        textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
+                    color = palette.reference(muted),
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline
                 )
             )
-            builder.append(" $displayLabel ")
+            builder.append(displayLabel)
             builder.pop()
             builder.pop()
         } else if (GIT_HASH.matches(fullMatch)) {
             val handler = fileLinkHandler?.onOpenCommit
-            if (handler == null) builder.append(fullMatch) else {
+            if (handler == null) {
+                builder.pushStyle(SpanStyle(color = palette.technical(muted), fontFamily = FontFamily.Monospace))
+                builder.append(fullMatch)
+                builder.pop()
+            } else {
                 builder.pushLink(LinkAnnotation.Clickable(fullMatch, linkInteractionListener = { handler(fullMatch) }))
-                builder.pushStyle(SpanStyle(color = inlineAccent ?: AppColors.primary, textDecoration = TextDecoration.Underline))
+                builder.pushStyle(SpanStyle(color = palette.reference(muted), textDecoration = TextDecoration.Underline))
                 builder.append(fullMatch)
                 builder.pop()
                 builder.pop()
@@ -2424,12 +2427,11 @@ private fun buildRichAnnotatedString(
             )
             builder.pushStyle(
                 SpanStyle(
-                    color = inlineAccent ?: AppColors.primary,
-                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
+                    color = palette.reference(muted),
+                        fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace,
-                        background = if (inlineAccent == null) AppColors.primary.copy(alpha = 0.12f) else Color.Transparent,
-                        fontSize = if (inlineAccent != null) 0.92.em else androidx.compose.ui.unit.TextUnit.Unspecified,
-                        textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
+                        fontSize = 0.92.em,
+                        textDecoration = TextDecoration.Underline
                 )
             )
             builder.append(reference)
@@ -2444,11 +2446,11 @@ private fun buildRichAnnotatedString(
             val isFileReference = ARTIFACT_PATH.matches(fileCandidate) || PROJECT_REFERENCE.matches(fileCandidate) ||
                 FILE_URI_REFERENCE.matches(fileCandidate)
             if (WEB_LINK.matches(fileCandidate)) {
-                builder.appendWebLink(fileCandidate, fileCandidate)
+                builder.appendWebLink(fileCandidate, fileCandidate, palette.reference(muted))
             } else if (GIT_HASH.matches(fileCandidate) && fileLinkHandler?.onOpenCommit != null) {
                 val openCommit = fileLinkHandler?.onOpenCommit
                 builder.pushLink(LinkAnnotation.Clickable(fileCandidate, linkInteractionListener = { openCommit?.invoke(fileCandidate) }))
-                builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = inlineAccent ?: AppColors.primary, textDecoration = TextDecoration.Underline))
+                builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = palette.reference(muted), textDecoration = TextDecoration.Underline))
                 builder.append(fileCandidate)
                 builder.pop()
                 builder.pop()
@@ -2456,7 +2458,7 @@ private fun buildRichAnnotatedString(
                 builder.pushLink(LinkAnnotation.Clickable(tag = fileCandidate, linkInteractionListener = {
                     (fileLinkHandler ?: ActiveFileLinkHandlerHolder.current)?.onOpenFile?.invoke(fileCandidate)
                 }))
-                builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = inlineAccent ?: AppColors.primary,
+                builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = palette.reference(muted),
                     textDecoration = TextDecoration.Underline))
                 builder.append(fileCandidate)
                 builder.pop()
@@ -2482,25 +2484,23 @@ private fun buildRichAnnotatedString(
                 builder.pushStyle(
                     SpanStyle(
                         fontFamily = FontFamily.Monospace,
-                        background = if (inlineAccent == null) parsedColor.copy(alpha = if (isDark) 0.22f else 0.14f) else Color.Transparent,
-                        fontWeight = if (inlineAccent == null) FontWeight.Bold else FontWeight.Medium,
-                        color = inlineAccent ?: AppColors.onBackground,
-                        fontSize = if (inlineAccent == null) 12.5.sp else 0.92.em
+                        fontWeight = FontWeight.Medium,
+                        color = AppColors.onBackground,
+                        fontSize = 0.92.em
                     )
                 )
-                builder.append(if (inlineAccent == null) " $codeContent " else codeContent)
+                builder.append(codeContent)
                 builder.pop()
             } else {
                 builder.pushStyle(
                     SpanStyle(
                         fontFamily = FontFamily.Monospace,
-                        background = if (inlineAccent == null) AppColors.warning.copy(alpha = 0.14f) else Color.Transparent,
-                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
-                        color = inlineAccent ?: AppColors.primary,
-                        fontSize = if (inlineAccent == null) 12.5.sp else 0.92.em
+                        fontWeight = FontWeight.Medium,
+                        color = palette.technical(muted),
+                        fontSize = 0.92.em
                     )
                 )
-                builder.append(if (inlineAccent == null) " $codeContent " else codeContent)
+                builder.append(codeContent)
                 builder.pop()
             }
         } else if ((fullMatch.startsWith("$") && fullMatch.endsWith("$") && fullMatch.length > 2) || (fullMatch.startsWith("\\(") && fullMatch.endsWith("\\)"))) {
@@ -2510,12 +2510,12 @@ private fun buildRichAnnotatedString(
 
             val mathId = "inline_math_${inlineContentMap.size}"
             val textSizePx = if (density != null) with(density) { 14.5.sp.toPx() } else 38f
-            val baseColor = if (isDark) android.graphics.Color.parseColor("#F59E0B") else android.graphics.Color.parseColor("#C2410C")
+            val baseColor = if (isDark) android.graphics.Color.parseColor("#ECECF1") else android.graphics.Color.parseColor("#1A1A1A")
 
             // \ce{...} / \pu{...} chemistry rewritten into plain LaTeX (Settings → STEM & diagrams), kept one colour
             val texMath = if (ai.antigem.data.render.RenderBundle.isActive(ai.antigem.data.render.RenderComponent.CHEM))
                 ai.antigem.data.render.ChemNotation.expand(mathContent) else mathContent
-            val colorizedMath = if (texMath != mathContent) texMath else colorizeLatexEquation(mathContent, isDark)
+            val colorizedMath = texMath
             val drawable = try {
                 JLatexMathDrawable.builder(colorizedMath)
                     .textSize(textSizePx)
@@ -2559,7 +2559,7 @@ private fun buildRichAnnotatedString(
                     SpanStyle(
                         fontFamily = FontFamily.Serif,
                         fontStyle = FontStyle.Italic,
-                        color = AppColors.primary,
+                        color = AppColors.onBackground,
                         fontWeight = FontWeight.Medium
                     )
                 )
@@ -2570,67 +2570,67 @@ private fun buildRichAnnotatedString(
             // Bold Italic ***...***
             val content = fullMatch.removeSurrounding("***")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
             builder.pop()
         } else if (fullMatch.startsWith("___") && fullMatch.endsWith("___") && fullMatch.length >= 6) {
             // Bold Italic ___...___
             val content = fullMatch.removeSurrounding("___")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
             builder.pop()
         } else if (fullMatch.startsWith("**") && fullMatch.endsWith("**") && fullMatch.length >= 4) {
             // Bold **...**
             val content = fullMatch.removeSurrounding("**")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
             builder.pop()
         } else if (fullMatch.startsWith("__") && fullMatch.endsWith("__") && fullMatch.length >= 4) {
             // Bold __...__
             val content = fullMatch.removeSurrounding("__")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
             builder.pop()
         } else if (fullMatch.startsWith("<b", ignoreCase = true) || fullMatch.startsWith("<strong", ignoreCase = true)) {
             // HTML Bold <b>...</b> or <strong>...</strong>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
             builder.pop()
         } else if (fullMatch.startsWith("~~") && fullMatch.endsWith("~~") && fullMatch.length >= 4) {
             // Strikethrough ~~...~~
             val content = fullMatch.removeSurrounding("~~")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = Color.Gray))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
             builder.pop()
         } else if (fullMatch.startsWith("<u", ignoreCase = true)) {
             // HTML Underline <u>...</u>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
             builder.pop()
         } else if (fullMatch.startsWith("*") && fullMatch.endsWith("*") && fullMatch.length >= 2) {
             // Italic *...*
             val content = fullMatch.removeSurrounding("*")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
             builder.pop()
         } else if (fullMatch.startsWith("_") && fullMatch.endsWith("_") && fullMatch.length >= 2) {
             // Italic _..._
             val content = fullMatch.removeSurrounding("_")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
             builder.pop()
         } else if (fullMatch.startsWith("<i", ignoreCase = true) || fullMatch.startsWith("<em", ignoreCase = true)) {
             // HTML Italic <i>...</i> or <em>...</em>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
             builder.pop()
         } else if (fullMatch.startsWith("<s", ignoreCase = true) || fullMatch.startsWith("<del", ignoreCase = true) || fullMatch.startsWith("<strike", ignoreCase = true)) {
             // HTML Strikethrough <s>, <del>, <strike>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = Color.Gray))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
             builder.pop()
         } else if (fullMatch.startsWith("<kbd", ignoreCase = true)) {
             // HTML Keyboard Key <kbd>key</kbd>

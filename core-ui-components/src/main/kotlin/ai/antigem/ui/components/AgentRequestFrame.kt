@@ -24,6 +24,7 @@ fun AgentRequestFrame(
     tone: DsStatusTone = DsStatusTone.NEUTRAL,
     actions: @Composable ColumnScope.() -> Unit = {},
     headerTrailing: (@Composable () -> Unit)? = null,
+    iconColor: androidx.compose.ui.graphics.Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     DsGroupedCard(modifier = modifier) {
@@ -34,7 +35,7 @@ fun AgentRequestFrame(
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                 if (icon != null) androidx.compose.material3.Icon(icon, null,
-                    tint = dsStatusContentColor(tone), modifier = Modifier.size(AntiGemDesign.iconSizes.lg))
+                    tint = iconColor ?: dsStatusContentColor(tone), modifier = Modifier.size(AntiGemDesign.iconSizes.lg))
                 Text(title, Modifier.weight(1f), style = AntiGemDesign.typography.rowTitle)
                 if (counter != null) Text(counter, style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)

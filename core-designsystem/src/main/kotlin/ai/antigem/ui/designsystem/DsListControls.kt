@@ -54,10 +54,11 @@ fun DsCompactRow(
     trailing: (@Composable () -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     selected: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    titleColor: Color? = null
 ) {
     DsListRowLayout(title, onClick, modifier, subtitle, leading, trailing, onLongClick,
-        false, selected, null, enabled, compact = true)
+        false, selected, null, enabled, compact = true, titleColor = titleColor)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -74,7 +75,8 @@ private fun DsListRowLayout(
     selected: Boolean,
     onSelectedChange: ((Boolean) -> Unit)?,
     enabled: Boolean,
-    compact: Boolean
+    compact: Boolean,
+    titleColor: Color? = null
 ) {
     val design = AntiGemDesign.spacing
     val colors = MaterialTheme.colorScheme
@@ -113,7 +115,7 @@ private fun DsListRowLayout(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(design.xxs)) {
             Text(title, style = if (compact) MaterialTheme.typography.bodyMedium else AntiGemDesign.typography.rowTitle,
-                color = colors.onSurface.copy(alpha = if (enabled) 1f else AntiGemDesign.alpha.disabled),
+                color = (titleColor ?: colors.onSurface).copy(alpha = if (enabled) 1f else AntiGemDesign.alpha.disabled),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = AntiGemDesign.typography.rowSubtitle,

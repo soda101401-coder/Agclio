@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.chatContentColors
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsIconButton
 
@@ -180,10 +182,11 @@ fun AgentToolCallCard(
     }
 
     val actionColor = when {
-        isPendingApproval || isWaitingInput -> AppColors.warning
+        isPendingApproval -> chatContentColors().warning
+        isWaitingInput -> chatContentColors().interaction
         isRunning -> MaterialTheme.colorScheme.onSurfaceVariant
         isSuccess -> MaterialTheme.colorScheme.onSurface
-        isTerminated || isFailed -> AppColors.danger
+        isTerminated || isFailed -> chatContentColors().error
         isRejected -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurface
     }
@@ -196,9 +199,10 @@ fun AgentToolCallCard(
     )
 
     val statusColor = when {
-        isPendingApproval || isWaitingInput -> AppColors.warning
-        isRunning -> MaterialTheme.colorScheme.onSurface
-        isTerminated || isFailed -> AppColors.danger
+        isPendingApproval -> chatContentColors().warning
+        isWaitingInput -> chatContentColors().interaction
+        isRunning -> chatContentColors().activity
+        isTerminated || isFailed -> chatContentColors().error
         isRejected -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
@@ -269,14 +273,14 @@ fun AgentToolCallCard(
                             Text(
                                 text = stringResource(R.string.agent_tool_call_card_stopped),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ai.antigem.theme.AppColors.danger
+                                color = chatContentColors().error
                             )
                         } else if (toolCall.exitCode != null && toolCall.exitCode != 0 && !state.isActive && !isRejected && !isCanceled) {
                             Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
                             Text(
                                 text = stringResource(R.string.agent_tool_call_card_exit, toolCall.exitCode.toString()),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ai.antigem.theme.AppColors.danger
+                                color = chatContentColors().error
                             )
                         }
                     }
@@ -472,10 +476,10 @@ fun AgentToolCallCard(
                             else -> if (isBash) "$ ${toolCall.command}" else toolCall.command
                         }
                         Text(
-                            text = commandPrefix,
+                            text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix) else androidx.compose.ui.text.AnnotatedString(commandPrefix),
                             fontFamily = if (isBash || isMcp) FontFamily.Monospace else FontFamily.Default,
                             style = AntiGemDesign.typography.sectionTitle,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = if (isBash || isSearch || isGrep || isFind || isMcp) chatContentColors().inlineCodeMuted else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
 

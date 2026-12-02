@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.chatContentColors
+
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -41,7 +43,7 @@ fun ChoiceQuestionnaireCard(
             expanded = expanded, onToggle = { expanded = !expanded },
             modifier = modifier.fillMaxWidth(), compact = true,
             summary = stringResource(R.string.choice_questionnaire_card_count, count),
-            leading = { Icon(DsRoundedIcons.Success, null, tint = QuotaGreen, modifier = Modifier.size(16.dp)) }
+            leading = { Icon(DsRoundedIcons.Success, null, tint = agentThinkingForeground(), modifier = Modifier.size(16.dp)) }
         ) {
             pairs.forEachIndexed { index, item ->
                 if (index > 0) DsHairlineDivider()
@@ -216,9 +218,9 @@ private fun QuestionPanelStatusRow(toolCall: ToolCall, questionnaire: ChoiceQues
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             Icon(if (state == ExecutionState.RUNNING) DsRoundedIcons.Success else DsRoundedIcons.Help, null,
-                tint = if (state == ExecutionState.RUNNING) QuotaGreen else agentThinkingForeground(waiting),
+                tint = if (waiting) chatContentColors().interaction else agentThinkingForeground(),
                 modifier = Modifier.size(16.dp))
-            Text(title, style = AntiGemDesign.typography.rowSubtitle, color = agentThinkingForeground(waiting),
+            Text(title, style = AntiGemDesign.typography.rowSubtitle, color = if (waiting) chatContentColors().interaction else agentThinkingForeground(),
                 modifier = Modifier.weight(1f))
             Text(stringResource(R.string.choice_questionnaire_card_count, questionnaire.questions.size),
                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)

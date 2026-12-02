@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.chatContentColors
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.*
@@ -13,7 +15,7 @@ import androidx.compose.ui.unit.dp
 /** Neutral foreground for thinking and the animated working row, independent of accent color. */
 @Composable
 internal fun agentThinkingForeground(active: Boolean = false): Color =
-    if (active) MaterialTheme.colorScheme.onSurface
+    if (active) chatContentColors().activity
     else if (isAppInDarkTheme()) Color(0xFFA6A6A6) else Color(0xFF696969)
 
 /** Shared compact execution surface; active work has a stronger neutral surface. */

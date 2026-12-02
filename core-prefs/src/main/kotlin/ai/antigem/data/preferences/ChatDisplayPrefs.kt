@@ -11,23 +11,12 @@ import kotlinx.coroutines.flow.asStateFlow
  * Persistent user preferences for unified chat message display density and block visibility.
  * Decoupled from raw session history, model context, and backend persistence.
  */
-enum class ChatInlineAccent(val lightArgb: Long, val darkArgb: Long) {
-    BLUE(0xFF2E66D4L, 0xFF7AA2F7L),
-    TEAL(0xFF0F766EL, 0xFF5EEAD4L),
-    INDIGO(0xFF4F46E5L, 0xFFA5B4FCL),
-    SKY(0xFF0284C7L, 0xFF38BDF8L),
-    MONO(0xFF18181BL, 0xFFF4F4F5L);
-
-    fun argb(isDark: Boolean): Long = if (isDark) darkArgb else lightArgb
-}
-
 enum class ChatVisualStyle { MINIMAL, STANDARD, ENGINEERING }
 
 object ChatDisplayPrefs {
     private const val PREFS_NAME = "chat_display_policy"
     private const val KEY_STYLE = "visual_style"
     private const val KEY_MODE = "mode"
-    private const val KEY_INLINE_ACCENT = "inline_accent"
     private const val KEY_SHOW_THINKING = "show_thinking"
     private const val KEY_SHOW_TOOL_CALLS = "show_tool_calls"
     private const val KEY_SHOW_TOOL_RESULTS = "show_tool_results"
@@ -42,9 +31,6 @@ object ChatDisplayPrefs {
     private val _visualStyle = MutableStateFlow(ChatVisualStyle.MINIMAL)
     val visualStyle: StateFlow<ChatVisualStyle> = _visualStyle.asStateFlow()
 
-    private val _inlineAccent = MutableStateFlow(ChatInlineAccent.BLUE)
-    val inlineAccent: StateFlow<ChatInlineAccent> = _inlineAccent.asStateFlow()
-
     @Synchronized
     fun init(context: Context) {
         if (prefs != null) return
@@ -54,8 +40,7 @@ object ChatDisplayPrefs {
         _visualStyle.value = if (styleName == "EXPRESSIVE") ChatVisualStyle.STANDARD
             else ChatVisualStyle.entries.firstOrNull { it.name == styleName } ?: ChatVisualStyle.MINIMAL
         if (styleName == "EXPRESSIVE") sp.edit().putString(KEY_STYLE, ChatVisualStyle.STANDARD.name).apply()
-        val accentName = sp.getString(KEY_INLINE_ACCENT, ChatInlineAccent.BLUE.name)
-        _inlineAccent.value = ChatInlineAccent.entries.firstOrNull { it.name == accentName } ?: ChatInlineAccent.BLUE
+        if (sp.contains("inline_accent")) sp.edit().remove("inline_accent").apply()
         val modeName = sp.getString(KEY_MODE, ChatDisplayMode.STANDARD.name)
         val mode = ChatDisplayMode.entries.firstOrNull { it.name == modeName } ?: ChatDisplayMode.STANDARD
         val defaults = ChatDisplayPolicy.forMode(mode)
@@ -71,11 +56,6 @@ object ChatDisplayPrefs {
     fun setVisualStyle(style: ChatVisualStyle) {
         _visualStyle.value = style
         prefs?.edit()?.putString(KEY_STYLE, style.name)?.apply()
-    }
-
-    fun setInlineAccent(accent: ChatInlineAccent) {
-        _inlineAccent.value = accent
-        prefs?.edit()?.putString(KEY_INLINE_ACCENT, accent.name)?.apply()
     }
 
     fun setMode(mode: ChatDisplayMode) {

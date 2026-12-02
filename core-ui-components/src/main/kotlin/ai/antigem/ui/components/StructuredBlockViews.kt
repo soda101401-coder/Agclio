@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.chatContentColors
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import androidx.compose.foundation.background
@@ -94,9 +96,10 @@ private fun executionStateLabel(state: ExecutionState): String = when (state) {
 
 @Composable
 private fun executionStateColor(state: ExecutionState): Color = when (state) {
-    ExecutionState.SUCCESS -> AppColors.success
-    ExecutionState.FAILED, ExecutionState.REJECTED -> AppColors.danger
-    ExecutionState.WAITING_APPROVAL, ExecutionState.WAITING_INPUT, ExecutionState.TERMINATED -> AppColors.warning
+    ExecutionState.SUCCESS -> agentThinkingForeground()
+    ExecutionState.FAILED, ExecutionState.TERMINATED -> chatContentColors().error
+    ExecutionState.WAITING_APPROVAL -> chatContentColors().warning
+    ExecutionState.WAITING_INPUT -> chatContentColors().interaction
     else -> agentThinkingForeground(state == ExecutionState.RUNNING)
 }
 
@@ -243,7 +246,7 @@ fun FileDiffCard(
 private fun DiffStatBadge(text: String, color: Color) {
     Surface(
         shape = RoundedCornerShape(AntiGemDesign.radii.xs),
-        color = color.copy(alpha = 0.14f)
+        color = Color.Transparent
     ) {
         Text(
             text = text,
@@ -310,7 +313,7 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                 fontSize = 11.5.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
-                color = if (canOpenDiff || canOpenFile) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = if (canOpenDiff || canOpenFile) chatContentColors().linkMuted else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).then(
@@ -319,8 +322,8 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                     else Modifier
                 )
             )
-            entry.addedLines?.takeIf { it > 0 }?.let { DiffStatBadge("+$it", AppColors.success) }
-            entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", AppColors.danger) }
+            entry.addedLines?.takeIf { it > 0 }?.let { DiffStatBadge("+$it", chatContentColors().success) }
+            entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", chatContentColors().error) }
             if (quoteHandler != null && entry.diffPreview.isNotBlank()) {
                 ai.antigem.ui.designsystem.DsIconButton(
                     icon = DsRoundedIcons.Reply, label = stringResource(R.string.agclio_gesture_quote),
@@ -367,7 +370,7 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                                 text = sourceLine.toString(),
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = chatContentColors().linkMuted,
                                 modifier = Modifier.widthIn(min = 36.dp).clickable { links.onOpenFile("${entry.path}:$sourceLine") }.padding(end = 6.dp)
                             ) else Spacer(Modifier.width(36.dp))
                             Text(
@@ -400,6 +403,7 @@ fun ArtifactDeliveryCard(
     AgentExecutionSurface(active = false, modifier = modifier) {
         DsCompactRow(
             title = block.name,
+            titleColor = if (canOpen) chatContentColors().link else null,
             subtitle = block.summary.ifBlank { block.uri.takeIf { it.isNotBlank() } },
             onClick = { if (canOpen) onOpenUri?.invoke(block.uri) },
             enabled = canOpen,
@@ -407,7 +411,7 @@ fun ArtifactDeliveryCard(
                 Icon(
                     imageVector = DsRoundedIcons.File,
                     contentDescription = null,
-                    tint = AppColors.primary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
             },
@@ -423,7 +427,7 @@ fun ArtifactDeliveryCard(
                     } else Icon(
                         imageVector = DsRoundedIcons.External,
                         contentDescription = stringResource(R.string.agclio_execution_open_file),
-                        tint = AppColors.primary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }

@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.theme.chatContentColors
+
 import ai.antigem.ui.designsystem.DsExpandableContent
 
 import ai.antigem.theme.AppMotion
@@ -152,6 +154,7 @@ internal fun QuestionnaireRequestPanel(
         } else null,
         icon = DsRoundedIcons.Help,
         tone = DsStatusTone.NEUTRAL,
+        iconColor = chatContentColors().interaction,
         modifier = modifier.fillMaxWidth(),
         actions = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
