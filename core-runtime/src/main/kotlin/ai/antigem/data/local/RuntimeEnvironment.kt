@@ -576,6 +576,7 @@ object RuntimeEnvironments {
             pollMs: Long = 1000L,
             isStillLive: (() -> Boolean)? = null,
             tryAbandonUnstarted: (() -> Boolean)? = null,
+            onTerminal: (() -> Unit)? = null,
         ) {
             if (!armed) {
                 close()
@@ -593,6 +594,7 @@ object RuntimeEnvironments {
                         }
                         val status = runCatching { RustTerminalRuntime.inspectStdio(app, executionId) }.getOrNull()
                         val code = status?.exitCode
+                        if (status?.phase?.terminal == true) onTerminal?.invoke()
                         if (code != null && LinuxEnvironmentLease.confirmed(app, executionId, code, true)) {
                             try { lease.complete(true) } finally { close() }
                             break
