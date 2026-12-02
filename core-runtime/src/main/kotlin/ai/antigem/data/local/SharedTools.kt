@@ -1020,7 +1020,7 @@ object SharedTools {
      * The caller holds the existing environment use lease. */
     internal suspend fun deployCli(
         context: Context, toolId: String, env: EnvironmentTarget, requestedVersion: String?,
-        download: Boolean, reuseInstalled: Boolean,
+        action: String,
         onVersion: (String) -> Unit = {}, onOutput: (String) -> Unit = {},
     ): ImportOutcome {
         val app = context.applicationContext
@@ -1035,11 +1035,11 @@ object SharedTools {
                 .put("libraryDir", lib.absolutePath)
                 .put("audit", LocalEnvironmentManager.GLIBC_SIGSYS_SHIM?.let { File(lib, it).absolutePath })
         } else null
-        suspend fun deploy(version: String?, fetch: Boolean): JSONObject {
+        suspend fun deploy(version: String?, operation: String): JSONObject {
             val request = JSONObject().put("home", home.absolutePath)
                 .put("generation", java.util.UUID.randomUUID().toString())
                 .put("query", cliReleaseQuery(target, version))
-                .put("reuseInstalled", reuseInstalled).put("download", fetch)
+                .put("action", operation)
                 .put("preparationLock", env.distro?.let { LinuxPreparationGate.lockFile(app, it).absolutePath })
                 .put("termux", platform)
             val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), 3600,
@@ -1055,11 +1055,11 @@ object SharedTools {
             }?.substringAfter(' ')) { "CLI 未返回安装结果" }
             return JSONObject(payload)
         }
-        var imported = deploy(requestedVersion, download)
+        var imported = deploy(requestedVersion, action)
         if (imported.optBoolean("needsLoader")) {
             // Only Android installs the bundled system compatibility environment.
             check(LocalEnvironmentManager.ensureTermuxGlibcEnvironment(app)) { "Termux glibc 环境不可用" }
-            imported = deploy(imported.getString("version"), false)
+            imported = deploy(imported.getString("version"), "select")
             check(!imported.optBoolean("needsLoader")) { "Termux glibc 环境不可用" }
         }
         if (imported.optBoolean("missing")) return ImportOutcome(toolId, env.id, env.title, false,
@@ -1090,7 +1090,7 @@ object SharedTools {
                     ImportOutcome(toolId, env.id, env.title, true, version = existing.version,
                         message = "${env.title} 已有兼容安装文件 $toolId，跳过重复导入",
                         executablePath = existing.path)
-                } else deployCli(app, toolId, env, requestedVersion, download = false, reuseInstalled = true)
+                } else deployCli(app, toolId, env, requestedVersion, action = "import")
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
