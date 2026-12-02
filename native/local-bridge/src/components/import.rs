@@ -2,9 +2,9 @@ use super::{store::{Key, Store, entrypoint_for, is_valid_segment, require_execut
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File, Metadata},
+    fs::{self, File, Metadata, OpenOptions},
     io::{self, BufReader, Read},
-    os::unix::{ffi::OsStrExt, fs::{PermissionsExt, symlink}},
+    os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{PermissionsExt, symlink}}},
     path::{Component, Path, PathBuf},
 };
 
@@ -80,6 +80,22 @@ pub(super) struct CaptureRequest {
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+// Same POSIX record lock used by Android's existing LinuxPreparationGate.
+// The component worker holds it only while publishing the imported generation.
+pub(super) fn preparation_lock(path: &Path) -> io::Result<File> {
+    let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = libc::F_WRLCK as _;
+    lock.l_whence = libc::SEEK_SET as _;
+    loop {
+        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETLKW, &lock) } == 0 {
+            return Ok(file);
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted { return Err(error); }
+    }
 }
 
 fn canonical_directory(path: &Path) -> io::Result<()> {
