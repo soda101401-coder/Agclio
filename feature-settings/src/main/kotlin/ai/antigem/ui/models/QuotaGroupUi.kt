@@ -3,7 +3,6 @@ package ai.antigem.ui.models
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -58,51 +56,8 @@ import ai.antigem.domain.model.QuotaPillWindow
 import ai.antigem.domain.model.QuotaWindowUi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.text.font.FontFamily
 import ai.antigem.domain.model.quotaPercentText
 import ai.antigem.ui.designsystem.DsSegmentedSelector
-
-/** "5h  ▬▬▬▬▬▭  86%  4小时16分": clean flat quota bar row inside a consolidated card. */
-@Composable
-fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
-    val pctText = quotaPercentText(window.remaining, window.oneDecimal)
-    val color = quotaLeftColor(window.remaining)
-    val time = formatCleanCountdown(window.resetIso, window.countdown)
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = window.label,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = muted,
-            modifier = Modifier.widthIn(min = 26.dp),
-            softWrap = false
-        )
-        DsProgress(progress = window.remaining, modifier = Modifier.weight(1f), trackHeight = 3.dp, color = color)
-        Text(
-            text = pctText,
-            fontSize = 13.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-            color = onSurface,
-            softWrap = false
-        )
-        if (time.isNotBlank()) {
-            Text(
-                text = time,
-                fontSize = 12.sp,
-                color = muted,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-    }
-}
 
 /** Section header of a quota group: accent dot, name, model count, then its limits. */
 @OptIn(ExperimentalLayoutApi::class)

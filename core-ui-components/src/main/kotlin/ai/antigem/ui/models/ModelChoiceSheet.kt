@@ -16,9 +16,16 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import ai.antigem.ui.settings.SettingsDesign
-import ai.antigem.ui.settings.SettingsSearch
-import ai.antigem.ui.settings.SettingsTopBar
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.dsGroupedRowShape
+import ai.antigem.domain.model.AgyQuotaGroups
+import ai.antigem.domain.model.AiModel
+import ai.antigem.domain.model.ModelFamily
+import ai.antigem.domain.model.quotaPercentText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -95,7 +102,7 @@ fun ModelChoiceSheet(
         }
     }
     DsBottomSheet(
-        modifier = if (composerWidth != null) Modifier else Modifier.padding(horizontal = SettingsDesign.PageGutter),
+        modifier = if (composerWidth != null) Modifier else Modifier.padding(horizontal = AntiGemDesign.spacing.lg),
         sheetMaxWidth = composerWidth ?: 640.dp,
         onDismiss = { if (!closing) dismiss() },
         skipPartiallyExpanded = true,
@@ -110,11 +117,13 @@ fun ModelChoiceSheet(
                 .fillMaxHeight(0.86f)
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = SettingsDesign.PageGutter)
+                .padding(horizontal = AntiGemDesign.spacing.lg)
         ) {
-            SettingsTopBar(
+            DsTopBar(
                 title = stringResource(R.string.main_ui_select_model),
-                onBack = { choose {} }
+                navigationIcon = DsIconKind.Back.vector,
+                navigationDescription = stringResource(R.string.agent_approval_panel_back),
+                onNavigateBack = { choose {} }
             ) {
                 actions()
                 if (canSearch) {
@@ -140,11 +149,11 @@ fun ModelChoiceSheet(
                 )
             }
             if (canSearch && searchOpen) {
-                SettingsSearch(
-                    query, { query = it },
-                    hint = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
-                    modifier = Modifier.padding(bottom = 12.dp),
-                    focusedBorderColor = Color.Transparent
+                DsSearchField(
+                    value = query, onValueChange = { query = it },
+                    placeholder = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
+                    clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                    modifier = Modifier.padding(bottom = 12.dp).fillMaxWidth()
                 )
             }
             LazyColumn(
@@ -169,7 +178,7 @@ fun ModelChoiceGroupLabel(
     footer: (@Composable () -> Unit)? = null
 ) {
     Column(
-        Modifier.fillMaxWidth().padding(top = if (first) 0.dp else SettingsDesign.GroupSpacing, bottom = 12.dp),
+        Modifier.fillMaxWidth().padding(top = if (first) 0.dp else AntiGemDesign.spacing.xxl, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -219,7 +228,7 @@ fun ModelChoiceRow(
     // Zero inner radius and zero row gap preserve a continuous lazy-list group.
     Column(
         Modifier.fillMaxWidth()
-            .clip(SettingsDesign.groupShape(index, count, ModelCorner, 0.dp))
+            .clip(dsGroupedRowShape(index, count, ModelCorner, 0.dp))
             .background(colors.surface)
             .padding(top = if (index == 0) 4.dp else 0.dp, bottom = if (index == count - 1) 4.dp else 0.dp)
     ) {
@@ -269,12 +278,12 @@ fun ModelChoiceRow(
 }
 
 @Composable
-internal fun ModelChoiceAction(label: String, icon: ImageVector = DsRoundedIcons.Add, onClick: () -> Unit) {
+fun ModelChoiceAction(label: String, icon: ImageVector = DsRoundedIcons.Add, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(top = SettingsDesign.GroupSpacing)
+        Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.xxl)
             .clip(RoundedCornerShape(ModelCorner)).background(MaterialTheme.colorScheme.surface)
             .clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp)
-            .padding(horizontal = SettingsDesign.PageGutter, vertical = 12.dp),
+            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -292,4 +301,150 @@ fun ModelChoiceMessage(message: String, error: Boolean = false) {
         message, color = if (error) colors.error else colors.onSurfaceVariant,
         fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(vertical = 12.dp)
     )
+}
+
+/** "5h  ▬▬▬▬▬▭  86%  4小时16分": clean flat quota bar row inside a consolidated card. */
+@Composable
+fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
+    val pctText = quotaPercentText(window.remaining, window.oneDecimal)
+    val color = quotaLeftColor(window.remaining)
+    val time = formatCleanCountdown(window.resetIso, window.countdown)
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = window.label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = muted,
+            modifier = Modifier.widthIn(min = 26.dp),
+            softWrap = false
+        )
+        DsProgress(progress = window.remaining, modifier = Modifier.weight(1f), trackHeight = 3.dp, color = color)
+        Text(
+            text = pctText,
+            fontSize = 13.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            color = onSurface,
+            softWrap = false
+        )
+        if (time.isNotBlank()) {
+            Text(
+                text = time,
+                fontSize = 12.sp,
+                color = muted,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+fun tierRank(label: String): Int = when (label.lowercase()) {
+    "low" -> 1
+    "medium", "med" -> 2
+    "high" -> 3
+    "xhigh" -> 4
+    else -> 5
+}
+
+/** One model's tier (Low, Medium, High, XHigh) as a selectable variant. */
+data class ModelVariant(
+    val model: AiModel,
+    val tierLabel: String
+)
+
+/** A model with all its thinking tiers. */
+data class SubGroupedModel(
+    val baseId: String,
+    val baseName: String,
+    val description: String,
+    val family: ModelFamily,
+    val variants: List<ModelVariant>
+)
+
+private val TIER_LABEL_REGEX = Regex("\\s*\\((XHigh|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE)
+
+fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
+    val map = LinkedHashMap<String, MutableList<AiModel>>()
+    for (model in models) map.getOrPut(AgyQuotaGroups.modelKey(model)) { mutableListOf() }.add(model)
+
+    return map.map { (baseId, modelList) ->
+        val first = modelList.first()
+        val cleanBaseName = first.baseName.ifBlank { first.displayName }
+            .replace(TIER_LABEL_REGEX, "")
+            .trim()
+        val variants = modelList.map { m ->
+            val rawTier = m.tier?.ifBlank { null }
+            val label = rawTier ?: when {
+                m.key.endsWith("-xhigh", ignoreCase = true) || m.id.endsWith("-xhigh", ignoreCase = true) || m.displayName.contains("XHigh", ignoreCase = true) -> "XHigh"
+                m.key.endsWith("-high", ignoreCase = true) || m.id.endsWith("-high", ignoreCase = true) || m.displayName.contains("High", ignoreCase = true) -> "High"
+                m.key.endsWith("-medium", ignoreCase = true) || m.key.endsWith("-med", ignoreCase = true) || m.id.endsWith("-medium", ignoreCase = true) || m.displayName.contains("Medium", ignoreCase = true) -> "Medium"
+                m.key.endsWith("-low", ignoreCase = true) || m.id.endsWith("-low", ignoreCase = true) || m.displayName.contains("Low", ignoreCase = true) -> "Low"
+                else -> ""
+            }
+            val normalized = when {
+                label.equals("Med", ignoreCase = true) -> "Medium"
+                label.equals("xhigh", ignoreCase = true) -> "XHigh"
+                else -> label
+            }
+            ModelVariant(m, normalized)
+        }
+        SubGroupedModel(
+            baseId = baseId,
+            baseName = cleanBaseName,
+            description = first.description,
+            family = first.family,
+            variants = variants
+        )
+    }
+}
+
+/**
+ * Helpers to format clean, modern quota lines like "5h · 15% · 2h 4m" and "Weekly · 85% · 3d 21h".
+ */
+fun formatCleanCountdown(isoString: String?, rawCountdown: String? = null): String {
+    if (!isoString.isNullOrBlank()) {
+        val target = runCatching { java.time.Instant.parse(isoString).toEpochMilli() }.getOrNull()
+            ?: runCatching {
+                val clean = isoString.substringBefore('.').substringBefore('Z')
+                java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }.parse(clean)?.time
+            }.getOrNull()
+        if (target != null) {
+            val diffMs = target - System.currentTimeMillis()
+            if (diffMs <= 0) return "可用"
+            return formatQuotaMinutes(diffMs / 60_000)
+        }
+    }
+    val raw = rawCountdown.orEmpty().trim().removePrefix("•").trim()
+        .replace(Regex("(?i)^resets?\\s+in\\s+"), "")
+        .removeSuffix("后重置").trim()
+    val match = Regex("(?i)^(?:(\\d+)\\s*(?:d(?:ays?)?|天)\\s*)?(?:(\\d+)\\s*(?:h(?:ours?|rs?)?|小时)\\s*)?(?:(\\d+)\\s*(?:m(?:in(?:ute)?s?)?|分钟|分)\\s*)?$").matchEntire(raw)
+    if (match != null && raw.isNotEmpty()) {
+        val days = match.groupValues[1].toLongOrNull() ?: 0L
+        val hours = match.groupValues[2].toLongOrNull() ?: 0L
+        val mins = match.groupValues[3].toLongOrNull() ?: 0L
+        return formatQuotaMinutes(days * 1440 + hours * 60 + mins)
+    }
+    return raw
+}
+
+private fun formatQuotaMinutes(totalMins: Long): String {
+    val days = totalMins / 1440
+    val hours = totalMins % 1440 / 60
+    val mins = totalMins % 60
+    return when {
+        days > 0 && hours > 0 -> "$days 天 $hours 小时"
+        days > 0 -> "$days 天"
+        hours > 0 && mins > 0 -> "$hours 小时 $mins 分"
+        hours > 0 -> "$hours 小时"
+        else -> "$mins 分"
+    }
 }
