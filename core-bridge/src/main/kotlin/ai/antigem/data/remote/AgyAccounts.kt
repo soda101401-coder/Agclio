@@ -16,7 +16,7 @@ import org.json.JSONObject
 
 /**
  * Antigravity account switcher (Settings > Antigravity > Account & CLI). The bridge does the work: it keeps copies of
- * agy's login file in ~/.gemini/antigem-accounts and swaps them in (see agy_accounts.go). The app only gets emails
+ * agy's login file in ~/.gemini/antigem-accounts and swaps them in through the native Hub. The app only gets emails
  * and dates, never tokens. After a switch the app re-checks the sign-in right away ([AgyBridgeService.agyAccountEvents]).
  */
 object AgyAccounts {
@@ -85,9 +85,12 @@ object AgyAccounts {
 
     private suspend fun call(action: String?, body: JSONObject? = null, endpoint: String = base(),
                              runtimeId: String? = null): State {
-        if (LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) {
-            val value = if (LocalServerManager.ownsAgyHub()) LocalServerManager.agyHubAccounts(action ?: "state", body ?: JSONObject(), runtimeId)
-                else AgyBridgeService.instance.remoteHubAccounts(action ?: "state", body ?: JSONObject())
+        check(base() == endpoint) { "AGY 连接已切换" }
+        if (runtimeId != null || LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) {
+            val value = if (runtimeId != null || LocalServerManager.ownsAgyHub()) {
+                checkNotNull(runtimeId) { "AGY 运行环境尚未连接" }
+                LocalServerManager.agyHubAccounts(action ?: "state", body ?: JSONObject(), runtimeId)
+            } else AgyBridgeService.instance.remoteHubAccounts(action ?: "state", body ?: JSONObject())
             if (value.optString("error") == "current_not_saved") throw NotSavedException(value.optString("email"))
             if (!value.optBoolean("success")) error(when (val reason = value.optString("error")) {
                 "native_account_unconfirmed" -> "当前原生账户身份尚未确认，未修改账户文件。"
@@ -166,6 +169,7 @@ object AgyAccounts {
         if (!_busy.compareAndSet(false, true)) return
         val runtimeId = if (LocalServerManager.ownsAgyHub()) LocalServerManager.agyHubPreviewStatus.value.runtimeId else null
         val targetScope = selectedScope()
+        val endpoint = base()
         busyRuntimeId = runtimeId
         refreshRevision.incrementAndGet()
         if (accountChanged) accountGeneration.incrementAndGet()
@@ -176,9 +180,10 @@ object AgyAccounts {
                 if (accountChanged && (LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) &&
                     (runtimeId?.let(replyRunningForRuntime) ?: replyRunning()))
                     error("AGY 仍有任务正在运行，请先停止任务再切换账户。")
-                call(action, body, runtimeId = runtimeId)
+                check(selectedScope() == targetScope && base() == endpoint) { "AGY 连接已切换" }
+                call(action, body, endpoint = endpoint, runtimeId = runtimeId)
             }
-            val stillSelected = selectedScope() == targetScope
+            val stillSelected = selectedScope() == targetScope && base() == endpoint
             if (stillSelected) res.onSuccess { _state.value = it; _error.value = null }
             if (stillSelected && res.isSuccess && accountChanged) AgyBridgeService.instance.notifyAgyAccountChanged()
             busyRuntimeId = null
