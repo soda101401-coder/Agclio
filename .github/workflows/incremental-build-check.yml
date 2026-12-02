@@ -93,7 +93,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: chat-style-previews
-          path: core-ui-components/src/**/reference/*.png
+          path: |
+            src/chatStylesDefaultDebug/reference/**/*.png
+            core-ui-components/src/chatStylesDefaultDebug/reference/**/*.png
           if-no-files-found: error
 
   rust-check:
