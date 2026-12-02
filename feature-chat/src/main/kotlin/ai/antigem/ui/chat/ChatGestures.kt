@@ -1,6 +1,20 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.components.BrandLogoSizes
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
@@ -48,42 +62,220 @@ import kotlinx.coroutines.delay
 import kotlin.math.exp
 import kotlin.math.roundToInt
 
-/** Reuses the same anchored surface as the other chat menus. No overlay or service. */
+/** The opening long press can slide-select; subsequent gestures use normal list scrolling. */
 @Composable
 internal fun RecentConversationPopup(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
     conversations: List<Conversation>,
     currentId: String?,
     visitedIds: List<String>,
-    onSelect: (String) -> Unit
+    onSelect: (String) -> Unit,
+    trigger: @Composable (open: () -> Unit) -> Unit
 ) {
-    val recent = remember(conversations, currentId, visitedIds) {
+    val recent = remember(conversations, visitedIds) {
         val available = conversations.filterNot { it.archived }
         val byId = available.associateBy { it.id }
-        (visitedIds.mapNotNull(byId::get) + available.sortedByDescending { it.updatedAt }).distinctBy { it.id }.take(7)
+        (visitedIds.mapNotNull(byId::get) + available.sortedByDescending { it.updatedAt })
+            .distinctBy { it.id }.take(20)
     }
-    DsAnchoredPopup(expanded = expanded, onDismissRequest = onDismiss, maxMenuWidth = 300.dp) {
-        Text(stringResource(R.string.agclio_gesture_recent), style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-        if (recent.isEmpty()) Text(stringResource(R.string.agclio_gesture_no_recent),
-            modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        recent.forEach { conversation ->
-            DsActionItem(
-                text = {
-                    Column {
-                        Text(conversation.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val status = if (conversation.isRunning || conversation.notFullyIdle)
-                            stringResource(R.string.agclio_gesture_running) else ""
-                        Text(listOf(conversation.agent.name, status).filter { it.isNotBlank() }.joinToString(" · "),
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                },
-                selected = conversation.id == currentId,
-                onClick = { onSelect(conversation.id) }
-            )
+    val latestRecent by rememberUpdatedState(recent)
+    val latestSelect by rememberUpdatedState(onSelect)
+    var displayed by remember { mutableStateOf(emptyList<Conversation>()) }
+    var expanded by remember { mutableStateOf(false) }
+    var pointerHeld by remember { mutableStateOf(false) }
+    var sliding by remember { mutableStateOf(false) }
+    var finger by remember { mutableStateOf<Offset?>(null) }
+    var triggerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var viewportCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val rowHeight = AntiGemDesign.sizes.touchTarget * maxOf(1f, density.fontScale / 1.4f)
+    val rowPx = with(density) { rowHeight.roundToPx().toFloat() }
+    val latestRowPx by rememberUpdatedState(rowPx)
+    val haptic = LocalHapticFeedback.current
+    val highlightColor = dsSoftSelectedFill()
+    val highlightRadius = AntiGemDesign.radii.md
+
+    fun indexAt(point: Offset?): Int? {
+        val bounds = viewportCoordinates?.recentScreenBounds() ?: return null
+        return recentRowAt(point, bounds, scroll.value, latestRowPx, displayed.size)
+    }
+
+    fun dismiss() {
+        expanded = false
+        sliding = false
+        finger = null
+    }
+
+    fun choose(id: String) {
+        dismiss()
+        if (latestRecent.any { it.id == id }) latestSelect(id)
+    }
+
+    val hovered = if (sliding) indexAt(finger) else null
+    LaunchedEffect(sliding, hovered) {
+        if (sliding && hovered != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+    LaunchedEffect(expanded) {
+        if (expanded) scroll.scrollTo(0)
+    }
+    LaunchedEffect(sliding) {
+        if (!sliding) return@LaunchedEffect
+        val edge = with(density) { 32.dp.toPx() }
+        while (sliding) {
+            val point = finger
+            val bounds = viewportCoordinates?.recentScreenBounds()
+            if (point != null && bounds != null && bounds.contains(point)) {
+                val inset = minOf(edge, bounds.height / 3f)
+                val speed = when {
+                    point.y < bounds.top + inset -> -(bounds.top + inset - point.y) / inset
+                    point.y > bounds.bottom - inset -> (point.y - bounds.bottom + inset) / inset
+                    else -> 0f
+                }
+                if (speed != 0f) scroll.scrollBy(speed * edge / 3f)
+            }
+            delay(16)
         }
     }
+
+    Box(
+        Modifier.onGloballyPositioned { triggerCoordinates = it }.pointerInput(Unit) {
+            // The existing shared button retains tap, long-press timing and accessibility.
+            // Observe its original pointer, taking ownership only after the menu opens and moves.
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                pointerHeld = true
+                val origin = down.position
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (expanded && event.changes.any { it.id != down.id && it.pressed }) {
+                            dismiss()
+                            break
+                        }
+                        if (expanded && (sliding || (change.position - origin).getDistance() > viewConfiguration.touchSlop)) {
+                            sliding = true
+                            finger = triggerCoordinates?.takeIf { it.isAttached }?.localToScreen(change.position)
+                            change.consume()
+                        }
+                        if (!change.pressed) {
+                            if (expanded && sliding) {
+                                val id = indexAt(finger)?.let { displayed.getOrNull(it)?.id }
+                                if (id != null) choose(id) else dismiss()
+                            }
+                            break
+                        }
+                    }
+                } finally {
+                    if (sliding) dismiss()
+                    pointerHeld = false
+                    sliding = false
+                    finger = null
+                }
+            }
+        }
+    ) {
+        trigger {
+            displayed = latestRecent
+            viewportCoordinates = null
+            expanded = true
+        }
+        DsAnchoredPopup(
+            expanded = expanded,
+            onDismissRequest = { if (!pointerHeld) dismiss() },
+            maxMenuWidth = configuration.screenWidthDp.dp * 0.86f,
+            focusable = !pointerHeld,
+            scrollContent = false
+        ) {
+            Text(
+                stringResource(R.string.agclio_gesture_recent),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm)
+            )
+            if (displayed.isEmpty()) {
+                Text(stringResource(R.string.agclio_gesture_no_recent),
+                    modifier = Modifier.padding(AntiGemDesign.spacing.md),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                val currentIndex = displayed.indexOfFirst { it.id == currentId }
+                val highlightIndex = if (sliding) hovered ?: -1 else currentIndex
+                val highlightY by animateDpAsState(
+                    targetValue = rowHeight * highlightIndex.coerceAtLeast(0),
+                    animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+                    label = "recent_conversation_highlight"
+                )
+                Box(
+                    Modifier.fillMaxWidth()
+                        .heightIn(max = (configuration.screenHeightDp.dp * 0.60f - 40.dp).coerceAtLeast(rowHeight))
+                        .onGloballyPositioned { viewportCoordinates = it }
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().verticalScroll(scroll, enabled = !sliding).drawBehind {
+                            if (highlightIndex >= 0) drawRoundRect(
+                                color = highlightColor,
+                                topLeft = Offset(0f, highlightY.toPx()),
+                                size = Size(size.width, rowHeight.toPx()),
+                                cornerRadius = CornerRadius(highlightRadius.toPx())
+                            )
+                        }
+                    ) {
+                        displayed.forEach { conversation ->
+                            key(conversation.id) {
+                                Box(Modifier.fillMaxWidth().height(rowHeight), contentAlignment = Alignment.Center) {
+                                    DsActionItem(
+                                        text = {
+                                            Text(conversation.title, style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        },
+                                        leadingIcon = {
+                                            AgentBrandLogo(conversation.agent, size = BrandLogoSizes.Title)
+                                        },
+                                        leadingIconSize = BrandLogoSizes.Title,
+                                        trailingIcon = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                                            ) {
+                                                if (conversation.isRunning || conversation.notFullyIdle) {
+                                                    DsActivityIndicator(
+                                                        modifier = Modifier.size(12.dp),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        strokeWidth = 1.5.dp
+                                                    )
+                                                }
+                                                if (conversation.id == currentId) {
+                                                    Icon(DsRoundedIcons.Check, null,
+                                                        modifier = Modifier.size(AntiGemDesign.iconSizes.xs),
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                        },
+                                        onClick = { choose(conversation.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun LayoutCoordinates.recentScreenBounds(): Rect? {
+    if (!isAttached) return null
+    val topLeft = localToScreen(Offset.Zero)
+    val bottomRight = localToScreen(Offset(size.width.toFloat(), size.height.toFloat()))
+    if (!topLeft.x.isFinite() || !topLeft.y.isFinite() ||
+        !bottomRight.x.isFinite() || !bottomRight.y.isFinite()) return null
+    return Rect(topLeft, bottomRight).takeIf { it.width > 0f && it.height > 0f }
+}
+
+internal fun recentRowAt(point: Offset?, viewport: Rect, scrollPx: Int, rowPx: Float, count: Int): Int? {
+    if (point == null || !viewport.contains(point) || rowPx <= 0f || count == 0) return null
+    return ((point.y - viewport.top + scrollPx) / rowPx).toInt().takeIf { it in 0 until count }
 }
 
 private data class MessageAnchor(val key: String, val index: Int, val text: String)

@@ -648,33 +648,35 @@ internal fun ChatTopBar(
                 }
             },
             navigationIcon = {
-                var recentOpen by remember { mutableStateOf(false) }
-                Box {
-                DsCircleIconButton(
-                    icon = if (conversationBackStack.isNotEmpty()) DsRoundedIcons.Back else DsRoundedIcons.Menu,
-                    contentDescription = if (conversationBackStack.isNotEmpty()) {
-                        stringResource(R.string.agent_approval_panel_back)
-                    } else {
-                        stringResource(R.string.chat_screen_open_drawer)
-                    },
-                    onClick = {
-                        if (conversationBackStack.isNotEmpty()) navigateBackConversation()
-                        else scope.launch { drawerState.open() }
-                    },
-                    modifier = Modifier.padding(start = 12.dp, end = 6.dp),
-                    onLongClick = { recentOpen = true },
-                    longClickLabel = stringResource(R.string.agclio_gesture_recent)
-                )
-                RecentConversationPopup(recentOpen, { recentOpen = false }, conversations, currentConv?.id, recentVisited) { id ->
-                    recentOpen = false
-                    if (id != currentConv?.id) {
-                        currentConv?.id?.takeIf { it.isNotBlank() && feedItems.isNotEmpty() }?.let { old ->
-                            ConversationScrollCache.save(old, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
+                RecentConversationPopup(
+                    conversations = conversations,
+                    currentId = currentConv?.id,
+                    visitedIds = recentVisited,
+                    onSelect = { id ->
+                        if (id != currentConv?.id) {
+                            currentConv?.id?.takeIf { it.isNotBlank() && feedItems.isNotEmpty() }?.let { old ->
+                                ConversationScrollCache.save(old, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
+                            }
+                            onClearConversationBackStack()
+                            viewModel.selectConversation(id)
                         }
-                        onClearConversationBackStack()
-                        viewModel.selectConversation(id)
                     }
-                }
+                ) { openRecent ->
+                    DsCircleIconButton(
+                        icon = if (conversationBackStack.isNotEmpty()) DsRoundedIcons.Back else DsRoundedIcons.Menu,
+                        contentDescription = if (conversationBackStack.isNotEmpty()) {
+                            stringResource(R.string.agent_approval_panel_back)
+                        } else {
+                            stringResource(R.string.chat_screen_open_drawer)
+                        },
+                        onClick = {
+                            if (conversationBackStack.isNotEmpty()) navigateBackConversation()
+                            else scope.launch { drawerState.open() }
+                        },
+                        modifier = Modifier.padding(start = 12.dp, end = 6.dp),
+                        onLongClick = openRecent,
+                        longClickLabel = stringResource(R.string.agclio_gesture_recent)
+                    )
                 }
             },
             actions = {
