@@ -209,8 +209,9 @@ class AgyChatBackend(
     private val cascadeOwners = application.getSharedPreferences("agy_hub_cascade_owners_v1", Context.MODE_PRIVATE)
     private fun hubRuntimeId(): String? = ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding()?.runtimeId
     private fun rememberCascadeOwner(id: String, runtime: String?): Boolean =
-        runtime != null && ai.antigem.data.local.LocalServerManager.agyHubCascadeRuntimeId(id) == runtime
-    fun nativeRuntimeId(id: String): String? = ai.antigem.data.local.LocalServerManager.agyHubCascadeRuntimeId(id)
+        runtime != null && nativeRuntimeId(id) == runtime
+    fun nativeRuntimeId(id: String): String? =
+        ai.antigem.data.local.LocalServerManager.agyHubCascadeRuntimeId(application, id)
     private fun localCascadeMatches(id: String, cloud: Boolean = false): Boolean {
         if (cloud || !ai.antigem.data.local.LocalServerManager.ownsAgyHub()) return true
         return cascadeOwners.getString(id, null)?.let { it == hubRuntimeId() } == true
@@ -1134,6 +1135,7 @@ class AgyChatBackend(
     }
 
     override fun startNewChat() {
+        if (_messages.value.isEmpty()) _currentConversation.value?.let { unstartedCascadeIds.remove(it.id) }
         ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(application)
         persistentStreamJob?.cancel()
         persistentStreamJob = null
@@ -1182,6 +1184,8 @@ class AgyChatBackend(
     }
 
     override fun selectConversation(id: String) {
+        if (_messages.value.isEmpty()) _currentConversation.value?.takeIf { it.id != id }
+            ?.let { unstartedCascadeIds.remove(it.id) }
         Log.d("CHAT_OPEN_DEBUG", "👉 [ChatViewModel.selectConversation] id=$id, activeStreamId=$activeStreamConversationId, isLoading=${_isLoadingConversation.value}, msgCount=${_messages.value.size}")
         if (id == activeStreamConversationId && !_isLoadingConversation.value && _messages.value.isNotEmpty()) {
             Log.d("CHAT_OPEN_DEBUG", "👉 [ChatViewModel.selectConversation] Skipped: already active conversation with messages")
