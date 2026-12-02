@@ -376,16 +376,23 @@ class PaseoChatBackend(
             val provider = _providers.value.firstOrNull { it.id == providerId && it.available }
                 ?: error("Paseo 主智能体不可用。")
             require(modelId == null || provider.models.any { it.id == modelId }) { "Paseo 模型不可用。" }
-            // Retain the configured host/workspace, but never inherit a different provider's profile or options.
-            persistSelection(selection.copy(
-                provider = provider.id, model = modelId, profileId = null,
-                modeId = provider.defaultModeId, thinkingOptionId = null, featuresJson = "{}"
+            val previous = selection
+            val sameProvider = previous.provider == provider.id
+            val resolvedModel = modelId ?: previous.model.takeIf { sameProvider }
+            val sameModel = sameProvider && previous.model == resolvedModel
+            // An explicit launch of the same Provider retains its selected native defaults.
+            persistSelection(previous.copy(
+                provider = provider.id, model = resolvedModel,
+                profileId = previous.profileId.takeIf { sameModel },
+                modeId = if (sameProvider) previous.modeId else provider.defaultModeId,
+                thinkingOptionId = previous.thinkingOptionId.takeIf { sameModel },
+                featuresJson = if (sameProvider) previous.featuresJson else "{}"
             ))
         }
         val defaults = selection
         val provider = providerId ?: defaults.provider ?: _providers.value.firstOrNull { it.available }?.id
-        val model = if (providerId != null) modelId.orEmpty() else
-            defaults.model ?: _providers.value.firstOrNull { it.id == provider }?.models?.firstOrNull()?.id.orEmpty()
+        val model = defaults.model ?: if (providerId != null) "" else
+            _providers.value.firstOrNull { it.id == provider }?.models?.firstOrNull()?.id.orEmpty()
         val conv = Conversation(id = id, sessionId = id, title = "新建 Paseo Agent", workspaceUri = workspace,
             agent = AgentKind.AGY, paseo = true, paseoProvider = provider, modelId = model)
         currentId = id
@@ -599,14 +606,19 @@ class PaseoChatBackend(
         val profile = profileId?.let { id -> _profiles.value.firstOrNull { it.id == id } }
         val defaultProvider = profile?.provider ?: provider?.takeIf(String::isNotBlank)
         val defaultModel = profile?.model?.takeIf(String::isNotBlank) ?: model?.takeIf(String::isNotBlank)
+        val previous = selection
+        val sameProvider = previous.provider == defaultProvider
+        val sameModel = sameProvider && previous.model == defaultModel
         persistSelection(
-            selection.copy(
+            previous.copy(
                 provider = defaultProvider,
                 model = defaultModel,
                 profileId = profile?.id,
-                modeId = profile?.modeId,
-                thinkingOptionId = profile?.thinkingOptionId,
-                featuresJson = profile?.options?.let(::JSONObject)?.toString() ?: "{}"
+                modeId = if (profile != null) profile.modeId else previous.modeId.takeIf { sameProvider }
+                    ?: _providers.value.firstOrNull { it.id == defaultProvider }?.defaultModeId,
+                thinkingOptionId = if (profile != null) profile.thinkingOptionId else previous.thinkingOptionId.takeIf { sameModel },
+                featuresJson = if (profile != null) profile.options?.let(::JSONObject)?.toString() ?: "{}"
+                    else previous.featuresJson.takeIf { sameProvider } ?: "{}"
             )
         )
         store.currentConversation.value?.takeIf { it.paseo && it.id.startsWith("paseo-draft:") }?.let { draft ->
@@ -682,7 +694,7 @@ class PaseoChatBackend(
                     title = "AntiGem Paseo 执行验证",
                     cwd = workspace.workspaceDirectory.ifBlank { workspace.projectRootPath },
                     prompt = "请读取当前工作目录，并返回你看到的目录路径、文件列表摘要以及所使用的 Provider 和模型。",
-                    settings = profile?.toAgentSettings() ?: PaseoAgentSettings(provider, model),
+                    settings = profile?.toAgentSettings()?.copy(model = model) ?: PaseoAgentSettings(provider, model),
                     requestedWorkspaceId = workspace.id,
                     idempotencyKey = "antigem-verification:${UUID.randomUUID()}"
                 )
@@ -935,15 +947,12 @@ class PaseoChatBackend(
                                 provider.models.any { it.id == conv.modelId }
                         }) { "所选 Paseo 主智能体或模型已不可用。" }
                     }
-                    val profile = selection.profileId?.let { id -> _profiles.value.firstOrNull {
-                        it.id == id && it.provider == conv.paseoProvider && it.model.orEmpty() == conv.modelId
-                    } }
                     requireOrigin()
                     createAgent(
                         title = "Paseo Agent",
                         cwd = conv.workspaceUri.removePrefix("file://"),
                         prompt = wireText,
-                        settings = profile?.toAgentSettings() ?: selectedSettings(conv.paseoProvider, conv.modelId),
+                        settings = selectedSettings(conv.paseoProvider, conv.modelId),
                         requestedWorkspaceId = conv.paseoWorkspaceId,
                         idempotencyKey = conv.id,
                         images = images,
