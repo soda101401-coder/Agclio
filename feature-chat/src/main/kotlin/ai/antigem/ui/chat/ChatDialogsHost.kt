@@ -149,6 +149,7 @@ internal fun PendingAgyLoginDialogsHost(
             val remoteSignIn = AuthPreferences.currentRemoteMode
             var pastedCallback by remember(targetUrl) { mutableStateOf("") }
             var callbackStatus by remember(targetUrl) { mutableStateOf<String?>(null) }
+            var callbackTone by remember(targetUrl) { mutableStateOf(DsStatusTone.NEUTRAL) }
             var callbackBusy by remember(targetUrl) { mutableStateOf(false) }
             val openLoginBrowser: () -> Unit = {
                 if (openAgentSignInBrowser(context, targetUrl) && !remoteSignIn) {
@@ -178,15 +179,20 @@ internal fun PendingAgyLoginDialogsHost(
                     dismissLabel = stringResource(R.string.accounts_ui_cancel),
                     onConfirm = {
                         callbackBusy = true
+                        callbackTone = DsStatusTone.NEUTRAL
                         callbackStatus = context.getString(R.string.main_ui_sending_to_the_server)
                         onForwardLoginCallback(pastedCallback) { result ->
                             callbackBusy = false
                             result.fold(
                                 {
+                                    callbackTone = DsStatusTone.SUCCESS
                                     callbackStatus = context.getString(R.string.main_ui_sent_finishing_sign_in)
                                     agyBackend.clearPendingLoginUrl()
                                 },
-                                { callbackStatus = "✗ ${it.message}" }
+                                {
+                                    callbackTone = DsStatusTone.DANGER
+                                    callbackStatus = it.message ?: it.javaClass.simpleName
+                                }
                             )
                         }
                     },
@@ -215,7 +221,7 @@ internal fun PendingAgyLoginDialogsHost(
                     callbackStatus?.let { status ->
                         DsHintBanner(
                             text = status,
-                            tone = if (status.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER
+                            tone = callbackTone
                         )
                     }
                 }

@@ -515,8 +515,8 @@ private fun CliRepositoryImportSection(
     if (importFeedback.isNotEmpty()) {
         val failed = importFeedback.filterNot { it.success }
         val text = importFeedback.joinToString("\n") {
-            val mark = if (it.success) "✓" else "✗"
-            "$mark [${it.environmentTitle}] ${it.toolId}: ${it.message}"
+            val status = if (it.success) "成功" else "失败"
+            "[$status] [${it.environmentTitle}] ${it.toolId}: ${it.message}"
         }
         DsHintBanner(
             text = text,

@@ -85,6 +85,7 @@ internal fun TerminalSettingsScreen(
     var isSshFormDirty by remember { mutableStateOf(false) }
     var isTestingSsh by remember { mutableStateOf(false) }
     var sshTestStatus by remember { mutableStateOf<String?>(null) }
+    var sshTestTone by remember { mutableStateOf(DsStatusTone.NEUTRAL) }
     var sshSaveFeedback by remember { mutableStateOf<String?>(null) }
 
     var fontSizeState by remember { mutableIntStateOf(persistedFontSize ?: 14) }
@@ -231,9 +232,7 @@ internal fun TerminalSettingsScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     DsHintBanner(
                         text = sshTestStatus ?: "",
-                        tone = if (sshTestStatus?.startsWith("✓") == true) DsStatusTone.SUCCESS
-                        else if (sshTestStatus?.startsWith("✗") == true) DsStatusTone.DANGER
-                        else DsStatusTone.NEUTRAL
+                        tone = sshTestTone
                     )
                 }
 
@@ -243,6 +242,7 @@ internal fun TerminalSettingsScreen(
                     text = stringResource(R.string.settings_dialog_test_ssh_connection),
                     onClick = {
                         isTestingSsh = true
+                        sshTestTone = DsStatusTone.NEUTRAL
                         sshTestStatus = "正在测试到 $hostState 的 SSH 连接…"
                         coroutineScope.launch {
                             val res = ai.antigem.data.ssh.SshSessionManager.testConnection(
@@ -252,8 +252,9 @@ internal fun TerminalSettingsScreen(
                                 pass = passState
                             )
                             isTestingSsh = false
-                            sshTestStatus = if (res.isSuccess) "✓ SSH 连接成功！"
-                            else "✗ 失败：${res.exceptionOrNull()?.localizedMessage ?: "连接被拒绝"}"
+                            sshTestTone = if (res.isSuccess) DsStatusTone.SUCCESS else DsStatusTone.DANGER
+                            sshTestStatus = if (res.isSuccess) "SSH 连接成功"
+                            else "失败：${res.exceptionOrNull()?.localizedMessage ?: "连接被拒绝"}"
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -280,7 +281,7 @@ internal fun TerminalSettingsScreen(
                         settingsWriteScope.launch {
                             authPrefs.saveSshSettings(h, p, u, pass)
                         }
-                        sshSaveFeedback = "✓ SSH settings saved successfully!"
+                        sshSaveFeedback = "SSH settings saved successfully!"
                     },
                     modifier = Modifier.fillMaxWidth(),
                     kind = DsButtonKind.PRIMARY

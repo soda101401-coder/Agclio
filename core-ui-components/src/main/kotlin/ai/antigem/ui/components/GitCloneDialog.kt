@@ -109,7 +109,7 @@ fun GitCloneDialog(
             isRunning = true
             exitCode = null
             logs.clear()
-            logs.add("⚡ Initializing git clone...")
+            logs.add("Initializing git clone...")
             var clonedPath: String? = null
             val startedAt = System.currentTimeMillis()
             val runClone: suspend ((String) -> Unit) -> Pair<Int, Long> = { sink ->
@@ -336,7 +336,7 @@ fun GitCloneDialog(
                                     executionJob?.cancel()
                                     isRunning = false
                                     exitCode = 130
-                                    logs.add("🛑 Clone cancelled by user.")
+                                    logs.add("Clone cancelled by user.")
                                 },
                                 kind = DsButtonKind.DANGER,
                                 leadingIcon = DsRoundedIcons.Stop

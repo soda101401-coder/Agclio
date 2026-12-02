@@ -26,6 +26,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsProgressRing
+import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -113,8 +114,9 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
         val item = visible[index]
         DsSettingsRow(
             title = DateFormat.getDateTimeInstance().format(Date(item.createdAt)),
-            subtitle = Formatter.formatFileSize(context, item.archiveBytes) + if (selected?.id == item.id) " · ✓" else "",
+            subtitle = Formatter.formatFileSize(context, item.archiveBytes),
             icon = DsRoundedIcons.Archive, enabled = !busy, showChevron = false,
+            trailing = { DsSelectionCheck(selected = selected?.id == item.id) },
             onClick = { selectedId = item.id })
     }
     selected?.let { item ->

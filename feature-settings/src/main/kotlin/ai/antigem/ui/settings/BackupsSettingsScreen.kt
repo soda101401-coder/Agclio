@@ -1245,7 +1245,7 @@ private fun ScriptExecutionDialog(
         executionJob = scope.launch {
             isRunning = true
             logs.clear()
-            logs.add("⚡ Initializing ${info.scriptName}...")
+            logs.add("Initializing ${info.scriptName}...")
             val onLine: (String) -> Unit = { line ->
                 val trimmed = line.trim()
                 val isProgressBar = (trimmed.startsWith("[") || trimmed.contains("%")) && trimmed.contains("/")
@@ -1314,7 +1314,7 @@ private fun ScriptExecutionDialog(
             executionJob?.cancel()
             isRunning = false
             exitCode = 130
-            logs.add("🛑 Execution cancelled by user.")
+            logs.add("Execution cancelled by user.")
         }
     )
 }
@@ -1351,7 +1351,7 @@ internal fun CommandExecutionDialog(
         executionJob = scope.launch {
             isRunning = true
             logs.clear()
-            logs.add("⚡ Running: $command...")
+            logs.add("Running: $command...")
             val result = RuntimeEnvironments.appRuntime(context).executeCommandLive(
                 command = command
             ) { line ->
@@ -1383,7 +1383,7 @@ internal fun CommandExecutionDialog(
             executionJob?.cancel()
             isRunning = false
             exitCode = 130
-            logs.add("🛑 Execution cancelled by user.")
+            logs.add("Execution cancelled by user.")
         }
     )
 }
