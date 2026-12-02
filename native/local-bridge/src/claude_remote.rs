@@ -152,6 +152,7 @@ pub(crate) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,binary:PathBuf,home
         .route("/api/claude/sessions/{id}/prepare",post(prepare))
         .route("/api/claude/sessions/{id}/binding",get(binding))
         .route("/api/claude/sessions/{id}/socket",get(socket))
+        .route("/api/claude/sessions/{id}/control",post(session_control))
         .route("/api/claude/sessions/{id}/stop",post(stop))
         .route("/api/claude/sessions/{id}/restart-native",post(restart))
         .layer(DefaultBodyLimit::max(256*1024))
