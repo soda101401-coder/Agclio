@@ -1149,16 +1149,21 @@ object SharedTools {
                 return "#!${shell.absolutePath}\n" + loader.shellExec(forwardArguments = true) + "\n"
             }
 
-            val activeEntry = SharedCliReuse.resolveInHome(canonicalHome, ".local/bin/$toolId", guest = env.distro != null)
-            val active = activeEntry?.let { managedEntry(canonicalHome, toolId, it) }
-            val reusable = if (active?.version == version && activeEntry != null) runCatching {
+            val requestedLauncher = launcher(File(packageDir, relativeEntry))
+            // Rust resolves direct CLI aliases; Android only supplies a hint for its glibc launcher.
+            val reusable = if (requestedLauncher != null) runCatching {
+                val activeEntry = SharedCliReuse.resolveInHome(canonicalHome, ".local/bin/$toolId", guest = false)
+                    ?: return@runCatching null
+                val active = managedEntry(canonicalHome, toolId, activeEntry)
+                    ?.takeIf { it.version == version } ?: return@runCatching null
                 val activePackage = File(active.payload.path.removeSuffix("/$relativeEntry"))
+                val script = File(activePackage.parentFile, "launcher")
                 val expected = launcher(active.payload)
-                val validEntry = if (expected == null) activeEntry == active.payload else {
-                    val script = File(activePackage.parentFile, "launcher")
-                    activeEntry == script && script.canExecute() && script.readText() == expected
+                activePackage.takeIf {
+                    expected != null && activeEntry == script && script.canExecute() &&
+                        script.readText() == expected && it.name == "package" &&
+                        File(it, relativeEntry) == active.payload
                 }
-                activePackage.takeIf { validEntry && it.name == "package" && File(it, relativeEntry) == active.payload }
             }.getOrNull() else null
             if (toolId == "codex" && relativeEntry == "bin/codex" && version.startsWith("local-")) {
                 check(version == "local-" + packageDigest(releaseDir)) { "本地 Codex 整包校验失败" }
@@ -1166,7 +1171,7 @@ object SharedTools {
             val request = JSONObject().put("home", canonicalHome.absolutePath)
                 .put("target", releaseDir.parentFile!!.name).put("version", version)
                 .put("entry", relativeEntry).put("generation", generation)
-                .put("launcher", launcher(File(packageDir, relativeEntry)))
+                .put("launcher", requestedLauncher)
                 .put("active_package", reusable?.absolutePath)
             val result = ComponentTasks.execute(app, listOf(toolId, "--import-json=$request"), 3600, trimOutput = true)
             check(result.exitCode == 0) { result.output.ifBlank { "CLI 导入失败" } }
