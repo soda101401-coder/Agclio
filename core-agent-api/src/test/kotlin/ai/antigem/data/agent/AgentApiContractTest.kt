@@ -1,9 +1,7 @@
 package ai.antigem.data.agent
 
 import ai.antigem.domain.model.ChatAttachment
-import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
-import ai.antigem.domain.model.MessageRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -66,7 +64,6 @@ class AgentApiContractTest {
     fun agentUiHooks_noOpDoesNotThrow() {
         val hooks = AgentUiHooks.NoOp
         hooks.onChatFocusChanged("c-1")
-        hooks.onPrewarmMessages(listOf(ChatMessage(id = "m-1", conversationId = "c-1", role = MessageRole.USER, content = "hi")))
         hooks.onErrorMessage("ignored")
     }
 }

@@ -153,6 +153,33 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun prewarmWindowIgnoresStreamingRevisionsButIncludesCompletion() {
+        val prompt = ChatMessage(id = "prompt", conversationId = "c", role = MessageRole.USER, content = "Run")
+        val live = ChatMessage(id = "reply", conversationId = "c", role = MessageRole.ASSISTANT,
+            content = "Working", isStreaming = true)
+        assertEquals(listOf(prompt), ChatFeedCache.prewarmWindow(listOf(prompt, live)))
+        assertEquals(listOf(prompt), ChatFeedCache.prewarmWindow(listOf(prompt, live.copy(content = "More"))))
+        val done = live.copy(content = "Done", isStreaming = false)
+        assertEquals(listOf(prompt, done), ChatFeedCache.prewarmWindow(listOf(prompt, done)))
+        assertEquals(listOf(done), ChatFeedCache.prewarmWindow(listOf(prompt, done), 1))
+    }
+
+    @Test
+    fun sessionParserReusesLiveItemsButReparsesOnCompletion() {
+        val live = ChatMessage(id = "reply", conversationId = "c", role = MessageRole.ASSISTANT,
+            content = "Working", isStreaming = true)
+        val parser = ChatFeedCache.SessionParser()
+        parser.retain(listOf(live))
+        val first = parser.getOrParse(live)
+        parser.retain(listOf(live.copy()))
+        assertSame(first, parser.getOrParse(live.copy()))
+        assertFalse(first.any { it is ChatFeedItem.AssistantFooter })
+        val done = live.copy(isStreaming = false)
+        val completed = parser.getOrParse(done)
+        assertTrue(completed.any { it is ChatFeedItem.AssistantFooter })
+    }
+
+    @Test
     fun sessionParserMatchesFullFeedAcrossStreamingAndHistoryChanges() {
         val first = ChatMessage(id = "p1", conversationId = "c", role = MessageRole.USER,
             content = "First", createdAt = 1000L)

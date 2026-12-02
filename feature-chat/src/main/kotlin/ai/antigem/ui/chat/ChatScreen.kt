@@ -1185,10 +1185,15 @@ fun ChatScreen(
 
     val isDarkTheme = ai.antigem.theme.isAppInDarkTheme()
 
-    // Background prewarm to ensure zero UI-thread lag during scroll (recent window of 12 messages)
-    LaunchedEffect(convKey, messages.size, isDarkTheme) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            ChatFeedCache.prewarm(messages, windowSize = 12, isDark = isDarkTheme)
+    // Only completed message revisions require prewarming. Use the actual display theme.
+    LaunchedEffect(convKey, isDarkTheme) {
+        var previous = emptyList<ChatMessage>()
+        snapshotFlow { ChatFeedCache.prewarmWindow(feedInputs.messages) }.conflate().collect { recent ->
+            val changed = recent.filterNot { it in previous }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                ChatFeedCache.prewarm(changed, isDark = isDarkTheme)
+            }
+            previous = recent
         }
     }
 

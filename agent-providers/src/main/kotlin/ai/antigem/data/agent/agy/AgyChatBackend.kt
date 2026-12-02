@@ -1523,7 +1523,6 @@ class AgyChatBackend(
                                         _messages.value = msgs
                                         if (historyChunk) adoptChatModelFromHistory(conversationId, msgs)
                                         if (msgs.isNotEmpty()) {
-                                            uiHooks.onPrewarmMessages(msgs)
 
                                             msgs.flatMap { it.toolCalls }.filter {
                                                 it.toolType == ai.antigem.domain.model.ToolType.GENERATE_IMAGE && it.output.isNotBlank()
@@ -1709,7 +1708,6 @@ class AgyChatBackend(
         }
         if (updated) {
             _messages.value = list
-            uiHooks.onPrewarmMessages(list)
         }
     }
 
@@ -1944,7 +1942,6 @@ class AgyChatBackend(
             trajectoryEngine.submitUserPrompt(finalPrompt, currentAtts, conv.id)
             updatedList = trajectoryEngine.toChatMessages(conv.id)
             _messages.value = updatedList
-            uiHooks.onPrewarmMessages(updatedList)
         }
 
         backendScope.launch(pinned) {
@@ -2600,9 +2597,6 @@ class AgyChatBackend(
                 list.add(newMsg)
                 _messages.value = list
             }
-        }
-        if (!isStreaming) {
-            uiHooks.onPrewarmMessages(_messages.value)
         }
     }
 

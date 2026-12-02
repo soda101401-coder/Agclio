@@ -346,14 +346,16 @@ object ChatFeedCache {
         }
 
         internal fun retain(messages: List<ChatMessage>) {
-            val keys = messages.asSequence().filterNot { it.isStreaming }.map(::keyOf).toHashSet()
+            val keys = messages.mapTo(HashSet(), ::keyOf)
             items.keys.retainAll(keys)
         }
 
         internal fun getOrParse(msg: ChatMessage): List<ChatFeedItem> {
             val key = keyOf(msg)
             items[key]?.takeIf { it.message === msg || it.message == msg }?.let { return it.items }
-            return ChatFeedCache.getOrParse(msg).also { items[key] = CachedMessage(msg, it) }
+            val parsed = if (msg.isStreaming) parseMessageItems(msg, isStreaming = true)
+                else ChatFeedCache.getOrParse(msg)
+            return parsed.also { items[key] = CachedMessage(msg, it) }
         }
     }
     private val proseCache = object : LinkedHashMap<String, List<MarkdownBlock>>(32, 0.75f, true) {
@@ -578,29 +580,25 @@ object ChatFeedCache {
         }
     }
 
-    /**
-     * Prewarm markdown blocks asynchronously on Dispatchers.Default for the most recent
-     * window of messages (last 12 messages by default) so the UI thread has zero parsing work
-     * during composition, without wasting memory/CPU on the entire chat history.
-     */
+    /** Recent completed rows only; stream deltas are rendered by the session parser. */
+    internal fun prewarmWindow(messages: List<ChatMessage>, windowSize: Int = 12): List<ChatMessage> =
+        messages.takeLast(windowSize).filterNot { it.isStreaming }
+
+    /** Prewarm completed markdown on the display layer's background dispatcher. */
     fun prewarm(messages: List<ChatMessage>, windowSize: Int = 12, isDark: Boolean = true) {
-        if (messages.isEmpty()) return
-        val targetMessages = if (messages.size > windowSize) messages.takeLast(windowSize) else messages
-        for (msg in targetMessages) {
-            if (!msg.isStreaming) {
-                val items = getOrParse(msg)
-                for (item in items) {
-                    if (item is ChatFeedItem.AssistantBlock) {
-                        when (val block = item.block) {
-                            is MarkdownBlock.Code -> CodeBlockCache.prewarm(block.code, block.language)
-                            is MarkdownBlock.Paragraph -> MarkdownTextCache.prewarm(block.text, isDark)
-                            is MarkdownBlock.Header -> MarkdownTextCache.prewarm(block.text, isDark)
-                            is MarkdownBlock.Bullet -> MarkdownTextCache.prewarm(block.text, isDark)
-                            is MarkdownBlock.Numbered -> MarkdownTextCache.prewarm(block.text, isDark)
-                            is MarkdownBlock.Blockquote -> MarkdownTextCache.prewarm(block.text, isDark)
-                            is MarkdownBlock.Task -> MarkdownTextCache.prewarm(block.text, isDark)
-                            else -> {}
-                        }
+        for (msg in prewarmWindow(messages, windowSize)) {
+            val items = getOrParse(msg)
+            for (item in items) {
+                if (item is ChatFeedItem.AssistantBlock) {
+                    when (val block = item.block) {
+                        is MarkdownBlock.Code -> CodeBlockCache.prewarm(block.code, block.language)
+                        is MarkdownBlock.Paragraph -> MarkdownTextCache.prewarm(block.text, isDark)
+                        is MarkdownBlock.Header -> MarkdownTextCache.prewarm(block.text, isDark)
+                        is MarkdownBlock.Bullet -> MarkdownTextCache.prewarm(block.text, isDark)
+                        is MarkdownBlock.Numbered -> MarkdownTextCache.prewarm(block.text, isDark)
+                        is MarkdownBlock.Blockquote -> MarkdownTextCache.prewarm(block.text, isDark)
+                        is MarkdownBlock.Task -> MarkdownTextCache.prewarm(block.text, isDark)
+                        else -> {}
                     }
                 }
             }
@@ -705,7 +703,7 @@ object ChatFeedCache {
                 val hasActiveRunningTool = msg.toolCalls.any {
                     it.status == "RUNNING" || it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE"
                 }
-                val liveItems = parseMessageItems(msg, isStreaming = true)
+                val liveItems = parser?.getOrParse(msg) ?: parseMessageItems(msg, isStreaming = true)
                 if (liveItems.isNotEmpty()) {
                     for (item in liveItems) addItem(item)
                 } else if (!hasActiveRunningTool) {

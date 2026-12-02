@@ -1884,7 +1884,6 @@ class ClaudeChatBackend(
         if (transcript.sessionCostUsd > 0) _sessionCost.value = transcript.sessionCostUsd
         _needsLogin.value = transcript.needsLogin
         transcript.sessionModel?.let { _activeModel.value = it }
-        uiHooks.onPrewarmMessages(msgs)
     }
 
     private fun upsertLocal(conv: Conversation) {

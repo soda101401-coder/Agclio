@@ -53,10 +53,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             ai.antigem.ui.components.CodeBlockExpansionCache.setChat(conversationId)
         }
 
-        override fun onPrewarmMessages(messages: List<ChatMessage>) {
-            ai.antigem.ui.chat.ChatFeedCache.prewarm(messages)
-        }
-
         override fun onErrorMessage(message: String) {
             ai.antigem.ui.components.AppToastHelper.showToast(message, ai.antigem.ui.components.ChatToastType.ERROR)
         }
