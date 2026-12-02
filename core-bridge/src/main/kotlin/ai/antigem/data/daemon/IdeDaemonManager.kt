@@ -78,6 +78,18 @@ object IdeDaemonManager {
     private val _activeTabPath = MutableStateFlow<String?>(null)
     val activeTabPath: StateFlow<String?> = _activeTabPath.asStateFlow()
 
+    data class SourceLocation(val path: String, val line: Int, val column: Int)
+    private val _sourceLocation = MutableStateFlow<SourceLocation?>(null)
+    val sourceLocation: StateFlow<SourceLocation?> = _sourceLocation.asStateFlow()
+
+    fun requestSourceLocation(path: String, line: Int, column: Int = 1) {
+        _sourceLocation.value = SourceLocation(path, line.coerceAtLeast(1), column.coerceAtLeast(1))
+    }
+
+    fun consumeSourceLocation(location: SourceLocation) {
+        _sourceLocation.compareAndSet(location, null)
+    }
+
     private val _openTabs = MutableStateFlow<List<OpenTab>>(emptyList())
     val openTabs: StateFlow<List<OpenTab>> = _openTabs.asStateFlow()
 
