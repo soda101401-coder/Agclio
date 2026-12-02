@@ -2029,7 +2029,7 @@ class OpenCodeChatBackend(
             val result = client.cancelOAuth(integrationId, attempt.id, location)
             if (providerSignIn(location, integrationId) !== login) return@launch
             if (result.isSuccess) _providerSignIns.value = _providerSignIns.value.filterNot { it === login }
-            else putProviderLogin(login.copy(error = result.exceptionOrNull()?.message ?: "无法取消登录。"))
+            else _toasts.tryEmit(result.exceptionOrNull()?.message ?: "无法取消登录。")
         }
     }
 
