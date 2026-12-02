@@ -118,8 +118,7 @@ class AgySecuritySettingsManager(
                 _conversationError.value = "$errorPrefix：目标运行环境未就绪或已切换"
                 return@launch
             }
-            val cur = _globalSecuritySettings.value
-                ?: if (op == "add") AgyHubClient.GlobalUserSettings() else return@launch
+            val cur = _globalSecuritySettings.value ?: return@launch
             val curGrants = cur.globalPermissionGrants
             val mutated = RustPermissionManager.agyHubMutateGrants(
                 context = context,
@@ -187,8 +186,13 @@ class AgySecuritySettingsManager(
     }
 
     fun applySecurityPreset(project: AgyHubClient.ProjectItem?, presetId: String, onComplete: ((Boolean) -> Unit)? = null) {
+        val targetHub = AuthPreferences.currentHubUrl
+        if (settingsHub != targetHub || _globalSecuritySettings.value == null ||
+            (project != null && project !in _projectsList.value)) {
+            onComplete?.invoke(false)
+            return
+        }
         backendScope.launch {
-            val targetHub = AuthPreferences.currentHubUrl
             val resolved = RustPermissionManager.agyHubPreset(context, presetId).getOrElse { err ->
                 _conversationError.value = err.message ?: "无法解析 AGY Hub 权限预设"
                 onComplete?.invoke(false)
@@ -225,7 +229,7 @@ class AgySecuritySettingsManager(
             var applied = false
             try {
                 val hubUrl = targetHubUrl.trim()
-                if (hubUrl.isBlank() || (settingsHub != null && settingsHub != hubUrl)) {
+                if (hubUrl.isBlank() || settingsHub != hubUrl || _globalSecuritySettings.value == null) {
                     _conversationError.value = "AGY Hub 目标运行环境未就绪或已切换"
                     return@launch
                 }
@@ -270,8 +274,19 @@ class AgySecuritySettingsManager(
 
     fun updateGlobalTerminalSandbox(enabled: Boolean) = updateGlobal(sandbox = enabled)
 
+    fun settingsMatchConversation(conversation: Conversation?, unstarted: Boolean = false): Boolean {
+        if (settingsHub != AuthPreferences.currentHubUrl || _globalSecuritySettings.value == null) return false
+        if (conversation == null || conversation.isCloud) return true
+        val local = ai.antigem.data.local.LocalServerManager
+        if (!local.ownsAgyHub()) return true
+        val owner = local.agyHubCascadeRuntimeId(context, conversation.id)
+        val binding = local.currentAgyHubRpcBinding() ?: return false
+        return (owner == binding.runtimeId || (owner == null && unstarted)) &&
+            settingsHub == "http://127.0.0.1:${binding.port}"
+    }
+
     fun projectFor(conversation: Conversation?): AgyHubClient.ProjectItem? {
-        if (settingsHub != AuthPreferences.currentHubUrl || conversation == null) return null
+        if (!settingsMatchConversation(conversation, unstarted = true) || conversation == null) return null
         return _projectsList.value.singleOrNull {
             if (conversation.cloudProjectId != null) it.id == conversation.cloudProjectId
             else conversation.id in it.conversationIds
@@ -280,7 +295,7 @@ class AgySecuritySettingsManager(
 
     fun commandPolicy(conversation: Conversation?): String {
         val unspecified = "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED"
-        if (settingsHub != AuthPreferences.currentHubUrl) return unspecified
+        if (!settingsMatchConversation(conversation)) return unspecified
         val project = projectFor(conversation)
         // A workspace whose Hub project is not yet known must inherit the daemon's own policy.
         if (project == null && (conversation?.workspaceUri?.isNotBlank() == true || conversation?.cloudProjectId != null))
@@ -289,7 +304,7 @@ class AgySecuritySettingsManager(
     }
 
     fun automaticToolApproval(conversation: Conversation, hubUrl: String): Boolean {
-        if (settingsHub != hubUrl || AuthPreferences.currentHubUrl != hubUrl) return false
+        if (settingsHub != hubUrl || !settingsMatchConversation(conversation)) return false
         val global = _globalSecuritySettings.value ?: return false
         val project = projectFor(conversation)
         if (project == null && (conversation.workspaceUri?.isNotBlank() == true || conversation.cloudProjectId != null)) return false
@@ -310,7 +325,7 @@ class AgySecuritySettingsManager(
             try {
                 val hubUrl = targetHub
                 if (AuthPreferences.currentHubUrl != hubUrl || settingsHub != hubUrl ||
-                    _projectsList.value.none { it.id == project.id }) return@launch
+                    project !in _projectsList.value) return@launch
                 val result = agyHubClient.updateProjectSettings(
                     projectId = project.id, projectName = project.name,
                     autoExecutionPolicy = autoExec, fileAccessPolicy = fileAccess,
