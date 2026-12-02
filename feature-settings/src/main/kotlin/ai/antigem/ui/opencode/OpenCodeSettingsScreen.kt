@@ -131,7 +131,6 @@ enum class OpenCodeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
 fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (OpenCodeSettingsPage) -> Unit) {
     val state by backend.state.collectAsState()
     val status by backend.status.collectAsState()
-    val mode by backend.prefs.permissionMode.collectAsState()
     val connected by backend.connectedProviders.collectAsState()
     val models by backend.availableModels.collectAsState()
     var endpoints by remember { mutableStateOf<Int?>(null) }
@@ -157,7 +156,7 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
                 if (state == OpenCodeState.READY) status?.version ?: state.label else state.label,
                 agentStatusColor(state))),
             listOf(
-                row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Settings, openCodeModeLabel(mode)),
+                row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
                 row(OpenCodeSettingsPage.PROVIDERS, DsRoundedIcons.Model,
                     (connected.size + (endpoints ?: 0)).takeIf { it > 0 }?.let { "已连接 $it 个" } ?: if (models.isNotEmpty()) "免费模型" else null)
             ),
@@ -309,21 +308,19 @@ fun OpenCodeSettingsScreen(
         if (page == OpenCodeSettingsPage.DEFAULTS) {
         val permissionModes = ai.antigem.ui.settings.rememberRustSettingsPermissionModes(
             source = "opencode",
-            fallbackModes = listOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_AUTO, OpenCodePreferences.MODE_DEFAULT),
+            fallbackModes = emptyList(),
             currentMode = mode
         )
-        SectionTitle(stringResource(R.string.codex_settings_screen_approvals))
-        AgentModeSetting(permissionModes,
-            mode, { openCodeModeLabel(it) }, { openCodeModeDescription(it) }, { backend.setPermissionMode(it) })
+        if (permissionModes.isNotEmpty()) {
+            SectionTitle("新会话默认审批")
+            AgentModeSetting(permissionModes,
+                mode, { openCodeModeLabel(it) }, { openCodeModeDescription(it) }, { backend.prefs.setPermissionMode(it) })
+        }
         OpenCodeSavedPermissionsPanel(backend, permissionDirectory)
+        if (agents.isNotEmpty()) {
         SectionTitle(stringResource(R.string.open_code_settings_screen_agent_for_new_chats))
         SettingsContentCard {
-            val agentList = agents.ifEmpty {
-                listOf(
-                    ai.antigem.data.agent.opencode.OpenCodeAgent("build", "build", ""),
-                    ai.antigem.data.agent.opencode.OpenCodeAgent("plan", "plan", "")
-                )
-            }
+            val agentList = agents
             val useEqualWidth = agentList.size <= 4
             ai.antigem.ui.designsystem.DsSlidingSelector(
                 options = agentList.map { a ->
@@ -349,6 +346,7 @@ fun OpenCodeSettingsScreen(
                 stringResource(R.string.open_code_settings_screen_build_makes_changes_plan_only_reads_and),
                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)
             )
+        }
         }
 
         }
