@@ -8,7 +8,7 @@ use crate::{
 use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::{get, post}, Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, io, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
+use std::{collections::BTreeMap, io::{self, Read}, net::{Ipv4Addr, TcpListener}, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
 type Slot = Arc<AsyncMutex<Option<Running>>>;
@@ -64,6 +64,7 @@ fn finish_process(status: io::Result<std::process::ExitStatus>,
 #[derive(Deserialize)]
 struct Bind {
     runtime_id: String,
+    #[serde(default)]
     generation: String,
     execution_id: String,
     executable: String,
@@ -72,9 +73,35 @@ struct Bind {
     argv: Vec<String>,
     cwd: PathBuf,
     env: BTreeMap<String, String>,
+    #[serde(default)]
     port: u16,
+    #[serde(default)]
     password: String,
     termux_home_identity: Option<String>,
+}
+
+const PORT_ARGUMENT: &str = "__AGCLIO_OPENCODE_PORT__";
+const PASSWORD_ARGUMENT: &str = "__AGCLIO_OPENCODE_PASSWORD__";
+
+impl Bind {
+    /// Materialize the endpoint only after the owner has decided to start a
+    /// new process. The Android executor plan may contain guest env arguments.
+    fn prepare_endpoint(&mut self) -> io::Result<Option<TcpListener>> {
+        if self.port != 0 { return Ok(None); }
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        self.port = listener.local_addr()?.port();
+        let mut secret = [0u8; 32];
+        std::fs::File::open("/dev/urandom")?.read_exact(&mut secret)?;
+        self.password = hex::encode(secret);
+        let port = self.port.to_string();
+        for value in self.argv.iter_mut().chain(self.env.values_mut()) {
+            if value.contains(PORT_ARGUMENT) || value.contains(PASSWORD_ARGUMENT) {
+                *value = value.replace(PORT_ARGUMENT, &port)
+                    .replace(PASSWORD_ARGUMENT, &self.password);
+            }
+        }
+        Ok(Some(listener))
+    }
 }
 
 #[derive(Deserialize)]
@@ -94,10 +121,9 @@ impl Host {
         Self { core, config, proxy, shutdown, instances: Arc::default() }
     }
 
-    async fn bind(&self, plan: Bind) -> io::Result<Value> {
-        if plan.generation.len() != 36
-            || !plan.generation.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
-            || plan.port == 0 || plan.password.is_empty() {
+    async fn bind(&self, mut plan: Bind) -> io::Result<Value> {
+        if !plan.generation.is_empty() && (plan.generation.len() != 36
+            || !plan.generation.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')) {
             return Err(io::Error::other("Invalid OpenCode binding"));
         }
         let slot = self.instances.lock().unwrap().entry(plan.runtime_id.clone()).or_default().clone();
@@ -107,7 +133,7 @@ impl Host {
         }
         if let Some(running) = current.as_mut() {
             if running.live() {
-                if running.generation == plan.generation {
+                if running.execution_id == plan.execution_id {
                     return Ok(running.binding());
                 }
                 if !plan.restart {
@@ -119,13 +145,25 @@ impl Host {
             *current = None;
         }
         let record = fresh_execution_record(&plan.execution_id)?;
+        if plan.generation.is_empty() {
+            let id = &plan.execution_id;
+            plan.generation = format!("{}-{}-{}-{}-{}", &id[..8], &id[8..12],
+                &id[12..16], &id[16..20], &id[20..]);
+        }
+        let mut endpoint_reservation = plan.prepare_endpoint()?;
         self.config.prepare(&plan.runtime_id, plan.termux_home_identity.as_deref())?;
         let frame = serde_json::to_vec(&json!({"argv": plan.argv, "env": plan.env, "owned_tree": true}))?;
         let configure = |acquire| match &plan.termux_home_identity {
             Some(identity) => self.config.termux_owner(identity, &plan.execution_id, acquire),
             None => Ok(()),
         };
-        let launched = launch_runtime_admitted(&self.core, &plan.cwd, &frame, Some(&record), || configure(true)).await;
+        let launched = launch_runtime_admitted(&self.core, &plan.cwd, &frame, Some(&record), || {
+            configure(true)?;
+            // Release the selected port only when Runtime Core is about to
+            // deliver the native launch frame.
+            drop(endpoint_reservation.take());
+            Ok(())
+        }).await;
         let (mut child, input, mut stdout, mut stderr) = match launched {
             Ok(launched) => launched,
             Err(error) => {
@@ -345,7 +383,8 @@ mod lifecycle_tests {
         let (stop, _done) = insert_running(&host, "app:termux", current);
         let request = |generation: &str| Bind {
             runtime_id: "app:termux".into(), generation: generation.into(),
-            execution_id: "unused".into(), executable: "/bin/opencode".into(), restart: false, argv: Vec::new(),
+            execution_id: if generation == current { "original-record" } else { "unused" }.into(),
+            executable: "/bin/opencode".into(), restart: false, argv: Vec::new(),
             cwd: temp.path().to_owned(), env: BTreeMap::new(),
             port: 12345, password: "test".into(), termux_home_identity: None,
         };
@@ -354,6 +393,23 @@ mod lifecycle_tests {
         assert!(!*stop.borrow());
         let slot = host.instances.lock().unwrap()["app:termux"].clone();
         assert_eq!(slot.lock().await.as_ref().unwrap().generation, current);
+    }
+
+    #[test]
+    fn materializes_native_endpoint_for_termux_and_guest_arguments() {
+        let mut plan = Bind {
+            runtime_id: "app:termux".into(), generation: String::new(), execution_id: String::new(),
+            executable: "/bin/opencode".into(), restart: false,
+            argv: vec!["--port".into(), PORT_ARGUMENT.into(), format!("OPENCODE_PASSWORD={PASSWORD_ARGUMENT}")],
+            cwd: PathBuf::from("/"), env: BTreeMap::from([("OPENCODE_SERVER_PASSWORD".into(), PASSWORD_ARGUMENT.into())]),
+            port: 0, password: String::new(), termux_home_identity: None,
+        };
+        let reservation = plan.prepare_endpoint().unwrap().unwrap();
+        assert_eq!(reservation.local_addr().unwrap().port(), plan.port);
+        assert_eq!(plan.password.len(), 64);
+        assert_eq!(plan.argv[1], plan.port.to_string());
+        assert_eq!(plan.argv[2], format!("OPENCODE_PASSWORD={}", plan.password));
+        assert_eq!(plan.env["OPENCODE_SERVER_PASSWORD"], plan.password);
     }
 
     #[tokio::test]

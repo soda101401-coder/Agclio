@@ -21,9 +21,6 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -401,23 +398,22 @@ object RustOpenCodeRuntime {
                 RuntimeEnvironments.withUse(runtime) {
                     val executable = resolve(runtime) ?: error("当前运行环境未找到 OpenCode CLI。")
                     val configPath = "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
-                    val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
-                    val password = ByteArray(32).also { SecureRandom().nextBytes(it) }
-                        .joinToString("") { "%02x".format(it.toInt() and 255) }
+                    // The runtime adapts the argv/env to Android or the guest;
+                    // Rust materializes its own private endpoint at admission.
+                    val password = "__AGCLIO_OPENCODE_PASSWORD__"
                     val credentials = mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password)
                     val env = environment(runtime) + credentials + mapOf(
                         "OPENCODE_DISABLE_AUTOUPDATE" to "1", "OPENCODE_CONFIG" to configPath
                     )
-                    val argv = listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", port.toString())
+                    val argv = listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", "__AGCLIO_OPENCODE_PORT__")
                     val launch = runtime.buildLaunchPlan(RuntimeLaunchRequest(argv, runtime.homePath, env))
-                    val generation = java.util.UUID.randomUUID().toString()
                     val ticket = RuntimeEnvironments.acquireTicket(app, runtime)
                     val exited = AtomicBoolean()
                     val observationEnded = AtomicBoolean()
                     val native = try {
-                        val body = JSONObject().put("runtime_id", runtime.id).put("generation", generation)
+                        val body = JSONObject().put("runtime_id", runtime.id)
                             .put("restart", restart).put("execution_id", ticket.executionId)
-                            .put("executable", executable).put("port", port).put("password", password)
+                            .put("executable", executable)
                             .put("argv", JSONArray(listOf(launch.executable) + launch.args.drop(1)))
                             .put("cwd", launch.cwd).put("env", JSONObject(launch.environment.associate {
                                 it.substringBefore('=') to it.substringAfter('=')
@@ -431,7 +427,7 @@ object RustOpenCodeRuntime {
                         } catch (failure: IOException) {
                             currentCoroutineContext().ensureActive()
                             if (!host.isAlive) throw failure
-                            // The native host serializes this exact generation.
+                            // The native host replays this exact execution record.
                             // A lost response is not a new launch or restart.
                             host.call("/api/local/opencode/bind", body, timeoutSeconds = 65)
                         }
