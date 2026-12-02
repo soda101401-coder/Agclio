@@ -1994,8 +1994,13 @@ class OpenCodeChatBackend(
                         return@launch
                     }
                     null -> {
-                        putProviderLogin(login.copy(error = result.exceptionOrNull()?.message ?: "无法读取登录状态。"))
-                        return@launch
+                        // A transport failure is not an OAuth rejection. The native
+                        // attempt remains authoritative until its own deadline.
+                        val failure = result.exceptionOrNull()
+                        if (failure is OpenCodeLocationChangedException || System.currentTimeMillis() >= deadline) {
+                            putProviderLogin(login.copy(error = failure?.message ?: "尚未获得原生登录结果，请刷新账号。"))
+                            return@launch
+                        }
                     }
                 }
             }
