@@ -136,7 +136,7 @@
 | M04 | 胶囊内容切换 | capsuleContent；淡入 FAST、0.96 起始缩放、snappy、淡出 MICRO |
 | M05 | 锚点菜单 | DsAnchoredPopup / popoverEnter、popoverExit；以真实锚点为中心从 0.82 缩放，淡入 FAST、淡出 MICRO；阴影与位移同步 |
 | M06 | 紧凑浮层 | DsFloatingPopover 等现有公共宿主 / popoverReveal；8dp 位移，入 FAST、出 MICRO |
-| M07 | 模态确认与内容弹窗 | DsConfirmDialog / DsContentDialog；目标轻微缩放及淡入淡出，modalEnter/Exit 为公共候选；实际原生 Dialog 窗口生命周期保留 |
+| M07 | 模态确认与内容弹窗 | DsConfirmDialog / DsContentDialog；目标轻微缩放及淡入淡出，modalEnter/Exit 定义公共参数；原生窗口由 DsModalDialog、DsConfirmDialog 与 DsContentDialog 复用对应 M07 窗口资源，保留原生 Dialog 生命周期 |
 | M08 | 顶部通知 | DsToastNotice / notificationEnter；从上方进入（高度 1/4），位移 NORMAL、淡入 FAST；退出生命周期待验证 |
 | M09 | 页面切换 | pageSwitch；淡入 FAST、0.985 起始缩放 NORMAL、淡出 MICRO |
 | M10 | 页面推进与翻页 | horizontalPush；方向随前进/后退，入 NORMAL、出 FAST，配合透明度 |
@@ -188,6 +188,17 @@
 | M20 骨架屏 | 1400ms | SKELETON_CYCLE 为 1100ms |
 | M07/M08/M11/M13 | 完整退出、预测返回与遮罩生命周期 | 原生窗口、通知退出、主工作区及相关浮层需继续实机核验 |
 
+#### 尚未定稿的独立动效
+
+| 场景 | 待确定内容 |
+| --- | --- |
+| 顶部通知（M08）退出 | 退出方向、透明度与位移关系；现有进入动画保持 |
+| Tooltip | 与 M05 锚点菜单或 M06 紧凑浮层的具体动效映射、退出时机 |
+| 自定义紧凑浮层的系统预测返回 | 是否跟随手势、手势取消时的恢复及与既有 M05/M06 退出衔接；普通进出标准不变 |
+| 特殊全屏阅读、媒体预览窗口 | 是否采用页面级 M11 或专用媒体缩放；保留原生窗口及媒体手势 |
+
+以上仅记录待定项，不新增动画参数。会话历史、独立设置子窗口等已有 M11 语义的场景属于调用迁移与真实上一页预览问题，不是新动画标准。
+
 ### 6. 验收
 
 按公共组件、真实调用方、真机三个层级验收。检查深浅主题、标准/玻璃材质、横竖屏、大字体、TalkBack、减少动效、后台切换；快速重复触发、手势取消/反向、IME、系统返回、遮罩与退出、回调唯一性、循环停止。静态脚本的动效命中为审查候选，依据公共引用和专用/原生职责判断，不机械禁止原生动画。完成状态须区分规范确认、公共实现、业务迁移、构建、真机验收。此文档整理不代表代码已经修正或实机验收完成。
@@ -213,7 +224,7 @@
 
 ### 页面级预测返回
 
-`core-navigation` 的 `AppPageNavDisplay` 使用 Navigation 3 的 `predictivePopTransitionSpec`，由系统手势驱动上一级页面预览、确认和取消。`AppMotion.Transitions.predictivePop` 定义前景页面由 100% 缩小至 92% 并淡出，上一级页面在下方显现。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用缩放及淡出。主工作区、设置根页退出和浮层的返回策略仍须单独验证与迁移，不改变其现有关闭行为。
+`core-navigation` 的 `AppPageNavDisplay` 使用 Navigation 3 的 `predictivePopTransitionSpec`，由系统手势驱动上一级页面预览、确认和取消。`AppMotion.Transitions.predictivePop` 定义前景页面由 100% 缩小至 92% 并淡出，上一级页面在下方显现。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用缩放及淡出。主工作区和设置根页使用 core-navigation 的 `rememberAppPredictiveBackProgress` 与同一 M11 缩放令牌；主工作区仅预览上一常驻页面，确认后才提交返回，设置根页确认后不重复播放覆盖层退出动画。聊天与 IDE 的 Material 3 侧栏使用同一个 `drawerState` 接入原生预测返回。Manifest 显式启用系统预测返回，不改变 targetSdk。会话历史、独立全屏窗口及其他浮层的手势优先级与预览仍需逐项验证。
 
 真机检查：左右边缘拖动、停留与反向撤销、快速确认、连续返回、页面标题同步、父级滚动状态、系统返回键、减少动效、弹窗优先级。
 
