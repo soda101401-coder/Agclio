@@ -577,6 +577,7 @@ object RuntimeEnvironments {
             isStillLive: (() -> Boolean)? = null,
             tryAbandonUnstarted: (() -> Boolean)? = null,
             onTerminal: (() -> Unit)? = null,
+            onObservationEnded: (() -> Unit)? = null,
         ) {
             if (!armed) {
                 close()
@@ -613,6 +614,8 @@ object RuntimeEnvironments {
                     }
                 } catch (_: Exception) {
                     close()
+                } finally {
+                    onObservationEnded?.invoke()
                 }
                 }, threadName).apply { isDaemon = true; start() }
             } catch (failure: Throwable) {
