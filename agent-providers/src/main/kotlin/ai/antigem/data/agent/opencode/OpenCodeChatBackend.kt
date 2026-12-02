@@ -7,6 +7,7 @@ import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.agent.ChatProjectionScheduler
 import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.agent.observeCliJob
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
@@ -517,7 +518,7 @@ class OpenCodeChatBackend(
     private val localConversations = LinkedHashMap<String, Conversation>()
     private var loopJob: Job? = null
     private var eventsJob: Job? = null
-    private var emitJob: Job? = null
+    private val messagePublisher = ChatProjectionScheduler(backendScope, worker, 80, ::emitNow)
     private var refreshJob: Job? = null
     private var connected = false
     // when the open chat's turn last started (System.nanoTime), and when its last event came (System.currentTimeMillis)
@@ -728,7 +729,7 @@ class OpenCodeChatBackend(
         refreshJob?.cancel(); refreshJob = null
         historyRefreshQueue.cancel()
         lastHistoryRead.clear()
-        emitJob?.cancel(); emitJob = null
+        messagePublisher.cancel()
         watchdogJob?.cancel(); watchdogJob = null
         connected = false
         _state.value = OpenCodeState.DISABLED
@@ -2437,7 +2438,7 @@ class OpenCodeChatBackend(
             }
             "session.agent.selected" -> d.str("agent")?.let { _agent.value = it }
         }
-        if (changed) emitSoon()
+        if (changed) messagePublisher.schedule()
     }
 
     private val historyRefreshQueue = ai.antigem.data.agent.HistoryRefreshQueue<OpenCodeBridgeClient.McpLocation>(
@@ -2457,14 +2458,6 @@ class OpenCodeChatBackend(
     }
 
     // streaming deltas arrive many times a second: the UI is updated at most every 80 ms
-    private fun emitSoon() {
-        if (emitJob?.isActive == true) return
-        emitJob = backendScope.launch(worker) {
-            delay(80)
-            emitNow()
-        }
-    }
-
     private fun emitNow() {
         val id = attachedId ?: return
         _messages.value = transcript.toChatMessages(id)

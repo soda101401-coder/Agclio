@@ -11,6 +11,7 @@ import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.agent.ChatProjectionScheduler
 import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.agent.observeCliJob
 import ai.antigem.data.agent.claude.BridgeStartup
@@ -296,7 +297,7 @@ class CodexChatBackend(
     private var turnStartedAt = 0L
     private var loopJob: Job? = null
     private var eventsJob: Job? = null
-    private var emitJob: Job? = null
+    private val messagePublisher = ChatProjectionScheduler(backendScope, worker, 80, ::emitNow)
     private var refreshJob: Job? = null
     // reasoning efforts per model id, and each model's default
     @Volatile private var modelEfforts: Map<String, List<String>> = emptyMap()
@@ -398,7 +399,7 @@ class CodexChatBackend(
         loopJob?.cancel(); loopJob = null
         eventsJob?.cancel(); eventsJob = null
         refreshJob?.cancel(); refreshJob = null
-        emitJob?.cancel(); emitJob = null
+        messagePublisher.cancel()
         historyRefreshQueue.cancel()
         lastHistoryRead.clear()
         detach()
@@ -3379,7 +3380,7 @@ class CodexChatBackend(
                 if (if (active) running.add(tid) else running.remove(tid)) publishConversations()
                 if (!active && tid == attachedId && transcript.isTurnActive && p.o("status").str("type") == "idle") {
                     transcript.settleAll()
-                    emitSoon()
+                    messagePublisher.schedule()
                 }
             }
             "thread/started", "thread/archived", "thread/unarchived", "thread/deleted" -> scheduleHistoryRefresh(binding)
@@ -3422,7 +3423,7 @@ class CodexChatBackend(
             "turn/started" -> { turnStartedAt = System.nanoTime(); _notice.value = null }
             "error" -> if (p.str("willRetry") == "true") {
                 _notice.value = "Reconnecting… ${p.o("error").str("message").orEmpty().take(140)}"
-                emitSoon()
+                messagePublisher.schedule()
             }
             "model/safetyBuffering/updated",
             "item/mcpToolCall/progress",
@@ -3433,7 +3434,7 @@ class CodexChatBackend(
             "item/autoApprovalReview/completed",
             "modelProvider/authRecoveryStarted",
             "modelProvider/authRecoveryCompleted" -> {
-                if (transcript.apply(method, p)) emitSoon()
+                if (transcript.apply(method, p)) messagePublisher.schedule()
                 return
             }
         }
@@ -3454,7 +3455,7 @@ class CodexChatBackend(
             }
             return
         }
-        if (changed) emitSoon()
+        if (changed) messagePublisher.schedule()
     }
 
     /** Hidden title threads: their reply ends here. */
@@ -3586,14 +3587,6 @@ class CodexChatBackend(
     }
 
     // streaming deltas arrive many times a second: the UI is updated at most every 80 ms
-    private fun emitSoon() {
-        if (emitJob?.isActive == true) return
-        emitJob = backendScope.launch(worker) {
-            delay(80)
-            emitNow()
-        }
-    }
-
     private fun emitNow() {
         val id = attachedId ?: return
         // a chat opened before the one now wanted: nothing of it goes on screen

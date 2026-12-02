@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.agent.ChatProjectionScheduler
 import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.preferences.AuthPreferences
@@ -202,7 +203,7 @@ class ClaudeChatBackend(
     private var attachedId: String? = null
     private var socket: ClaudeSocket? = null
     private var socketJob: Job? = null
-    private var emitJob: Job? = null
+    private val messagePublisher = ChatProjectionScheduler(backendScope, worker, 40, ::emitNow)
     private var lastSeq = -1L
     private var processLive = false
     private val outbox = ArrayDeque<String>()
@@ -1703,7 +1704,7 @@ class ClaudeChatBackend(
                         }
                     }
                 }
-                if (type == "stream_event") scheduleEmit() else emitNow()
+                if (type == "stream_event") messagePublisher.schedule() else emitNow()
             }
             "bridge_state" -> {
                 val st = frame.state ?: return
@@ -1849,8 +1850,7 @@ class ClaudeChatBackend(
         socketJob = null
         socket?.close()
         socket = null
-        emitJob?.cancel()
-        emitJob = null
+        messagePublisher.cancel()
         outbox.clear()
         failReplies("chat closed")
         attachedId = null
@@ -1863,17 +1863,8 @@ class ClaudeChatBackend(
         replayDeadline = null
     }
 
-    private fun scheduleEmit() {
-        if (emitJob?.isActive == true) return
-        emitJob = backendScope.launch(worker) {
-            delay(40)
-            emitNow()
-        }
-    }
-
     private fun emitNow() {
-        emitJob?.cancel()
-        emitJob = null
+        messagePublisher.cancel()
         if (replayUntilSeq != null) return
         val id = attachedId ?: return
         if (store.currentConversation.value?.id != id) return
