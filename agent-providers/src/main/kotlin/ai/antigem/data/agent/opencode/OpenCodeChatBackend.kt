@@ -216,7 +216,8 @@ class OpenCodeChatBackend(
     private val _agent = MutableStateFlow(prefs.agent.value)
     /** Agent of the chat on screen (build / plan / …). */
     val agent: StateFlow<String> = _agent.asStateFlow()
-    val permissionMode: StateFlow<String> = prefs.permissionMode
+    private val effectivePermissionMode = MutableStateFlow("")
+    val permissionMode: StateFlow<String> = effectivePermissionMode.asStateFlow()
 
     private val _pendingPermissions = MutableStateFlow<List<OpenCodeTranscript.Permission>>(emptyList())
     val pendingPermissions: StateFlow<List<OpenCodeTranscript.Permission>> = _pendingPermissions.asStateFlow()
@@ -1223,6 +1224,7 @@ class OpenCodeChatBackend(
         _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } } ?: _selectedModelId.value
         _variant.value = rememberedVariant(_selectedModelId.value)
         _agent.value = prefs.agent.value
+        effectivePermissionMode.value = prefs.permissionMode.value
         store.currentConversation.value = conv.copy(modelId = _selectedModelId.value)
         _conversationError.value = null
         _isLoadingConversation.value = false
@@ -1257,6 +1259,8 @@ class OpenCodeChatBackend(
         store.currentConversation.value = conv
         if (conv.modelId.isNotBlank()) _selectedModelId.value = conv.modelId
         _variant.value = null
+        _agent.value = ""
+        effectivePermissionMode.value = ""
         _conversationError.value = null
         _isLoadingConversation.value = true
         _pendingPermissions.value = emptyList()
@@ -1332,6 +1336,10 @@ class OpenCodeChatBackend(
                 _variant.value = s.o("model").str("variant")
             }
             s.str("agent")?.let { _agent.value = it }
+            val nativeMode = RustPermissionManager.openCodeEffectiveMode(application,
+                (s["permissions"] as? JsonArray)?.let { org.json.JSONArray(it.toString()) },
+                s.str("agent").orEmpty()).getOrNull().orEmpty()
+            if (attachedId == id && store.currentConversation.value?.id == id) effectivePermissionMode.value = nativeMode
         }
         if (active) {
             running.add(id)
@@ -1444,7 +1452,8 @@ class OpenCodeChatBackend(
                 localConversations[conv.id] = updated
                 running.add(conv.id)
                 publishConversations()
-                val sessionRules = resolveRustPermissionRules(prefs.permissionMode.value, _agent.value).getOrElse { err ->
+                val requestedPermission = effectivePermissionMode.value.ifBlank { prefs.permissionMode.value }
+                val sessionRules = resolveRustPermissionRules(requestedPermission, _agent.value).getOrElse { err ->
                     fail(msgId, "无法解析 OpenCode 权限规则", err)
                     return@launch
                 }
@@ -1461,6 +1470,7 @@ class OpenCodeChatBackend(
                     return@launch
                 }
                 created.add(conv.id)
+                if (store.currentConversation.value?.id == conv.id) effectivePermissionMode.value = requestedPermission
             } else {
                 running.add(conv.id)
                 publishConversations()
@@ -1958,40 +1968,72 @@ class OpenCodeChatBackend(
         }
 
     fun selectAgent(agentId: String) {
-        _agent.value = agentId
-        prefs.setAgent(agentId)
-        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE } ?: return
-        if (conv.id !in created) return
-        backendScope.launch {
-            client.post("/session/${conv.id}/agent", buildJsonObject { put("agent", agentId) })
-                .onFailure { _toasts.tryEmit("无法切换到 $agentId：${it.message}") }
-            val sessionRules = resolveRustPermissionRules(prefs.permissionMode.value, agentId).getOrElse { err ->
-                _toasts.tryEmit("无法解析 OpenCode 权限规则：${err.message}")
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }
+        if (conv == null || conv.id !in created) {
+            _agent.value = agentId
+            prefs.setAgent(agentId)
+            return
+        }
+        val mode = effectivePermissionMode.value
+        backendScope.launch(worker) {
+            val location = runCatching { client.mcpLocation(null, conv.id) }.getOrElse {
+                _toasts.tryEmit("无法连接此会话的 OpenCode 实例：${it.message}")
                 return@launch
             }
-            client.api("PATCH", "/session/${conv.id}", buildJsonObject { put("permissions", sessionRules ?: JsonArray(emptyList())) })
-                .onFailure { _toasts.tryEmit("无法同步审批设置：${it.message}") }
+            val sessionRules = if (mode in setOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_DEFAULT, OpenCodePreferences.MODE_AUTO)) {
+                resolveRustPermissionRules(mode, agentId).getOrElse { err ->
+                    _toasts.tryEmit("无法解析 OpenCode 权限规则：${err.message}")
+                    return@launch
+                }
+            } else null
+            val result = client.post("/session/${conv.id}/agent", buildJsonObject { put("agent", agentId) }, location)
+            if (result.isFailure) {
+                _toasts.tryEmit("无法切换到 $agentId：${result.exceptionOrNull()?.message}")
+                return@launch
+            }
+            if (store.currentConversation.value?.id == conv.id) _agent.value = agentId
+            prefs.setAgent(agentId)
+            if (mode in setOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_DEFAULT, OpenCodePreferences.MODE_AUTO)) {
+                client.api("PATCH", "/session/${conv.id}", buildJsonObject {
+                    put("permissions", sessionRules ?: JsonArray(emptyList()))
+                }, location).onFailure { _toasts.tryEmit("无法同步审批设置：${it.message}") }
+            }
+            refreshEffectivePermission(conv.id, location)
         }
+    }
+
+    private suspend fun refreshEffectivePermission(id: String, location: OpenCodeBridgeClient.McpLocation) {
+        val session = client.get("/session/$id", location).getOrNull().obj().o("data")
+        val rules = (session?.get("permissions") as? JsonArray)?.let { org.json.JSONArray(it.toString()) }
+        val mode = RustPermissionManager.openCodeEffectiveMode(application, rules,
+            session?.str("agent").orEmpty()).getOrNull().orEmpty()
+        if (store.currentConversation.value?.id == id) effectivePermissionMode.value = mode
     }
 
     fun setPermissionMode(mode: String) {
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }
-        if (conv == null || conv.id !in created) {
-            backendScope.launch {
-                resolveRustPermissionRules(mode, _agent.value)
-                    .onSuccess { prefs.setPermissionMode(mode) }
-                    .onFailure { _toasts.tryEmit("无法更改审批设置：${it.message}") }
-            }
-            return
-        }
-        backendScope.launch {
-            val sessionRules = resolveRustPermissionRules(mode, _agent.value).getOrElse { err ->
+        val agent = _agent.value
+        backendScope.launch(worker) {
+            val sessionRules = resolveRustPermissionRules(mode, agent).getOrElse { err ->
                 _toasts.tryEmit("无法解析审批规则：${err.message}")
                 return@launch
             }
-            client.api("PATCH", "/session/${conv.id}", buildJsonObject { put("permissions", sessionRules ?: JsonArray(emptyList())) })
-                .onSuccess { prefs.setPermissionMode(mode) }
-                .onFailure { _toasts.tryEmit("无法更改审批设置：${it.message}") }
+            if (conv == null || conv.id !in created) {
+                prefs.setPermissionMode(mode)
+                if (store.currentConversation.value?.id == conv?.id) effectivePermissionMode.value = mode
+                return@launch
+            }
+            val location = runCatching { client.mcpLocation(null, conv.id) }.getOrElse {
+                _toasts.tryEmit("无法连接此会话的 OpenCode 实例：${it.message}")
+                return@launch
+            }
+            val result = client.api("PATCH", "/session/${conv.id}", buildJsonObject {
+                put("permissions", sessionRules ?: JsonArray(emptyList()))
+            }, location)
+            if (result.isSuccess) {
+                prefs.setPermissionMode(mode)
+                refreshEffectivePermission(conv.id, location)
+            } else _toasts.tryEmit("无法更改审批设置：${result.exceptionOrNull()?.message}")
         }
     }
 
