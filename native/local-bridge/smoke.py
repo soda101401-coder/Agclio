@@ -542,8 +542,52 @@ for line in sys.stdin:
             broken = dict(plan("environment-a"), argv=["/nonexistent-agclio-cli"])
             assert post(bind, broken)[0] == 503
             assert post(rpc, {"method": "account/read"}, b)[1]["result"]["fixture"] == "environment-b"
+            # Hold a real child at protocol initialization while other instances
+            # start and serve requests, then release it into a startup failure.
+            from concurrent.futures import ThreadPoolExecutor
+            import time
+            started = Path(work) / "slow-initialize"
+            release = Path(work) / "slow-release"
+            slow_cli = """import sys, json, time
+from pathlib import Path
+call = json.loads(sys.stdin.readline())
+assert call["method"] == "initialize"
+Path(sys.argv[1]).touch()
+deadline = time.monotonic() + 30
+while not Path(sys.argv[2]).exists() and time.monotonic() < deadline:
+    time.sleep(.02)
+sys.exit(1)
+"""
+            slow = dict(plan("environment-c"), argv=[
+                sys.executable, "-u", "-c", slow_cli, str(started), str(release)
+            ])
+            def bind_slow():
+                code, _, payload = request(port, bind, auth, "POST", json.dumps(slow), timeout=40)
+                return code, json.loads(payload)
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(bind_slow)
+                try:
+                    deadline = time.monotonic() + 10
+                    while not started.exists() and time.monotonic() < deadline and not pending.done():
+                        time.sleep(.02)
+                    assert started.exists(), "slow CLI did not receive initialize"
+                    assert not pending.done(), "slow CLI completed before isolation check"
+                    code, result = post(bind, plan("environment-a"))
+                    assert code == 200 and result["generation"] != a, (code, result)
+                    new_a = result["generation"]
+                    assert post(rpc, {"method": "account/read"}, new_a)[1]["result"]["fixture"] == "environment-a"
+                    assert post(rpc, {"method": "account/read"}, b)[1]["result"]["fixture"] == "environment-b"
+                    assert request(port, "/api/health")[0] == 200
+                    assert not pending.done(), "other operations did not finish before slow initialization"
+                finally:
+                    release.touch()
+                code, result = pending.result(timeout=10)
+                assert code == 503 and not result["success"], (code, result)
+            assert post(rpc, {"method": "account/read"}, new_a)[1]["result"]["fixture"] == "environment-a"
+            assert post(rpc, {"method": "account/read"}, b)[1]["result"]["fixture"] == "environment-b"
             assert request(port, "/api/health")[0] == 200
-    print("Independent Codex instances and generation routing passed")
+    print("Independent Codex instances, concurrent startup failure isolation and generation routing passed")
 
 
 def host_opencode_instances(binary, core=None):
