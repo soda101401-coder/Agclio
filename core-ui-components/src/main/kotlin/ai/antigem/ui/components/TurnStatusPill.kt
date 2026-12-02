@@ -489,12 +489,17 @@ fun TurnStatusPill(
 /** Stable presentation labels; preserve the original phase and snapshot for details. */
 private fun AgentRunPhase.compactPillLabel(): String = when (this) {
     AgentRunPhase.IDLE -> "空闲"
-    AgentRunPhase.QUEUED, AgentRunPhase.WAITING_MODEL -> "等待中"
+    AgentRunPhase.QUEUED -> "排队中"
+    AgentRunPhase.WAITING_MODEL -> "等待模型"
     AgentRunPhase.THINKING -> "思考中"
     AgentRunPhase.GENERATING -> "生成中"
-    AgentRunPhase.READING, AgentRunPhase.SEARCHING, AgentRunPhase.EDITING,
-    AgentRunPhase.RUNNING_COMMAND, AgentRunPhase.CALLING_MCP,
-    AgentRunPhase.TESTING_BUILDING, AgentRunPhase.DELEGATING -> "执行中"
+    AgentRunPhase.READING -> "读取文件"
+    AgentRunPhase.SEARCHING -> "搜索中"
+    AgentRunPhase.EDITING -> "编辑文件"
+    AgentRunPhase.RUNNING_COMMAND -> "执行命令"
+    AgentRunPhase.CALLING_MCP -> "调用MCP"
+    AgentRunPhase.TESTING_BUILDING -> "测试构建"
+    AgentRunPhase.DELEGATING -> "子任务中"
     AgentRunPhase.WAITING_APPROVAL -> "等待审批"
     AgentRunPhase.WAITING_INPUT -> "等待回复"
     AgentRunPhase.COMPACTING -> "压缩中"
