@@ -182,7 +182,8 @@ class ClaudeBridgeClient(
                     .put("request", request).put("timeout_ms", timeoutMs)
                 val target = Request.Builder().url(binding.base + "/api/claude/sessions/$id/control")
                     .post(payload.toString().toRequestBody(jsonType)).build()
-                val result = call<kotlinx.serialization.json.JsonObject>(target, slowClient).getOrThrow()
+                val controlClient = slowClient.newBuilder().readTimeout(timeoutMs + 15_000, TimeUnit.MILLISECONDS).build()
+                val result = call<kotlinx.serialization.json.JsonObject>(target, controlClient).getOrThrow()
                 check(binding.isCurrent() && remoteBindings[id] == binding) { "Claude 会话已切换" }
                 JSONObject(result.toString())
             } else {
