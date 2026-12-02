@@ -27,8 +27,8 @@
 | 对象标签、工具栏、滚动条、拖拽 | 复用现有图标、菜单、AppMotion、dsObjectItemMotion；公共组合与通用滚动能力待核对补齐 | [列表与图标](#顶栏列表与图标-v1) |
 | Tooltip、触觉与按压 | 现有 AppMotion、平台触觉、公共浮层；Tooltip 契约待补齐 | [操作浮层](#操作浮层与底部操作面板) |
 | 通知、异常及连接 | AppToastHelper、DsToastNotice、DsHintBanner、DsConnectionNotice | [反馈与执行](#反馈加载折叠与-agent-执行-v1) |
-| 状态、空状态及数字角标 | DsStatusPill、DsEmptyState；按已确认规格完善变体 | [反馈与执行](#反馈加载折叠与-agent-执行-v1) |
-| 进度、加载、骨架屏 | DsProgress、DsIndeterminateTrack、DsActivityIndicator、DsLoadingRow、dsSkeletonBrush、DsSkeletonLine、DsPullToRefresh；确定圆环待补齐 | [反馈与执行](#反馈加载折叠与-agent-执行-v1) |
+| 状态、空状态及数字角标 | DsStatusPill、DsEmptyState、RuntimeStatusPresentation（core-ui-components 运行/服务/工作区/Agent 状态映射） | [反馈与执行](#反馈加载折叠与-agent-执行-v1) |
+| 进度、加载、骨架屏 | DsProgress、DsProgressRing、DsIndeterminateTrack、DsActivityIndicator、DsLoadingRow、dsSkeletonBrush、DsSkeletonLine、DsPullToRefresh | [反馈与执行](#反馈加载折叠与-agent-执行-v1) |
 | 折叠与执行 | DsDisclosureHeader、DsExpandableContent、AgentExecutionGroup、AgentRequestFrame、TurnStatusPill | [反馈与执行](#反馈加载折叠与-agent-执行-v1)、[专用交互](#agclio-ui-v1--专用交互内容和应用容器) |
 | 品牌、正文与指标 | AgentBrandLogo、ModelBrandLogo、ProviderBrandLogo、MarkdownContent、CodeBlock、AssistantMessageFooter、DsMetricTile、DsMetricBar | [专用交互](#agclio-ui-v1--专用交互内容和应用容器) |
 | 附件、文件引用、链接、搜索高亮 | 复用现有文件路由与渲染，按公共组合契约补齐 | [专用交互](#agclio-ui-v1--专用交互内容和应用容器) |
@@ -540,7 +540,7 @@ FeedbackControlsPreview 与 AgentExecutionPreview 提供浅色、深色和交互
 
 #### 聊天内容语义色（已确认）
 
-聊天内容配色独立于全局主题、Agent 品牌、正文/执行展示样式。唯一入口为 core-ui-theme 的 ChatContentColors / ChatPaletteSettings。外观 → 聊天内容配色提供经典 A、光谱 B（默认）、跃色 C、自定义。深浅主题各有独立色值，自定义基于预设逐角色覆盖、持久保存、即时生效，可恢复预设；低于 4.5:1 的中性预览背景文字对比度给出提示。代码语法高亮、Diff 和终端 ANSI 保留各自专业语义。
+聊天内容配色独立于全局主题、Agent 品牌、正文/执行展示样式。唯一入口为 core-ui-theme 的 ChatContentColors / ChatPaletteSettings。外观 → 聊天内容配色提供经典 A、光谱 B（默认）、跃色 C、自定义。深浅主题各有独立色值，自定义基于预设逐角色覆盖、持久保存、即时生效，可恢复预设；低于 4.5:1 的中性预览背景文字对比度给出提示。Markdown 行内富文本及表格渲染缓存以当前 `ChatContentColors` 快照为缓存键，切换预设或自定义色后实时与历史消息均即时刷新。代码语法高亮、Diff 和终端 ANSI 保留各自专业语义。
 
 | 角色 | 经典 A 浅 / 深 | 光谱 B 浅 / 深 | 跃色 C 浅 / 深 |
 | --- | --- | --- | --- |
