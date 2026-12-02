@@ -102,7 +102,7 @@ class RustAcpSocket private constructor(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-                finish("ACP host connection failed")
+                finish(t.message?.takeIf { it.isNotBlank() } ?: "ACP host connection failed")
         })
     }
 

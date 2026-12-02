@@ -134,6 +134,7 @@ internal object NativeServiceInventoryReader {
             val row = rows.getJSONObject(index)
             val phase = when (row.optString("phase")) {
                 "live" -> NativeServicePhase.LIVE
+                "stopping" -> NativeServicePhase.STOPPING
                 "failed" -> NativeServicePhase.FAILED
                 else -> NativeServicePhase.UNKNOWN
             }

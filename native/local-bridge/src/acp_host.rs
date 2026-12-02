@@ -76,6 +76,12 @@ impl Host {
         json!({"success": true, "instances": instances})
     }
 
+    fn stopping(&self, id: &str) {
+        if let Some(connection) = self.connections.lock().unwrap().get_mut(id) {
+            connection.phase = "stopping";
+        }
+    }
+
     fn finish(&self, id: &str, exit: Option<&std::process::ExitStatus>) -> bool {
         let confirmed = exit.and_then(|status| status.code()).is_some_and(|code| code != 125);
         let mut connections = self.connections.lock().unwrap();
@@ -138,10 +144,10 @@ async fn serve(host: Host, mut socket: WebSocket) {
     }.await;
     let ((mut child, mut stdin, stdout, stderr), account_action, execution_id) = match launched {
         Ok(child) => child,
-        Err(_) => {
+        Err(error) => {
             let _ = timeout(Duration::from_secs(1), socket.send(Message::Close(Some(CloseFrame {
                 code: close_code::ERROR,
-                reason: "启动 ACP CLI 失败，请检查当前环境及 CLI 安装。".into(),
+                reason: close_reason(&format!("ACP launch failed: {error}")).into(),
             })))).await;
             return;
         }
@@ -182,6 +188,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
             };
             let _ = timeout(Duration::from_secs(1), sender.send(Message::Text(value.to_string().into()))).await;
         }
+        host.stopping(&execution_id);
         drop(stdin);
         let exit = terminate(&mut child).await.ok();
         let confirmed = host.finish(&execution_id, exit.as_ref());
@@ -247,6 +254,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
             _ = wait_for_shutdown(host.shutdown.clone()) => None,
         }
     };
+    host.stopping(&execution_id);
     drop(stdin);
     let exit = match exit {
         Some(exit) => Some(exit),
@@ -264,6 +272,13 @@ async fn serve(host: Host, mut socket: WebSocket) {
     })))).await;
 }
 
+
+// WebSocket close frames allow 123 UTF-8 bytes for the reason.
+fn close_reason(reason: &str) -> String {
+    let mut end = reason.len().min(123);
+    while !reason.is_char_boundary(end) { end -= 1; }
+    reason[..end].to_owned()
+}
 
 // Account-only ACP calls use the same owned stdio connection. No chat session
 // is created, and no account or token is read from application storage.
@@ -360,12 +375,24 @@ mod account_tests {
             });
         }
         assert_eq!(host.snapshot()["instances"].as_array().unwrap().len(), 2);
+        host.stopping("first");
+        assert_eq!(host.snapshot()["instances"][0]["phase"], "stopping");
+        assert_eq!(host.snapshot()["instances"][1]["phase"], "live");
         assert!(host.finish("first", Some(&std::process::ExitStatus::from_raw(143 << 8))));
         assert!(!host.finish("second", Some(&std::process::ExitStatus::from_raw(125 << 8))));
         let inventory = host.snapshot();
         assert_eq!(inventory["instances"][0]["runtimeId"], "app:linux:ubuntu");
         assert_eq!(inventory["instances"][0]["phase"], "failed");
         assert!(host.wait_idle().await.is_err());
+    }
+
+    #[test]
+    fn native_launch_error_fits_websocket_close_reason() {
+        let reason = "运行环境不可用".repeat(30);
+        let shortened = close_reason(&reason);
+        assert!(shortened.len() <= 123);
+        assert!(reason.starts_with(&shortened));
+        assert_eq!(close_reason("CLI not found"), "CLI not found");
     }
 
     fn replies(values: &[Value]) -> Vec<u8> {
