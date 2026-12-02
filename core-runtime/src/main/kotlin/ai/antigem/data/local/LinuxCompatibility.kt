@@ -222,6 +222,22 @@ internal object LinuxCompatibility {
             Capability.valueOf(fields[5]), Capability.valueOf(fields[6]))
     }.getOrNull()
 
+    /** Launch with the known device mode, without spawning diagnostic processes.
+     * Unobserved environments use the existing compatibility defaults. */
+    fun launchMode(context: Context, distro: LinuxTerminalRuntime, root: File, executor: LinuxExecutor): LinuxExecutorMode {
+        val binaries = LinuxEnvironmentManager.executorFiles(context, executor)
+        return if (executor == LinuxExecutor.PROOT) {
+            val key = prootKey(context, root, binaries[0], binaries[1])
+            val observed = environmentModes[key] ?: readResult(context, distro, "proot", key)?.let(::decodeProotResult)
+            if (observed?.compatibilityMode == false) LinuxExecutorMode.PROOT_NORMAL else LinuxExecutorMode.PROOT_COMPATIBLE
+        } else {
+            val binary = binaries[0]
+            val key = key(context, *rootFiles(root), binary, File(binary.parentFile, "libagclio_runtime_core.so"))
+            crestModes[key] ?: if (readResult(context, distro, "crest", key)?.toBooleanStrictOrNull() == false)
+                LinuxExecutorMode.CREST_NORMAL else LinuxExecutorMode.CREST_FILE_BACKED
+        }
+    }
+
     fun crestMode(context: Context, root: File, executor: File,
         distro: LinuxTerminalRuntime? = null,
         plan: (Boolean) -> LocalPtyLaunch): LinuxExecutorMode {
