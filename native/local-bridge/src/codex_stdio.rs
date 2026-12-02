@@ -864,4 +864,76 @@ mod subscription_tests {
         track_subscription(&mut state, "thread/revert", &params, &Value::Null);
         assert!(!state.subscribed.contains("stored"));
     }
+
+    fn test_codex() -> Codex {
+        let (events, _) = broadcast::channel(128);
+        let (stop_requested, _) = watch::channel(false);
+        let (_, reaped) = watch::channel(false);
+        Codex {
+            inner: Arc::new(Mutex::new(Session { running: true, ..Session::default() })),
+            writer: Arc::new(Mutex::new(None)),
+            events,
+            binary: Arc::from("test-codex"),
+            rollout: None,
+            generation: next_generation(),
+            subscription_gate: Arc::new(Mutex::new(())),
+            rpc_slots: Arc::new(Semaphore::new(1)),
+            control_slots: Arc::new(Semaphore::new(1)),
+            stop_requested,
+            reaped,
+        }
+    }
+
+    #[tokio::test]
+    async fn native_login_completion_survives_event_eviction_and_stays_in_its_generation() {
+        let first = test_codex();
+        let second = test_codex();
+        assert_ne!(first.generation(), second.generation());
+
+        let completion = json!({"loginId": "first-login", "success": true});
+        first.receive(json!({
+            "method": "account/login/completed", "params": completion.clone()
+        })).await;
+        for _ in 0..129 {
+            first.receive(json!({"method": "account/updated", "params": {}})).await;
+        }
+
+        let first_state = first.inner.lock().await;
+        assert!(!first_state.can_replay(0));
+        let attached: Value = serde_json::from_str(
+            first.state_frame(&first_state, "attached", None).as_str()
+        ).unwrap();
+        assert_eq!(attached["state"]["login_completion"], completion);
+        assert_eq!(attached["state"]["generation"], first.generation());
+        assert!(attached["state"]["running"].as_bool().unwrap());
+
+        let second_state = second.inner.lock().await;
+        let attached: Value = serde_json::from_str(
+            second.state_frame(&second_state, "attached", None).as_str()
+        ).unwrap();
+        assert!(attached["state"]["login_completion"].is_null());
+        assert_eq!(attached["state"]["next_seq"], 0);
+    }
+
+    #[tokio::test]
+    async fn native_account_change_invalidates_cached_quota_only_in_its_own_session() {
+        let first = test_codex();
+        let second = test_codex();
+        for (codex, id) in [(&first, "first"), (&second, "second")] {
+            let (tx, rx) = oneshot::channel();
+            codex.inner.lock().await.calls.insert(1, ("account/read".into(), tx));
+            codex.receive(json!({"id": 1, "result": {"account": {"id": id}}})).await;
+            assert_eq!(rx.await.unwrap()["result"]["account"]["id"], id);
+            codex.receive(json!({"method": "account/rateLimits/updated",
+                "params": {"rateLimits": {"primary": {"usedPercent": 15}}}})).await;
+        }
+        first.receive(json!({"method": "account/updated", "params": {}})).await;
+        let state = first.inner.lock().await;
+        assert!(state.account.is_none());
+        assert!(state.rate_limits.is_none());
+
+        let state = second.inner.lock().await;
+        assert_eq!(state.account.as_ref().unwrap()["account"]["id"], "second");
+        assert_eq!(state.rate_limits.as_ref().unwrap()["primary"]["usedPercent"], 15);
+    }
 }
