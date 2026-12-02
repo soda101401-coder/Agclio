@@ -483,7 +483,7 @@ fun AgentToolCallCard(
                             else -> if (isBash) "$ ${toolCall.command}" else toolCall.command
                         }
                         Text(
-                            text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix) else androidx.compose.ui.text.AnnotatedString(commandPrefix),
+                            text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix.substringBefore('\n')) else androidx.compose.ui.text.AnnotatedString(commandPrefix.substringBefore('\n')),
                             fontFamily = if (isBash || isMcp) FontFamily.Monospace else FontFamily.Default,
                             style = AntiGemDesign.typography.sectionTitle,
                             color = if (technicalCommand) contentColors.inlineCodeMuted else MaterialTheme.colorScheme.onSurface,
@@ -524,6 +524,9 @@ fun AgentToolCallCard(
                         )
                     }
 
+                    if ('\n' in toolCall.command) {
+                        CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash)
+                    }
                     Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
                     val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
                     if (input != null) {
@@ -533,11 +536,8 @@ fun AgentToolCallCard(
                             expanded = showInput, onToggle = { showInput = !showInput }, compact = true
                         )
                         ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
-                            androidx.compose.foundation.text.selection.SelectionContainer {
-                                Text(input, style = AntiGemDesign.typography.codeBlock,
-                                    color = contentColors.inlineCodeMuted,
-                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
-                            }
+                            val json = input.trimStart().let { it.startsWith("{") || it.startsWith("[") }
+                            CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json)
                         }
                     }
                     toolCall.filePaths.distinct().filter { it.isNotBlank() }.forEach { path ->
@@ -573,15 +573,15 @@ fun AgentToolCallCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        androidx.compose.foundation.text.selection.SelectionContainer {
-                            Text(
-                                text = rememberLinkedOutput(toolCall.output),
-                                style = AntiGemDesign.typography.codeBlock,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
-                            )
+                        val sourceLanguage = if (isViewFile) toolCall.filePaths.singleOrNull()?.let(CodeSyntax::fileLanguage) else null
+                        if (sourceLanguage != null || toolCall.output.count { it == '\n' } >= CODE_PREVIEW_LINES || toolCall.output.length > 600) {
+                            CodeBlock(toolCall.output, language = sourceLanguage ?: "log", readOnly = true, plainText = sourceLanguage == null)
+                        } else {
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(text = rememberLinkedOutput(toolCall.output), style = AntiGemDesign.typography.codeBlock,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
+                            }
                         }
                     }
                 }
@@ -597,4 +597,11 @@ fun AgentToolCallCard(
             onDismiss = { showFullScreenViewer = false }
         )
     }
+}
+
+/** Keep shell wrappers intact; only explicit Python here-docs select Python syntax. */
+internal fun toolCommandLanguage(command: String, shell: Boolean): String = when {
+    !shell -> "text"
+    Regex("""(?im)\bpython(?:3(?:\.\d+)?)?\s+(?:-\s*)?<<-?\s*['"]?\w+""").containsMatchIn(command) -> "python"
+    else -> "bash"
 }

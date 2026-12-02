@@ -556,6 +556,10 @@ FeedbackControlsPreview 与 AgentExecutionPreview 提供浅色、深色和交互
 
 正文、标题、工具名称、已完成普通动作、排队、取消、拒绝、未知状态、统计、Memory、压缩和模型切换采用现有中性色。任务计划的已完成进度始终使用 success 绿色填充，已完成步骤的勾选使用 success 色、文字保持中性；当前步骤使用 activity 色，普通工具完成项恢复灰色；失败、权限和等待输入按语义色。进度条仅反映实际完成比例，未完成部分保持中性轨道。实时运行指示器统一通过 core-ui-components 的 `ChatContentColors.runIndicator(AgentRunPhase)` 选择颜色：读取 linkMuted、搜索 link、编辑与测试构建 inlineCode、执行命令 inlineCodeMuted、MCP 与子任务 interaction、重试与重连 warning；思考、生成、等待模型、排队与压缩使用 activity。审批和限流用 warning，待回复用 interaction，完成与失败分别用 success、error。仅活动指示器随真实阶段变化，常规动作文字保持中性；不由颜色推断可点击性，不增加新色值或另建动画。文件类型用图标而不是新增色相。链接使用下划线或明确入口，代码使用等宽字；颜色只作用于局部文字或图标，不额外增加胶囊、彩色填充和边框。色值预览仅小色块。Markdown NOTE 中性，IMPORTANT 以字重区分，TIP/WARNING/CAUTION 图标分别映射交互/警告/错误。数学公式默认正文色；作者明确指定的色彩、代码语法高亮、Diff、终端 ANSI、图表、科学可视化及交互应用内部颜色保留独立语义。七种基础色，九个令牌；仅独立的新语义才增加色值。
 
+#### 代码与工具输出（已确认）
+
+聊天代码、只读工具脚本与 Sora 通用编辑器复用 `CodeSyntax` 的词法角色和主题 `syntax_*` 令牌；原生 Java 编辑器保留其语言解析。代码内部允许必要语法色，外围使用聊天语义色。多行工具命令、原始参数与长输出复用 CodeBlock：十行预览、横向滚动、复制原始全文、全屏读取；只读工具记录禁用重新执行和 Web 应用预览。普通 stdout/stderr 保持原文与可点击引用，不按源代码猜测语义；仅明确文件语言或执行脚本使用语法高亮。结构化 Diff 优先保留现有文件变更视图，不用重建修改事实。
+
 ### 5. 应用级容器
 
 | 场景 | 实现归属与迁移入口 |

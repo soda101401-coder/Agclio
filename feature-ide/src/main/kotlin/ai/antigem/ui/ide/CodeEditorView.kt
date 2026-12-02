@@ -81,6 +81,9 @@ class CodeEditorView(
         scheme.setColor(EditorColorScheme.IDENTIFIER_NAME, text)
         scheme.setColor(EditorColorScheme.IDENTIFIER_VAR, text)
         scheme.setColor(EditorColorScheme.KEYWORD, syntax(t.keyword))
+        scheme.setColor(SHARED_CONTROL_COLOR, syntax(t.control))
+        scheme.setColor(SHARED_TYPE_COLOR, syntax(t.type))
+        scheme.setColor(SHARED_NUMBER_COLOR, syntax(t.number))
         scheme.setColor(EditorColorScheme.LITERAL, syntax(t.string))
         scheme.setColor(EditorColorScheme.COMMENT, syntax(t.comment, 2.5))
         scheme.setColor(EditorColorScheme.OPERATOR, syntax(t.punctuation))
@@ -301,7 +304,10 @@ data class EditorThemeColors(
     val punctuation: Int,
     val annotation: Int,
     val tag: Int,
-    val attribute: Int
+    val attribute: Int,
+    val control: Int = keyword,
+    val type: Int = attribute,
+    val number: Int = punctuation
 ) {
     companion object {
         /** The current app theme's IDE colors (reading them in Compose follows theme changes). */
@@ -312,7 +318,8 @@ data class EditorThemeColors(
                 background = i(c.editorBg), panel = i(c.editorPanel), line = i(c.editorLine), border = i(c.editorBorder),
                 text = i(c.editorText), muted = i(c.editorMuted), selection = i(c.editorSelection), accent = i(c.primary),
                 keyword = i(c.syntaxKeyword), string = i(c.syntaxString), comment = i(c.syntaxComment), function = i(c.syntaxFunction),
-                punctuation = i(c.syntaxPunctuation), annotation = i(c.syntaxAnnotation), tag = i(c.syntaxTag), attribute = i(c.syntaxAttribute)
+                punctuation = i(c.syntaxPunctuation), annotation = i(c.syntaxAnnotation), tag = i(c.syntaxTag), attribute = i(c.syntaxAttribute),
+                control = i(c.syntaxControl), type = i(c.syntaxType), number = i(c.syntaxNumber)
             )
         }
     }

@@ -38,9 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,17 +48,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.theme.*
 import kotlinx.coroutines.delay
-import java.util.regex.Pattern
-
-// Syntax colors come from the app theme (syntax_* tokens; One Dark in the default themes)
-private val SynKeyword: Color get() = AppColors.syntaxKeyword
-private val SynType: Color get() = AppColors.syntaxType
-private val SynString: Color get() = AppColors.syntaxString
-private val SynNumber: Color get() = AppColors.syntaxNumber
-private val SynComment: Color get() = AppColors.syntaxComment
-private val SynAnnotation: Color get() = AppColors.syntaxAnnotation
-private val SynFunction: Color get() = AppColors.syntaxFunction
-private val SynPunctuation: Color get() = AppColors.syntaxPunctuation
 
 /**
  * Checks whether a code block is runnable / previewable as an interactive Web/HTML/SVG Artifact.
@@ -152,7 +139,9 @@ fun prepareHtmlForPreview(rawCode: String, isDark: Boolean): String {
 fun CodeBlock(
     code: String,
     language: String = "",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    readOnly: Boolean = false,
+    plainText: Boolean = false
 ) {
     val context = LocalContext.current
     val chatStyle = LocalChatVisualStyle.current.tokens()
@@ -170,22 +159,35 @@ fun CodeBlock(
         mutableStateOf(CodeBlockExpansionCache.isExpanded(codeKey, default = false))
     }
     val toggleExpand = {
-        val next = !isExpanded
-        isExpanded = next
-        CodeBlockExpansionCache.setExpanded(codeKey, next)
+        if (readOnly) isFullscreen = true else {
+            val next = !isExpanded
+            isExpanded = next
+            CodeBlockExpansionCache.setExpanded(codeKey, next)
+        }
     }
 
-    val cachedCode = remember(code, language) {
-        CodeBlockCache.getOrCompute(code, language)
+    val palette = SyntaxPalette.current()
+    // A live tool can stream thousands of lines. Only tokenize/linkify the visible prefix
+    // until the user opens the full reader; never cache successive snapshots of a live tool.
+    val cachedCode = if (readOnly) {
+        val rawSummary = remember(code) { summarizeCode(AnnotatedString(code)) }
+        val visibleCode = if (isFullscreen) code else rawSummary.previewText.text
+        val linkedText = if (plainText) rememberLinkedOutput(visibleCode) else null
+        remember(visibleCode, language, palette, linkedText, rawSummary.lineCount) {
+            val formatted = linkedText ?: highlightSourceCode(visibleCode, language, palette)
+            summarizeCode(formatted).copy(lineCount = rawSummary.lineCount, isLongCode = rawSummary.isLongCode)
+        }
+    } else {
+        remember(code, language, palette) { CodeBlockCache.getOrCompute(code, language, palette) }
     }
     val lineCount = cachedCode.lineCount
     val isLongCode = cachedCode.isLongCode
 
-    val isPreviewable = remember(code, language) {
-        isPreviewableCode(code, language)
+    val isPreviewable = remember(code, language, readOnly) {
+        !readOnly && isPreviewableCode(code, language)
     }
-    val isShellCode = remember(language) {
-        language.lowercase().trim() in setOf("bash", "sh", "shell", "zsh", "console", "shellsession", "terminal")
+    val isShellCode = remember(language, readOnly) {
+        !readOnly && language.lowercase().trim() in setOf("bash", "sh", "shell", "zsh", "console", "shellsession", "terminal")
     }
     var showRunDialog by remember { mutableStateOf(false) }
 
@@ -276,7 +278,7 @@ fun CodeBlock(
             )
 
             // Expand / Collapse toggle for long code
-            if (isLongCode && selectedTab == 0) {
+            if (isLongCode && selectedTab == 0 && !readOnly) {
                 DsIconButton(
                     icon = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                     label = if (isExpanded) stringResource(R.string.code_block_collapse_code_block) else stringResource(R.string.code_block_expand_full_height),
@@ -353,12 +355,12 @@ fun CodeBlock(
             }
         } else {
             // Ultra-fast windowed syntax-highlighted code rendering (0.5ms layout, zero frame drops)
-            val displayText = if (isExpanded || !isLongCode) cachedCode.fullText else cachedCode.previewText
+            val displayText = if ((!readOnly && isExpanded) || !isLongCode) cachedCode.fullText else cachedCode.previewText
             val horizontalScroll = rememberScrollState()
 
             Row(modifier = Modifier.fillMaxWidth()) {
                 // Line numbers are presentation only, outside the code selection and clipboard.
-                if (chatStyle?.technicalGrid == true) {
+                if ((!plainText && readOnly) || chatStyle?.technicalGrid == true) {
                     val numbers = remember(displayText) {
                         (1..(displayText.text.count { it == '\n' } + 1)).joinToString("\n")
                     }
@@ -378,6 +380,7 @@ fun CodeBlock(
                     androidx.compose.foundation.text.selection.SelectionContainer(modifier = Modifier.weight(1f)) {
                         Text(
                             text = displayText,
+                            color = AppColors.codeText,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.5.sp,
                             lineHeight = 19.sp,
@@ -409,14 +412,14 @@ fun CodeBlock(
                     ) {
                         val hiddenLines = (lineCount - CODE_PREVIEW_LINES).coerceAtLeast(1)
                         Text(
-                            text = if (isExpanded) stringResource(R.string.code_block_collapse_code_block_2) else stringResource(R.string.code_block_show_all_lines_more, lineCount.toString(), hiddenLines.toString()),
+                            text = if (isExpanded && !readOnly) stringResource(R.string.code_block_collapse_code_block_2) else stringResource(R.string.code_block_show_all_lines_more, lineCount.toString(), hiddenLines.toString()),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
-                            imageVector = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                            imageVector = if (isExpanded && !readOnly) DsRoundedIcons.Up else DsRoundedIcons.Down,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(14.dp)
@@ -589,13 +592,16 @@ fun CodeBlock(
                                     .horizontalScroll(modalHorizontalScroll)
                                     .padding(horizontal = 14.dp, vertical = 14.dp)
                             ) {
-                                Text(
-                                    text = cachedCode.fullText,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 20.sp,
-                                    softWrap = false
-                                )
+                                androidx.compose.foundation.text.selection.SelectionContainer {
+                                    Text(
+                                        text = cachedCode.fullText,
+                                        color = AppColors.codeText,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 20.sp,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -615,125 +621,36 @@ data class CachedCodeBlock(
 )
 
 object CodeBlockCache {
-    private val cache = android.util.LruCache<Int, CachedCodeBlock>(400)
+    private data class CacheKey(val code: String, val language: String, val palette: SyntaxPalette)
+    private val cache = android.util.LruCache<CacheKey, CachedCodeBlock>(400)
 
     fun prewarm(code: String, language: String) {
         getOrCompute(code, language)
     }
 
-    fun getOrCompute(code: String, language: String): CachedCodeBlock {
-        val t0 = System.nanoTime()
-        val key = code.hashCode() * 31 + language.lowercase().trim().hashCode()
+    fun getOrCompute(code: String, language: String, palette: SyntaxPalette = SyntaxPalette.current()): CachedCodeBlock {
+        val key = CacheKey(code, CodeSyntax.normalize(language), palette)
         val hit = cache.get(key)
         if (hit != null) return hit
-        val full = highlightSyntax(code, language.lowercase().trim())
-        val raw = full.text
-        var lines = 1
-        var endOfPreview = raw.length
-        var i = 0
-        while (i < raw.length) {
-            if (raw[i] == '\n') {
-                lines++
-                if (lines == CODE_PREVIEW_LINES + 1) {
-                    endOfPreview = i
-                }
-            }
-            i++
-        }
-        val isLong = lines > CODE_PREVIEW_LINES
-        val preview = if (isLong) full.subSequence(0, endOfPreview) else full
-        val cached = CachedCodeBlock(full, preview, lines, isLong)
+        val cached = summarizeCode(highlightSourceCode(code, language, palette))
         cache.put(key, cached)
         return cached
     }
 }
 
-private val COMMENT_PY_SH = Pattern.compile("#.*", Pattern.MULTILINE)
-private val COMMENT_SQL = Pattern.compile("(--.*|/\\*[\\s\\S]*?\\*/)", Pattern.MULTILINE)
-private val COMMENT_GENERIC = Pattern.compile("(//.*|/\\*[\\s\\S]*?\\*/|#.*)", Pattern.MULTILINE)
-
-private val STRING_PATTERN = Pattern.compile("(\"(\\\\.|[^\"\\\\])*\"|'(\\\\.|[^'\\\\])*'|`(\\\\.|[^`\\\\])*`)")
-private val NUMBER_PATTERN = Pattern.compile("\\b(0x[0-9a-fA-F]+|\\d+(\\.\\d+)?([eE][+-]?\\d+)?[fFL]?)\\b")
-private val ANNOTATION_PATTERN = Pattern.compile("@[A-Za-z0-9_.]+")
-
-private val KOTLIN_KW_PATTERN = Pattern.compile("\\b(package|import|fun|val|var|class|interface|object|enum|return|if|else|when|for|while|do|try|catch|finally|throw|override|private|public|protected|internal|abstract|data|sealed|open|const|suspend|inline|is|as|in|by|companion|lateinit|typealias|this|super|null|true|false)\\b")
-private val PYTHON_KW_PATTERN = Pattern.compile("\\b(def|class|return|if|elif|else|for|while|try|except|finally|raise|import|from|as|with|lambda|async|await|yield|pass|break|continue|global|nonlocal|in|is|not|and|or|None|True|False|self|cls)\\b")
-private val JS_KW_PATTERN = Pattern.compile("\\b(function|const|let|var|return|if|else|switch|case|default|for|while|do|try|catch|finally|throw|import|export|from|as|class|extends|interface|type|async|await|yield|new|this|super|null|undefined|true|false|typeof|instanceof|in|of|void)\\b")
-private val SQL_KW_PATTERN = Pattern.compile("\\b(SELECT|FROM|WHERE|INSERT|INTO|UPDATE|DELETE|JOIN|LEFT|RIGHT|INNER|OUTER|FULL|ON|GROUP|BY|ORDER|HAVING|LIMIT|OFFSET|CREATE|TABLE|ALTER|DROP|INDEX|VIEW|AS|AND|OR|NOT|IN|IS|NULL|LIKE|BETWEEN|UNION|ALL|DISTINCT|COUNT|SUM|AVG|MIN|MAX|CASE|WHEN|THEN|ELSE|END)\\b", Pattern.CASE_INSENSITIVE)
-private val GENERAL_KW_PATTERN = Pattern.compile("\\b(fun|val|var|class|interface|def|function|const|let|return|if|else|for|while|try|catch|finally|throw|import|package|public|private|protected|override|async|await|new|this|super|null|true|false|SELECT|FROM|WHERE)\\b")
-
-private val TYPES_PATTERN = Pattern.compile("\\b(String|Int|Long|Float|Double|Boolean|Char|Byte|Short|List|Map|Set|Array|Any|Unit|Nothing|Throwable|Exception|Result|StateFlow|Flow|MutableStateFlow|Promise|Observable|void|int|float|double|bool|char|number|string|boolean|any|unknown|never|dict|tuple|str)\\b")
-private val FUNCTION_PATTERN = Pattern.compile("\\b([a-zA-Z_][a-zA-Z0-9_]*)(?=\\s*\\()")
-
-/**
- * Fast regex-based lexical tokenizer for syntax highlighting with precompiled patterns and zero allocations.
- */
-private fun highlightSyntax(code: String, lang: String): AnnotatedString {
-    val builder = AnnotatedString.Builder(code)
-
-    data class Span(val start: Int, val end: Int, val style: SpanStyle)
-    val spans = mutableListOf<Span>()
-
-    fun addMatches(pat: Pattern, style: SpanStyle) {
-        try {
-            val matcher = pat.matcher(code)
-            while (matcher.find()) {
-                spans.add(Span(matcher.start(), matcher.end(), style))
-            }
-        } catch (_: Exception) {}
-    }
-
-    // 1. Comments
-    val commentPat = when (lang) {
-        "python", "py", "bash", "sh", "shell", "yaml", "yml", "dockerfile" -> COMMENT_PY_SH
-        "sql" -> COMMENT_SQL
-        else -> COMMENT_GENERIC
-    }
-    addMatches(commentPat, SpanStyle(color = SynComment, fontStyle = FontStyle.Italic))
-
-    // 2. Strings
-    addMatches(STRING_PATTERN, SpanStyle(color = SynString))
-
-    // 3. Numbers
-    addMatches(NUMBER_PATTERN, SpanStyle(color = SynNumber))
-
-    // 4. Annotations
-    addMatches(ANNOTATION_PATTERN, SpanStyle(color = SynAnnotation, fontWeight = FontWeight.SemiBold))
-
-    // 5. Keywords
-    val kwPat = when (lang) {
-        "kotlin", "kt" -> KOTLIN_KW_PATTERN
-        "python", "py" -> PYTHON_KW_PATTERN
-        "javascript", "js", "typescript", "ts", "jsx", "tsx" -> JS_KW_PATTERN
-        "sql" -> SQL_KW_PATTERN
-        else -> GENERAL_KW_PATTERN
-    }
-    addMatches(kwPat, SpanStyle(color = SynKeyword, fontWeight = FontWeight.Bold))
-
-    // 6. Types / Classes
-    addMatches(TYPES_PATTERN, SpanStyle(color = SynType, fontWeight = FontWeight.SemiBold))
-
-    // 7. Function invocations
-    try {
-        val fnMatcher = FUNCTION_PATTERN.matcher(code)
-        while (fnMatcher.find()) {
-            spans.add(Span(fnMatcher.start(1), fnMatcher.end(1), SpanStyle(color = SynFunction)))
-        }
-    } catch (_: Exception) {}
-
-    // Apply default text color
-    builder.addStyle(SpanStyle(color = AppColors.codeText), 0, code.length)
-
-    // Apply all non-overlapping / prioritized spans
-    spans.sortedWith(compareBy<Span> { it.start }.thenByDescending { it.end }).forEach { span ->
-        val s = span.start.coerceIn(0, code.length)
-        val e = span.end.coerceIn(0, code.length)
-        if (s < e) {
-            builder.addStyle(span.style, s, e)
+internal fun summarizeCode(full: AnnotatedString): CachedCodeBlock {
+    val raw = full.text
+    var lines = 1
+    var endOfPreview = raw.length
+    for (i in raw.indices) {
+        if (raw[i] == '\n') {
+            lines++
+            if (lines == CODE_PREVIEW_LINES + 1) endOfPreview = i
         }
     }
-
-    return builder.toAnnotatedString()
+    val isLong = lines > CODE_PREVIEW_LINES
+    val preview = if (isLong) full.subSequence(0, endOfPreview) else full
+    return CachedCodeBlock(full, preview, lines, isLong)
 }
 
 @Composable
