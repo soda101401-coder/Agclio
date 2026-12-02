@@ -146,8 +146,20 @@ object RustCodexRuntime {
         !AgentPreferences.hasChosenSync(context) || AgentKind.CODEX in AgentPreferences.enabledSync(context)
 
     suspend fun stopIfDisabled(context: Context) = withContext(Dispatchers.IO) {
+        if (isAgentEnabled(context)) return@withContext
+        // Drain admitted startup requests, then let the native owner stop every
+        // instance, including a launch whose HTTP response was never delivered.
+        instances.values.toList().forEach { it.lock.withLock {} }
+        if (isAgentEnabled(context)) return@withContext
+        val host = LocalServerManager.activeRustHost() ?: return@withContext
+        host.call("/api/local/codex/stop-all", org.json.JSONObject(), timeoutSeconds = 65)
         instances.values.forEach { instance ->
-            instance.lock.withLock { if (!isAgentEnabled(context)) stopLocked(instance) }
+            instance.lock.withLock {
+                if (instance.binding?.session === host) {
+                    instance.binding = null
+                    _bindingRevision.update { it + 1 }
+                }
+            }
         }
     }
 

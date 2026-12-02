@@ -271,8 +271,17 @@ object RustOpenCodeRuntime {
     }
 
     suspend fun stopIfDisabled(context: Context) = withContext(Dispatchers.IO) {
-        bindings.keys.toList().forEach { id ->
-            lockFor(id).withLock { if (!isAgentEnabled(context)) stopLocked(id) }
+        if (isAgentEnabled(context)) return@withContext
+        startups.values.toList().forEach { it.lock.withLock {} }
+        if (isAgentEnabled(context)) return@withContext
+        val host = LocalServerManager.activeRustHost() ?: return@withContext
+        host.call("/api/local/opencode/stop-all", JSONObject(), timeoutSeconds = 65)
+        bindings.entries.toList().forEach { (id, binding) ->
+            lockFor(id).withLock {
+                if (binding.host === host && bindings.remove(id, binding)) {
+                    _bindingRevision.update { it + 1 }
+                }
+            }
         }
     }
 

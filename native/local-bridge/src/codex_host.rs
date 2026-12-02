@@ -195,6 +195,11 @@ struct StopRequest {
     generation: u64,
 }
 
+async fn stop_all(State(host): State<Host>) -> (StatusCode, Json<Value>) {
+    outcome(tokio::spawn(async move { host.stop_all().await }).await
+        .unwrap_or_else(|_| Err(io::Error::other("Codex stop task stopped"))))
+}
+
 async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> (StatusCode, Json<Value>) {
     let result = tokio::spawn(async move { host.stop(request.generation).await }).await
         .unwrap_or_else(|_| Err(io::Error::other("Codex stop task stopped")));
@@ -274,6 +279,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
             .route("/api/local/codex/bind", post(bind))
             .route("/api/local/codex/binding", post(binding))
             .route("/api/local/codex/stop", post(stop))
+            .route("/api/local/codex/stop-all", post(stop_all))
             .route("/api/local/codex/inventory", get(inventory))
             .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
             .with_state(host.clone()));

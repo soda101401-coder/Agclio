@@ -214,8 +214,10 @@ impl Host {
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
         let slots: Vec<_> = self.instances.lock().unwrap().values().cloned().collect();
         futures_util::future::join_all(slots.into_iter().map(|slot| async move {
-            if let Some(running) = slot.lock().await.as_mut() {
+            let mut current = slot.lock().await;
+            if let Some(running) = current.as_mut() {
                 running.stop().await?;
+                *current = None;
             }
             Ok(())
         })).await.into_iter().collect::<io::Result<Vec<_>>>().map(|_| ())
@@ -226,6 +228,7 @@ impl Host {
             .route("/api/local/opencode/bind", post(bind))
             .route("/api/local/opencode/binding", post(binding))
             .route("/api/local/opencode/stop", post(stop))
+            .route("/api/local/opencode/stop-all", post(stop_all))
             .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
             .with_state(self)
     }
@@ -254,6 +257,13 @@ async fn bind(State(host): State<Host>, Json(plan): Json<Bind>) -> impl IntoResp
 // This owner-scoped response is not part of the public service inventory.
 async fn binding(State(host): State<Host>, Json(request): Json<BindingRequest>) -> Json<Value> {
     Json(host.binding(&request.runtime_id).await)
+}
+
+async fn stop_all(State(host): State<Host>) -> impl IntoResponse {
+    result(tokio::spawn(async move {
+        host.stop_all().await?;
+        Ok(json!({"success": true}))
+    }).await.map_err(io::Error::other).and_then(|value| value))
 }
 
 async fn stop(State(host): State<Host>, Json(request): Json<Stop>) -> impl IntoResponse {
