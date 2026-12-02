@@ -116,6 +116,7 @@ class RustAcpSocket private constructor(
                 val connection = try {
                     val plan = runtime.buildLaunchPlan(request)
                     val launch = JSONObject().put("execution_id", ticket.executionId)
+                        .put("runtime_id", runtime.id)
                         .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
                         .put("cwd", plan.cwd)
                         .put("env", JSONObject(plan.environment.associate {

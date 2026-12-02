@@ -126,6 +126,20 @@ internal object NativeServiceInventoryReader {
         }
     }
 
+    fun acp(value: JSONObject): List<NativeServiceEntry> {
+        val rows = value.optJSONArray("instances") ?: return emptyList()
+        return List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            val phase = when (row.optString("phase")) {
+                "live" -> NativeServicePhase.LIVE
+                "failed" -> NativeServicePhase.FAILED
+                else -> NativeServicePhase.UNKNOWN
+            }
+            NativeServiceEntry(RuntimeExecutionAgent.OTHER, phase,
+                sessionId = row.optString("executionId").takeIf { it.isNotBlank() }, runtimeId = row.runtimeId())
+        }
+    }
+
     fun aggregated(value: JSONObject): List<NativeServiceEntry> {
         val rows = mutableListOf<NativeServiceEntry>()
         rows += query(RuntimeExecutionAgent.CODEX) {
@@ -151,6 +165,7 @@ internal object NativeServiceInventoryReader {
         value.optJSONObject("paseo")?.let { paseoJson ->
             rows += paseo(paseoJson)
         }
+        value.optJSONObject("acp")?.let { rows += acp(it) }
         return rows
     }
 }

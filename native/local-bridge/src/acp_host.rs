@@ -31,6 +31,12 @@ pub(crate) struct Host {
     core: PathBuf,
     shutdown: watch::Receiver<bool>,
     active: Arc<RwLock<()>>,
+    connections: Arc<std::sync::Mutex<BTreeMap<String, Connection>>>,
+}
+
+struct Connection {
+    runtime_id: Option<String>,
+    phase: &'static str,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +45,7 @@ struct Launch {
     cwd: PathBuf,
     env: BTreeMap<String, String>,
     execution_id: String,
+    runtime_id: Option<String>,
     #[serde(default)]
     account_action: Option<AccountAction>,
 }
@@ -53,15 +60,39 @@ enum AccountAction {
 
 impl Host {
     pub(crate) fn new(core: PathBuf, shutdown: watch::Receiver<bool>) -> Self {
-        Self { core, shutdown, active: Arc::default() }
+        Self { core, shutdown, active: Arc::default(), connections: Arc::default() }
     }
 
     pub(crate) fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
         Router::new().route("/api/local/acp/socket", get(upgrade)).with_state(self.clone())
     }
 
-    pub(crate) async fn wait_idle(&self) {
-        drop(self.active.write().await);
+    pub(crate) fn snapshot(&self) -> Value {
+        let connections = self.connections.lock().unwrap();
+        let instances: Vec<_> = connections.iter().map(|(id, connection)| json!({
+            "executionId": id, "runtimeId": connection.runtime_id,
+            "phase": connection.phase
+        })).collect();
+        json!({"success": true, "instances": instances})
+    }
+
+    fn finish(&self, id: &str, exit: Option<&std::process::ExitStatus>) -> bool {
+        let confirmed = exit.and_then(|status| status.code()).is_some_and(|code| code != 125);
+        let mut connections = self.connections.lock().unwrap();
+        if confirmed {
+            connections.remove(id);
+        } else if let Some(connection) = connections.get_mut(id) {
+            connection.phase = "failed";
+        }
+        confirmed
+    }
+
+    pub(crate) async fn wait_idle(&self) -> io::Result<()> {
+        let _idle = self.active.write().await;
+        if !self.connections.lock().unwrap().is_empty() {
+            return Err(io::Error::other("ACP process cleanup not confirmed"));
+        }
+        Ok(())
     }
 }
 
@@ -94,15 +125,18 @@ async fn serve(host: Host, mut socket: WebSocket) {
             if frame.len() > LAUNCH_LIMIT || *host.shutdown.borrow() {
                 return Err(io::Error::other("ACP launch plan unavailable"));
             }
-            launch_runtime(&host.core, &plan.cwd, &frame, Some(&record)).await
-                .map(|child| (child, plan.account_action))
+            let child = launch_runtime(&host.core, &plan.cwd, &frame, Some(&record)).await?;
+            host.connections.lock().unwrap().insert(plan.execution_id.clone(), Connection {
+                runtime_id: plan.runtime_id.clone(), phase: "live",
+            });
+            Ok::<_, io::Error>((child, plan.account_action, plan.execution_id.clone()))
         }.await;
         if result.is_err() {
             seal_failed_unstarted(&host.core, &plan.execution_id).await;
         }
         result
     }.await;
-    let ((mut child, mut stdin, stdout, stderr), account_action) = match launched {
+    let ((mut child, mut stdin, stdout, stderr), account_action, execution_id) = match launched {
         Ok(child) => child,
         Err(_) => {
             let _ = timeout(Duration::from_secs(1), socket.send(Message::Close(Some(CloseFrame {
@@ -149,8 +183,12 @@ async fn serve(host: Host, mut socket: WebSocket) {
             let _ = timeout(Duration::from_secs(1), sender.send(Message::Text(value.to_string().into()))).await;
         }
         drop(stdin);
-        let _ = terminate(&mut child).await;
-        let _ = timeout(Duration::from_secs(1), sender.send(Message::Close(None))).await;
+        let exit = terminate(&mut child).await.ok();
+        let confirmed = host.finish(&execution_id, exit.as_ref());
+        let close = if confirmed { None } else { Some(CloseFrame {
+            code: close_code::ERROR, reason: "ACP process cleanup not confirmed".into(),
+        }) };
+        let _ = timeout(Duration::from_secs(1), sender.send(Message::Close(close))).await;
         return;
     }
 
@@ -214,11 +252,14 @@ async fn serve(host: Host, mut socket: WebSocket) {
         Some(exit) => Some(exit),
         None => terminate(&mut child).await.ok(),
     };
-    let reason = exit.and_then(|exit| exit.code())
-        .map(|code| format!("ACP CLI exited (code {code})"))
-        .unwrap_or_else(|| "ACP CLI closed its protocol output".into());
+    let confirmed = host.finish(&execution_id, exit.as_ref());
+    let reason = if confirmed {
+        format!("ACP CLI exited (code {})", exit.and_then(|exit| exit.code()).unwrap_or_default())
+    } else {
+        "ACP process cleanup not confirmed".into()
+    };
     let _ = timeout(Duration::from_secs(1), sender.send(Message::Close(Some(CloseFrame {
-        code: close_code::NORMAL,
+        code: if confirmed { close_code::NORMAL } else { close_code::ERROR },
         reason: reason.into(),
     })))).await;
 }
@@ -307,6 +348,25 @@ where W: tokio::io::AsyncWrite + Unpin, R: tokio::io::AsyncBufRead + Unpin {
 #[cfg(test)]
 mod account_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn native_owner_inventory_and_shutdown_preserve_unconfirmed_cleanup() {
+        use std::os::unix::process::ExitStatusExt;
+        let (_shutdown, receiver) = watch::channel(false);
+        let host = Host::new(PathBuf::from("runtime-core"), receiver);
+        for (id, runtime) in [("first", "app:termux"), ("second", "app:linux:ubuntu")] {
+            host.connections.lock().unwrap().insert(id.into(), Connection {
+                runtime_id: Some(runtime.into()), phase: "live",
+            });
+        }
+        assert_eq!(host.snapshot()["instances"].as_array().unwrap().len(), 2);
+        assert!(host.finish("first", Some(&std::process::ExitStatus::from_raw(143 << 8))));
+        assert!(!host.finish("second", Some(&std::process::ExitStatus::from_raw(125 << 8))));
+        let inventory = host.snapshot();
+        assert_eq!(inventory["instances"][0]["runtimeId"], "app:linux:ubuntu");
+        assert_eq!(inventory["instances"][0]["phase"], "failed");
+        assert!(host.wait_idle().await.is_err());
+    }
 
     fn replies(values: &[Value]) -> Vec<u8> {
         values.iter().map(|v| format!("{v}\n")).collect::<String>().into_bytes()

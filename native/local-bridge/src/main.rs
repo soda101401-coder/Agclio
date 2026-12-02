@@ -525,7 +525,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             paseo_cleanup = Some(paseo.clone());
             let acp = acp_host::Host::new(core.clone(), shutdown_requested.subscribe());
             protected = protected.merge(acp.routes());
-            acp_cleanup = Some(acp);
+            acp_cleanup = Some(acp.clone());
             let (codex_routes, codex_host) = codex_host::routes(core.clone(), shutdown_requested.subscribe())?;
             protected = protected.merge(codex_routes);
             local_codex_cleanup = Some(codex_host.clone());
@@ -551,6 +551,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 opencode: local_opencode_cleanup.clone(),
                 agy_hub: agy_hub_inventory,
                 paseo,
+                acp,
             };
             protected = protected.merge(
                 Router::new()
@@ -610,7 +611,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         async { if let Some(host) = local_claude_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = local_opencode_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = paseo_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
-        async { if let Some(host) = acp_cleanup { host.wait_idle().await; } },
+        async { if let Some(host) = acp_cleanup { host.wait_idle().await?; } Ok::<(), io::Error>(()) },
         async {
             if let Some(cleanup) = remote_opencode_cleanup {
                 match tokio::time::timeout(Duration::from_secs(12), cleanup).await {
@@ -639,8 +640,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
             Ok(())
         },
     );
-    let _ = (cloud, acp);
-    for result in [direct_codex, codex, claude, open_code, paseo, remote_open_code, remote_claude, hub] {
+    let _ = cloud;
+    for result in [direct_codex, codex, claude, open_code, paseo, acp, remote_open_code, remote_claude, hub] {
         result?;
     }
     server_result?;
@@ -654,6 +655,7 @@ struct LocalServicesInventory {
     opencode: Option<opencode_host::Host>,
     agy_hub: Option<agy_hub_host::LocalInventory>,
     paseo: paseo_host::Host,
+    acp: acp_host::Host,
 }
 
 async fn local_services_inventory(State(services): State<LocalServicesInventory>) -> Json<serde_json::Value> {
@@ -678,6 +680,7 @@ async fn local_services_inventory(State(services): State<LocalServicesInventory>
         "opencode": opencode,
         "agyHub": agy_hub,
         "paseo": paseo,
+        "acp": services.acp.snapshot(),
     }))
 }
 
