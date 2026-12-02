@@ -613,20 +613,14 @@ internal fun ServersSubScreen(
                     trailing = { if (checked) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) })
             }
         }
-        if (!remote && !phoneChroot && phoneLinux == null) {
-        }
         if (!remote && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             val allFilesGranted by rememberStoragePermission()
-            SettingsGroupCard(color = cardBg) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.runtime_all_files_access), modifier = Modifier.weight(1f))
-                    SettingsSwitch(allFilesGranted, onCheckedChange = {
+            DsSettingsGroup(1, containerColor = cardBg) {
+                DsSettingsRow(title = stringResource(R.string.runtime_all_files_access),
+                    icon = DsRoundedIcons.Folder,
+                    trailing = { SettingsSwitch(allFilesGranted, onCheckedChange = {
                         TermuxStorageSetupManager.requestStoragePermission(context)
-                    })
-                }
+                    }) })
             }
         }
         DsSectionHeader("当前环境")

@@ -181,6 +181,7 @@ internal fun SettingsSubPage(
     onSave: (() -> Unit)? = null,
     canSave: Boolean = true,
     scrollContent: Boolean = true,
+    titleLeading: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Dialog(
@@ -206,7 +207,7 @@ internal fun SettingsSubPage(
             containerColor = background,
             insets = WindowInsets.safeDrawing,
             header = {
-                SettingsTopBar(title, onBack, scrolled = scrollState.value > 0) {
+                SettingsTopBar(title, onBack, scrolled = scrollState.value > 0, titleLeading = titleLeading) {
                     if (onSave != null) DsButton(
                         text = stringResource(R.string.claude_providers_page_save),
                         onClick = onSave,

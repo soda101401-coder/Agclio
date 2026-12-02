@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 
 /** Native permission management; no model probe or client-defined tool registry. */
 @Composable
@@ -27,7 +28,8 @@ internal fun AgyNativeToolsPage(onDismiss: () -> Unit) {
 
         SettingsSubPage(
             title = stringResource(R.string.agy_native_tools_title),
-            onBack = onDismiss
+            onBack = onDismiss,
+            titleLeading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }
         ) {
             DsHintBanner(text = "工具定义和执行由 AGY 管理。通过官方权限规则和 MCP 配置控制访问，不发送额外模型请求。")
             DsSettingsGroup(2) { index ->
@@ -66,7 +68,7 @@ internal fun AgyNativeToolsPage(onDismiss: () -> Unit) {
         )
     }
     if (showSettings) SettingsSubPage(title = "官方权限与执行设置",
-        onBack = { showSettings = false }, scrollContent = false) {
+        onBack = { showSettings = false }, scrollContent = false, titleLeading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }) {
         AgyNativeConfigScreen(AgyNativeConfigKind.SETTINGS)
     }
 }

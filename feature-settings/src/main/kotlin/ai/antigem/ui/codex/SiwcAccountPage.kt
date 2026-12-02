@@ -148,7 +148,8 @@ internal fun SiwcAccountPage(onBack: () -> Unit, openChatOnLoad: Boolean = false
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
     } else {
-        SettingsSubPage(title = stringResource(R.string.siwc_title), onBack = onBack) { content() }
+        SettingsSubPage(title = stringResource(R.string.siwc_title), onBack = onBack,
+            titleLeading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.CODEX, size = 24.dp) }) { content() }
     }
     directAccount?.let { account ->
         SiwcDirectChatDialog(account, onDismiss = { directAccount = null })

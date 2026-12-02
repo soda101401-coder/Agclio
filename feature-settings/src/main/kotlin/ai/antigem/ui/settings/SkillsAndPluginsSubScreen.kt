@@ -435,114 +435,38 @@ private fun InstalledPluginCard(
         )
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = dsGroupedCardColor())
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (plugin.logo.isNotBlank()) {
-                    AsyncImage(
-                        model = plugin.logo,
-                        contentDescription = null,
-                        modifier = Modifier.size(36.dp)
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(dsSoftSelectedFill()),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(DsRoundedIcons.Extensions, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
-                    }
+    Surface(modifier = Modifier.fillMaxWidth(), shape = shape, color = dsGroupedCardColor()) {
+        Column {
+            DsSettingsRow(
+                title = plugin.displayName.ifBlank { plugin.name },
+                subtitle = listOfNotNull(
+                    plugin.name,
+                    plugin.version.takeIf { it.isNotBlank() }?.let { "v$it" },
+                    if (plugin.isGlobal) stringResource(R.string.skills_and_plugins_sub_screen_global) else null
+                ).joinToString(" · "),
+                leading = {
+                    if (plugin.logo.isNotBlank()) AsyncImage(model = plugin.logo, contentDescription = null,
+                        modifier = Modifier.size(24.dp))
+                    else Icon(DsRoundedIcons.Extensions, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+                },
+                expanded = expanded,
+                onClick = { expanded = !expanded },
+                trailing = {
+                    DsIconButton(icon = DsRoundedIcons.Delete,
+                        label = stringResource(R.string.skills_and_plugins_sub_screen_delete_plugin_2),
+                        onClick = { showDeleteConfirmDialog = true },
+                        enabled = !isDeleting, loading = isDeleting,
+                        tint = MaterialTheme.colorScheme.error)
                 }
-
-                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = plugin.displayName.ifBlank { plugin.name },
-                            style = AntiGemDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (plugin.version.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                            ) {
-                                Text(
-                                    text = "v${plugin.version}",
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = plugin.name,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (plugin.isGlobal) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = AppColors.info.copy(alpha = 0.12f)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.skills_and_plugins_sub_screen_global),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AppColors.info,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-
-                DsIconButton(
-                    icon = DsRoundedIcons.Delete,
-                    label = stringResource(R.string.skills_and_plugins_sub_screen_delete_plugin_2),
-                    onClick = { showDeleteConfirmDialog = true },
-                    enabled = !isDeleting,
-                    modifier = Modifier.size(32.dp),
-                    tint = MaterialTheme.colorScheme.error,
-                    iconSize = 18.dp,
-                    loading = isDeleting,
-                    loadingIndicatorSize = 16.dp
-                )
-            }
-
-            DsSettingsRow(title = "插件详情", showChevron = true, onClick = { expanded = !expanded })
+            )
             DsExpandableContent(expanded = expanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(horizontal = SettingsDesign.PageGutter).padding(bottom = AntiGemDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             Text(
                 text = plugin.description,
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             // Exposed Skills
@@ -655,86 +579,27 @@ private fun GoogleCatalogPluginCard(
 ) {
     val p = item.plugin ?: return
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = p.name,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (p.trustLevel.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = AppColors.info.copy(alpha = 0.12f)
-                            ) {
-                                Text(
-                                    text = p.trustLevel,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AppColors.info,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = p.uid,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (isInstalled) {
-                    DsStatusPill(
+    Surface(modifier = Modifier.fillMaxWidth(), shape = shape, color = dsGroupedCardColor()) {
+        Column {
+            DsSettingsRow(
+                title = p.name,
+                subtitle = listOf(p.uid, p.trustLevel).filter { it.isNotBlank() }.joinToString(" · "),
+                icon = DsRoundedIcons.Extensions,
+                trailing = {
+                    if (isInstalled) DsStatusPill(
                         label = stringResource(R.string.claude_settings_screen_installed),
-                        tone = DsStatusTone.SUCCESS,
-                        icon = DsRoundedIcons.Check
-                    )
-                } else {
-                    DsButton(
+                        tone = DsStatusTone.SUCCESS, icon = DsRoundedIcons.Check
+                    ) else DsButton(
                         text = stringResource(R.string.claude_settings_screen_install),
-                        onClick = onInstall,
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = !isInstalling,
-                        loading = isInstalling,
-                        leadingIcon = DsRoundedIcons.Download,
-                        minHeight = 32.dp
+                        onClick = onInstall, kind = DsButtonKind.PRIMARY,
+                        enabled = !isInstalling, loading = isInstalling, minHeight = 32.dp
                     )
                 }
-            }
-
-            Text(
-                text = p.description,
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
             )
+            Column(Modifier.padding(horizontal = SettingsDesign.PageGutter).padding(bottom = AntiGemDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Text(p.description, style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             // Available versions or tool bindings
             if (item.versionShas.isNotEmpty()) {
@@ -755,6 +620,7 @@ private fun GoogleCatalogPluginCard(
                     )
                 }
             }
+            }
         }
     }
 }
@@ -766,7 +632,11 @@ fun SkillDetailMarkdownDialog(
     skill: SkillDefinitionDto,
     onDismiss: () -> Unit
 ) {
-    SettingsSubPage(title = "/${skill.name}", onBack = onDismiss) {
+    SettingsSubPage(title = "/${skill.name}", onBack = onDismiss,
+        titleLeading = {
+            if (!skill.logo.isNullOrBlank()) AsyncImage(model = skill.logo, contentDescription = null, modifier = Modifier.size(24.dp))
+            else Icon(DsRoundedIcons.Skills, contentDescription = null, modifier = Modifier.size(24.dp))
+        }) {
         SettingsContentCard {
             if (!skill.displayName.isNullOrBlank()) Text(skill.displayName.orEmpty(), style = AntiGemDesign.typography.rowTitle)
             AgentCliPath(skill.path.ifBlank { skill.discoveredIn }, title = "技能路径")

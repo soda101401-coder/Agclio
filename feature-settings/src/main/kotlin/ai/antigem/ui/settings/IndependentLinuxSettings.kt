@@ -23,6 +23,7 @@ import ai.antigem.data.local.ToolProbeState
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -95,7 +96,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                 enabled = !backupBusy, showChevron = true,
                 onClick = { selected = distro; refresh++ })
         }
-        Text(selected.title, style = AntiGemDesign.typography.rowTitle)
+        DsSectionHeader(selected.title)
         val inspected = report?.takeIf { it.first == selected }?.second
         diagnosticError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         inspected?.let { info ->

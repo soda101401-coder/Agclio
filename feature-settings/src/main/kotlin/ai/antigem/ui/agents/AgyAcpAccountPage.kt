@@ -332,7 +332,8 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     if (embedded) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), content = accountContent)
     } else {
-        SettingsSubPage(title = "AGY 账号", onBack = onBack, content = accountContent)
+        SettingsSubPage(title = "AGY 账号", onBack = onBack,
+            titleLeading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }, content = accountContent)
     }
     if (showQuotaTerminal) ai.antigem.ui.components.NativeCliTerminalDialog(
         agent = ai.antigem.domain.model.AgentKind.AGY, conversationId = null, workingDir = null,

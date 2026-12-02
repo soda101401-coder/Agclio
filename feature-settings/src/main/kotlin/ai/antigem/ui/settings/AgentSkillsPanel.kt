@@ -423,7 +423,9 @@ fun AgentSkillsDialog(agent: AgentKind, accent: Color, title: String, onDismiss:
 @Composable
 internal fun AgentSkillsSubPage(agent: AgentKind?, accent: Color, title: String, addOnly: Boolean = false,
     manageOnly: Boolean = false, onDismiss: () -> Unit) {
-    SettingsSubPage(title = title, onBack = onDismiss) {
+    SettingsSubPage(title = title, onBack = onDismiss,
+        titleLeading = if (agent != null) { @Composable { ai.antigem.ui.components.AgentBrandLogo(agent, size = 24.dp) } } else null
+    ) {
         AgentSkillsContent(agent, accent, showAdd = !manageOnly, showInstalled = !addOnly)
     }
 }
