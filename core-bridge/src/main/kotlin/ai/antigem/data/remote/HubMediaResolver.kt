@@ -15,7 +15,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustPublicServices
-import java.util.concurrent.ConcurrentHashMap
+import android.util.LruCache
 
 /**
  * In-RAM caching and resolver for media & documents produced by AGY Hub / Cortex
@@ -23,9 +23,23 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object HubMediaResolver {
     private const val TAG = "HubMediaResolver"
-    private val imageRamCache = ConcurrentHashMap<String, String>()          // normalizedUri -> data:image/xxx;base64,...
-    private val imageBytesCache = ConcurrentHashMap<String, ByteArray>()     // normalizedUri -> ByteArray
-    private val documentRamCache = ConcurrentHashMap<String, String>()       // normalizedUri -> content string
+    private data class CachedImage(
+        val uri: String,
+        val bytes: ByteArray? = null,
+        val hubDocument: Boolean = false
+    )
+
+    // Account for both representations: Coil uses bytes, other consumers use the URI.
+    private val imageRamCache = object : LruCache<String, CachedImage>(32 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: CachedImage): Int =
+            cacheWeight(key, value.uri, value.bytes?.size ?: 0)
+    }
+    private val documentRamCache = object : LruCache<String, String>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: String): Int = cacheWeight(key, value)
+    }
+
+    private fun cacheWeight(key: String, text: String, bytes: Int = 0): Int =
+        (128L + 2L * key.length + 2L * text.length + bytes).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     private val mediaDownloadMutex = Mutex()
     private val imageDownloadMutex = Mutex()
     private val externalDownloadClient by lazy {
@@ -37,20 +51,24 @@ object HubMediaResolver {
         return uriOrPath.trim().removePrefix("file://")
     }
 
-    fun getCachedDocument(path: String): String? = documentRamCache[normalizeKey(path)]
+    fun getCachedDocument(path: String): String? {
+        val key = normalizeKey(path)
+        return documentRamCache.get(key)
+            ?: imageRamCache.get(key)?.takeIf { it.hubDocument }?.uri?.substringAfter("base64,")
+    }
 
     fun putCachedDocument(path: String, content: String) {
-        documentRamCache[normalizeKey(path)] = content
+        documentRamCache.put(normalizeKey(path), content)
     }
 
     fun invalidateDocument(path: String) {
-        documentRamCache.remove(normalizeKey(path))
+        val key = normalizeKey(path)
+        documentRamCache.remove(key)
+        imageRamCache.remove(key)
     }
 
-    fun getImageBytes(uriOrPath: String): ByteArray? {
-        val key = normalizeKey(uriOrPath)
-        return imageBytesCache[key]
-    }
+    fun getImageBytes(uriOrPath: String): ByteArray? =
+        imageRamCache.get(normalizeKey(uriOrPath))?.bytes
 
     /** A file served by the IDE bridge (Claude chat attachments): needs the bridge's auth header, so Coil cannot load it. */
     fun isBridgeFileUrl(uri: String): Boolean =
@@ -285,9 +303,8 @@ object HubMediaResolver {
     }
 
     fun clearRamCache() {
-        imageRamCache.clear()
-        imageBytesCache.clear()
-        documentRamCache.clear()
+        imageRamCache.evictAll()
+        documentRamCache.evictAll()
     }
 
     /**
@@ -295,12 +312,12 @@ object HubMediaResolver {
      */
     fun isLocalOrCached(context: Context, uriOrPath: String): Boolean {
         if (uriOrPath.isBlank()) return false
-        if (isBridgeFileUrl(uriOrPath)) return imageRamCache.containsKey(normalizeKey(uriOrPath))
+        if (isBridgeFileUrl(uriOrPath)) return imageRamCache.get(normalizeKey(uriOrPath)) != null
         if (uriOrPath.startsWith("data:image/") || uriOrPath.startsWith("http://") || uriOrPath.startsWith("https://") || uriOrPath.startsWith("content://")) {
             return true
         }
         val key = normalizeKey(uriOrPath)
-        if (imageBytesCache.containsKey(key) || imageRamCache.containsKey(key) || documentRamCache.containsKey(key)) {
+        if (imageRamCache.get(key) != null) {
             return true
         }
         val directFile = RustPublicServices.sharedReadableFile(key) ?: File(key)
@@ -313,17 +330,17 @@ object HubMediaResolver {
      */
     fun getResolvedUriSync(context: Context, uriOrPath: String): String {
         if (uriOrPath.isBlank()) return ""
-        if (isBridgeFileUrl(uriOrPath)) return imageRamCache[normalizeKey(uriOrPath)] ?: ""
+        if (isBridgeFileUrl(uriOrPath)) return imageRamCache.get(normalizeKey(uriOrPath))?.uri ?: ""
         if (uriOrPath.startsWith("data:image/") || uriOrPath.startsWith("http://") || uriOrPath.startsWith("https://") || uriOrPath.startsWith("content://")) {
             return uriOrPath
         }
         val key = normalizeKey(uriOrPath)
-        imageRamCache[key]?.let { return it }
+        imageRamCache.get(key)?.uri?.let { return it }
 
         val directFile = RustPublicServices.sharedReadableFile(key) ?: File(key)
         if (!AuthPreferences.isRemoteEndpoint() && directFile.isFile && directFile.canRead()) {
             val res = "file://${directFile.absolutePath}"
-            imageRamCache[key] = res
+            imageRamCache.put(key, CachedImage(res))
             return res
         }
 
@@ -343,13 +360,14 @@ object HubMediaResolver {
         if (rawUri.isBlank()) return@withContext ""
         if (isBridgeFileUrl(rawUri)) {
             val key = normalizeKey(rawUri)
-            imageRamCache[key]?.let { return@withContext it }
+            imageRamCache.get(key)?.uri?.let { return@withContext it }
             return@withContext imageDownloadMutex.withLock {
-                imageRamCache[key]?.let { return@withLock it }
+                imageRamCache.get(key)?.uri?.let { return@withLock it }
                 val bytes = fetchBridgeFile(rawUri) ?: return@withLock ""
                 val mime = java.net.URLConnection.guessContentTypeFromName(rawUri.substringAfterLast("%2F")) ?: "image/jpeg"
-                imageBytesCache[key] = bytes
-                "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}".also { imageRamCache[key] = it }
+                "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}".also {
+                    imageRamCache.put(key, CachedImage(it, bytes))
+                }
             }
         }
         if (rawUri.startsWith("data:image/") || rawUri.startsWith("http://") || rawUri.startsWith("https://") || rawUri.startsWith("content://")) {
@@ -357,17 +375,17 @@ object HubMediaResolver {
         }
 
         val key = normalizeKey(rawUri)
-        imageRamCache[key]?.let { return@withContext it }
+        imageRamCache.get(key)?.uri?.let { return@withContext it }
 
         val directFile = RustPublicServices.sharedReadableFile(key) ?: File(key)
         if (!AuthPreferences.isRemoteEndpoint() && directFile.isFile && directFile.canRead()) {
             val localUri = "file://${directFile.absolutePath}"
-            imageRamCache[key] = localUri
+            imageRamCache.put(key, CachedImage(localUri))
             return@withContext localUri
         }
 
         imageDownloadMutex.withLock {
-            imageRamCache[key]?.let { return@withContext it }
+            imageRamCache.get(key)?.uri?.let { return@withContext it }
 
             // a file on the server (Server mode): the bridge reads it for every agent, while the AGY
             // hub may not run there at all (only Antigravity uses it)
@@ -384,12 +402,10 @@ object HubMediaResolver {
                         val ext = key.substringAfterLast('.', "jpg").lowercase()
                         val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "image/jpeg"
                         val dataUri = "data:$mime;base64,$base64Data"
-                        try {
-                            val bytes = Base64.decode(base64Data, Base64.DEFAULT)
-                            imageBytesCache[key] = bytes
-                        } catch (_: Exception) {}
-                        imageRamCache[key] = dataUri
-                        documentRamCache[key] = base64Data
+                        val bytes = try { Base64.decode(base64Data, Base64.DEFAULT) }
+                            catch (_: IllegalArgumentException) { null }
+                        documentRamCache.remove(key)
+                        imageRamCache.put(key, CachedImage(dataUri, bytes, hubDocument = true))
                         Log.d("ANTI_MEDIA", "HubMediaResolver: Cached in RAM for $rawUri (len=${dataUri.length})")
                         return@withContext dataUri
                     }
@@ -415,9 +431,8 @@ object HubMediaResolver {
         val ext = path.substringAfterLast('.', "").lowercase()
         val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
             ?: if (ext == "svg") "image/svg+xml" else "image/png"
-        imageBytesCache[path] = bytes
         return "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}".also {
-            imageRamCache[path] = it
+            imageRamCache.put(path, CachedImage(it, bytes))
             Log.d("ANTI_MEDIA", "HubMediaResolver: read $path through the bridge (${bytes.size} bytes)")
         }
     }
