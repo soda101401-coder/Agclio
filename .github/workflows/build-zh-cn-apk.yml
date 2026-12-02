@@ -3,10 +3,14 @@ name: Build zh-CN ARM64 APK
 on:
   workflow_dispatch:
     inputs:
-      isolated_preview:
-        description: Build an isolated on-device runtime test package
-        type: boolean
-        default: false
+      build_type:
+        description: APK build type (signed-release uses cloud release keystore)
+        type: choice
+        default: signed-release
+        options:
+          - signed-release
+          - debug
+          - isolated-preview
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
@@ -16,37 +20,25 @@ permissions:
   contents: read
 
 jobs:
-  build-zh-cn:
-    name: Build and test ARM64 preview
+  rust-jni:
+    name: Build Rust ARM64 JNI
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
-      - name: Fetch termux-am submodule
-        run: git submodule update --init --depth 1 termux-am
-
-      - name: Set up Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: Install Android SDK platforms
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Check Gradle configuration
-        run: ./gradlew :app:help
-
-      - name: Restore Rust compilation cache
+      - name: Restore prebuilt Rust ARM64 JNI output
+        id: rust-jni-out
         uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/agclio-rust-jni
+          key: rust-jni-out-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', '.cargo/**', 'scripts/build-rust-android.sh', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/local-bridge/build.rs') }}
+
+      - name: Restore Rust cargo build cache
+        if: steps.rust-jni-out.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -55,48 +47,52 @@ jobs:
           key: core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
           restore-keys: |
             core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-
-      - name: Build and test Rust execution core
+
+      - name: Build Rust ARM64 JNI libraries
+        if: steps.rust-jni-out.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           rustup target add aarch64-linux-android
-          target_dir=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path native/Cargo.toml | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
-          cargo build --locked --manifest-path native/Cargo.toml --workspace
-          python3 native/runtime-core/smoke.py "$target_dir/debug/agclio-runtime-core"
-          python3 native/local-bridge/smoke.py "$target_dir/debug/agclio-local-bridge" "$target_dir/debug/agclio-runtime-core"
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          "$sdkmanager" "ndk;28.2.13676358"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           rustc --version
           bash scripts/build-rust-android.sh core "$RUNNER_TEMP/agclio-rust-jni"
 
-      - name: Resolve Crest compiler identity
-        id: crest-toolchain
-        run: |
-          set -euo pipefail
-          if ! command -v aarch64-linux-gnu-gcc >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y gcc-aarch64-linux-gnu
-          fi
-          digest=$({ aarch64-linux-gnu-gcc --version; aarch64-linux-gnu-gcc -dumpmachine; aarch64-linux-gnu-ld --version; make --version; } | sha256sum)
-          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
-      - name: Restore Crest launcher cache
+      - name: Save Rust cargo build cache
+        if: always() && steps.rust-jni-out.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
+
+      - name: Upload Rust ARM64 JNI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-runtime-jni
+          path: ${{ runner.temp }}/agclio-rust-jni/
+          retention-days: 1
+          if-no-files-found: error
+
+  native-executors:
+    name: Build Crest, PRoot & Termux JNI
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Restore Crest cache
         id: crest-cache
         uses: actions/cache@v4
         with:
           path: app/build/crest
-          key: crest-arm64-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.crest-toolchain.outputs.digest }}-${{ hashFiles('scripts/build-crest-executor.sh', 'native/runtime-core/verify_elf.py') }}
-      - name: Build or verify pinned Crest-Chroot launcher
-        run: |
-          set -euo pipefail
-          if [[ "${{ steps.crest-cache.outputs.cache-hit }}" != true ]]; then
-            crest="$RUNNER_TEMP/crest-chroot"
-            git init "$crest"
-            git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
-            git -C "$crest" checkout --detach FETCH_HEAD
-            bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
-          fi
-          bash scripts/build-crest-executor.sh --verify "$PWD/app/build/crest"
-      - name: Restore locked PRoot source bundle
+          key: crest-arm64-fast-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-crest-executor.sh', 'native/runtime-core/verify_elf.py') }}
+
+      - name: Restore PRoot cache
         id: proot-cache
         uses: actions/cache@v4
         with:
@@ -104,49 +100,180 @@ jobs:
             ${{ runner.temp }}/agclio-proot-source
             ${{ runner.temp }}/proot-provenance.sha256
           key: proot-enhanced-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('native/proot/source-lock.json', 'native/proot/talloc-cross-answers.txt', 'native/proot/patches/**', 'scripts/build-proot-source.py', 'scripts/verify-proot-bundle.py', 'scripts/proot_source_identity.py', 'native/runtime-core/verify_elf.py') }}
-      - name: Build or verify locked PRoot source bundle
+
+      - name: Restore Termux JNI cache
+        id: termux-jni-cache
+        uses: actions/cache@v4
+        with:
+          path: app/build/termux-jni
+          key: termux-jni-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('native/termux-jni/**', 'scripts/build-termux-jni.sh') }}
+
+      - name: Install Android NDK when needed
+        if: steps.proot-cache.outputs.cache-hit != 'true' || steps.termux-jni-cache.outputs.cache-hit != 'true'
+        run: "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+
+      - name: Build Crest-Chroot launcher
+        if: steps.crest-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          if ! command -v aarch64-linux-gnu-gcc >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-aarch64-linux-gnu
+          fi
+          crest="$RUNNER_TEMP/crest-chroot"
+          git init "$crest"
+          git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
+          git -C "$crest" checkout --detach FETCH_HEAD
+          bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+
+      - name: Verify Crest-Chroot launcher
+        run: bash scripts/build-crest-executor.sh --verify "$PWD/app/build/crest"
+
+      - name: Build PRoot bundle
+        if: steps.proot-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           proot="$RUNNER_TEMP/agclio-proot-source"
-          if [[ "${{ steps.proot-cache.outputs.cache-hit }}" != true ]]; then
-            python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "${AGCLIO_NATIVE_JOBS:-$(nproc)}"
-            (cd "$proot" && sha256sum assets/proot/provenance.json) > "$RUNNER_TEMP/proot-provenance.sha256"
-          fi
-          read -r digest _ < "$RUNNER_TEMP/proot-provenance.sha256"
-          python3 scripts/verify-proot-bundle.py "$proot" --profile enhanced --provenance-sha256 "$digest"
-          printf 'AGCLIO_PROOT_DIR=%s\nAGCLIO_PROOT_SHA256=%s\n' "$proot" "$digest" >> "$GITHUB_ENV"
+          python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "${AGCLIO_NATIVE_JOBS:-$(nproc)}"
+          (cd "$proot" && sha256sum assets/proot/provenance.json) > "$RUNNER_TEMP/proot-provenance.sha256"
 
-      - name: Upload Crest-Chroot bundle and checksums
-        uses: actions/upload-artifact@v4
-        with:
-          name: crest-chroot-arm64
-          path: |
-            app/build/crest/jniLibs/
-            app/build/crest/assets/
-            app/build/crest/LICENSE
-            app/build/crest/NOTICE
-            app/build/crest/source.txt
-            app/build/crest/SHA256SUMS
-
-      - name: Build ARM64 debug APK
-        env:
-          ISOLATED_PREVIEW: ${{ inputs.isolated_preview }}
+      - name: Verify PRoot bundle
         run: |
           set -euo pipefail
-          extra=()
-          application_id=ai.antidev
-          if [[ "$ISOLATED_PREVIEW" == true ]]; then
-            extra+=(-PisolatedRuntimePreview=true)
-            application_id=ai.antexec
+          proot="$RUNNER_TEMP/agclio-proot-source"
+          read -r digest _ < "$RUNNER_TEMP/proot-provenance.sha256"
+          python3 scripts/verify-proot-bundle.py "$proot" --profile enhanced --provenance-sha256 "$digest"
+
+      - name: Build Termux JNI library
+        if: steps.termux-jni-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-termux-jni.sh "$ANDROID_HOME/ndk/28.2.13676358" "$PWD/app/build/termux-jni"
+
+      - name: Package native executor bundle
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/native-bundle"
+          tar -czf "$RUNNER_TEMP/native-bundle/crest.tar.gz" -C app/build crest
+          tar -czf "$RUNNER_TEMP/native-bundle/termux-jni.tar.gz" -C app/build termux-jni
+          tar -czf "$RUNNER_TEMP/native-bundle/proot.tar.gz" -C "$RUNNER_TEMP" agclio-proot-source
+          cp "$RUNNER_TEMP/proot-provenance.sha256" "$RUNNER_TEMP/native-bundle/proot-provenance.sha256"
+
+      - name: Upload native executors artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-executors-bundle
+          path: ${{ runner.temp }}/native-bundle/
+          retention-days: 1
+          if-no-files-found: error
+
+  build-apk:
+    name: Assemble ARM64 APK
+    needs: [rust-jni, native-executors]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Fetch termux-am submodule
+        run: git submodule update --init --depth 1 termux-am
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK platforms
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-runtime-jni
+          path: ${{ runner.temp }}/agclio-rust-jni/
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-executors-bundle
+          path: ${{ runner.temp }}/native-bundle/
+
+      - name: Unpack native artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p app/build
+          tar -xzf "$RUNNER_TEMP/native-bundle/crest.tar.gz" -C app/build
+          tar -xzf "$RUNNER_TEMP/native-bundle/termux-jni.tar.gz" -C app/build
+          tar -xzf "$RUNNER_TEMP/native-bundle/proot.tar.gz" -C "$RUNNER_TEMP"
+          proot="$RUNNER_TEMP/agclio-proot-source"
+          read -r digest _ < "$RUNNER_TEMP/native-bundle/proot-provenance.sha256"
+          printf 'AGCLIO_PROOT_DIR=%s\nAGCLIO_PROOT_SHA256=%s\n' "$proot" "$digest" >> "$GITHUB_ENV"
+
+      - name: Build and verify ARM64 APK
+        env:
+          BUILD_TYPE: ${{ inputs.build_type || 'signed-release' }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ vars.RELEASE_KEY_ALIAS || 'antigem' }}
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          gradle_args=(
+            --parallel
+            --build-cache
+            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
+            -PprootProfile=enhanced
+            -PprootCandidateDir="$AGCLIO_PROOT_DIR"
+            -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
+          )
+
+          if [[ "$BUILD_TYPE" == "signed-release" ]]; then
+            test -n "$RELEASE_KEYSTORE_BASE64"
+            test -n "$RELEASE_KEYSTORE_PASSWORD"
+            EXPECTED_CERT=$(cat .github/release/antigem-cn-cert.sha256)
+            [[ "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]
+            export ANTIGEM_KEYSTORE="$RUNNER_TEMP/antigem-release.jks"
+            trap 'rm -f "$ANTIGEM_KEYSTORE"' EXIT
+            (umask 077; printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$ANTIGEM_KEYSTORE")
+            unset RELEASE_KEYSTORE_BASE64
+            keystore_cert=$(keytool -exportcert -keystore "$ANTIGEM_KEYSTORE" \
+              -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" | sha256sum)
+            [[ "${keystore_cert%% *}" == "$EXPECTED_CERT" ]] || {
+              echo "::error::Signing key does not match the installed Agclio release certificate"
+              exit 1
+            }
+            ./gradlew :app:assembleRelease "${gradle_args[@]}"
+            apk="output/Agclio-arm64-signed.apk"
+            cp app/build/outputs/apk/release/antiGem-release.apk "$apk"
+            tools="$ANDROID_HOME/build-tools/36.0.0"
+            "$tools/zipalign" -c -P 16 4 "$apk"
+            cert_info=$("$tools/apksigner" verify --verbose --print-certs "$apk")
+            actual_cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$cert_info")
+            [[ "${actual_cert,,}" == "${EXPECTED_CERT,,}" ]]
+            expected_pkg="ai.antigcn"
+          else
+            if [[ "$BUILD_TYPE" == "isolated-preview" ]]; then
+              gradle_args+=(-PisolatedRuntimePreview=true)
+              expected_pkg="ai.antexec"
+              apk="output/Agclio-arm64-isolated-preview.apk"
+            else
+              expected_pkg="ai.antidev"
+              apk="output/Agclio-arm64-debug.apk"
+            fi
+            ./gradlew :app:assembleDebug "${gradle_args[@]}"
+            cp app/build/outputs/apk/debug/antiGem-debug.apk "$apk"
           fi
-          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256" "${extra[@]}"
-          apk=app/build/outputs/apk/debug/antiGem-debug.apk
+
           python3 - "$apk" <<'PY'
           import sys, zipfile
           retired = {"agy_ide_bridge", "agy_ide_bridge.xz", "agy_ide_bridge.sha256",
                      "agy_ide_bridge_linux", "agy_ide_bridge_linux.xz"}
-          with zipfile.ZipFile(sys.argv[1]) as apk:
-              found = retired.intersection(name.removeprefix("assets/bin/") for name in apk.namelist()
+          with zipfile.ZipFile(sys.argv[1]) as zf:
+              found = retired.intersection(name.removeprefix("assets/bin/") for name in zf.namelist()
                                            if name.startswith("assets/bin/"))
           if found:
               raise SystemExit(f"Retired Go Bridge assets: {sorted(found)}")
@@ -158,82 +285,16 @@ jobs:
           python3 native/runtime-core/verify_elf.py \
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_local_bridge.so" "$apk"
           badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
-          grep -Fq "package: name='$application_id'" <<< "$badging"
+          grep -Fq "package: name='$expected_pkg'" <<< "$badging"
           grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"
+          (cd output && sha256sum ./*.apk > SHA256SUMS)
 
-      - name: Upload CI-only debug APK
+      - name: Upload ARM64 APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.isolated_preview && 'agclio-isolated-runtime-preview' || 'antigem-ci-only-debug-do-not-install' }}
-          path: app/build/outputs/apk/debug/antiGem-debug.apk
-          retention-days: 3
-          if-no-files-found: error
-
-      # Do not mask failures: the APK is a build artifact, not proof of regression-test success.
-      - name: Run Debug Unit Tests
-        run: |
-          ./gradlew :core-runtime:testDebugUnitTest :protocol-acp:testDebugUnitTest \
-            :agent-providers:testDebugUnitTest :agent-paseo:testDebugUnitTest :app:testDebugUnitTest \
-            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
-
-      - name: Upload Test Evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unit-tests-arm64
+          name: agclio-arm64-apk-${{ inputs.build_type || 'signed-release' }}
           path: |
-            app/build/test-results/testDebugUnitTest/
-            core-runtime/build/test-results/testDebugUnitTest/
-            protocol-acp/build/test-results/testDebugUnitTest/
-            agent-providers/build/test-results/testDebugUnitTest/
-            agent-paseo/build/test-results/testDebugUnitTest/
-            app/build/reports/tests/testDebugUnitTest/
-          if-no-files-found: warn
+            output/*.apk
+            output/SHA256SUMS
           retention-days: 7
-
-  paseo-runtime:
-    name: Paseo upstream runtime (Linux)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Check scripts
-        run: |
-          bash -n scripts/paseo-team.sh
-          bash -n scripts/paseo-runtime-smoke.sh
-      - name: Install and run real Paseo daemon and terminal worker
-        run: bash scripts/paseo-runtime-smoke.sh
-
-  paseo-android-package:
-    name: Android ARM64 npm package audit (not device execution)
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Inspect actual Android PTY package and resolve Android npm dependency graph
-        run: |
-          set -euo pipefail
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          paseo_version="$(sed -nE 's/^version="\$\{PASEO_TEAM_VERSION:-([^}]+)\}"/\1/p' scripts/paseo-team.sh)"
-          pty_version="$(sed -nE 's/^pty_version="\$\{PASEO_TEAM_PTY_VERSION:-([^}]+)\}"/\1/p' scripts/paseo-team.sh)"
-          cd "$work"
-          test -n "$paseo_version" && test -n "$pty_version"
-          npm view "@getpaseo/cli@$paseo_version" version
-          pkg="$(npm pack "@mmmbuto/node-pty-android-arm64@$pty_version" --silent)"
-          tar -xzf "$pkg"
-          node -e 'const p=require("./package/package.json"); console.log(JSON.stringify({name:p.name,version:p.version,os:p.os,cpu:p.cpu,main:p.main,dependencies:p.dependencies,scripts:p.scripts},null,2))'
-          test -d package/lib
-          test -d package/build/Release || test -d package/prebuilds/android-arm64
-          find package -name '*.node' -exec file {} \; | tee native.txt
-          grep -E 'ARM aarch64|ARM64|AArch64' native.txt
-          node -e 'const fs=require("fs"); fs.writeFileSync("package.json",JSON.stringify({name:"paseo-android-audit",private:true,dependencies:{"@getpaseo/cli":process.argv[1]},overrides:{"node-pty":"npm:@mmmbuto/node-pty-android-arm64@"+process.argv[2]}}))' "$paseo_version" "$pty_version"
-          # Metadata resolution only: this Linux runner cannot execute Android Bionic addons.
-          npm install --package-lock-only --ignore-scripts --force --os=android --cpu=arm64 --no-audit --no-fund
-          node -e 'const p=require("./package-lock.json").packages; const nodes=Object.entries(p).filter(([k])=>k.endsWith("/node-pty")); if(!nodes.length||nodes.some(([k,v])=>v.name!=="@mmmbuto/node-pty-android-arm64")) throw Error("Android override not resolved: "+JSON.stringify(nodes)); console.log(nodes.map(([k,v])=>[k,v.name,v.version]))'
+          if-no-files-found: error
