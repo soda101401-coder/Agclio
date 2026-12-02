@@ -801,12 +801,18 @@ object LinuxEnvironmentManager {
             })
     }
 
-    /** Preflight only. No shared mounts or user argv. */
+    /** Choose the environment executor. Full compatibility probes belong to diagnostics. */
     fun selectExecutor(context: Context, distro: LinuxTerminalRuntime,
         preference: LinuxExecutorPreference,
-        requirements: LinuxExecutorRequirements = LinuxExecutorRequirements()): LinuxExecutorSelection {
+        requirements: LinuxExecutorRequirements = LinuxExecutorRequirements(),
+        diagnostics: Boolean = false): LinuxExecutorSelection {
         val availability = executorAvailability(context, distro)
         val root = rootfs(context, distro)
+        if (!diagnostics && requirements == LinuxExecutorRequirements()) {
+            return LinuxExecutorSelector.select(availability, preference, requirements) { executor ->
+                LinuxExecutorAttempt(executor, LinuxCompatibility.launchMode(context, distro, root, executor))
+            }
+        }
         val lease = if (availability.rootfsInstalled) LinuxEnvironmentLease.use(context, distro) else null
         return try {
             LinuxPreparationGate.withLock(context, distro) {
