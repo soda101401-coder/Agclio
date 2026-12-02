@@ -431,7 +431,13 @@ impl Codex {
                 // Reopening settings or a lost HTTP response must not create
                 // a second native login attempt on this instance.
                 if let Some(result) = &session.login_start {
-                    if matches!(params["type"].as_str(), Some("chatgpt" | "chatgptDeviceCode")) {
+                    let method = result["type"].as_str().or_else(|| {
+                        if result["authUrl"].is_string() { Some("chatgpt") }
+                        else if result["verificationUrl"].is_string() && result["userCode"].is_string() {
+                            Some("chatgptDeviceCode")
+                        } else { None }
+                    });
+                    if method.is_some() && method == params["type"].as_str() {
                         return json!({"success": true, "result": result, "event_next_seq": session.next_seq});
                     }
                     return not_dispatched("A native Codex login is already active");
@@ -1033,6 +1039,8 @@ mod subscription_tests {
         assert_eq!(duplicate["result"], start);
         let other_method = first.call("account/login/start", json!({"type":"apiKey"}), Duration::from_secs(1)).await;
         assert_eq!(other_method["outcome"], "notDispatched");
+        let device = first.call("account/login/start", json!({"type":"chatgptDeviceCode"}), Duration::from_secs(1)).await;
+        assert_eq!(device["outcome"], "notDispatched");
         assert!(first.inner.lock().await.calls.is_empty());
         // A stale cancellation must not clear the current attempt.
         let (tx, rx) = oneshot::channel();
