@@ -12,7 +12,6 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 OUTPUT_DIR="${ROOT_DIR}/output"
 
 MODE="debug"
-ABI="arm64"
 CHROOT=""
 WATCH_FS=""
 GRADLE_OPTIONS=()
@@ -26,7 +25,7 @@ PROOT_DIR="${AGCLIO_PROOT_DIR:-}"
 for arg in "$@"; do
     case "$arg" in
         --release|-r) MODE="release" ;;
-        --x86_64) ABI="x86_64" ;;
+        --x86_64) echo "Go-free x86_64 APK is unavailable until its native Rust runtime is packaged." >&2; exit 1 ;;
         --chroot) CHROOT="true" ;;
         --watch-fs|--no-watch-fs) WATCH_FS="$arg" ;;
         --rust-jni-dir=*) RUST_JNI_DIR="${arg#*=}" ;;
@@ -36,10 +35,6 @@ for arg in "$@"; do
         *) printf "Unknown build option: %s\n" "$arg" >&2; exit 2 ;;
     esac
 done
-if [[ "$ABI" != arm64 ]]; then
-    echo "Go-free x86_64 APK is unavailable until its native Rust runtime is packaged." >&2
-    exit 1
-fi
 begin_stage signing-preflight
 if [[ "$MODE" == release ]]; then
     export ANTIGEM_KEYSTORE="${ANTIGEM_KEYSTORE:-${ROOT_DIR}/app/release.jks}"
@@ -68,106 +63,101 @@ fi
 
 end_stage
 begin_stage native-inputs
-if [[ "$ABI" == arm64 ]]; then
-    if [[ -z "$RUST_JNI_DIR" ]]; then
-        echo "ARM64 builds require --rust-jni-dir=/absolute/path/to/jniLibs or AGCLIO_RUST_JNI_DIR." >&2
-        exit 1
-    fi
-    if [[ "$RUST_JNI_DIR" != /* ]]; then
-        echo "The ARM64 Rust JNI directory must be an absolute path." >&2
-        exit 1
-    fi
-    # Fail before downloading or compiling PRoot if another required input is missing.
-    required_native=(
-        "$RUST_JNI_DIR/arm64-v8a/libagclio_runtime_core.so"
-        "$RUST_JNI_DIR/arm64-v8a/libagclio_local_bridge.so"
-        "$ROOT_DIR/app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so"
-    )
-    for library in "${required_native[@]}"; do
-        if [[ ! -s "$library" || ! -r "$library" ]]; then
-            printf 'Missing ARM64 runtime input: %s\n' "$library" >&2
-            exit 1
-        fi
-    done
-    # Reuse a verified source bundle for this exact source identity. Keep the
-    # cache outside the checkout; the builder itself publishes atomically.
-    if [[ -z "$PROOT_DIR" ]]; then
-        sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
-        ndk=${ANDROID_NDK_HOME:-"$sdk/ndk/28.2.13676358"}
-        cache_root=${AGCLIO_NATIVE_CACHE_DIR:-"${XDG_CACHE_HOME:-$HOME/.cache}/agclio/native"}
-        [[ "$cache_root" == /* ]] || { echo "Native cache must use an absolute path" >&2; exit 1; }
-        mkdir -p "$cache_root"
-        cache_root=$(cd "$cache_root" && pwd -P)
-        case "$cache_root/" in
-            "$ROOT_DIR/"*) echo "Native cache must be outside the checkout" >&2; exit 1 ;;
-        esac
-        cache_key=$(
-            cd "$ROOT_DIR"
-            {
-                printf '%s\n' 'enhanced-v1'
-                sha256sum native/proot/source-lock.json native/proot/talloc-cross-answers.txt \
-                    native/proot/patches/*.patch scripts/build-proot-source.py \
-                    scripts/verify-proot-bundle.py scripts/proot_source_identity.py \
-                    native/runtime-core/verify_elf.py
-                grep -E '^[[:space:]]*minSdk[[:space:]]*=' app/build.gradle.kts
-            } | sha256sum | cut -d ' ' -f 1
-        )
-        entry="$cache_root/proot-$cache_key"
-        command -v flock >/dev/null || { echo "Install flock or specify --proot-dir with a verified bundle" >&2; exit 1; }
-        (
-            flock -x 9
-            if [[ ! -e "$entry" ]]; then
-                stage=$(mktemp -d "$cache_root/.proot-stage.XXXXXXXX")
-                trap 'rm -rf -- "$stage"' EXIT
-                python3 "$ROOT_DIR/scripts/build-proot-source.py" "$stage/bundle" --profile enhanced --ndk "$ndk" --jobs "${AGCLIO_NATIVE_JOBS:-$(nproc)}"
-                sha256sum "$stage/bundle/assets/proot/provenance.json" | cut -d ' ' -f 1 > "$stage/provenance.sha256"
-                digest=$(<"$stage/provenance.sha256")
-                python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$stage/bundle" --profile enhanced --provenance-sha256 "$digest"
-                mv -T "$stage" "$entry"
-                trap - EXIT
-            else
-                echo "Reusing locked PRoot bundle: $entry"
-            fi
-        ) 9>"$entry.lock"
-        PROOT_DIR="$entry/bundle"
-        PROOT_DIGEST=$(<"$entry/provenance.sha256")
-    else
-        [[ "$PROOT_DIR" == /* ]] || { echo "PRoot source bundle must use an absolute path" >&2; exit 1; }
-        PROOT_DIGEST=${AGCLIO_PROOT_SHA256:-$(sha256sum "$PROOT_DIR/assets/proot/provenance.json" | cut -d ' ' -f 1)}
-    fi
-    # A cache hit is never an alternative to source/ELF verification.
-    python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST"
-    RUNTIME_LIBRARIES=(
-        "$RUST_JNI_DIR/arm64-v8a/libagclio_runtime_core.so"
-        "$RUST_JNI_DIR/arm64-v8a/libagclio_local_bridge.so"
-        "$ROOT_DIR/app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so"
-        "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot.so"
-        "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_loader.so"
-        "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_shmem.so"
-        "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_talloc.so"
-    )
-    missing=0
-    for library in "${RUNTIME_LIBRARIES[@]}"; do
-        if [[ ! -s "$library" || ! -r "$library" ]]; then
-            printf 'Missing ARM64 runtime input: %s\n' "$library" >&2
-            missing=1
-        fi
-    done
-    if (( missing )); then
-        echo "Stage the native build outputs for this checkout before running Gradle. See docs/build-zh-cn.md." >&2
-        exit 1
-    fi
-    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}"
-    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}"
-    bash "$ROOT_DIR/scripts/build-crest-executor.sh" --verify "$ROOT_DIR/app/build/crest"
+if [[ -z "$RUST_JNI_DIR" ]]; then
+    echo "ARM64 builds require --rust-jni-dir=/absolute/path/to/jniLibs or AGCLIO_RUST_JNI_DIR." >&2
+    exit 1
 fi
+if [[ "$RUST_JNI_DIR" != /* ]]; then
+    echo "The ARM64 Rust JNI directory must be an absolute path." >&2
+    exit 1
+fi
+# Fail before downloading or compiling PRoot if another required input is missing.
+required_native=(
+    "$RUST_JNI_DIR/arm64-v8a/libagclio_runtime_core.so"
+    "$RUST_JNI_DIR/arm64-v8a/libagclio_local_bridge.so"
+    "$ROOT_DIR/app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so"
+)
+for library in "${required_native[@]}"; do
+    if [[ ! -s "$library" || ! -r "$library" ]]; then
+        printf 'Missing ARM64 runtime input: %s\n' "$library" >&2
+        exit 1
+    fi
+done
+# Reuse a verified source bundle for this exact source identity. Keep the
+# cache outside the checkout; the builder itself publishes atomically.
+if [[ -z "$PROOT_DIR" ]]; then
+    sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+    ndk=${ANDROID_NDK_HOME:-"$sdk/ndk/28.2.13676358"}
+    cache_root=${AGCLIO_NATIVE_CACHE_DIR:-"${XDG_CACHE_HOME:-$HOME/.cache}/agclio/native"}
+    [[ "$cache_root" == /* ]] || { echo "Native cache must use an absolute path" >&2; exit 1; }
+    mkdir -p "$cache_root"
+    cache_root=$(cd "$cache_root" && pwd -P)
+    case "$cache_root/" in
+        "$ROOT_DIR/"*) echo "Native cache must be outside the checkout" >&2; exit 1 ;;
+    esac
+    cache_key=$(
+        cd "$ROOT_DIR"
+        {
+            printf '%s\n' 'enhanced-v1'
+            sha256sum native/proot/source-lock.json native/proot/talloc-cross-answers.txt \
+                native/proot/patches/*.patch scripts/build-proot-source.py \
+                scripts/verify-proot-bundle.py scripts/proot_source_identity.py \
+                native/runtime-core/verify_elf.py
+            grep -E '^[[:space:]]*minSdk[[:space:]]*=' app/build.gradle.kts
+        } | sha256sum | cut -d ' ' -f 1
+    )
+    entry="$cache_root/proot-$cache_key"
+    command -v flock >/dev/null || { echo "Install flock or specify --proot-dir with a verified bundle" >&2; exit 1; }
+    (
+        flock -x 9
+        if [[ ! -e "$entry" ]]; then
+            stage=$(mktemp -d "$cache_root/.proot-stage.XXXXXXXX")
+            trap 'rm -rf -- "$stage"' EXIT
+            python3 "$ROOT_DIR/scripts/build-proot-source.py" "$stage/bundle" --profile enhanced --ndk "$ndk" --jobs "${AGCLIO_NATIVE_JOBS:-$(nproc)}"
+            sha256sum "$stage/bundle/assets/proot/provenance.json" | cut -d ' ' -f 1 > "$stage/provenance.sha256"
+            digest=$(<"$stage/provenance.sha256")
+            python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$stage/bundle" --profile enhanced --provenance-sha256 "$digest"
+            mv -T "$stage" "$entry"
+            trap - EXIT
+        else
+            echo "Reusing locked PRoot bundle: $entry"
+        fi
+    ) 9>"$entry.lock"
+    PROOT_DIR="$entry/bundle"
+    PROOT_DIGEST=$(<"$entry/provenance.sha256")
+else
+    [[ "$PROOT_DIR" == /* ]] || { echo "PRoot source bundle must use an absolute path" >&2; exit 1; }
+    PROOT_DIGEST=${AGCLIO_PROOT_SHA256:-$(sha256sum "$PROOT_DIR/assets/proot/provenance.json" | cut -d ' ' -f 1)}
+fi
+# A cache hit is never an alternative to source/ELF verification.
+python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST"
+RUNTIME_LIBRARIES=(
+    "$RUST_JNI_DIR/arm64-v8a/libagclio_runtime_core.so"
+    "$RUST_JNI_DIR/arm64-v8a/libagclio_local_bridge.so"
+    "$ROOT_DIR/app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so"
+    "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot.so"
+    "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_loader.so"
+    "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_shmem.so"
+    "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_talloc.so"
+)
+missing=0
+for library in "${RUNTIME_LIBRARIES[@]}"; do
+    if [[ ! -s "$library" || ! -r "$library" ]]; then
+        printf 'Missing ARM64 runtime input: %s\n' "$library" >&2
+        missing=1
+    fi
+done
+if (( missing )); then
+    echo "Stage the native build outputs for this checkout before running Gradle. See docs/build-zh-cn.md." >&2
+    exit 1
+fi
+python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}"
+python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}"
+bash "$ROOT_DIR/scripts/build-crest-executor.sh" --verify "$ROOT_DIR/app/build/crest"
 end_stage
 
 verify_runtime_apk() {
     local library entry
-    if [[ "$ABI" != arm64 ]]; then
-        return
-    fi
     # Rust and PRoot verifiers below compare the exact staged bytes and
     # reject duplicate entries. Only Crest needs its own APK payload check.
     library="${RUNTIME_LIBRARIES[2]}"
@@ -191,10 +181,8 @@ verify_runtime_apk() {
 # file names: the arm64 build has none of these suffixes (the in-app updater asks for the name of its own build)
 SUFFIX=""
 ARCHIVE="antiGem"
-GRADLE_ARGS=(-Pabi="${ABI}" "${GRADLE_OPTIONS[@]}")
-if [[ "$ABI" == arm64 ]]; then
-    GRADLE_ARGS+=("-PrustRuntimeJniDir=$RUST_JNI_DIR" -PprootProfile=enhanced "-PprootCandidateDir=$PROOT_DIR" "-PprootProvenanceSha256=$PROOT_DIGEST")
-fi
+GRADLE_ARGS=(-Pabi=arm64 "${GRADLE_OPTIONS[@]}")
+GRADLE_ARGS+=("-PrustRuntimeJniDir=$RUST_JNI_DIR" -PprootProfile=enhanced "-PprootCandidateDir=$PROOT_DIR" "-PprootProvenanceSha256=$PROOT_DIGEST")
 # The phone's adev setup disables file watching. On local F2FS, retaining
 # Gradle's file snapshots avoids rescanning app inputs in the same daemon.
 if [[ -z "$WATCH_FS" && "$(stat -f -c %T "$ROOT_DIR" 2>/dev/null)" == f2fs ]]; then
@@ -203,17 +191,14 @@ fi
 if [[ -n "$WATCH_FS" ]]; then
     GRADLE_ARGS+=("$WATCH_FS")
 fi
-if [[ "${ABI}" == "x86_64" ]]; then
-    SUFFIX="-x86_64"
-    ARCHIVE="antiGem-x86_64"
-elif [[ "${CHROOT}" == "true" ]]; then
+if [[ "${CHROOT}" == "true" ]]; then
     SUFFIX="-chroot"
     ARCHIVE="antiGem-chroot"
     GRADLE_ARGS+=(-Pchroot=true)
 fi
 
 echo "================================================================="
-echo "🚀 Building AntiGem Packages in [${MODE^^}] mode for ${ABI}${SUFFIX:+ (${SUFFIX#-})}"
+echo "🚀 Building AntiGem Packages in [${MODE^^}] mode for arm64${SUFFIX:+ (${SUFFIX#-})}"
 echo "================================================================="
 
 # Extract version from version.json
@@ -244,9 +229,7 @@ if [[ "${MODE}" == "release" ]]; then
         exit 1
     fi
     # the release asset; the in-app updater downloads releases/download/v<version>/AntiGem-v<version><suffix>.apk
-    if [[ "$ABI" == arm64 ]]; then
-        tar -czf "${OUTPUT_DIR}/Agclio-v${VERSION_NAME}-proot-source.tar.gz" -C "$PROOT_DIR" sources assets/proot
-    fi
+    tar -czf "${OUTPUT_DIR}/Agclio-v${VERSION_NAME}-proot-source.tar.gz" -C "$PROOT_DIR" sources assets/proot
     cp "$RELEASE_APK" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}.apk"
     end_stage
 else
