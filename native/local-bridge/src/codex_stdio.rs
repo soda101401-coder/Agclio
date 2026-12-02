@@ -63,13 +63,14 @@ struct Session {
     next_seq: u64,
     events: VecDeque<(u64, Utf8Bytes)>,
     event_bytes: usize,
-    calls: BTreeMap<u64, (String, oneshot::Sender<Value>)>,
+    calls: BTreeMap<u64, (String, Option<String>, oneshot::Sender<Value>)>,
     pending: BTreeMap<String, (Value, Value)>,
     // Keep correlation for replies admitted to the writer, without presenting
     // them as pending or permitting a second answer.
     answered: VecDeque<(Value, String)>,
     subscribed: BTreeSet<String>,
     // Keep the native completion across UI reconnects and normal event-buffer eviction.
+    login_start: Option<Value>,
     login_completion: Option<Value>,
     account: Option<Value>,
     rate_limits: Option<Value>,
@@ -323,6 +324,7 @@ impl Codex {
                 session.pending.clear();
                 session.answered.clear();
                 session.subscribed.clear();
+                session.login_start = None;
                 let frame = receiver.state_frame(&session, "exited", reason);
                 let _ = receiver.events.send(frame);
             }
@@ -407,7 +409,9 @@ impl Codex {
             session.next_id += 1;
             let id = session.next_id;
             let (tx, rx) = oneshot::channel();
-            session.calls.insert(id, (method.to_owned(), tx));
+            let login_id = (method == "account/login/cancel")
+                .then(|| params["loginId"].as_str().map(str::to_owned)).flatten();
+            session.calls.insert(id, (method.to_owned(), login_id, tx));
             (id, rx)
         };
         // A disconnected HTTP client must not interrupt a partial stdio write.
@@ -497,7 +501,7 @@ impl Codex {
     async fn receive(&self, mut value: Value) {
         let mut session = self.inner.lock().await;
         let Some(method) = value["method"].as_str() else {
-            if let Some((method, tx)) = value["id"]
+            if let Some((method, login_id, tx)) = value["id"]
                 .as_u64()
                 .and_then(|id| session.calls.remove(&id))
             {
@@ -514,6 +518,20 @@ impl Codex {
                         }
                         "account/rateLimits/read" => {
                             session.rate_limits = result.get("rateLimits").cloned();
+                        }
+                        "account/login/start" => {
+                            // A native completion can precede the start reply.
+                            if result["loginId"].is_string() &&
+                                session.login_completion.as_ref().and_then(|v| v.get("loginId")) != result.get("loginId") {
+                                session.login_start = Some(result.clone());
+                            }
+                        }
+                        "account/login/cancel" => {
+                            if matches!(result["status"].as_str(), Some("canceled" | "notFound")) &&
+                                login_id.as_deref().is_some_and(|id| session.login_start.as_ref()
+                                    .and_then(|v| v["loginId"].as_str()) == Some(id)) {
+                                session.login_start = None;
+                            }
                         }
                         "account/logout" => {
                             session.account = None;
@@ -565,7 +583,15 @@ impl Codex {
         } else if method == "account/rateLimits/updated" {
             session.rate_limits = value["params"].get("rateLimits").cloned();
         } else if method == "account/login/completed" {
-            session.login_completion = Some(value["params"].clone());
+            let completion = &value["params"];
+            if session.login_start.as_ref().and_then(|v| v.get("loginId")) == completion.get("loginId") {
+                session.login_start = None;
+            }
+            if completion["success"] == true {
+                session.account = None;
+                session.rate_limits = None;
+            }
+            session.login_completion = Some(completion.clone());
         } else if method == "thread/started" {
             if let Some(id) = thread_id(&value["params"]) {
                 session.subscribed.insert(id.to_owned());
@@ -591,6 +617,7 @@ impl Codex {
             "running": state.running, "generation": self.generation, "next_seq": state.next_seq,
             "buffer_start": state.buffer_start(),
             "pending": state.pending_snapshot(),
+            "login_start": state.login_start,
             "login_completion": state.login_completion,
             "account": state.account,
             "rate_limits": state.rate_limits,
@@ -916,12 +943,44 @@ mod subscription_tests {
     }
 
     #[tokio::test]
+    async fn native_login_start_and_cancel_are_owned_by_the_instance() {
+        let first = test_codex();
+        let second = test_codex();
+        let start = json!({"loginId": "first-login", "authUrl": "https://example.com"});
+        let (tx, rx) = oneshot::channel();
+        first.inner.lock().await.calls.insert(1, ("account/login/start".into(), None, tx));
+        first.receive(json!({"id": 1, "result": start.clone()})).await;
+        let _ = rx.await.unwrap();
+        assert_eq!(first.inner.lock().await.login_start.as_ref(), Some(&start));
+        assert!(second.inner.lock().await.login_start.is_none());
+        // A stale cancellation must not clear the current attempt.
+        let (tx, rx) = oneshot::channel();
+        first.inner.lock().await.calls.insert(2, ("account/login/cancel".into(), Some("old".into()), tx));
+        first.receive(json!({"id": 2, "result": {"status": "notFound"}})).await;
+        let _ = rx.await.unwrap();
+        assert_eq!(first.inner.lock().await.login_start.as_ref(), Some(&start));
+        let (tx, rx) = oneshot::channel();
+        first.inner.lock().await.calls.insert(3, ("account/login/cancel".into(), Some("first-login".into()), tx));
+        first.receive(json!({"id": 3, "result": {"status": "canceled"}})).await;
+        let _ = rx.await.unwrap();
+        assert!(first.inner.lock().await.login_start.is_none());
+        // Completion arriving before the native start reply must not resurrect it.
+        first.receive(json!({"method": "account/login/completed",
+            "params": {"loginId": "second-login", "success": true}})).await;
+        let (tx, rx) = oneshot::channel();
+        first.inner.lock().await.calls.insert(4, ("account/login/start".into(), None, tx));
+        first.receive(json!({"id": 4, "result": {"loginId": "second-login", "authUrl": "https://example.com"}})).await;
+        let _ = rx.await.unwrap();
+        assert!(first.inner.lock().await.login_start.is_none());
+    }
+
+    #[tokio::test]
     async fn native_account_change_invalidates_cached_quota_only_in_its_own_session() {
         let first = test_codex();
         let second = test_codex();
         for (codex, id) in [(&first, "first"), (&second, "second")] {
             let (tx, rx) = oneshot::channel();
-            codex.inner.lock().await.calls.insert(1, ("account/read".into(), tx));
+            codex.inner.lock().await.calls.insert(1, ("account/read".into(), None, tx));
             codex.receive(json!({"id": 1, "result": {"account": {"id": id}}})).await;
             assert_eq!(rx.await.unwrap()["result"]["account"]["id"], id);
             codex.receive(json!({"method": "account/rateLimits/updated",
