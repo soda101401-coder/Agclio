@@ -172,7 +172,7 @@ fun ChatInputBar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = if (contextState != null && !contextAtTop) 4.dp else 2.dp)
             ) {
             QueuedMessagesCard(
                 messages = queuedMessages,
@@ -218,7 +218,7 @@ fun ChatInputBar(
                                 end = 12.dp,
                                 top = if (contextState != null && contextAtTop) 0.dp else 8.dp,
                                 // Without a bottom context track, keep only the normal control-to-edge inset.
-                                bottom = if (showContextProgress) 0.dp else 4.dp
+                                bottom = if (showContextProgress) 0.dp else 2.dp
                             )
                     ) {
                         if (contextState != null && contextAtTop) {
@@ -553,7 +553,7 @@ fun ChatInputBar(
                                 start = 2.dp,
                                 end = 2.dp,
                                 top = 4.dp,
-                                bottom = 2.dp
+                                bottom = if (showContextProgress) 2.dp else 0.dp
                             ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
