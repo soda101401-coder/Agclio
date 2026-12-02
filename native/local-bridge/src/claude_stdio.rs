@@ -663,7 +663,7 @@ async fn session_control(State(host): State<Host>, Path(id): Path<String>, Json(
     };
     let duration=Duration::from_millis(req.timeout_ms.unwrap_or(30_000).min(60_000));
     match control::session_request(&instance,req.request,duration).await {
-        Ok(native)=>response(StatusCode::OK,native),
+        Ok(native)=>response(StatusCode::OK,json!({"success":true,"response":native})),
         Err(error)=>fail(StatusCode::CONFLICT,&error.to_string()),
     }
 }
