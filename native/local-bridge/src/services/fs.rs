@@ -250,7 +250,19 @@ pub(super) fn file_read_under(root: &Path, path: &Path, android_compat: bool, he
                 }
                 return response.body(Body::from(bytes)).unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
             }
-            Json(json!({"success":true,"path":path.to_string_lossy(),"content":String::from_utf8_lossy(&bytes),"size":bytes.len()})).into_response()
+            #[derive(Serialize)]
+            struct FileReadBody<'a> {
+                success: bool,
+                path: std::borrow::Cow<'a, str>,
+                content: std::borrow::Cow<'a, str>,
+                size: usize,
+            }
+            Json(FileReadBody {
+                success: true,
+                path: path.to_string_lossy(),
+                content: String::from_utf8_lossy(&bytes),
+                size: bytes.len(),
+            }).into_response()
         }
         Err(error) => {
             let status = if error.kind()==io::ErrorKind::NotFound {StatusCode::NOT_FOUND}
@@ -747,6 +759,13 @@ pub(super) fn content_search_under(project_root:&Path,root:&Path,displayed:&Path
         Ok(pattern)=>pattern,
         Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"error":error.to_string()}))).into_response(),
     };
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ContentMatch {
+        path: String,
+        line_number: usize,
+        line_text: String,
+    }
     let limit=limit.clamp(1,500);
     let (matches,truncated) = {
         let mut matches=Vec::new();
@@ -793,7 +812,11 @@ pub(super) fn content_search_under(project_root:&Path,root:&Path,displayed:&Path
                 for (line_number,line) in content.lines().enumerate() {
                     if pattern.is_match(line) {
                         let Ok(rel)=display.strip_prefix(root) else {continue;};
-                        matches.push(json!({"path":displayed.join(rel).to_string_lossy(),"lineNumber":line_number+1,"lineText":line.trim()}));
+                        matches.push(ContentMatch {
+                            path: displayed.join(rel).to_string_lossy().into_owned(),
+                            line_number: line_number + 1,
+                            line_text: line.trim().to_owned(),
+                        });
                         if matches.len()>=limit {truncated=true;break 'walk;}
                     }
                 }
@@ -1060,6 +1083,23 @@ mod editor_tests {
     use tempfile::TempDir;
 
     #[tokio::test]
+    async fn legacy_file_read_preserves_json_contract() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("sample.txt");
+        let original = b"hello\n\xff";
+        fs::write(&file, original).unwrap();
+        let response = file_read_under(&root, &file, false, &HeaderMap::new());
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 65536).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value, json!({
+            "success": true, "path": file.to_string_lossy(),
+            "content": String::from_utf8_lossy(original), "size": original.len()
+        }));
+    }
+
+    #[tokio::test]
     async fn editor_text_hash_preserves_utf8_bom() {
         let dir = TempDir::new().unwrap();
         let root = dir.path().canonicalize().unwrap();
@@ -1105,7 +1145,7 @@ mod editor_tests {
         let response=content_search_under(&root,&root,display,"beta",10);
         let bytes=to_bytes(response.into_body(),65536).await.unwrap();
         let matches:serde_json::Value=serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(matches[0]["path"],json!(display.join("sample.txt")));
+        assert_eq!(matches[0],json!({"path":display.join("sample.txt"),"lineNumber":2,"lineText":"beta"}));
         let response=file_patch_under(&root,&file,&display.join("sample.txt"),FilePatchReq{
             project:None,path:display.join("sample.txt").to_string_lossy().into_owned(),
             old_text:None,new_text:None,start_line:Some(2),end_line:Some(2),replacement:Some("gamma".into()),

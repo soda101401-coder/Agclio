@@ -459,6 +459,22 @@ pub async fn list(State(state): State<FsState>, Query(req): Query<ListQuery>) ->
 mod tests {
     use super::*;
     #[test]
+    fn archive_copy_reuses_buffer_without_leaking_previous_file_bytes() {
+        let mut budget = Budget::new(None);
+        let mut first = Vec::new();
+        let original = vec![0x5a; 64 * 1024 + 3];
+        budget.copy(&mut original.as_slice(), &mut first, Some(original.len() as u64)).unwrap();
+        let address = budget.buffer.as_ptr();
+        let mut second = Vec::new();
+        budget.copy(&mut &b"next"[..], &mut second, Some(4)).unwrap();
+        assert_eq!(first, original);
+        assert_eq!(second, b"next");
+        assert_eq!(budget.buffer.as_ptr(), address);
+        assert_eq!(budget.files, 2);
+        assert_eq!(budget.bytes, MAX_BYTES - first.len() as u64 - second.len() as u64);
+    }
+
+    #[test]
     fn archive_copy_stops_on_disconnect_and_enforces_limit() {
         let (tx, rx) = tokio::sync::mpsc::channel(1);
         drop(rx);
