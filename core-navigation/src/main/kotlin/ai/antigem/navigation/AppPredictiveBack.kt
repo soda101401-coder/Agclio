@@ -30,6 +30,20 @@ import kotlin.math.tanh
 class AppPredictiveBackState internal constructor() : State<Float> {
     private val progress = mutableFloatStateOf(0f)
     private val previewActive = mutableStateOf(false)
+    // A disabled host or a newer gesture invalidates an older settling animation.
+    private var gestureId = 0L
+    internal fun beginGesture(): Long {
+        reset()
+        return ++gestureId
+    }
+
+    internal fun ownsGesture(id: Long): Boolean = gestureId == id
+
+    internal fun invalidateGesture() {
+        gestureId++
+        reset()
+    }
+
     internal val direction = mutableFloatStateOf(1f)
     internal val verticalDelta = mutableFloatStateOf(0f)
     internal val completion = mutableFloatStateOf(0f)
@@ -64,20 +78,26 @@ fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Uni
     val cancellation = remember { arrayOfNulls<Job>(1) }
     LaunchedEffect(enabled, reducedMotion) {
         if (!enabled || reducedMotion) {
+            if (!enabled) state.invalidateGesture() else state.reset()
             cancellation[0]?.cancelAndJoin()
-            state.reset()
         }
     }
     PredictiveBackHandler(enabled = enabled) { events ->
         cancellation[0]?.cancelAndJoin()
+        // AndroidX may dispatch a gesture with the previous frame's enabled value.
+        if (!latestEnabled) {
+            events.collect { }
+            return@PredictiveBackHandler
+        }
+        val gesture = state.beginGesture()
+        fun ownsGesture(): Boolean = latestEnabled && state.ownsGesture(gesture)
         var sampleTime = 0L
         var initialY: Float? = null
         var velocity = 0f
         fun recentVelocity(): Float = if (System.nanoTime() - sampleTime <= 80_000_000L) velocity else 0f
         try {
-            state.reset()
             events.collect { event ->
-                if (!reducedMotion) {
+                if (ownsGesture() && !reducedMotion) {
                     val startY = initialY ?: event.touchY.also { initialY = it }
                     state.direction.floatValue = if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
                     state.verticalDelta.floatValue = event.touchY - startY
@@ -94,32 +114,41 @@ fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Uni
                     state.seek(next)
                 }
             }
+            if (!ownsGesture()) return@PredictiveBackHandler
             val previewed = state.isPreviewActive
-            if (previewed && !reducedMotion && latestEnabled) {
+            if (previewed && !reducedMotion) {
                 val start = state.value
                 val startVelocity = recentVelocity().coerceAtLeast(0f)
                 animate(0f, 1f, initialVelocity = startVelocity,
                     animationSpec = AppMotion.Springs.predictiveBackSettle()) { value, _ ->
-                    val completion = value.coerceIn(0f, 1f)
-                    state.seek(start + (1f - start) * completion)
-                    state.completion.floatValue = completion
+                    if (!ownsGesture()) throw CancellationException("Back host changed")
+                    if (!reducedMotion) {
+                        val completion = value.coerceIn(0f, 1f)
+                        state.seek(start + (1f - start) * completion)
+                        state.completion.floatValue = completion
+                    }
                 }
             }
-            if (latestEnabled) latestBack(previewed)
-            state.reset()
+            if (ownsGesture()) {
+                latestBack(previewed && !reducedMotion && state.isPreviewActive)
+                state.reset()
+            }
         } catch (cancelled: CancellationException) {
+            if (!ownsGesture()) throw cancelled
             cancellation[0] = scope.launch {
-                if (!latestEnabled || reducedMotion) state.reset()
+                if (!ownsGesture()) return@launch
+                if (reducedMotion) state.reset()
                 else {
                     // A cancelled preview never changes the navigation stack.
                     val start = state.value
                     val startCompletion = state.completion.floatValue
                     animate(start, 0f, initialVelocity = recentVelocity().coerceAtMost(0f),
                         animationSpec = AppMotion.Springs.predictiveBackSettle()) { value, _ ->
+                        if (!ownsGesture() || reducedMotion) throw CancellationException("Back preview ended")
                         state.seek(value)
                         state.completion.floatValue = if (start > 0f) startCompletion * (value / start).coerceIn(0f, 1f) else 0f
                     }
-                    state.reset()
+                    if (ownsGesture()) state.reset()
                 }
             }
             throw cancelled
