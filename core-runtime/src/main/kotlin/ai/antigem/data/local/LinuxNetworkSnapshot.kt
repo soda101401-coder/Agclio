@@ -29,9 +29,10 @@ data class LinuxNetworkSnapshot(
         validated == true -> LinuxNetworkStatus.VALIDATED
         else -> LinuxNetworkStatus.UNVALIDATED
     }
-    /** Direct port-53 queries cannot represent Android's encrypted/split DNS policy. */
-    val directAllowed: Boolean get() = present == true && capabilitiesKnown && linkKnown &&
-        blocked == false && privateDns == LinuxPrivateDns.OFF && LinuxNetworkTransport.VPN !in transports
+    /** The app's default network supplies the resolver, including VPN DNS.
+     * Encrypted Android DNS cannot be represented by a plain nameserver entry. */
+    val directAllowed: Boolean get() = present == true && linkKnown &&
+        blocked != true && privateDns == LinuxPrivateDns.OFF
 
     fun available(id: Long) = LinuxNetworkSnapshot(network = id, present = true)
     fun lost(id: Long) = if (network == id) LinuxNetworkSnapshot(present = false) else this
