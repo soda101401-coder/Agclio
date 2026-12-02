@@ -121,7 +121,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val approval: Approval? get() = approvals.firstOrNull()
 
         fun contextSnapshot(): ContextWindowState {
-            val ctx = mapControls(connected).controls.context
+            val controls = mapControls(connected).controls
+            val ctx = controls.context
             val native = if (transcript.provider.id == "agy") transcript.updates.asReversed().firstNotNullOfOrNull {
                 if (acpEnvelopeHasSession(it, transcript.conversation.sessionId))
                     it.obj("params")?.obj("update")?.takeIf { update -> update.str("sessionUpdate") == "usage_update" }
@@ -136,7 +137,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             return ContextWindowState(
                 currentTokens = MetricValue(used, if (used == null) MetricSource.UNKNOWN else source, transcript.contextUsageAtMs),
                 maxContextTokens = MetricValue(limit, if (limit == null) MetricSource.UNKNOWN else source, transcript.contextUsageAtMs),
-                modelId = mapControls(connected).controls.modelId.takeIf { it.isNotBlank() },
+                modelId = controls.modelId.takeIf { it.isNotBlank() },
                 updatedAtMs = transcript.contextUsageAtMs
             )
         }

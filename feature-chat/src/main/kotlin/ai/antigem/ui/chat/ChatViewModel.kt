@@ -126,7 +126,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     val activeControls: StateFlow<AgentChatControls?> = combine(store.currentConversation, activeAcp, siwcProvider.controls) { conversation, session, direct ->
         if (conversation?.siwcAccountId != null) direct?.takeIf { it.conversationId == conversation.id }
-        else session?.transcript?.conversation?.id?.let { backendRegistry.controlBackend(it)?.controls(it) }
+        else conversation?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP &&
+            it.id == session?.transcript?.conversation?.id }?.id?.let(acpBackend::controls)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     init {
@@ -264,17 +265,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         paseo: StateFlow<T>? = null,
         siwc: StateFlow<T>? = null,
         acpFallback: T,
-        acp: (ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T,
+        acpControls: ((AgentChatControls) -> T)? = null,
+        acp: (ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T = { acpFallback },
     ): StateFlow<T> {
         val nativeFlows = listOf(agy, claude, openCode, codex)
         return displayRoute.flatMapLatest { (owner, index, id) ->
             when {
                 owner == AgentBackendRegistry.Owner.SIWC -> if (siwc == null) flowOf(acpFallback) else
                     combine(siwc, siwcProvider.current) { value, focused -> if (focused?.id == id) value else acpFallback }
-                owner == AgentBackendRegistry.Owner.ACP ->
+                owner == AgentBackendRegistry.Owner.ACP -> if (acpControls != null) {
+                    activeControls.map { controls ->
+                        if (controls != null && controls.conversationId == id) acpControls(controls) else acpFallback
+                    }
+                } else {
                     activeAcp.map { session ->
                         if (session != null && session.transcript.conversation.id == id) acp(session) else acpFallback
                     }
+                }
                 owner == AgentBackendRegistry.Owner.PASEO && paseo != null -> paseo
                 else -> nativeFlows[index]
             }
@@ -338,19 +345,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         acpFallback = ai.antigem.domain.model.SessionUsageSummary.EMPTY,
         acp = { session -> session.sessionUsageSnapshot() })
 
+    private val acpRunSnapshots = acpBackend.sessions.map { sessions ->
+        sessions.mapValues { (_, session) -> session.runSnapshot() }
+    }.distinctUntilChanged()
+
     override val activeRunStates: StateFlow<Map<String, ai.antigem.domain.model.AgentRunSnapshot>> =
         combine(
             combine(agyBackend.runState, claudeBackend.runState, openCodeBackend.runState, codexBackend.runState) { agy, claude, openCode, codex ->
                 listOf(agy, claude, openCode, codex)
             },
-            acpBackend.sessions,
+            acpRunSnapshots,
             paseoBackend.runStates, siwcProvider.runState,
-        ) { native, acpSessions, paseo, siwc ->
+        ) { native, acp, paseo, siwc ->
             buildMap {
                 native.forEach { snapshot ->
                     if (snapshot.conversationId.isNotBlank()) put(snapshot.conversationId, snapshot)
                 }
-                acpSessions.forEach { (id, session) -> put(id, session.runSnapshot()) }
+                putAll(acp)
                 putAll(paseo)
                 if (siwc.conversationId.isNotBlank()) put(siwc.conversationId, siwc)
             }
@@ -381,10 +392,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             selectConversation(conv.id)
         }
     }
-    val availableModels = routed(agyBackend.availableModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, siwc = siwcProvider.models, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
-    val enabledModels = routed(agyBackend.enabledModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, siwc = siwcProvider.models, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
+    val availableModels = routed(agyBackend.availableModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, siwc = siwcProvider.models, acpFallback = emptyList(), acpControls = { it.models })
+    val enabledModels = routed(agyBackend.enabledModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, siwc = siwcProvider.models, acpFallback = emptyList(), acpControls = { it.models })
     val isRefreshingModels = routed(agyBackend.isRefreshingModels, claudeBackend.isRefreshingModels, openCodeBackend.chatIsRefreshingModels, codexBackend.isRefreshingModels, siwc = siwcProvider.loading, acpFallback = true, acp = { it.connecting })
-    val selectedModelId = routed(agyBackend.selectedModelId, claudeBackend.selectedModelId, openCodeBackend.selectedModelId, codexBackend.selectedModelId, siwc = siwcProvider.modelId, acpFallback = "", acp = { acpBackend.controls(it.transcript.conversation.id)?.modelId.orEmpty() })
+    val selectedModelId = routed(agyBackend.selectedModelId, claudeBackend.selectedModelId, openCodeBackend.selectedModelId, codexBackend.selectedModelId, siwc = siwcProvider.modelId, acpFallback = "", acpControls = { it.modelId })
     val preferredModelName = agyBackend.preferredModelName
     /**
      * Claude's plan limits as the model pill's quota: the 5-hour limit, or the weekly one (the user's choice in the
