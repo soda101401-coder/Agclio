@@ -264,10 +264,10 @@ bridge starts fine without `agy` for this reason.
 
 Check: `~/.local/bin/agy --version`.
 
-> **The `agy` file must be writable by the AntiGem user.** When the bridge starts the hub it writes the security token
-> into the `agy` binary (a small in-place patch). Keep it in your own home (`~/.local/bin`), not in `/usr/bin` as
-> root, or the hub will refuse to start with "Failed to patch AGY binary". If the installed `agy` is a small wrapper script,
-> the bridge patches the large `agy.va39` file next to it.
+> **Use a native AGY executable for the managed Rust Hub.** The Rust Bridge stages a private Hub executable under the
+> server user's `$HOME/.antigem/rust-hub`; it does not patch the shared CLI in place. The source must be readable and
+> executable by that user, and the private staging directory must be writable. If the installed command is a wrapper,
+> configure the actual native executable or use the native AGY component described above.
 
 If your `agy` is somewhere else, find it with `command -v agy` and put that path in the app (step 9). If the path in the
 app does not exist, the bridge looks in `~/.local/bin`, `~/.gemini/bin`, `~/.antigravity/bin` and `PATH` by itself.
