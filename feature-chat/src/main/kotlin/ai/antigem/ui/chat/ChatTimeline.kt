@@ -169,7 +169,9 @@ internal fun ChatTimeline(
             session?.takeIf { it.transcript.conversation.id == id }?.nativeChildren.orEmpty()
         }.distinctUntilChanged()
     }
-    val nativeChildren by nativeChildrenFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val nativeChildren = key(state.currentConv?.id) {
+        nativeChildrenFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
+    }
 
     val bridgeStatusMessage by viewModel.bridgeStatusMessage.collectAsState()
     val isReconnecting by viewModel.isReconnecting.collectAsState()
@@ -179,6 +181,7 @@ internal fun ChatTimeline(
     val conversations = state.conversations
     val messages = state.messages
     val canonicalMessages = state.canonicalMessages
+    val canonicalMessageIds = remember(canonicalMessages) { canonicalMessages.mapTo(HashSet()) { it.id } }
     val feedItems = state.feedItems
     val artifacts = state.artifacts
     val attachments = state.attachments
@@ -357,10 +360,9 @@ internal fun ChatTimeline(
                                         }
                                         is ChatFeedItem.Divider -> DsLabeledDivider(label = feedItem.label)
                                         is ChatFeedItem.User -> {
-                                            val msgIndex = messages.indexOfFirst { it.id == feedItem.message.id }
-                                            val willDeleteOutput = msgIndex < messages.lastIndex
+                                            val willDeleteOutput = messages.lastOrNull()?.id != feedItem.message.id
                                             val submission = paseoSubmissions[feedItem.message.id]
-                                                ?.takeIf { pending -> canonicalMessages.none { it.id == pending.id } }
+                                                ?.takeIf { it.id !in canonicalMessageIds }
                                             UserMessageBubble(
                                                 message = feedItem.message,
                                                 isLastUserMessage = true,
