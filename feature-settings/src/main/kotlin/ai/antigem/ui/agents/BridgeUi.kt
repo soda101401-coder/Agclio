@@ -146,7 +146,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.AGY, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Antigravity")
+                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.AGY, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Antigravity")
                 Spacer(Modifier.width(12.dp))
                 Text("Antigravity CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), loading = checking, onClick = { BridgeInfo.refreshAgyCli() })

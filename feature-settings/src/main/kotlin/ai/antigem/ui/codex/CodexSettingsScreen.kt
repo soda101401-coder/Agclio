@@ -117,7 +117,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
     fun row(page: CodexSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
         SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor,
             leading = if (page == CodexSettingsPage.ACCOUNT) {
-                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.CODEX, size = 24.dp) }
+                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.CODEX, size = ai.antigem.ui.components.BrandLogoSizes.Settings) }
             } else null
         ) { onOpen(page) }
     SettingsRowList(
@@ -269,7 +269,7 @@ fun CodexSettingsScreen(
         // ---- account
         if (page == CodexSettingsPage.ACCOUNT) SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
+                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Codex", style = AntiGemDesign.typography.rowTitle)
@@ -424,7 +424,7 @@ fun CodexSettingsScreen(
         // ---- server
         if (page == CodexSettingsPage.SERVER) SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
+                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Codex", style = AntiGemDesign.typography.rowTitle)

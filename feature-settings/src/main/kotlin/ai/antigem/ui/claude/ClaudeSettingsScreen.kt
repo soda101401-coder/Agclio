@@ -182,7 +182,7 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
     fun row(page: ClaudeSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
         SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor,
             leading = if (page == ClaudeSettingsPage.ACCOUNT) {
-                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.CLAUDE, size = 24.dp) }
+                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.CLAUDE, size = ai.antigem.ui.components.BrandLogoSizes.Settings) }
             } else null
         ) { onOpen(page) }
     SettingsRowList(
@@ -277,7 +277,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
 
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CLAUDE, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Claude Code")
+            ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CLAUDE, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Claude Code")
             Spacer(Modifier.width(12.dp))
             Text("Claude Code CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
             DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.account.refreshStatus() })

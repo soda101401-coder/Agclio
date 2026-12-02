@@ -647,7 +647,7 @@ fun ChatHistoryDrawer(
                             } else {
                                 AgentBrandLogo(
                                     agent = agent,
-                                    size = 20.dp,
+                                    size = ai.antigem.ui.components.BrandLogoSizes.Menu,
                                     tone = BrandLogoTone.BrandColor,
                                     tint = contentColor
                                 )
@@ -1268,13 +1268,13 @@ private fun ChatHistoryItemRow(
             Spacer(Modifier.width(5.dp))
         } else if (conv.siwcAccountId != null || conv.isCloud || showAgentLogo) {
             if (conv.siwcAccountId != null) {
-                ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = 16.dp)
+                ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = ai.antigem.ui.components.BrandLogoSizes.Capsule)
             } else if (conv.isCloud) {
                 Icon(DsRoundedIcons.Cloud, stringResource(R.string.chat_history_drawer_cloud_chat),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
             } else {
                 Box(Modifier.semantics { contentDescription = conv.agent.label() }) {
-                    AgentBrandLogo(conv.agent, size = 16.dp, tone = BrandLogoTone.BrandColor)
+                    AgentBrandLogo(conv.agent, size = ai.antigem.ui.components.BrandLogoSizes.Capsule, tone = BrandLogoTone.BrandColor)
                 }
             }
             Spacer(Modifier.width(6.dp))

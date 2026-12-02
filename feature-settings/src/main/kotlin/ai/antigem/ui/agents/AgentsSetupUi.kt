@@ -212,7 +212,7 @@ fun AgentsSettingsPage(
                 verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clickable(enabled = !isApplying) { onOpenAgent(option.agent) },
                     verticalAlignment = Alignment.CenterVertically) {
-                    AgentBrandLogo(agent = option.agent, size = 24.dp, tone = BrandLogoTone.BrandColor)
+                    AgentBrandLogo(agent = option.agent, size = ai.antigem.ui.components.BrandLogoSizes.Settings, tone = BrandLogoTone.BrandColor)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

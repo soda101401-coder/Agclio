@@ -207,7 +207,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                         ) {
                             AgentBrandLogo(
                                 agent = agent,
-                                size = 20.dp,
+                                size = ai.antigem.ui.components.BrandLogoSizes.Menu,
                                 tone = BrandLogoTone.BrandColor,
                             )
                             Spacer(Modifier.width(10.dp))

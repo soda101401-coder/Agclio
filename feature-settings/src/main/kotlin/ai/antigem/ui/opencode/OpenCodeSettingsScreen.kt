@@ -146,7 +146,7 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
     fun row(page: OpenCodeSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
         SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor,
             leading = if (page == OpenCodeSettingsPage.SERVER) {
-                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.OPENCODE, size = 24.dp) }
+                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.OPENCODE, size = ai.antigem.ui.components.BrandLogoSizes.Settings) }
             } else null
         ) { onOpen(page) }
     SettingsRowList(
@@ -245,7 +245,7 @@ fun OpenCodeSettingsScreen(
         // ---- server
         if (page == OpenCodeSettingsPage.SERVER) SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.OPENCODE, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "OpenCode")
+                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.OPENCODE, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "OpenCode")
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("OpenCode", style = AntiGemDesign.typography.rowTitle)
