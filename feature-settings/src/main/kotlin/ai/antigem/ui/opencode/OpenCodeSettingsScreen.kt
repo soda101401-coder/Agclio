@@ -258,45 +258,42 @@ fun OpenCodeSettingsScreen(
     val state by backend.state.collectAsState()
     val status by backend.status.collectAsState()
     val mode by backend.prefs.permissionMode.collectAsState()
-    val currentConversation by backend.currentConversation.collectAsState()
-    val permissionDirectory = backend.mcpDirectory(currentConversation)
+    val settingsContext = androidx.compose.ui.platform.LocalContext.current
+    val activeProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+    val settingsRuntime by remember(settingsContext) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(settingsContext) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(settingsContext))
+    val settingsAuth = remember(settingsContext) { ai.antigem.data.preferences.AuthPreferences.getInstance(settingsContext) }
+    val settingsRemote by remember(settingsAuth) { settingsAuth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val settingsEndpoint by settingsAuth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    val permissionDirectory = activeProject?.path?.removePrefix("file://")?.takeIf { it.isNotBlank() }?.let {
+        if (settingsRemote) it else ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(settingsContext, settingsRuntime, it)
+    }
     val defaultAgent by backend.prefs.agent.collectAsState()
     val agents by backend.agents.collectAsState()
     val models by backend.availableModels.collectAsState()
-    var integrations by remember { mutableStateOf<List<Integration>>(emptyList()) }
-    var integrationsError by remember { mutableStateOf<String?>(null) }
     var customs by remember { mutableStateOf<List<OpenCodeCustomProvider>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var restarting by remember { mutableStateOf(false) }
-    var showConnect by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<OpenCodeCustomProvider?>(null) }
 
     suspend fun reload() {
         loading = true
-        backend.refreshStatus()
-        backend.client.get("/integration")
-            .onSuccess { res ->
-                integrationsError = null
-                integrations = res.obj().a("data").orEmpty().mapNotNull { it.obj() }.map { o ->
-                    val methods = o.a("methods").orEmpty().mapNotNull { it.obj() }
-                    Integration(
-                        id = o.str("id").orEmpty(),
-                        name = o.str("name") ?: o.str("id").orEmpty(),
-                        keyLogin = methods.any { it.str("type") == "key" },
-                        envNames = methods.filter { it.str("type") == "env" }.flatMap { m -> m.a("names").orEmpty().mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } },
-                        connections = o.a("connections").orEmpty().mapNotNull { it.obj() }.map { c ->
-                            (c.str("id") ?: "") to (c.str("label") ?: c.str("method") ?: c.str("type") ?: "connected")
-                        }
-                    )
-                }.sortedBy { it.name.lowercase() }
+        try {
+            when (page) {
+                OpenCodeSettingsPage.SERVER -> backend.refreshStatus()
+                OpenCodeSettingsPage.DEFAULTS -> backend.refreshModels()
+                OpenCodeSettingsPage.PROVIDERS -> backend.client.customProviders()
+                    .onSuccess { customs = it }
+                    .onFailure { customs = emptyList(); toast(it.message ?: "无法读取自定义 Provider", ok = false) }
+                else -> Unit
             }
-            .onFailure { integrationsError = it.message }
-        backend.client.customProviders().onSuccess { customs = it }
-        loading = false
+        } finally {
+            loading = false
+        }
     }
 
-    LaunchedEffect(Unit) {
-        backend.refreshCliJob()
+    LaunchedEffect(page, settingsRuntime.id, settingsRemote, settingsEndpoint) {
+        if (page == OpenCodeSettingsPage.SERVER) backend.refreshCliJob()
         reload()
     }
     val observedJob by backend.cliJob.collectAsState()
@@ -307,7 +304,7 @@ fun OpenCodeSettingsScreen(
     val nativeJob = nativeJobs["opencode"].takeIf { nativeJobsAvailable }
     val jobRunning = nativeJob?.running ?: (job?.running == true)
     // a finished install changes everything on this page
-    LaunchedEffect(jobRunning) { if (!jobRunning && (job != null || nativeJob != null)) reload() }
+    LaunchedEffect(jobRunning) { if (page == OpenCodeSettingsPage.SERVER && !jobRunning && (job != null || nativeJob != null)) reload() }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
@@ -386,7 +383,9 @@ fun OpenCodeSettingsScreen(
             AgentModeSetting(permissionModes,
                 mode, { openCodeModeLabel(it) }, { openCodeModeDescription(it) }, { backend.prefs.setPermissionMode(it) })
         }
-        OpenCodeSavedPermissionsPanel(backend, permissionDirectory)
+        androidx.compose.runtime.key(settingsRuntime.id, settingsRemote, settingsEndpoint, permissionDirectory) {
+            OpenCodeSavedPermissionsPanel(backend, permissionDirectory)
+        }
         if (agents.isNotEmpty()) {
         SectionTitle(stringResource(R.string.open_code_settings_screen_agent_for_new_chats))
         SettingsContentCard {
@@ -412,10 +411,10 @@ fun OpenCodeSettingsScreen(
                     fontWeight = FontWeight.SemiBold
                 )
             )
-            Text(
-                stringResource(R.string.open_code_settings_screen_build_makes_changes_plan_only_reads_and),
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)
-            )
+            agentList.firstOrNull { it.id == defaultAgent }?.description?.takeIf(String::isNotBlank)?.let { description ->
+                Text(description, style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            }
         }
         }
 
