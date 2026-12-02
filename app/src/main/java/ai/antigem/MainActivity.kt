@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.lifecycle.lifecycleScope
+import androidx.core.view.doOnPreDraw
 import kotlinx.coroutines.launch
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.ui.designsystem.DsMaterialHost
@@ -65,10 +66,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var serviceStartupJob: kotlinx.coroutines.Job? = null
+
     private fun startLocalServices() {
-        // Notification visibility is optional; foreground service startup has its own Android contract.
+        // Keep the foreground-service request on the activity lifecycle.
         runStartupStep("AntiGemService") { ai.antigem.data.service.AntiGemService.start(this) }
-        runStartupStep("LocalServerManager") { ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(this) }
+        if (serviceStartupJob?.isActive == true) return
+        serviceStartupJob = lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runStartupStep("LocalServerManager") {
+                ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(applicationContext)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,9 +95,13 @@ class MainActivity : ComponentActivity() {
         runStartupStep("IdeDaemonManager") { ai.antigem.data.daemon.IdeDaemonManager.init(this) }
         runStartupStep("LocalTerminalBridge") { ai.antigem.data.local.LocalTerminalBridge.instance.init(this) }
         // ExplorerPrefs initializes on demand in FileExplorer.
-        // temporary video / attachment / share copies left from earlier runs
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            runStartupStep("CacheJanitor") { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext, force = false) }
+        // Temporary-file maintenance does not compete with first-frame work.
+        window.decorView.doOnPreDraw { view ->
+            view.post {
+                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    runStartupStep("CacheJanitor") { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext) }
+                }
+            }
         }
         runStartupStep("resetTerminalLauncherOnce") { resetTerminalLauncherOnce() }
         runStartupStep("AndroidLocalBridgeServer") { ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this) }

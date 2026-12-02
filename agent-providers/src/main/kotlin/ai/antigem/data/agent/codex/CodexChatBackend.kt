@@ -881,8 +881,8 @@ class CodexChatBackend(
             running.removeAll { it !in active && it in listedIds }
             running.addAll(active.intersect(listedIds))
             localConversations.keys.removeAll(listedIds)
-            val normalComplete = res.obj().str("nextCursor").isNullOrBlank()
-            val archiveComplete = archived != null && archived.obj().str("nextCursor").isNullOrBlank()
+            val normalComplete = res.obj().str("nextCursor").let { it.isNullOrBlank() || it == "null" }
+            val archiveComplete = archived != null && archived.obj().str("nextCursor").let { it.isNullOrBlank() || it == "null" }
             val retained = lastServerList.filter { old ->
                 old.id !in listedIds && (!threadOnBinding(old.id, binding) ||
                     if (old.archived) !archiveComplete else !normalComplete)
@@ -3308,7 +3308,7 @@ class CodexChatBackend(
             "account/updated" -> {
                 if (controlsDefault(binding)) backendScope.launch { refreshAccount() }
                 val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id
-                if (id != null && binding != null && nativeRuntimeId(id) == binding.runtime.id) {
+                if (!controlsDefault(binding) && id != null && binding != null && nativeRuntimeId(id) == binding.runtime.id) {
                     backendScope.launch { refreshFocusedNativeAccount(id) }
                 }
             }

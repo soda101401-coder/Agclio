@@ -156,12 +156,10 @@ fun ChatScreen(
     /** The chat on screen is Antigravity's (its hub, bridge banners and sign-in apply). */
     val isAgyChat = !isAcpChat && !isPaseoChat && !isClaudeChat && !isOpenCodeChat && !isCodexChat
     val openCodeBackend = viewModel.openCodeBackend
-    val openCodePending by openCodeBackend.pendingPermissions.collectAsStateWithLifecycle()
+    val openCodePending = if (isOpenCodeChat) openCodeBackend.pendingPermissions.collectAsStateWithLifecycle().value else emptyList()
     val openCodeState by openCodeBackend.state.collectAsStateWithLifecycle()
     val openCodeStatus by openCodeBackend.status.collectAsStateWithLifecycle()
     val openCodeModelsError by openCodeBackend.chatModelsError.collectAsStateWithLifecycle()
-    val openCodeConnected by openCodeBackend.chatConnectedProviders.collectAsStateWithLifecycle()
-    val openCodeModelCount = openCodeBackend.chatAvailableModels.collectAsStateWithLifecycle().value.size
     var openOpenCodeSettings by remember { mutableStateOf(false) }
     // the OpenCode page Settings opens on (OpenCode CLI for the Install button, Providers from the model picker)
     var openCodeSettingsPage by remember { mutableStateOf<ai.antigem.ui.opencode.OpenCodeSettingsPage?>(null) }
@@ -171,7 +169,7 @@ fun ChatScreen(
         }
     }
     val codexBackend = viewModel.codexBackend
-    val codexPending by codexBackend.pendingApprovals.collectAsStateWithLifecycle()
+    val codexPending = if (isCodexChat) codexBackend.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
     val codexState by codexBackend.state.collectAsStateWithLifecycle()
     val codexStatus by codexBackend.status.collectAsStateWithLifecycle()
     val codexAccount by codexBackend.account.collectAsStateWithLifecycle()
@@ -229,9 +227,9 @@ fun ChatScreen(
     }
     val pickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = { agent -> viewModel.setNewChatAgent(agent) }
     val claudeBackend = viewModel.claudeBackend
-    val claudePending by claudeBackend.pendingPermissions.collectAsStateWithLifecycle()
+    val claudePending = if (isClaudeChat) claudeBackend.pendingPermissions.collectAsStateWithLifecycle().value else emptyList()
     val claudeStatus by viewModel.claudeAccount.status.collectAsStateWithLifecycle()
-    val claudeSlashCommands by claudeBackend.slashCommands.collectAsStateWithLifecycle()
+    val claudeSlashCommands = if (isClaudeChat) claudeBackend.slashCommands.collectAsStateWithLifecycle().value else emptyList()
     var showClaudeLogin by remember { mutableStateOf(false) }
     var claudeSettingsPage by remember { mutableStateOf<ai.antigem.ui.claude.ClaudeSettingsPage?>(null) }
     val claudeSettingsDeps = remember(viewModel) {
@@ -435,7 +433,7 @@ fun ChatScreen(
     val hasChosenAgents by viewModel.hasChosenAgents.collectAsStateWithLifecycle()
     val isApplyingAgents by viewModel.isApplyingAgents.collectAsStateWithLifecycle()
     val claudeStartup by claudeBackend.startupStatus.collectAsStateWithLifecycle()
-    val claudeModelList by claudeBackend.availableModels.collectAsStateWithLifecycle()
+    val claudeModelList = if (isClaudeChat) claudeBackend.availableModels.collectAsStateWithLifecycle().value else emptyList()
     val claudeModelsError by claudeBackend.modelsError.collectAsStateWithLifecycle()
     val claudeModelsRefreshing by claudeBackend.isRefreshingModels.collectAsStateWithLifecycle()
     var showClaudeUsage by remember { mutableStateOf(false) }
@@ -896,9 +894,9 @@ fun ChatScreen(
             ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = agySlashScope)
         }
     }
-    val codexSlashCommands by codexBackend.slashCommands.collectAsStateWithLifecycle()
-    val openCodeSlashCommands by openCodeBackend.slashCommands.collectAsStateWithLifecycle()
-    val paseoSlashCommands by viewModel.paseoBackend.slashCommands.collectAsStateWithLifecycle()
+    val codexSlashCommands = if (isCodexChat) codexBackend.slashCommands.collectAsStateWithLifecycle().value else emptyList()
+    val openCodeSlashCommands = if (isOpenCodeChat) openCodeBackend.slashCommands.collectAsStateWithLifecycle().value else emptyList()
+    val paseoSlashCommands = if (isPaseoChat) viewModel.paseoBackend.slashCommands.collectAsStateWithLifecycle().value else emptyList()
     // each agent's own list (what it really loads: the user's, the plugins' and the project's skills, its commands)
     val effectiveSlashCommands = when {
         isAcpChat -> backendControls?.takeIf { it.conversationId == currentConv?.id }?.commands.orEmpty().map { command ->
@@ -939,7 +937,7 @@ fun ChatScreen(
 
     // Granular block-level feed item expansion from pre-warmed background cache (0ms UI thread work)
     // model ids → display names for the "Switched to …" dividers (Claude: resolved ids; Antigravity: enum names)
-    val claudeModelInfos by claudeBackend.modelInfos.collectAsStateWithLifecycle()
+    val claudeModelInfos = if (isClaudeChat) claudeBackend.modelInfos.collectAsStateWithLifecycle().value else emptyList()
     val modelNameOf: (String) -> String = remember(isClaudeChat, claudeModelInfos, availableModels) {
         { id ->
             if (isClaudeChat) {
@@ -969,9 +967,18 @@ fun ChatScreen(
     )
     val feedItems by key(convKey) {
         produceState(emptyList<ChatFeedItem>()) {
+            val parser = ChatFeedCache.SessionParser()
+            var previousInput: FeedInput? = null
+            var previousFeed: List<ChatFeedItem> = emptyList()
             snapshotFlow { feedInputs }.conflate().collect { input ->
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    val items = ChatFeedCache.buildFeedItems(input.messages, input.model, dividers = true, modelName = input.names)
+                    val previous = previousInput
+                    val items = if (previous != null && previous.messages === input.messages &&
+                        previous.model == input.model && previous.names === input.names) previousFeed
+                    else ChatFeedCache.buildFeedItems(input.messages, input.model, dividers = true,
+                        modelName = input.names, parser = parser)
+                    previousInput = input
+                    previousFeed = items
                     val streamingReplies = input.messages.filter { it.isStreaming }.mapTo(HashSet()) { it.id }
                     applyDisplayPolicyAndFolding(
                         items = items,

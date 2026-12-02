@@ -282,42 +282,52 @@ object ChatFeedCache {
     private const val MAX_CACHE_ENTRIES = 240
 
     private val lock = Any()
-    private val lruCache = object : LinkedHashMap<String, List<ChatFeedItem>>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<ChatFeedItem>>?): Boolean =
+    private data class MessageKey(val conversationId: String, val id: String)
+    private data class CachedMessage(val message: ChatMessage, val items: List<ChatFeedItem>)
+    private fun keyOf(msg: ChatMessage) = MessageKey(msg.conversationId, msg.id)
+    private val lruCache = object : LinkedHashMap<MessageKey, CachedMessage>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<MessageKey, CachedMessage>?): Boolean =
             size > MAX_CACHE_ENTRIES
+    }
+
+    /** Current feed owns its parsed immutable messages for one conversation.
+     * A long history must not thrash the bounded cross-chat LRU on every delta.
+     */
+    class SessionParser {
+        private val items = HashMap<MessageKey, CachedMessage>()
+
+        internal fun retain(messages: List<ChatMessage>) {
+            val keys = messages.asSequence().filterNot { it.isStreaming }.map(::keyOf).toHashSet()
+            items.keys.retainAll(keys)
+        }
+
+        internal fun getOrParse(msg: ChatMessage): List<ChatFeedItem> {
+            val key = keyOf(msg)
+            items[key]?.takeIf { it.message === msg || it.message == msg }?.let { return it.items }
+            return ChatFeedCache.getOrParse(msg).also { items[key] = CachedMessage(msg, it) }
+        }
     }
     private val proseCache = object : LinkedHashMap<String, List<MarkdownBlock>>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<MarkdownBlock>>?): Boolean =
             size > 120
     }
 
-    private fun parseProse(markdown: String): List<MarkdownBlock> {
+    private fun parseProse(markdown: String, retain: Boolean): List<MarkdownBlock> {
         synchronized(lock) { proseCache[markdown]?.let { return it } }
         val parsed = parseMarkdownBlocks(markdown, emptyList())
         // Avoid retaining several large revisions of one growing stream.
-        if (markdown.length <= 32_768) synchronized(lock) { proseCache[markdown] = parsed }
+        if (retain && markdown.length <= 32_768) synchronized(lock) { proseCache[markdown] = parsed }
         return parsed
     }
 
     fun getOrParse(msg: ChatMessage): List<ChatFeedItem> {
-        val cacheKey = buildCacheKey(msg)
+        val cacheKey = keyOf(msg)
         synchronized(lock) {
-            lruCache[cacheKey]?.let { return it }
+            lruCache[cacheKey]?.takeIf { it.message === msg || it.message == msg }?.let { return it.items }
         }
-
         val msgItems = parseMessageItems(msg, isStreaming = false)
-
-        synchronized(lock) {
-            lruCache[cacheKey] = msgItems
-
-        }
+        synchronized(lock) { lruCache[cacheKey] = CachedMessage(msg, msgItems) }
         return msgItems
-    }
-
-    private fun buildCacheKey(msg: ChatMessage): String {
-        val structHash = if (msg.structuredBlocks.isNotEmpty()) msg.structuredBlocks.hashCode() else 0
-        val usageHash = msg.turnUsage?.hashCode() ?: msg.tokenUsage?.hashCode() ?: 0
-        return "${msg.conversationId}|${msg.id}|${msg.content.length}:${msg.content.hashCode()}|${msg.toolCalls.size}:${msg.toolCalls.hashCode()}|${msg.thoughtText?.hashCode() ?: 0}|$structHash|$usageHash|${msg.isSupplement}"
     }
 
     private fun parseMessageItems(msg: ChatMessage, isStreaming: Boolean): List<ChatFeedItem> {
@@ -378,7 +388,7 @@ object ChatFeedCache {
                 is StructuredBlock.Text -> {
                     val md = sb.markdown
                     if (md.isNotBlank()) {
-                        val parsed = parseProse(md)
+                        val parsed = parseProse(md, retain = !isStreaming || sb !== sorted.lastOrNull())
                         for (i in parsed.indices) {
                             out.add(
                                 ChatFeedItem.AssistantBlock(
@@ -557,13 +567,16 @@ object ChatFeedCache {
         messages: List<ChatMessage>,
         selectedModelId: String,
         dividers: Boolean = false,
-        modelName: (String) -> String = { it }
-    ): List<ChatFeedItem> = buildFeedItems(messages, selectedModelId, dividers, ::dayLabel, modelName)
+        modelName: (String) -> String = { it },
+        parser: SessionParser? = null
+    ): List<ChatFeedItem> = buildFeedItems(messages, selectedModelId, dividers, ::dayLabel, modelName, parser)
 
     internal fun buildFeedItems(
         messages: List<ChatMessage>, selectedModelId: String, dividers: Boolean,
-        formatDay: (Long) -> String, modelName: (String) -> String
+        formatDay: (Long) -> String, modelName: (String) -> String,
+        parser: SessionParser? = null
     ): List<ChatFeedItem> {
+        parser?.retain(messages)
         val result = ArrayList<ChatFeedItem>(messages.size * 3)
         val seenKeys = HashSet<String>()
 
@@ -602,7 +615,7 @@ object ChatFeedCache {
             // only the first reply after a prompt may put a divider before that prompt
             if (msg.role == MessageRole.ASSISTANT) promptStart = -1
             if (!msg.isStreaming) {
-                val parsed = getOrParse(msg)
+                val parsed = parser?.getOrParse(msg) ?: getOrParse(msg)
                 // A reply segment before an injected instruction is not a separate completed answer.
                 val nextIsSupplement = messages.getOrNull(index + 1)?.let { it.role == MessageRole.USER && it.isSupplement } == true
                 for (item in parsed) {
@@ -628,7 +641,7 @@ object ChatFeedCache {
     fun evictConversation(conversationId: String) {
         if (conversationId.isBlank()) return
         synchronized(lock) {
-            lruCache.keys.removeAll { it.startsWith("$conversationId|") }
+            lruCache.keys.removeAll { it.conversationId == conversationId }
         }
     }
 

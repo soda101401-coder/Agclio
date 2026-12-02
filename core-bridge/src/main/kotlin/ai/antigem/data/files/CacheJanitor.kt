@@ -21,6 +21,7 @@ object CacheJanitor {
     @Volatile private var lastRun = 0L
 
     /** Trims every temporary folder; calls closer than a minute apart are skipped unless [force]. */
+    @Synchronized
     fun trimAll(context: Context, force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && now - lastRun < MIN_INTERVAL_MS) return
