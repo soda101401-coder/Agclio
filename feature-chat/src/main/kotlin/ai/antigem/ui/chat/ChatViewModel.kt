@@ -685,6 +685,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     private fun restoreAttachmentsFor(conversationId: String?) {
         attachmentFocusVersion++
+        attachmentPreparations = 0
+        _isUploadingAttachment.value = false
         val restored = conversationId?.takeIf { it.isNotBlank() }?.let { _conversationAttachments.remove(it) }.orEmpty()
         _attachments.value = restored
     }
@@ -1019,6 +1021,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         }
         val origin = currentSendOrigin()
+        val focus = attachmentFocus()
         val pending = origin.attachmentIds.mapNotNull(uploadJobs::get)
         if (pending.isEmpty() && !_isUploadingAttachment.value) {
             val result = sendNow(content, paseoTurnBehavior, origin)
@@ -1027,9 +1030,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         viewModelScope.launch {
             _isUploadingAttachment.first { !it }
-            for (job in (pending + origin.attachmentIds.mapNotNull(uploadJobs::get)).distinct()) job.join()
+            if (attachmentFocus() == focus) {
+                for (job in (pending + origin.attachmentIds.mapNotNull(uploadJobs::get)).distinct()) job.join()
+            }
             val now = currentSendOrigin()
-            if (nativeTerminalOpen || !origin.snapshot().matchesDestination(now.snapshot())) {
+            if (attachmentFocus() != focus || nativeTerminalOpen || !origin.snapshot().matchesDestination(now.snapshot())) {
                 ai.antigem.ui.components.AppToastHelper.showToast(
                     "会话、运行环境、附件或终端状态已变化，已取消自动发送，请确认后重新发送。",
                     ai.antigem.ui.components.ChatToastType.INFO
@@ -1565,14 +1570,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         )
     }
 
-    private suspend fun prepareAttachments(block: suspend () -> Unit) {
+    private suspend fun prepareAttachments(focus: Pair<String?, Long>, block: suspend () -> Unit) {
+        if (attachmentFocus() != focus) return
         attachmentPreparations++
         _isUploadingAttachment.value = true
         try {
             block()
         } finally {
-            attachmentPreparations--
-            _isUploadingAttachment.value = attachmentPreparations > 0
+            if (attachmentFocusVersion == focus.second) {
+                attachmentPreparations--
+                _isUploadingAttachment.value = attachmentPreparations > 0
+            }
         }
     }
 
@@ -1599,7 +1607,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val appContext = context.applicationContext
         val focus = attachmentFocus()
         viewModelScope.launch {
-            prepareAttachments {
+            prepareAttachments(focus) {
                 for (uri in uris) {
                     if (attachmentFocus() != focus) break
                     addFromUri(uri, appContext, focus)
@@ -1747,7 +1755,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (files.isEmpty()) return
         val focus = attachmentFocus()
         viewModelScope.launch {
-            prepareAttachments {
+            prepareAttachments(focus) {
                 for (e in files) {
                     if (attachmentFocus() != focus) break
                     if (_attachments.value.any { it.reference && it.path == e.path }) continue
