@@ -27,6 +27,9 @@ object FileProbe {
         val name = path.trimEnd('/').substringAfterLast('/').ifBlank { path }
         val file = File(path)
         // readable here: the bridge runs on this phone, or the file is a copy downloaded into the app
+        if (runCatching { file.isDirectory && file.canRead() }.getOrDefault(false)) {
+            return@withContext Result.Folder(path)
+        }
         if (runCatching { file.isFile && file.canRead() }.getOrDefault(false)) {
             val textual = runCatching { looksLikeText(file) }.getOrElse { FileKinds.of(name).isTextual }
             return@withContext Result.Found(path, name, file.length(), textual, FileKinds.mimeOf(name), local = true)
