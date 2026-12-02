@@ -657,10 +657,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     return@launch
                 }
                 if (store.currentConversation.value?.id != origin) return@launch
-                saveCurrentAttachments()
+                val switching = origin != conversation.id
+                if (switching) saveCurrentAttachments()
                 detachOtherBackends()
                 store.currentConversation.value = conversation
-                restoreAttachmentsFor(conversation.id)
+                if (switching) restoreAttachmentsFor(conversation.id)
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) { agentUiHooks.onErrorMessage(failure.message ?: "ChatGPT connection failed") }
         }
@@ -669,9 +670,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun focusSiwcCurrent() {
         val conversation = siwcProvider.active.value?.currentConversation?.value ?: return
         if (store.currentConversation.value?.siwcAccountId != conversation.siwcAccountId) return
-        saveCurrentAttachments()
+        val switching = store.currentConversation.value?.id != conversation.id
+        if (switching) saveCurrentAttachments()
         store.currentConversation.value = conversation
-        restoreAttachmentsFor(conversation.id)
+        if (switching) restoreAttachmentsFor(conversation.id)
     }
 
     private fun detachOtherBackends(keep: AgentKind? = null) = backendRegistry.detachAllExcept(keep)
@@ -704,10 +706,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         nativeOnly: Boolean,
         provider: ai.antigem.data.agent.acp.AcpProvider? = if (nativeOnly) null else acpPrefs.provider(agent),
     ) {
+        if (provider != null) acpBackend.executionUnavailable()?.let { agentUiHooks.onErrorMessage(it); return }
         siwcNavigation?.cancel()
         saveCurrentAttachments()
         if (provider != null) {
-            acpBackend.executionUnavailable()?.let { agentUiHooks.onErrorMessage(it); return }
             val workspace = store.currentConversation.value?.workspaceUri?.takeIf { it.isNotBlank() }
                 ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path.orEmpty()
             detachOtherBackends()
@@ -837,8 +839,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     _attachments.value.forEach { discardAttachment(it) }
                     _attachments.value = emptyList()
                     val next = siwcProvider.active.value?.currentConversation?.value
-                    if (next != null && next.id != id) store.currentConversation.value = next
-                    else startNewChat(newChatAgent.value)
+                    if (next != null && next.id != id) {
+                        store.currentConversation.value = next
+                        restoreAttachmentsFor(next.id)
+                    } else startNewChat(newChatAgent.value)
                 }
             }
             return
@@ -1617,7 +1621,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
 
-    private fun newAttachmentId() = "att_${System.currentTimeMillis()}_${(0..999).random()}"
+    private fun newAttachmentId() = "att_${UUID.randomUUID()}"
 
     private suspend fun addFromUri(uri: android.net.Uri, context: android.content.Context, focus: Pair<String?, Long>) {
         var fileName = "attachment_${System.currentTimeMillis()}"
