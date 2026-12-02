@@ -47,7 +47,7 @@ data class SharedToolInventory(val active: String?, val releases: List<SharedToo
     val bytes: Long get() = releases.sumOf { it.bytes }
 }
 
-/** Same on-disk releases and active indexes as Go components.Store. */
+/** Shared component UI and Android environment integration for the native repository. */
 object SharedTools {
     private const val TARGET = "linux-arm64"
     private val segment = Regex("[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}")
@@ -65,38 +65,6 @@ object SharedTools {
         val target = File(store, "$componentId/$targetName")
         target.takeIf { it.canonicalFile == it.absoluteFile && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }
     }.getOrNull()
-
-    private fun targetDirectories(root: File, componentId: String, preferred: List<String>): List<File> = runCatching {
-        val store = File(checkNotNull(root.parentFile).canonicalFile, root.name)
-        val componentDir = File(store, componentId)
-        if (!Files.isDirectory(componentDir.toPath(), NOFOLLOW_LINKS) ||
-            componentDir.canonicalFile != componentDir.absoluteFile) return@runCatching emptyList()
-        val discovered = componentDir.listFiles().orEmpty()
-            .filter { segment.matches(it.name) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) && it.canonicalFile == it.absoluteFile }
-            .associateBy { it.name }
-        val ordered = LinkedHashMap<String, File>()
-        for (name in preferred) discovered[name]?.let { ordered[name] = it }
-        for ((name, dir) in discovered.entries.sortedBy { it.key }) ordered.putIfAbsent(name, dir)
-        ordered.values.toList()
-    }.getOrDefault(emptyList())
-
-    internal fun preferredTargetsFor(abi: String, libc: RuntimeLibc, allowGlibcLoader: Boolean = false): List<String> = when (abi) {
-        "arm64-v8a" -> when (libc) {
-            RuntimeLibc.GLIBC -> listOf("linux-arm64", "linux-arm64-glibc", "linux-arm64-musl")
-            RuntimeLibc.MUSL -> listOf("linux-arm64-musl", "linux-arm64")
-            RuntimeLibc.BIONIC -> if (allowGlibcLoader) {
-                listOf("android-arm64", "linux-arm64-musl", "linux-arm64", "linux-arm64-glibc")
-            } else {
-                listOf("android-arm64", "linux-arm64-musl", "linux-arm64")
-            }
-        }
-        "x86_64" -> when (libc) {
-            RuntimeLibc.GLIBC -> listOf("linux-x64", "linux-x64-glibc", "linux-x64-musl")
-            RuntimeLibc.MUSL -> listOf("linux-x64-musl", "linux-x64")
-            RuntimeLibc.BIONIC -> listOf("android-x64", "linux-x64-musl", "linux-x64")
-        }
-        else -> listOf(TARGET)
-    }
 
     private fun abiCompatible(elfAbi: String, requiredAbi: String?): Boolean =
         if (requiredAbi != null) elfAbi == requiredAbi
@@ -145,9 +113,7 @@ object SharedTools {
             entry.canonicalFile != entry.absoluteFile ||
             (if (sdkData) entry.length() == 0L else !entry.canExecute()) ||
             !Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() !in 64L..65L ||
-            !Regex("[a-f0-9]{64}").matches(marker.readText().trim()) ||
-            (target.parentFile?.name == "codex" && entryPath == "bin/codex" &&
-                !completeCodexPackage(release, version.takeUnless { it.startsWith("local-") }))) null else release
+            !Regex("[a-f0-9]{64}").matches(marker.readText().trim())) null else release
     }.getOrNull()
 
     private fun verifiedRelease(target: File, tool: SharedTool, version: String): File? =
@@ -170,60 +136,6 @@ object SharedTools {
         val version = activeVersion(target) ?: return@runCatching null
         verifiedRelease(target, tool, version)
     }.getOrNull()
-
-    // The component worker validates and publishes CLI releases before activating the version.
-    // Scans compatible target inventories under <store>/<id>/<target>/<version> without
-    // forcing every environment onto a single linux-arm64 active version.
-    private fun bindCli(
-        root: File,
-        id: String,
-        libc: RuntimeLibc,
-        abi: String? = Build.SUPPORTED_ABIS?.firstOrNull() ?: "arm64-v8a",
-        allowGlibcLoader: Boolean = false,
-    ): Mount? = runCatching {
-        val preferred = preferredTargetsFor(abi ?: "arm64-v8a", libc, allowGlibcLoader)
-        for (targetDir in targetDirectories(root, id, preferred)) {
-            val candidates = buildList {
-                activeVersion(targetDir)?.let(::add)
-                // If no active version for this target, fall back to verified installed releases.
-                if (isEmpty()) {
-                    targetDir.listFiles().orEmpty()
-                        .filter { segment.matches(it.name) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }
-                        .map { it.name }
-                        .sortedDescending()
-                        .forEach(::add)
-                }
-            }
-            for (version in candidates) {
-                val relative = if (id == "codex") {
-                    val legacy = File(targetDir, "$version/codex")
-                    if (!Files.exists(File(targetDir, "$version/bin/codex").toPath(), NOFOLLOW_LINKS) &&
-                        LegacyCodexComponent.isStaticArm64(legacy)) "codex" else "bin/codex"
-                } else id
-                val release = verifiedRelease(targetDir, version, relative) ?: continue
-                if (':' in release.path || '\n' in release.path) continue
-                val entry = File(release, relative)
-                val elf = RuntimeElf.read(entry) ?: continue
-                if (!abiCompatible(elf.abi, abi) || !libcCompatible(elf, libc, allowGlibcLoader)) continue
-                val guest = "/opt/agclio/cli/$id"
-                return@runCatching Mount(release.absolutePath, guest, if (relative == "bin/codex") "$guest/bin" else guest)
-            }
-        }
-        null
-    }.getOrNull()
-
-    internal fun portableCliVersion(context: Context, id: String): String? =
-        bindCli(root(context), id, RuntimeLibc.GLIBC)?.let { File(it.source).name }
-
-    internal fun portableCliBinary(
-        context: Context,
-        id: String,
-        libc: RuntimeLibc,
-        allowGlibcLoader: Boolean = false,
-    ): File? = bindCli(root(context), id, libc, allowGlibcLoader = allowGlibcLoader)?.let {
-        val relative = if (id == "codex" && it.pathEntry != it.guest) "bin/codex" else id
-        File(it.source, relative)
-    }
 
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
 
