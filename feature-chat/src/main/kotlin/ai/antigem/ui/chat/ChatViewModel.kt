@@ -301,10 +301,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     private val noQueued = MutableStateFlow<List<ai.antigem.domain.model.QueuedMessage>>(emptyList())
 
-    private fun agentOf(conversationId: String): AgentKind =
-        allConversations.value.find { it.id == conversationId }?.agent
-            ?: store.currentConversation.value?.takeIf { it.id == conversationId }?.agent
-            ?: AgentKind.AGY
+    private fun conversationFor(id: String): Conversation? =
+        backendRegistry.findConversation(id, store.currentConversation.value)
+
+    private fun requireConversation(id: String): Conversation? =
+        conversationFor(id) ?: run {
+            agentUiHooks.onErrorMessage("会话已不可用，请刷新会话列表。")
+            null
+        }
 
     fun setNewChatAgent(agent: AgentKind) {
         claudePrefs.setNewChatAgent(agent)
@@ -526,10 +530,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val isCurrentChatActivelyRunning = routed(agyBackend.isCurrentChatActivelyRunning, claudeBackend.isCurrentChatActivelyRunning, openCodeBackend.isCurrentChatActivelyRunning, codexBackend.isCurrentChatActivelyRunning, paseoBackend.isStreaming, siwc = siwcProvider.streaming, acpFallback = false, acp = { it.busy && !it.connecting })
     val isCurrentChatBackgroundActive = routed(agyBackend.isCurrentChatBackgroundActive, alwaysFalse, alwaysFalse, alwaysFalse, acpFallback = false, acp = { false })
     fun terminateInstance(conversationId: String) {
-        if (siwcProvider.owns(conversationId)) siwcProvider.stop(conversationId)
-        else if (backendRegistry.ownsAcp(conversationId)) acpBackend.cancel(conversationId)
-        else if (allConversations.value.any { it.id == conversationId && it.paseo }) paseoBackend.stopAgent(conversationId)
-        else agyBackend.terminateInstance(conversationId)
+        val conversation = conversationFor(conversationId)
+        if (conversation == null) {
+            // The AGY instance list also includes native work without a history row.
+            if (agyBackend.activeInstances.value.any { it.conversationId == conversationId })
+                agyBackend.terminateInstance(conversationId)
+            return
+        }
+        when (backendRegistry.ownerOf(conversation)) {
+            AgentBackendRegistry.Owner.SIWC -> siwcProvider.stop(conversationId)
+            AgentBackendRegistry.Owner.ACP -> acpBackend.cancel(conversationId)
+            AgentBackendRegistry.Owner.PASEO -> paseoBackend.stopAgent(conversationId)
+            AgentBackendRegistry.Owner.NATIVE -> if (conversation.agent == AgentKind.AGY)
+                agyBackend.terminateInstance(conversationId)
+        }
     }
     fun retryConnections() {
         if (isSiwcActive) { reconnectChatControls(); return }
@@ -744,39 +758,44 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return store.currentConversation.value?.paseo != true
     }
     fun selectConversation(id: String) {
-        val direct = allConversations.value.firstOrNull { it.id == id }?.siwcAccountId
-            ?: store.currentConversation.value?.takeIf { it.id == id }?.siwcAccountId
-        if (direct != null) { openSiwcChat(direct, id); return }
+        val target = requireConversation(id) ?: return
+        target.siwcAccountId?.let { openSiwcChat(it, id); return }
+        val owner = backendRegistry.ownerOf(target)
+        val acpConversation = if (owner == AgentBackendRegistry.Owner.ACP) {
+            acpBackend.sessions.value[id]?.transcript?.conversation ?: return
+        } else null
         siwcNavigation?.cancel()
         val switching = store.currentConversation.value?.id != id
         if (switching) saveCurrentAttachments()
-        if (backendRegistry.ownsAcp(id)) {
-            detachOtherBackends()
-            paseoBackend.detach()
-            store.currentConversation.value = acpBackend.sessions.value.getValue(id).transcript.conversation
-            acpBackend.ensureConnected(id)
-            if (switching) restoreAttachmentsFor(id)
-            return
+        when (owner) {
+            AgentBackendRegistry.Owner.ACP -> {
+                detachOtherBackends()
+                paseoBackend.detach()
+                store.currentConversation.value = acpConversation
+                acpBackend.ensureConnected(id)
+            }
+            AgentBackendRegistry.Owner.PASEO -> {
+                detachOtherBackends(keep = null)
+                paseoBackend.selectConversation(id)
+            }
+            AgentBackendRegistry.Owner.NATIVE -> {
+                detachOtherBackends(keep = target.agent)
+                backendOf(target.agent).selectConversation(id)
+            }
+            AgentBackendRegistry.Owner.SIWC -> return
         }
-        if (allConversations.value.any { it.id == id && it.paseo }) {
-            detachOtherBackends(keep = null)
-            paseoBackend.selectConversation(id)
-            if (switching) restoreAttachmentsFor(id)
-            return
-        }
-        val agent = agentOf(id)
-        detachOtherBackends(keep = agent)
-        backendOf(agent).selectConversation(id)
         if (switching) restoreAttachmentsFor(id)
     }
     fun startPersistentStream(conversationId: String) {
-        if (!backendRegistry.ownsAcp(conversationId) && agentOf(conversationId) == AgentKind.AGY &&
-            store.currentConversation.value?.takeIf { it.id == conversationId }?.paseo != true) {
+        val target = conversationFor(conversationId) ?: return
+        if (backendRegistry.ownerOf(target) == AgentBackendRegistry.Owner.NATIVE && target.agent == AgentKind.AGY) {
             agyBackend.startPersistentStream(conversationId)
         }
     }
     fun deleteConversation(id: String) {
-        if (siwcProvider.owns(id) || store.currentConversation.value?.let { it.id == id && it.siwcAccountId != null } == true) {
+        val target = requireConversation(id) ?: return
+        val owner = backendRegistry.ownerOf(target)
+        if (owner == AgentBackendRegistry.Owner.SIWC) {
             viewModelScope.launch {
                 if (!siwcProvider.delete(id)) {
                     agentUiHooks.onErrorMessage("ChatGPT: unable to delete this conversation.")
@@ -794,13 +813,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
             return
         }
-        if (allConversations.value.any { it.id == id && it.paseo }) {
+        if (owner == AgentBackendRegistry.Owner.PASEO) {
             ai.antigem.ui.components.AppToastHelper.showToast("Paseo 会话由 Daemon 保管；这里不删除其历史记录。", ai.antigem.ui.components.ChatToastType.INFO)
             return
         }
-        if (backendRegistry.ownsAcp(id)) {
+        if (owner == AgentBackendRegistry.Owner.ACP) {
             acpBackend.delete(id)
-        } else backendOf(agentOf(id)).deleteConversation(id)
+        } else backendOf(target.agent).deleteConversation(id)
         draftStore.clear(id)
         _conversationAttachments.remove(id)?.forEach { discardAttachment(it) }
         if (store.currentConversation.value?.id == id) {
@@ -816,21 +835,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         ai.antigem.data.memory.MemorySync.onChatDeleted(id)
     }
     fun forkConversation(id: String) {
-        if (siwcProvider.owns(id)) { agentUiHooks.onErrorMessage("ChatGPT: conversation fork is not supported."); return }
-        if (backendRegistry.ownsAcp(id)) {
+        val target = requireConversation(id) ?: return
+        val owner = backendRegistry.ownerOf(target)
+        if (owner == AgentBackendRegistry.Owner.SIWC) { agentUiHooks.onErrorMessage("ChatGPT: conversation fork is not supported."); return }
+        if (owner == AgentBackendRegistry.Owner.ACP) {
             if (!acpBackend.canFork(id)) agentUiHooks.onErrorMessage("当前 ACP 尚未开放可安全使用的原生分叉。")
             else acpBackend.fork(id) { created -> selectConversation(created) }
             return
         }
-        if (allConversations.value.any { it.id == id && it.paseo }) {
+        if (owner == AgentBackendRegistry.Owner.PASEO) {
             ai.antigem.ui.components.AppToastHelper.showToast("Paseo 会话暂不支持在本地分叉。", ai.antigem.ui.components.ChatToastType.INFO)
             return
         }
         saveCurrentAttachments()
-        val agent = agentOf(id)
-        detachOtherBackends(keep = agent)
+        detachOtherBackends(keep = target.agent)
         restoreAttachmentsFor(null)
-        backendOf(agent).forkConversation(id)
+        backendOf(target.agent).forkConversation(id)
     }
     fun draftProtocolChoices(agent: AgentKind) = buildList {
         add(ai.antigem.data.agent.AgentControlChoice("", "原生协议"))
@@ -1166,14 +1186,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     suspend fun loadPaseoMessages(conversationId: String): List<ChatMessage> = paseoBackend.loadMessages(conversationId)
 
     fun renameConversation(id: String, title: String) {
-        val isPaseo = allConversations.value.any { it.id == id && it.paseo }
-        backendRegistry.renameConversation(id, title, isPaseo, agentOf(id))
+        val target = requireConversation(id) ?: return
+        backendRegistry.renameConversation(target, title)
     }
 
     /** Archives / unarchives a chat, each agent the way it stores it (AGY annotations, OpenCode session, Claude bridge list). */
     fun setConversationArchived(id: String, archived: Boolean) {
-        val isPaseo = allConversations.value.any { it.id == id && it.paseo }
-        if (!backendRegistry.setArchived(id, archived, isPaseo, agentOf(id))) {
+        val target = requireConversation(id) ?: return
+        if (!backendRegistry.setArchived(target, archived)) {
             ai.antigem.ui.components.AppToastHelper.showToast("Paseo Daemon 不支持取消归档。", ai.antigem.ui.components.ChatToastType.INFO)
         }
     }

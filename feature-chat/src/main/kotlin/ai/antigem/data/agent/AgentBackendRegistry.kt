@@ -37,6 +37,21 @@ class AgentBackendRegistry(
         else -> null
     }
 
+    /** Look up the live owner catalogs, not the filtered/asynchronous sidebar projection. */
+    fun findConversation(id: String, focused: Conversation?): Conversation? {
+        focused?.takeIf { it.id == id }?.let { return it }
+        siwc.conversations.value.firstOrNull { it.id == id }?.let { return it }
+        siwc.active.value?.currentConversation?.value?.takeIf { it.id == id }?.let { return it }
+        acp.sessions.value[id]?.transcript?.conversation?.let { return it }
+        paseo.conversations.value.firstOrNull { it.id == id }?.let { return it }
+        for (backend in legacyBackends) {
+            backend.conversations.value.firstOrNull {
+                it.id == id && ownerOf(it) == Owner.NATIVE && it.agent == backend.kind
+            }?.let { return it }
+        }
+        return null
+    }
+
     fun nativeIndex(agent: AgentKind?): Int = legacyBackends.indexOf(backendOf(agent))
     fun selectModel(conversation: Conversation?, modelId: String) {
         when (ownerOf(conversation)) {
@@ -61,31 +76,29 @@ class AgentBackendRegistry(
         if (keep != null) paseo.detach()
     }
 
-    fun renameConversation(id: String, title: String, isPaseo: Boolean, agent: AgentKind) {
-        if (siwc.owns(id)) siwc.rename(id, title)
-        else if (ownsAcp(id)) acp.rename(id, title)
-        else if (isPaseo) paseo.rename(id, title)
-        else backendOf(agent).renameConversation(id, title)
+    fun renameConversation(conversation: Conversation, title: String) {
+        val id = conversation.id
+        when (ownerOf(conversation)) {
+            Owner.SIWC -> siwc.rename(id, title)
+            Owner.ACP -> acp.rename(id, title)
+            Owner.PASEO -> paseo.rename(id, title)
+            Owner.NATIVE -> backendOf(conversation.agent).renameConversation(id, title)
+        }
     }
 
-    fun setArchived(id: String, archived: Boolean, isPaseo: Boolean, agent: AgentKind): Boolean {
-        if (siwc.owns(id)) { siwc.archive(id, archived); return true }
-        if (ownsAcp(id)) {
-            acp.archive(id, archived)
-            return true
+    fun setArchived(conversation: Conversation, archived: Boolean): Boolean {
+        val id = conversation.id
+        when (ownerOf(conversation)) {
+            Owner.SIWC -> siwc.archive(id, archived)
+            Owner.ACP -> acp.archive(id, archived)
+            Owner.PASEO -> if (archived) paseo.archive(id) else return false
+            Owner.NATIVE -> backendOf(conversation.agent).setArchived(id, archived)
         }
-        if (isPaseo) {
-            if (archived) {
-                paseo.archive(id)
-                return true
-            }
-            return false
-        }
-        backendOf(agent).setArchived(id, archived)
         return true
     }
 
     fun stopStreaming(conversation: Conversation?) {
+        if (conversation == null) return
         when (ownerOf(conversation)) {
             Owner.SIWC -> conversation?.id?.let(siwc::stop)
             Owner.ACP -> conversation?.id?.let(acp::cancel)
