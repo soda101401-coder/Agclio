@@ -9,7 +9,6 @@ import ai.antigem.data.local.RustOpenCodeRuntime
 import android.content.Context
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.Proxy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -688,43 +687,19 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     suspend fun removeCredential(id: String, location: McpLocation? = null): Result<Unit> =
         api("DELETE", "/credential/${segment(id)}", location = location).map { }
 
-    /** Server mode: hands the 127.0.0.1 address a browser sign-in came back to over to the server (see the bridge). */
+    /** Deliver the browser callback to the same native service that issued the authorization. */
     suspend fun forwardOAuthCallback(callbackUrl: String, location: McpLocation? = null): Result<Unit> = runCatching {
-        if (location != null) checkLocation(location, requireRunning = true)
-        if (location?.native ?: usesRustRuntime()) {
-            withContext(Dispatchers.IO) {
-                checkNotNull(RustOpenCodeRuntime.activeConnection(nativeContext(), location?.runtimeId)) {
-                    "OpenCode 服务已停止，请重新开始登录。"
-                }
-                // The provider callback belongs to this device, not the legacy
-                // bridge. Accept only an explicit loopback OAuth callback.
-                val raw = callbackUrl.trim()
-                val uri = java.net.URI(raw)
-                val target = raw.toHttpUrlOrNull()
-                require(target != null && uri.scheme == "http" && uri.port in 1..65535 &&
-                    uri.rawUserInfo == null && target.host in setOf("127.0.0.1", "localhost", "::1") &&
-                    target.encodedPath.contains("callback", ignoreCase = true) &&
-                    (!target.queryParameter("code").isNullOrBlank() ||
-                        !target.queryParameter("state").isNullOrBlank())) {
-                    "请粘贴浏览器返回的完整本地登录回调地址。"
-                }
-                val request = Request.Builder().url(target.newBuilder().host("127.0.0.1")
-                    .fragment(null).build()).get().build()
-                val callbackClient = directClient.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
-                readCall(callbackClient.newCall(request)) { response ->
-                    check(response.code in 200..399) { "登录回调失败：HTTP ${response.code}" }
-                }
-            }
-            return@runCatching
-        }
+        val target = location ?: providerLocation()
+        checkLocation(target, requireRunning = true)
         val body = OpenCodeJson.encodeToString(JsonElement.serializer(), kotlinx.serialization.json.buildJsonObject {
             put("url", kotlinx.serialization.json.JsonPrimitive(callbackUrl))
         }).toRequestBody(jsonType)
-        val callbackEndpoint = location?.base?.let { "$it/api/opencode/oauth-callback" } ?: url("/oauth-callback")
-        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(callbackEndpoint).post(body).build(),
-            scopedNative = location?.native)).obj()
-        if (o.bool("success") != true) error(o.str("error") ?: "The server could not finish the sign-in")
-    }
+        val request = Request.Builder().url("${target.base}/api/opencode/oauth-callback").post(body).build()
+        val o = OpenCodeJson.parseToJsonElement(execute(request, binding = target.connection,
+            scopedNative = target.native)).obj()
+        checkLocation(target, requireRunning = true)
+        if (o.bool("success") != true) error(o.str("error") ?: "登录回调失败")
+    }.onFailure { if (it is CancellationException) throw it }
 
     /** Names of the MCP servers the app added (kept in the bridge's OpenCode config). */
     suspend fun mcpServers(): Result<Set<String>> = runCatching {
