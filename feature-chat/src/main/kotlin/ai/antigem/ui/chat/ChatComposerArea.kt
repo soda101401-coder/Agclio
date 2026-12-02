@@ -157,6 +157,7 @@ internal fun ChatComposerArea(
     onComposerWidthChanged: (Int) -> Unit,
     onAttachmentAnchorChanged: (IntRect) -> Unit,
     onTurnStatusChanged: (AgentRunSnapshot?, Boolean) -> Unit,
+    onDockedQuestionChanged: (String?) -> Unit,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
@@ -324,12 +325,16 @@ internal fun ChatComposerArea(
                         messages
                     )
                 }
+                val dockedQuestion = pendingQuestion?.takeIf {
+                    !isReadOnlyChat && acpQuestion == null && approvalItems.isEmpty()
+                }
+                SideEffect { onDockedQuestionChanged(dockedQuestion?.toolCall?.id) }
                 AnimatedVisibility(
-                    visible = pendingQuestion != null && acpQuestion == null && approvalItems.isEmpty(),
+                    visible = dockedQuestion != null,
                     enter = AppMotion.Transitions.expand(reducedMotion),
                     exit = AppMotion.Transitions.collapse(reducedMotion)
                 ) {
-                    pendingQuestion?.let { q ->
+                    dockedQuestion?.let { q ->
                         ai.antigem.ui.agents.AgentQuestionPanel(
                             question = q,
                             onSubmit = { responses, summary -> viewModel.submitUserChoices(q.toolCall, q.messageId, responses, summary) },

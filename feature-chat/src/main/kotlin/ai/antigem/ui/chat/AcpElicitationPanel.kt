@@ -75,41 +75,27 @@ internal fun AcpElicitationPanel(
                             else -> emptySet()
                         }
                         val multiple = field.type == "array"
-                        Column(if (multiple) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().selectableGroup()) {
+                        Column(if (multiple) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().selectableGroup(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             field.choices.forEach { choice ->
                                 val checked = choice.value in selected
-                                val interaction = if (multiple) {
-                                    Modifier.toggleable(value = checked, enabled = !submitted, role = Role.Checkbox,
-                                        onValueChange = { nextChecked ->
-                                            val next = if (nextChecked) selected + choice.value else selected - choice.value
-                                            values[field.id] = JsonArray(field.choices.filter { it.value in next }.map { JsonPrimitive(it.value) })
-                                        })
-                                } else {
-                                    Modifier.selectable(selected = checked, enabled = !submitted, role = Role.RadioButton,
-                                        onClick = { values[field.id] = JsonPrimitive(choice.value) })
-                                }
-                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(interaction).padding(horizontal = 8.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (multiple) DsCheckbox(checked = checked, enabled = !submitted, onCheckedChange = null)
-                                    else DsRadioButton(selected = checked, enabled = !submitted, onClick = null)
-                                    Column(Modifier.weight(1f)) {
-                                        Text(choice.title)
-                                        choice.description?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                                    }
+                                ai.antigem.ui.agents.QuestionOptionCard(choice.title, choice.description,
+                                    checked, multiple, enabled = !submitted) {
+                                    if (multiple) {
+                                        val next = if (checked) selected - choice.value else selected + choice.value
+                                        values[field.id] = JsonArray(field.choices.filter { it.value in next }.map { JsonPrimitive(it.value) })
+                                    } else values[field.id] = JsonPrimitive(choice.value)
                                 }
                             }
                         }
                     } else if (field.type == "boolean") {
-                        Column(Modifier.fillMaxWidth().selectableGroup()) {
+                        Column(Modifier.fillMaxWidth().selectableGroup(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(true, false).forEach { choice ->
                                 val selected = values[field.id] == JsonPrimitive(choice)
-                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                    .selectable(selected = selected, enabled = !submitted, role = Role.RadioButton,
-                                        onClick = { values[field.id] = JsonPrimitive(choice) })
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    DsRadioButton(selected = selected, enabled = !submitted, onClick = null)
-                                    Text(if (choice) "是" else "否")
+                                ai.antigem.ui.agents.QuestionOptionCard(if (choice) "是" else "否",
+                                    null, selected, false, enabled = !submitted) {
+                                    values[field.id] = JsonPrimitive(choice)
                                 }
                             }
                         }

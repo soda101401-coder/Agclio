@@ -185,7 +185,9 @@ internal data class ChatTimelineUiState(
     val showWorkingRow: Boolean,
     val scrollDirection: ScrollDirection,
     val backgroundTaskCount: Int? = null,
-    val visibleRunSnapshot: ai.antigem.domain.model.AgentRunSnapshot? = null
+    val visibleRunSnapshot: ai.antigem.domain.model.AgentRunSnapshot? = null,
+    val dockedQuestionId: String? = null,
+    val showToolResults: Boolean = true
 )
 
 @Stable
@@ -384,7 +386,8 @@ internal fun ChatTimeline(
                         CompositionLocalProvider(
                             ai.antigem.ui.components.LocalChatInlineAccent provides inlineAccentColor,
                             androidx.compose.ui.platform.LocalDensity provides customDensity,
-                            ai.antigem.ui.components.LocalQuestionPanelActive provides true,
+                            ai.antigem.ui.components.LocalDockedQuestionId provides state.dockedQuestionId,
+                            ai.antigem.ui.components.LocalQuestionInteractionEnabled provides !isReadOnlyChat,
                             ai.antigem.ui.components.LocalChatWebViewCache provides chatWebViewCache,
                             ai.antigem.ui.components.LocalAgentQuoteHandler provides if (isReadOnlyChat) null else callbacks.onQuote
                         ) {
@@ -511,11 +514,12 @@ internal fun ChatTimeline(
                                                         val child = nativeAcp?.takeIf { it.transcript.conversation.id == state.currentConv?.id }
                                                             ?.nativeChildren?.firstOrNull { it.sessionId == sb.childConversationId }
                                                         val live = child?.toActivity()
-                                                        val display = if (!acp) sb else sb.copy(
-                                                            status = live?.status ?: ai.antigem.domain.model.ExecutionState.UNKNOWN,
-                                                            role = live?.role ?: sb.role,
-                                                            agentType = live?.agentType ?: "实时活动未知",
-                                                            resultSummary = live?.resultSummary ?: sb.resultSummary)
+                                                        val display = if (!acp || sb.status.isTerminal || live == null) sb else sb.copy(
+                                                            status = live.status,
+                                                            role = live.role.ifBlank { sb.role },
+                                                            agentType = live.agentType.ifBlank { sb.agentType },
+                                                            resultSummary = if (state.showToolResults)
+                                                                live.resultSummary.ifBlank { sb.resultSummary } else sb.resultSummary)
                                                         ai.antigem.ui.components.SubagentActivityCard(
                                                             block = display,
                                                             onOpenChild = when {

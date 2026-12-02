@@ -17,8 +17,9 @@ import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.*
 import ai.antigem.theme.QuotaGreen
 
-/** True where the chat shows unanswered questions in the docked question panel; the card then stays compact. */
-val LocalQuestionPanelActive = staticCompositionLocalOf { false }
+/** Only the question actually hosted by the composer is represented by an inline status row. */
+val LocalDockedQuestionId = staticCompositionLocalOf<String?> { null }
+val LocalQuestionInteractionEnabled = staticCompositionLocalOf { true }
 
 @Composable
 fun ChoiceQuestionnaireCard(
@@ -72,7 +73,7 @@ fun ChoiceQuestionnaireCard(
         }
         return
     }
-    if (LocalQuestionPanelActive.current || state.isTerminal || state == ExecutionState.RUNNING) {
+    if (LocalDockedQuestionId.current == toolCall.id || !LocalQuestionInteractionEnabled.current || state.isTerminal || state == ExecutionState.RUNNING) {
         QuestionPanelStatusRow(toolCall, questionnaire, modifier)
         return
     }

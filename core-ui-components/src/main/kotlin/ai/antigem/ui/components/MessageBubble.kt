@@ -700,51 +700,7 @@ fun ModelTypingIndicator(
     modelId: String,
     modifier: Modifier = Modifier
 ) {
-    var phraseIndex by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(Unit) {
-        phraseIndex = (0 until WAITING_PHRASES.size).random()
-        while (true) {
-            delay(3500L)
-            phraseIndex = (phraseIndex + 1) % WAITING_PHRASES.size
-        }
-    }
-
-    val phrase = WAITING_PHRASES.getOrElse(phraseIndex) { WAITING_PHRASES[0] }
-
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            WaitingDotsText(phrase = phrase)
-        }
-    }
-}
-
-@Composable
-private fun WaitingDotsText(phrase: String) {
-    val dots by produceState(initialValue = ".") {
-        var count = 1
-        while (true) {
-            delay(500L)
-            count = (count % 3) + 1
-            value = ".".repeat(count)
-        }
-    }
-
-    Text(
-        text = "$phrase$dots",
-        fontSize = 12.5.sp,
-        fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        letterSpacing = 0.2.sp
-    )
+    AgentWorkingSpinner(modifier = modifier)
 }
 
 fun formatDuration(durationMs: Long): String {
@@ -766,51 +722,16 @@ fun ContextSummaryCheckpointBanner(
     summaryText: String,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember { mutableStateOf(false) }
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { expanded = !expanded },
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.35f))
+    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    var expanded by remember(summaryText, detailed) { mutableStateOf(detailed) }
+    AgentExecutionGroup(
+        title = stringResource(R.string.message_bubble_context_compacted_history_summarized),
+        expanded = expanded, onToggle = { expanded = !expanded },
+        modifier = modifier, compact = true,
+        leading = { Icon(DsRoundedIcons.Context, null, tint = agentThinkingForeground(), modifier = Modifier.size(16.dp)) }
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.message_bubble_context_compacted_history_summarized),
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AppColors.primary,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = if (expanded) stringResource(R.string.message_bubble_hide) else stringResource(R.string.message_bubble_show_details),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                )
-            }
-
-            if (expanded) {
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-                Spacer(modifier = Modifier.height(8.dp))
-                SelectionContainer {
-                    Text(
-                        text = summaryText,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                    )
-                }
-            }
+        SelectionContainer {
+            Text(summaryText, style = AntiGemDesign.typography.rowSubtitle)
         }
     }
 }

@@ -835,6 +835,7 @@ fun ChatScreen(
     }
     var visibleRunSnapshot by remember(currentConv?.id) { mutableStateOf<ai.antigem.domain.model.AgentRunSnapshot?>(null) }
     var statusInWorkspace by remember(currentConv?.id) { mutableStateOf(false) }
+    var dockedQuestionId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
     var floatingStatusHeight by remember { mutableIntStateOf(0) }
     var pendingMessageAction by remember { mutableStateOf<PendingMessageAction?>(null) }
     // Project checkpoints: the open chat's restore points, the "go back" sheet, and the one-time "track this project?"
@@ -1543,6 +1544,8 @@ fun ChatScreen(
         showWorkingRow = showWorkingRow,
         scrollDirection = scrollDirection,
         visibleRunSnapshot = visibleRunSnapshot,
+        dockedQuestionId = dockedQuestionId,
+        showToolResults = chatDisplayPolicy.showToolResults,
         backgroundTaskCount = activeRunState.takeIf { it.conversationId == currentConv?.id }?.backgroundTaskCount
     )
     val timelineCallbacks = ChatTimelineCallbacks(
@@ -1852,6 +1855,7 @@ fun ChatScreen(
                     composerWidthPx = composerWidthPx,
                     onComposerWidthChanged = { composerWidthPx = it },
                     onAttachmentAnchorChanged = { attachmentAnchor = it },
+                    onDockedQuestionChanged = { dockedQuestionId = it },
                     onTurnStatusChanged = { snapshot, inWorkspace ->
                         visibleRunSnapshot = snapshot
                         statusInWorkspace = inWorkspace

@@ -249,7 +249,7 @@ internal fun QuestionnaireRequestPanel(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     q.options.forEach { opt ->
                         val isOn = opt.id in selected[q.id].orEmpty()
-                        OptionCard(opt.label, opt.description, isOn, q.isMultiSelect, enabled = !submitted) {
+                        QuestionOptionCard(opt.label, opt.description, isOn, q.isMultiSelect, enabled = !submitted) {
                             val cur = selected[q.id].orEmpty()
                             if (q.isMultiSelect) {
                                 selected[q.id] = if (isOn) cur - opt.id else cur + opt.id
@@ -261,7 +261,7 @@ internal fun QuestionnaireRequestPanel(
                     }
                     if (q.allowCustomAnswer) {
                         val isOn = otherOn[q.id] == true
-                        OptionCard(stringResource(R.string.choice_questionnaire_card_other), null, isOn, q.isMultiSelect, enabled = !submitted) {
+                        QuestionOptionCard(stringResource(R.string.choice_questionnaire_card_other), null, isOn, q.isMultiSelect, enabled = !submitted) {
                             otherOn[q.id] = !isOn
                             if (!q.isMultiSelect && !isOn) selected[q.id] = emptySet()
                         }
@@ -282,7 +282,7 @@ internal fun QuestionnaireRequestPanel(
 }
 
 @Composable
-private fun OptionCard(label: String, description: String?, selected: Boolean, multi: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+fun QuestionOptionCard(label: String, description: String?, selected: Boolean, multi: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(AntiGemDesign.radii.md)
     Surface(
         onClick = onClick,
