@@ -223,11 +223,27 @@ pub(super) struct CliRelease {
     pub version: String,
 }
 
+// Inventory and selection use the same package inspection. Do not advertise
+// incomplete standalone Codex bundles or omit the supported legacy static release.
+fn inspect_cli_release(directory: &Path, tool: &str, version: &str) -> Option<(PathBuf, super::extract::CliElf)> {
+    let mut entry = entrypoint_for(tool);
+    let legacy_codex = tool == "codex" && !directory.join(&entry).exists();
+    if legacy_codex { entry = PathBuf::from("codex"); }
+    let binary = directory.join(&entry);
+    if binary.canonicalize().ok().as_ref() != Some(&binary) { return None; }
+    let elf = super::extract::read_cli_elf(&binary).ok()?;
+    if legacy_codex && (elf.machine != 183 || elf.interpreter.is_some()) { return None; }
+    if tool == "codex" && !legacy_codex {
+        super::sources::require_codex_package(directory,
+            (!version.starts_with("local-")).then_some(version), elf.codex_target()).ok()?;
+    }
+    Some((entry, elf))
+}
+
 impl Store {
     /// Select retained releases using the requesting environment's actual ABI
     /// and loader, not the repository's globally active version alone.
     pub(super) fn resolve_cli_release(&self, tool: &str, query: &CliReleaseQuery) -> io::Result<Option<CliRelease>> {
-        use super::extract::read_cli_elf;
         let root = self.root.parent().ok_or_else(|| io::Error::other("Missing component parent"))?.canonicalize()?
             .join(self.root.file_name().ok_or_else(|| io::Error::other("Missing component root"))?);
         checked_dir(&root)?;
@@ -264,19 +280,8 @@ impl Store {
                 if !is_valid_segment(&version) { continue; }
                 let directory = target_dir.join(&version);
                 if !fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) || checked_marker(&directory).is_err() { continue; }
-                let mut entry = entrypoint_for(tool);
-                let legacy_codex = tool == "codex" && !directory.join(&entry).exists();
-                if legacy_codex { entry = PathBuf::from("codex"); }
-                let binary = directory.join(&entry);
-                if binary.canonicalize().ok().as_ref() != Some(&binary) { continue; }
-                let Ok(elf) = read_cli_elf(&binary) else { continue; };
-                if legacy_codex && (elf.machine != 183 || elf.interpreter.is_some()) { continue; }
+                let Some((entry, elf)) = inspect_cli_release(&directory, tool, &version) else { continue; };
                 if !elf.compatible(&query.abi, &query.libc, query.allow_glibc_loader) { continue; }
-                if tool == "codex" && !legacy_codex &&
-                    super::sources::require_codex_package(&directory,
-                        (!version.starts_with("local-")).then_some(version.as_str()), elf.codex_target()).is_err() {
-                    continue;
-                }
                 return Ok(Some(CliRelease { directory, entry, version }));
             }
         }
@@ -555,12 +560,12 @@ impl Store {
         if !meta.file_type().is_dir() {
             return false;
         }
-        let ep = release.join(entrypoint_for(tool));
-        if require_component(tool, &ep).is_err() {
-            return false;
-        }
         if checked_marker(&release).is_err() { return false; }
-        true
+        if is_cli_tool(tool) {
+            let Ok(directory) = release.canonicalize() else { return false; };
+            return inspect_cli_release(&directory, tool, version).is_some();
+        }
+        require_component(tool, &release.join(entrypoint_for(tool))).is_ok()
     }
 
     fn cache_bytes_for(&self, tool: &str) -> u64 {
@@ -613,4 +618,42 @@ pub fn logical_dir_bytes(dir: &Path) -> u64 {
         }
     }
     total
+}
+
+
+#[cfg(test)]
+mod cli_inventory_tests {
+    use super::*;
+
+    #[test]
+    fn inventory_and_resolution_agree_on_legacy_and_incomplete_codex() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::new(temp.path().canonicalize().unwrap());
+        let target = store.root.join("codex").join(TOOL_TARGET);
+        let mut elf = [0u8; 64];
+        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        elf[16..18].copy_from_slice(&3u16.to_le_bytes());
+        elf[18..20].copy_from_slice(&183u16.to_le_bytes());
+        elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+        for (version, entry) in [("1.0.0", "codex"), ("2.0.0", "bin/codex")] {
+            let release = target.join(version);
+            let bin = release.join(entry);
+            fs::create_dir_all(bin.parent().unwrap()).unwrap();
+            fs::write(&bin, elf).unwrap();
+            fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::write(release.join(".agclio-source-sha256"), format!("{}\n", "a".repeat(64))).unwrap();
+        }
+        fs::write(target.join("active"), "2.0.0\n").unwrap();
+        let inventory = store.inventory_target("codex", TOOL_TARGET);
+        assert_eq!(inventory.releases.len(), 1);
+        assert_eq!(inventory.releases[0].version, "1.0.0");
+        assert!(inventory.active.is_none());
+        let query = CliReleaseQuery {
+            abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false,
+            preferred_targets: vec![TOOL_TARGET.into()], version: None,
+        };
+        let release = store.resolve_cli_release("codex", &query).unwrap().unwrap();
+        assert_eq!(release.version, "1.0.0");
+        assert_eq!(release.entry, PathBuf::from("codex"));
+    }
 }
