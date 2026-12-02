@@ -671,21 +671,31 @@ async fn events(State(host): State<Host>, Path(id): Path<String>, Query(req): Qu
     let Some(instance) = host.instance(&id,req.generation).await else {
         return fail(StatusCode::CONFLICT,"Claude generation changed");
     };
-    let s = instance.stream.lock().await;
-    let snapshot = s.snapshot(instance.generation,*instance.reaped.borrow());
-    if req.since < s.first() || req.since > s.next {
-        return response(StatusCode::CONFLICT,json!({"success":false,"replayGap":true,"state":snapshot}));
-    }
-    let mut bytes = 0;
-    let mut next = req.since;
-    let mut frames = Vec::new();
-    for (seq,size,v) in s.replay.iter().filter(|e| e.0 >= req.since) {
-        if !frames.is_empty() && (bytes + size > 4 * 1024 * 1024 || frames.len() >= 128) { break; }
-        frames.push(json!({"seq":seq,"line":v.as_ref()}));
-        bytes += size;
-        next = seq + 1;
-    }
-    response(StatusCode::OK,json!({"success":true,"state":snapshot,"events":frames,"cursor":next}))
+    let (snapshot, frames, next) = {
+        let s = instance.stream.lock().await;
+        let snapshot = s.snapshot(instance.generation,*instance.reaped.borrow());
+        if req.since < s.first() || req.since > s.next {
+            return response(StatusCode::CONFLICT,json!({"success":false,"replayGap":true,"state":snapshot}));
+        }
+        let mut bytes = 0;
+        let mut next = req.since;
+        let mut frames = Vec::new();
+        for (seq,size,v) in s.replay.iter().filter(|e| e.0 >= req.since) {
+            if !frames.is_empty() && (bytes + size > 4 * 1024 * 1024 || frames.len() >= 128) { break; }
+            frames.push((*seq, v.clone()));
+            bytes += size;
+            next = seq + 1;
+        }
+        (snapshot, frames, next)
+    };
+    // Hold only shared frame references while constructing the HTTP payload.
+    // Serialize outside the stream lock so new native output can keep arriving.
+    #[derive(serde::Serialize)]
+    struct ReplayFrame<'a> { seq: u64, line: &'a Value }
+    #[derive(serde::Serialize)]
+    struct ReplayResponse<'a> { success: bool, state: Value, events: Vec<ReplayFrame<'a>>, cursor: u64 }
+    let events = frames.iter().map(|(seq, v)| ReplayFrame { seq: *seq, line: v.as_ref() }).collect();
+    Json(ReplayResponse { success: true, state: snapshot, events, cursor: next }).into_response()
 }
 async fn restart(State(host): State<Host>, Path(id): Path<String>, Json(req): Json<Generation>) -> Response {
     let Some(instance) = host.instance(&id,req.generation).await else {

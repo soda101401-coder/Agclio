@@ -137,6 +137,9 @@ fn commit(root:&Path,changes:Vec<Change>)->Result<()> {
         if !allowed(&c.path) || !seen.insert(&c.path) {return Err(invalid("duplicate or invalid transaction target"));}
         if read(root,&c.path)?!=c.before {return Err(invalid("persistence changed during operation"));}
     }
+    // An unchanged transaction needs no durable journal or fsync. Keep the
+    // same preflight above, including checks for external edits.
+    if changes.iter().all(|c| c.before == c.after) { return Ok(()); }
     write(root,JOURNAL,Some(&serde_json::to_string(&changes).map_err(io::Error::other)?))?;
     recover(root)
 }

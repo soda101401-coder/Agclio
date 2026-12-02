@@ -1,6 +1,6 @@
 use axum::{
     extract::{
-        ws::{Message, WebSocket, WebSocketUpgrade},
+        ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade},
         State,
     },
     response::IntoResponse,
@@ -11,7 +11,7 @@ use tokio::sync::broadcast;
 
 #[derive(Clone)]
 pub struct WsHub {
-    tx: broadcast::Sender<String>,
+    tx: broadcast::Sender<Utf8Bytes>,
 }
 
 impl WsHub {
@@ -21,8 +21,9 @@ impl WsHub {
     }
 
     pub fn broadcast(&self, event: &Value) {
+        if self.tx.receiver_count() == 0 { return; }
         if let Ok(text) = serde_json::to_string(event) {
-            let _ = self.tx.send(text);
+            let _ = self.tx.send(text.into());
         }
     }
 }
@@ -45,7 +46,7 @@ async fn handle_socket(hub: WsHub, socket: WebSocket) {
 
     let mut send_task = tokio::spawn(async move {
         while let Ok(msg) = rx.recv().await {
-            if sender.send(Message::Text(msg.into())).await.is_err() {
+            if sender.send(Message::Text(msg)).await.is_err() {
                 break;
             }
         }

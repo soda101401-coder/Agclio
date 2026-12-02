@@ -3,7 +3,7 @@ use crate::codex_turn_meta::RolloutPaths;
 use axum::{
     body::Bytes,
     extract::{
-        ws::{Message, WebSocketUpgrade},
+        ws::{Message, Utf8Bytes, WebSocketUpgrade},
         DefaultBodyLimit, Path, Query,
     },
     http::StatusCode,
@@ -44,7 +44,7 @@ fn next_generation() -> u64 {
 pub(crate) struct Codex {
     inner: Arc<Mutex<Session>>,
     writer: Arc<Mutex<Option<ChildStdin>>>,
-    events: broadcast::Sender<Arc<str>>,
+    events: broadcast::Sender<Utf8Bytes>,
     binary: Arc<str>,
     rollout: Option<RolloutPaths>,
     generation: u64,
@@ -61,7 +61,7 @@ struct Session {
     exit_reason: Option<&'static str>,
     next_id: u64,
     next_seq: u64,
-    events: VecDeque<(u64, Arc<str>)>,
+    events: VecDeque<(u64, Utf8Bytes)>,
     event_bytes: usize,
     calls: BTreeMap<u64, oneshot::Sender<Value>>,
     pending: BTreeMap<String, (Value, Value)>,
@@ -568,7 +568,7 @@ impl Codex {
             if let Some(id) = thread_id(&value["params"]) { session.subscribed.remove(id); }
         }
         session.next_seq += 1;
-        let frame: Arc<str> = frame.to_string().into();
+        let frame: Utf8Bytes = frame.to_string().into();
         session.event_bytes += frame.len();
         session.events.push_back((seq, frame.clone()));
         while session.events.len() > 128 || session.event_bytes > EVENT_BYTES {
@@ -579,7 +579,7 @@ impl Codex {
         let _ = self.events.send(frame);
     }
 
-    fn state_frame(&self, state: &Session, event: &str, error: Option<&str>) -> Arc<str> {
+    fn state_frame(&self, state: &Session, event: &str, error: Option<&str>) -> Utf8Bytes {
         json!({"type": "bridge_state", "event": event, "error": error, "state": {
             "running": state.running, "generation": self.generation, "next_seq": state.next_seq,
             "buffer_start": state.buffer_start(),
@@ -771,7 +771,7 @@ async fn websocket(
             (live, frames)
         };
         for frame in frames {
-            if !matches!(timeout(EVENT_SEND_TIMEOUT, socket.send(Message::Text(frame.as_ref().into()))).await, Ok(Ok(()))) { return; }
+            if !matches!(timeout(EVENT_SEND_TIMEOUT, socket.send(Message::Text(frame))).await, Ok(Ok(()))) { return; }
         }
         if !codex.inner.lock().await.running { return; }
         loop {
@@ -782,7 +782,7 @@ async fn websocket(
                 },
                 frame = live.recv() => {
                     let Ok(frame) = frame else { return; };
-                    if !matches!(timeout(EVENT_SEND_TIMEOUT, socket.send(Message::Text(frame.as_ref().into()))).await, Ok(Ok(()))) { return; }
+                    if !matches!(timeout(EVENT_SEND_TIMEOUT, socket.send(Message::Text(frame))).await, Ok(Ok(()))) { return; }
                     if !codex.inner.lock().await.running { return; }
                 }
             }
@@ -815,8 +815,8 @@ mod subscription_tests {
         state.next_seq = 5;
         assert!(!state.can_replay(4));
         assert!(state.can_replay(5));
-        state.events.push_back((3, Arc::<str>::from("three")));
-        state.events.push_back((4, Arc::<str>::from("four")));
+        state.events.push_back((3, Utf8Bytes::from_static("three")));
+        state.events.push_back((4, Utf8Bytes::from_static("four")));
         assert!(!state.can_replay(2));
         assert!(state.can_replay(3));
         assert!(state.can_replay(5));
