@@ -263,11 +263,11 @@ fun MarkdownBlockView(
             FormattedInlineText(
                 text = block.text,
                 style = TextStyle(
-                    fontSize = fontSize,
+                    fontSize = fontSize * (chatStyle?.headingScale ?: 1f),
                     fontWeight = FontWeight.Bold,
                     color = if (block.level <= 3) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                 ),
-                modifier = modifier.padding(top = topPad, bottom = bottomPad)
+                modifier = modifier.padding(top = topPad + (chatStyle?.headingGap ?: 0.dp), bottom = bottomPad)
             )
         }
         is MarkdownBlock.Bullet -> {
@@ -1892,6 +1892,10 @@ fun MarkdownTableView(
     val t0 = System.nanoTime()
     val isDark = isAppInDarkTheme()
     val density = LocalDensity.current
+    val style = LocalChatVisualStyle.current.tokens()
+    val grid = style?.technicalGrid ?: true
+    val cellPadding = style?.tableCellPadding ?: 7.dp
+    val gridWidth = if (grid) 1.dp else 0.dp
 
     val numCols = maxOf(
         table.headers.size,
@@ -1952,10 +1956,10 @@ fun MarkdownTableView(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
             .border(
-                BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
-                RoundedCornerShape(10.dp)
+                BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = if (grid) 0.18f else 0.08f)),
+                RoundedCornerShape(AntiGemDesign.radii.sm)
             )
     ) {
         val availableWidthDp = maxWidth.value
@@ -1963,7 +1967,7 @@ fun MarkdownTableView(
                 maxWidth != androidx.compose.ui.unit.Dp.Unspecified &&
                 availableWidthDp > 0f
         val totalNaturalWidth = colNaturalWidths.sum()
-        val dividerTotalWidth = ((numCols - 1).coerceAtLeast(0) * 1f)
+        val dividerTotalWidth = ((numCols - 1).coerceAtLeast(0) * gridWidth.value)
         val netAvailableWidth = (availableWidthDp - dividerTotalWidth).coerceAtLeast(0f)
 
         // Scale widths to fill available space if it fits comfortably without wrapping too small,
@@ -1981,13 +1985,13 @@ fun MarkdownTableView(
             }
         }
 
-        val tableTotalWidth = remember(finalWidths, numCols) {
-            finalWidths.fold(0.dp) { acc, dp -> acc + dp } + (numCols - 1).coerceAtLeast(0).dp
+        val tableTotalWidth = remember(finalWidths, numCols, gridWidth) {
+            finalWidths.fold(0.dp) { acc, dp -> acc + dp } + gridWidth * (numCols - 1).coerceAtLeast(0).toFloat()
         }
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (style == ChatStyle.MINIMAL) 0f else 0.14f)
         ) {
             val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
 
@@ -2001,10 +2005,10 @@ fun MarkdownTableView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = style?.tableHeaderFill ?: 0.75f))
                 ) {
                     cachedHeaders.forEachIndexed { colIdx, headerResult ->
-                        if (colIdx > 0) {
+                        if (grid && colIdx > 0) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxHeight()
@@ -2025,7 +2029,7 @@ fun MarkdownTableView(
                             modifier = Modifier
                                 .width(colWidth)
                                 .fillMaxHeight()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = cellPadding),
                             contentAlignment = Alignment.TopStart
                         ) {
                             Text(
@@ -2053,11 +2057,11 @@ fun MarkdownTableView(
                             .height(IntrinsicSize.Min)
                             .background(
                                 if (rowIdx % 2 == 0) Color.Transparent
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.15f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = style?.tableStripe ?: 0.15f)
                             )
                     ) {
                         rowCells.forEachIndexed { colIdx, cellResult ->
-                            if (colIdx > 0) {
+                            if (grid && colIdx > 0) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxHeight()
@@ -2078,7 +2082,7 @@ fun MarkdownTableView(
                                 modifier = Modifier
                                     .width(colWidth)
                                     .fillMaxHeight()
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    .padding(horizontal = 12.dp, vertical = cellPadding),
                                 contentAlignment = Alignment.TopStart
                             ) {
                                 Text(

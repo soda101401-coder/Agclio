@@ -362,8 +362,7 @@ private fun AppearanceSubScreen(
                     val options = listOf(
                         ChatVisualStyle.MINIMAL to stringResource(R.string.agclio_chat_style_minimal),
                         ChatVisualStyle.STANDARD to stringResource(R.string.agclio_chat_style_standard),
-                        ChatVisualStyle.ENGINEERING to stringResource(R.string.agclio_chat_style_engineering),
-                        ChatVisualStyle.EXPRESSIVE to stringResource(R.string.agclio_chat_style_expressive)
+                        ChatVisualStyle.ENGINEERING to stringResource(R.string.agclio_chat_style_engineering)
                     )
                     SettingsSegments(options, style, ChatDisplayPrefs::setVisualStyle)
                     CompositionLocalProvider(LocalChatVisualStyle provides style) {

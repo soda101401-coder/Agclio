@@ -1195,8 +1195,7 @@
     <string name="agclio_paseo_tools_error">无法读取或保存 Paseo 工具设置。</string>
     <string name="agclio_chat_style">最终回复样式</string>
     <string name="agclio_chat_style_minimal">极简</string>
-    <string name="agclio_chat_style_standard">标准</string>
+    <string name="agclio_chat_style_standard">阅读</string>
     <string name="agclio_chat_style_engineering">工程</string>
-    <string name="agclio_chat_style_expressive">灵动</string>
-    <string name="agclio_chat_style_preview">### 构建摘要\n本地检查已通过。\n\n&gt; 合并前请查看文件变更。\n\n```text\nchecks: passed\n```</string>
+    <string name="agclio_chat_style_preview">## 构建摘要\n本地检查已通过。\n\n合并前请查看文件变更。\n\n&gt; 优先复用公共组件。\n\n| 检查 | 结果 |\n|---|---|\n| 构建 | 通过 |\n| 测试 | 通过 |\n\n```bash\ncargo check\ncargo test\n```</string>
 </resources>

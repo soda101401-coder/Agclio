@@ -371,10 +371,26 @@ fun CodeBlock(
             val displayText = if (isExpanded || !isLongCode) cachedCode.fullText else cachedCode.previewText
             val horizontalScroll = rememberScrollState()
 
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                // Line numbers are presentation only, outside the code selection and clipboard.
+                if (chatStyle?.technicalGrid == true) {
+                    val numbers = remember(displayText) {
+                        (1..(displayText.text.count { it == '\n' } + 1)).joinToString("\n")
+                    }
+                    Text(
+                        text = numbers,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.5.sp,
+                        lineHeight = 19.sp,
+                        textAlign = TextAlign.End,
+                        softWrap = false,
+                        color = AppColors.codeText.copy(alpha = 0.45f),
+                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
+                    )
+                }
                 // Rebuilt on expand/collapse so a live selection can't point at swapped-out text
                 key(isExpanded) {
-                    androidx.compose.foundation.text.selection.SelectionContainer {
+                    androidx.compose.foundation.text.selection.SelectionContainer(modifier = Modifier.weight(1f)) {
                         Text(
                             text = displayText,
                             fontFamily = FontFamily.Monospace,

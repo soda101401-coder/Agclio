@@ -21,7 +21,7 @@ enum class ChatInlineAccent(val lightArgb: Long, val darkArgb: Long) {
     fun argb(isDark: Boolean): Long = if (isDark) darkArgb else lightArgb
 }
 
-enum class ChatVisualStyle { MINIMAL, STANDARD, ENGINEERING, EXPRESSIVE }
+enum class ChatVisualStyle { MINIMAL, STANDARD, ENGINEERING }
 
 object ChatDisplayPrefs {
     private const val PREFS_NAME = "chat_display_policy"
@@ -51,7 +51,9 @@ object ChatDisplayPrefs {
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = sp
         val styleName = sp.getString(KEY_STYLE, null)
-        _visualStyle.value = ChatVisualStyle.entries.firstOrNull { it.name == styleName } ?: ChatVisualStyle.MINIMAL
+        _visualStyle.value = if (styleName == "EXPRESSIVE") ChatVisualStyle.STANDARD
+            else ChatVisualStyle.entries.firstOrNull { it.name == styleName } ?: ChatVisualStyle.MINIMAL
+        if (styleName == "EXPRESSIVE") sp.edit().putString(KEY_STYLE, ChatVisualStyle.STANDARD.name).apply()
         val accentName = sp.getString(KEY_INLINE_ACCENT, ChatInlineAccent.BLUE.name)
         _inlineAccent.value = ChatInlineAccent.entries.firstOrNull { it.name == accentName } ?: ChatInlineAccent.BLUE
         val modeName = sp.getString(KEY_MODE, ChatDisplayMode.STANDARD.name)

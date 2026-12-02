@@ -1195,8 +1195,7 @@
     <string name="agclio_paseo_tools_error">Cannot read or save Paseo tool settings.</string>
     <string name="agclio_chat_style">Final response style</string>
     <string name="agclio_chat_style_minimal">Minimal</string>
-    <string name="agclio_chat_style_standard">Standard</string>
+    <string name="agclio_chat_style_standard">Reading</string>
     <string name="agclio_chat_style_engineering">Engineering</string>
-    <string name="agclio_chat_style_expressive">Expressive</string>
-    <string name="agclio_chat_style_preview">### Build summary\nThe checks passed locally.\n\n&gt; Review the changes before merging.\n\n```text\nchecks: passed\n```</string>
+    <string name="agclio_chat_style_preview">## Build summary\nThe checks passed locally.\n\nReview the changes before merging.\n\n&gt; Reuse shared components first.\n\n| Check | Result |\n|---|---|\n| Build | Passed |\n| Tests | Passed |\n\n```bash\ncargo check\ncargo test\n```</string>
 </resources>

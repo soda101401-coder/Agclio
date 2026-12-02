@@ -11,16 +11,23 @@ internal enum class ChatStyle(
     lineHeight: Int,
     listIndent: Int,
     val quoteFill: Float,
-    val codeBorder: Float
+    val codeBorder: Float,
+    headingGap: Int,
+    val headingScale: Float,
+    tableCellPadding: Int,
+    val tableHeaderFill: Float,
+    val tableStripe: Float,
+    val technicalGrid: Boolean = false
 ) {
-    MINIMAL(2, 22, 14, 0f, 0f),
-    STANDARD(5, 26, 18, 0.25f, 0.10f),
-    ENGINEERING(3, 23, 16, 0.35f, 0.22f),
-    EXPRESSIVE(5, 25, 17, 0.55f, 0f);
+    MINIMAL(2, 22, 14, 0f, 0f, -2, 0.95f, 5, 0f, 0f),
+    STANDARD(6, 27, 18, 0.32f, 0.10f, 4, 1.08f, 9, 0.40f, 0.08f),
+    ENGINEERING(3, 23, 16, 0.20f, 0.22f, 0, 1f, 6, 0.75f, 0.12f, technicalGrid = true);
 
     val paragraphPadding = paragraphPadding.dp
     val lineHeight = lineHeight.sp
     val listIndent = listIndent.dp
+    val headingGap = headingGap.dp
+    val tableCellPadding = tableCellPadding.dp
 }
 
 val LocalChatVisualStyle = staticCompositionLocalOf<ChatVisualStyle?> { null }
@@ -30,6 +37,5 @@ internal fun ChatVisualStyle?.tokens(): ChatStyle? = when (this) {
     ChatVisualStyle.MINIMAL -> ChatStyle.MINIMAL
     ChatVisualStyle.STANDARD -> ChatStyle.STANDARD
     ChatVisualStyle.ENGINEERING -> ChatStyle.ENGINEERING
-    ChatVisualStyle.EXPRESSIVE -> ChatStyle.EXPRESSIVE
     null -> null
 }
