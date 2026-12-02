@@ -228,38 +228,18 @@ object SharedTools {
     internal suspend fun installPortableCli(
         context: Context, agent: String, env: EnvironmentTarget,
         reuseInstalled: Boolean, onOutput: (String) -> Unit
-    ): String {
-        // Import can prepare the supported Termux glibc loader on demand.
-        val compatibleEnvironment = if (env.id == "app:termux") {
-            env.copy(supportsGlibcLoader = true)
-        } else env
-        val storeRoot = root(context)
-        if (reuseInstalled) resolveCompatibleStoreRelease(storeRoot, agent, compatibleEnvironment)?.let { (release, _) ->
-            onOutput("Reusing the app's existing CLI release compatible with ${env.title}.")
-            return release.name
-        }
-        // The component worker serializes repository writes and rechecks cached
-        // releases after acquiring its existing native workspace lock.
-        val musl = env.abi == "arm64-v8a" && env.libc == RuntimeLibc.MUSL
-        val download = when {
-            reuseInstalled && musl -> listOf(agent, "--ensure-cli-musl")
-            reuseInstalled -> listOf(agent, "--ensure-cli")
-            musl -> listOf(agent, "--target=linux-arm64-musl")
-            else -> listOf(agent)
-        }
-        val result = ComponentTasks.execute(context, download, 3600, onOutput = { onOutput(it) })
-        check(result.exitCode == 0) {
-            result.output.takeLast(2048).ifBlank { "CLI installation failed" }
-        }
-        val downloadedVersion = checkNotNull(result.output.lineSequence().lastOrNull {
-            it.startsWith("AGCLIO_TOOL_VERSION ")
-        }?.substringAfter(' ')?.trim()?.takeIf(segment::matches)) {
-            "CLI download did not select a version."
-        }
-        val (release, _) = checkNotNull(resolveCompatibleStoreRelease(
-            storeRoot, agent, compatibleEnvironment, requestedVersion = downloadedVersion
-        )) { "CLI $downloadedVersion is incompatible with ${env.title}." }
-        return release.name
+    ): Pair<File, String> {
+        val compatibleEnvironment = if (env.id == "app:termux") env.copy(supportsGlibcLoader = true) else env
+        val request = cliReleaseQuery(compatibleEnvironment, null)
+            .put("reuseInstalled", reuseInstalled)
+            .put("musl", env.abi == "arm64-v8a" && env.libc == RuntimeLibc.MUSL)
+        val result = ComponentTasks.execute(context, listOf(agent, "--prepare-cli-json=$request"), 3600,
+            onOutput = { line -> if (!line.startsWith("AGCLIO_CLI_RELEASE ")) onOutput(line) })
+        check(result.exitCode == 0) { result.output.takeLast(2048).ifBlank { "CLI installation failed" } }
+        val payload = checkNotNull(result.output.lineSequence().lastOrNull {
+            it.startsWith("AGCLIO_CLI_RELEASE ")
+        }?.substringAfter("AGCLIO_CLI_RELEASE ")) { "CLI installation did not return a release" }
+        return readCliRelease(JSONObject(payload))
     }
 
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
@@ -947,42 +927,23 @@ object SharedTools {
         return EnvToolStatus(env.id, tool.id, false, null, null, false, false)
     }
 
-    private fun resolveCompatibleStoreRelease(
-        root: File,
-        toolId: String,
-        env: EnvironmentTarget,
-        requestedVersion: String? = null,
+    private fun cliReleaseQuery(env: EnvironmentTarget, requestedVersion: String?): JSONObject =
+        JSONObject().put("abi", env.abi).put("libc", env.libc.name.lowercase())
+            .put("allowGlibcLoader", env.supportsGlibcLoader)
+            .put("preferredTargets", org.json.JSONArray(preferredTargetsFor(env.abi, env.libc, env.supportsGlibcLoader)))
+            .put("version", requestedVersion)
+
+    private fun readCliRelease(release: JSONObject): Pair<File, String> =
+        File(release.getString("directory")) to release.getString("entry")
+
+    private suspend fun resolveCompatibleStoreRelease(
+        context: Context, toolId: String, env: EnvironmentTarget, requestedVersion: String? = null,
     ): Pair<File, String>? {
-        val preferred = preferredTargetsFor(env.abi, env.libc, env.supportsGlibcLoader)
-        for (targetDir in targetDirectories(root, toolId, preferred)) {
-            val versions = if (requestedVersion != null) {
-                listOf(requestedVersion)
-            } else {
-                buildList {
-                    activeVersion(targetDir)?.let(::add)
-                    targetDir.listFiles().orEmpty()
-                        .filter { segment.matches(it.name) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }
-                        .map { it.name }
-                        .sortedDescending()
-                        .filterNot { it in this }
-                        .forEach(::add)
-                }
-            }
-            for (ver in versions) {
-                val relative = if (toolId == "codex") {
-                    val legacy = File(targetDir, "$ver/codex")
-                    if (!Files.exists(File(targetDir, "$ver/bin/codex").toPath(), NOFOLLOW_LINKS) &&
-                        LegacyCodexComponent.isStaticArm64(legacy)) "codex" else "bin/codex"
-                } else toolId
-                val release = verifiedRelease(targetDir, ver, relative) ?: continue
-                val entry = File(release, relative)
-                val elf = runCatching { RuntimeElf.read(entry) }.getOrNull() ?: continue
-                if (abiCompatible(elf.abi, env.abi) && libcCompatible(elf, env.libc, env.supportsGlibcLoader)) {
-                    return release to relative
-                }
-            }
-        }
-        return null
+        val request = cliReleaseQuery(env, requestedVersion)
+        val result = ComponentTasks.execute(context, listOf(toolId, "--resolve-cli-json=$request"),
+            120, trimOutput = true)
+        check(result.exitCode == 0) { result.output.ifBlank { "CLI 版本查询失败" } }
+        return JSONObject(result.output).optJSONObject("release")?.let(::readCliRelease)
     }
 
     private fun copyDirectoryClean(sourceDir: File, destDir: File) {
@@ -1094,6 +1055,7 @@ object SharedTools {
         env: EnvironmentTarget,
         requestedVersion: String? = null,
         force: Boolean = false,
+        preparedRelease: Pair<File, String>? = null,
     ): ImportOutcome = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val existing = inspectEnvironmentCli(app, env, toolId)
@@ -1109,15 +1071,16 @@ object SharedTools {
                 message = "${env.title} 已有兼容安装文件 $toolId ($label)，跳过重复导入",
             )
         }
-        val storeRoot = root(app)
-        var resolved = resolveCompatibleStoreRelease(storeRoot, toolId, env, requestedVersion)
+        var resolved = preparedRelease?.takeIf {
+            it.first.name == requestedVersion && (env.id != "app:termux" || env.supportsGlibcLoader)
+        } ?: resolveCompatibleStoreRelease(app, toolId, env, requestedVersion)
         if (resolved == null && env.id == "app:termux" && !env.supportsGlibcLoader) {
             // An explicit import into Termux must prepare its own loader even if
             // another runtime is currently selected.
             val ready = LinuxEnvironmentLease.useTermux(app).use {
                 LocalEnvironmentManager.ensureTermuxGlibcEnvironment(app)
             }
-            if (ready) resolved = resolveCompatibleStoreRelease(storeRoot, toolId,
+            if (ready) resolved = resolveCompatibleStoreRelease(app, toolId,
                 env.copy(supportsGlibcLoader = true), requestedVersion)
         }
         val selectedRelease = resolved ?: return@withContext ImportOutcome(
