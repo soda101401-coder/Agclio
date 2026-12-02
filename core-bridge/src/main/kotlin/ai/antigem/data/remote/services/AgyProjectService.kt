@@ -142,7 +142,7 @@ class AgyProjectService {
             try {
                 val update = withTimeoutOrNull(5000L) {
                     boundAgyHubStream(hubUrl, JetboxSubscribeToStateRequest()) { it.JetboxSubscribeToState() }
-                        .firstOrNull()
+                        .firstOrNull { it.user_config?.user_settings != null || it.state?.user_settings != null }
                 } ?: return@withContext Result.failure(Exception("JetboxSubscribeToState timeout"))
 
                 val userSettings = update.user_config?.user_settings ?: update.state?.user_settings
@@ -199,7 +199,7 @@ class AgyProjectService {
         settingsWriteMutex.withLock {
             try {
                 val update = withTimeoutOrNull(5000L) {
-                    boundAgyHubStream(hubUrl, JetboxSubscribeToStateRequest()) { it.JetboxSubscribeToState() }.firstOrNull()
+                    boundAgyHubStream(hubUrl, JetboxSubscribeToStateRequest()) { it.JetboxSubscribeToState() }.firstOrNull { it.user_config?.user_settings != null || it.state?.user_settings != null }
                 } ?: error("AGY Hub 未返回用户设置")
                 val current = update.user_config?.user_settings ?: update.state?.user_settings
                     ?: error("AGY Hub 未返回用户设置")
