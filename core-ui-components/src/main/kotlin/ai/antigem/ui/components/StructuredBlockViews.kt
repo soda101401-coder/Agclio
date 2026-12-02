@@ -157,8 +157,11 @@ fun PlanProgressCard(
                     ExecutionStateGlyph(step.executionState)
                     Text(step.text, modifier = Modifier.weight(1f),
                         style = AntiGemDesign.typography.rowSubtitle,
-                        color = if (step.executionState == ExecutionState.SUCCESS)
-                            MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                        color = when (step.executionState) {
+                            ExecutionState.SUCCESS -> MaterialTheme.colorScheme.onSurfaceVariant
+                            ExecutionState.RUNNING -> chatContentColors().activity
+                            else -> MaterialTheme.colorScheme.onSurface
+                        })
                 }
             }
         }
@@ -627,6 +630,7 @@ fun TurnExecutionSummaryCard(
         title = headline, expanded = expanded, onToggle = onToggle,
         modifier = modifier, compact = true,
         active = isRunning,
+        inlineRow = true,
         headerContentColor = agentThinkingForeground(isRunning),
         summary = activePhase?.takeIf { isRunning && it.isActive }?.compactLabel(),
         leading = {
@@ -634,7 +638,7 @@ fun TurnExecutionSummaryCard(
                 AgentWorkingGlyph()
             } else {
                 Icon(
-                    imageVector = if (!isRunning && stepCount > 0) DsRoundedIcons.Success else DsRoundedIcons.Agent,
+                    imageVector = if (stepCount > 0) DsRoundedIcons.List else DsRoundedIcons.Agent,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(15.dp)
