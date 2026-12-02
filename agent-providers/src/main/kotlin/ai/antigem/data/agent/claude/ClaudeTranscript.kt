@@ -5,6 +5,9 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.PlanStepItem
+import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ChoiceOption
 import ai.antigem.domain.model.ChoiceQuestion
 import ai.antigem.domain.model.ChoiceQuestionnaire
@@ -725,7 +728,9 @@ class ClaudeTranscript {
         val contentParts = mutableListOf<String>()
         val thoughts = mutableListOf<String>()
         val toolCalls = mutableListOf<ToolCall>()
-        for (part in turn.parts) {
+        val blocks = mutableListOf<StructuredBlock>()
+        for ((index, part) in turn.parts.withIndex()) {
+            val blockId = "${turn.id}:part:$index"
             when (part) {
                 is Part.Thinking -> {
                     val t = part.text.toString().trim()
@@ -733,15 +738,43 @@ class ClaudeTranscript {
                         val tag = if (part.streaming && turn.isStreaming) ":streaming" else ""
                         contentParts.add("<!-- thought$tag -->\n$t\n<!-- /thought -->")
                         thoughts.add(t)
+                        val streaming = part.streaming && turn.isStreaming
+                        blocks += StructuredBlock.Thinking(blockId, sequence = index,
+                            status = if (streaming) ExecutionState.RUNNING else ExecutionState.SUCCESS,
+                            text = t, isStreaming = streaming)
                     }
                 }
-                is Part.Text -> part.text.toString().trim().takeIf { it.isNotBlank() }?.let { contentParts.add(it) }
+                is Part.Text -> part.text.toString().trim().takeIf { it.isNotBlank() }?.let { text ->
+                    contentParts.add(text)
+                    val streaming = turn.isStreaming && index == turn.parts.lastIndex
+                    blocks += StructuredBlock.Text(blockId, sequence = index,
+                        status = if (streaming) ExecutionState.RUNNING else ExecutionState.SUCCESS,
+                        markdown = text, isStreaming = streaming)
+                }
                 is Part.Tool -> {
                     val tool = tools[part.toolUseId] ?: continue
-                    if (tool.name in HIDDEN_TOOLS) continue
                     if (toolCalls.none { it.id == tool.id }) {
-                        toolCalls.add(tool.toToolCall())
+                        val call = tool.toToolCall()
+                        toolCalls.add(call)
                         contentParts.add("<!-- tool_call:${tool.id} -->")
+                        val status = ExecutionState.fromLegacyStatus(call.status)
+                        val steps = if (tool.name == "TodoWrite") {
+                            (tool.input?.get("todos") as? JsonArray).orEmpty().mapNotNull { entry ->
+                                val todo = entry as? JsonObject ?: return@mapNotNull null
+                                val text = (todo["content"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                                PlanStepItem(text, (todo["status"] as? JsonPrimitive)?.contentOrNull ?: "pending")
+                            }
+                        } else emptyList()
+                        blocks += if (steps.isNotEmpty() && status == ExecutionState.SUCCESS) {
+                            StructuredBlock.PlanProgress(blockId, sequence = index,
+                                nativeEventId = tool.id, timestampMs = tool.startedAt,
+                                status = status, steps = steps, title = "任务计划")
+                        } else {
+                            StructuredBlock.ToolExecution(blockId, sequence = index,
+                                nativeEventId = tool.id, timestampMs = tool.startedAt,
+                                status = status, toolCallId = call.id, toolCall = call,
+                                argumentsRaw = call.inputRaw)
+                        }
                     }
                 }
                 is Part.Error -> {
@@ -752,6 +785,9 @@ class ClaudeTranscript {
                         put("fullError", "")
                     }
                     contentParts.add("<!-- error -->\n${ClaudeJson.encodeToString(err)}\n<!-- /error -->")
+                    blocks += StructuredBlock.ErrorDetail(blockId, sequence = index,
+                        title = part.title, userMessage = part.message, shortError = part.message,
+                        rawJson = ClaudeJson.encodeToString(err))
                 }
             }
         }
@@ -765,7 +801,9 @@ class ClaudeTranscript {
             toolCalls = toolCalls,
             isStreaming = turn.isStreaming,
             tokenUsage = if (turn.isStreaming) null else usage,
-            modelId = turn.model
+            modelId = turn.model,
+            structuredBlocks = blocks,
+            nativeTurnId = turn.id
         )
     }
 
@@ -799,9 +837,6 @@ class ClaudeTranscript {
     companion object {
         /** A Claude Code subagent's transcript id ("agent-<agentId>", listed by the bridge): read-only. */
         fun isSubagentId(id: String?): Boolean = id?.startsWith("agent-") == true
-
-        /** Internal tools that are not interesting to show as cards. */
-        private val HIDDEN_TOOLS = setOf("ToolSearch")
 
         fun toolTypeFor(name: String): ToolType = when {
             name == "Bash" || name == "BashOutput" || name == "KillShell" -> ToolType.BASH
