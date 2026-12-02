@@ -1,10 +1,8 @@
 package ai.antigem.data.agent.claude
 
-import ai.antigem.data.agent.observeCliJob
-import ai.antigem.data.agent.resumeCliJob
+import ai.antigem.data.agent.AgentCliJobObserver
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -488,8 +486,6 @@ class ClaudeConfigManager(
     /** Called when an install/update finishes. */
     var onCliChanged: () -> Unit = {}
 
-    private var remoteCliMonitor: Job? = null
-
     private suspend fun readCliJob(): Result<ClaudeCliJob?> = client.cliJob().mapCatching { response ->
         check(response.success) { response.error ?: "CLI 任务不可用" }
         response.job
@@ -501,23 +497,13 @@ class ClaudeConfigManager(
             checkNotNull(response.job) { "CLI 未返回组件任务" }
         }
 
-    fun refreshCliJob() {
-        if (!AuthPreferences.isRemoteEndpoint() || remoteCliMonitor?.isActive == true) return
-        remoteCliMonitor = scope.launch {
-            resumeCliJob("Claude", _cliJob, ::readCliJob, waitThroughMissing = false,
-                notify = { _messages.tryEmit(it) }, onFinished = { onCliChanged() })
-        }
+    private val cliObserver by lazy {
+        AgentCliJobObserver(scope, "Claude", _cliJob, ::launchCliJob, ::readCliJob,
+            waitThroughMissing = false, notify = { _messages.tryEmit(it) },
+            onFinished = { onCliChanged() })
     }
 
-    fun startCliJob(action: String) {
-        val remote = AuthPreferences.isRemoteEndpoint()
-        if (remote && remoteCliMonitor?.isActive == true) return
-        val monitor = scope.launch {
-            observeCliJob("Claude", action, _cliJob, ::launchCliJob, ::readCliJob,
-                waitThroughMissing = false, notify = { _messages.tryEmit(it) },
-                onFinished = { onCliChanged() })
-        }
-        if (remote) remoteCliMonitor = monitor
-    }
+    fun refreshCliJob() = cliObserver.refresh()
+    fun startCliJob(action: String) = cliObserver.start(action)
 
 }
