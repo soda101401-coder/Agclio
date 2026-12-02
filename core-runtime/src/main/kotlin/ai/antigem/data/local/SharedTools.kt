@@ -685,25 +685,21 @@ object SharedTools {
         val message: String = "",
     )
 
-    fun installedEnvironments(context: Context): List<EnvironmentTarget> = buildList {
+    fun installedEnvironment(context: Context, runtimeId: String): EnvironmentTarget? {
         val abi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "arm64-v8a"
-        if (LocalEnvironmentManager.isTermuxInstalled(context)) {
+        if (runtimeId == "app:termux") {
+            if (!LocalEnvironmentManager.isTermuxInstalled(context)) return null
             val hasGlibc = File(LocalEnvironmentManager.getPrefixDir(context), "glibc/lib/${LocalEnvironmentManager.GLIBC_LOADER}").isFile
-            add(EnvironmentTarget("app:termux", "Termux", RuntimeLibc.BIONIC, abi, supportsGlibcLoader = hasGlibc))
+            return EnvironmentTarget(runtimeId, "Termux", RuntimeLibc.BIONIC, abi, supportsGlibcLoader = hasGlibc)
         }
-        for (distro in LinuxTerminalRuntime.entries) {
-            if (LinuxEnvironmentManager.installed(context, distro)) {
-                add(EnvironmentTarget(
-                    id = "app:linux:${distro.container}",
-                    title = distro.title,
-                    libc = distro.libc,
-                    abi = abi,
-                    supportsGlibcLoader = false,
-                    distro = distro,
-                ))
-            }
-        }
+        val distro = LinuxTerminalRuntime.entries.firstOrNull { runtimeId == "app:linux:${it.container}" } ?: return null
+        if (!LinuxEnvironmentManager.installed(context, distro)) return null
+        return EnvironmentTarget(runtimeId, distro.title, distro.libc, abi, supportsGlibcLoader = false, distro = distro)
     }
+
+    fun installedEnvironments(context: Context): List<EnvironmentTarget> =
+        (listOf("app:termux") + LinuxTerminalRuntime.entries.map { "app:linux:${it.container}" })
+            .mapNotNull { installedEnvironment(context, it) }
 
     private fun hostHomeDir(context: Context, env: EnvironmentTarget): File? = when {
         env.id == "app:termux" -> LocalEnvironmentManager.getHomeDir(context).takeIf { it.isDirectory }
@@ -852,7 +848,7 @@ object SharedTools {
 
     fun inspectCurrentEnvironmentCli(context: Context, toolId: String): EnvToolStatus? {
         val currentId = RuntimeEnvironments.current(context).identity.id
-        val env = installedEnvironments(context).firstOrNull { it.id == currentId } ?: return null
+        val env = installedEnvironment(context, currentId) ?: return null
         return inspectEnvironmentCli(context, env, toolId)
     }
 
