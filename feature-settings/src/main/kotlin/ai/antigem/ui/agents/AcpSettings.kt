@@ -223,7 +223,11 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                             DsSlidingSelector(
                                 options = options.map { (id, label) -> DsSegmentOption(id, label) },
                                 selected = selected.takeIf { value -> options.any { it.first == value } } ?: "",
-                                onSelect = { id -> preferences.select(agent, id); selected = id },
+                                onSelect = { id ->
+                                    preferences.select(agent, id)
+                                    selected = id
+                                    if (agent == AgentKind.AGY && id == "acp") backend.prepareAgyConnection()
+                                },
                                 style = DsSlidingSelectorStyle.HighContrast,
                                 modifier = Modifier.weight(1f),
                                 equalWidth = true
