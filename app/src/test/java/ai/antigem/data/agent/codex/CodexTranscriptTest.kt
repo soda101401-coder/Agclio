@@ -408,4 +408,24 @@ class CodexTranscriptTest {
         assertEquals("schema_ok", dynBlock.toolCall.output)
         assertTrue(dynBlock.argumentsRaw!!.contains("\"id\":1"))
     }
+
+    @Test
+    fun extraUserItemInSameNativeTurnIsSupplementNotNewPrompt() {
+        val tid = "thread_steer"
+        val t = CodexTranscript(tid)
+        fun apply(method: String, json: String) {
+            t.apply(method, CodexJson.parseToJsonElement(json).obj()!!)
+        }
+        apply("turn/started", """{"threadId":"$tid","turn":{"id":"t1","status":"inProgress"}}""")
+        apply("item/completed", """{"threadId":"$tid","turnId":"t1","item":{"id":"u1","type":"userMessage","content":[{"type":"text","text":"Build"}]}}""")
+        apply("item/completed", """{"threadId":"$tid","turnId":"t1","item":{"id":"u2","type":"userMessage","content":[{"type":"text","text":"Check progress"}]}}""")
+        apply("turn/completed", """{"threadId":"$tid","turn":{"id":"t1","status":"completed"}}""")
+        apply("turn/started", """{"threadId":"$tid","turn":{"id":"t2","status":"inProgress"}}""")
+        apply("item/completed", """{"threadId":"$tid","turnId":"t2","item":{"id":"u3","type":"userMessage","content":[{"type":"text","text":"Next task"}]}}""")
+        val prompts = t.toChatMessages(tid, emptySet(), null).filter { it.role == MessageRole.USER }
+        assertEquals(listOf("u1", "u2", "u3"), prompts.map { it.id })
+        assertEquals(listOf(false, true, false), prompts.map { it.isSupplement })
+        assertEquals(listOf("t1", "t1", "t2"), prompts.map { it.nativeTurnId })
+    }
+
 }
