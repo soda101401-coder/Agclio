@@ -211,9 +211,23 @@ object RustCodexRuntime {
                 }
                 val runtime = selectedRuntime(context, id)
                     ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
+                val instanceId = java.util.UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8)).toString()
+                val session = LocalServerManager.ensureRustHost(context)
+                val environment = runtime.processEnvironmentDefaults()
+                if (!restart) {
+                    val native = session.codexBinding(instanceId)
+                    if (native != null) {
+                        return@start Binding(session, runtime, native.executable, environment, native.componentVersion,
+                            native.sharedServerUrl, native.generation,
+                            observationEnded = java.util.concurrent.atomic.AtomicBoolean(true)).also {
+                            instance.binding = it
+                            _bindingRevision.update { revision -> revision + 1 }
+                        }
+                    }
+                    instance.binding = null
+                }
                 RuntimeEnvironments.withUse(runtime) {
                     val home = runtime.homePath
-                    val environment = runtime.processEnvironmentDefaults()
                     val executable = try {
                         RuntimeEnvironments.resolveManagedCli(runtime, "codex") ?: runtime.resolveExecutable("codex", home, environment)
                     } catch (_: RuntimeExecutableNotFound) {
@@ -259,24 +273,24 @@ object RustCodexRuntime {
                         is RuntimeEnvironment.Native, is RuntimeEnvironment.Termux -> java.io.File(codexHome)
                         else -> error("Unsupported Codex runtime")
                     }
-                    val session = LocalServerManager.ensureRustHost(context)
                     val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
                     val terminal = java.util.concurrent.atomic.AtomicBoolean()
                     val observationEnded = java.util.concurrent.atomic.AtomicBoolean()
                     var reused = false
-                    val generation = try {
+                    val native = try {
                         ticket.arm()
-                        val instanceId = java.util.UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8)).toString()
                         val result = try {
                             session.bindCodex(plan, executable, codexHome, hostCodexHome,
-                                instanceId, ticket.executionId, restart)
+                                instanceId, ticket.executionId, restart,
+                                sharedSocket?.let { "unix://$it" }, componentVersion)
                         } catch (failure: IOException) {
                             currentCoroutineContext().ensureActive()
                             if (!session.isAlive) throw failure
                             // Replay the same plan and execution ID, even for an
                             // explicit restart whose response was lost.
                             session.bindCodex(plan, executable, codexHome, hostCodexHome,
-                                instanceId, ticket.executionId, restart)
+                                instanceId, ticket.executionId, restart,
+                                sharedSocket?.let { "unix://$it" }, componentVersion)
                         }
                         reused = result.executionId != ticket.executionId
                         if (reused) {
@@ -285,7 +299,7 @@ object RustCodexRuntime {
                             ticket.finish(143)
                             observationEnded.set(true)
                         }
-                        result.generation
+                        result
                     } finally {
                         // Reuse the existing execution-receipt observer. The
                         // Rust generation remains authoritative on each real call.
@@ -297,8 +311,8 @@ object RustCodexRuntime {
                             observationEnded.set(true)
                         })
                     }
-                    Binding(session, runtime, executable, environment, componentVersion,
-                        sharedSocket?.let { "unix://$it" }, generation, terminal = terminal,
+                    Binding(session, runtime, native.executable, environment, native.componentVersion,
+                        native.sharedServerUrl, native.generation, terminal = terminal,
                         observationEnded = observationEnded).also {
                         instance.binding = it
                         _bindingRevision.update { revision -> revision + 1 }

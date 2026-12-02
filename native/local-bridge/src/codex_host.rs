@@ -109,6 +109,17 @@ impl Host {
         Ok(result)
     }
 
+    async fn binding(&self, id: &str) -> Value {
+        let instance = self.instances.read().unwrap().get(id).cloned();
+        if let Some(instance) = instance {
+            let _operation = instance.operation.lock().await;
+            if let Some(child) = instance.current() {
+                if child.running().await { return child.binding(); }
+            }
+        }
+        json!({"success": true, "bound": false})
+    }
+
     async fn stop(&self, generation: u64) -> io::Result<()> {
         let (instance, _) = self.by_generation(generation).ok_or_else(stale_binding)?;
         let _operation = instance.operation.lock().await;
@@ -125,7 +136,7 @@ impl Host {
 }
 
 fn binding_result(codex: &Codex) -> Value {
-    json!({"success": true, "generation": codex.generation(), "execution_id": codex.execution_id()})
+    codex.binding()
 }
 
 fn outcome(result: io::Result<()>) -> (StatusCode, Json<Value>) {
@@ -168,6 +179,15 @@ async fn bind(State(host): State<Host>, Json(request): Json<BindRequest>) -> (St
             (StatusCode::CONFLICT, Json(json!({"success": false, "error": error.to_string()}))),
         Err(error) => outcome(Err(error)),
     }
+}
+
+#[derive(Deserialize)]
+struct BindingRequest {
+    instance_id: String,
+}
+
+async fn binding(State(host): State<Host>, Json(request): Json<BindingRequest>) -> Json<Value> {
+    Json(host.binding(&request.instance_id).await)
 }
 
 #[derive(Deserialize)]
@@ -252,6 +272,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .route_layer(middleware::from_fn_with_state(host.clone(), select))
         .merge(Router::new()
             .route("/api/local/codex/bind", post(bind))
+            .route("/api/local/codex/binding", post(binding))
             .route("/api/local/codex/stop", post(stop))
             .route("/api/local/codex/inventory", get(inventory))
             .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))

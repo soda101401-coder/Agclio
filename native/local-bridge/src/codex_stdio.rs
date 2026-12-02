@@ -147,6 +147,8 @@ pub(crate) struct LaunchPlan {
     cwd: String,
     env: BTreeMap<String, String>,
     label: String,
+    shared_server_url: Option<String>,
+    component_version: Option<String>,
     rollout: Option<RolloutPaths>,
     execution_id: Option<String>,
 }
@@ -157,6 +159,7 @@ impl LaunchPlan {
     fn same_launch(&self, other: &Self) -> bool {
         self.argv == other.argv && self.cwd == other.cwd && self.env == other.env
             && self.label == other.label
+            && self.shared_server_url == other.shared_server_url
             && self.rollout.as_ref().map(|p| (&p.guest, &p.host))
                 == other.rollout.as_ref().map(|p| (&p.guest, &p.host))
     }
@@ -175,6 +178,8 @@ impl LaunchPlan {
                 })
                 .collect(),
             label: binary.into(),
+            shared_server_url: None,
+            component_version: None,
             execution_id: None,
             rollout: std::env::var_os("CODEX_HOME")
                 .filter(|home| !home.is_empty())
@@ -232,6 +237,12 @@ impl Codex {
     pub(crate) fn generation(&self) -> u64 { self.generation }
     pub(crate) fn execution_id(&self) -> Option<&str> { self.launch.execution_id() }
     pub(crate) fn matches_launch(&self, plan: &LaunchPlan) -> bool { self.launch.same_launch(plan) }
+    pub(crate) fn binding(&self) -> Value {
+        json!({"success": true, "bound": true, "generation": self.generation(),
+            "execution_id": self.execution_id(), "executable": self.launch.label,
+            "shared_server_url": self.launch.shared_server_url,
+            "component_version": self.launch.component_version})
+    }
     pub(crate) async fn running(&self) -> bool {
         self.inner.lock().await.running && !*self.stop_requested.borrow()
     }
@@ -926,6 +937,7 @@ mod subscription_tests {
             launch: Arc::new(LaunchPlan {
                 argv: vec![], cwd: String::new(), env: BTreeMap::new(),
                 label: "test-codex".into(), rollout: None, execution_id: None,
+                shared_server_url: None, component_version: None,
             }),
             generation: next_generation(),
             subscription_gate: Arc::new(Mutex::new(())),

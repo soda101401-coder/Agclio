@@ -25,7 +25,10 @@ object RustLocalBridge {
     private const val PROTOCOL = "agclio-bridge-v1"
     private const val READY_LIMIT = 16 * 1024
 
-    internal data class CodexBindResult(val generation: Long, val executionId: String?)
+    internal data class CodexBindResult(
+        val generation: Long, val executionId: String?, val executable: String,
+        val sharedServerUrl: String?, val componentVersion: String?
+    )
 
     internal data class AgyHubBindResult(
         val generation: Long,
@@ -78,7 +81,8 @@ object RustLocalBridge {
                 .let { it.optBoolean("running") && it.optLong("generation", -1L) == generation }
 
         internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File,
-                               instanceId: String, executionId: String, restart: Boolean): CodexBindResult {
+                               instanceId: String, executionId: String, restart: Boolean,
+                               sharedServerUrl: String?, componentVersion: String?): CodexBindResult {
             val result = call("/api/local/codex/bind", JSONObject()
                 .put("instance_id", instanceId)
                 .put("restart", restart)
@@ -88,11 +92,25 @@ object RustLocalBridge {
                     it.substringBefore('=') to it.substringAfter('=')
                 }))
                 .put("label", executable)
+                .put("shared_server_url", sharedServerUrl ?: JSONObject.NULL)
+                .put("component_version", componentVersion ?: JSONObject.NULL)
                 .put("rollout", JSONObject().put("guest", guestHome).put("host", hostHome.absolutePath))
                 .put("execution_id", executionId), timeoutSeconds = 60)
-            return CodexBindResult(result.getLong("generation").also { require(it > 0) },
-                result.optString("execution_id").takeUnless { result.isNull("execution_id") })
+            return codexBindingResult(result)
         }
+
+        internal fun codexBinding(instanceId: String): CodexBindResult? {
+            val result = call("/api/local/codex/binding",
+                JSONObject().put("instance_id", instanceId), timeoutSeconds = 60)
+            return if (result.optBoolean("bound")) codexBindingResult(result) else null
+        }
+
+        private fun codexBindingResult(result: JSONObject): CodexBindResult =
+            CodexBindResult(result.getLong("generation").also { require(it > 0) },
+                result.optString("execution_id").takeUnless { result.isNull("execution_id") },
+                result.getString("executable"),
+                result.optString("shared_server_url").takeUnless { result.isNull("shared_server_url") },
+                result.optString("component_version").takeUnless { result.isNull("component_version") })
 
         private fun agyHubPath(runtimeId: String, operation: String): String =
             if (runtimeId == "app:termux") "/api/local/agy/hub/$operation"
