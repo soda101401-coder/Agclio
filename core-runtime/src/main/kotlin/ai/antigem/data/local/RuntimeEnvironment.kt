@@ -247,7 +247,7 @@ sealed class RuntimeEnvironment {
         selectionIdentity: String? = null
     ) : Owned(context) {
         // Bind the environment only when first used, not when rendering settings.
-        private val pinnedChoice: Pair<String, LinuxExecutorSelection> by lazy {
+        private val pinnedChoice = lazy {
             LinuxEnvironmentLease.use(context, distro).use {
                 val identity = checkNotNull(LinuxMaintenanceTransaction.environmentIdentity(context, distro)) {
                     "Independent Linux environment is missing"
@@ -261,7 +261,7 @@ sealed class RuntimeEnvironment {
             }
         }
         private val choice: LinuxExecutorSelection get() {
-            val (identity, selected) = pinnedChoice
+            val (identity, selected) = pinnedChoice.value
             check(LinuxMaintenanceTransaction.environmentIdentity(context, distro) == identity) {
                 "Independent Linux environment changed; create a new runtime binding"
             }
@@ -277,8 +277,15 @@ sealed class RuntimeEnvironment {
             }
         }
 
-        internal fun withWorkspace(directory: File): IndependentLinux =
-            IndependentLinux(context, distro, policy, directory, preference = preference, requirements = requirements)
+        internal fun withWorkspace(directory: File): IndependentLinux {
+            if (workspace == directory) return this
+            // Workspace changes do not change the executor. Reuse a resolved
+            // choice, but never force environment setup while creating a view.
+            val resolved = if (pinnedChoice.isInitialized()) pinnedChoice.value else null
+            return IndependentLinux(context, distro, policy, directory, preference = preference,
+                requirements = requirements, selection = resolved?.second,
+                selectionIdentity = resolved?.first)
+        }
         override val identity = RuntimeEnvironmentIdentity("app:linux:${distro.container}", RuntimeEnvironmentType.INDEPENDENT_LINUX)
         override val isInstalled get() = LinuxEnvironmentManager.installed(context, distro)
         override val homePath = "/root"
