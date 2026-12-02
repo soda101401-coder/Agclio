@@ -154,17 +154,22 @@ fn build_tree(root: &Path, dir: &Path, displayed: &Path, depth: usize, count: &m
 }
 
 pub async fn file_tree(State(state): State<FsState>, Query(q): Query<TreeQuery>) -> Response {
-    let root = match state.resolve_project_path(q.project.as_deref(), q.path.as_deref().unwrap_or("")) {
-        Ok(p) => p,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": e})),
-            )
-                .into_response()
-        }
-    };
-    file_tree_under(&state.projects_dir, &root, &root, q.depth, q.android_compat)
+    match tokio::task::spawn_blocking(move || {
+        let root = match state.resolve_project_path(q.project.as_deref(), q.path.as_deref().unwrap_or("")) {
+            Ok(p) => p,
+            Err(e) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"success": false, "error": e})),
+                )
+                    .into_response()
+            }
+        };
+        file_tree_under(&state.projects_dir, &root, &root, q.depth, q.android_compat)
+    }).await {
+        Ok(response) => response,
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+    }
 }
 
 pub(super) fn file_tree_under(scope: &Path, dir: &Path, displayed: &Path, depth: usize, android_compat: bool) -> Response {
@@ -194,11 +199,16 @@ pub struct FileReadQuery {
 }
 
 pub async fn file_read(State(state): State<FsState>, Query(q): Query<FileReadQuery>, headers: HeaderMap) -> Response {
-    let path = match state.resolve_project_path(q.project.as_deref(), &q.path) {
-        Ok(path) => path,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
-    };
-    file_read_under(&state.projects_dir, &path, q.android_compat, &headers)
+    match tokio::task::spawn_blocking(move || {
+        let path = match state.resolve_project_path(q.project.as_deref(), &q.path) {
+            Ok(path) => path,
+            Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
+        };
+        file_read_under(&state.projects_dir, &path, q.android_compat, &headers)
+    }).await {
+        Ok(response) => response,
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+    }
 }
 
 pub(super) fn file_read_under(root: &Path, path: &Path, android_compat: bool, headers: &HeaderMap) -> Response {
@@ -899,65 +909,75 @@ pub struct PathQuery {
 }
 
 pub async fn fs_browse(State(state): State<FsState>, Query(q): Query<PathQuery>) -> Response {
-    let root=match state.projects_dir.canonicalize(){Ok(root)=>root,Err(error)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
-    let dir=q.path.filter(|s|!s.trim().is_empty()).map(PathBuf::from).unwrap_or_else(||root.clone());
-    let fd=match super::fs_actions::open_directory(&root,&dir) {
-        Ok(fd)=>fd,
-        Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
-    };
-    let base=fd_path(&fd);
-    let entries=match fs::read_dir(&base) {
-        Ok(entries)=>entries,
-        Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
-    };
-    let mut items:Vec<FsItemNode>=entries.flatten().filter_map(|entry|{
-        let name=entry.file_name();
-        let mut node=node_from_path(&base.join(&name))?;
-        node.path=dir.join(&name).to_string_lossy().into_owned();
-        Some(node)
-    }).collect();
-    items.sort_by(|a,b|b.is_dir.cmp(&a.is_dir).then_with(||a.name.cmp(&b.name)));
-    let parent=dir.parent().filter(|p|p.starts_with(&root)).map(|p|p.to_string_lossy().into_owned());
-    Json(json!({
-        "success":true,"path":dir.to_string_lossy(),"parent":parent,"currentPath":dir.to_string_lossy(),
-        "parentPath":parent,"homePath":root.to_string_lossy(),
-        "directories":items.iter().filter(|item|item.is_dir).collect::<Vec<_>>(),"items":items
-    })).into_response()
+    match tokio::task::spawn_blocking(move || {
+        let root=match state.projects_dir.canonicalize(){Ok(root)=>root,Err(error)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+        let dir=q.path.filter(|s|!s.trim().is_empty()).map(PathBuf::from).unwrap_or_else(||root.clone());
+        let fd=match super::fs_actions::open_directory(&root,&dir) {
+            Ok(fd)=>fd,
+            Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+        };
+        let base=fd_path(&fd);
+        let entries=match fs::read_dir(&base) {
+            Ok(entries)=>entries,
+            Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+        };
+        let mut items:Vec<FsItemNode>=entries.flatten().filter_map(|entry|{
+            let name=entry.file_name();
+            let mut node=node_from_path(&base.join(&name))?;
+            node.path=dir.join(&name).to_string_lossy().into_owned();
+            Some(node)
+        }).collect();
+        items.sort_by(|a,b|b.is_dir.cmp(&a.is_dir).then_with(||a.name.cmp(&b.name)));
+        let parent=dir.parent().filter(|p|p.starts_with(&root)).map(|p|p.to_string_lossy().into_owned());
+        Json(json!({
+            "success":true,"path":dir.to_string_lossy(),"parent":parent,"currentPath":dir.to_string_lossy(),
+            "parentPath":parent,"homePath":root.to_string_lossy(),
+            "directories":items.iter().filter(|item|item.is_dir).collect::<Vec<_>>(),"items":items
+        })).into_response()
+    }).await {
+        Ok(response) => response,
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+    }
 }
 
 pub async fn fs_stat(State(state): State<FsState>, Query(q): Query<PathQuery>) -> Response {
-    let Some(input)=q.path else{return StatusCode::BAD_REQUEST.into_response()};
-    let root=match state.projects_dir.canonicalize(){Ok(root)=>root,Err(error)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
-    let path=PathBuf::from(input);
-    let (meta,node)=if path==root {
-        let fd=match super::fs_actions::open_directory(&root,&root){Ok(fd)=>fd,Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
-        let meta=match fd.metadata(){Ok(meta)=>meta,Err(error)=>return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
-        let Some(mut node)=node_from_path(&root) else{return StatusCode::NOT_FOUND.into_response()};
-        node.path=root.to_string_lossy().into_owned();
-        (meta,node)
-    } else {
-        let (parent,_,name)=match super::fs_stream::parent_and_name(&root,&path) {
-            Ok(value)=>value,
-            Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+    match tokio::task::spawn_blocking(move || {
+        let Some(input)=q.path else{return StatusCode::BAD_REQUEST.into_response()};
+        let root=match state.projects_dir.canonicalize(){Ok(root)=>root,Err(error)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+        let path=PathBuf::from(input);
+        let (meta,node)=if path==root {
+            let fd=match super::fs_actions::open_directory(&root,&root){Ok(fd)=>fd,Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+            let meta=match fd.metadata(){Ok(meta)=>meta,Err(error)=>return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+            let Some(mut node)=node_from_path(&root) else{return StatusCode::NOT_FOUND.into_response()};
+            node.path=root.to_string_lossy().into_owned();
+            (meta,node)
+        } else {
+            let (parent,_,name)=match super::fs_stream::parent_and_name(&root,&path) {
+                Ok(value)=>value,
+                Err(error)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+            };
+            let entry=fd_path(&parent).join(OsStr::from_bytes(name.as_bytes()));
+            let meta=match fs::symlink_metadata(&entry){Ok(meta)=>meta,Err(error)=>return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
+            let Some(mut node)=node_from_path(&entry) else{return StatusCode::NOT_FOUND.into_response()};
+            node.path=path.to_string_lossy().into_owned();
+            (meta,node)
         };
-        let entry=fd_path(&parent).join(OsStr::from_bytes(name.as_bytes()));
-        let meta=match fs::symlink_metadata(&entry){Ok(meta)=>meta,Err(error)=>return (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error.to_string()}))).into_response()};
-        let Some(mut node)=node_from_path(&entry) else{return StatusCode::NOT_FOUND.into_response()};
-        node.path=path.to_string_lossy().into_owned();
-        (meta,node)
-    };
-    let mode=meta.permissions().mode()&0o777;
-    let mut result=serde_json::to_value(&node).unwrap_or_else(|_|json!({}));
-    if let Some(obj)=result.as_object_mut(){
-        obj.insert("success".into(),json!(true));
-        obj.insert("modeOctal".into(),json!(format!("{mode:04o}")));
-        obj.insert("mime".into(),json!(if meta.is_dir(){"inode/directory"}else{guess_mime(&path)}));
-        obj.insert("readable".into(),json!(mode&0o400!=0));
-        obj.insert("writable".into(),json!(mode&0o200!=0));
-        obj.insert("executable".into(),json!(!meta.is_dir()&&mode&0o100!=0));
-        obj.insert("partial".into(),json!(meta.is_dir()));
+        let mode=meta.permissions().mode()&0o777;
+        let mut result=serde_json::to_value(&node).unwrap_or_else(|_|json!({}));
+        if let Some(obj)=result.as_object_mut(){
+            obj.insert("success".into(),json!(true));
+            obj.insert("modeOctal".into(),json!(format!("{mode:04o}")));
+            obj.insert("mime".into(),json!(if meta.is_dir(){"inode/directory"}else{guess_mime(&path)}));
+            obj.insert("readable".into(),json!(mode&0o400!=0));
+            obj.insert("writable".into(),json!(mode&0o200!=0));
+            obj.insert("executable".into(),json!(!meta.is_dir()&&mode&0o100!=0));
+            obj.insert("partial".into(),json!(meta.is_dir()));
+        }
+        Json(result).into_response()
+    }).await {
+        Ok(response) => response,
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"success":false,"error":error.to_string()}))).into_response(),
     }
-    Json(result).into_response()
 }
 
 #[derive(Deserialize)]

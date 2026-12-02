@@ -949,14 +949,25 @@ fun ChatScreen(
     // model ids → display names for the "Switched to …" dividers (Claude: resolved ids; Antigravity: enum names)
     val claudeModelInfos = if (isClaudeChat) claudeBackend.modelInfos.collectAsStateWithLifecycle().value else emptyList()
     val modelNameOf: (String) -> String = remember(isClaudeChat, claudeModelInfos, availableModels) {
-        { id ->
-            if (isClaudeChat) {
-                (claudeModelInfos.firstOrNull { it.resolvedModel == id && it.value != "default" } ?: claudeModelInfos.firstOrNull { it.value == id })
-                    ?.displayName?.takeIf { it.isNotBlank() } ?: id.removePrefix("claude-")
-            } else {
-                availableModels.firstOrNull { it.id == id || it.key == id }?.displayName ?: id
+        val names = mutableMapOf<String, String>()
+        if (isClaudeChat) {
+            // First match by resolved id takes precedence over the configured alias.
+            claudeModelInfos.filter { it.value != "default" }.forEach { model ->
+                val id = model.resolvedModel
+                if (id != null) names.putIfAbsent(id, model.displayName)
+            }
+            claudeModelInfos.forEach { model -> names.putIfAbsent(model.value, model.displayName) }
+        } else {
+            availableModels.forEach { model ->
+                names.putIfAbsent(model.id, model.displayName)
+                names.putIfAbsent(model.key, model.displayName)
             }
         }
+        val resolve: (String) -> String = { id ->
+            if (isClaudeChat) names[id]?.takeIf { it.isNotBlank() } ?: id.removePrefix("claude-")
+            else names[id] ?: id
+        }
+        resolve
     }
     // Fresh LazyListState per conversation — restores saved position if returning, or initializes directly at bottom
     val convKey = currentConv?.id ?: "empty"

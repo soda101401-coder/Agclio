@@ -161,9 +161,14 @@ impl ProjectsState {
 }
 
 pub async fn list_projects(State(state): State<ProjectsState>) -> impl IntoResponse {
-    match state.list() {
-        Ok(projects) => (StatusCode::OK, Json(json!({"success":true,"projects":projects,"projectsDir":state.projects_dir}))),
-        Err(e) => registry_error(e),
+    match tokio::task::spawn_blocking(move || {
+        match state.list() {
+            Ok(projects) => (StatusCode::OK, Json(json!({"success":true,"projects":projects,"projectsDir":state.projects_dir}))),
+            Err(e) => registry_error(e),
+        }
+    }).await {
+        Ok(response) => response,
+        Err(error) => registry_error(std::io::Error::other(error.to_string())),
     }
 }
 

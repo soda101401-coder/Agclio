@@ -229,14 +229,15 @@ object IdeDaemonManager {
         }
     }
 
-    fun markTabSaved(path: String, newHash: String = "") {
+    fun markTabSaved(path: String, newHash: String = "", savedContent: String? = null) {
         _openTabs.value = _openTabs.value.map { tab ->
             if (tab.path == path) {
-                val finalHash = newHash.ifBlank { computeSha256(tab.content) }
+                val written = savedContent ?: tab.content
+                val finalHash = newHash.ifBlank { computeSha256(written) }
                 tab.copy(
-                    originalContent = tab.content,
+                    originalContent = written,
                     originalHash = finalHash,
-                    isModified = false,
+                    isModified = tab.content != written,
                     diskConflict = false,
                     diskContentOnConflict = ""
                 )

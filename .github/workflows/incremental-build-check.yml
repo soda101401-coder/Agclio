@@ -91,10 +91,10 @@ jobs:
         run: >-
           ./gradlew :core-ui-components:testDebugUnitTest :core-ui-theme:testDebugUnitTest :core-terminal-view:testDebugUnitTest
           --parallel --max-workers=4 --console=plain
-      - name: Run chat display regression tests
+      - name: Run Agent provider and chat display regression tests
         if: steps.compile.outcome == 'success'
         run: >-
-          ./gradlew :feature-chat:testDebugUnitTest
+          ./gradlew :agent-providers:testDebugUnitTest :feature-chat:testDebugUnitTest
           --parallel --max-workers=4 --console=plain
       - name: Render chat style previews
         id: chat-previews

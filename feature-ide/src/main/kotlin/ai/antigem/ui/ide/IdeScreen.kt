@@ -307,6 +307,7 @@ fun IdeScreen(
                     val latest = IdeDaemonManager.openTabs.value.find { it.path == currentTab.path }
                     if (disk != null && disk.category == "text" && latest != null &&
                         latest.editorScope == currentTab.editorScope && latest.homeMarker == currentTab.homeMarker &&
+                        latest.originalHash == currentTab.originalHash &&
                         (disk.hash.isBlank() || disk.hash != latest.originalHash)) {
                         val res = IdeDaemonManager.updateTabFromDisk(currentTab.path, disk.content, disk.hash)
                         if (res == TabDiskUpdateResult.AUTO_UPDATED) {
@@ -578,7 +579,7 @@ fun IdeScreen(
                                             )
                                             when (result) {
                                                 is FileSaveResult.Success -> {
-                                                    IdeDaemonManager.markTabSaved(activeTab.path, result.hash)
+                                                    IdeDaemonManager.markTabSaved(activeTab.path, result.hash, currentContent)
                                                     AppToastHelper.showToast(context.getString(R.string.ide_screen_saved), ChatToastType.SUCCESS)
                                                 }
                                                 is FileSaveResult.Conflict -> {
@@ -1348,8 +1349,14 @@ fun IdeScreen(
                                 force = false
                             )
                             if (res is FileSaveResult.Success) {
-                                IdeDaemonManager.closeTab(target.path)
-                                AppToastHelper.showToast(context.getString(R.string.ide_screen_saved_and_closed), ChatToastType.SUCCESS)
+                                IdeDaemonManager.markTabSaved(target.path, res.hash, target.content)
+                                val latest = IdeDaemonManager.openTabs.value.find { it.path == target.path }
+                                if (latest?.isModified != true) {
+                                    IdeDaemonManager.closeTab(target.path)
+                                    AppToastHelper.showToast(context.getString(R.string.ide_screen_saved_and_closed), ChatToastType.SUCCESS)
+                                } else {
+                                    AppToastHelper.showToast(context.getString(R.string.ide_screen_saved), ChatToastType.SUCCESS)
+                                }
                             } else if (res is FileSaveResult.Conflict) {
                                 conflictDialogTab = target.copy(diskConflict = true, diskContentOnConflict = res.diskContent)
                             } else {
@@ -1391,7 +1398,7 @@ fun IdeScreen(
                                 force = true
                             )
                             if (res is FileSaveResult.Success) {
-                                IdeDaemonManager.markTabSaved(target.path, res.hash)
+                                IdeDaemonManager.markTabSaved(target.path, res.hash, target.content)
                                 AppToastHelper.showToast(context.getString(R.string.ide_screen_saved_overwritten), ChatToastType.SUCCESS)
                             } else {
                                 AppToastHelper.showToast(context.getString(R.string.ide_screen_failed_overwrite_disk), ChatToastType.ERROR)
@@ -1494,7 +1501,7 @@ fun IdeScreen(
                                 IdeDaemonManager.closeTab(tabToSave.path)
                                 if (!closeOnSuccess) {
                                     IdeDaemonManager.openOrSelectTab(fullPath, cleanFileName, contentToSave, res.hash)
-                                    IdeDaemonManager.markTabSaved(fullPath, res.hash)
+                                    IdeDaemonManager.markTabSaved(fullPath, res.hash, contentToSave)
                                 }
                                 closeAfterSaveAs = false
                                 saveAsDialogTab = null
