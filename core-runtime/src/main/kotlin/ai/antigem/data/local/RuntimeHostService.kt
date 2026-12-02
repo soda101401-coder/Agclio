@@ -605,7 +605,7 @@ class RuntimeHostService : Service() {
         if (operation == "prepare-termux-launch") {
             val binder = reply.binder
             require(binder in clients) { "Runtime client is not registered" }
-            scope.launch(dnsDispatcher) {
+            scope.launch(Dispatchers.IO) {
                 val result = runCatching { LinuxGuestDns.prepareTermuxLaunchProxy(this@RuntimeHostService) }
                 main.post {
                     if (!destroyed && binder in clients) respond(reply, data) {
