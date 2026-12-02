@@ -26,7 +26,8 @@ object HubMediaResolver {
     private val imageRamCache = ConcurrentHashMap<String, String>()          // normalizedUri -> data:image/xxx;base64,...
     private val imageBytesCache = ConcurrentHashMap<String, ByteArray>()     // normalizedUri -> ByteArray
     private val documentRamCache = ConcurrentHashMap<String, String>()       // normalizedUri -> content string
-    private val downloadMutex = Mutex()
+    private val mediaDownloadMutex = Mutex()
+    private val imageDownloadMutex = Mutex()
     private val externalDownloadClient by lazy {
         OkHttpClient.Builder().connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(10, java.util.concurrent.TimeUnit.MINUTES).build()
@@ -271,7 +272,7 @@ object HubMediaResolver {
         alternatives: List<String> = emptyList(),
         onProgress: (Float?) -> Unit = {}
     ): File? = withContext(Dispatchers.IO) {
-        downloadMutex.withLock {
+        mediaDownloadMutex.withLock {
             val target = mediaCacheFile(context, url)
             if (target.isFile && target.length() > 0) {
                 ai.antigem.data.files.CacheJanitor.touch(target)
@@ -343,10 +344,13 @@ object HubMediaResolver {
         if (isBridgeFileUrl(rawUri)) {
             val key = normalizeKey(rawUri)
             imageRamCache[key]?.let { return@withContext it }
-            val bytes = fetchBridgeFile(rawUri) ?: return@withContext ""
-            val mime = java.net.URLConnection.guessContentTypeFromName(rawUri.substringAfterLast("%2F")) ?: "image/jpeg"
-            imageBytesCache[key] = bytes
-            return@withContext "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}".also { imageRamCache[key] = it }
+            return@withContext imageDownloadMutex.withLock {
+                imageRamCache[key]?.let { return@withLock it }
+                val bytes = fetchBridgeFile(rawUri) ?: return@withLock ""
+                val mime = java.net.URLConnection.guessContentTypeFromName(rawUri.substringAfterLast("%2F")) ?: "image/jpeg"
+                imageBytesCache[key] = bytes
+                "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}".also { imageRamCache[key] = it }
+            }
         }
         if (rawUri.startsWith("data:image/") || rawUri.startsWith("http://") || rawUri.startsWith("https://") || rawUri.startsWith("content://")) {
             return@withContext rawUri
@@ -362,7 +366,7 @@ object HubMediaResolver {
             return@withContext localUri
         }
 
-        downloadMutex.withLock {
+        imageDownloadMutex.withLock {
             imageRamCache[key]?.let { return@withContext it }
 
             // a file on the server (Server mode): the bridge reads it for every agent, while the AGY
