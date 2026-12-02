@@ -61,17 +61,33 @@ object RustOpenCodeRuntime {
     private fun projectBinding(runtime: RuntimeEnvironment, host: RustLocalBridge.Session,
         native: JSONObject, exited: AtomicBoolean = AtomicBoolean(),
         observationEnded: AtomicBoolean = AtomicBoolean(true)): Binding {
+        val generation = native.getString("generation")
+        bindings[runtime.id]?.takeIf {
+            it.host === host && it.connection.generation == generation && it.live
+        }?.let { return it }
         val password = native.getString("password")
         val terminal = TerminalTarget(runtime, native.getString("executable"),
             "http://127.0.0.1:${native.getInt("port")}",
             mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))
         return Binding(native.getString("version"),
-            Connection(host, native.getString("generation"), runtime.id), terminal,
+            Connection(host, generation, runtime.id), terminal,
             native.getString("execution_id").takeIf { runtime is RuntimeEnvironment.Termux },
             exited, observationEnded).also {
             bindings[runtime.id] = it
             _bindingRevision.update { revision -> revision + 1 }
         }
+    }
+
+    /** Read the existing native owner without allocating a launch plan or ticket. */
+    private fun nativeBinding(host: RustLocalBridge.Session, runtime: RuntimeEnvironment,
+        timeoutSeconds: Long = 2): Binding? {
+        val result = host.call("/api/local/opencode/binding",
+            JSONObject().put("runtime_id", runtime.id), timeoutSeconds = timeoutSeconds)
+        if (result.optBoolean("bound")) return projectBinding(runtime, host, result)
+        bindings[runtime.id]?.takeIf { it.host === host }?.let {
+            if (bindings.remove(runtime.id, it)) _bindingRevision.update { revision -> revision + 1 }
+        }
+        return null
     }
 
     private fun probeVersion(connection: Connection): String? {
@@ -184,7 +200,8 @@ object RustOpenCodeRuntime {
             val runtime = selected(context, runtimeId)
             lockFor(runtime.id).withLock {
                 val host = LocalServerManager.ensureRustHost(context)
-                val binding = bindings[runtime.id]?.takeIf { it.host == host && it.live }
+                val binding = bindings[runtime.id]?.takeIf { it.host === host && it.live && !it.observationEnded.get() }
+                    ?: nativeBinding(host, runtime)
                 configLocked(context, runtime, host, action, id, value, binding?.ownerRecord, binding?.connection?.generation)
             }
         }
@@ -192,8 +209,23 @@ object RustOpenCodeRuntime {
     /** Inspect the current binding without starting or replacing a process. */
     suspend fun activeConnection(context: Context, runtimeId: String? = null): Connection? = withContext(Dispatchers.IO) {
         val id = runtimeId ?: RuntimeEnvironments.current(context).id
-        bindings[id]?.takeIf { isAgentEnabled(context) && LocalServerManager.ownsRustHostProcess(it.host) &&
-            it.live }?.connection
+        if (!isAgentEnabled(context)) return@withContext null
+        val host = LocalServerManager.activeRustHost() ?: return@withContext null
+        bindings[id]?.takeIf { it.host === host && it.live && !it.observationEnded.get() }?.let {
+            return@withContext it.connection
+        }
+        val runtime = RuntimeEnvironments.byId(context, id) ?: return@withContext null
+        lockFor(id).withLock {
+            if (!LocalServerManager.isCurrentRustHost(host)) return@withLock null
+            try {
+                nativeBinding(host, runtime)?.connection
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed query does not retire a live native instance.
+                null
+            }
+        }
     }
 
     fun activeConnections(context: Context): List<Connection> =
@@ -263,16 +295,16 @@ object RustOpenCodeRuntime {
     suspend fun connectionHealthy(context: Context, runtimeId: String): Boolean = withContext(Dispatchers.IO) {
         val connection = activeConnection(context, runtimeId) ?: return@withContext false
         val binding = bindings[runtimeId]?.takeIf { it.connection == connection } ?: return@withContext false
-        probeVersion(binding.connection) != null && activeConnection(context, runtimeId) == connection
+        probeVersion(binding.connection) != null && bindings[runtimeId] === binding &&
+            binding.live && LocalServerManager.isCurrentRustHost(binding.host)
     }
 
     suspend fun status(context: Context): Status = withContext(Dispatchers.IO) {
         val id = RuntimeEnvironments.current(context).id
         if (id in starting) return@withContext Status(installed = true, running = false, starting = true)
         run {
-            val binding = bindings[id]?.takeIf {
-                LocalServerManager.ownsRustHostProcess(it.host) && it.live && isAgentEnabled(context)
-            }
+            val connection = activeConnection(context, id)
+            val binding = bindings[id]?.takeIf { it.connection == connection }
             val runtime = binding?.terminal?.runtime ?: selected(context)
             val version = if (binding != null) binding.componentVersion else componentVersion(context, runtime)
             val binary = binding?.executable ?: resolve(runtime)
@@ -334,12 +366,9 @@ object RustOpenCodeRuntime {
                 val runtime = selected(app, id)
                 val host = LocalServerManager.ensureRustHost(app)
                 if (!restart) {
-                    val native = host.call("/api/local/opencode/binding",
-                        JSONObject().put("runtime_id", id), timeoutSeconds = 65)
-                    if (native.optBoolean("bound")) {
-                        return@start projectBinding(runtime, host, native).connection
+                    nativeBinding(host, runtime, timeoutSeconds = 65)?.let {
+                        return@start it.connection
                     }
-                    bindings.remove(id)
                 }
                 RuntimeEnvironments.withUse(runtime) {
                     val executable = resolve(runtime) ?: error("当前运行环境未找到 OpenCode CLI。")
