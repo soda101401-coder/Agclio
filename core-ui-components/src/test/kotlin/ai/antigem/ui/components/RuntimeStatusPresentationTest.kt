@@ -3,11 +3,39 @@ package ai.antigem.ui.components
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.local.RuntimeHostPhase
 import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.ExecutionState
+import ai.antigem.theme.ChatContentColors
+import ai.antigem.theme.ChatPalettePreset
+import ai.antigem.theme.ChatColorRole
+import androidx.compose.ui.graphics.Color
 import ai.antigem.ui.designsystem.DsStatusTone
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RuntimeStatusPresentationTest {
+
+    @Test
+    fun chatActionAndResultColorsFollowEveryPalette() {
+        val neutral = Color.Gray
+        for (preset in ChatPalettePreset.entries) {
+            for (dark in listOf(false, true)) {
+                val base = ChatContentColors.forTheme(dark, preset)
+                for (colors in listOf(base, base.withOverrides(mapOf(ChatColorRole.ACTIVITY to 0xFF123456.toInt(), ChatColorRole.SUCCESS to 0xFF654321.toInt())))) {
+                    assertEquals(colors.editing, colors.runIndicator(AgentRunPhase.EDITING, neutral))
+                    assertEquals(colors.collaboration, colors.runIndicator(AgentRunPhase.DELEGATING, neutral))
+                    assertEquals(colors.interaction, colors.runIndicator(AgentRunPhase.WAITING_INPUT, neutral))
+                    assertEquals(colors.warning, colors.runIndicator(AgentRunPhase.WAITING_APPROVAL, neutral))
+                    assertEquals(neutral, colors.runIndicator(AgentRunPhase.QUEUED, neutral))
+                    assertEquals(neutral, colors.runIndicator(AgentRunPhase.CANCELED, neutral))
+                    assertEquals(colors.editing, colors.executionActionColor(ExecutionState.SUCCESS, colors.editing, neutral))
+                    assertEquals(colors.success, colors.executionResultColor(ExecutionState.SUCCESS, colors.editing, neutral))
+                    assertEquals(colors.error, colors.executionResultColor(ExecutionState.TERMINATED, colors.editing, neutral))
+                    assertEquals(neutral, colors.executionResultColor(ExecutionState.REJECTED, colors.editing, neutral))
+                }
+            }
+        }
+    }
+
 
     @Test
     fun localServerStatusMapsConsistentlyToTones() {

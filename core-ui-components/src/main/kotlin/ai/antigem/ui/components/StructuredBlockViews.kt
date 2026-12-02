@@ -97,13 +97,8 @@ private fun executionStateLabel(state: ExecutionState): String = when (state) {
 }
 
 @Composable
-private fun executionStateColor(state: ExecutionState): Color = when (state) {
-    ExecutionState.SUCCESS -> agentThinkingForeground()
-    ExecutionState.FAILED, ExecutionState.TERMINATED -> chatContentColors().error
-    ExecutionState.WAITING_APPROVAL -> chatContentColors().warning
-    ExecutionState.WAITING_INPUT -> chatContentColors().interaction
-    else -> agentThinkingForeground(state == ExecutionState.RUNNING)
-}
+private fun executionStateColor(state: ExecutionState): Color =
+    chatContentColors().executionActionColor(state, agentThinkingForeground(state == ExecutionState.RUNNING), agentThinkingForeground())
 
 @Composable
 private fun ExecutionStateGlyph(state: ExecutionState) {
@@ -118,7 +113,7 @@ private fun ExecutionStateGlyph(state: ExecutionState) {
             else -> DsRoundedIcons.Clock
         }
         Icon(icon, contentDescription = executionStateLabel(state),
-            tint = if (state == ExecutionState.SUCCESS) chatContentColors().success else executionStateColor(state),
+            tint = chatContentColors().executionResultColor(state, chatContentColors().activity, agentThinkingForeground()),
             modifier = Modifier.size(16.dp))
     }
 }
@@ -193,11 +188,10 @@ fun SubagentActivityCard(
     AgentExecutionGroup(
         title = title, expanded = expanded, onToggle = { expanded = !expanded },
         modifier = modifier, summary = summary, compact = true, active = active,
-        headerContentColor = if (active || block.status == ExecutionState.SUCCESS) chatContentColors().collaboration else executionStateColor(block.status),
+        headerContentColor = chatContentColors().executionActionColor(block.status, chatContentColors().collaboration, agentThinkingForeground()),
         leading = {
             if (active) AgentWorkingGlyph(runPhase = AgentRunPhase.DELEGATING)
-            else if (block.status == ExecutionState.SUCCESS) ExecutionStateGlyph(block.status)
-            else Icon(DsRoundedIcons.Hub, null, tint = executionStateColor(block.status), modifier = Modifier.size(16.dp))
+            else ExecutionStateGlyph(block.status)
         }
     ) {
         block.agentType.takeIf { it.isNotBlank() && it != title }?.let {
@@ -636,7 +630,7 @@ fun TurnExecutionSummaryCard(
         modifier = modifier, compact = true,
         active = isRunning,
         inlineRow = true,
-        headerContentColor = if (isRunning) chatContentColors().runIndicator(activePhase) else agentThinkingForeground(),
+        headerContentColor = if (isRunning) chatContentColors().runIndicator(activePhase, agentThinkingForeground()) else agentThinkingForeground(),
         summary = activePhase?.takeIf { isRunning && it.isActive }?.compactLabel(),
         leading = {
             if (isRunning) {

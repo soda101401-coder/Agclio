@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.ChatContentColors
 import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.ExecutionState
 
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
@@ -23,7 +24,8 @@ internal fun agentThinkingForeground(active: Boolean = false): Color =
 /** Shared phase-to-palette mapping; the theme module remains independent of domain models.
  * Behavior colors are retained in both live and historical records.
  */
-internal fun ChatContentColors.runIndicator(phase: AgentRunPhase?): Color = when (phase) {
+internal fun ChatContentColors.runIndicator(phase: AgentRunPhase?, neutral: Color): Color = when (phase) {
+    AgentRunPhase.IDLE, AgentRunPhase.QUEUED, AgentRunPhase.INTERRUPTED, AgentRunPhase.CANCELED -> neutral
     AgentRunPhase.READING -> reading
     AgentRunPhase.SEARCHING -> searching
     AgentRunPhase.EDITING -> editing
@@ -36,6 +38,18 @@ internal fun ChatContentColors.runIndicator(phase: AgentRunPhase?): Color = when
     AgentRunPhase.FAILED -> error
     else -> activity
 }
+
+/** Action and result colors are separate: a successful action keeps its behavior title. */
+internal fun ChatContentColors.executionActionColor(state: ExecutionState, behavior: Color, neutral: Color): Color = when (state) {
+    ExecutionState.RUNNING, ExecutionState.SUCCESS -> behavior
+    ExecutionState.WAITING_APPROVAL -> warning
+    ExecutionState.WAITING_INPUT -> interaction
+    ExecutionState.FAILED, ExecutionState.TERMINATED -> error
+    ExecutionState.QUEUED, ExecutionState.REJECTED, ExecutionState.CANCELED, ExecutionState.UNKNOWN -> neutral
+}
+
+internal fun ChatContentColors.executionResultColor(state: ExecutionState, behavior: Color, neutral: Color): Color =
+    if (state == ExecutionState.SUCCESS) success else executionActionColor(state, behavior, neutral)
 
 /** Shared compact execution surface; active work has a stronger neutral surface. */
 @Composable
@@ -104,13 +118,13 @@ fun AgentThinkingDisclosure(
     isStreaming: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val foreground = agentThinkingForeground(isStreaming)
+    val foreground = chatContentColors().activity
     AgentExecutionGroup(
         title = title,
         expanded = expanded,
         onToggle = onToggle,
         modifier = modifier,
-        leading = { AgentWorkingGlyph(active = isStreaming) },
+        leading = { AgentWorkingGlyph(active = isStreaming, runPhase = AgentRunPhase.THINKING) },
         compact = true,
         headerContentColor = foreground,
         active = isStreaming,

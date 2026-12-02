@@ -187,15 +187,15 @@ fun AgentToolCallCard(
     val runPhase = AgentRunPhase.fromToolCategory(
         toolCall.toolType.toSemanticCategory(toolCall.name, toolCall.command)
     )
-    val behaviorColor = contentColors.runIndicator(runPhase)
-    val technicalCommand = isBash || isMcp || isGrep || isFind || isSearch || isMath || isViewFile || isEditFile || isListDir || isReader
-    val actionColor = when {
-        isPendingApproval -> contentColors.warning
-        isWaitingInput -> contentColors.interaction
-        isRunning || isSuccess -> behaviorColor
-        isTerminated || isFailed -> contentColors.error
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    val neutralColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val behaviorColor = contentColors.runIndicator(runPhase, neutralColor)
+    val visualState = when {
+        isFailed -> ExecutionState.FAILED
+        isSuccess -> ExecutionState.SUCCESS
+        else -> state
     }
+    val technicalCommand = isBash || isMcp || isGrep || isFind || isSearch || isMath || isViewFile || isEditFile || isListDir || isReader
+    val actionColor = contentColors.executionActionColor(visualState, behaviorColor, neutralColor)
 
     val reducedMotion = LocalReducedMotion.current
     val rotation by animateFloatAsState(
@@ -204,14 +204,7 @@ fun AgentToolCallCard(
         label = "tool_chevron_rotation"
     )
 
-    val statusColor = when {
-        isPendingApproval -> contentColors.warning
-        isWaitingInput -> contentColors.interaction
-        isRunning -> behaviorColor
-        isSuccess -> contentColors.success
-        isTerminated || isFailed -> contentColors.error
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val statusColor = contentColors.executionResultColor(visualState, behaviorColor, neutralColor)
 
     val attention = isPendingApproval || isWaitingInput || isFailed || isTerminated || isRejected || isImageOutput
     val highlighted = isPendingApproval || isWaitingInput || isImageOutput

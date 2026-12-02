@@ -210,12 +210,7 @@ private fun QuestionPanelStatusRow(toolCall: ToolCall, questionnaire: ChoiceQues
     val state = ExecutionState.fromLegacyStatus(toolCall.status)
     val waiting = state == ExecutionState.WAITING_INPUT || state == ExecutionState.QUEUED
     val colors = chatContentColors()
-    val statusColor = when (state) {
-        ExecutionState.WAITING_INPUT, ExecutionState.RUNNING -> colors.interaction
-        ExecutionState.WAITING_APPROVAL -> colors.warning
-        ExecutionState.FAILED, ExecutionState.TERMINATED -> colors.error
-        else -> agentThinkingForeground()
-    }
+    val statusColor = colors.executionActionColor(state, colors.interaction, agentThinkingForeground())
     val title = stringResource(when {
         waiting -> R.string.choice_questionnaire_card_waiting
         state == ExecutionState.RUNNING -> R.string.choice_questionnaire_card_sent
