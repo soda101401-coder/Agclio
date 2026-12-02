@@ -76,8 +76,8 @@ internal fun SharedToolsScreen(cardBg: Color) {
         }
     }
     val inventory = inventoryResult?.getOrNull()
-    val sdkStatus by produceState<SharedAndroidSdk.SdkStatus?>(null, revisions) {
-        value = SharedAndroidSdk.prepare(context)
+    val sdkStatus by produceState<SharedAndroidSdk.SdkStatus?>(null, revisions, runtime.id) {
+        value = SharedAndroidSdk.prepare(context, runtime.id)
     }
     val currentEnvDevTools by produceState<Map<SharedTool, SharedTools.EnvToolStatus>>(emptyMap(), revisions, inventoryRetry, runtime.id) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -184,13 +184,20 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val sdk = sdkStatus
                 val missing = sdk?.missing.orEmpty()
-                DsSettingsGroup(1, containerColor = cardBg) {
-                    DsSettingsRow(title = stringResource(R.string.shared_tools_sdk_view),
+                val canImportSdk = SharedTools.canImportAndroidSdk(context, runtime.id)
+                val importingSdk = states[SharedTool.ANDROID_BUILD_TOOLS]?.running == true
+                DsSettingsGroup(if (canImportSdk) 2 else 1, containerColor = cardBg) { index ->
+                    if (index == 1) {
+                        DsSettingsRow(title = "离线导入 Android SDK",
+                            subtitle = "独立安装到当前 Linux 环境，包含已下载的 SDK / NDK 组件",
+                            enabled = !importingSdk && sdk != null && missing.isEmpty(),
+                            onClick = { SharedTools.importAndroidSdk(context, runtime.id) })
+                    } else DsSettingsRow(title = stringResource(R.string.shared_tools_sdk_view),
                         subtitle = when {
                             sdk == null -> stringResource(R.string.shared_tools_loading)
                             sdk.error != null -> sdk.error
                             missing.isNotEmpty() -> missing.joinToString(" · ") { it.title }
-                            else -> stringResource(R.string.shared_tools_sdk_view_note)
+                            else -> if (sdk.assembled) "当前环境独立安装" else "仓库已就绪，请导入当前环境"
                         },
                         trailingText = when {
                             sdk == null -> null

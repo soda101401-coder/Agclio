@@ -31,7 +31,7 @@ internal object ManagedCliProjection {
         "/$relative"
     }
 
-    internal fun materializeRelease(root: File, source: File, target: File, entry: String) {
+    internal fun materializeRelease(root: File, source: File, target: File, entry: String, sdkData: Boolean = false) {
         val base = root.canonicalFile.toPath()
         val sourcePath = source.toPath()
         val targetPath = target.toPath()
@@ -45,7 +45,7 @@ internal object ManagedCliProjection {
             sourceMarker.length() in 64L..65L && sourceMarker.readText().trim().matches(Regex("[a-f0-9]{64}")))
         val sourceEntry = File(source, entry)
         require(sourceEntry.canonicalFile == sourceEntry.absoluteFile &&
-            Files.isRegularFile(sourceEntry.toPath(), NOFOLLOW_LINKS) && sourceEntry.canExecute())
+            Files.isRegularFile(sourceEntry.toPath(), NOFOLLOW_LINKS) && (if (sdkData) sourceEntry.length() > 0 else sourceEntry.canExecute()))
         val parent = checkNotNull(target.parentFile)
         Files.createDirectories(parent.toPath())
         require(parent.canonicalFile == parent.absoluteFile)
@@ -58,7 +58,7 @@ internal object ManagedCliProjection {
                 localMarker.length() == sourceMarker.length() &&
                 localMarker.readText() == sourceMarker.readText() &&
                 localEntry.canonicalFile == localEntry.absoluteFile &&
-                Files.isRegularFile(localEntry.toPath(), NOFOLLOW_LINKS) && localEntry.canExecute()) {
+                Files.isRegularFile(localEntry.toPath(), NOFOLLOW_LINKS) && (if (sdkData) localEntry.length() > 0 else localEntry.canExecute())) {
                 "Existing private release is incomplete or modified: $target"
             }
             return
@@ -89,7 +89,7 @@ internal object ManagedCliProjection {
                     return FileVisitResult.CONTINUE
                 }
             })
-            require(stage.resolve(entryPath).toFile().canExecute())
+            require(stage.resolve(entryPath).toFile().let { if (sdkData) it.isFile && it.length() > 0 else it.canExecute() })
             Files.move(stage, targetPath, ATOMIC_MOVE)
         } finally {
             if (Files.exists(stage, NOFOLLOW_LINKS)) Files.walkFileTree(stage, object : SimpleFileVisitor<Path>() {

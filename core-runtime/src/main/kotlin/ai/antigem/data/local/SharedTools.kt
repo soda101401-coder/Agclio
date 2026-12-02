@@ -518,7 +518,7 @@ object SharedTools {
                 libc != RuntimeLibc.GLIBC -> sdk == null && privateTools.isEmpty() &&
                     mounts.all { it.guest.startsWith("/opt/agclio/cli/") } &&
                     (policy != LinuxExecPolicy.KERNEL_EXEC || mounts.isEmpty())
-                policy == LinuxExecPolicy.KERNEL_EXEC -> mounts.isEmpty() && sdk == null
+                policy == LinuxExecPolicy.KERNEL_EXEC -> mounts.isEmpty() && sdk?.mounts.orEmpty().isEmpty()
                 else -> true
             }
         fun requireComponents(requirements: LinuxExecutorRequirements) {
@@ -533,14 +533,12 @@ object SharedTools {
         }?.guest.orEmpty()
     }
 
-    /** Local installations are the only ordinary tool paths exposed to the guest.
-     * The Android SDK is the existing read-only build-tool exception. */
+    /** Only guest-owned installations enter the ordinary launch snapshot. */
     internal fun binding(root: File, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
         nativeTools: Map<SharedTool, String> = emptyMap(), guestRoot: File? = null): Binding {
         if (distro.libc != RuntimeLibc.GLIBC) return Binding(emptyList(), nativeTools = nativeTools)
         val localTools = guestRoot?.let(::localPortableTools).orEmpty()
-        val sdk = if (policy == LinuxExecPolicy.DEFAULT)
-            runCatching { SharedAndroidSdk.layout(root) }.getOrNull() else null
+        val sdk = guestRoot?.let(SharedAndroidSdk::localLayout)
         return Binding(emptyList(), sdk = sdk, privateTools = localTools, nativeTools = nativeTools)
     }
 
@@ -554,8 +552,6 @@ object SharedTools {
         requirements: LinuxExecutorRequirements): String? {
         if (requirements.sharedTools.isEmpty() && !requirements.sharedSdk) return null
         if (libc != RuntimeLibc.GLIBC) return "Shared components require a glibc guest"
-        if (requirements.sharedSdk && policy != LinuxExecPolicy.DEFAULT)
-            return "SDK requires Crest read-only mounts"
         val unmappable = requirements.sharedTools.filter {
             it.sdkData || (policy == LinuxExecPolicy.KERNEL_EXEC && it !in kernelProjectionTools)
         }
@@ -572,15 +568,29 @@ object SharedTools {
         if (missing.isNotEmpty()) return "Install tools into the target environment first: " + missing.joinToString { it.id }
         if (!requirements.sharedSdk) return null
         componentMappingFailure(distro.libc, policy, requirements.copy(sharedTools = emptySet()))?.let { return it }
-        val store = root(context)
-        if (requirements.sharedSdk) {
-            val active = SharedTool.entries.mapNotNull { tool ->
-                activeRelease(store, tool)?.takeIf { tool.sdkData || compatibleTool(it, tool, distro.libc) }?.let { tool to it }
-            }.toMap()
-            val missingSdk = SharedAndroidSdk.missingForLayout(store, active)
-            if (missingSdk.isNotEmpty()) return "Missing shared SDK components: " + missingSdk.joinToString { it.id }
-        }
+        if (SharedAndroidSdk.localLayout(LinuxEnvironmentManager.rootfs(context, distro)) == null)
+            return "Install Android SDK into the target environment first"
         return null
+    }
+
+    fun canImportAndroidSdk(context: Context, runtimeId: String): Boolean {
+        val runtime = RuntimeEnvironments.byId(context, runtimeId)
+        return runtime is RuntimeEnvironment.IndependentLinux && runtime.isInstalled &&
+            runtime.distro.libc == RuntimeLibc.GLIBC
+    }
+
+    fun importAndroidSdk(context: Context, runtimeId: String) {
+        val app = context.applicationContext
+        val runtime = RuntimeEnvironments.byId(app, runtimeId) as? RuntimeEnvironment.IndependentLinux ?: return
+        if (runtime.distro.libc != RuntimeLibc.GLIBC || !runtime.isInstalled) return
+        startJob(SharedTool.ANDROID_BUILD_TOOLS, exclusiveGroup = "native-packages:${runtime.id}") {
+            LinuxEnvironmentLease.use(app, runtime.distro).use {
+                LinuxPreparationGate.withLock(app, runtime.distro) {
+                    SharedAndroidSdk.installFromStore(root(app), LinuxEnvironmentManager.rootfs(app, runtime.distro))
+                }
+            }
+            update(SharedTool.ANDROID_BUILD_TOOLS, SharedToolState(message = "${runtime.distro.title}: Android SDK 已导入"))
+        }
     }
 
     // Portable releases are copied only by an explicit install action. Each

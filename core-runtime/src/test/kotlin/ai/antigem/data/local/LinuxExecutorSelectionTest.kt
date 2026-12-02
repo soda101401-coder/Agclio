@@ -114,7 +114,7 @@ class LinuxExecutorSelectionTest {
         assertNull(SharedTools.componentMappingFailure(RuntimeLibc.GLIBC, LinuxExecPolicy.DEFAULT, python))
         assertNotNull(SharedTools.componentMappingFailure(RuntimeLibc.GLIBC, LinuxExecPolicy.KERNEL_EXEC, python))
         assertNotNull(SharedTools.componentMappingFailure(RuntimeLibc.MUSL, LinuxExecPolicy.DEFAULT, node))
-        assertNotNull(SharedTools.componentMappingFailure(RuntimeLibc.GLIBC, LinuxExecPolicy.KERNEL_EXEC, sdk))
+        assertNull(SharedTools.componentMappingFailure(RuntimeLibc.GLIBC, LinuxExecPolicy.KERNEL_EXEC, sdk))
         assertNull(SharedTools.componentMappingFailure(RuntimeLibc.GLIBC, LinuxExecPolicy.DEFAULT, sdk))
         assertNull(SharedTools.componentMappingFailure(RuntimeLibc.MUSL, LinuxExecPolicy.KERNEL_EXEC, LinuxExecutorRequirements()))
     }

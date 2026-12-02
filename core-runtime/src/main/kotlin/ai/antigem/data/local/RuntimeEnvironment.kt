@@ -304,7 +304,7 @@ sealed class RuntimeEnvironment {
             return null
         }
 
-        internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateTools.isEmpty()) "-l" else "-i")
+        internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateTools.isEmpty() && tools.sdk == null) "-l" else "-i")
 
         internal fun terminalRequest(cwd: String, environment: Map<String, String> = emptyMap()): RuntimeLaunchRequest {
             val preferred = TerminalShells.selectedPath(context, this)

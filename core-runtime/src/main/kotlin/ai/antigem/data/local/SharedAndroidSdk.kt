@@ -2,7 +2,6 @@ package ai.antigem.data.local
 
 import android.content.Context
 import java.io.File
-import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
@@ -12,10 +11,7 @@ import java.util.Comparator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Versioned SDK directory view; no copied payloads. A runtime consumer must
- * apply the entire mount snapshot and set ANDROID_HOME to guestRoot.
- */
+/** Guest-owned SDK releases and immutable local directory views. */
 object SharedAndroidSdk {
     private const val BUILD_VERSION = "36.0.0"
     private const val BUILD_TAG = "platform-tools-36.0.0"
@@ -60,29 +56,54 @@ object SharedAndroidSdk {
         return Selection(releases, missing)
     }
 
-    suspend fun prepare(context: Context): SdkStatus = withContext(Dispatchers.IO) {
-        val store = SharedTools.root(context)
+    suspend fun prepare(context: Context, runtimeId: String): SdkStatus = withContext(Dispatchers.IO) {
+        val runtime = RuntimeEnvironments.byId(context, runtimeId) as? RuntimeEnvironment.IndependentLinux
+        val root = runtime?.let { LinuxEnvironmentManager.rootfs(context, it.distro) }
+        val snapshot = selection(SharedTools.root(context))
+        SdkStatus(assembled = root?.let(::localLayout) != null, missing = snapshot.missing)
+    }
+
+    /** Import once, then use the selected local view with either Linux executor. */
+    internal fun installFromStore(store: File, guestRoot: File): Layout {
         val snapshot = selection(store)
-        if (snapshot.missing.isNotEmpty()) return@withContext SdkStatus(missing = snapshot.missing)
-        try {
-            compose(store, snapshot.releases)
-            SdkStatus(assembled = true)
-        } catch (error: IOException) {
-            SdkStatus(error = error.message.orEmpty())
-        } catch (error: IllegalArgumentException) {
-            SdkStatus(error = error.message.orEmpty())
+        require(snapshot.missing.isEmpty()) { "Missing SDK components: " + snapshot.missing.joinToString { it.title } }
+        val root = guestRoot.canonicalFile
+        val local = File(root, GUEST_STORE.removePrefix("/"))
+        require(local.canonicalFile == local.absoluteFile)
+        Files.createDirectories(local.toPath())
+        val releases = snapshot.releases.mapValues { (tool, source) ->
+            val target = File(local, source.relativeTo(store).invariantSeparatorsPath)
+            ManagedCliProjection.materializeRelease(root, source, target, tool.entryPath, sdkData = tool.sdkData)
+            target
         }
+        val view = compose(local, releases)
+        val parent = view.hostRoot.parentFile!!
+        val stage = Files.createTempFile(parent.toPath(), ".sdk-selected-", ".tmp")
+        try {
+            Files.write(stage, view.hostRoot.name.toByteArray(Charsets.UTF_8))
+            Files.move(stage, File(parent, "selected").toPath(), StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING)
+        } finally { Files.deleteIfExists(stage) }
+        return view
     }
 
-    /** Inventory-only readiness; layout validation/materialization remains in layout(). */
-    internal fun missingForLayout(root: File, active: Map<SharedTool, File>): List<SharedTool> =
-        selection(root, active).missing
-
-    // Runtime handoff: resolve one immutable selection for the entire session.
-    internal fun layout(root: File, active: Map<SharedTool, File>? = null): Layout? {
-        val snapshot = selection(root, active)
-        return if (snapshot.missing.isEmpty()) compose(root, snapshot.releases) else null
-    }
+    /** No store access or layout creation on the normal launch path. */
+    internal fun localLayout(guestRoot: File): Layout? = runCatching {
+        val local = File(guestRoot.canonicalFile, GUEST_STORE.removePrefix("/"))
+        val parent = File(local, ".sdk-views")
+        val marker = File(parent, "selected")
+        if (parent.canonicalFile != parent.absoluteFile ||
+            !Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() != 64L)
+            return@runCatching null
+        val key = marker.readText().takeIf { it.matches(Regex("[a-f0-9]{64}")) } ?: return@runCatching null
+        val view = File(parent, key)
+        if (view.canonicalFile != view.absoluteFile || !view.isDirectory) return@runCatching null
+        val path = "$GUEST_STORE/.sdk-views/$key"
+        val ndkBuild = File(view, "ndk/$NDK_VERSION").isDirectory
+        val ndk = if (ndkBuild) "$path/ndk/$NDK_VERSION"
+            else if (File(view, "ndk-compiler/$NDK_VERSION").isDirectory) "$path/ndk-compiler/$NDK_VERSION" else null
+        Layout(view, path, emptyList(), ndk, ndk.takeIf { ndkBuild })
+    }.getOrNull()
 
     private fun compose(root: File, releases: Map<SharedTool, File>): Layout = synchronized(lock) {
         val store = File(checkNotNull(root.parentFile).canonicalFile, root.name)
@@ -156,12 +177,8 @@ object SharedAndroidSdk {
                 target.toFile().canonicalFile == source) { "SDK view link mismatch: $destination" }
         }
         fun guest(file: File): String = "$GUEST_STORE/${file.relativeTo(store).invariantSeparatorsPath}"
-        val mounts = (releases.values + view).map { file ->
-            require(':' !in file.path && '\n' !in file.path)
-            SharedTools.Mount(file.absolutePath, guest(file))
-        }
         val ndkPath = if (ndkRelease == null) null else
             "${guest(view)}/${if (ndkBuild) "ndk" else "ndk-compiler"}/$NDK_VERSION"
-        Layout(view, guest(view), mounts, ndkPath, ndkPath.takeIf { ndkBuild })
+        Layout(view, guest(view), emptyList(), ndkPath, ndkPath.takeIf { ndkBuild })
     }
 }

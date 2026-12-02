@@ -677,7 +677,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             check(identity() == account) { "AGY 账号已切换，请重新同步。" }
             Triple(runtimeId, account, records.values.toList())
         }
-        check(agyAuthOperation == null && !AgyAccounts.busy.value &&
+        check(!agyAuthBusy(runtimeId) &&
             RuntimeEnvironments.current(app).id == runtimeId && !AuthPreferences.currentRemoteMode) {
             "运行环境或账号已切换，请重新同步。"
         }
@@ -1728,7 +1728,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     /** Global AGY startup settings affect every ACP process. Never interrupt a live turn
      * or a known native background task just to change a preference. */
-    fun canReloadAgyPermissions(): Boolean = !selectedAgyAuthBusy() &&
+    fun canReloadAgyPermissions(): Boolean = agyAuthOperation == null &&
         sessions.value.values.filter { it.transcript.provider.id == "agy" }.none {
             it.busy || it.connecting || it.generating || it.approvals.isNotEmpty() ||
                 it.elicitations.isNotEmpty() || it.runSnapshot().phase.isActive ||

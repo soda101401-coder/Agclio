@@ -25,55 +25,42 @@ class SharedAndroidSdkTest {
         return root.canonicalFile
     }
 
-    @Test fun viewUsesRelativeLinksAndImmutableVersions() {
+    @Test fun sdkImportIsIndependentOfStoreAndExecutor() {
         val store = File(temp.root, "components")
+        val ubuntu = temp.newFolder("ubuntu")
+        val debian = temp.newFolder("debian")
         val native = listOf("bin/aapt2", "bin/aidl", "bin/zipalign", "bin/split-select")
-        release(store, SharedTool.ANDROID_BUILD_TOOLS, "platform-tools-37.0.0", native)
+        release(store, SharedTool.ANDROID_BUILD_TOOLS, "platform-tools-36.0.0", native)
         release(store, SharedTool.ANDROID_JAVA_TOOLS, "v36", listOf(
             "build-tools/36.0.0/d8", "build-tools/36.0.0/apksigner",
             "build-tools/36.0.0/lib/apksigner.jar", "build-tools/36.0.0/core-lambda-stubs.jar",
             "build-tools/36.0.0/source.properties"))
-        val oldPlatform = release(store, SharedTool.ANDROID_PLATFORM_36, "r1", emptyList())
-        assertNull(SharedAndroidSdk.layout(store))
-        val build = release(store, SharedTool.ANDROID_BUILD_TOOLS, "platform-tools-36.0.0", native)
-        val view = checkNotNull(SharedAndroidSdk.layout(store))
+        val platform = release(store, SharedTool.ANDROID_PLATFORM_36, "r1", emptyList())
+        File(platform, SharedTool.ANDROID_PLATFORM_36.entryPath).setExecutable(false)
+        assertNull(SharedAndroidSdk.localLayout(ubuntu))
+        val view = SharedAndroidSdk.installFromStore(store, ubuntu)
+        assertEquals(view, SharedAndroidSdk.localLayout(ubuntu))
+        assertTrue(view.mounts.isEmpty())
         val aapt = File(view.hostRoot, "build-tools/36.0.0/aapt2")
         assertTrue(Files.isSymbolicLink(aapt.toPath()))
+        assertTrue(aapt.canonicalFile.toPath().startsWith(ubuntu.toPath()))
         assertFalse(Files.readSymbolicLink(aapt.toPath()).isAbsolute)
-        assertEquals(File(build, "bin/aapt2"), aapt.canonicalFile)
-        assertEquals(File(oldPlatform, "platforms/android-36/android.jar"),
-            File(view.hostRoot, "platforms/android-36/android.jar").canonicalFile)
-        assertEquals(4, view.mounts.size)
-        assertEquals(listOf("-Pandroid.aapt2FromMavenOverride=${view.guestRoot}/build-tools/36.0.0/aapt2"),
-            view.gradleArguments())
-        assertNull(view.cmakeToolchainArgument())
-        val bound = SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT)
-        assertEquals(view, bound.sdk)
-        assertTrue(bound.path("/usr/bin").split(":").contains("${view.guestRoot}/build-tools/36.0.0"))
-        for (mount in view.mounts) {
-            assertTrue(bound.encodedMounts().lines().contains("${mount.source}:${mount.guest}"))
+        for (policy in LinuxExecPolicy.entries) {
+            val bound = SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, policy, guestRoot = ubuntu)
+            assertEquals(view, bound.sdk)
+            assertTrue(bound.encodedMounts().isEmpty())
+            assertTrue(bound.compatibleWith(policy, RuntimeLibc.GLIBC))
+            bound.requireComponents(LinuxExecutorRequirements(sharedSdk = true))
         }
-        assertNull(SharedTools.binding(store, LinuxTerminalRuntime.ALPINE, LinuxExecPolicy.DEFAULT).sdk)
-        assertNull(SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.KERNEL_EXEC).sdk)
-        val next = release(store, SharedTool.ANDROID_PLATFORM_36, "r2", emptyList())
-        val updated = checkNotNull(SharedAndroidSdk.layout(store))
+        assertNull(SharedAndroidSdk.localLayout(debian))
+        release(store, SharedTool.ANDROID_PLATFORM_36, "r2", emptyList())
+        assertEquals(view, SharedAndroidSdk.localLayout(ubuntu))
+        val updated = SharedAndroidSdk.installFromStore(store, ubuntu)
         assertNotEquals(view.hostRoot, updated.hostRoot)
-        assertEquals(File(next, "platforms/android-36/android.jar"),
-            File(updated.hostRoot, "platforms/android-36/android.jar").canonicalFile)
-        assertEquals(File(oldPlatform, "platforms/android-36/android.jar"),
-            File(view.hostRoot, "platforms/android-36/android.jar").canonicalFile)
-        assertEquals(view, bound.sdk)
-        assertEquals(updated, SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT).sdk)
-        val index = File(store, "android-platform-36/linux-arm64/active")
-        assertTrue(index.delete())
-        assertNull(SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT).sdk)
-        index.writeText("r2\n")
-        val ndkRoot = "ndk/28.2.13676358"
-        release(store, SharedTool.ANDROID_NDK_28, "28.2.13676358-v1.0.0-build2-fixture",
-            listOf("$ndkRoot/ndk-build", "$ndkRoot/build/cmake/android.toolchain.cmake"))
-        val nativeView = checkNotNull(SharedAndroidSdk.layout(store))
-        assertEquals("${nativeView.guestRoot}/$ndkRoot", nativeView.guestNdkBuild)
-        assertEquals("-DCMAKE_TOOLCHAIN_FILE=${nativeView.guestNdkBuild}/build/cmake/android.toolchain.cmake",
-            nativeView.cmakeToolchainArgument())
+        assertTrue(view.hostRoot.isDirectory)
+        assertEquals(updated, SharedAndroidSdk.localLayout(ubuntu))
+        assertTrue(store.deleteRecursively())
+        assertTrue(aapt.canExecute())
+        assertEquals(updated, SharedAndroidSdk.localLayout(ubuntu))
     }
 }
