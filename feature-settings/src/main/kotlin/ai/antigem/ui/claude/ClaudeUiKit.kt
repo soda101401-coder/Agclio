@@ -7,7 +7,7 @@ import androidx.compose.ui.Modifier
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsMetricBar
@@ -17,7 +17,7 @@ import ai.antigem.ui.designsystem.DsStatusTone
 @Composable
 fun ClaudeCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     DsGroupedCard(modifier = modifier) {
-        Column(Modifier.padding(16.dp)) { content() }
+        Column(Modifier.padding(AntiGemDesign.spacing.cardPadding)) { content() }
     }
 }
 

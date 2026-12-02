@@ -7,7 +7,6 @@ import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -31,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import ai.antigem.domain.model.ThinkingLevel
 import ai.antigem.domain.model.ThinkingPreference
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -110,16 +110,17 @@ fun ThinkingSelectorBottomSheet(
             // Active Level Detail & Custom Budget Editor
             val isDark = isAppInDarkTheme()
             val detailBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.25f)
-            Card(
+            DsCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(AntiGemDesign.borders.hairline, detailBorderColor),
-                colors = CardDefaults.cardColors(containerColor = dsGroupedCardColor())
+                cornerRadius = AntiGemDesign.radii.lg,
+                borderColor = detailBorderColor,
+                contentPadding = PaddingValues(0.dp),
+                flat = true
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .padding(horizontal = AntiGemDesign.spacing.cardPadding, vertical = 14.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

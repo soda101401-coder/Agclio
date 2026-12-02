@@ -42,6 +42,18 @@ internal fun dsDisabledActionFill(fill: Color, surface: Color, strength: Float):
     if (fill.alpha == 1f && surface.alpha == 1f) fill.copy(alpha = strength).compositeOver(surface)
     else fill.copy(alpha = fill.alpha * strength)
 
+// Rendering and adaptive action-group measurement share the same visual defaults.
+@Composable
+private fun buttonLabelStyle(kind: DsButtonKind) = MaterialTheme.typography.labelLarge.copy(
+    fontSize = if (kind == DsButtonKind.TEXT) 13.sp else 14.sp,
+    fontWeight = if (kind == DsButtonKind.TEXT) FontWeight.Medium else FontWeight.SemiBold
+)
+
+@Composable
+private fun buttonHorizontalPadding(kind: DsButtonKind): Dp =
+    if (kind == DsButtonKind.TEXT) AntiGemDesign.spacing.md
+    else AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs
+
 /** Shared action presentation. Loading suppresses repeat submissions but never owns the request. */
 @Composable
 fun DsButton(
@@ -77,7 +89,7 @@ fun DsButton(
     val tint = if (enabled) dsReadableForeground(paintedFill, preferredForeground)
         else dsReadableForeground(paintedFill, scheme.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled), minimum = 3f)
     val interaction = remember { MutableInteractionSource() }
-    val padding = if (lightweight) AntiGemDesign.spacing.md else AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs
+    val padding = buttonHorizontalPadding(kind)
     Surface(
         onClick = onClick, enabled = enabled && !loading, interactionSource = interaction,
         modifier = modifier.heightIn(min = minHeight).pressScaleFeedback(interaction),
@@ -97,7 +109,7 @@ fun DsButton(
             } else if (leadingIcon != null) {
                 Icon(leadingIcon, null, Modifier.size(AntiGemDesign.iconSizes.sm), tint)
             }
-            Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = if (lightweight) 13.sp else 14.sp, fontWeight = if (lightweight) FontWeight.Medium else FontWeight.SemiBold),
+            Text(text, style = buttonLabelStyle(kind),
                 color = tint, textAlign = TextAlign.Center)
         }
     }
@@ -123,12 +135,9 @@ fun DsActionGroup(
     val gap = AntiGemDesign.spacing.sm
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val baseStyle = MaterialTheme.typography.labelLarge
     val needed = actions.maxOf { action ->
-        val light = action.kind == DsButtonKind.TEXT
-        val style = baseStyle.copy(fontSize = if (light) 13.sp else 14.sp,
-            fontWeight = if (light) FontWeight.Medium else FontWeight.SemiBold)
-        val padding = (if (light) AntiGemDesign.spacing.md else AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs) * 2
+        val style = buttonLabelStyle(action.kind)
+        val padding = buttonHorizontalPadding(action.kind) * 2
         val iconAllowance = if (action.loading || action.leadingIcon != null)
             AntiGemDesign.iconSizes.sm + AntiGemDesign.spacing.xs else 0.dp
         measurer.measure(action.label, style = style, maxLines = 1, softWrap = false).size.width +

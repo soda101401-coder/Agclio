@@ -57,8 +57,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val ModelCorner = 22.dp
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelChoiceSheet(
@@ -228,7 +226,7 @@ fun ModelChoiceRow(
     // Zero inner radius and zero row gap preserve a continuous lazy-list group.
     Column(
         Modifier.fillMaxWidth()
-            .clip(dsGroupedRowShape(index, count, ModelCorner, 0.dp))
+            .clip(dsGroupedRowShape(index, count, AntiGemDesign.radii.cardGroup, 0.dp))
             .background(colors.surface)
             .padding(top = if (index == 0) 4.dp else 0.dp, bottom = if (index == count - 1) 4.dp else 0.dp)
     ) {
@@ -249,7 +247,7 @@ fun ModelChoiceRow(
                         onSelect()
                     }
                 )
-                .heightIn(min = if (description.isBlank()) 56.dp else 64.dp)
+                .heightIn(min = AntiGemDesign.sizes.listRow + if (description.isBlank()) 0.dp else AntiGemDesign.spacing.sm)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -264,16 +262,16 @@ fun ModelChoiceRow(
                 )
             }
             when {
-                selected -> Icon(DsRoundedIcons.Check, null, Modifier.size(20.dp), tint = colors.onSurface)
+                selected -> Icon(DsRoundedIcons.Check, null, Modifier.size(AntiGemDesign.iconSizes.md), tint = colors.onSurface)
                 expandable -> Icon(
                     if (expanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                     null,
-                    Modifier.size(20.dp),
+                    Modifier.size(AntiGemDesign.iconSizes.md),
                     tint = colors.onSurfaceVariant
                 )
             }
         }
-        if (extra != null) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { extra() }
+        if (extra != null) Box(Modifier.padding(start = AntiGemDesign.spacing.cardPadding, end = AntiGemDesign.spacing.cardPadding, bottom = AntiGemDesign.spacing.md)) { extra() }
     }
 }
 
@@ -281,15 +279,15 @@ fun ModelChoiceRow(
 fun ModelChoiceAction(label: String, icon: ImageVector = DsRoundedIcons.Add, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.xxl)
-            .clip(RoundedCornerShape(ModelCorner)).background(MaterialTheme.colorScheme.surface)
-            .clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup)).background(MaterialTheme.colorScheme.surface)
+            .clickable(role = Role.Button, onClick = onClick).heightIn(min = AntiGemDesign.sizes.listRow)
             .padding(horizontal = AntiGemDesign.spacing.lg, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, Modifier.size(24.dp))
+        Icon(icon, null, Modifier.size(AntiGemDesign.iconSizes.lg))
         Text(label, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 21.sp)
-        Icon(DsRoundedIcons.Right, null, Modifier.size(20.dp),
+        Icon(DsRoundedIcons.Right, null, Modifier.size(AntiGemDesign.iconSizes.md),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
