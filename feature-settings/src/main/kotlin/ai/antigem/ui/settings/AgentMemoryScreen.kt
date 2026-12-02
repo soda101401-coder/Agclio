@@ -9,12 +9,9 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsSlider
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.components.AgentBrandLogo
-import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.core.resources.R
@@ -24,21 +21,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.domain.model.AgentKind
@@ -48,10 +38,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSearchField
-import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import kotlinx.coroutines.delay
@@ -373,14 +360,6 @@ private fun HistoryCard(h: MemoryBridgeClient.HistoryHit) {
     }
 }
 
-@Composable
-private fun MemoryChip(label: String, highlight: Boolean) {
-    DsStatusPill(
-        label = label,
-        tone = if (highlight) DsStatusTone.WARNING else DsStatusTone.NEUTRAL
-    )
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MemoryEditor(
@@ -587,12 +566,6 @@ private fun MemoryEditor(
 /** "Claude Code" for "claude", "Antigravity" for "agy", …; the raw name for anything else. */
 private fun agentLabel(agent: String): String =
     AgentKind.entries.firstOrNull { it.name.equals(agent, ignoreCase = true) }?.label() ?: agent
-
-private fun savedBy(agent: String): String? = when {
-    agent.isBlank() -> null
-    agent.equals("user", ignoreCase = true) -> "由你添加"
-    else -> "由 ${agentLabel(agent)} 保存"
-}
 
 /** "18 Nov 2026", or null when the bridge sent no time. */
 private fun formatDay(ms: Long): String? =
