@@ -5,13 +5,10 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.AppMotion
 import androidx.compose.runtime.rememberUpdatedState
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -133,11 +130,7 @@ fun PillWindowRow(selected: QuotaPillWindow, accent: Color, modifier: Modifier =
 /** Header button that turns group editing on and off. */
 @Composable
 fun EditGroupsAction(editing: Boolean, accent: Color, onToggle: () -> Unit) {
-    val bg by animateColorAsState(
-        if (editing) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-        label = "edit_groups_bg"
-    )
+    val bg by ai.antigem.ui.designsystem.dsAnimatedSelectionFill(editing)
     Box(Modifier.size(38.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
         DsIconButton(
             icon = if (editing) DsRoundedIcons.Check else DsRoundedIcons.Edit,

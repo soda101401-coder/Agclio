@@ -175,14 +175,14 @@
 | 编号 | 用途 | 归属与行为 |
 | --- | --- | --- |
 | S01 | Agent 思考与执行星芒 | `AgentWorkingGlyph`；A 型纤细四角星，16dp、1750ms 连续旋转与尖角伸缩 |
-| S02 | Agent 运行胶囊 | TurnStatusPill / AgentRunSnapshot；呼吸弧线、完成勾选变形，由真实阶段驱动 |
+| S02 | Agent 运行胶囊 | TurnStatusPill / AgentRunSnapshot；呼吸弧线、完成勾选变形，由真实阶段驱动；专用缓动由 AppMotion.Easings.RunArcBreathing / RunCompletionPop 管理 |
 | S03 | 输入框流光 | 聊天输入组件；保留主题与现有执行状态契约 |
 | S04 | 滚动边缘回弹 | BouncyOverscroll；由真实滚动和物理参数驱动 |
 | S05 | 悬浮导航拖动与吸附 | FloatingSwitcherWidget；跟手移动、吸附与取消 |
 | S06 | 消息右滑引用 | ChatGestures；真实拖动、阈值触感、弹性归位 |
 | S07 | 消息侧边定位器 | 聊天手势导航；滚动显隐、拖动预览、稳定节点跳转 |
 
-专用规格见[执行展示](#反馈加载折叠与-agent-执行-v1)、[聊天手势](#操作浮层与底部操作面板)和[应用级容器](#agclio-ui-v1--专用交互内容和应用容器)。普通开关、滑杆、单选、输入焦点、键盘、ModalBottomSheet、AlertDialog、SnackbarHost、下拉刷新、媒体/编辑器/终端原生交互保留平台手势、状态和无障碍机制；同类外围视觉仍引用公共组件。系统返回手势由导航宿主管理，不用独立动画模拟。触觉规则遵循[操作浮层](#操作浮层与底部操作面板)，不作为动画类别计数。
+专用规格见[执行展示](#反馈加载折叠与-agent-执行-v1)、[聊天手势](#操作浮层与底部操作面板)和[应用级容器](#agclio-ui-v1--专用交互内容和应用容器)。普通开关、滑杆、单选、输入焦点、键盘、ModalBottomSheet、AlertDialog、SnackbarHost、下拉刷新、媒体/编辑器/终端原生交互保留平台手势、状态和无障碍机制；同类外围视觉仍引用公共组件。系统返回手势由导航宿主管理，不用独立动画模拟。触觉规则遵循[操作浮层](#操作浮层与底部操作面板)，不作为动画类别计数。崩溃页吉祥物保留专用绘制及眨眼关键帧，循环时长由 AppMotion.Durations.CRASH_* 管理，减少动效时不启动循环。
 
 ### 5. 引用与迁移
 

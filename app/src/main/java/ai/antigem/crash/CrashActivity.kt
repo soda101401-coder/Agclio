@@ -4,6 +4,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppMotion
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
@@ -292,15 +293,15 @@ private fun CrashScreen(
 @Composable
 private fun DizzyBlob(modifier: Modifier = Modifier) {
     val reduced = AntiGemDesign.reducedMotion
-    val t = rememberInfiniteTransition(label = "dizzyBlob")
-    val bobAnim by t.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob"
+    val t = if (reduced) null else rememberInfiniteTransition(label = "dizzyBlob")
+    val bobAnim = t?.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(AppMotion.Durations.CRASH_BOB_HALF_CYCLE, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob"
     )
-    val spinAnim by t.animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "spin")
-    val blinkAnim by t.animateFloat(
+    val spinAnim = t?.animateFloat(0f, 360f, infiniteRepeatable(tween(AppMotion.Durations.CRASH_STAR_CYCLE, easing = LinearEasing)), label = "spin")
+    val blinkAnim = t?.animateFloat(
         1f, 1f,
         infiniteRepeatable(keyframes {
-            durationMillis = 3400
+            durationMillis = AppMotion.Durations.CRASH_BLINK_CYCLE
             1f at 0
             1f at 3050
             0.1f at 3150
@@ -308,14 +309,14 @@ private fun DizzyBlob(modifier: Modifier = Modifier) {
         }),
         label = "blink"
     )
-    val dropAnim by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1700, easing = LinearEasing)), label = "drop")
-    val bob = if (reduced) 0.5f else bobAnim
-    val spin = if (reduced) 0f else spinAnim
-    val blink = if (reduced) 1f else blinkAnim
-    val drop = if (reduced) 0.3f else dropAnim
+    val dropAnim = t?.animateFloat(0f, 1f, infiniteRepeatable(tween(AppMotion.Durations.CRASH_DROP_CYCLE, easing = LinearEasing)), label = "drop")
     val ink = MaterialTheme.colorScheme.onBackground
 
     Canvas(modifier) {
+        val bob = bobAnim?.value ?: 0.5f
+        val spin = spinAnim?.value ?: 0f
+        val blink = blinkAnim?.value ?: 1f
+        val drop = dropAnim?.value ?: 0.3f
         val w = size.width
         val h = size.height
         val cx = w / 2f

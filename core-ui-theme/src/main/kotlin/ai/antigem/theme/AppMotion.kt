@@ -80,6 +80,10 @@ object AppMotion {
         const val RUN_COMPLETION_MORPH = 520.0
         const val RUN_COMPLETION_POP_LEAD = 110.0
         const val RUN_COMPLETION_POP = 230.0
+        const val CRASH_BOB_HALF_CYCLE = 1400
+        const val CRASH_STAR_CYCLE = 2600
+        const val CRASH_BLINK_CYCLE = 3400
+        const val CRASH_DROP_CYCLE = 1700
 
         fun resolve(durationMs: Int, reducedMotion: Boolean): Int =
             if (reducedMotion) INSTANT else durationMs
@@ -89,6 +93,8 @@ object AppMotion {
         val Standard: Easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
         val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
         val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
+        val RunArcBreathing: Easing = CubicBezierEasing(0.45f, 0f, 0.3f, 1f)
+        val RunCompletionPop: Easing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
         // The system supplies gesture progress; the card follows without a second easing.
         val PredictiveBackScale: Easing = LinearEasing
 

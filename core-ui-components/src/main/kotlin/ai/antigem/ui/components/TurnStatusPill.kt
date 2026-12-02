@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -82,7 +81,7 @@ private object BreathingArcGeometry {
     const val MAX_SWEEP = 0.72
     private const val MID_OFFSET = 0.12
     private const val TAU = 2 * PI
-    private val BreatheEasing = CubicBezierEasing(0.45f, 0f, 0.3f, 1f)
+    private val BreatheEasing = AppMotion.Easings.RunArcBreathing
 
     val StillPose = SpinnerPose(start = -PI / 2, sweep = TAU * 0.6)
 
@@ -149,7 +148,7 @@ private class ArcToCheckMorph(pose: SpinnerPose) {
         private const val STAGGER = 0.22
         private const val COST_ROTATION = 0.6
         private const val POP_PEAK = 0.45
-        private val PopEasing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
+        private val PopEasing = AppMotion.Easings.RunCompletionPop
         private val CheckLine = listOf(Offset(2.8f, 8.2f), Offset(6.2f, 11.4f), Offset(13.2f, 4.4f))
 
         fun sampledCheck(): List<Offset> {
