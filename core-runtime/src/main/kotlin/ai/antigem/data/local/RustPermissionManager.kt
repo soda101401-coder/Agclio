@@ -38,6 +38,7 @@ object RustPermissionManager {
         val inheritGlobal: Boolean,
         val autoExecutionPolicy: String?,
         val nonWorkspaceFileAccessPolicy: String?,
+        val artifactReviewMode: String? = null,
     )
 
     data class AgyHubGrantsResult(
@@ -260,6 +261,7 @@ object RustPermissionManager {
                 inheritGlobal = data.optBoolean("inheritGlobal", false),
                 autoExecutionPolicy = data.optNullableString("autoExecutionPolicy"),
                 nonWorkspaceFileAccessPolicy = data.optNullableString("nonWorkspaceFileAccessPolicy"),
+                artifactReviewMode = data.optNullableString("artifactReviewMode"),
             )
         }
 
