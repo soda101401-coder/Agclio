@@ -31,7 +31,8 @@ internal fun usesNativeAgySettings(): Boolean {
 @Composable
 internal fun AgyNativeConfigScreen(
     kind: AgyNativeConfigKind,
-    target: AgyNativeConfigTarget = AgyNativeConfigTarget(kind)
+    target: AgyNativeConfigTarget = AgyNativeConfigTarget(kind),
+    showAcpControls: Boolean = true
 ) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
@@ -87,7 +88,7 @@ internal fun AgyNativeConfigScreen(
                 kind.markdown -> "原生 Markdown 文件。由 AGY 自行发现和加载，不通过应用扩展提示词。"
                 else -> "官方发现清单，路径解析和优先级由 AGY 处理。"
             })
-            if (kind == AgyNativeConfigKind.SETTINGS) {
+            if (kind == AgyNativeConfigKind.SETTINGS && showAcpControls) {
                 DsSettingsGroup(1) {
                     Column(Modifier.padding(12.dp)) {
                         ai.antigem.ui.agents.AgyAcpPermissionControl()
@@ -208,9 +209,9 @@ internal fun AgyNativeConfigScreen(
                 "文件已保存并核对。Skills 列表可通过官方 /skills reload 刷新；加载结果由 CLI 确认。"
                 else "文件已保存并核对。CLI 是否重新加载，请在原生终端或下次连接时确认。", tone = DsStatusTone.SUCCESS)
             if (kind == AgyNativeConfigKind.MCP || kind == AgyNativeConfigKind.SETTINGS) DsSettingsGroup(1) {
-                DsSettingsRow(title = if (kind == AgyNativeConfigKind.MCP) "打开官方 /mcp 面板" else "打开官方 /permissions 面板",
-                    subtitle = "独立原生终端 · 手动输入命令 · 非当前 ACP 会话",
-                    icon = DsRoundedIcons.Terminal, onClick = { openNativeTerminal = true })
+                DsSettingsRow(title = if (kind == AgyNativeConfigKind.MCP) "在原生终端使用 /mcp" else "在原生终端使用 /permissions",
+                    subtitle = "独立 CLI 会话 · 手动输入命令",
+                    icon = DsRoundedIcons.Terminal, enabled = !busy, onClick = { openNativeTerminal = true })
             }
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "官方配置定义", icon = DsRoundedIcons.External,
@@ -244,7 +245,10 @@ internal fun AgyNativeConfigScreen(
         if (openNativeTerminal) ai.antigem.ui.components.NativeCliTerminalDialog(
             agent = AgentKind.AGY, conversationId = null, workingDir = target.workspace,
             isFrontendTurnActive = false, onStopFrontendTurn = {},
-            onDismissAndRefresh = { openNativeTerminal = false })
+            onDismissAndRefresh = {
+                openNativeTerminal = false
+                if (snapshot != null && snapshot?.text != draft) confirmReload = true else perform(false)
+            })
         importSnapshot?.let { original ->
             val reviewOrigin = remember(original) { ai.antigem.data.memory.AgyLearningExcerpt.origin(original, "") }
             val review = rememberNativeMemoryReview(reviewOrigin, original.target.workspace, original.text, importScope)
