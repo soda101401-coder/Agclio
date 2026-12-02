@@ -138,6 +138,11 @@ internal class SiwcWorkStore(context: Context, accountId: String) {
             }
         }.sortedByDescending { it.updatedAt }
     }
+    suspend fun conversations(): List<Conversation> = withContext(Dispatchers.IO) {
+        ids().mapNotNull { id -> runCatching { read(id).conversation }.getOrNull() }
+            .sortedByDescending { it.updatedAt }
+    }
+
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { file(id).delete() }
 
     private val projectFile get() = AtomicFile(File(directory, "projects.enc"))

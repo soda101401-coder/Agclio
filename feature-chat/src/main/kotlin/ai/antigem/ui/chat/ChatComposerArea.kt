@@ -185,7 +185,8 @@ internal fun ChatComposerArea(
     val activeAcp by viewModel.activeAcp.collectAsState()
     val acpQuestion = activeAcp?.takeIf { it.transcript.conversation.id == currentConv?.id }
         ?.elicitations?.firstOrNull()
-    val hasBackendControls = activeControls != null || currentConv?.acpProvider != null
+    val isSiwc = currentConv?.siwcAccountId != null
+    val hasBackendControls = isSiwc || activeControls != null || currentConv?.acpProvider != null
     val draftAgent by viewModel.newChatAgent.collectAsState()
     val registeredAgents by viewModel.acpProviders.collectAsState()
     val chatControlQuota by viewModel.activeChatQuota.collectAsState()
@@ -244,7 +245,7 @@ internal fun ChatComposerArea(
         claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT
     val primaryAgent = if (isPaseoChat) ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
         else currentConv?.agent ?: draftAgent
-    val teamSupported = primaryAgent?.let { ai.antigem.data.agent.paseo.teamProviderId(it) } != null
+    val teamSupported = !isSiwc && primaryAgent?.let { ai.antigem.data.agent.paseo.teamProviderId(it) } != null
     val teamEntryAvailable = !isPaseoChat && teamSupported && currentConv?.isCloud != true
     val isAgyAcp = currentConv?.acpProvider == "agy" ||
         (currentConv == null && primaryAgent == AgentKind.AGY &&
@@ -252,7 +253,7 @@ internal fun ChatComposerArea(
             ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp")
     val agyPermissionEntry = !isPaseoChat && currentConv?.isCloud != true &&
         (isAgyAcp || isAgyChat && primaryAgent == AgentKind.AGY)
-    val modelPanelAvailable = modelControlsReady || teamEntryAvailable || agyPermissionEntry || isCodexChat
+    val modelPanelAvailable = isSiwc || modelControlsReady || teamEntryAvailable || agyPermissionEntry || isCodexChat
     val showModelEntry = modelPanelAvailable || claudeCanPickProvider
     LaunchedEffect(modelPanelAvailable, state.activeConversationKey) {
         if (!modelPanelAvailable) callbacks.onSetModelPopoverOpen(false)
@@ -391,7 +392,16 @@ internal fun ChatComposerArea(
                 }
                 // Only surface ACP connection/install strip above composer when disconnected or connecting;
                 // reasoning tiers & execution permissions live in the clean Level-1 ComposerModelCardPopover.
-                if (hasBackendControls && !isReadOnlyChat) {
+                if (isSiwc && !isReadOnlyChat) {
+                    val directError by viewModel.siwcProvider.error.collectAsState()
+                    when (activeControls?.connection) {
+                        ai.antigem.data.agent.AgentConnection.READY -> Unit
+                        ai.antigem.data.agent.AgentConnection.CONNECTING -> ai.antigem.ui.designsystem.DsLoadingRow("ChatGPT…")
+                        else -> ai.antigem.ui.designsystem.DsConnectionNotice(
+                            title = "ChatGPT", detail = directError ?: "Account or model unavailable",
+                            actionLabel = stringResource(R.string.agclio_connection_retry), onAction = viewModel::reconnectChatControls)
+                    }
+                } else if (hasBackendControls && !isReadOnlyChat) {
                     val acpSessions by viewModel.acpBackend.sessions.collectAsState()
                     val acpError = currentConv?.id?.let { acpSessions[it]?.error }
                     activeControls?.takeIf { it.connection != ai.antigem.data.agent.AgentConnection.READY }?.let { controls ->
@@ -426,7 +436,7 @@ internal fun ChatComposerArea(
                 // Workspace placement is a display preference; the picker and current conversation stay shared.
                 LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
                 val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
-                val showBottomWorkspace = navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
+                val showBottomWorkspace = !isSiwc && navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
                 val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
                 val hasWorkspace = if (currentConv?.isCloud == true) currentConv.cloudProjectId != null
                     else !currentConv?.workspaceUri.isNullOrBlank()

@@ -96,13 +96,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private val acpPrefs = ai.antigem.data.agent.acp.AcpPreferences.get(application)
     val acpProviders = acpPrefs.providers
     val acpBackend = ai.antigem.data.agent.acp.AcpChatBackend.get(application)
+    val siwcProvider = ai.antigem.data.agent.SiwcChatProvider(application, viewModelScope)
     private val backendRegistry = AgentBackendRegistry(
         agy = agyBackend,
         claude = claudeBackend,
         openCode = openCodeBackend,
         codex = codexBackend,
         paseo = paseoBackend,
-        acp = acpBackend
+        acp = acpBackend,
+        siwc = siwcProvider
     )
 
     private val isAcpActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.ACP
@@ -120,11 +122,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         store.currentConversation.value?.id?.let { backendRegistry.controlBackend(it)?.refreshQuotas(it) }
     }
 
-    val activeControls: StateFlow<AgentChatControls?> = activeAcp.map { session ->
-        session?.transcript?.conversation?.id?.let { backendRegistry.controlBackend(it)?.controls(it) }
+    val activeControls: StateFlow<AgentChatControls?> = combine(store.currentConversation, activeAcp, siwcProvider.controls) { conversation, session, direct ->
+        if (conversation?.siwcAccountId != null) direct?.takeIf { it.conversationId == conversation.id }
+        else session?.transcript?.conversation?.id?.let { backendRegistry.controlBackend(it)?.controls(it) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     init {
+        siwcProvider.refresh()
+        viewModelScope.launch {
+            siwcProvider.current.collect { conversation ->
+                val visible = store.currentConversation.value
+                if (conversation != null && visible != null && visible.siwcAccountId == conversation.siwcAccountId && visible.id == conversation.id) {
+                    store.currentConversation.value = conversation
+                }
+            }
+        }
         viewModelScope.launch {
             store.currentConversation.map { it?.id }.distinctUntilChanged().collect { id ->
                 if (id != null) backendRegistry.controlBackend(id)?.connect(id)
@@ -140,10 +152,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
 
+    private val isSiwcActive get() = store.currentConversation.value?.siwcAccountId != null
     private val isPaseoActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.PASEO
-    private val isClaudeActive get() = !isAcpActive && !isPaseoActive && store.currentConversation.value?.agent == AgentKind.CLAUDE
-    private val isOpenCodeActive get() = !isAcpActive && !isPaseoActive && store.currentConversation.value?.agent == AgentKind.OPENCODE
-    private val isCodexActive get() = !isAcpActive && !isPaseoActive && store.currentConversation.value?.agent == AgentKind.CODEX
+    private val isClaudeActive get() = !isSiwcActive && !isAcpActive && !isPaseoActive && store.currentConversation.value?.agent == AgentKind.CLAUDE
+    private val isOpenCodeActive get() = !isSiwcActive && !isAcpActive && !isPaseoActive && store.currentConversation.value?.agent == AgentKind.OPENCODE
+    private val isCodexActive get() = !isSiwcActive && !isAcpActive && !isPaseoActive && store.currentConversation.value?.agent == AgentKind.CODEX
 
     /** Agent used for new chats, picked on the empty chat screen (remembered). */
     val newChatAgent: StateFlow<AgentKind> = claudePrefs.newChatAgent
@@ -188,7 +201,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (AgentKind.OPENCODE in agents) openCodeBackend.start() else openCodeBackend.stop()
         if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()
         val cur = store.currentConversation.value
-        if (cur == null || (cur.acpProvider == null && cur.agent !in agents)) startNewChat()
+        if (cur == null || (cur.siwcAccountId == null && cur.acpProvider == null && cur.agent !in agents)) startNewChat()
         // Local Agent selection is applied to the individual native backends
         // above. Only the Hub needs the shared manager to reconcile its selection.
         // Never stop the Rust host or restart Android for a local Agent toggle.
@@ -249,6 +262,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private fun <T> routed(
         agy: StateFlow<T>, claude: StateFlow<T>, openCode: StateFlow<T>, codex: StateFlow<T>,
         paseo: StateFlow<T>? = null,
+        siwc: StateFlow<T>? = null,
         acpFallback: T,
         acp: (ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T,
     ): StateFlow<T> {
@@ -258,9 +272,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             // owner, native backend or ACP session requires a new subscription.
             val owner = backendRegistry.ownerOf(conversation)
             Triple(owner, backendRegistry.nativeIndex(conversation?.agent),
-                conversation?.id?.takeIf { owner == AgentBackendRegistry.Owner.ACP })
+                conversation?.id?.takeIf { owner == AgentBackendRegistry.Owner.ACP || owner == AgentBackendRegistry.Owner.SIWC })
         }.distinctUntilChanged().flatMapLatest { (owner, index, id) ->
             when {
+                owner == AgentBackendRegistry.Owner.SIWC -> if (siwc == null) flowOf(acpFallback) else
+                    combine(siwc, siwcProvider.current) { value, focused -> if (focused?.id == id) value else acpFallback }
                 owner == AgentBackendRegistry.Owner.ACP ->
                     acpBackend.sessions.map { sessions ->
                         val session = id?.let(sessions::get)
@@ -271,12 +287,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, agy.value)
     }
-
-    private fun <T> routedNative(
-        select: (ai.antigem.data.agent.AgentChatBackend) -> StateFlow<T>,
-        acpFallback: T,
-        acp: (ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T,
-    ): StateFlow<T> = routed(select(agyBackend), select(claudeBackend), select(openCodeBackend), select(codexBackend), acpFallback = acpFallback, acp = acp)
 
     private val noQueued = MutableStateFlow<List<ai.antigem.domain.model.QueuedMessage>>(emptyList())
 
@@ -289,7 +299,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         claudePrefs.setNewChatAgent(agent)
         val cur = store.currentConversation.value
         val isFreshChat = cur == null || (cur.title == "New Chat" && messages.value.isEmpty())
-        if (cur?.paseo == true || (isFreshChat && cur?.agent != agent)) startNewChat(agent)
+        if (cur?.siwcAccountId != null || cur?.paseo == true || (isFreshChat && cur?.agent != agent)) startNewChat(agent)
     }
 
     // ==================== ANTIGRAVITY (AGY) — delegated to data/agent/agy ====================
@@ -302,7 +312,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.NATIVE &&
             conversation?.agent == AgentKind.AGY) pending else emptyList()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val isStreaming = routed(agyBackend.isStreaming, claudeBackend.isStreaming, openCodeBackend.isStreaming, codexBackend.isStreaming, paseoBackend.isStreaming, acpFallback = false, acp = { it.generating })
+    val isStreaming = routed(agyBackend.isStreaming, claudeBackend.isStreaming, openCodeBackend.isStreaming, codexBackend.isStreaming, paseoBackend.isStreaming, siwc = siwcProvider.streaming, acpFallback = false, acp = { it.generating })
     private val paseoContextState = combine(store.currentConversation, paseoBackend.usage) { conversation, usage ->
         val value = conversation?.takeIf { it.paseo }?.id?.let(usage::get)
         fun metric(tokens: Long?): ai.antigem.domain.model.MetricValue<Int> =
@@ -341,14 +351,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 listOf(agy, claude, openCode, codex)
             },
             acpBackend.sessions,
-            paseoBackend.runStates,
-        ) { native, acpSessions, paseo ->
+            paseoBackend.runStates, siwcProvider.runState,
+        ) { native, acpSessions, paseo, siwc ->
             buildMap {
                 native.forEach { snapshot ->
                     if (snapshot.conversationId.isNotBlank()) put(snapshot.conversationId, snapshot)
                 }
                 acpSessions.forEach { (id, session) -> put(id, session.runSnapshot()) }
                 putAll(paseo)
+                if (siwc.conversationId.isNotBlank()) put(siwc.conversationId, siwc)
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
@@ -377,10 +388,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             selectConversation(conv.id)
         }
     }
-    val availableModels = routed(agyBackend.availableModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
-    val enabledModels = routed(agyBackend.enabledModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
-    val isRefreshingModels = routed(agyBackend.isRefreshingModels, claudeBackend.isRefreshingModels, openCodeBackend.chatIsRefreshingModels, codexBackend.isRefreshingModels, acpFallback = true, acp = { it.connecting })
-    val selectedModelId = routedNative({ it.selectedModelId }, acpFallback = "", acp = { acpBackend.controls(it.transcript.conversation.id)?.modelId.orEmpty() })
+    val availableModels = routed(agyBackend.availableModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, siwc = siwcProvider.models, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
+    val enabledModels = routed(agyBackend.enabledModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, siwc = siwcProvider.models, acpFallback = emptyList(), acp = { acpBackend.controls(it.transcript.conversation.id)?.models.orEmpty() })
+    val isRefreshingModels = routed(agyBackend.isRefreshingModels, claudeBackend.isRefreshingModels, openCodeBackend.chatIsRefreshingModels, codexBackend.isRefreshingModels, siwc = siwcProvider.loading, acpFallback = true, acp = { it.connecting })
+    val selectedModelId = routed(agyBackend.selectedModelId, claudeBackend.selectedModelId, openCodeBackend.selectedModelId, codexBackend.selectedModelId, siwc = siwcProvider.modelId, acpFallback = "", acp = { acpBackend.controls(it.transcript.conversation.id)?.modelId.orEmpty() })
     val preferredModelName = agyBackend.preferredModelName
     /**
      * Claude's plan limits as the model pill's quota: the 5-hour limit, or the weekly one (the user's choice in the
@@ -445,7 +456,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val quotas = routed(agyBackend.quotas, claudeQuotas, noQuotas, codexQuotas, acpFallback = emptyList(), acp = { emptyList() })
     val quotaSummary = agyBackend.quotaSummary
-    val isLoadingConversation = routed(agyBackend.isLoadingConversation, claudeBackend.isLoadingConversation, openCodeBackend.isLoadingConversation, codexBackend.isLoadingConversation, acpFallback = true, acp = { it.busy && it.transcript.messages.isEmpty() })
+    val isLoadingConversation = routed(agyBackend.isLoadingConversation, claudeBackend.isLoadingConversation, openCodeBackend.isLoadingConversation, codexBackend.isLoadingConversation, siwc = siwcProvider.historyBusy, acpFallback = true, acp = { it.busy && it.transcript.messages.isEmpty() })
     val bridgeStatusMessage = agyBackend.bridgeStatusMessage
     val isServerOnline = agyBackend.isServerOnline
     val isReconnecting = agyBackend.isReconnecting
@@ -477,9 +488,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         agy || claudeTurn || claudeChats.any { it.isRunning } || openCodeOrCodex
     }
     val isAnyGenerationOrTaskActive: StateFlow<Boolean> = combine(
-        nativeGenerationOrTaskActive, paseoBackend.conversations, acpBackend.sessions,
-    ) { active, paseo, acp ->
-        active || paseo.any { it.isRunning } || acp.values.any { it.busy }
+        nativeGenerationOrTaskActive, paseoBackend.conversations, acpBackend.sessions, siwcProvider.conversations,
+    ) { active, paseo, acp, siwc ->
+        active || paseo.any { it.isRunning } || acp.values.any { it.busy } || siwc.any { it.isRunning }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /**
@@ -526,14 +537,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             if (active.isEmpty()) reasons else reasons + "ACP Agent 正在运行：${active.take(3).joinToString { it.transcript.conversation.title }}"
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val isCurrentChatActivelyRunning = routed(agyBackend.isCurrentChatActivelyRunning, claudeBackend.isCurrentChatActivelyRunning, openCodeBackend.isCurrentChatActivelyRunning, codexBackend.isCurrentChatActivelyRunning, paseoBackend.isStreaming, acpFallback = false, acp = { it.busy && !it.connecting })
+    val isCurrentChatActivelyRunning = routed(agyBackend.isCurrentChatActivelyRunning, claudeBackend.isCurrentChatActivelyRunning, openCodeBackend.isCurrentChatActivelyRunning, codexBackend.isCurrentChatActivelyRunning, paseoBackend.isStreaming, siwc = siwcProvider.streaming, acpFallback = false, acp = { it.busy && !it.connecting })
     val isCurrentChatBackgroundActive = routed(agyBackend.isCurrentChatBackgroundActive, alwaysFalse, alwaysFalse, alwaysFalse, acpFallback = false, acp = { false })
     fun terminateInstance(conversationId: String) {
-        if (backendRegistry.ownsAcp(conversationId)) acpBackend.cancel(conversationId)
+        if (siwcProvider.owns(conversationId)) siwcProvider.stop(conversationId)
+        else if (backendRegistry.ownsAcp(conversationId)) acpBackend.cancel(conversationId)
         else if (allConversations.value.any { it.id == conversationId && it.paseo }) paseoBackend.stopAgent(conversationId)
         else agyBackend.terminateInstance(conversationId)
     }
     fun retryConnections() {
+        if (isSiwcActive) { reconnectChatControls(); return }
         if (isAcpActive) {
             store.currentConversation.value?.id?.let(acpBackend::open)
             return
@@ -544,6 +557,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (isCodexEnabled) codexBackend.retryConnections()
     }
     fun onAppForegrounded() {
+        siwcProvider.refresh()
         agyBackend.onAppForegrounded()
         paseoBackend.refreshIfInUse()
         if (isClaudeEnabled) {
@@ -560,13 +574,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
     fun canChangeWorkingDirectory(conversation: Conversation?): Boolean =
         conversation?.acpProvider != null ||
-            (conversation?.agent == AgentKind.CODEX && !conversation.paseo && codexBackend.canChangeWorkingDirectory())
+            (conversation?.agent == AgentKind.CODEX && conversation.siwcAccountId == null && !conversation.paseo && codexBackend.canChangeWorkingDirectory())
 
     fun changeWorkingDirectory(conversationId: String, path: String): String? =
         if (backendRegistry.ownsAcp(conversationId)) acpBackend.changeWorkingDirectory(conversationId, path)
         else codexBackend.changeWorkingDirectory(conversationId, path)
 
     fun onProjectChanged(projectPath: String) {
+        if (isSiwcActive) return
         if (isAcpActive) {
             store.currentConversation.value?.id?.let { acpBackend.updateWorkspace(it, projectPath) }
             return
@@ -578,6 +593,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** Shared selection path for chat workspace controls; publish global project only after ACP accepts. */
     fun selectChatWorkspace(project: ai.antigem.data.daemon.ProjectItem?): Boolean {
         val conversation = store.currentConversation.value
+        if (conversation?.siwcAccountId != null) return false
         if (conversation?.acpProvider != null) {
             if (project == null || !acpBackend.updateWorkspace(conversation.id, project.path)) {
                 agentUiHooks.onErrorMessage("当前 ACP 会话的工作区已绑定，无法切换。")
@@ -593,10 +609,42 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return true
     }
 
-    fun startNewChat() = startNewChat(
-        newChatAgent.value.takeIf { it in enabledAgents.value }
-            ?: if (AgentKind.AGY in enabledAgents.value) AgentKind.AGY else enabledAgents.value.firstOrNull() ?: AgentKind.AGY
-    )
+    fun startNewChat() {
+        val direct = store.currentConversation.value?.siwcAccountId
+        if (direct != null) { openSiwcChat(direct, fresh = true); return }
+        startNewChat(newChatAgent.value.takeIf { it in enabledAgents.value }
+            ?: if (AgentKind.AGY in enabledAgents.value) AgentKind.AGY else enabledAgents.value.firstOrNull() ?: AgentKind.AGY)
+    }
+
+    private var siwcNavigation: Job? = null
+
+    fun openSiwcChat(accountId: String, id: String? = null, fresh: Boolean = false) {
+        siwcNavigation?.cancel()
+        val origin = store.currentConversation.value?.id
+        siwcNavigation = viewModelScope.launch {
+            try {
+                val conversation = siwcProvider.open(accountId, id, fresh)
+                if (conversation == null) {
+                    agentUiHooks.onErrorMessage("ChatGPT: unable to open this conversation. Check account authorization or wait for its current response.")
+                    return@launch
+                }
+                if (store.currentConversation.value?.id != origin) return@launch
+                saveCurrentAttachments()
+                detachOtherBackends()
+                store.currentConversation.value = conversation
+                restoreAttachmentsFor(conversation.id)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: Exception) { agentUiHooks.onErrorMessage(failure.message ?: "ChatGPT connection failed") }
+        }
+    }
+
+    fun focusSiwcCurrent() {
+        val conversation = siwcProvider.active.value?.currentConversation?.value ?: return
+        if (store.currentConversation.value?.siwcAccountId != conversation.siwcAccountId) return
+        saveCurrentAttachments()
+        store.currentConversation.value = conversation
+        restoreAttachmentsFor(conversation.id)
+    }
 
     private fun detachOtherBackends(keep: AgentKind? = null) = backendRegistry.detachAllExcept(keep)
 
@@ -625,6 +673,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         nativeOnly: Boolean,
         provider: ai.antigem.data.agent.acp.AcpProvider? = if (nativeOnly) null else acpPrefs.provider(agent),
     ) {
+        siwcNavigation?.cancel()
         saveCurrentAttachments()
         if (provider != null) {
             acpBackend.executionUnavailable()?.let { agentUiHooks.onErrorMessage(it); return }
@@ -708,6 +757,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return store.currentConversation.value?.paseo != true
     }
     fun selectConversation(id: String) {
+        val direct = allConversations.value.firstOrNull { it.id == id }?.siwcAccountId
+            ?: store.currentConversation.value?.takeIf { it.id == id }?.siwcAccountId
+        if (direct != null) { openSiwcChat(direct, id); return }
+        siwcNavigation?.cancel()
         val switching = store.currentConversation.value?.id != id
         if (switching) saveCurrentAttachments()
         if (backendRegistry.ownsAcp(id)) {
@@ -736,6 +789,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
     fun deleteConversation(id: String) {
+        if (siwcProvider.owns(id) || store.currentConversation.value?.let { it.id == id && it.siwcAccountId != null } == true) {
+            viewModelScope.launch {
+                if (!siwcProvider.delete(id)) {
+                    agentUiHooks.onErrorMessage("ChatGPT: unable to delete this conversation.")
+                    return@launch
+                }
+                draftStore.clear(id)
+                _conversationAttachments.remove(id)?.forEach { discardAttachment(it) }
+                if (store.currentConversation.value?.id == id) {
+                    _attachments.value.forEach { discardAttachment(it) }
+                    _attachments.value = emptyList()
+                    val next = siwcProvider.active.value?.currentConversation?.value
+                    if (next != null && next.id != id) store.currentConversation.value = next
+                    else startNewChat(newChatAgent.value)
+                }
+            }
+            return
+        }
         if (allConversations.value.any { it.id == id && it.paseo }) {
             ai.antigem.ui.components.AppToastHelper.showToast("Paseo 会话由 Daemon 保管；这里不删除其历史记录。", ai.antigem.ui.components.ChatToastType.INFO)
             return
@@ -758,6 +829,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         ai.antigem.data.memory.MemorySync.onChatDeleted(id)
     }
     fun forkConversation(id: String) {
+        if (siwcProvider.owns(id)) { agentUiHooks.onErrorMessage("ChatGPT: conversation fork is not supported."); return }
         if (backendRegistry.ownsAcp(id)) {
             if (!acpBackend.canFork(id)) agentUiHooks.onErrorMessage("当前 ACP 尚未开放可安全使用的原生分叉。")
             else acpBackend.fork(id) { created -> selectConversation(created) }
@@ -788,7 +860,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     fun changeDraftProtocol(agent: AgentKind, protocol: String) {
         val current = store.currentConversation.value
-        if (current?.paseo == true || current?.cloudProjectId != null || !messages.value.isEmpty()) return
+        if (current?.siwcAccountId != null || current?.paseo == true || current?.cloudProjectId != null || !messages.value.isEmpty()) return
         if (current != null && current.title != "New Chat") return
         val acpSession = current?.let { acpBackend.sessions.value[it.id] }
         if (acpSession?.transcript?.messages?.isNotEmpty() == true || (acpSession?.busy == true && !acpSession.connecting)) return
@@ -857,7 +929,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val conv = store.currentConversation.value
         val paseo = conv?.paseo == true
         val app = getApplication<Application>()
-        val localRuntimeId = if (!paseo && !AuthPreferences.isRemoteEndpoint() && conv?.isCloud != true) {
+        val localRuntimeId = if (conv?.siwcAccountId == null && !paseo && !AuthPreferences.isRemoteEndpoint() && conv?.isCloud != true) {
             val bound = conv?.let {
                 when {
                     it.acpProvider != null -> acpBackend.sessions.value[it.id]?.let { session ->
@@ -874,7 +946,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
             bound ?: RuntimeEnvironments.current(app).id
         } else null
-        val hostKey = if (paseo) {
+        val hostKey = if (conv?.siwcAccountId != null) "siwc:${conv.siwcAccountId}" else if (paseo) {
             val cfg = paseoBackend.connectionConfig.value
             "${cfg.mode}:${cfg.endpoint}:${cfg.selection.hostId.orEmpty()}"
         } else {
@@ -947,6 +1019,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val batchAttachments = _attachments.value.filter { it.id in origin.attachmentIds }
         if (content.isBlank() && batchAttachments.isEmpty()) {
             return SendMessageResult.REJECTED
+        }
+        if (store.currentConversation.value?.siwcAccountId != null) {
+            val id = origin.conversationId ?: return SendMessageResult.REJECTED
+            if (!siwcProvider.sendPrompt(id, content, batchAttachments)) return SendMessageResult.REJECTED
+            val sentIds = batchAttachments.map { it.id }.toSet()
+            _attachments.update { list -> list.filterNot { it.id in sentIds } }
+            return SendMessageResult.SUBMITTED
         }
         if (origin.acpProvider != null) {
             val record = origin.conversationId?.let { acpBackend.sessions.value[it] }
@@ -1056,6 +1135,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val isTranscribingAudio = agyBackend.isTranscribingAudio
     fun transcribeAudioFile(file: java.io.File, onDone: (String) -> Unit, onError: (String) -> Unit) = agyBackend.transcribeAudioFile(file, onDone, onError)
     fun retryMessage(messageId: String) = when {
+        isSiwcActive -> agentUiHooks.onErrorMessage("ChatGPT: retry is not supported; send a new message.")
         isAcpActive -> agentUiHooks.onErrorMessage("ACP 会话暂不支持重新生成。")
         isPaseoActive -> ai.antigem.ui.components.AppToastHelper.showToast("请在 Paseo Agent 会话中继续发送消息。", ai.antigem.ui.components.ChatToastType.INFO)
         isClaudeActive -> claudeBackend.regenerate(messageId)
@@ -1064,6 +1144,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         else -> agyBackend.retryMessage(messageId)
     }
     fun revertAndEditLastUserMessage(targetMsg: ChatMessage, onRestored: (String) -> Unit) {
+        if (isSiwcActive) return
         if (isAcpActive) {
             agentUiHooks.onErrorMessage("ACP 会话暂不支持回退已发送消息。")
             return
@@ -1095,7 +1176,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     override suspend fun loadOpenCodeMessages(conversationId: String): List<ChatMessage> = openCodeBackend.loadMessages(conversationId)
 
     /** Sidebar export / share of a Codex chat that is not open. */
-    override suspend fun loadCodexMessages(conversationId: String): List<ChatMessage> = codexBackend.loadMessages(conversationId)
+    override suspend fun loadCodexMessages(conversationId: String): List<ChatMessage> =
+        if (siwcProvider.owns(conversationId)) siwcProvider.loadMessages(conversationId) else codexBackend.loadMessages(conversationId)
     suspend fun loadPaseoMessages(conversationId: String): List<ChatMessage> = paseoBackend.loadMessages(conversationId)
 
     fun renameConversation(id: String, title: String) {
@@ -1119,9 +1201,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     /** Messages sent while the agent was working, waiting to be delivered (queued-messages card). */
     val queuedMessages = routed(agyBackend.queuedMessages, claudeBackend.queuedMessages, noQueued, codexBackend.queuedMessages, paseoBackend.queuedMessages, acpFallback = emptyList(), acp = { emptyList() })
-    fun sendQueuedNow(id: String) { if (isAcpActive || isPaseoActive) return; if (isCodexActive) codexBackend.sendQueuedNow(id) else if (isClaudeActive) claudeBackend.sendQueuedNow(id) else if (!isOpenCodeActive) agyBackend.sendQueuedNow(id) }
-    fun deleteQueued(id: String) { if (isAcpActive || isPaseoActive) return; if (isCodexActive) codexBackend.deleteQueued(id) else if (!isClaudeActive && !isOpenCodeActive) agyBackend.deleteQueued(id) }
+    fun sendQueuedNow(id: String) { if (isSiwcActive || isAcpActive || isPaseoActive) return; if (isCodexActive) codexBackend.sendQueuedNow(id) else if (isClaudeActive) claudeBackend.sendQueuedNow(id) else if (!isOpenCodeActive) agyBackend.sendQueuedNow(id) }
+    fun deleteQueued(id: String) { if (isSiwcActive || isAcpActive || isPaseoActive) return; if (isCodexActive) codexBackend.deleteQueued(id) else if (!isClaudeActive && !isOpenCodeActive) agyBackend.deleteQueued(id) }
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {
+        if (isSiwcActive) { reconnectChatControls(); return }
         if (isAcpActive) { refreshChatControlQuota(); return }
         if (isCodexActive) {
             codexBackend.refreshModels()
@@ -1139,23 +1222,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             agyBackend.refreshQuotas(force, showToastFeedback)
         }
     }
-    fun approveAndExecuteTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String? = null) = if (isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.approveTool(toolCall) else if (isOpenCodeActive) openCodeBackend.approveTool(toolCall) else if (isClaudeActive) claudeBackend.approveTool(toolCall) else agyBackend.approveAndExecuteTerminalTool(toolCall, messageId, scope)
-    fun rejectTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String? = null) = if (isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.rejectTool(toolCall, reason) else if (isOpenCodeActive) openCodeBackend.rejectTool(toolCall, reason) else if (isClaudeActive) claudeBackend.rejectTool(toolCall, reason) else agyBackend.rejectTerminalTool(toolCall, messageId, reason)
-    fun approveAllPendingTools(list: List<PendingToolApproval>) = if (isAcpActive || isPaseoActive) Unit else if (isCodexActive) list.forEach { codexBackend.approveTool(it.toolCall) } else if (isOpenCodeActive) list.forEach { openCodeBackend.approveTool(it.toolCall) } else if (isClaudeActive) list.forEach { claudeBackend.approveTool(it.toolCall) } else agyBackend.approveAllPendingTools(list)
-    fun rejectAllPendingTools(list: List<PendingToolApproval>, reason: String? = null) = if (isAcpActive || isPaseoActive) Unit else if (isCodexActive) list.forEach { codexBackend.rejectTool(it.toolCall, reason) } else if (isOpenCodeActive) list.forEach { openCodeBackend.rejectTool(it.toolCall, reason) } else if (isClaudeActive) list.forEach { claudeBackend.rejectTool(it.toolCall, reason) } else agyBackend.rejectAllPendingTools(list, reason)
+    fun approveAndExecuteTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String? = null) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.approveTool(toolCall) else if (isOpenCodeActive) openCodeBackend.approveTool(toolCall) else if (isClaudeActive) claudeBackend.approveTool(toolCall) else agyBackend.approveAndExecuteTerminalTool(toolCall, messageId, scope)
+    fun rejectTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String? = null) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.rejectTool(toolCall, reason) else if (isOpenCodeActive) openCodeBackend.rejectTool(toolCall, reason) else if (isClaudeActive) claudeBackend.rejectTool(toolCall, reason) else agyBackend.rejectTerminalTool(toolCall, messageId, reason)
+    fun approveAllPendingTools(list: List<PendingToolApproval>) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) list.forEach { codexBackend.approveTool(it.toolCall) } else if (isOpenCodeActive) list.forEach { openCodeBackend.approveTool(it.toolCall) } else if (isClaudeActive) list.forEach { claudeBackend.approveTool(it.toolCall) } else agyBackend.approveAllPendingTools(list)
+    fun rejectAllPendingTools(list: List<PendingToolApproval>, reason: String? = null) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) list.forEach { codexBackend.rejectTool(it.toolCall, reason) } else if (isOpenCodeActive) list.forEach { openCodeBackend.rejectTool(it.toolCall, reason) } else if (isClaudeActive) list.forEach { claudeBackend.rejectTool(it.toolCall, reason) } else agyBackend.rejectAllPendingTools(list, reason)
     fun terminateRunningTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) =
-        if (isAcpActive || isPaseoActive || isCodexActive || isOpenCodeActive || isClaudeActive) stopStreaming()
+        if (isSiwcActive || isAcpActive || isPaseoActive || isCodexActive || isOpenCodeActive || isClaudeActive) stopStreaming()
         else agyBackend.terminateRunningTerminalTool(toolCall, messageId)
     fun proceedAfterTermination(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, userInstructions: String?) {
-        if (isAcpActive || isPaseoActive || isClaudeActive || isOpenCodeActive || isCodexActive) {
+        if (isSiwcActive || isAcpActive || isPaseoActive || isClaudeActive || isOpenCodeActive || isCodexActive) {
             store.terminatedToolDialog.value = null
             return
         }
         agyBackend.proceedAfterTermination(toolCall, messageId, userInstructions)
     }
-    fun submitUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, summaryDisplay: String) = if (isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.submitChoices(toolCall, responses) else if (isOpenCodeActive) openCodeBackend.submitChoices(toolCall, responses) else if (isClaudeActive) claudeBackend.submitChoices(toolCall, responses, summaryDisplay) else agyBackend.submitUserChoices(toolCall, messageId, responses, summaryDisplay)
-    fun skipUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto> = emptyList()) = if (isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.cancelChoices(toolCall) else if (isOpenCodeActive) openCodeBackend.cancelChoices(toolCall) else if (isClaudeActive) claudeBackend.skipChoices(toolCall) else agyBackend.skipUserChoices(toolCall, messageId, responses)
-    fun cancelUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) = if (isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.cancelChoices(toolCall) else if (isOpenCodeActive) openCodeBackend.cancelChoices(toolCall) else if (isClaudeActive) claudeBackend.cancelChoices(toolCall) else agyBackend.cancelUserChoices(toolCall, messageId)
+    fun submitUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, summaryDisplay: String) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.submitChoices(toolCall, responses) else if (isOpenCodeActive) openCodeBackend.submitChoices(toolCall, responses) else if (isClaudeActive) claudeBackend.submitChoices(toolCall, responses, summaryDisplay) else agyBackend.submitUserChoices(toolCall, messageId, responses, summaryDisplay)
+    fun skipUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto> = emptyList()) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.cancelChoices(toolCall) else if (isOpenCodeActive) openCodeBackend.cancelChoices(toolCall) else if (isClaudeActive) claudeBackend.skipChoices(toolCall) else agyBackend.skipUserChoices(toolCall, messageId, responses)
+    fun cancelUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.cancelChoices(toolCall) else if (isOpenCodeActive) openCodeBackend.cancelChoices(toolCall) else if (isClaudeActive) claudeBackend.cancelChoices(toolCall) else agyBackend.cancelUserChoices(toolCall, messageId)
 
     val mcpServers = mcpManager.mcpServers
     val isMcpLoading = mcpManager.isMcpLoading
@@ -1222,11 +1305,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         ((if (AgentKind.AGY in enabled) agy else emptyList()) + (if (AgentKind.CLAUDE in enabled) claude else emptyList()) +
             (if (AgentKind.OPENCODE in enabled) openCode else emptyList()) + (if (AgentKind.CODEX in enabled) codex else emptyList()))
     }
-    override val allConversations: StateFlow<List<Conversation>> = combine(providerConversations, paseoBackend.conversations, acpBackend.sessions) { providers, paseo, acp ->
+    override val allConversations: StateFlow<List<Conversation>> = combine(providerConversations, paseoBackend.conversations, acpBackend.sessions, siwcProvider.conversations) { providers, paseo, acp, siwc ->
         val acpConversations = acp.values.map { session ->
             session.transcript.conversation.copy(isRunning = session.busy)
         }
-        (providers + paseo + acpConversations).sortedByDescending { it.updatedAt }
+        (providers + paseo + acpConversations + siwc).sortedByDescending { it.updatedAt }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val conversations: StateFlow<List<Conversation>> = allConversations
@@ -1256,7 +1339,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** Antigravity's chat state (shared store); Claude Code keeps its own, see [messages]. */
     private val _messages = store.messages
     /** Messages of the chat on screen, from the agent that owns it. */
-    override val messages: StateFlow<List<ChatMessage>> = routed(_messages, claudeBackend.messages, openCodeBackend.messages, codexBackend.messages, _messages, acpFallback = emptyList(), acp = { it.transcript.messages })
+    override val messages: StateFlow<List<ChatMessage>> = routed(_messages, claudeBackend.messages, openCodeBackend.messages, codexBackend.messages, _messages, siwc = siwcProvider.messages, acpFallback = emptyList(), acp = { it.transcript.messages })
 
     // ==================== PROJECT CHECKPOINTS ====================
 
@@ -1266,7 +1349,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (conversation.acpProvider != null) message.checkpointKey else backendOf(conversation.agent).checkpointKey(message)
 
     private fun checkpointStorage(conversation: Conversation): String? {
-        if (conversation.isCloud || conversation.paseo) return null
+        if (conversation.siwcAccountId != null || conversation.isCloud || conversation.paseo) return null
         val checkpoints = ai.antigem.data.checkpoint.ProjectCheckpoints
         if (AuthPreferences.isRemoteEndpoint()) return checkpoints.storageScope()
         val app = getApplication<Application>()
@@ -1409,6 +1492,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private suspend fun addFromUri(uri: android.net.Uri, context: android.content.Context) {
         var fileName = "attachment_${System.currentTimeMillis()}"
         try {
+            val owner = store.currentConversation.value?.takeIf { it.siwcAccountId != null }
+            if (owner != null) {
+                val attachment = withContext(Dispatchers.IO) { ai.antigem.data.agent.prepareSiwcAttachment(context, uri) }
+                if (store.currentConversation.value?.id == owner.id) _attachments.update { it + attachment }
+                return
+            }
             val contentResolver = context.contentResolver
             var fileSize = 0L
             withContext(Dispatchers.IO) {
@@ -1731,7 +1820,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     private val _conversationError = store.conversationError
-    val conversationError: StateFlow<String?> = routed(_conversationError, claudeBackend.conversationError, openCodeBackend.conversationError, codexBackend.conversationError, paseoBackend.error, acpFallback = null, acp = { it.error })
+    val conversationError: StateFlow<String?> = routed(_conversationError, claudeBackend.conversationError, openCodeBackend.conversationError, codexBackend.conversationError, paseoBackend.error, siwc = siwcProvider.error, acpFallback = null, acp = { it.error })
 
 
     // Lightweight in-memory per-conversation drafts (not persisted to disk).
@@ -1824,7 +1913,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     connection.status !is ai.antigem.data.local.LocalServerStatus.Running) return@collect
                 // The recovered host may serve a stored session even when the
                 // currently selected environment is not supported by its CLI.
-                val focused = store.currentConversation.value?.takeIf { it.acpProvider == null && !it.paseo && !it.isCloud }
+                val focused = store.currentConversation.value?.takeIf { it.siwcAccountId == null && it.acpProvider == null && !it.paseo && !it.isCloud }
                 val openCodeOwned = focused?.takeIf { it.agent == AgentKind.OPENCODE }
                     ?.let { openCodeBackend.nativeRuntimeId(it.id) } != null
                 val codexOwned = focused?.takeIf { it.agent == AgentKind.CODEX }
@@ -1919,6 +2008,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     fun addAttachment(attachment: ChatAttachment) {
+        if (isSiwcActive && attachment.base64 == null) { agentUiHooks.onErrorMessage("ChatGPT: select a file from the Android picker."); return }
         _attachments.value = _attachments.value + attachment
     }
 

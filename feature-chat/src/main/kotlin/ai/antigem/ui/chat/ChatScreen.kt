@@ -142,7 +142,8 @@ fun ChatScreen(
     val thinkingPref by viewModel.thinkingPreference.collectAsState()
     val isPaseoChat = currentConv?.paseo == true
     val backendControls by viewModel.activeControls.collectAsState()
-    val isAcpChat = currentConv?.acpProvider != null || backendControls?.conversationId?.let { it == currentConv?.id } == true
+    val isSiwcChat = currentConv?.siwcAccountId != null
+    val isAcpChat = isSiwcChat || currentConv?.acpProvider != null || backendControls?.conversationId?.let { it == currentConv?.id } == true
     val isClaudeChat = !isAcpChat && !isPaseoChat && currentConv?.agent == ai.antigem.domain.model.AgentKind.CLAUDE
     val isOpenCodeChat = !isAcpChat && !isPaseoChat && currentConv?.agent == ai.antigem.domain.model.AgentKind.OPENCODE
     val isCodexChat = !isAcpChat && !isPaseoChat && currentConv?.agent == ai.antigem.domain.model.AgentKind.CODEX
@@ -335,6 +336,22 @@ fun ChatScreen(
     val activeReportedUsage by viewModel.activeReportedUsage.collectAsState()
     val chatDisplayPolicy by viewModel.chatDisplayPolicy.collectAsState()
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showSiwcAccount by remember { mutableStateOf(false) }
+    var showSiwcOptions by remember { mutableStateOf(false) }
+    val siwcChat by viewModel.siwcProvider.active.collectAsState()
+    val pickSiwc: () -> Unit = {
+        scope.launch {
+            try {
+                val account = viewModel.siwcProvider.selectedAccount()
+                if (isSiwcChat) {
+                    if (siwcChat?.currentConversation?.value?.id == currentConv?.id) showSiwcOptions = true
+                    else showSiwcAccount = true
+                } else if (account == null) showSiwcAccount = true
+                else viewModel.openSiwcChat(account.id, fresh = true)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { showSiwcAccount = true }
+        }
+    }
     // an error card's "Reconnect in Settings" (an OpenCode account the provider rejected)
     LaunchedEffect(Unit) {
         ai.antigem.ui.opencode.OpenCodeUiEvents.openProviders.collect {
@@ -1439,7 +1456,7 @@ fun ChatScreen(
             conversationBackStack = conversationBackStack,
             onClearConversationBackStack = { conversationBackStack.clear() },
             onNavigateBackConversation = navigateBackConversation,
-            onOpenProjectPicker = { showProjectPickerDialog = true },
+            onOpenProjectPicker = { if (isSiwcChat) pickSiwc() else showProjectPickerDialog = true },
             onOpenPaseoWorkspaceDialog = { showPaseoWorkspaceDialog = true },
             onOpenChatTelemetry = { showSessionStats = true },
             sessionStatsOpen = showSessionStats,
@@ -1455,7 +1472,8 @@ fun ChatScreen(
             onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
             enabledAgents = enabledAgents,
             newChatAgent = newChatAgent,
-            onPickAgent = pickAgent
+            onPickAgent = pickAgent,
+            onPickSiwc = pickSiwc
         )
     }
 
@@ -1751,7 +1769,7 @@ fun ChatScreen(
                     .navigationBarsPadding()
                     .imePadding()
             ) {
-                if (isPaseoChat) {
+                if (isPaseoChat || isSiwcChat) {
                     if (!conversationError.isNullOrBlank()) {
                         Text(conversationError.orEmpty(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -2145,12 +2163,14 @@ fun ChatScreen(
         showAttachmentSelector = showAttachmentSelector,
         attachmentAnchor = attachmentAnchor,
         onDismissAttachmentSelector = { showAttachmentSelector = false },
-        onOpenSkills = {
-            inputState.setTextAndPlaceCursorAtEnd("/")
-            runCatching { chatInputFocusRequester.requestFocus() }
+        onOpenSkills = if (isSiwcChat) null else {
+            {
+                inputState.setTextAndPlaceCursorAtEnd("/")
+                runCatching { chatInputFocusRequester.requestFocus() }
+            }
         },
-        onOpenMcp = { showSettingsDialog = true },
-        onOpenNativeCli = if (!isReadOnlyChat && !isPaseoChat && (currentConv?.acpProvider == null || isAgyAcpChat) &&
+        onOpenMcp = { if (isSiwcChat) pickSiwc() else showSettingsDialog = true },
+        onOpenNativeCli = if (!isSiwcChat && !isReadOnlyChat && !isPaseoChat && (currentConv?.acpProvider == null || isAgyAcpChat) &&
             currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode) {
             {
                 viewModel.setNativeTerminalOpen(true)
@@ -2200,6 +2220,13 @@ fun ChatScreen(
         onNavigateToTerminal = onNavigateToTerminal,
         onNavigateToFiles = onNavigateToFiles
     )
+    if (showSiwcAccount) ai.antigem.ui.codex.SiwcAccountPage(onBack = { showSiwcAccount = false },
+        onStartChat = { account -> showSiwcAccount = false; viewModel.openSiwcChat(account.id, fresh = true) })
+    if (showSiwcOptions && isSiwcChat) siwcChat?.takeIf { it.account.id == currentConv?.siwcAccountId && it.currentConversation.value.id == currentConv?.id }?.let { chat ->
+        ai.antigem.ui.codex.SiwcWorkOptionsPage(chat, onDismiss = { showSiwcOptions = false },
+            onProjectStarted = { viewModel.focusSiwcCurrent(); showSiwcOptions = false },
+            onAccount = { showSiwcOptions = false; showSiwcAccount = true })
+    }
     } // End of Box
     } // End of CompositionLocalProvider
 } // End of fun ChatScreen

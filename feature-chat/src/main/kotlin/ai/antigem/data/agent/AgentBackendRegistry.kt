@@ -16,25 +16,31 @@ class AgentBackendRegistry(
     private val openCode: AgentChatBackend,
     private val codex: AgentChatBackend,
     private val paseo: PaseoChatBackend,
-    val acp: AcpChatBackend
+    val acp: AcpChatBackend,
+    private val siwc: SiwcChatProvider
 ) {
     private val legacyBackends: List<AgentChatBackend> = listOf(agy, claude, openCode, codex)
 
-    enum class Owner { NATIVE, PASEO, ACP }
+    enum class Owner { NATIVE, PASEO, ACP, SIWC }
 
     fun ownerOf(conversation: Conversation?): Owner = when {
+        conversation?.siwcAccountId != null -> Owner.SIWC
         conversation?.paseo == true -> Owner.PASEO
         conversation?.acpProvider != null -> Owner.ACP
         else -> Owner.NATIVE
     }
 
     fun ownsAcp(id: String?): Boolean = id != null && id in acp.sessions.value
-    fun controlBackend(id: String): AgentChatControlBackend? = acp.takeIf { ownsAcp(id) }
+    fun controlBackend(id: String): AgentChatControlBackend? = when {
+        siwc.owns(id) -> siwc
+        ownsAcp(id) -> acp
+        else -> null
+    }
 
     fun nativeIndex(agent: AgentKind?): Int = legacyBackends.indexOf(backendOf(agent))
     fun selectModel(conversation: Conversation?, modelId: String) {
         when (ownerOf(conversation)) {
-            Owner.ACP -> conversation?.id?.let { controlBackend(it)?.selectModel(it, modelId) }
+            Owner.ACP, Owner.SIWC -> conversation?.id?.let { controlBackend(it)?.selectModel(it, modelId) }
             Owner.PASEO -> Unit
             Owner.NATIVE -> backendOf(conversation?.agent).selectModel(modelId)
         }
@@ -56,12 +62,14 @@ class AgentBackendRegistry(
     }
 
     fun renameConversation(id: String, title: String, isPaseo: Boolean, agent: AgentKind) {
-        if (ownsAcp(id)) acp.rename(id, title)
+        if (siwc.owns(id)) siwc.rename(id, title)
+        else if (ownsAcp(id)) acp.rename(id, title)
         else if (isPaseo) paseo.rename(id, title)
         else backendOf(agent).renameConversation(id, title)
     }
 
     fun setArchived(id: String, archived: Boolean, isPaseo: Boolean, agent: AgentKind): Boolean {
+        if (siwc.owns(id)) { siwc.archive(id, archived); return true }
         if (ownsAcp(id)) {
             acp.archive(id, archived)
             return true
@@ -79,6 +87,7 @@ class AgentBackendRegistry(
 
     fun stopStreaming(conversation: Conversation?) {
         when (ownerOf(conversation)) {
+            Owner.SIWC -> conversation?.id?.let(siwc::stop)
             Owner.ACP -> conversation?.id?.let(acp::cancel)
             Owner.PASEO -> paseo.stopCurrent()
             Owner.NATIVE -> backendOf(conversation?.agent).stopStreaming()

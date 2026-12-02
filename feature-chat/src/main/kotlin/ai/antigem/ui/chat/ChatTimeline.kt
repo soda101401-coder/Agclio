@@ -447,7 +447,7 @@ internal fun ChatTimeline(
                                                 message = feedItem.message,
                                                 isLastUserMessage = true,
                                                 isDevModeEnabled = isDevModeEnabled,
-                                                canEdit = !isReadOnlyChat && submission == null,
+                                                canEdit = !isReadOnlyChat && state.currentConv?.siwcAccountId == null && submission == null,
                                                 onEdit = { targetMsg ->
                                                     if (willDeleteOutput) {
                                                         callbacks.onPendingMessageAction(PendingMessageAction(MessageActionType.EDIT, targetMsg))
@@ -605,7 +605,7 @@ internal fun ChatTimeline(
                                                 message = feedItem.message,
                                                 // fades in where the working row fades out (no pop-in at the end of a turn)
                                                 modifier = Modifier.animateItem(fadeInSpec = AppMotion.standardTween(reducedMotion = reducedMotion), placementSpec = null, fadeOutSpec = null),
-                                                canRetry = !isReadOnlyChat,
+                                                canRetry = !isReadOnlyChat && state.currentConv?.siwcAccountId == null,
                                                 onRetry = { targetMsg ->
                                                     viewModel.retryMessage(targetMsg.id)
                                                     callbacks.onUserSentMessage()

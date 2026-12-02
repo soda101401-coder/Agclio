@@ -24,7 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun SiwcAccountPage(onBack: () -> Unit, openChatOnLoad: Boolean = false, embedded: Boolean = false) {
+fun SiwcAccountPage(onBack: () -> Unit, embedded: Boolean = false, onStartChat: ((SiwcAccount) -> Unit)? = null) {
     val context = LocalContext.current
     val accounts = remember(context) { SiwcAccounts.get(context) }
     val scope = rememberCoroutineScope()
@@ -38,7 +38,6 @@ internal fun SiwcAccountPage(onBack: () -> Unit, openChatOnLoad: Boolean = false
     var revokeUnconfirmed by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf<SiwcAccount?>(null) }
     var welcome by remember { mutableStateOf(false) }
-    var directAccount by remember { mutableStateOf<SiwcAccount?>(null) }
 
     fun open(url: String) {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -63,7 +62,9 @@ internal fun SiwcAccountPage(onBack: () -> Unit, openChatOnLoad: Boolean = false
             val next = accounts.signIn(id, ::open)
             state = next
             models = null
-            if (next.accounts.any { it.id == next.activeId && it.planUsage } &&
+            val authorized = next.accounts.firstOrNull { it.id == next.activeId && it.connected && it.planUsage }
+            if (authorized != null && onStartChat != null) onStartChat(authorized)
+            else if (authorized != null &&
                 !uiPrefs.getBoolean("welcome_shown", false)) {
                 uiPrefs.edit().putBoolean("welcome_shown", true).apply()
                 welcome = true
@@ -80,9 +81,6 @@ internal fun SiwcAccountPage(onBack: () -> Unit, openChatOnLoad: Boolean = false
         run {
             val loaded = accounts.state()
             state = loaded
-            if (openChatOnLoad) directAccount = loaded.accounts.firstOrNull {
-                it.id == loaded.activeId && it.connected && it.planUsage
-            }
         }
     }
 
@@ -118,17 +116,17 @@ internal fun SiwcAccountPage(onBack: () -> Unit, openChatOnLoad: Boolean = false
                     icon = DsRoundedIcons.Account, trailingText = if (selected) stringResource(R.string.siwc_selected) else null)
                 if (account.connected && !selected) DsSettingsRow(title = stringResource(R.string.siwc_select),
                     enabled = !busy, onClick = { run { state = accounts.select(account.id); models = null } })
-                if (!account.connected) DsSettingsRow(title = stringResource(R.string.siwc_reconnect), enabled = !busy,
+                if (!account.connected || !account.planUsage) DsSettingsRow(title = stringResource(R.string.siwc_reconnect), enabled = !busy,
                     onClick = { signIn(account.id) })
                 if (account.connected) DsSettingsRow(title = stringResource(R.string.accounts_ui_sign_out),
                     destructive = true, enabled = !busy, onClick = { confirmSignOut = account })
             }
         }
-        if (active?.planUsage == true) DsSettingsGroup(2) { index ->
-            if (index == 0) DsSettingsRow(title = stringResource(R.string.siwc_direct_chat),
+        if (active?.planUsage == true) DsSettingsGroup(if (onStartChat != null) 2 else 1) { index ->
+            if (index == 0 && onStartChat != null) DsSettingsRow(title = stringResource(R.string.siwc_direct_chat),
                 subtitle = stringResource(R.string.siwc_direct_chat_scope),
                 icon = DsRoundedIcons.Model, showChevron = true, enabled = !busy,
-                onClick = { directAccount = active })
+                onClick = { onStartChat?.invoke(active) })
             else DsSettingsRow(title = stringResource(R.string.siwc_models), trailingText = models?.size?.toString(),
                 icon = DsRoundedIcons.Refresh, enabled = !busy,
                 onClick = { run { models = accounts.models(active.id) } })
@@ -149,10 +147,7 @@ internal fun SiwcAccountPage(onBack: () -> Unit, openChatOnLoad: Boolean = false
             verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
     } else {
         SettingsSubPage(title = stringResource(R.string.siwc_title), onBack = onBack,
-            titleLeading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.CODEX, size = 24.dp) }) { content() }
-    }
-    directAccount?.let { account ->
-        SiwcDirectChatDialog(account, onDismiss = { directAccount = null })
+            titleLeading = { ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = 24.dp) }) { content() }
     }
     confirmSignOut?.let { account ->
         DsConfirmDialog(title = stringResource(R.string.accounts_ui_sign_out),

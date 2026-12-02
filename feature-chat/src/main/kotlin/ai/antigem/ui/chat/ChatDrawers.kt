@@ -360,7 +360,8 @@ internal fun ChatHistoryDrawerHost(
                     ai.antigem.ui.drawer.ClaudeDrawerActions(
                         loadMessages = { id ->
                             val acp = viewModel.acpBackend.sessions.value[id]
-                            if (acp != null) acp.transcript.messages
+                            if (viewModel.siwcProvider.owns(id)) viewModel.siwcProvider.loadMessages(id)
+                            else if (acp != null) acp.transcript.messages
                             else if (viewModel.paseoBackend.conversations.value.any { it.id == id }) viewModel.loadPaseoMessages(id)
                             else if (viewModel.openCodeBackend.conversations.value.any { it.id == id }) viewModel.loadOpenCodeMessages(id)
                             else if (viewModel.codexBackend.conversations.value.any { it.id == id }) viewModel.loadCodexMessages(id)
