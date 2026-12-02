@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -24,11 +25,22 @@ import kotlinx.coroutines.launch
 
 /** Gesture samples are read only by the drawing layer, not the page composition. */
 class AppPredictiveBackState internal constructor() : State<Float> {
-    internal val progress = mutableFloatStateOf(0f)
+    private val progress = mutableFloatStateOf(0f)
+    private val previewActive = mutableStateOf(false)
     override val value: Float get() = progress.floatValue
+
+    // Keep the same preview even when the held gesture returns to the starting edge.
+    val isPreviewActive: Boolean get() = previewActive.value
+
+    internal fun seek(fraction: Float) {
+        val next = fraction.coerceIn(0f, 1f)
+        if (next > 0f) previewActive.value = true
+        progress.floatValue = next
+    }
 
     internal fun reset() {
         progress.floatValue = 0f
+        previewActive.value = false
     }
 }
 
@@ -65,14 +77,15 @@ fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Uni
                         velocity = 0.65f * velocity + 0.35f * sample
                     }
                     sampleTime = now
-                    state.progress.floatValue = next
+                    // Seek in both directions; visual handoff never commits navigation.
+                    state.seek(next)
                 }
             }
-            val previewed = state.value > 0f
+            val previewed = state.isPreviewActive
             if (previewed && !reducedMotion && latestEnabled) {
                 animate(state.value, 1f, initialVelocity = recentVelocity().coerceAtLeast(0f),
                     animationSpec = AppMotion.Springs.predictiveBackSettle()) { value, _ ->
-                    state.progress.floatValue = value.coerceIn(0f, 1f)
+                    state.seek(value)
                 }
             }
             if (latestEnabled) latestBack(previewed)
@@ -84,7 +97,7 @@ fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Uni
                     // A cancelled preview never changes the navigation stack.
                     animate(state.value, 0f, initialVelocity = recentVelocity().coerceAtMost(0f),
                         animationSpec = AppMotion.Springs.predictiveBackSettle()) { value, _ ->
-                        state.progress.floatValue = value.coerceIn(0f, 1f)
+                        state.seek(value)
                     }
                     state.reset()
                 }

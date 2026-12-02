@@ -255,9 +255,7 @@ class MainActivity : ComponentActivity() {
                         val backProgress = rememberAppPredictiveBackProgress(
                             enabled = currentViewMode != AppViewMode.CHAT && !settingsOpen
                         ) { goBack() }
-                        val isBackPreview by remember(backProgress) {
-                            derivedStateOf { backProgress.value > 0f }
-                        }
+                        val isBackPreview = backProgress.isPreviewActive
                         val backDestination = previousViewMode.takeIf { it != currentViewMode } ?: AppViewMode.CHAT
                         val previewMode = backDestination.takeIf { isBackPreview }
 
