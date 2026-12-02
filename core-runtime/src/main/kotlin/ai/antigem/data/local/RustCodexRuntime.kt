@@ -9,7 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
@@ -17,7 +16,8 @@ import kotlinx.coroutines.withContext
 object RustCodexRuntime {
     class CliNotInstalled : java.io.IOException("当前环境未安装可用的 Codex CLI，请在「设置 → 公共组件」中从软件仓库导入。")
     private class Instance {
-        val lock = Mutex()
+        val startup = RuntimeStartupGate()
+        val lock get() = startup.lock
         @Volatile var binding: Binding? = null
     }
     private val instances = java.util.concurrent.ConcurrentHashMap<String, Instance>()
@@ -185,13 +185,13 @@ object RustCodexRuntime {
         withContext(Dispatchers.IO) {
             val id = runtimeId ?: RuntimeEnvironments.current(context).identity.id
             val instance = instances.computeIfAbsent(id) { Instance() }
-            instance.lock.withLock {
-                if (!managesLocal(context)) return@withLock null
+            instance.startup.start(restart) {
+                if (!managesLocal(context)) return@start null
                 check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
                 instance.binding?.let { binding ->
                     if (!restart && LocalServerManager.ownsRustHostProcess(binding.session) &&
                         binding.session.codexRunning(binding.generation)) {
-                        return@withLock binding
+                        return@start binding
                     }
                     stopLocked(instance)
                 }
