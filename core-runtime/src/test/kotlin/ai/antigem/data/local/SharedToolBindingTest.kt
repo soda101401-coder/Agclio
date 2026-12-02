@@ -22,23 +22,31 @@ class SharedToolBindingTest {
         return root.canonicalFile
     }
 
-    @Test fun appOwnsOneReleaseAndTwoGuestsShareIt() {
+    @Test fun repositoryUpdatesDoNotChangeGuestSelection() {
         val store = File(temp.root, "components")
+        val ubuntu = temp.newFolder("ubuntu")
+        val debian = temp.newFolder("debian")
         val v1 = release(store, "v1.0.0")
-        val ubuntu = SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT)
-        val debian = SharedTools.binding(store, LinuxTerminalRuntime.DEBIAN, LinuxExecPolicy.DEFAULT)
-        assertEquals(ubuntu, debian)
-        assertEquals(v1.path, ubuntu.mounts.single().source)
-        assertEquals("/opt/agclio/tools/node/bin:/usr/bin", ubuntu.path("/usr/bin"))
-        val v2 = release(store, "v2.0.0")
-        assertEquals(v1.path, ubuntu.mounts.single().source)
-        assertEquals(v2.path, SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT).mounts.single().source)
-        assertTrue(v1.isDirectory)
-        assertTrue(SharedTools.binding(store, LinuxTerminalRuntime.ALPINE, LinuxExecPolicy.DEFAULT).mounts.isEmpty())
-        assertTrue(SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.KERNEL_EXEC).mounts.isEmpty())
+        fun bound(root: File, policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) =
+            SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, policy, guestRoot = root)
+        assertEquals("/usr/bin", bound(ubuntu).path("/usr/bin"))
+        val imported = File(ubuntu, "opt/agclio/kernel-tools/node/v1.0.0")
+        ManagedCliProjection.materializeRelease(ubuntu.canonicalFile, v1, imported, SharedTool.NODE.entryPath)
+        File(imported.parentFile, "selected").writeText("v1.0.0")
+        for (policy in LinuxExecPolicy.entries) {
+            val b = bound(ubuntu, policy)
+            assertTrue(b.mounts.isEmpty())
+            assertTrue(b.compatibleWith(policy, RuntimeLibc.GLIBC))
+            assertEquals("/opt/agclio/kernel-tools/node/v1.0.0/bin:/usr/bin", b.path("/usr/bin"))
+            b.requireComponents(LinuxExecutorRequirements(sharedTools = setOf(SharedTool.NODE)))
+        }
+        release(store, "v2.0.0")
+        assertEquals("/opt/agclio/kernel-tools/node/v1.0.0/bin:/usr/bin", bound(ubuntu).path("/usr/bin"))
+        assertEquals("/usr/bin", bound(debian).path("/usr/bin"))
+        assertTrue(imported.isDirectory)
     }
 
-    @Test fun verifiedNativeToolReplacesOnlyItsPortableProjection() {
+    @Test fun nativeToolDoesNotRequireRepositoryMount() {
         val store = File(temp.root, "components")
         release(store, "v1.0.0")
         val requirements = LinuxExecutorRequirements(sharedTools = setOf(SharedTool.NODE))
@@ -49,8 +57,6 @@ class SharedToolBindingTest {
             assertEquals("/usr/bin", binding.path("/usr/bin"))
             binding.requireComponents(requirements)
         }
-        assertEquals("/opt/agclio/tools/node/bin:/usr/bin",
-            SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT).path("/usr/bin"))
     }
 
     @Test fun privateKernelCliPathsAreResolvedWithoutWritableMounts() {
