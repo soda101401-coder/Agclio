@@ -981,7 +981,6 @@ internal fun ChatComposerArea(
                             val efforts by codexBackend.efforts.collectAsState()
                             val effort by codexBackend.effort.collectAsState()
                             val mode by codexBackend.permissionMode.collectAsState()
-                            val effectivePermission by codexBackend.effectivePermission.collectAsState()
                             val codexSelected by codexBackend.selectedModelId.collectAsState()
                             val tierCatalog by codexBackend.nativeServiceTiers.collectAsState()
                             val tierChoice by codexBackend.nativeServiceTierChoice.collectAsState()
@@ -1071,10 +1070,11 @@ internal fun ChatComposerArea(
                                 }
                             }
                             val resolvedCodex = codexCatalog
-                            val actual = effectivePermission?.takeIf { it.threadId == currentConv?.id }
-                            permissionTitle = if (actual == null) "下一轮权限" else "下一轮权限 · 已有生效配置"
+                            permissionTitle = "下一轮权限"
                             permissionPreResolved = true
-                            permissionOptions = resolvedCodex?.shortcuts.orEmpty().mapNotNull { opt ->
+                            permissionOptions = (if (resolvedCodex != null && resolvedCodex.shortcuts.isNotEmpty()) listOf(
+                                ComposerPermissionOption("inherit", "跟随", mode == "inherit") { codexBackend.setPermissionMode("inherit") }
+                            ) else emptyList()) + resolvedCodex?.shortcuts.orEmpty().mapNotNull { opt ->
                                 val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
                                 ComposerPermissionOption(
                                     id = opt.id,
