@@ -388,8 +388,7 @@ object PaseoProtocol {
         )
     )
 
-    fun providerInspection(settings: PaseoAgentSettings, cwd: String): List<PaseoRequestSpec> {
-        val draftConfig = optionalMap(
+    private fun providerDraftConfig(settings: PaseoAgentSettings, cwd: String) = optionalMap(
             "provider" to settings.provider,
             "cwd" to cwd,
             "model" to settings.model,
@@ -397,6 +396,15 @@ object PaseoProtocol {
             "thinkingOptionId" to settings.thinkingOptionId,
             "providerOptions" to settings.features.takeIf { it.isNotEmpty() }
         )
+
+    fun providerControls(settings: PaseoAgentSettings, cwd: String) = request(
+        "provider.controls.list.request",
+        "provider.controls.list.response",
+        mapOf("draftConfig" to providerDraftConfig(settings, cwd))
+    )
+
+    fun providerInspection(settings: PaseoAgentSettings, cwd: String): List<PaseoRequestSpec> {
+        val draftConfig = providerDraftConfig(settings, cwd)
         return listOf(
             request(
                 "get_providers_snapshot_request",
@@ -408,11 +416,7 @@ object PaseoProtocol {
                 "list_provider_features_response",
                 mapOf("draftConfig" to draftConfig)
             ),
-            request(
-                "provider.controls.list.request",
-                "provider.controls.list.response",
-                mapOf("draftConfig" to draftConfig)
-            ),
+            providerControls(settings, cwd),
             request(
                 "provider_diagnostic_request",
                 "provider_diagnostic_response",

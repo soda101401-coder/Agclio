@@ -566,6 +566,28 @@ class PaseoChatBackend(
         }
     }
 
+    /** Native daemon resolves the available controls and effective options for new agents. */
+    suspend fun readDefaultProviderControls(provider: String, model: String?, cwd: String): JSONObject {
+        val serverId = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
+        val settings = selectedSettings(provider, model)
+        val response = client.request(PaseoProtocol.providerControls(settings, cwd))
+        check(client.connected && client.serverId == serverId) { "Paseo Daemon 已切换。" }
+        val payload = response.optJSONObject("payload") ?: response
+        if (!payload.isNull("error")) error(payload.optString("error"))
+        check(payload.optString("provider") == provider) { "Provider 已切换。" }
+        return payload
+    }
+
+    fun setDefaultProviderOption(provider: String, model: String?, key: String, value: Any) {
+        val settings = selectedSettings(provider, model)
+        val options = JSONObject(settings.features).put(key, value)
+        persistSelection(selection.copy(
+            provider = settings.provider, model = settings.model,
+            modeId = settings.modeId, thinkingOptionId = settings.thinkingOptionId,
+            featuresJson = options.toString(), profileId = null
+        ))
+    }
+
     fun setDefaultPaseoSelection(provider: String?, model: String?, profileId: String?) {
         val profile = profileId?.let { id -> _profiles.value.firstOrNull { it.id == id } }
         val defaultProvider = profile?.provider ?: provider?.takeIf(String::isNotBlank)

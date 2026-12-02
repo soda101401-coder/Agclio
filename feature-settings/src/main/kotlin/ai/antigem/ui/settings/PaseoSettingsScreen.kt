@@ -131,6 +131,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     val selection = saved.selection
     val providers by backend.providers.collectAsState()
     val profiles by backend.profiles.collectAsState()
+    val workspaces by backend.workspaces.collectAsState()
     val startupLabel = when (startupPhase) {
         PaseoStartupPhase.IDLE -> stringResource(R.string.agclio_paseo_idle)
         PaseoStartupPhase.STARTING -> stringResource(R.string.agclio_paseo_starting)
@@ -174,6 +175,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     val selectedProviderId = provider.ifBlank { profile?.provider.orEmpty() }
         .ifBlank { providers.firstOrNull { it.available }?.id.orEmpty() }
     val selectedProvider = providers.firstOrNull { it.id == selectedProviderId }
+    val defaultWorkspace = workspaces.firstOrNull { it.id == selection.workspaceId }
+    val defaultCwd = defaultWorkspace?.let { it.workspaceDirectory.ifBlank { it.projectRootPath } }?.takeIf(String::isNotBlank)
 
     var page by rememberSaveable { mutableStateOf<PaseoSettingsPage?>(null) }
     var expandedHosts by remember { mutableStateOf(emptySet<String>()) }
@@ -447,6 +450,16 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         }
                     )
                 }
+                if (connected && selectedProvider?.available == true) {
+                    val cwd = defaultCwd
+                    if (cwd != null) {
+                        PaseoNativeProviderOptions(backend, selectedProviderId,
+                            model.ifBlank { profile?.model.orEmpty() }.takeIf(String::isNotBlank),
+                            cwd, selection, diagnostic?.endpoint)
+                    } else {
+                        DsHintBanner(text = "选择 Paseo 工作区后可读取该 Provider 的原生选项。")
+                    }
+                }
             }
         }
     }
@@ -616,6 +629,73 @@ private fun PaseoToolsSetting(backend: PaseoChatBackend, connected: Boolean) {
 private fun isValidWsEndpoint(endpoint: String): Boolean {
     val uri = runCatching { URI(endpoint.trim()) }.getOrNull() ?: return false
     return uri.scheme in setOf("ws", "wss") && !uri.host.isNullOrBlank()
+}
+
+/** The daemon supplies both the control definitions and their effective values. */
+@Composable
+private fun PaseoNativeProviderOptions(
+    backend: PaseoChatBackend,
+    provider: String,
+    model: String?,
+    cwd: String,
+    selection: ai.antigem.data.agent.paseo.PaseoSelectionState,
+    endpoint: String?
+) {
+    val result by produceState<Result<org.json.JSONObject>?>(null, backend, provider, model, cwd, selection, endpoint) {
+        value = null
+        value = try {
+            Result.success(backend.readDefaultProviderControls(provider, model, cwd))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+    }
+    DsSectionHeader("原生 Provider 选项", subtitle = cwd)
+    val response = result?.getOrNull()
+    if (result == null) {
+        DsLoadingRow("读取原生选项…")
+        return
+    }
+    result?.exceptionOrNull()?.let {
+        DsHintBanner(text = it.message ?: "无法读取 Provider 原生选项。", tone = DsStatusTone.WARNING)
+    }
+    val controls = response?.optJSONArray("controls")
+    val options = response?.optJSONObject("options")
+    if (response != null && (controls == null || controls.length() == 0)) {
+        Text("当前 Provider 未返回额外选项。", style = AntiGemDesign.typography.rowSubtitle)
+    }
+    if (controls != null && controls.length() > 0) DsGroupedCard {
+        for (index in 0 until controls.length()) {
+            val control = controls.optJSONObject(index) ?: continue
+            val key = control.optString("key")
+            val title = control.optString("label", key)
+            val description = control.optString("description").takeIf(String::isNotBlank)
+            val effective = options?.opt(key) ?: control.opt("defaultValue")
+            when (control.optString("type")) {
+                "toggle" -> {
+                    if (index > 0) DsHairlineDivider()
+                    DsSettingsRow(title = title, subtitle = description, trailing = {
+                        DsSwitch(checked = effective == true, enabled = effective is Boolean,
+                            onCheckedChange = { backend.setDefaultProviderOption(provider, model, key, it) })
+                    })
+                }
+                "select" -> {
+                    val choices = control.optJSONArray("choices") ?: continue
+                    val rows = (0 until choices.length()).mapNotNull { n ->
+                        choices.optJSONObject(n)?.let { choice ->
+                            DsSegmentOption(value = choice.getString("value"), label = choice.getString("label"))
+                        }
+                    }
+                    if (index > 0) DsHairlineDivider()
+                    DsAnchoredChoiceRow(title = title, options = rows, selected = effective as? String ?: "",
+                        onSelect = { backend.setDefaultProviderOption(provider, model, key, it) })
+                    description?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle,
+                        modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)) }
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -9,6 +9,21 @@ import java.nio.ByteOrder
 
 class PaseoProtocolTest {
     @Test
+    fun providerControlsUseNativeDraftOptions() {
+        val settings = PaseoAgentSettings("codex", model = "gpt-test", modeId = "default",
+            features = mapOf("nativeToggle" to true, "nativeChoice" to "value"))
+        val request = PaseoProtocol.providerControls(settings, "/project")
+        assertEquals("provider.controls.list.request", request.type)
+        assertEquals("provider.controls.list.response", request.expectedResponseType)
+        val config = request.fields["draftConfig"] as Map<*, *>
+        assertEquals("codex", config["provider"])
+        assertEquals("/project", config["cwd"])
+        assertEquals("gpt-test", config["model"])
+        assertEquals(settings.features, config["providerOptions"])
+        assertEquals(request, PaseoProtocol.providerInspection(settings, "/project").single { it.type == request.type })
+    }
+
+    @Test
     fun selectionPersistence_roundTrip() {
         val state = PaseoSelectionState(
             hostId = "host-1",
