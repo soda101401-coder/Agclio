@@ -555,12 +555,16 @@ pub async fn tool_main(args: &[String]) -> i32 {
         if server_managed || !is_cli_tool(tool) {
             return 2;
         }
-        return match serde_json::from_str::<import::ImportRequest>(body)
+        return match serde_json::from_str::<import::ImportCommand>(body)
             .map_err(io::Error::other)
-            .and_then(|request| import::import_cli(&make_store(&args[0]), tool, request))
+            .and_then(|request| request.execute(&make_store(&args[0]), tool))
         {
-            Ok(imported) => {
+            Ok(Some(imported)) => {
                 println!("{}", serde_json::json!(imported));
+                0
+            }
+            Ok(None) => {
+                println!("{}", serde_json::json!({"missing": true}));
                 0
             }
             Err(error) => {
