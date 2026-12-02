@@ -222,9 +222,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Check Gradle configuration
-        run: ./gradlew :app:help
-
       - name: Build and verify the signed ARM64 APK
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -238,55 +235,18 @@ jobs:
           set -euo pipefail
           test -n "$RELEASE_KEYSTORE_BASE64"
           test -n "$RELEASE_KEYSTORE_PASSWORD"
-          EXPECTED_CERT=$(cat .github/release/antigem-cn-cert.sha256)
-          [[ "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]
           export ANTIGEM_KEYSTORE="$RUNNER_TEMP/antigem-release.jks"
           trap 'rm -f "$ANTIGEM_KEYSTORE"' EXIT
           (umask 077; printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$ANTIGEM_KEYSTORE")
           unset RELEASE_KEYSTORE_BASE64
-          keystore_cert=$(keytool -exportcert -keystore "$ANTIGEM_KEYSTORE" \
-            -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" | sha256sum)
-          [[ "${keystore_cert%% *}" == "$EXPECTED_CERT" ]] || {
-            echo "::error::Signing key does not match the installed Agclio release certificate"
-            exit 1
-          }
           bash scripts/build-termux-jni.sh "$ANDROID_HOME/ndk/28.2.13676358" "$PWD/app/build/termux-jni"
-          ./gradlew :app:assembleRelease -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
-
-          mkdir -p output
-          apk="output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
-          cp app/build/outputs/apk/release/antiGem-release.apk "$apk"
-          unzip -Z1 "$apk" > output/apk-entries.txt
-          grep -Fxq classes.dex output/apk-entries.txt
-          grep -Fxq assets/bin/am.apk output/apk-entries.txt
-          for name in LICENSE NOTICE source.txt; do
-            unzip -p "$apk" "assets/crest/$name" | cmp - "app/build/crest/assets/crest/$name"
-          done
-          unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so
-          unzip -p "$apk" lib/arm64-v8a/libtermux.so | cmp - app/build/termux-jni/jniLibs/arm64-v8a/libtermux.so
-          python3 scripts/verify-proot-bundle.py "$AGCLIO_PROOT_DIR" --profile enhanced --provenance-sha256 "$AGCLIO_PROOT_SHA256" --apk "$apk"
-          python3 native/runtime-core/verify_elf.py \
-            "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
-          python3 native/runtime-core/verify_elf.py \
-            "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_local_bridge.so" "$apk"
-          native_status=0
-          python3 native/runtime-core/verify_apk_native.py "$apk" --ndk "$ANDROID_HOME/ndk/28.2.13676358" --api 35 > output/native-inventory.json || native_status=$?
-          if (( native_status != 0 )); then
-            python3 -c 'import json; print("\n".join(json.load(open("output/native-inventory.json"))["static_failures"]))'
+          bash scripts/build_all_apks.sh --release --rust-jni-dir="$RUNNER_TEMP/agclio-rust-jni" \
+            --audit-ndk="$ANDROID_HOME/ndk/28.2.13676358" --max-workers=2 --no-parallel
+          mv "output/AntiGem-v$APK_VERSION.apk" "output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
+          if [[ "$RELEASE_TAG" != "v$APK_VERSION" ]]; then
+            mv "output/Agclio-v$APK_VERSION-proot-source.tar.gz" "output/Agclio-$RELEASE_TAG-proot-source.tar.gz"
           fi
-          tar -czf "output/Agclio-$RELEASE_TAG-proot-source.tar.gz" -C "$AGCLIO_PROOT_DIR" sources assets/proot
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/zipalign" -c -P 16 4 "$apk"
-          cert_info=$("$tools/apksigner" verify --verbose --print-certs "$apk")
-          printf '%s\n' "$cert_info" > output/apk-signature.txt
-          actual_cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$cert_info")
-          [[ "${actual_cert,,}" == "${EXPECTED_CERT,,}" ]]
-          badging=$("$tools/aapt2" dump badging "$apk")
-          printf '%s\n' "$badging" > output/apk-badging.txt
-          grep -Fq "package: name='ai.antigcn' versionCode='$APK_CODE' versionName='$APK_VERSION'" <<< "$badging"
-          grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"
           zip -j "output/Agclio-$RELEASE_TAG-mapping.zip" app/build/outputs/mapping/release/mapping.txt
-          exit "$native_status"
 
       - name: Retain failed APK verification evidence
         if: failure()

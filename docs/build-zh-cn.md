@@ -82,7 +82,7 @@ bash scripts/build_all_apks.sh --release
 
 `Build zh-CN ARM64 APK` 生成调试预览和单测报告，并独立检查 Paseo 安装脚本及 npm 包元数据。Android PTY 元数据检查在 Linux 上运行。
 
-正式 APK 发布按 CI 发布工作流执行。发布工作流默认只上传验签后的 Actions Artifact。公开发布需显式启用 `publish`。
+正式发布、调试预览与本地 APK 均调用 `scripts/build_all_apks.sh`。CI 仅准备签名及原生输入、调用共用打包入口、按原发布约定命名并上传产物。正式发布额外指定 `--audit-ndk` 运行原有 NDK 符号审计；预览使用 `--isolated-preview`。发布工作流默认只上传验签后的 Actions Artifact，公开发布需显式启用 `publish`。复现早于共用入口的历史提交时，使用该提交对应的工作流版本。
 
 完整 Termux 运行环境通过 `runtime.json` 独立发布。自动下载要求兼容的 ABI、APK 版本、Android SDK 和 SHA-256。更新 APK 时无需同步发布运行环境。
 

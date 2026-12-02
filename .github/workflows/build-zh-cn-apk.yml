@@ -222,72 +222,26 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ vars.RELEASE_KEY_ALIAS || 'antigem' }}
         run: |
           set -euo pipefail
-          mkdir -p output
-          gradle_args=(
-            --parallel
-            --build-cache
-            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
-            -PprootProfile=enhanced
-            -PprootCandidateDir="$AGCLIO_PROOT_DIR"
-            -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
-          )
-
-          if [[ "$BUILD_TYPE" == "signed-release" ]]; then
-            test -n "$RELEASE_KEYSTORE_BASE64"
-            test -n "$RELEASE_KEYSTORE_PASSWORD"
-            EXPECTED_CERT=$(cat .github/release/antigem-cn-cert.sha256)
-            [[ "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]
-            export ANTIGEM_KEYSTORE="$RUNNER_TEMP/antigem-release.jks"
-            trap 'rm -f "$ANTIGEM_KEYSTORE"' EXIT
-            (umask 077; printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$ANTIGEM_KEYSTORE")
-            unset RELEASE_KEYSTORE_BASE64
-            keystore_cert=$(keytool -exportcert -keystore "$ANTIGEM_KEYSTORE" \
-              -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" | sha256sum)
-            [[ "${keystore_cert%% *}" == "$EXPECTED_CERT" ]] || {
-              echo "::error::Signing key does not match the installed Agclio release certificate"
-              exit 1
-            }
-            ./gradlew :app:assembleRelease "${gradle_args[@]}"
-            apk="output/Agclio-arm64-signed.apk"
-            cp app/build/outputs/apk/release/antiGem-release.apk "$apk"
-            tools="$ANDROID_HOME/build-tools/36.0.0"
-            "$tools/zipalign" -c -P 16 4 "$apk"
-            cert_info=$("$tools/apksigner" verify --verbose --print-certs "$apk")
-            actual_cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$cert_info")
-            [[ "${actual_cert,,}" == "${EXPECTED_CERT,,}" ]]
-            expected_pkg="ai.antigcn"
-          else
-            if [[ "$BUILD_TYPE" == "isolated-preview" ]]; then
-              gradle_args+=(-PisolatedRuntimePreview=true)
-              expected_pkg="ai.antexec"
-              apk="output/Agclio-arm64-isolated-preview.apk"
-            else
-              expected_pkg="ai.antidev"
-              apk="output/Agclio-arm64-debug.apk"
-            fi
-            ./gradlew :app:assembleDebug "${gradle_args[@]}"
-            cp app/build/outputs/apk/debug/antiGem-debug.apk "$apk"
-          fi
-
-          python3 - "$apk" <<'PY'
-          import sys, zipfile
-          retired = {"agy_ide_bridge", "agy_ide_bridge.xz", "agy_ide_bridge.sha256",
-                     "agy_ide_bridge_linux", "agy_ide_bridge_linux.xz"}
-          with zipfile.ZipFile(sys.argv[1]) as zf:
-              found = retired.intersection(name.removeprefix("assets/bin/") for name in zf.namelist()
-                                           if name.startswith("assets/bin/"))
-          if found:
-              raise SystemExit(f"Retired Go Bridge assets: {sorted(found)}")
-          PY
-          unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so
-          python3 scripts/verify-proot-bundle.py "$AGCLIO_PROOT_DIR" --profile enhanced --provenance-sha256 "$AGCLIO_PROOT_SHA256" --apk "$apk"
-          python3 native/runtime-core/verify_elf.py \
-            "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
-          python3 native/runtime-core/verify_elf.py \
-            "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_local_bridge.so" "$apk"
-          badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
-          grep -Fq "package: name='$expected_pkg'" <<< "$badging"
-          grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"
+          version=$(python3 -c 'import json; print(json.load(open("version.json"))["version_name"])')
+          args=(--rust-jni-dir="$RUNNER_TEMP/agclio-rust-jni" --max-workers=2 --no-parallel)
+          case "$BUILD_TYPE" in
+            signed-release)
+              test -n "$RELEASE_KEYSTORE_BASE64"
+              test -n "$RELEASE_KEYSTORE_PASSWORD"
+              export ANTIGEM_KEYSTORE="$RUNNER_TEMP/antigem-release.jks"
+              trap 'rm -f "$ANTIGEM_KEYSTORE"' EXIT
+              (umask 077; printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$ANTIGEM_KEYSTORE")
+              unset RELEASE_KEYSTORE_BASE64
+              bash scripts/build_all_apks.sh "${args[@]}" --release
+              mv "output/AntiGem-v$version.apk" output/Agclio-arm64-signed.apk
+              ;;
+            debug|isolated-preview)
+              if [[ "$BUILD_TYPE" == isolated-preview ]]; then args+=(--isolated-preview); fi
+              bash scripts/build_all_apks.sh "${args[@]}"
+              mv "output/AntiGem-v$version-$BUILD_TYPE.apk" "output/Agclio-arm64-$BUILD_TYPE.apk"
+              ;;
+            *) exit 2 ;;
+          esac
           (cd output && sha256sum ./*.apk > SHA256SUMS)
 
       - name: Upload ARM64 APK artifact

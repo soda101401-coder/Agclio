@@ -13,6 +13,8 @@ OUTPUT_DIR="${ROOT_DIR}/output"
 
 MODE="debug"
 CHROOT=""
+ISOLATED_PREVIEW=false
+AUDIT_NDK=""
 WATCH_FS=""
 GRADLE_OPTIONS=()
 started=$SECONDS
@@ -27,15 +29,27 @@ for arg in "$@"; do
         --release|-r) MODE="release" ;;
         --x86_64) echo "Go-free x86_64 APK is unavailable until its native Rust runtime is packaged." >&2; exit 1 ;;
         --chroot) CHROOT="true" ;;
+        --isolated-preview) ISOLATED_PREVIEW=true ;;
+        --audit-ndk=*) AUDIT_NDK="${arg#*=}" ;;
         --watch-fs|--no-watch-fs) WATCH_FS="$arg" ;;
         --rust-jni-dir=*) RUST_JNI_DIR="${arg#*=}" ;;
         --proot-dir=*) PROOT_DIR="${arg#*=}" ;;
         --offline|--profile|--configuration-cache|--no-configuration-cache|--build-cache|--no-build-cache) GRADLE_OPTIONS+=("$arg") ;;
-        --max-workers=*) GRADLE_OPTIONS+=("$arg") ;;
+        --max-workers=*|--no-parallel|--no-daemon) GRADLE_OPTIONS+=("$arg") ;;
         *) printf "Unknown build option: %s\n" "$arg" >&2; exit 2 ;;
     esac
 done
 begin_stage signing-preflight
+if [[ "$MODE" == release && "$ISOLATED_PREVIEW" == true ]]; then
+    echo "Isolated preview is a debug APK." >&2
+    exit 2
+fi
+SDK_DIR=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+AAPT2="$SDK_DIR/build-tools/36.0.0/aapt2"
+if [[ -z "$SDK_DIR" || ! -x "$AAPT2" ]]; then
+    echo "Android SDK Build Tools 36.0.0 are required." >&2
+    exit 1
+fi
 if [[ "$MODE" == release ]]; then
     export ANTIGEM_KEYSTORE="${ANTIGEM_KEYSTORE:-${ROOT_DIR}/app/release.jks}"
     export RELEASE_KEY_ALIAS="${RELEASE_KEY_ALIAS:-antigem}"
@@ -44,7 +58,6 @@ if [[ "$MODE" == release ]]; then
         exit 1
     fi
 
-    SDK_DIR=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
     APKSIGNER="$SDK_DIR/build-tools/36.0.0/apksigner"
     ZIPALIGN="$SDK_DIR/build-tools/36.0.0/zipalign"
     if [[ -z "$SDK_DIR" || ! -x "$APKSIGNER" || ! -x "$ZIPALIGN" ]]; then
@@ -76,6 +89,7 @@ required_native=(
     "$RUST_JNI_DIR/arm64-v8a/libagclio_runtime_core.so"
     "$RUST_JNI_DIR/arm64-v8a/libagclio_local_bridge.so"
     "$ROOT_DIR/app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so"
+    "$ROOT_DIR/app/build/termux-jni/jniLibs/arm64-v8a/libtermux.so"
 )
 for library in "${required_native[@]}"; do
     if [[ ! -s "$library" || ! -r "$library" ]]; then
@@ -157,23 +171,29 @@ bash "$ROOT_DIR/scripts/build-crest-executor.sh" --verify "$ROOT_DIR/app/build/c
 end_stage
 
 verify_runtime_apk() {
-    local library entry
-    # Rust and PRoot verifiers below compare the exact staged bytes and
-    # reject duplicate entries. Only Crest needs its own APK payload check.
-    library="${RUNTIME_LIBRARIES[2]}"
-    entry="lib/arm64-v8a/${library##*/}"
-    if ! unzip -p "$1" "$entry" | cmp -s "$library" -; then
-        printf 'APK is missing the staged ARM64 runtime payload: %s\n' "$entry" >&2
+    local apk=$1 entry name
+    unzip -Z1 "$apk" > "$OUTPUT_DIR/apk-entries.txt"
+    grep -Fxq classes.dex "$OUTPUT_DIR/apk-entries.txt"
+    grep -Fxq assets/bin/am.apk "$OUTPUT_DIR/apk-entries.txt"
+    if grep -Exq 'assets/bin/(agy_ide_bridge|agy_ide_bridge\.xz|agy_ide_bridge\.sha256|agy_ide_bridge_linux|agy_ide_bridge_linux\.xz)' "$OUTPUT_DIR/apk-entries.txt"; then
+        echo "Retired Go Bridge asset in APK." >&2
         return 1
     fi
-    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}" "$1"
-    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}" "$1"
-    python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST" --apk "$1"
-    for entry in LICENSE NOTICE source.txt; do
-        unzip -p "$1" "assets/crest/$entry" | cmp - "$ROOT_DIR/app/build/crest/assets/crest/$entry"
+    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}" "$apk"
+    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}" "$apk"
+    python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST" --apk "$apk"
+    unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - "${RUNTIME_LIBRARIES[2]}"
+    unzip -p "$apk" lib/arm64-v8a/libtermux.so | cmp - "$ROOT_DIR/app/build/termux-jni/jniLibs/arm64-v8a/libtermux.so"
+    for name in LICENSE NOTICE source.txt; do
+        unzip -p "$apk" "assets/crest/$name" | cmp - "$ROOT_DIR/app/build/crest/assets/crest/$name"
     done
+    "$AAPT2" dump badging "$apk" > "$OUTPUT_DIR/apk-badging.txt"
+    grep -Fq "package: name='$EXPECTED_PACKAGE' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" "$OUTPUT_DIR/apk-badging.txt"
+    grep -Fxq "native-code: 'arm64-v8a'" "$OUTPUT_DIR/apk-badging.txt"
     if [[ "$MODE" == release ]]; then
-        python3 "$ROOT_DIR/native/runtime-core/verify_apk_native.py" "$1" > "$OUTPUT_DIR/native-inventory.json"
+        local -a audit_args=()
+        if [[ -n "$AUDIT_NDK" ]]; then audit_args=(--ndk "$AUDIT_NDK" --api 35); fi
+        python3 "$ROOT_DIR/native/runtime-core/verify_apk_native.py" "$apk" "${audit_args[@]}" > "$OUTPUT_DIR/native-inventory.json"
     fi
 }
 
@@ -181,6 +201,8 @@ verify_runtime_apk() {
 # file names: the arm64 build has none of these suffixes (the in-app updater asks for the name of its own build)
 SUFFIX=""
 ARCHIVE="antiGem"
+EXPECTED_PACKAGE=ai.antidev
+if [[ "$MODE" == release ]]; then EXPECTED_PACKAGE=ai.antigcn; fi
 GRADLE_ARGS=(-Pabi=arm64 "${GRADLE_OPTIONS[@]}")
 GRADLE_ARGS+=("-PrustRuntimeJniDir=$RUST_JNI_DIR" -PprootProfile=enhanced "-PprootCandidateDir=$PROOT_DIR" "-PprootProvenanceSha256=$PROOT_DIGEST")
 # The phone's adev setup disables file watching. On local F2FS, retaining
@@ -190,6 +212,10 @@ if [[ -z "$WATCH_FS" && "$(stat -f -c %T "$ROOT_DIR" 2>/dev/null)" == f2fs ]]; t
 fi
 if [[ -n "$WATCH_FS" ]]; then
     GRADLE_ARGS+=("$WATCH_FS")
+fi
+if [[ "$ISOLATED_PREVIEW" == true ]]; then
+    EXPECTED_PACKAGE=ai.antexec
+    GRADLE_ARGS+=(-PisolatedRuntimePreview=true)
 fi
 if [[ "${CHROOT}" == "true" ]]; then
     SUFFIX="-chroot"
@@ -222,7 +248,8 @@ if [[ "${MODE}" == "release" ]]; then
     RELEASE_APK="${APKS_SRC}/release/${ARCHIVE}-release.apk"
     verify_runtime_apk "$RELEASE_APK"
     "$ZIPALIGN" -c -P 16 4 "$RELEASE_APK"
-    CERT_INFO=$("$APKSIGNER" verify --print-certs "$RELEASE_APK")
+    CERT_INFO=$("$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK")
+    printf '%s\n' "$CERT_INFO" > "$OUTPUT_DIR/apk-signature.txt"
     ACTUAL_CERT=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$CERT_INFO")
     if [[ "${ACTUAL_CERT,,}" != "$EXPECTED_CERT" ]]; then
         echo "Built APK certificate does not match the AntiGem CN signing certificate." >&2
@@ -240,7 +267,11 @@ else
     begin_stage debug-verification
     DEBUG_APK="${APKS_SRC}/debug/${ARCHIVE}-debug.apk"
     verify_runtime_apk "$DEBUG_APK"
-    cp "$DEBUG_APK" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}-debug.apk"
+    if [[ "$ISOLATED_PREVIEW" == true ]]; then
+        cp "$DEBUG_APK" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}-isolated-preview.apk"
+    else
+        cp "$DEBUG_APK" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}-debug.apk"
+    fi
     end_stage
 fi
 
