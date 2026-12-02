@@ -38,8 +38,9 @@ import java.util.concurrent.TimeUnit
  * remains a remote and legacy-environment compatibility path.
  */
 object RustOpenCodeRuntime {
-    private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
-    private fun lockFor(runtimeId: String): Mutex = locks.computeIfAbsent(runtimeId) { Mutex() }
+    private val startups = java.util.concurrent.ConcurrentHashMap<String, RuntimeStartupGate>()
+    private fun startupFor(runtimeId: String) = startups.computeIfAbsent(runtimeId) { RuntimeStartupGate() }
+    private fun lockFor(runtimeId: String): Mutex = startupFor(runtimeId).lock
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, throwable ->
             android.util.Log.w("RustOpenCodeRuntime", "Unhandled OpenCode runtime error", throwable)
@@ -375,13 +376,13 @@ object RustOpenCodeRuntime {
 
     private suspend fun bind(context: Context, restart: Boolean, runtimeId: String?): Connection = withContext(Dispatchers.IO) {
         val id = runtimeId ?: RuntimeEnvironments.current(context).id
-        lockFor(id).withLock {
+        startupFor(id).start(restart) {
             val app = context.applicationContext
             check(isAgentEnabled(app) && LocalServerManager.rustHostAvailable(app))
             bindings[id]?.let {
                 if (!restart && !it.retiring && it.handle.process.isAlive &&
                     LocalServerManager.ownsRustHostProcess(it.host)) {
-                    return@withLock it.connection
+                    return@start it.connection
                 }
             }
             val runtime = selected(app, id)
