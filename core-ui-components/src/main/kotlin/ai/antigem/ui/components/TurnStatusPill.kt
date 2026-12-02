@@ -21,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -265,7 +266,8 @@ fun TurnStatusPill(
     snapshot: AgentRunSnapshot,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    floatingBackdrop: Boolean = false
+    floatingBackdrop: Boolean = false,
+    compact: Boolean = false
 ) {
     if (snapshot.phase == AgentRunPhase.IDLE) return
 
@@ -280,9 +282,9 @@ fun TurnStatusPill(
     var nowMs by remember(snapshot.conversationId, snapshot.startedAtMs) {
         mutableLongStateOf(System.currentTimeMillis())
     }
-    LaunchedEffect(snapshot.isActive, snapshot.startedAtMs) {
+    LaunchedEffect(snapshot.isActive, snapshot.startedAtMs, compact) {
         val start = snapshot.startedAtMs
-        if (snapshot.isActive && start != null) {
+        if (!compact && snapshot.isActive && start != null) {
             while (true) {
                 nowMs = System.currentTimeMillis()
                 delay(1_000L)
@@ -351,9 +353,10 @@ fun TurnStatusPill(
     )
     val content: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = if (floatingBackdrop) 2.dp else 4.dp),
+            modifier = Modifier.then(if (compact) Modifier.fillMaxWidth() else Modifier)
+                .padding(horizontal = 8.dp, vertical = if (floatingBackdrop) 2.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
         ) {
             when {
                 isAttention -> PulsingStatusDot(color = AppColors.warning, animated = animationsOn)
@@ -407,7 +410,7 @@ fun TurnStatusPill(
             }
 
             AnimatedContent(
-                targetState = snapshot.effectiveLabel,
+                targetState = if (compact) snapshot.phase.compactPillLabel() else snapshot.effectiveLabel,
                 transitionSpec = {
                     if (reducedMotion) {
                         androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
@@ -430,7 +433,7 @@ fun TurnStatusPill(
                 )
             }
 
-            snapshot.targetObject?.takeIf { it.isNotBlank() }?.let { target ->
+            if (!compact) snapshot.targetObject?.takeIf { it.isNotBlank() }?.let { target ->
                 Text(
                     text = target,
                     fontSize = 11.5.sp,
@@ -443,7 +446,7 @@ fun TurnStatusPill(
                 )
             }
 
-            if (badgeText.isNotBlank()) {
+            if (!compact && badgeText.isNotBlank()) {
                 Text(
                     text = badgeText,
                     fontSize = 11.sp,
@@ -454,7 +457,7 @@ fun TurnStatusPill(
                 )
             }
 
-            if (elapsedText != null) {
+            if (!compact && elapsedText != null) {
                 Text(
                     text = elapsedText,
                     fontSize = 11.sp,
@@ -481,4 +484,25 @@ fun TurnStatusPill(
             .then(surface)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) { content() }
+}
+
+/** Stable presentation labels; preserve the original phase and snapshot for details. */
+private fun AgentRunPhase.compactPillLabel(): String = when (this) {
+    AgentRunPhase.IDLE -> "空闲"
+    AgentRunPhase.QUEUED, AgentRunPhase.WAITING_MODEL -> "等待中"
+    AgentRunPhase.THINKING -> "思考中"
+    AgentRunPhase.GENERATING -> "生成中"
+    AgentRunPhase.READING, AgentRunPhase.SEARCHING, AgentRunPhase.EDITING,
+    AgentRunPhase.RUNNING_COMMAND, AgentRunPhase.CALLING_MCP,
+    AgentRunPhase.TESTING_BUILDING, AgentRunPhase.DELEGATING -> "执行中"
+    AgentRunPhase.WAITING_APPROVAL -> "等待审批"
+    AgentRunPhase.WAITING_INPUT -> "等待回复"
+    AgentRunPhase.COMPACTING -> "压缩中"
+    AgentRunPhase.RETRYING -> "重试中"
+    AgentRunPhase.RATE_LIMITED -> "限流等待"
+    AgentRunPhase.RECONNECTING -> "重连中"
+    AgentRunPhase.COMPLETED -> "已完成"
+    AgentRunPhase.INTERRUPTED -> "已中断"
+    AgentRunPhase.FAILED -> "执行失败"
+    AgentRunPhase.CANCELED -> "已取消"
 }

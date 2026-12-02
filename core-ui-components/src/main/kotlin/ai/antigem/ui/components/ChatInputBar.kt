@@ -129,7 +129,8 @@ fun ChatInputBar(
     allowQueueWhileStreaming: Boolean = true,
     onAttachmentAnchorChanged: ((IntRect) -> Unit)? = null,
     onModelAnchorChanged: ((IntRect) -> Unit)? = null,
-    separateWorkspace: Boolean = false
+    separateWorkspace: Boolean = false,
+    workspaceStatus: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -192,8 +193,13 @@ fun ChatInputBar(
             )
 
             if (separateWorkspace && workspaceAction != null) {
-                Box(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp)) {
-                    workspaceAction()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(Modifier.weight(1f)) { workspaceAction() }
+                    workspaceStatus?.invoke()
                 }
             }
 

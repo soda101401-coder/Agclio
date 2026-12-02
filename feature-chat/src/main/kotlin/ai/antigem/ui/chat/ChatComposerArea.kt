@@ -425,7 +425,17 @@ internal fun ChatComposerArea(
                     ai.antigem.ui.claude.ReadOnlySubagentNote(currentConv?.subagentTypeName)
                 }
 
-                if (!isReadOnlyChat) {
+                // Workspace placement is a display preference; the picker and current conversation stay shared.
+                LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
+                val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
+                val showBottomWorkspace = navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
+                val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
+                val hasWorkspace = if (currentConv?.isCloud == true) currentConv.cloudProjectId != null
+                    else !currentConv?.workspaceUri.isNullOrBlank()
+                val separateWorkspace = showBottomWorkspace && hasWorkspace &&
+                    workspaceLayout == ai.antigem.data.preferences.ComposerWorkspaceLayout.SEPARATE
+
+                val visibleRunSnapshot = if (!isReadOnlyChat) {
                     val conversationId = currentConv?.id
                     val runSnapshot = state.activeRunState.takeIf { it.conversationId == conversationId }
                     val fallbackPhase = when {
@@ -455,23 +465,12 @@ internal fun ChatComposerArea(
                             showTerminal = false
                         }
                     }
-                    val visibleSnapshot = snapshot.takeIf {
+                    snapshot.takeIf {
                         it.isActive || (it.phase.isTerminal && (sawActive || showTerminal))
                     }
-                    SideEffect { onTurnStatusChanged(visibleSnapshot) }
-                } else {
-                    SideEffect { onTurnStatusChanged(null) }
-                }
+                } else null
+                SideEffect { onTurnStatusChanged(visibleRunSnapshot.takeUnless { separateWorkspace }) }
 
-                // Workspace placement is a display preference; the picker and current conversation stay shared.
-                LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
-                val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
-                val showBottomWorkspace = navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
-                val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
-                val hasWorkspace = if (currentConv?.isCloud == true) currentConv.cloudProjectId != null
-                    else !currentConv?.workspaceUri.isNullOrBlank()
-                val separateWorkspace = showBottomWorkspace && hasWorkspace &&
-                    workspaceLayout == ai.antigem.data.preferences.ComposerWorkspaceLayout.SEPARATE
                 val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
                 val cloudLabel = stringResource(R.string.main_ui_cloud)
                 val bottomWorkspaceName = when {
@@ -515,6 +514,17 @@ internal fun ChatComposerArea(
                     quota = if (state.showModelQuota) currentQuota else null,
                     showModelSelector = showModelEntry,
                     separateWorkspace = separateWorkspace,
+                    workspaceStatus = if (separateWorkspace && visibleRunSnapshot != null) {
+                        {
+                            ai.antigem.ui.components.TurnStatusPill(
+                                snapshot = visibleRunSnapshot,
+                                modifier = Modifier.width(104.dp),
+                                onClick = callbacks.onOpenChatTelemetry,
+                                floatingBackdrop = true,
+                                compact = true
+                            )
+                        }
+                    } else null,
                     workspaceAction = if (showBottomWorkspace) {
                         {
                             Box(Modifier.fillMaxWidth()) {
@@ -543,7 +553,7 @@ internal fun ChatComposerArea(
                                         Icon(if (workspaceExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                                             contentDescription = null, modifier = Modifier.size(12.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        if (separateWorkspace && currentConv?.isCloud == true) {
+                                        if (separateWorkspace && visibleRunSnapshot == null && currentConv?.isCloud == true) {
                                             Text(cloudLabel, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
