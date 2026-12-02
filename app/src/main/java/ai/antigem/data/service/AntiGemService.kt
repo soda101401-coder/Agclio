@@ -157,6 +157,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             ) { sessions, runs ->
                 sessions to runs.count { it.status == ai.antigem.data.run.RunStatus.RUNNING }
             }.collect { (sessions, running) ->
+                if (currentSessionCount == sessions && currentRunCount == running) return@collect
                 currentSessionCount = sessions
                 currentRunCount = running
                 updateNotification()
