@@ -25,7 +25,8 @@ data class AgentCliJob(
     val running: Boolean = false,
     val exit_code: Int? = null,
     val log: String = "",
-    val runtime_id: String? = null
+    val runtime_id: String? = null,
+    val id: String? = null
 )
 
 @Serializable
@@ -49,21 +50,35 @@ internal fun readLocalAgentCliJob(context: Context?, agent: String): AgentCliJob
     return LocalCliJobs.currentJob(app, agent)?.toAgentJob()
 }
 
+private val componentWatchClient by lazy {
+    AgyBridgeService.instance.fastClient.newBuilder()
+        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
+}
+
 /** Native remote component service owns jobs; adapt its snapshot to the existing Agent UI. */
-internal suspend fun remoteComponentJob(agent: String, action: String? = null): AgentCliJob? =
+internal suspend fun remoteComponentJob(agent: String, action: String? = null,
+    expectedId: String? = null, expectedEndpoint: String? = null): AgentCliJob? =
     withContext(Dispatchers.IO) {
         require(agent in setOf("codex", "claude", "opencode", "agy"))
         require(action == null || action in setOf("install", "update"))
         check(AuthPreferences.isRemoteEndpoint())
-        val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/components"
+        val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        check(expectedEndpoint == null || endpoint == expectedEndpoint) { "远程组件任务所属连接已切换" }
+        val header = AuthPreferences.currentFramedHeader
+        val base = "$endpoint/api/components"
         val request = if (action == null) {
-            Request.Builder().url("$base/jobs/$agent").get().build()
+            val url = if (expectedId == null) "$base/jobs/$agent"
+                else "$base/jobs/$agent?wait_ms=20000&id=$expectedId"
+            Request.Builder().url(url).get().build()
         } else {
             val body = JSONObject().put("tool", agent).put("action", action).toString()
             Request.Builder().url("$base/install")
                 .post(body.toRequestBody("application/json".toMediaType())).build()
         }
-        AgyBridgeService.instance.fastClient.newCall(request).execute().use { response ->
+        val http = if (expectedId == null) AgyBridgeService.instance.fastClient else componentWatchClient
+        http.newCall(request).execute().use { response ->
+            check(AuthPreferences.isRemoteEndpoint() && endpoint == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
+                header == AuthPreferences.currentFramedHeader) { "远程组件任务所属连接已切换" }
             val payload = JSONObject(response.body?.string().orEmpty())
             check(response.isSuccessful && payload.optBoolean("success")) {
                 payload.optString("error").ifBlank { "HTTP ${response.code}" }
@@ -72,7 +87,7 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null): 
             check(job.optString("tool") == agent) { "组件任务身份不匹配。" }
             val exit = if (job.isNull("exitCode")) null else job.getInt("exitCode")
             AgentCliJob(kind = job.getString("action"), running = job.getBoolean("running"),
-                exit_code = exit, log = job.optString("log"))
+                exit_code = exit, log = job.optString("log"), id = job.optString("id").takeIf { it.isNotBlank() })
         }
     }
 
@@ -96,6 +111,7 @@ internal suspend fun observeCliJob(
 ) {
     val verb = if (action == "install") "安装" else "更新"
     val local = !AuthPreferences.isRemoteEndpoint()
+    val remoteEndpoint = if (local) null else AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
     state.value = start(action).getOrElse {
         if (it is CancellationException) throw it
         notify("无法启动${verb}：${it.message}")
@@ -117,14 +133,24 @@ internal suspend fun observeCliJob(
         else notify("CLI 任务已不可用，请刷新状态。")
         return
     }
+    val nativeJobId = state.value?.id
+    val nativeTool = agent.lowercase(java.util.Locale.ROOT)
     while (currentCoroutineContext().isActive) {
-        delay(1_500)
-        val result = poll()
+        if (!AuthPreferences.isRemoteEndpoint() || remoteEndpoint != AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) return
+        if (nativeJobId == null) delay(1_500)
+        val result = if (nativeJobId != null) runCatching {
+            remoteComponentJob(nativeTool, expectedId = nativeJobId, expectedEndpoint = remoteEndpoint)
+        } else poll()
         result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        if (!AuthPreferences.isRemoteEndpoint() || remoteEndpoint != AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) return
         val job = result.getOrNull()
         if (job == null) {
-            // Codex can temporarily lose the task endpoint while its service is replaced.
-            if (waitThroughMissing) continue
+            // Retry a transport failure, not a different task on a restarted server.
+            if (nativeJobId != null && result.isFailure) {
+                delay(1_500)
+                continue
+            }
+            if (nativeJobId == null && waitThroughMissing) continue
             state.value = null
             notify(result.exceptionOrNull()?.message ?: "CLI 任务已不可用，请刷新状态。")
             return
