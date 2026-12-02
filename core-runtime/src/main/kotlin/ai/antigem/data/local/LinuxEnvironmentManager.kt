@@ -1056,10 +1056,18 @@ object LinuxEnvironmentManager {
                 ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
         }?.path.orEmpty()
         val projects = sharedProjects(context)
-        // Both executors read the same guest file. Do not bind a resolver inode.
-        val httpsProxy = if (RuntimeHostService.isRuntimeProcess(context))
-            LinuxGuestDns.prepareLaunchProxy(context, distro)
-        else RuntimeHostClient.dnsCall(context, distro, "prepare-launch").getString("https_proxy")
+        // Network integration is optional for process creation. A resolver or
+        // proxy failure must not prevent even an offline CLI from starting.
+        val httpsProxy = try {
+            if (RuntimeHostService.isRuntimeProcess(context))
+                LinuxGuestDns.prepareLaunchProxy(context, distro)
+            else RuntimeHostClient.dnsCall(context, distro, "prepare-launch").getString("https_proxy")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            android.util.Log.w("LinuxEnvironmentManager", "Guest network integration unavailable: " + failure.javaClass.simpleName)
+            null
+        }
         val guestEnv = buildMap {
             putAll(LinuxHttpsProxy.environment(httpsProxy, request.environment))
             try {
@@ -1097,11 +1105,7 @@ object LinuxEnvironmentManager {
         if (policy == LinuxExecPolicy.KERNEL_EXEC) {
             require(tools.mounts.isEmpty() && tools.sdk == null) { "PRoot does not provide read-only shared mounts" }
             val executor = checkNotNull(prootExecutable(context)) { "The packaged PRoot executor is unavailable" }
-            val loader = File(executor.parentFile, "libagclio_proot_loader.so")
             val compatibility = mode == LinuxExecutorMode.PROOT_COMPATIBLE
-            val hardlinkState = LinuxCompatibility.hardlinkState(metadata,
-                LinuxCompatibility.prootCapabilities(context, root, executor, loader))
-            android.util.Log.i("LinuxEnvironmentManager", "PRoot hardlink state: $hardlinkState")
             val nodeBinary = tools.nativeTools[SharedTool.NODE] ?: tools.privateTools[SharedTool.NODE]?.let { "$it/bin/node" }
             val nodeEnvironment = nodeBinary?.let { binary ->
                 LinuxCompatibility.nodeEnvironment(context, root, executor, File(root, binary.removePrefix("/")), binary,
