@@ -107,6 +107,17 @@ class LinuxHttpsProxyTest {
         assertFalse(TermuxProcessEnvironment.needsLinuxResolver(null))
     }
 
+    @Test fun androidDirectProxyTranslatesHostPortAndExclusions() {
+        val env = LinuxHttpsProxy.directEnvironment("127.0.0.1", 7890, listOf("*.example.org"), emptyMap())
+        assertEquals("http://127.0.0.1:7890", env["HTTP_PROXY"])
+        assertEquals(env["HTTP_PROXY"], env["HTTPS_PROXY"])
+        assertTrue(env.getValue("NO_PROXY").contains(".example.org"))
+        assertTrue(env.getValue("NO_PROXY").contains("127.0.0.1"))
+        assertFalse(env.containsKey("AGCLIO_APT_PROXY"))
+        assertTrue(LinuxHttpsProxy.directEnvironment("localhost", 7890, emptyList(), mapOf("https_proxy" to "custom")).isEmpty())
+        assertTrue(LinuxHttpsProxy.directEnvironment("localhost", -1, emptyList(), emptyMap()).isEmpty())
+    }
+
     @Test fun proxyDefaultsDoNotReplaceExplicitProxyOrLocalExclusions() {
         val defaults = LinuxHttpsProxy.environment("http://proxy", emptyMap())
         assertEquals("http://proxy", defaults["HTTPS_PROXY"])
