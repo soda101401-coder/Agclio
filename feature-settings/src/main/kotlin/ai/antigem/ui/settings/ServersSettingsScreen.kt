@@ -10,6 +10,8 @@ import ai.antigem.ui.components.ChatToastType
 
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.LinuxDistroBrandLogo
+import ai.antigem.ui.components.toDsStatusTone
+import ai.antigem.ui.designsystem.dsStatusContentColor
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -1595,7 +1597,7 @@ private fun RustHostControls() {
     RuntimeFormCard {
         Text(stringResource(R.string.rust_host_title), style = AntiGemDesign.typography.rowTitle)
         DsStatusPill(label = stringResource(label),
-            tone = if (running) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL)
+            tone = status.toDsStatusTone(), lifecycleDot = true)
         (status as? LocalServerStatus.Error)?.let {
             DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
         }
@@ -1639,25 +1641,27 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
     val detail by RemoteServerManager.detail.collectAsState()
     val tunnels by RemoteServerManager.tunnels.collectAsState()
 
-    val (label, color) = when (val s = status) {
-        is LocalServerStatus.Running -> "桥接正在服务器上运行" to QuotaGreen
-        is LocalServerStatus.Starting -> "启动中…" to AppColors.warning
-        is LocalServerStatus.Stopping -> "停止中…" to AppColors.warning
-        is LocalServerStatus.Stopped -> "桥接已停止" to AppColors.textSecondary
-        is LocalServerStatus.Error -> s.message to AppColors.danger
-        is LocalServerStatus.Idle -> "未启动" to AppColors.textSecondary
+    val label = when (val s = status) {
+        is LocalServerStatus.Running -> "桥接正在服务器上运行"
+        is LocalServerStatus.Starting -> "启动中…"
+        is LocalServerStatus.Stopping -> "停止中…"
+        is LocalServerStatus.Stopped -> "桥接已停止"
+        is LocalServerStatus.Error -> s.message
+        is LocalServerStatus.Idle -> "未启动"
     }
+    val tone = status.toDsStatusTone()
 
     DsGroupedCard(containerColor = cardBg) {
         Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             Text(stringResource(R.string.servers_settings_screen_server_control), style = AntiGemDesign.typography.rowTitle)
             Row(verticalAlignment = Alignment.Top) {
                 Column {
-                    DsStatusPill(label = label, dotColor = color)
+                    DsStatusPill(label = label, tone = tone, lifecycleDot = true)
                     if (detail.isNotBlank()) Text(detail, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 }
             }
-            Text("SSH: " + ssh.message, style = AntiGemDesign.typography.rowSubtitle, color = if (ssh.connected) QuotaGreen else subtle)
+            Text("SSH: " + ssh.message, style = AntiGemDesign.typography.rowSubtitle,
+                color = if (ssh.connected) dsStatusContentColor(DsStatusTone.SUCCESS) else subtle)
             if (tunnels.isNotEmpty()) {
                 Text(stringResource(R.string.servers_settings_screen_ssh_tunnels), style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 tunnels.forEach { Text("• $it", style = AntiGemDesign.typography.codeInline, color = subtle) }

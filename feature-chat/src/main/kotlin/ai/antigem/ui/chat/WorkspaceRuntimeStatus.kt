@@ -8,9 +8,17 @@ import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeHostClient
 import ai.antigem.data.local.RuntimeHostKind
 import ai.antigem.data.local.RuntimeHostPhase
-import ai.antigem.theme.AppColors
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.components.terminalServiceVisualStatus
+import ai.antigem.ui.components.terminalSessionTone
+import ai.antigem.ui.components.toVisualStatus
+import ai.antigem.ui.components.workspaceRuntimeTone
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsStatusContentColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,14 +48,7 @@ import kotlinx.coroutines.withContext
 internal fun WorkspaceRuntimeDot(runtimeId: String?, onClick: () -> Unit) {
     val rust by LocalServerManager.rustHostStatus.collectAsState()
     val terminalConnected by RuntimeHostClient.connected.collectAsState()
-    val color = when {
-        runtimeId == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        rust is LocalServerStatus.Error -> AppColors.danger
-        rust is LocalServerStatus.Running && terminalConnected -> AppColors.success
-        rust is LocalServerStatus.Starting || rust is LocalServerStatus.Stopping ||
-            rust is LocalServerStatus.Running || terminalConnected -> AppColors.warning
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val color = dsStatusContentColor(workspaceRuntimeTone(runtimeId, rust, terminalConnected))
     val label = stringResource(R.string.workspace_runtime_tab)
     Box(
         Modifier.size(32.dp).clip(CircleShape)
@@ -105,19 +105,7 @@ internal fun WorkspaceRuntimePanel(runtimeId: String?, onOpenTerminal: () -> Uni
             }
         }
     }
-    val rustLabel = when (rust) {
-        is LocalServerStatus.Running -> R.string.runtime_host_running
-        is LocalServerStatus.Starting -> R.string.runtime_host_starting
-        is LocalServerStatus.Stopping -> R.string.runtime_host_stopping
-        is LocalServerStatus.Error -> R.string.runtime_host_failed
-        else -> R.string.workspace_runtime_not_connected
-    }
-    val rustColor = when (rust) {
-        is LocalServerStatus.Running -> AppColors.success
-        is LocalServerStatus.Starting, is LocalServerStatus.Stopping -> AppColors.warning
-        is LocalServerStatus.Error -> AppColors.danger
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val rustVisual = rust.toVisualStatus()
     val targetTabs = remember(runtimeId, sessions) {
         if (runtimeId == null) emptyList()
         else sessions.filter { it.runtime?.id == runtimeId }
@@ -144,7 +132,7 @@ internal fun WorkspaceRuntimePanel(runtimeId: String?, onOpenTerminal: () -> Uni
             style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.workspace_runtime_shared),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        WorkspaceRuntimeRow(stringResource(R.string.runtime_local_role_bridge), stringResource(rustLabel), rustColor,
+        WorkspaceRuntimeRow(stringResource(R.string.runtime_local_role_bridge), stringResource(rustVisual.labelRes), rustVisual.tone,
             action = if (rust !is LocalServerStatus.Running && rust !is LocalServerStatus.Starting && rust !is LocalServerStatus.Stopping) {
                 {
                     if (LocalServerManager.rustHostAvailable(context)) {
@@ -156,24 +144,16 @@ internal fun WorkspaceRuntimePanel(runtimeId: String?, onOpenTerminal: () -> Uni
                 }
             } else null, actionLabel = reconnect)
         (rust as? LocalServerStatus.Error)?.message?.let { Text(it,
-            style = MaterialTheme.typography.bodySmall, color = AppColors.danger) }
+            style = MaterialTheme.typography.bodySmall, color = dsStatusContentColor(DsStatusTone.DANGER)) }
         DsHairlineDivider()
+        val terminalVisual = terminalServiceVisualStatus(connected, connecting, connectError != null)
         WorkspaceRuntimeRow(
             stringResource(R.string.workspace_runtime_terminal_service),
-            stringResource(when {
-                connecting -> R.string.workspace_runtime_connecting
-                connected -> R.string.workspace_runtime_connected
-                else -> R.string.workspace_runtime_not_connected
-            }),
-            when {
-                connecting -> AppColors.warning
-                connected -> AppColors.success
-                connectError != null -> AppColors.danger
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-            },
+            stringResource(terminalVisual.labelRes),
+            terminalVisual.tone,
             action = if (!connected && !connecting) reconnectTerminal else null, actionLabel = reconnect
         )
-        connectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.danger) }
+        connectError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = dsStatusContentColor(DsStatusTone.DANGER)) }
         DsHairlineDivider()
         Text(stringResource(R.string.workspace_runtime_sessions), style = MaterialTheme.typography.titleSmall)
         if (runtimeId == null || targetTabs.isEmpty() && otherRecords.isEmpty()) {
@@ -193,29 +173,22 @@ internal fun WorkspaceRuntimePanel(runtimeId: String?, onOpenTerminal: () -> Uni
         }
         otherRecords.forEach { record ->
             val phase = if (!connected && record.phase.active) RuntimeHostPhase.UNKNOWN else record.phase
-            val label = when (phase) {
-                RuntimeHostPhase.STARTING -> R.string.runtime_host_starting
-                RuntimeHostPhase.RUNNING -> R.string.runtime_host_running
-                RuntimeHostPhase.STOPPING -> R.string.runtime_host_stopping
-                RuntimeHostPhase.EXITED -> R.string.runtime_host_exited
-                RuntimeHostPhase.NONZERO -> R.string.runtime_host_nonzero
-                RuntimeHostPhase.CANCELLED -> R.string.runtime_host_cancelled
-                RuntimeHostPhase.FAILED -> R.string.runtime_host_failed
-                RuntimeHostPhase.LOST, RuntimeHostPhase.UNKNOWN -> R.string.runtime_host_unknown
-            }
-            WorkspaceRuntimeRow(record.executor + " · " + record.requestId.take(8), stringResource(label),
-                when (phase) {
-                    RuntimeHostPhase.RUNNING -> AppColors.success
-                    RuntimeHostPhase.STARTING, RuntimeHostPhase.STOPPING -> AppColors.warning
-                    RuntimeHostPhase.FAILED, RuntimeHostPhase.NONZERO -> AppColors.danger
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                })
+            val visual = phase.toVisualStatus()
+            WorkspaceRuntimeRow(
+                record.executor + " · " + record.requestId.take(8),
+                stringResource(visual.labelRes),
+                visual.tone
+            )
             record.detail?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         // This is the general terminal UI, not an implicit command or new shell launch.
-        TextButton(onClick = onOpenTerminal) { Text(stringResource(R.string.workspace_runtime_open_terminal)) }
+        DsButton(
+            text = stringResource(R.string.workspace_runtime_open_terminal),
+            onClick = onOpenTerminal,
+            kind = DsButtonKind.TEXT
+        )
     }
 }
 
@@ -238,14 +211,14 @@ private fun WorkspaceTerminalTab(
         session.serviceOwned -> stringResource(R.string.workspace_runtime_connected)
         else -> stringResource(R.string.workspace_runtime_session_alive)
     }
-    val color = when {
-        exited && exitCode != null && exitCode != 0 -> AppColors.danger
-        exited -> MaterialTheme.colorScheme.onSurfaceVariant
-        session.serviceOwned && (!connected || detail != null) -> AppColors.warning
-        session.serviceOwned -> AppColors.success
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    WorkspaceRuntimeRow(title, label, color,
+    val tone = terminalSessionTone(
+        exited = exited,
+        exitCode = exitCode,
+        serviceOwned = session.serviceOwned,
+        connected = connected,
+        hasDetail = detail != null
+    )
+    WorkspaceRuntimeRow(title, label, tone,
         onClick = onOpen, action = if (!exited && session.serviceOwned && !connecting && (!connected || detail != null)) reconnect else null,
         actionLabel = stringResource(R.string.workspace_runtime_reconnect))
     detail?.takeIf { it.isNotBlank() }?.let {
@@ -257,7 +230,7 @@ private fun WorkspaceTerminalTab(
 private fun WorkspaceRuntimeRow(
     title: String,
     status: String,
-    color: Color,
+    tone: DsStatusTone,
     action: (() -> Unit)? = null,
     actionLabel: String = "",
     onClick: (() -> Unit)? = null
@@ -270,11 +243,9 @@ private fun WorkspaceRuntimeRow(
     ) {
         Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Box(Modifier.size(6.dp).background(color, CircleShape))
-        Text(status, style = MaterialTheme.typography.labelSmall, color = color,
-            modifier = Modifier.widthIn(max = 112.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (action != null) TextButton(onClick = action, contentPadding = PaddingValues(horizontal = 6.dp)) {
-            Text(actionLabel, style = MaterialTheme.typography.labelMedium)
+        DsStatusPill(label = status, tone = tone, lifecycleDot = true)
+        if (action != null) {
+            DsButton(text = actionLabel, onClick = action, kind = DsButtonKind.TEXT)
         }
     }
 }

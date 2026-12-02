@@ -2,6 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.ChatContentColors
+import ai.antigem.theme.ChatPaletteSettings
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
@@ -1736,17 +1737,18 @@ fun MarkdownTableView(
         }
     }
 
-    // Keep table cells in sync with the same chat-only inline style.
+    // Keep table cells in sync with the same chat-only inline style and active semantic palette.
     val muted = LocalChatContentMuted.current
-    val cachedHeaders = remember(normalizedHeaders, isDark, density, muted) {
+    val palette = chatContentColors()
+    val cachedHeaders = remember(normalizedHeaders, isDark, palette, density, muted) {
         normalizedHeaders.map { header ->
-            buildRichAnnotatedString(header, false, isDark, density, muted = muted)
+            buildRichAnnotatedString(header, false, isDark, density, muted = muted, palette = palette)
         }
     }
-    val cachedRows = remember(normalizedRows, isDark, density, muted) {
+    val cachedRows = remember(normalizedRows, isDark, palette, density, muted) {
         normalizedRows.map { row ->
             row.map { cell ->
-                buildRichAnnotatedString(cell, false, isDark, density, muted = muted)
+                buildRichAnnotatedString(cell, false, isDark, density, muted = muted, palette = palette)
             }
         }
     }
@@ -2076,11 +2078,21 @@ private val INLINE_MARKDOWN_PATTERN: Pattern = Pattern.compile(
 val LocalChatContentMuted = compositionLocalOf { false }
 
 object MarkdownTextCache {
-    private data class CacheKey(val text: String, val strikethrough: Boolean, val dark: Boolean, val muted: Boolean)
+    private data class CacheKey(
+        val text: String,
+        val strikethrough: Boolean,
+        val dark: Boolean,
+        val muted: Boolean,
+        val palette: ChatContentColors
+    )
     private val cache = android.util.LruCache<CacheKey, FormattedInlineResult>(600)
 
-    fun prewarm(text: String, isDark: Boolean = true) {
-        getOrCompute(text, isStrikethrough = false, isDark = isDark, density = null, fileLinkHandler = null)
+    fun prewarm(
+        text: String,
+        isDark: Boolean = true,
+        palette: ChatContentColors = ChatPaletteSettings.colors(isDark)
+    ) {
+        getOrCompute(text, isStrikethrough = false, isDark = isDark, density = null, fileLinkHandler = null, palette = palette)
     }
 
     fun getOrCompute(
@@ -2089,11 +2101,12 @@ object MarkdownTextCache {
         isDark: Boolean = false,
         density: Density? = null,
         fileLinkHandler: FileLinkHandler? = null,
-        muted: Boolean = false
+        muted: Boolean = false,
+        palette: ChatContentColors = ChatPaletteSettings.colors(isDark)
     ): FormattedInlineResult {
         // File callbacks are conversation-scoped: never cache a link closure with another workspace.
         if (text.contains("file://", true) || text.contains("conversation://", true) || text.contains("](") || text.contains("href=") || text.contains('`') || ARTIFACT_PATH.containsMatchIn(text) || WEB_LINK.containsMatchIn(text) || PROJECT_REFERENCE.containsMatchIn(text) || GIT_HASH.containsMatchIn(text)) {
-            return buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, muted = muted)
+            return buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, muted = muted, palette = palette)
         }
         // Fast path for plain text without markdown tokens
         if (!text.contains('*') && !text.contains('_') && !text.contains('`') &&
@@ -2109,9 +2122,9 @@ object MarkdownTextCache {
             return FormattedInlineResult(str, emptyMap())
         }
 
-        val cacheKey = CacheKey(text, isStrikethrough, isDark, muted)
+        val cacheKey = CacheKey(text, isStrikethrough, isDark, muted, palette)
         return cache.get(cacheKey) ?: run {
-            val res = buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, muted = muted)
+            val res = buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, muted = muted, palette = palette)
             cache.put(cacheKey, res)
             res
         }
@@ -2139,8 +2152,9 @@ fun FormattedInlineText(
     val fileLinkHandler = LocalFileLinkHandler.current
 
     val muted = LocalChatContentMuted.current
-    val result = remember(text, isStrikethrough, isDark, density, fileLinkHandler, muted) {
-        MarkdownTextCache.getOrCompute(text, isStrikethrough, isDark, density, fileLinkHandler, muted)
+    val palette = chatContentColors()
+    val result = remember(text, isStrikethrough, isDark, palette, density, fileLinkHandler, muted) {
+        MarkdownTextCache.getOrCompute(text, isStrikethrough, isDark, density, fileLinkHandler, muted, palette)
     }
 
     Text(
@@ -2159,7 +2173,8 @@ private fun appendFormattedContent(
     fileLinkHandler: FileLinkHandler?,
     inlineContentMap: MutableMap<String, InlineTextContent>,
     depth: Int,
-    muted: Boolean
+    muted: Boolean,
+    palette: ChatContentColors
 ) {
     if (depth >= 3 || (!content.contains('[') && !content.contains('<') && !content.contains('`') &&
         !content.contains('$') && !content.contains('*') && !content.contains('_') &&
@@ -2177,7 +2192,8 @@ private fun appendFormattedContent(
         density = density,
         fileLinkHandler = fileLinkHandler,
         depth = depth + 1,
-        muted = muted
+        muted = muted,
+        palette = palette
     )
     builder.append(nested.annotatedString)
     inlineContentMap.putAll(nested.inlineContent)
@@ -2190,10 +2206,10 @@ private fun buildRichAnnotatedString(
     density: Density? = null,
     fileLinkHandler: FileLinkHandler? = null,
     depth: Int = 0,
-    muted: Boolean = false
+    muted: Boolean = false,
+    palette: ChatContentColors = ChatPaletteSettings.colors(isDark)
 ): FormattedInlineResult {
     val t0 = System.nanoTime()
-    val palette = ChatContentColors.forTheme(isDark)
     val builder = AnnotatedString.Builder()
     val inlineContentMap = mutableMapOf<String, InlineTextContent>()
 
@@ -2567,67 +2583,67 @@ private fun buildRichAnnotatedString(
             // Bold Italic ***...***
             val content = fullMatch.removeSurrounding("***")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("___") && fullMatch.endsWith("___") && fullMatch.length >= 6) {
             // Bold Italic ___...___
             val content = fullMatch.removeSurrounding("___")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("**") && fullMatch.endsWith("**") && fullMatch.length >= 4) {
             // Bold **...**
             val content = fullMatch.removeSurrounding("**")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("__") && fullMatch.endsWith("__") && fullMatch.length >= 4) {
             // Bold __...__
             val content = fullMatch.removeSurrounding("__")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("<b", ignoreCase = true) || fullMatch.startsWith("<strong", ignoreCase = true)) {
             // HTML Bold <b>...</b> or <strong>...</strong>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("~~") && fullMatch.endsWith("~~") && fullMatch.length >= 4) {
             // Strikethrough ~~...~~
             val content = fullMatch.removeSurrounding("~~")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = Color.Gray))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("<u", ignoreCase = true)) {
             // HTML Underline <u>...</u>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("*") && fullMatch.endsWith("*") && fullMatch.length >= 2) {
             // Italic *...*
             val content = fullMatch.removeSurrounding("*")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("_") && fullMatch.endsWith("_") && fullMatch.length >= 2) {
             // Italic _..._
             val content = fullMatch.removeSurrounding("_")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("<i", ignoreCase = true) || fullMatch.startsWith("<em", ignoreCase = true)) {
             // HTML Italic <i>...</i> or <em>...</em>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("<s", ignoreCase = true) || fullMatch.startsWith("<del", ignoreCase = true) || fullMatch.startsWith("<strike", ignoreCase = true)) {
             // HTML Strikethrough <s>, <del>, <strike>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = Color.Gray))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("<kbd", ignoreCase = true)) {
             // HTML Keyboard Key <kbd>key</kbd>
