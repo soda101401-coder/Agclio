@@ -100,4 +100,47 @@ internal object NativeServiceInventoryReader {
         }
         return listOf(NativeServiceEntry(agent, phase, value.generation(), exitCode = value.exitCode()))
     }
+
+    fun paseo(value: JSONObject): List<NativeServiceEntry> {
+        val rows = value.optJSONArray("instances") ?: return emptyList()
+        return List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            val id = row.optString("runtimeId").takeIf { it.isNotBlank() }
+                ?: row.optString("executionId").takeIf { it.isNotBlank() }
+            val phase = when {
+                row.optBoolean("running") -> NativeServicePhase.LIVE
+                row.optBoolean("reaped") -> NativeServicePhase.REAPED
+                else -> NativeServicePhase.UNKNOWN
+            }
+            NativeServiceEntry(RuntimeExecutionAgent.OTHER, phase, sessionId = id)
+        }
+    }
+
+    fun aggregated(value: JSONObject): List<NativeServiceEntry> {
+        val rows = mutableListOf<NativeServiceEntry>()
+        rows += query(RuntimeExecutionAgent.CODEX) {
+            codex(value.optJSONObject("codex") ?: JSONObject())
+        }
+        value.optJSONObject("claude")?.let { claudeJson ->
+            rows += query(RuntimeExecutionAgent.CLAUDE) {
+                if (claudeJson.optBoolean("success", true)) claude(claudeJson)
+                else listOf(NativeServiceEntry(RuntimeExecutionAgent.CLAUDE, NativeServicePhase.UNKNOWN))
+            }
+        }
+        value.optJSONArray("agyHub")?.let { hubRows ->
+            rows += query(RuntimeExecutionAgent.AGY) {
+                List(hubRows.length()) { index -> hub(hubRows.getJSONObject(index)) }.flatten()
+            }
+        }
+        value.optJSONObject("opencode")?.let { openCodeJson ->
+            rows += query(RuntimeExecutionAgent.OPENCODE) {
+                if (openCodeJson.optBoolean("success", true)) openCode(openCodeJson)
+                else listOf(NativeServiceEntry(RuntimeExecutionAgent.OPENCODE, NativeServicePhase.UNKNOWN))
+            }
+        }
+        value.optJSONObject("paseo")?.let { paseoJson ->
+            rows += paseo(paseoJson)
+        }
+        return rows
+    }
 }

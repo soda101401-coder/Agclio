@@ -500,31 +500,17 @@ object LocalServerManager {
     suspend fun nativeServiceInventory(): NativeServiceInventory = withContext(Dispatchers.IO) {
         val host = rustHost?.takeIf(::isCurrentRustHost)
             ?: return@withContext NativeServiceInventory(null, emptyList())
-        val rows = coroutineScope {
-            val codex = async {
-                NativeServiceInventoryReader.query(RuntimeExecutionAgent.CODEX) {
-                    val path = "/api/local/codex/inventory"
-                    NativeServiceInventoryReader.codex(host.readInventory(path))
-                }
-            }
-            val claude = async {
-                NativeServiceInventoryReader.query(RuntimeExecutionAgent.CLAUDE) {
-                    NativeServiceInventoryReader.claude(host.readInventory("/api/local/claude/inventory"))
-                }
-            }
-            val hub = async {
-                NativeServiceInventoryReader.query(RuntimeExecutionAgent.AGY) {
-                    hubInstances.values.filter { it.port != null || it.runtimeId == "app:termux" }.flatMap { instance ->
-                        NativeServiceInventoryReader.hub(host.agyHubStatus(instance.runtimeId))
-                    }
-                }
-            }
-            val openCode = async {
-                NativeServiceInventoryReader.query(RuntimeExecutionAgent.OPENCODE) {
-                    NativeServiceInventoryReader.openCode(host.readInventory("/api/local/opencode/inventory"))
-                }
-            }
-            codex.await() + claude.await() + hub.await() + openCode.await()
+        val rows = try {
+            NativeServiceInventoryReader.aggregated(host.readInventory("/api/local/services/inventory"))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            listOf(
+                NativeServiceEntry(RuntimeExecutionAgent.CODEX, NativeServicePhase.UNKNOWN),
+                NativeServiceEntry(RuntimeExecutionAgent.CLAUDE, NativeServicePhase.UNKNOWN),
+                NativeServiceEntry(RuntimeExecutionAgent.AGY, NativeServicePhase.UNKNOWN),
+                NativeServiceEntry(RuntimeExecutionAgent.OPENCODE, NativeServicePhase.UNKNOWN),
+            )
         }
         if (isCurrentRustHost(host)) NativeServiceInventory(host.generation, rows)
         else NativeServiceInventory(null, emptyList())

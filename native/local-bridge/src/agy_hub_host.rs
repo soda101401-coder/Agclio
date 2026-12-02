@@ -664,9 +664,34 @@ fn local_routes<S: Clone + Send + Sync + 'static>(host: Host, prefix: &str) -> R
         .with_state(host)
 }
 
+#[derive(Clone)]
+pub(crate) struct LocalInventory {
+    hosts: Vec<Host>,
+}
+
+impl LocalInventory {
+    pub(crate) async fn snapshot(&self) -> Value {
+        let rows = futures_util::future::join_all(self.hosts.iter().cloned().map(|host| async move {
+            let runtime_id = host.guest_scope.as_deref().unwrap_or("app:termux").to_owned();
+            let mut body = if let Ok(_operation) = host.operations.try_lock() {
+                host.manager.status().await.map(snapshot)
+                    .unwrap_or_else(|| json!({"success": true, "bound": false, "phase": "stopped", "rpcReady": false}))
+            } else {
+                json!({"success": true, "bound": true, "phase": "starting", "rpcReady": false})
+            };
+            body["runtimeId"] = json!(runtime_id);
+            body
+        })).await;
+        let active: Vec<Value> = rows.into_iter().filter(|row| {
+            row["bound"] == true || row["runtimeId"] == "app:termux"
+        }).collect();
+        json!(active)
+    }
+}
+
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, directory: PathBuf, shutdown: watch::Receiver<bool>,
-) -> io::Result<(Router<S>, tokio::task::JoinHandle<io::Result<()>>)> {
+) -> io::Result<(Router<S>, LocalInventory, tokio::task::JoinHandle<io::Result<()>>)> {
     // Each guest has its own supervisor, account scope, image and store lock.
     // Preserve the Termux directory and route for the existing installation.
     let base = directory.parent().ok_or_else(|| io::Error::other("Missing app directory"))?;
@@ -686,6 +711,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         router = router.merge(local_routes(host.clone(), &prefix));
         hosts.push(host);
     }
+    let inventory = LocalInventory { hosts: hosts.clone() };
     let cleanup = tokio::spawn(async move {
         crate::wait_for_shutdown(shutdown).await;
         let mut tasks = tokio::task::JoinSet::new();
@@ -705,5 +731,5 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         }
         result
     });
-    Ok((router, cleanup))
+    Ok((router, inventory, cleanup))
 }

@@ -29,7 +29,7 @@ mod services;
 #[cfg(test)]
 mod tests;
 
-use axum::{extract::State, middleware, routing::any, Json, Router};
+use axum::{extract::State, middleware, routing::{any, get}, Json, Router};
 use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
 use std::{
@@ -412,7 +412,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "ws-hub",
     ]);
     if host_core.is_some() {
-        capabilities.push("acp-stdio-host-v1");
+        capabilities.extend(["acp-stdio-host-v1", "services-inventory-v1"]);
         if env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some() { capabilities.extend(["memory-runtime-scope-v1","checkpoint-runtime-scope-v1","checkpoint-restore-idle-v1","termux-persistence-scope-v1","archive-restore-idle-v1"]); }
         capabilities.extend(["codex-stdio", "codex-dynamic-binding", "codex-instances-v1", "git-runtime-binding", "opencode-config-v1", "opencode-termux-config-v1", "opencode-termux-owner-v2"]);
         if env::var_os("AGCLIO_SHARED_MCP_CATALOG").is_some() {
@@ -456,6 +456,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             protected = protected.merge(opencode_config::routes(config, opencode.clone()));
         }
+        let opencode_inventory = opencode.clone();
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));
         }
@@ -520,19 +521,39 @@ async fn main() -> Result<(), Box<dyn Error>> {
             let core = PathBuf::from(core);
             let paseo = paseo_host::Host::new(core.clone(), shutdown_requested.subscribe());
             protected = protected.merge(paseo.clone().routes());
-            paseo_cleanup = Some(paseo);
+            paseo_cleanup = Some(paseo.clone());
             let acp = acp_host::Host::new(core.clone(), shutdown_requested.subscribe());
             protected = protected.merge(acp.routes());
             acp_cleanup = Some(acp);
-            protected = protected.merge(codex_host::routes(core.clone(), shutdown_requested.subscribe())?);
-            if claude_enabled {
-                protected = protected.merge(claude_stdio::routes(core.clone(), shutdown_requested.subscribe())?);
-            }
-            if let Some(directory) = agy_hub_preview {
-                let (routes, cleanup) = agy_hub_host::routes(core, directory, shutdown_requested.subscribe())?;
+            let (codex_routes, codex_host) = codex_host::routes(core.clone(), shutdown_requested.subscribe())?;
+            protected = protected.merge(codex_routes);
+            let claude_host = if claude_enabled {
+                let (routes, host) = claude_stdio::routes(core.clone(), shutdown_requested.subscribe())?;
+                protected = protected.merge(routes);
+                Some(host)
+            } else {
+                None
+            };
+            let agy_hub_inventory = if let Some(directory) = agy_hub_preview {
+                let (routes, inventory, cleanup) = agy_hub_host::routes(core, directory, shutdown_requested.subscribe())?;
                 protected = protected.merge(routes);
                 agy_hub_cleanup = Some(cleanup);
-            }
+                Some(inventory)
+            } else {
+                None
+            };
+            let services_inventory = LocalServicesInventory {
+                codex: codex_host,
+                claude: claude_host,
+                opencode: opencode_inventory,
+                agy_hub: agy_hub_inventory,
+                paseo,
+            };
+            protected = protected.merge(
+                Router::new()
+                    .route("/api/local/services/inventory", get(local_services_inventory))
+                    .with_state(services_inventory),
+            );
         }
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));
@@ -613,6 +634,48 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     server_result?;
     Ok(())
+}
+
+#[derive(Clone)]
+struct LocalServicesInventory {
+    codex: codex_host::Host,
+    claude: Option<claude_stdio::Host>,
+    opencode: Option<opencode_proxy::OpenCodeProxy>,
+    agy_hub: Option<agy_hub_host::LocalInventory>,
+    paseo: paseo_host::Host,
+}
+
+async fn local_services_inventory(State(services): State<LocalServicesInventory>) -> Json<serde_json::Value> {
+    let claude = services.claude.as_ref().map(|host| {
+        host.snapshot().unwrap_or_else(|error| serde_json::json!({"success": false, "error": error}))
+    });
+    let (codex, opencode, agy_hub, paseo) = tokio::join!(
+        services.codex.snapshot(),
+        async {
+            match &services.opencode {
+                Some(proxy) => Some(
+                    proxy.snapshot().await
+                        .unwrap_or_else(|(_, error)| serde_json::json!({"success": false, "error": error})),
+                ),
+                None => None,
+            }
+        },
+        async {
+            match &services.agy_hub {
+                Some(hub) => Some(hub.snapshot().await),
+                None => None,
+            }
+        },
+        services.paseo.snapshot(),
+    );
+    Json(serde_json::json!({
+        "success": true,
+        "codex": codex,
+        "claude": claude,
+        "opencode": opencode,
+        "agyHub": agy_hub,
+        "paseo": paseo,
+    }))
 }
 
 async fn wait_for_shutdown(mut shutdown: watch::Receiver<bool>) {

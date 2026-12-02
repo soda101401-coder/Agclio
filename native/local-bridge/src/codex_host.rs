@@ -47,7 +47,7 @@ fn stale_binding() -> io::Error {
 }
 
 #[derive(Clone)]
-struct Host {
+pub(crate) struct Host {
     core: Arc<str>,
     instances: Arc<RwLock<BTreeMap<String, Arc<Instance>>>>,
     shutdown: watch::Receiver<bool>,
@@ -155,15 +155,21 @@ async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> (St
     outcome(result)
 }
 
+impl Host {
+    pub(crate) async fn snapshot(&self) -> Value {
+        let children: Vec<_> = self.instances.read().unwrap().iter()
+            .filter_map(|(id, instance)| Some((id.clone(), instance.current()?))).collect();
+        let instances = futures_util::future::join_all(children.into_iter().map(|(id, child)| async move {
+            let mut row = codex_stdio::codex_status(&child).await;
+            row["instanceId"] = json!(id);
+            row
+        })).await;
+        json!({"success": true, "instances": instances})
+    }
+}
+
 async fn inventory(State(host): State<Host>) -> Json<Value> {
-    let children: Vec<_> = host.instances.read().unwrap().iter()
-        .filter_map(|(id, instance)| Some((id.clone(), instance.current()?))).collect();
-    let instances = futures_util::future::join_all(children.into_iter().map(|(id, child)| async move {
-        let mut row = codex_stdio::codex_status(&child).await;
-        row["instanceId"] = json!(id);
-        row
-    })).await;
-    Json(json!({"success": true, "instances": instances}))
+    Json(host.snapshot().await)
 }
 
 async fn select(State(host): State<Host>, mut request: Request, next: Next) -> Response {
@@ -202,7 +208,7 @@ async fn select(State(host): State<Host>, mut request: Request, next: Next) -> R
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, shutdown: watch::Receiver<bool>,
-) -> io::Result<Router<S>> {
+) -> io::Result<(Router<S>, Host)> {
     if !core.is_absolute() || !core.is_file() {
         return Err(io::Error::other("Invalid runtime core path"));
     }
@@ -216,12 +222,13 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         crate::wait_for_shutdown(stopping.shutdown.clone()).await;
         stopping.stop_all().await;
     });
-    Ok(codex_stdio::protocol_routes()
+    let router = codex_stdio::protocol_routes()
         .route_layer(middleware::from_fn_with_state(host.clone(), select))
         .merge(Router::new()
             .route("/api/local/codex/bind", post(bind))
             .route("/api/local/codex/stop", post(stop))
             .route("/api/local/codex/inventory", get(inventory))
             .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
-            .with_state(host)))
+            .with_state(host.clone()));
+    Ok((router, host))
 }

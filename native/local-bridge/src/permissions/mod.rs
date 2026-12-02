@@ -119,7 +119,6 @@ where
 {
     Router::new()
         .route("/api/local/permissions/catalog", post(handle_catalog))
-        .route("/api/local/permissions/shortcuts", post(handle_catalog))
         .route("/api/local/permissions/params", post(handle_params))
 }
 

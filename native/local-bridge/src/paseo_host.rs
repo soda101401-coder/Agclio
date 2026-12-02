@@ -165,6 +165,24 @@ impl Host {
         Ok(json!({"success": true}))
     }
 
+    pub(crate) async fn snapshot(&self) -> Value {
+        let slots: Vec<_> = self.daemons.lock().unwrap().iter()
+            .map(|(runtime_id, slot)| (runtime_id.clone(), slot.clone())).collect();
+        let instances = futures_util::future::join_all(slots.into_iter().map(|(runtime_id, slot)| async move {
+            let current = slot.lock().await;
+            current.as_ref().map(|daemon| {
+                let exit = *daemon.exit.borrow();
+                json!({
+                    "runtimeId": runtime_id,
+                    "executionId": daemon.execution_id,
+                    "running": exit.is_none(),
+                    "reaped": exit.is_some(),
+                })
+            })
+        })).await.into_iter().flatten().collect::<Vec<_>>();
+        json!({"success": true, "instances": instances})
+    }
+
     pub(crate) async fn stop_all(&self) {
         let slots: Vec<_> = self.daemons.lock().unwrap().values().cloned().collect();
         futures_util::future::join_all(slots.into_iter().map(|slot| async move {

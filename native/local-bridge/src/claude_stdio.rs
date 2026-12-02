@@ -524,7 +524,7 @@ impl Instance {
 }
 
 #[derive(Clone)]
-struct Host {
+pub(crate) struct Host {
     core: Arc<PathBuf>,
     sessions: Arc<Mutex<BTreeMap<String, Instance>>>,
     sealed: Arc<AtomicBool>,
@@ -604,27 +604,36 @@ async fn quiesce(State(host): State<Host>) -> Response {
     }
 }
 
+impl Host {
+    pub(crate) fn snapshot(&self) -> Result<Value, &'static str> {
+        let Ok(sessions) = self.sessions.try_lock() else {
+            return Err("Claude session inventory is changing");
+        };
+        let mut entries = Vec::with_capacity(sessions.len());
+        for (id, instance) in sessions.iter() {
+            let Ok(stream) = instance.stream.try_lock() else {
+                return Err("Claude session state is changing");
+            };
+            let reaped = *instance.reaped.borrow();
+            entries.push(json!({
+                "id": id, "generation": instance.generation,
+                "live": stream.live, "reaped": reaped,
+                "stopping": *instance.stop.borrow(),
+                "nativeInitialized": stream.initialized,
+                "pendingTurns": stream.pending_turns(),
+                "exitCode": stream.exit_code,
+            }));
+        }
+        Ok(json!({"success":true,"sessions":entries}))
+    }
+}
+
 /// Metadata only: no prompt, stream replay, configuration, or credentials.
 async fn inventory(State(host): State<Host>) -> Response {
-    let Ok(sessions) = host.sessions.try_lock() else {
-        return fail(StatusCode::SERVICE_UNAVAILABLE, "Claude session inventory is changing");
-    };
-    let mut entries = Vec::with_capacity(sessions.len());
-    for (id, instance) in sessions.iter() {
-        let Ok(stream) = instance.stream.try_lock() else {
-            return fail(StatusCode::SERVICE_UNAVAILABLE, "Claude session state is changing");
-        };
-        let reaped = *instance.reaped.borrow();
-        entries.push(json!({
-            "id": id, "generation": instance.generation,
-            "live": stream.live, "reaped": reaped,
-            "stopping": *instance.stop.borrow(),
-            "nativeInitialized": stream.initialized,
-            "pendingTurns": stream.pending_turns(),
-            "exitCode": stream.exit_code,
-        }));
+    match host.snapshot() {
+        Ok(value) => response(StatusCode::OK, value),
+        Err(error) => fail(StatusCode::SERVICE_UNAVAILABLE, error),
     }
-    response(StatusCode::OK, json!({"success":true,"sessions":entries}))
 }
 
 // Read-only recovery after an ambiguous HTTP bind outcome. Never starts a CLI.
@@ -826,7 +835,7 @@ async fn forget(State(host): State<Host>, Path(id): Path<String>, Json(req): Jso
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, shutdown: watch::Receiver<bool>,
-) -> io::Result<Router<S>> {
+) -> io::Result<(Router<S>, Host)> {
     if !core.is_absolute() || !core.is_file() { return Err(invalid("Invalid Runtime Core")); }
     let controls = control::routes(core.clone(),shutdown.clone());
     let host = Host::new(core, shutdown);
@@ -836,7 +845,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         let sessions = owner.sessions.lock().await;
         for instance in sessions.values() { instance.stop.send_replace(true); }
     });
-    Ok(Router::new()
+    let router = Router::new()
         .route("/api/local/claude/inventory",get(inventory))
         .route("/api/local/claude/quiesce",post(quiesce))
         .route("/api/local/claude/{id}/bind",post(bind))
@@ -853,8 +862,9 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .merge(native_history::routes())
         .merge(feedback::routes())
         .merge(native_storage::routes())
-        .with_state(host)
-        .merge(controls))
+        .with_state(host.clone())
+        .merge(controls);
+    Ok((router, host))
 }
 
 

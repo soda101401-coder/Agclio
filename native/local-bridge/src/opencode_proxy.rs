@@ -322,26 +322,35 @@ async fn status(State(upstream): State<OpenCodeProxy>, headers: HeaderMap) -> Re
     }
 }
 
+impl OpenCodeProxy {
+    pub(crate) async fn snapshot(&self) -> Result<serde_json::Value, (StatusCode, &'static str)> {
+        let Upstream::Instances(directory) = &self.upstream else {
+            return Err((StatusCode::NOT_FOUND, "OpenCode instance inventory is unavailable"));
+        };
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            return Err((StatusCode::SERVICE_UNAVAILABLE, "OpenCode endpoint directory is unavailable"));
+        };
+        let endpoints: Vec<_> = entries.filter_map(Result::ok).filter_map(|entry| {
+            let name = entry.file_name();
+            self.endpoint(name.to_str()?.strip_suffix(".json"))
+        }).take(32).collect();
+        let instances = futures_util::future::join_all(endpoints.into_iter().map(|endpoint| {
+            let client = &self.client;
+            async move {
+                let version = tokio::time::timeout(Duration::from_millis(850), probe_version(client, &endpoint))
+                    .await.ok().flatten();
+                json!({"generation": endpoint.generation, "running": version.is_some(), "version": version})
+            }
+        })).await;
+        Ok(json!({"success": true, "instances": instances}))
+    }
+}
+
 async fn inventory(State(upstream): State<OpenCodeProxy>) -> Response {
-    let Upstream::Instances(directory) = &upstream.upstream else {
-        return failure(StatusCode::NOT_FOUND, "OpenCode instance inventory is unavailable");
-    };
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return failure(StatusCode::SERVICE_UNAVAILABLE, "OpenCode endpoint directory is unavailable");
-    };
-    let endpoints: Vec<_> = entries.filter_map(Result::ok).filter_map(|entry| {
-        let name = entry.file_name();
-        upstream.endpoint(name.to_str()?.strip_suffix(".json"))
-    }).take(32).collect();
-    let instances = futures_util::future::join_all(endpoints.into_iter().map(|endpoint| {
-        let client = &upstream.client;
-        async move {
-            let version = tokio::time::timeout(Duration::from_millis(850), probe_version(client, &endpoint))
-                .await.ok().flatten();
-            json!({"generation": endpoint.generation, "running": version.is_some(), "version": version})
-        }
-    })).await;
-    Json(json!({"success": true, "instances": instances})).into_response()
+    match upstream.snapshot().await {
+        Ok(value) => Json(value).into_response(),
+        Err((status, error)) => failure(status, error),
+    }
 }
 
 async fn probe_version(client:&Client, endpoint:&Endpoint)->Option<String> {
