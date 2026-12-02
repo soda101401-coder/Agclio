@@ -123,7 +123,8 @@ fun PlanProgressCard(
     block: StructuredBlock.PlanProgress,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember(block.id) { mutableStateOf(false) }
+    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
     val total = block.steps.size
     val done = block.completedCount
     val active = block.steps.any { it.executionState == ExecutionState.RUNNING }
@@ -175,7 +176,8 @@ fun SubagentActivityCard(
     modifier: Modifier = Modifier
 ) {
     val title = block.role.ifBlank { block.agentType.ifBlank { "子智能体任务" } }
-    var expanded by remember(block.id) { mutableStateOf(false) }
+    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
     val active = block.status == ExecutionState.RUNNING
     val summary = listOfNotNull(executionStateLabel(block.status),
         block.durationMs?.takeIf { it > 0 }?.let(::formatBlockDuration)).joinToString(" · ")
@@ -215,7 +217,8 @@ fun FileDiffCard(
     block: StructuredBlock.FileDiff,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember(block.id) { mutableStateOf(false) }
+    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
     val links = LocalFileLinkHandler.current
     val totalAdded = block.entries.sumOf { it.addedLines ?: 0 }
     val totalRemoved = block.entries.sumOf { it.removedLines ?: 0 }
@@ -474,7 +477,8 @@ fun RawEventFallbackCard(
     block: StructuredBlock.RawEventFallback,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember(block.id) { mutableStateOf(false) }
+    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
 
     AgentExecutionSurface(active = false, modifier = modifier) {
         Column {

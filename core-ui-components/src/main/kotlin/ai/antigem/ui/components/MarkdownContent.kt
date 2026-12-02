@@ -361,7 +361,7 @@ fun MarkdownBlockView(
                 modifier = modifier
                     .fillMaxWidth()
                     .padding(vertical = 5.dp),
-                shape = RoundedCornerShape(chatStyle?.cornerRadius ?: AntiGemDesign.radii.sm),
+                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = chatStyle?.quoteFill ?: 0.4f)
             ) {
                 Row(modifier = Modifier.height(IntrinsicSize.Min)) {

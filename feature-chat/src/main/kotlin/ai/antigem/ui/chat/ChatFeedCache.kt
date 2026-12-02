@@ -88,19 +88,19 @@ internal fun applyDisplayPolicyAndFolding(
         for (item in items) {
             when (item) {
                 is ChatFeedItem.AssistantThinking -> {
-                    if (policy.showThinking || item.isStreaming) add(item)
+                    if (policy.showThinking) add(item)
                 }
                 is ChatFeedItem.AssistantBlock -> {
                     when (val b = item.block) {
                         is MarkdownBlock.AgentThought -> {
-                            if (policy.showThinking || b.isStreaming) add(item)
+                            if (policy.showThinking) add(item)
                         }
                         is MarkdownBlock.AgentTool -> {
                             val t = b.toolCall
                             val process = t.isRoutineProcess()
                             val active = ExecutionState.fromLegacyStatus(t.status).isActive
                             if (!process || active || policy.showToolCalls) {
-                                val adjusted = if (!policy.showToolResults && process && !active &&
+                                val adjusted = if (!policy.showToolResults && process &&
                                     t.output.isNotEmpty() && t.toolType != ToolType.SYSTEM_NOTIFICATION &&
                                     t.name != "system_notice") {
                                     item.copy(block = b.copy(toolCall = t.copy(output = "")))
@@ -110,7 +110,7 @@ internal fun applyDisplayPolicyAndFolding(
                         }
                         else -> {
                             if (!item.isIntermediate || policy.showIntermediateText ||
-                                item.messageId in streamingReplies || b is MarkdownBlock.AgentError) add(item)
+                                b is MarkdownBlock.AgentError) add(item)
                         }
                     }
                 }
@@ -125,7 +125,14 @@ internal fun applyDisplayPolicyAndFolding(
                         }
                         is StructuredBlock.FileDiff, is StructuredBlock.SubagentActivity,
                         is StructuredBlock.PlanProgress -> {
-                            if (!item.isFoldableStep() || sb.status.isActive || policy.showToolCalls) add(item)
+                            if (!item.isFoldableStep() || sb.status.isActive || policy.showToolCalls) {
+                                val visible = if (policy.showToolResults || !item.isFoldableStep()) sb else when (sb) {
+                                    is StructuredBlock.FileDiff -> sb.copy(entries = sb.entries.map { it.copy(diffPreview = "") })
+                                    is StructuredBlock.SubagentActivity -> sb.copy(resultSummary = "")
+                                    else -> sb
+                                }
+                                add(item.copy(block = visible))
+                            }
                         }
                         is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent -> {
                             if (!item.isFoldableStep() || policy.showToolCalls) add(item)
@@ -383,7 +390,7 @@ object ChatFeedCache {
                             messageId = msg.id,
                             blockIndex = blockIdx++,
                             block = MarkdownBlock.AgentTool(sb.toolCall.copy(
-                                inputRaw = sb.toolCall.inputRaw ?: sb.argumentsRaw?.takeIf { sb.toolCall.interactionType == "opencode" }
+                                inputRaw = sb.toolCall.inputRaw ?: sb.argumentsRaw
                             )),
                             isFirst = blockIdx == 1,
                             isLast = false

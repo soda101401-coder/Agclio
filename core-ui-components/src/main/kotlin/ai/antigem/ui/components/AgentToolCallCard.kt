@@ -86,7 +86,7 @@ fun AgentToolCallCard(
     val context = LocalContext.current
     val links = LocalFileLinkHandler.current
     val quoteHandler = LocalAgentQuoteHandler.current
-    val isExpanded = ToolCallExpansionCache.isExpanded(toolCall, default = false)
+    val isExpanded = ToolCallExpansionCache.isExpanded(toolCall, default = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED)
 
     val isSearch = toolCall.toolType == ToolType.SEARCH_WEB
     val isReader = toolCall.toolType == ToolType.READ_URL
@@ -207,7 +207,7 @@ fun AgentToolCallCard(
     val chatStyle = LocalChatVisualStyle.current.tokens()
     val highlighted = attention || chatStyle?.emphasizeTools == true
     val container = if (highlighted) modifier
-        .clip(RoundedCornerShape(chatStyle?.cornerRadius ?: AntiGemDesign.radii.cardGroup))
+        .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
         .background(dsGroupedCardColor()) else modifier
     val animatedContainer = if (chatStyle?.expressiveMotion == true && !reducedMotion && !isRunning) {
         container.animateContentSize(animationSpec = AppMotion.Springs.pressFeedback())

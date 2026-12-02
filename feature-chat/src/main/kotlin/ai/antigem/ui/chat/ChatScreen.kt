@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.data.preferences.ChatDisplayPrefs
 import ai.antigem.ui.components.LocalChatVisualStyle
+import ai.antigem.ui.components.LocalChatDisplayMode
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.dsMaterialSource
@@ -924,8 +925,7 @@ fun ChatScreen(
         }
     }
     val defaultFoldMinimum by viewModel.authPreferences.completedToolFoldMinimum.collectAsState(initial = 0)
-    var paseoFoldOverride by remember(convKey) { mutableStateOf<Boolean?>(null) }
-    val shouldFoldTools = (if (isPaseoChat) paseoFoldOverride else null) ?: (defaultFoldMinimum >= 2)
+    val shouldFoldTools = chatDisplayPolicy.mode != ai.antigem.domain.model.ChatDisplayMode.DETAILED
     val foldMinimum = defaultFoldMinimum.takeIf { it >= 2 } ?: 1
     var expandedToolRuns by remember(convKey) { mutableStateOf(emptySet<String>()) }
     data class FeedInput(
@@ -935,11 +935,9 @@ fun ChatScreen(
         val policy: ai.antigem.domain.model.ChatDisplayPolicy,
         val expanded: Set<String>,
         val minimum: Int,
-        val isPaseoChat: Boolean,
-        val paseoFoldOverride: Boolean?,
     )
     val feedInputs by rememberUpdatedState(
-        FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, expandedToolRuns, foldMinimum, isPaseoChat, paseoFoldOverride)
+        FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, expandedToolRuns, foldMinimum)
     )
     val feedItems by key(convKey) {
         produceState(emptyList<ChatFeedItem>()) {
@@ -947,15 +945,10 @@ fun ChatScreen(
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     val items = ChatFeedCache.buildFeedItems(input.messages, input.model, dividers = true, modelName = input.names)
                     val streamingReplies = input.messages.filter { it.isStreaming }.mapTo(HashSet()) { it.id }
-                    val effectivePolicy = if (input.isPaseoChat && input.paseoFoldOverride == false) {
-                        input.policy.copy(mode = ai.antigem.domain.model.ChatDisplayMode.DETAILED)
-                    } else {
-                        input.policy
-                    }
                     applyDisplayPolicyAndFolding(
                         items = items,
                         streamingReplies = streamingReplies,
-                        policy = effectivePolicy,
+                        policy = input.policy,
                         expandedKeys = input.expanded,
                         foldMinimum = input.minimum
                     )
@@ -1630,7 +1623,10 @@ fun ChatScreen(
         onOpenStopConfirm = { showStopConfirmDialog = true },
         onOpenPaseoUsage = { showSessionStats = true },
         onSetPaseoDelegateParent = { paseoDelegateParent = it },
-        onSetPaseoFoldOverride = { paseoFoldOverride = it },
+        onSetPaseoFoldOverride = { fold ->
+            ChatDisplayPrefs.update(chatDisplayPolicy.copy(mode = if (fold == false)
+                ai.antigem.domain.model.ChatDisplayMode.DETAILED else ai.antigem.domain.model.ChatDisplayMode.STANDARD))
+        },
         onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = { userSentMessageTrigger++ },
@@ -1649,6 +1645,7 @@ fun ChatScreen(
     val chatVisualStyle by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalChatVisualStyle provides chatVisualStyle,
+        LocalChatDisplayMode provides chatDisplayPolicy.mode,
         LocalFileLinkHandler provides fileLinkHandler,
         androidx.compose.ui.platform.LocalUriHandler provides safeUriHandler
     ) {

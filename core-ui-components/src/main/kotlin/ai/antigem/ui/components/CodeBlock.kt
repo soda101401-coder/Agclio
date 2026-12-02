@@ -171,7 +171,7 @@ fun CodeBlock(
 ) {
     val context = LocalContext.current
     val chatStyle = LocalChatVisualStyle.current.tokens()
-    val shape = RoundedCornerShape(chatStyle?.cornerRadius ?: AntiGemDesign.radii.md)
+    val shape = RoundedCornerShape(AntiGemDesign.radii.md)
     val borderAlpha = chatStyle?.codeBorder ?: 0.10f
     var isCopied by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(0) } // 0 = Code, 1 = Preview
