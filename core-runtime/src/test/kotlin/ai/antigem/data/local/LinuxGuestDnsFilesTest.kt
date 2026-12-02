@@ -49,6 +49,44 @@ class LinuxGuestDnsFilesTest {
         assertFalse(LinuxGuestDnsFiles.hasBackup(root))
     }
 
+    @Test fun termuxResolverFollowsNetworkChangesAndPreservesUserEdits() = withRoot { root ->
+        val resolver = root.resolve("etc/resolv.conf")
+        resolver.writeText("nameserver 8.8.8.8\nnameserver 8.8.4.4\nnameserver 1.1.1.1\n")
+        Files.setPosixFilePermissions(resolver.toPath(),
+            java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"))
+        assertEquals(LinuxGuestDnsFiles.Result.MANAGED,
+            LinuxGuestDnsFiles.updateTermux(root, listOf("192.0.2.53")))
+        assertTrue(resolver.readText().contains("nameserver 192.0.2.53"))
+        assertTrue(root.resolve("android-resolver-owner").isFile)
+        assertFalse(root.parentFile.resolve("android-resolver-owner").exists())
+        assertEquals(LinuxGuestDnsFiles.Result.MANAGED,
+            LinuxGuestDnsFiles.updateTermux(root, listOf("198.51.100.53")))
+        val afterHandover = resolver.readText()
+        assertTrue(afterHandover.contains("nameserver 198.51.100.53"))
+        assertFalse(afterHandover.contains("192.0.2.53"))
+        LinuxGuestDnsFiles.updateTermux(root, emptyList())
+        assertEquals(afterHandover, resolver.readText())
+        resolver.appendText("search custom.example\n")
+        val custom = resolver.readText()
+        assertEquals(LinuxGuestDnsFiles.Result.GUEST_OWNED,
+            LinuxGuestDnsFiles.updateTermux(root, listOf("203.0.113.53")))
+        assertEquals(custom, resolver.readText())
+    }
+
+    @Test fun termuxCustomResolverAndGlibcSymlinkRemainUntouched() = withRoot { root ->
+        val resolver = root.resolve("etc/resolv.conf").apply { writeText("nameserver 192.0.2.9\n") }
+        val glibc = root.resolve("glibc")
+        val link = glibc.resolve("etc/resolv.conf")
+        link.parentFile.mkdirs()
+        Files.createSymbolicLink(link.toPath(), resolver.toPath())
+        assertEquals(LinuxGuestDnsFiles.Result.GUEST_OWNED,
+            LinuxGuestDnsFiles.updateTermux(root, listOf("198.51.100.53")))
+        assertEquals(LinuxGuestDnsFiles.Result.GUEST_OWNED,
+            LinuxGuestDnsFiles.updateTermux(glibc, listOf("198.51.100.53")))
+        assertTrue(Files.isSymbolicLink(link.toPath()))
+        assertEquals("nameserver 192.0.2.9\n", resolver.readText())
+    }
+
     @Test fun modifiedManagedFileIsNeverOverwritten() = withRoot { root ->
         val resolver = root.resolve("etc/resolv.conf")
         LinuxGuestDnsFiles.update(root, listOf("192.0.2.53"))
