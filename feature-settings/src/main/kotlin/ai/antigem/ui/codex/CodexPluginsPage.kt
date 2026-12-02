@@ -95,10 +95,11 @@ private data class CxPlugin(
     val installPolicy: String?,
     val availability: String?,
     val disabledReason: String?,
+    val eligiblePlanTypes: List<String>,
     val marketplace: String,
     val marketplacePath: String?
 ) {
-    val canInstall: Boolean get() = installPolicy != "NOT_AVAILABLE"
+    val canInstall: Boolean get() = installPolicy != "NOT_AVAILABLE" && availability != "DISABLED_BY_ADMIN"
 }
 
 private data class CxMarketplace(val name: String, val title: String, val path: String?, val plugins: List<CxPlugin>)
@@ -130,6 +131,7 @@ private fun parsePluginList(result: JsonElement): CxPluginData {
                 installPolicy = po.str("installPolicy"),
                 availability = po.str("availability"),
                 disabledReason = po.str("disabledReason"),
+                eligiblePlanTypes = po.a("eligiblePlanTypes").orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content },
                 marketplace = name,
                 marketplacePath = path
             )
@@ -575,7 +577,25 @@ private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(AgentCatalogText.name(p.title), style = AntiGemDesign.typography.rowTitle)
-                Hint(listOfNotNull(p.version?.let { "v$it" }, p.category?.let(AgentCatalogText::name), AgentCatalogText.name(p.marketplace), if (p.installed) when (p.enabled) { true -> "已启用"; false -> "已停用"; null -> "启用状态未返回" } else null, if (!p.canInstall) "原生策略：不可安装" else null, if (p.availability == "DISABLED_BY_ADMIN") "管理员已停用" else null, p.disabledReason?.let { reason -> when (reason) { "disabled_by_admin" -> null; "plan_not_eligible" -> "当前订阅不支持"; "required_app_unavailable" -> "所需应用不可用"; else -> reason } }).joinToString(" · "))
+                Hint(listOfNotNull(
+                    p.version?.let { "v$it" },
+                    p.category?.let(AgentCatalogText::name),
+                    AgentCatalogText.name(p.marketplace),
+                    if (p.installed) when (p.enabled) {
+                        true -> "已启用"
+                        false -> "已停用"
+                        null -> "启用状态未返回"
+                    } else null,
+                    if (p.installPolicy == "NOT_AVAILABLE") "原生策略：不可安装" else null,
+                    when (p.disabledReason) {
+                        "disabled_by_admin" -> "管理员已停用"
+                        "plan_not_eligible" -> "当前订阅不支持" + p.eligiblePlanTypes.takeIf { it.isNotEmpty() }
+                            ?.joinToString(prefix = "（支持：", postfix = "）").orEmpty()
+                        "required_app_unavailable" -> "所需应用不可用"
+                        null -> if (p.availability == "DISABLED_BY_ADMIN") "原生服务已停用" else null
+                        else -> p.disabledReason
+                    }
+                ).joinToString(" · "))
             }
             if (op != null) Progress(op)
             else if (p.installed) DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
