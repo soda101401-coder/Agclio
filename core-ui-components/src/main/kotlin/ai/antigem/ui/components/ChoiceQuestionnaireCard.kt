@@ -43,7 +43,8 @@ fun ChoiceQuestionnaireCard(
             expanded = expanded, onToggle = { expanded = !expanded },
             modifier = modifier.fillMaxWidth(), compact = true,
             summary = stringResource(R.string.choice_questionnaire_card_count, count),
-            leading = { Icon(DsRoundedIcons.Success, null, tint = agentThinkingForeground(), modifier = Modifier.size(16.dp)) }
+            headerContentColor = chatContentColors().interaction,
+            leading = { Icon(DsRoundedIcons.Success, null, tint = chatContentColors().success, modifier = Modifier.size(16.dp)) }
         ) {
             pairs.forEachIndexed { index, item ->
                 if (index > 0) DsHairlineDivider()
@@ -208,6 +209,13 @@ private fun parseAnswerSummary(output: String, questionnaire: ChoiceQuestionnair
 private fun QuestionPanelStatusRow(toolCall: ToolCall, questionnaire: ChoiceQuestionnaire, modifier: Modifier) {
     val state = ExecutionState.fromLegacyStatus(toolCall.status)
     val waiting = state == ExecutionState.WAITING_INPUT || state == ExecutionState.QUEUED
+    val colors = chatContentColors()
+    val statusColor = when (state) {
+        ExecutionState.WAITING_INPUT, ExecutionState.RUNNING -> colors.interaction
+        ExecutionState.WAITING_APPROVAL -> colors.warning
+        ExecutionState.FAILED, ExecutionState.TERMINATED -> colors.error
+        else -> agentThinkingForeground()
+    }
     val title = stringResource(when {
         waiting -> R.string.choice_questionnaire_card_waiting
         state == ExecutionState.RUNNING -> R.string.choice_questionnaire_card_sent
@@ -218,9 +226,9 @@ private fun QuestionPanelStatusRow(toolCall: ToolCall, questionnaire: ChoiceQues
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             Icon(if (state == ExecutionState.RUNNING) DsRoundedIcons.Success else DsRoundedIcons.Help, null,
-                tint = if (waiting) chatContentColors().interaction else agentThinkingForeground(),
+                tint = statusColor,
                 modifier = Modifier.size(16.dp))
-            Text(title, style = AntiGemDesign.typography.rowSubtitle, color = if (waiting) chatContentColors().interaction else agentThinkingForeground(),
+            Text(title, style = AntiGemDesign.typography.rowSubtitle, color = statusColor,
                 modifier = Modifier.weight(1f))
             Text(stringResource(R.string.choice_questionnaire_card_count, questionnaire.questions.size),
                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)

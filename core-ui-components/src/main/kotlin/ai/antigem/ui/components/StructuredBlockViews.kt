@@ -196,7 +196,8 @@ fun SubagentActivityCard(
         headerContentColor = if (active || block.status == ExecutionState.SUCCESS) chatContentColors().collaboration else executionStateColor(block.status),
         leading = {
             if (active) AgentWorkingGlyph(runPhase = AgentRunPhase.DELEGATING)
-            else Icon(DsRoundedIcons.Hub, null, tint = if (block.status == ExecutionState.SUCCESS) chatContentColors().collaboration else executionStateColor(block.status), modifier = Modifier.size(16.dp))
+            else if (block.status == ExecutionState.SUCCESS) ExecutionStateGlyph(block.status)
+            else Icon(DsRoundedIcons.Hub, null, tint = executionStateColor(block.status), modifier = Modifier.size(16.dp))
         }
     ) {
         block.agentType.takeIf { it.isNotBlank() && it != title }?.let {
@@ -240,7 +241,8 @@ fun FileDiffCard(
         title = block.summary.ifBlank { "文件变更（${block.entries.size} 个文件）" },
         expanded = expanded, onToggle = { expanded = !expanded },
         modifier = modifier, summary = diffStatSummary, compact = true,
-        leading = { Icon(DsRoundedIcons.Diff, null, tint = agentThinkingForeground(), modifier = Modifier.size(16.dp)) }
+        headerContentColor = chatContentColors().editing,
+        leading = { Icon(DsRoundedIcons.Diff, null, tint = chatContentColors().editing, modifier = Modifier.size(16.dp)) }
     ) {
         block.entries.forEach { entry ->
             FileDiffEntrySection(entry = entry, eventId = block.id, links = links)
@@ -523,11 +525,11 @@ fun BackgroundTaskStatusCard(count: Int, onOpen: (() -> Unit)?, modifier: Modifi
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
         ) {
-            AgentWorkingGlyph()
+            AgentWorkingGlyph(runPhase = AgentRunPhase.DELEGATING)
             Text("后台任务 · $count", style = AntiGemDesign.typography.rowSubtitle,
-                color = agentThinkingForeground(true), modifier = Modifier.weight(1f))
+                color = chatContentColors().collaboration, modifier = Modifier.weight(1f))
             if (onOpen != null) Icon(DsRoundedIcons.Right, null,
-                tint = agentThinkingForeground(true), modifier = Modifier.size(16.dp))
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -634,7 +636,7 @@ fun TurnExecutionSummaryCard(
         modifier = modifier, compact = true,
         active = isRunning,
         inlineRow = true,
-        headerContentColor = agentThinkingForeground(isRunning),
+        headerContentColor = if (isRunning) chatContentColors().runIndicator(activePhase) else agentThinkingForeground(),
         summary = activePhase?.takeIf { isRunning && it.isActive }?.compactLabel(),
         leading = {
             if (isRunning) {

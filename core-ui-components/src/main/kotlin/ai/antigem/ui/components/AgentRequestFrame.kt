@@ -36,7 +36,8 @@ fun AgentRequestFrame(
                 horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                 if (icon != null) androidx.compose.material3.Icon(icon, null,
                     tint = iconColor ?: dsStatusContentColor(tone), modifier = Modifier.size(AntiGemDesign.iconSizes.lg))
-                Text(title, Modifier.weight(1f), style = AntiGemDesign.typography.rowTitle)
+                Text(title, Modifier.weight(1f), style = AntiGemDesign.typography.rowTitle,
+                    color = iconColor ?: MaterialTheme.colorScheme.onSurface)
                 if (counter != null) Text(counter, style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 headerTrailing?.invoke()

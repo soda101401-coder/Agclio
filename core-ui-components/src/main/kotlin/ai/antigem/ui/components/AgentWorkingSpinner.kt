@@ -41,7 +41,7 @@ internal fun AgentWorkingGlyph(
     active: Boolean = true,
     runPhase: AgentRunPhase? = null
 ) {
-    val color = if (active || runPhase?.needsAttention == true) chatContentColors().runIndicator(runPhase) else agentThinkingForeground()
+    val color = if (active || runPhase != null) chatContentColors().runIndicator(runPhase) else agentThinkingForeground()
     val animate = active && !LocalReducedMotion.current
     val progress = if (animate) {
         rememberInfiniteTransition(label = "agent_star").animateFloat(
@@ -86,6 +86,6 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
         verticalAlignment = Alignment.CenterVertically
     ) {
         AgentWorkingGlyph(active = active && snapshot?.phase?.needsAttention != true, runPhase = snapshot?.phase)
-        Text(label, color = if (snapshot?.phase?.needsAttention == true) chatContentColors().runIndicator(snapshot?.phase) else agentThinkingForeground(active), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = if (active || snapshot?.phase != null) chatContentColors().runIndicator(snapshot?.phase) else agentThinkingForeground(), fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
