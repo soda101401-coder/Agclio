@@ -172,6 +172,32 @@ class ClaudeBridgeClient(
 
     fun ownsRustChat(id: String) = !AuthPreferences.isRemoteEndpoint() || managedRemote()
 
+    suspend fun requestControl(id: String, body: ClaudeControlRequestBody, timeoutMs: Long): Result<ClaudeControlResponseInner> {
+        return try {
+            val request = JSONObject(ClaudeJson.encodeToString(body))
+            val raw = if (managedRemote()) {
+                val binding = checkNotNull(remoteBindings[id]) { "Claude 会话尚未连接" }
+                check(binding.isCurrent()) { "Claude 会话所属服务已切换" }
+                val payload = JSONObject().put("generation", binding.generation)
+                    .put("request", request).put("timeout_ms", timeoutMs)
+                val target = Request.Builder().url(binding.base + "/api/claude/sessions/$id/control")
+                    .post(payload.toString().toRequestBody(jsonType)).build()
+                val result = call<kotlinx.serialization.json.JsonObject>(target, slowClient).getOrThrow()
+                check(binding.isCurrent() && remoteBindings[id] == binding) { "Claude 会话已切换" }
+                JSONObject(result.toString())
+            } else {
+                checkNotNull(RustClaudeRuntime.chatBinding(id)).requestControl(request, timeoutMs)
+            }
+            if (raw.optBoolean("success", true) == false)
+                error(raw.optString("error", "Claude 原生控制失败"))
+            Result.success(ClaudeJson.decodeFromString<ClaudeControlResponseInner>(raw.toString()))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+    }
+
     suspend fun history(sessionId: String, full: Boolean = false): Result<ClaudeHistoryResponse> {
         if (AuthPreferences.isRemoteEndpoint())
             return get("/sessions/$sessionId/history" + if (full) "?full=1" else "")
