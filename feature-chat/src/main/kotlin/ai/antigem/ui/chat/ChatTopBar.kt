@@ -408,7 +408,7 @@ internal fun ChatTopBar(
                                                 Text(option.label, style = capsuleTextStyle, color = contentColor,
                                                     maxLines = 1, softWrap = false)
                                             } else {
-                                                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.valueOf(option.value), size = 18.dp,
+                                                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.valueOf(option.value), size = ai.antigem.ui.components.BrandLogoSizes.Title,
                                                     tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, tint = contentColor)
                                             }
                                         }
@@ -446,11 +446,11 @@ internal fun ChatTopBar(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                                     ) {
-                                        if (isSiwc) ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = 16.dp)
+                                        if (isSiwc) ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = ai.antigem.ui.components.BrandLogoSizes.Capsule)
                                         else if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
                                             ai.antigem.ui.components.AgentBrandLogo(
                                                 agent = activeAgent,
-                                                size = 16.dp,
+                                                size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
                                                 tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                                             )
                                         }
@@ -508,12 +508,12 @@ internal fun ChatTopBar(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (isSiwc) {
-                                    ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = 18.dp)
+                                    ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = ai.antigem.ui.components.BrandLogoSizes.Title)
                                     Spacer(Modifier.width(6.dp))
                                 } else if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
                                     ai.antigem.ui.components.AgentBrandLogo(
                                         agent = activeAgent,
-                                        size = 18.dp,
+                                        size = ai.antigem.ui.components.BrandLogoSizes.Title,
                                         tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                                     )
                                     Spacer(Modifier.width(6.dp))
@@ -795,7 +795,7 @@ private fun TopBarAgentDropdownPopover(
                 ) {
                     ai.antigem.ui.components.AgentBrandLogo(
                         agent = agent,
-                        size = 20.dp,
+                        size = ai.antigem.ui.components.BrandLogoSizes.Menu,
                         tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                     )
                     Spacer(Modifier.width(12.dp))

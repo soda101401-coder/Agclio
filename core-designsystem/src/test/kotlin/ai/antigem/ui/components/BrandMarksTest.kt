@@ -49,6 +49,18 @@ class BrandMarksTest {
     }
 
     @Test
+    fun forLinuxDistro_mapsAllBundledDistributions() {
+        assertEquals("linux-ubuntu", BrandMarks.forLinuxDistro("UBUNTU")?.monoAsset)
+        assertEquals("linux-debian", BrandMarks.forLinuxDistro("DEBIAN")?.monoAsset)
+        assertEquals("linux-alpinelinux", BrandMarks.forLinuxDistro("ALPINE")?.monoAsset)
+        assertEquals("linux-alpinelinux", BrandMarks.forLinuxDistro("Alpine Linux")?.monoAsset)
+        assertEquals("linux-fedora", BrandMarks.forLinuxDistro("FEDORA")?.monoAsset)
+        assertEquals("linux-rockylinux", BrandMarks.forLinuxDistro("ROCKY")?.monoAsset)
+        assertEquals("linux-rockylinux", BrandMarks.forLinuxDistro("Rocky Linux")?.monoAsset)
+        assertNull(BrandMarks.forLinuxDistro("unknown"))
+    }
+
+    @Test
     fun allReferencedAssets_existInResourcesAssetsDirectory() {
         // Resolve repo root from module test working directory
         val candidates = listOf(

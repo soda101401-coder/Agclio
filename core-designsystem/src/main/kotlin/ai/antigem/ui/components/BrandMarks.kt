@@ -87,6 +87,22 @@ object BrandMarks {
     private val GITHUB = BrandMarkSpec("github")
     private val COPILOT = BrandMarkSpec("copilot", "copilot-color")
 
+    private val LINUX_DISTROS = mapOf(
+        "ubuntu" to BrandMarkSpec("linux-ubuntu"),
+        "debian" to BrandMarkSpec("linux-debian"),
+        "alpine" to BrandMarkSpec("linux-alpinelinux"),
+        "fedora" to BrandMarkSpec("linux-fedora"),
+        "rocky" to BrandMarkSpec("linux-rockylinux")
+    )
+
+    /** Canonical distribution IDs, including LinuxTerminalRuntime enum names. */
+    fun forLinuxDistro(distroId: String): BrandMarkSpec? =
+        LINUX_DISTROS[when (val key = normalizeKey(distroId)) {
+            "alpinelinux" -> "alpine"
+            "rockylinux" -> "rocky"
+            else -> key
+        }]
+
     /** 1. Agent brand mapping. */
     fun forAgent(agent: AgentKind): BrandMarkSpec = when (agent) {
         AgentKind.AGY -> ANTIGRAVITY
@@ -222,7 +238,7 @@ object BrandMarks {
             NVIDIA, GROQ, TOGETHER, FIREWORKS, DEEPINFRA, CEREBRAS, SAMBANOVA, SILICONCLOUD,
             VOLCENGINE, ALIBABA, TENCENT, MODELSCOPE, POE, NOVITA, NEBIUS, AIHUBMIX, AI302,
             ZENMUX, QINIU, GITHUB, COPILOT
-        ).forEach { spec ->
+        ).plus(LINUX_DISTROS.values).forEach { spec ->
             add(spec.monoAsset)
             spec.colorAsset?.let(::add)
         }

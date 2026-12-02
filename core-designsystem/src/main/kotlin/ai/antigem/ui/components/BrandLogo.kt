@@ -16,6 +16,16 @@ import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ModelFamily
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
+/** Approved contextual sizes for all brand identity marks. */
+object BrandLogoSizes {
+    val Capsule = 16.dp
+    val Title = 18.dp
+    val Menu = DsRoundedIcons.popoverSize
+    val Settings = DsRoundedIcons.settingsSize
+    val Detail = 32.dp
+}
 
 /**
  * Visual rendering tone for [BrandLogo]:
@@ -38,7 +48,7 @@ enum class BrandLogoTone {
 fun BrandLogo(
     spec: BrandMarkSpec?,
     modifier: Modifier = Modifier,
-    size: Dp = 18.dp,
+    size: Dp = BrandLogoSizes.Title,
     tone: BrandLogoTone = BrandLogoTone.BrandColor,
     tint: Color? = null,
     contentDescription: String? = null
@@ -74,7 +84,7 @@ fun BrandLogo(
 fun AgentBrandLogo(
     agent: AgentKind,
     modifier: Modifier = Modifier,
-    size: Dp = 18.dp,
+    size: Dp = BrandLogoSizes.Title,
     tone: BrandLogoTone = BrandLogoTone.BrandColor,
     tint: Color? = null,
     contentDescription: String? = null
@@ -95,7 +105,7 @@ fun ModelBrandLogo(
     displayName: String = "",
     family: ModelFamily? = null,
     modifier: Modifier = Modifier,
-    size: Dp = 18.dp,
+    size: Dp = BrandLogoSizes.Title,
     tone: BrandLogoTone = BrandLogoTone.BrandColor,
     tint: Color? = null,
     contentDescription: String? = null
@@ -117,7 +127,7 @@ fun ProviderBrandLogo(
     providerId: String,
     providerName: String = "",
     modifier: Modifier = Modifier,
-    size: Dp = 18.dp,
+    size: Dp = BrandLogoSizes.Title,
     tone: BrandLogoTone = BrandLogoTone.BrandColor,
     tint: Color? = null,
     contentDescription: String? = null
@@ -130,6 +140,22 @@ fun ProviderBrandLogo(
         size = size,
         tone = tone,
         tint = tint,
+        contentDescription = contentDescription
+    )
+}
+
+/** Linux distribution identity, rendered through the shared brand component. */
+@Composable
+fun LinuxDistroBrandLogo(
+    distroId: String,
+    modifier: Modifier = Modifier,
+    size: Dp = BrandLogoSizes.Settings,
+    contentDescription: String? = null
+) {
+    BrandLogo(
+        spec = BrandMarks.forLinuxDistro(distroId),
+        modifier = modifier,
+        size = size,
         contentDescription = contentDescription
     )
 }

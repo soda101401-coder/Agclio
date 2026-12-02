@@ -44,7 +44,8 @@ import ai.antigem.ui.settings.FeatureGuideDialog
 import ai.antigem.ui.settings.FeatureGuideRow
 import ai.antigem.ui.settings.FeatureGuideSection
 import ai.antigem.ui.settings.SettingsSubPage
-import ai.antigem.ui.settings.LinuxDistroLogo
+import ai.antigem.ui.components.LinuxDistroBrandLogo
+import ai.antigem.ui.components.BrandLogoSizes
 import ai.antigem.data.local.LinuxTerminalRuntime
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -120,7 +121,7 @@ fun ChrootRuntimeCard(
             val state = found?.firstOrNull { it.path == inst.path }
             val selected = inst.path == activePath
             val status = when { state == null -> null; state.running -> "运行中"; state.mounted -> "已挂载"; else -> "已停止" }
-            DsSettingsRow(title = inst.name, leading = { LinuxDistroLogo(LinuxTerminalRuntime.UBUNTU) },
+            DsSettingsRow(title = inst.name, leading = { LinuxDistroBrandLogo(LinuxTerminalRuntime.UBUNTU.name) },
                 subtitle = listOfNotNull("${inst.os} · ${inst.user}", status, if (inst.legacy) "第一版" else null).joinToString(" · "),
                 trailing = {
                     if (installs.size > 1) DsRadioButton(selected = selected, onClick = { ChrootManager.setSelected(context, inst.path) })
@@ -508,7 +509,7 @@ fun ChrootManageScreen(
 
         page?.let { selectedPage ->
             SettingsSubPage(title = selectedPage.title, onBack = { page = null },
-                titleLeading = { LinuxDistroLogo(LinuxTerminalRuntime.UBUNTU) }) {
+                titleLeading = { LinuxDistroBrandLogo(LinuxTerminalRuntime.UBUNTU.name, size = BrandLogoSizes.Title) }) {
                 when (selectedPage) {
                     ChrootManagePage.MOUNTS -> {
                         // ---------------- mounts

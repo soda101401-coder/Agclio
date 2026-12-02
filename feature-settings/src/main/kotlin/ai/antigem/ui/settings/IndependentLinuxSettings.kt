@@ -25,9 +25,7 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.components.BrandLogo
-import ai.antigem.ui.components.BrandMarkSpec
-import androidx.compose.ui.unit.dp
+import ai.antigem.ui.components.LinuxDistroBrandLogo
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.Arrangement
@@ -111,7 +109,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
         }
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(title = selected.title, subtitle = statusLabel,
-                leading = { LinuxDistroLogo(selected) }, showChevron = true,
+                leading = { LinuxDistroBrandLogo(selected.name) }, showChevron = true,
                 onClick = { if (!backupBusy) chooseDistro = true },
                 trailing = { DsIconButton(icon = DsRoundedIcons.Refresh,
                     label = stringResource(R.string.runtime_host_refresh), onClick = { refresh++ }) })
@@ -127,7 +125,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                     else -> stringResource(R.string.linux_maintenance_absent)
                 }
                 DsSettingsRow(title = distro.title, subtitle = label,
-                    leading = { LinuxDistroLogo(distro) },
+                    leading = { LinuxDistroBrandLogo(distro.name) },
                     trailing = {
                         if (selected == distro) androidx.compose.material3.Icon(DsRoundedIcons.Check, contentDescription = null)
                     }, enabled = !backupBusy, onClick = {
@@ -295,19 +293,6 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             }
         }
     }
-}
-
-/** Theme-adaptive distribution marks, sourced from Simple Icons. */
-@Composable
-internal fun LinuxDistroLogo(distro: LinuxTerminalRuntime) {
-    val slug = when (distro) {
-        LinuxTerminalRuntime.UBUNTU -> "ubuntu"
-        LinuxTerminalRuntime.DEBIAN -> "debian"
-        LinuxTerminalRuntime.ALPINE -> "alpinelinux"
-        LinuxTerminalRuntime.FEDORA -> "fedora"
-        LinuxTerminalRuntime.ROCKY -> "rockylinux"
-    }
-    BrandLogo(BrandMarkSpec("linux-$slug"), size = 24.dp)
 }
 
 @Composable
