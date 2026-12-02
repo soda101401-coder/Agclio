@@ -5,6 +5,8 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.*
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
@@ -30,6 +32,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -38,8 +42,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlin.math.exp
 import kotlin.math.roundToInt
 
 /** Reuses the same anchored surface as the other chat menus. No overlay or service. */
@@ -99,7 +105,8 @@ internal fun MessageAnchorScrubber(
     if (anchors.size < 3) return
     var visible by remember(listState) { mutableStateOf(false) }
     var dragging by remember(listState) { mutableStateOf(false) }
-    var picked by remember(listState) { mutableIntStateOf(0) }
+    var dragPosition by remember(listState) { mutableFloatStateOf(0f) }
+    var lastTickFeedback by remember(listState) { mutableLongStateOf(0L) }
     var dragAnchors by remember(listState) { mutableStateOf(emptyList<MessageAnchor>()) }
     var panelOpen by remember(listState) { mutableStateOf(false) }
     var panelIndex by remember(listState) { mutableIntStateOf(0) }
@@ -110,10 +117,26 @@ internal fun MessageAnchorScrubber(
     val current by remember(anchors, listState) {
         derivedStateOf { anchors.indexOfLast { it.index <= listState.firstVisibleItemIndex }.coerceAtLeast(0) }
     }
+    val scrollPosition by remember(anchors, listState) {
+        derivedStateOf {
+            val first = listState.firstVisibleItemIndex
+            val lower = anchors.indexOfLast { it.index <= first }.coerceAtLeast(0)
+            val upper = anchors.getOrNull(lower + 1)
+            if (upper == null || first < anchors.first().index) lower.toFloat()
+            else {
+                val itemSize = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == first }?.size ?: 0
+                val fraction = (listState.firstVisibleItemScrollOffset.toFloat() /
+                    itemSize.coerceAtLeast(1)).coerceIn(0f, 1f)
+                lower + ((first - anchors[lower].index + fraction) /
+                    (upper.index - anchors[lower].index).coerceAtLeast(1)).coerceIn(0f, 1f)
+            }
+        }
+    }
     LaunchedEffect(listState.isScrollInProgress, dragging, panelOpen, interaction) {
         if (listState.isScrollInProgress || dragging || panelOpen) visible = true
         else {
-            delay(2300)
+            delay(1500)
             visible = false
         }
     }
@@ -123,7 +146,8 @@ internal fun MessageAnchorScrubber(
     val previous = stringResource(R.string.agclio_gesture_previous_prompt)
     val direction = LocalLayoutDirection.current
     val safeEnd = WindowInsets.systemGestures.asPaddingValues().calculateEndPadding(direction)
-    val selected = if (dragging) picked.coerceIn(displayedAnchors.indices) else current
+    val position = if (dragging) dragPosition.coerceIn(0f, displayedAnchors.lastIndex.toFloat()) else scrollPosition
+    val selected = if (dragging) position.roundToInt().coerceIn(displayedAnchors.indices) else current
     val color = MaterialTheme.colorScheme.onSurface
     val reduced = AntiGemDesign.reducedMotion
     val railActive = visible || dragging || panelOpen
@@ -140,19 +164,26 @@ internal fun MessageAnchorScrubber(
     }
     val latestOpenPanel by rememberUpdatedState(openPanel)
     val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+    val density = LocalDensity.current
+    var previewHeightPx by remember(listState) { mutableIntStateOf(0) }
     BoxWithConstraints(
         modifier = modifier.padding(end = maxOf(6.dp, safeEnd)).fillMaxHeight(),
         contentAlignment = Alignment.CenterEnd
     ) {
         val railHeight = (maxHeight - 64.dp).coerceAtLeast(1.dp)
         val travel = (railHeight - 40.dp).coerceAtLeast(1.dp)
-        val thumbY = 20.dp + travel * (selected.toFloat() / displayedAnchors.lastIndex.coerceAtLeast(1))
-        val panelWidth = (screenWidth * .64f).coerceAtMost(280.dp)
+        val thumbY = 20.dp + travel * (position / displayedAnchors.lastIndex.coerceAtLeast(1))
+        val panelWidth = (screenWidth * .76f).coerceAtMost(280.dp)
         val panelHeight = (maxHeight * .60f).coerceAtLeast(64.dp)
         val panelSelection = panelIndex.coerceIn(anchors.indices)
         val panelListHeight = (panelHeight - 48.dp).coerceAtLeast(48.dp)
         val panelY = (20.dp + travel * (panelSelection.toFloat() / anchors.lastIndex.coerceAtLeast(1)) -
             panelHeight / 2).coerceIn(0.dp, (railHeight - panelHeight).coerceAtLeast(0.dp))
+        val previewWidth = minOf(280.dp, screenWidth * .74f, (maxWidth - 44.dp).coerceAtLeast(1.dp))
+        val hitTop = if (railActive) 0.dp else (thumbY - 22.dp).coerceIn(0.dp, (railHeight - 44.dp).coerceAtLeast(0.dp))
+        val hitHeight = if (railActive) railHeight else minOf(44.dp, railHeight)
+        val latestHitTop by rememberUpdatedState(hitTop)
+        val latestTravel by rememberUpdatedState(travel)
         Box(Modifier.height(railHeight).width(32.dp)) {
             val accessible = Modifier.semantics {
                 contentDescription = description
@@ -167,83 +198,84 @@ internal fun MessageAnchorScrubber(
                 )
             }
             Canvas(Modifier.fillMaxSize()) {
-                val x = size.width - 4.dp.toPx()
-                val sign = if (direction == androidx.compose.ui.unit.LayoutDirection.Ltr) 1f else -1f
-                val edge = if (sign > 0) x else size.width - x
+                val ltr = direction == androidx.compose.ui.unit.LayoutDirection.Ltr
+                val edge = if (ltr) size.width - 4.dp.toPx() else 4.dp.toPx()
                 val inset = 20.dp.toPx()
                 val span = (size.height - 2 * inset).coerceAtLeast(1f)
-                fun yAt(index: Int) = inset + span * index / displayedAnchors.lastIndex.coerceAtLeast(1)
-                fun tick(index: Int, width: Float, height: Float, alpha: Float) {
-                    val left = if (sign > 0) edge - width else edge
-                    drawRoundRect(color.copy(alpha = alpha), Offset(left, yAt(index) - height / 2),
-                        Size(width, height), CornerRadius(height / 2))
+                val last = displayedAnchors.lastIndex.coerceAtLeast(1)
+                fun yAt(index: Float) = inset + span * index / last
+                fun tick(index: Float, width: Float, height: Float, alpha: Float) {
+                    val w = width.dp.toPx()
+                    val h = height.dp.toPx()
+                    val left = if (ltr) edge - w else edge
+                    drawRoundRect(color.copy(alpha = alpha), Offset(left, yAt(index) - h / 2),
+                        Size(w, h), CornerRadius(h / 2))
                 }
                 if (tickAlpha > 0f) {
-                    val capacity = (span / 14.dp.toPx()).toInt().coerceAtLeast(1)
-                    val stride = ((displayedAnchors.lastIndex + capacity - 1) / capacity).coerceAtLeast(1)
-                    for (i in displayedAnchors.indices step stride) {
-                        if (i != selected) tick(i, 8.dp.toPx(), 2.dp.toPx(), .28f * tickAlpha)
+                    // Uniformly sample dense histories; shape neighboring marks from continuous distance.
+                    val intervals = (span / 14.dp.toPx()).toInt().coerceIn(1, last)
+                    val spacing = last.toFloat() / intervals
+                    for (slot in 0..intervals) {
+                        val index = (slot * spacing).roundToInt().toFloat()
+                        val distance = (index - position) / spacing
+                        val influence = exp(-distance * distance / (2f * 1.05f * 1.05f))
+                        tick(index, 6f + 14f * influence, 2f + 2f * influence,
+                            (.20f + .70f * influence) * tickAlpha)
                     }
-                    if (displayedAnchors.lastIndex % stride != 0 && displayedAnchors.lastIndex != selected)
-                        tick(displayedAnchors.lastIndex, 8.dp.toPx(), 2.dp.toPx(), .28f * tickAlpha)
                 }
-                val w = (3.dp.toPx() + 13.dp.toPx() * tickAlpha)
-                val ht = (24.dp.toPx() - 20.dp.toPx() * tickAlpha)
-                tick(selected, w, ht, .48f + .32f * tickAlpha)
+                if (tickAlpha < 1f) {
+                    tick(position, 3f, 24f, .48f * (1f - tickAlpha))
+                }
             }
-            if (railActive) {
-                Box(Modifier.fillMaxSize().then(accessible)
-                    .pointerInput(listState) {
-                        fun indexAt(y: Float): Int {
-                            val inset = 20.dp.toPx()
-                            val span = (size.height - 2 * inset).coerceAtLeast(1f)
-                            return (((y - inset) / span).coerceIn(0f, 1f) *
-                                latestAnchors.lastIndex.coerceAtLeast(0)).roundToInt()
-                        }
-                        detectTapGestures(
-                            onTap = { latestAnchors.getOrNull(indexAt(it.y))?.let { anchor -> latestJump(anchor.key) }; interaction++ },
-                            onLongPress = { latestOpenPanel(indexAt(it.y)) }
-                        )
+            // Keep a single pointer target when the idle thumb expands into the active rail.
+            Box(Modifier.offset(y = hitTop).fillMaxWidth().height(hitHeight).then(accessible)
+                .pointerInput(listState) {
+                    fun indexAt(y: Float): Int {
+                        val fraction = ((y + latestHitTop.toPx() - 20.dp.toPx()) /
+                            latestTravel.toPx().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        return (fraction * latestAnchors.lastIndex.coerceAtLeast(0)).roundToInt()
                     }
-                    .pointerInput(listState) {
-                        fun indexAt(y: Float): Int {
-                            val inset = 20.dp.toPx()
-                            val span = (size.height - 2 * inset).coerceAtLeast(1f)
-                            return (((y - inset) / span).coerceIn(0f, 1f) *
-                                dragAnchors.lastIndex.coerceAtLeast(0)).roundToInt()
-                        }
-                        detectVerticalDragGestures(
-                            onDragStart = { offset ->
-                                dragAnchors = latestAnchors
-                                picked = indexAt(offset.y)
-                                dragging = dragAnchors.isNotEmpty()
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            },
-                            onVerticalDrag = { change, _ ->
-                                change.consume()
-                                picked = indexAt(change.position.y)
-                            },
-                            onDragEnd = {
-                                if (dragging) dragAnchors.getOrNull(picked)?.let { latestJump(it.key) }
-                                dragging = false
-                                dragAnchors = emptyList()
-                                interaction++
-                            },
-                            onDragCancel = { dragging = false; dragAnchors = emptyList() }
-                        )
-                    })
-            } else {
-                Box(Modifier.offset(y = (thumbY - 22.dp).coerceIn(0.dp, (railHeight - 44.dp).coerceAtLeast(0.dp)))
-                    .fillMaxWidth().height(44.dp).then(accessible)
-                    .pointerInput(listState) {
-                        detectTapGestures(
-                            onTap = { visible = true; interaction++ },
-                            onLongPress = { latestOpenPanel(listState.firstVisibleItemIndex.let { first ->
-                                latestAnchors.indexOfLast { it.index <= first }.coerceAtLeast(0)
-                            }) }
-                        )
-                    })
-            }
+                    detectTapGestures(
+                        onTap = {
+                            if (latestHitTop > 0.dp || size.height <= 44.dp.toPx()) visible = true
+                            else latestAnchors.getOrNull(indexAt(it.y))?.let { anchor -> latestJump(anchor.key) }
+                            interaction++
+                        },
+                        onLongPress = { latestOpenPanel(indexAt(it.y)) }
+                    )
+                }
+                .pointerInput(listState) {
+                    detectVerticalDragGestures(
+                        onDragStart = { offset ->
+                            dragAnchors = latestAnchors
+                            val fraction = ((offset.y + latestHitTop.toPx() - 20.dp.toPx()) /
+                                latestTravel.toPx().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            dragPosition = fraction * dragAnchors.lastIndex.coerceAtLeast(0)
+                            dragging = dragAnchors.isNotEmpty()
+                            lastTickFeedback = android.os.SystemClock.uptimeMillis()
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        onVerticalDrag = { change, delta ->
+                            change.consume()
+                            val previous = dragPosition.roundToInt()
+                            val last = dragAnchors.lastIndex.coerceAtLeast(0)
+                            dragPosition = (dragPosition + delta / latestTravel.toPx().coerceAtLeast(1f) * last)
+                                .coerceIn(0f, last.toFloat())
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (previous != dragPosition.roundToInt() && now - lastTickFeedback >= 70L) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                lastTickFeedback = now
+                            }
+                        },
+                        onDragEnd = {
+                            if (dragging) dragAnchors.getOrNull(dragPosition.roundToInt())?.let { latestJump(it.key) }
+                            dragging = false
+                            dragAnchors = emptyList()
+                            interaction++
+                        },
+                        onDragCancel = { dragging = false; dragAnchors = emptyList() }
+                    )
+                })
             // Anchor the shared popover beside the selected tick, inside the timeline bounds.
             Box(Modifier.align(Alignment.TopStart).offset(y = panelY).size(1.dp)) {
                 DsAnchoredPopup(
@@ -294,14 +326,36 @@ internal fun MessageAnchorScrubber(
             }
         }
         if (dragging && !panelOpen) {
+            val centerOffset = with(density) {
+                val halfHeight = maxHeight.toPx() / 2
+                val cardHalf = (previewHeightPx.takeIf { it > 0 }?.toFloat() ?: 76.dp.toPx()) / 2
+                val limit = (halfHeight - cardHalf - 4.dp.toPx()).coerceAtLeast(0f)
+                (thumbY.toPx() - railHeight.toPx() / 2).coerceIn(-limit, limit).roundToInt()
+            }
             DsFloatingPopover(
-                modifier = Modifier.padding(end = 38.dp).widthIn(max = 216.dp),
-                contentPadding = PaddingValues(12.dp)
+                modifier = Modifier.align(Alignment.CenterEnd)
+                    .offset { IntOffset(0, centerOffset) }
+                    .padding(end = 36.dp)
+                    .width(previewWidth)
+                    .onSizeChanged { previewHeightPx = it.height }
+                    .animateContentSize(
+                        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
+                        alignment = Alignment.Center
+                    ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                cornerRadius = 20.dp,
+                backdrop = true
             ) {
                 Text(stringResource(R.string.agclio_gesture_prompt_number, selected + 1, displayedAnchors.size),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(displayedAnchors[selected].text.ifBlank { description }, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                Crossfade(
+                    targetState = displayedAnchors[selected].text.ifBlank { description },
+                    animationSpec = AppMotion.standardTween(AppMotion.Durations.MICRO, reduced),
+                    label = "message_anchor_preview"
+                ) { summary ->
+                    Text(summary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }
