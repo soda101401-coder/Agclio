@@ -22,6 +22,41 @@ pub(super) struct ImportRequest {
     active_package: Option<PathBuf>,
 }
 
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum ImportCommand {
+    Exact(ImportRequest),
+    Select {
+        home: PathBuf,
+        generation: String,
+        query: super::store::CliReleaseQuery,
+    },
+}
+
+impl ImportCommand {
+    pub(super) fn execute(self, store: &Store, tool: &str) -> io::Result<Option<ImportedCli>> {
+        let request = match self {
+            Self::Exact(request) => request,
+            Self::Select { home, generation, query } => {
+                let Some(release) = store.resolve_cli_release(tool, &query)? else {
+                    return Ok(None);
+                };
+                ImportRequest {
+                    home,
+                    target: release.directory.parent().and_then(Path::file_name)
+                        .and_then(|name| name.to_str()).ok_or_else(|| invalid("Missing component target"))?.to_owned(),
+                    version: release.version,
+                    entry: release.entry.to_str().ok_or_else(|| invalid("Invalid component entrypoint"))?.to_owned(),
+                    generation,
+                    launcher: None,
+                    active_package: None,
+                }
+            }
+        };
+        import_cli(store, tool, request).map(Some)
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ImportedCli {
@@ -452,6 +487,38 @@ mod tests {
         fs::write(release.join("codex-path/rg"), b"tampered")?;
         assert!(import_cli(&store, "codex", request()).is_err());
         assert!(!home.join(".local/bin/codex").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn select_and_import_are_one_native_operation() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let store = Store::new(temp.path().join("components"));
+        let home = temp.path().join("home");
+        fs::create_dir(&home)?;
+        let release = store.root.join("opencode/linux-arm64/1.2.3");
+        fs::create_dir_all(&release)?;
+        let mut elf = [0u8; 64];
+        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        elf[16..18].copy_from_slice(&3u16.to_le_bytes());
+        elf[18..20].copy_from_slice(&183u16.to_le_bytes());
+        elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+        fs::write(release.join("opencode"), elf)?;
+        fs::set_permissions(release.join("opencode"), fs::Permissions::from_mode(0o700))?;
+        fs::write(release.join(SOURCE_MARKER), format!("{}\n", "a".repeat(64)))?;
+        let select = |version: &str| ImportCommand::Select {
+            home: home.clone(),
+            generation: "selected".into(),
+            query: super::super::store::CliReleaseQuery {
+                abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false,
+                preferred_targets: vec!["linux-arm64".into()], version: Some(version.into()),
+            },
+        };
+        assert!(select("missing").execute(&store, "opencode")?.is_none());
+        let selected = select("1.2.3").execute(&store, "opencode")?.unwrap();
+        assert_eq!(selected.version, "1.2.3");
+        assert_eq!(home.join(selected.payload), home.join(".local/bin/opencode").canonicalize()?);
+        assert!(store.active("opencode", "linux-arm64").is_err());
         Ok(())
     }
 
