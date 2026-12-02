@@ -65,6 +65,7 @@ impl TermuxLauncher {
 pub(super) struct ImportedCli {
     pub version: String,
     pub reused: bool,
+    pub activated: bool,
     // Relative to the target HOME, so the same result works for Termux and guest Linux.
     pub payload: PathBuf,
 }
@@ -397,15 +398,15 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
         }
         identical_package(&source, package).unwrap_or(false)
     };
-    let result_for = |package: &Path| -> io::Result<ImportedCli> {
+    let result_for = |package: &Path, activated: bool| -> io::Result<ImportedCli> {
         Ok(ImportedCli {
-            version: version.to_owned(), reused: true,
+            version: version.to_owned(), reused: true, activated,
             payload: package.join(entry).strip_prefix(&request.home)
                 .map_err(io::Error::other)?.to_path_buf(),
         })
     };
     if let Some(active) = &active_package {
-        if reusable(active) { return result_for(active); }
+        if reusable(active) { return result_for(active, false); }
     }
     // Returning to a retained version should switch the alias, not copy a
     // second complete package. Old running instances keep their pinned paths.
@@ -423,7 +424,7 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
                 generation.path().join("launcher")
             } else { package.join(entry) };
             activate_generation(&request.home, tool, &executable)?;
-            return result_for(&package);
+            return result_for(&package, true);
         }
     }
 
@@ -462,6 +463,7 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
     Ok(ImportedCli {
         version: version.to_owned(),
         reused: false,
+        activated: true,
         payload: generation.join("package").join(&request.entry)
             .strip_prefix(&request.home).map_err(io::Error::other)?.to_path_buf(),
     })
@@ -500,6 +502,7 @@ mod tests {
         // Rust discovers the active package without an Android-side lookup.
         let reused = import_cli(&store, "opencode", request("second"))?;
         assert!(reused.reused);
+        assert!(!reused.activated);
         assert_eq!(reused.version, "1.2.3");
         assert_eq!(home.join(reused.payload), first.join("opencode"));
         assert!(!versions.join("second").exists());
@@ -632,6 +635,7 @@ mod tests {
         assert_eq!(fs::read(linux.join(auth_path))?, b"linux-account!");
         let rollback = import_cli(&store, "opencode", request(&termux, "1.2.3", "third"))?;
         assert!(rollback.reused);
+        assert!(rollback.activated);
         assert_eq!(termux.join(rollback.payload), pinned_termux);
         assert_eq!(termux.join(alias).canonicalize()?, pinned_termux);
         assert!(!termux.join(CLI_HOME).join("opencode/1.2.3/third").exists());
