@@ -63,35 +63,78 @@ def scan_color_review() -> None:
 # the approved Agent execution renderer can legitimately use dedicated animation.
 MOTION_REVIEW_PATTERN = re.compile(
     r"\b(?:AnimatedVisibility|AnimatedContent|animateContentSize|animate\w+AsState|"
-    r"rememberInfiniteTransition|tween|spring|keyframes|CircularProgressIndicator|LinearProgressIndicator)\s*\("
+    r"rememberInfiniteTransition|animateItem|withFrameMillis|withFrameNanos|animateTo|animateScrollTo|"
+    r"tween|spring|keyframes|CubicBezierEasing|fadeIn|fadeOut|scaleIn|scaleOut|slideIn\w*|slideOut\w*|"
+    r"expandVertically|shrinkVertically|CircularProgressIndicator|LinearProgressIndicator)"
+    r"\s*(?:<[^>\n]+>)?\s*\("
 )
 
 # Narrow guard for duplicate local motion parameters. Native/custom renderers
 # may document exceptions; other primitives remain review candidates.
 LOCAL_MOTION_SPEC = re.compile(
-    r"\b(?:tween\s*\(\s*(?:durationMillis\s*=\s*)?\d[\d_]*\b|"
-    r"CubicBezierEasing\s*\(\s*[-.\d]|"
-    r"spring\s*\(\s*(?:dampingRatio|stiffness)\s*=\s*[-.\d])"
+    r"\b(?:tween\s*(?:<[^>\n]+>)?\s*\(\s*(?:durationMillis\s*=\s*)?\d[\d_]*\b|"
+    r"CubicBezierEasing\s*\(\s*[-+]?(?:\d+(?:\.\d*)?|\.\d+)[fF]?|"
+    r"spring\s*(?:<[^>\n]+>)?\s*\(\s*(?:dampingRatio|stiffness)\s*=\s*[-+]?(?:\d+(?:\.\d*)?|\.\d+)[fF]?)"
 )
 MOTION_REFERENCE = re.compile(r"\bAppMotion\.((?:Durations|Easings|Springs|Transitions)\.\w+|\w+)\b")
 MOTION_OWNER = "core-ui-theme/src/main/kotlin/ai/antigem/theme/AppMotion.kt"
 
 
+def motion_findings(path: str, source: str) -> list[tuple[str, str, int]]:
+    if path == MOTION_OWNER or not path.endswith(".kt"):
+        return []
+    if source_kind(path) != "ui" and path.split("/", 1)[0] not in PUBLIC_UI_MODULES:
+        return []
+    code = kotlin_code(source)
+    lines = source.splitlines()
+    local = {m.start(): m for m in LOCAL_MOTION_SPEC.finditer(code)}
+    result = []
+    for match in MOTION_REVIEW_PATTERN.finditer(code):
+        number = code.count("\n", 0, match.start()) + 1
+        current = lines[number - 1]
+        previous = lines[number - 2] if number > 1 else ""
+        if current.strip().startswith("import ") or NATIVE_REASON.search(current) or (
+            previous.strip().startswith("//") and NATIVE_REASON.search(previous)
+        ):
+            continue
+        spec = local.get(match.start())
+        if spec is not None:
+            # Normalize line breaks so formatting alone is not a new violation.
+            snippet = re.sub(r"\s+", "", spec.group())
+            result.append(("motion:local-spec", snippet, number))
+        else:
+            result.append(("review:motion", match.group().strip(), number))
+    return result
+
+
 def scan_motion_review() -> None:
-    print("\n=== Motion review candidates ===")
+    print("\n=== Motion audit (lexical candidates; counts are not migration percentages) ===")
+    totals = Counter()
     for mod in RETAINED_MODULES:
+        counts = Counter()
         for kt in sorted((ROOT / mod / "src" / "main").rglob("*.kt")):
-            text = kt.read_text(encoding="utf-8", errors="ignore")
-            matches = [
-                f"{lineno}:{match.group(0).strip()}"
-                for lineno, line in enumerate(text.splitlines(), 1)
-                if not line.strip().startswith(("//", "*", "import "))
-                for match in MOTION_REVIEW_PATTERN.finditer(line)
-            ]
-            if matches:
-                common = "AppMotion" in text
-                reduced = "reducedMotion" in text or "LocalReducedMotion" in text
-                print(f"  {kt.relative_to(ROOT).as_posix()}: shared={common}, reduced={reduced}; " + ", ".join(matches))
+            path = kt.relative_to(ROOT).as_posix()
+            source = kt.read_text(encoding="utf-8", errors="ignore")
+            if source_kind(path) != "ui" and mod not in PUBLIC_UI_MODULES:
+                continue
+            counts["files"] += 1
+            refs = MOTION_REFERENCE.findall(kotlin_code(source)) if path != MOTION_OWNER else []
+            if refs:
+                counts["direct_ref_files"] += 1
+                counts["direct_refs"] += len(refs)
+            hits = motion_findings(path, source)
+            if hits:
+                counts["candidate_files"] += 1
+            for kind, snippet, number in hits:
+                counts[kind] += 1
+                print(f"  {path}:{number}: {kind}: {snippet}")
+        if counts:
+            print(f"{mod}: {counts['files']} files; {counts['direct_ref_files']} direct-reference files; "
+                  f"{counts['direct_refs']} references; {counts['candidate_files']} candidate files; "
+                  f"{counts['motion:local-spec']} local specs; {counts['review:motion']} review calls")
+            totals.update(counts)
+    print("TOTAL: " + ", ".join(f"{key}={value}" for key, value in sorted(totals.items())))
+
 
 def scan() -> int:
     total = 0
@@ -190,17 +233,12 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
                 if pathlib.PurePosixPath(path).name not in CANONICAL_STATUS_FILES:
                     if SEMANTIC_REVIEW_PATTERN.search(code) or COLOR_REVIEW_PATTERN.search(code):
                         result.append(("review:semantic-color", stripped, number))
-        if (kind == "ui" or path.split("/", 1)[0] in PUBLIC_UI_MODULES) and path != MOTION_OWNER and not native:
-            motion_code = re.sub(r'"(?:\\.|[^"\\])*"', '""', line).split("//", 1)[0]
-            if LOCAL_MOTION_SPEC.search(motion_code):
-                result.append(("motion:local-spec", stripped, number))
-            elif MOTION_REVIEW_PATTERN.search(motion_code):
-                result.append(("review:motion", stripped, number))
         # Backend strings may be protocol data, raw logs or generated messages;
         # report separately rather than treating them as known UI violations.
         if EMOJI_PATTERN.search(line) and not LOG_PATTERN.search(line) and not native:
             if kind == "resource" or (kind in ("ui", "backend") and '"' in line):
                 result.append(("emoji:" + kind, stripped, number))
+    result.extend(motion_findings(path, source))
     return result
 
 
@@ -396,6 +434,11 @@ def self_test() -> None:
     assert not findings(MOTION_OWNER, "val spec = tween(220)")
     assert not new_findings(path, "val spec = tween(220)", "\nval spec = tween(220)")
     assert MOTION_REFERENCE.findall(kotlin_code('AppMotion.Transitions.expand(false)\nAppMotion.disclosureRotation(true)\n// AppMotion.Durations.FAST')) == ["Transitions.expand", "disclosureRotation"]
+    assert findings(path, "val spec = tween<Float>(\n    durationMillis = 220\n)")[0][0] == "motion:local-spec"
+    assert findings(path, "val spec = spring<Float>(\n    dampingRatio = 0.8f\n)")[0][0] == "motion:local-spec"
+    assert not new_findings(path, "val spec = tween(220)", "val spec = tween(\n 220\n)")
+    assert findings(path, "modifier.animateItem()")[0][0] == "review:motion"
+    assert not findings(path, 'val label = "tween(220)"')
     print("UI check self-tests passed")
 
 
@@ -405,6 +448,7 @@ if __name__ == "__main__":
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--review", action="store_true", help="Report existing composite and semantic review candidates without failing")
     parser.add_argument("--catalog", action="store_true", help="Print public component definitions, reference candidates and preview locations")
+    parser.add_argument("--motion", action="store_true", help="Print per-module motion candidates and direct reference counts")
     args = parser.parse_args()
     if args.self_test:
         self_test()
@@ -412,9 +456,11 @@ if __name__ == "__main__":
         sys.exit(check_regressions(args.base))
     if args.catalog:
         component_catalog()
+    if args.motion:
+        scan_motion_review()
     if args.review:
         scan_extended()
-    elif not args.self_test and not args.catalog:
+    elif not args.self_test and not args.catalog and not args.motion:
         scan()
         scan_extended()
 

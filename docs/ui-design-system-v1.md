@@ -167,7 +167,7 @@
 | M16 | 列表插入、删除、位置变化 | dsObjectItemMotion、稳定 key | [列表](#顶栏列表与图标-v1)：位置回弹、删除淡出；聊天流式列表使用 appearanceOnly，仅入场淡入，避免工作行与回复重叠；排序保留业务手势 |
 | M17 | 圆形未知加载 | DsActivityIndicator / DsLoadingRow | [圆形加载](#圆形加载已确认)：Fluent 单弧伸缩旋转 |
 | M18 | 横向未知进度 | DsIndeterminateTrack | [进度规范](#横向进度与确定进度圆环已确认)：往复式活动指示 |
-| M19 | 确定进度（横条、圆环） | DsProgress；公共确定圆环待补齐 | [进度规范](#横向进度与确定进度圆环已确认)：平滑追随真实进度 |
+| M19 | 确定进度（横条、圆环） | DsProgress / DsProgressRing；上下文胶囊轮廓保留专用几何 | [进度规范](#横向进度与确定进度圆环已确认)：平滑追随真实进度 |
 | M20 | 骨架屏 | dsSkeletonBrush / DsSkeletonLine | [骨架屏](#骨架屏已确认)：同区域共享流光与时钟 |
 
 ### 4. 专用动效（7 类）及原生边界
@@ -215,7 +215,7 @@
 
 M01–M20、S01–S07 是动效职责索引。调整全局节奏修改 AppMotion；调整某类组件行为修改其公共组件或导航宿主；业务调用方仅提供内容、目标状态和手势输入。公共组件引用同一语义行为时自动继承改动，不在各页面复制时间、缓动、状态机或绘制逻辑。特殊原生或专用渲染契约沿用现有 ui-native 注释说明。
 
-现有 UI CI 的 --catalog 同时生成公共组件调用方和 AppMotion 直接引用索引（词法扫描，间接调用需沿公共组件查找）；--review 与 --base 报告新增动画原语候选。新增直接数字 tween 时长、局部 CubicBezierEasing 及直接数字 spring 物理参数由差异门禁拦截；AppMotion 标准定义与有明确原生契约的调用除外。既有命中按语义逐步迁移，不视作已验收。脚本不替代 Kotlin 编译与真机验证，也不是运行时注册表。
+现有 UI CI 的 --catalog 同时生成公共组件调用方和 AppMotion 直接引用索引（词法扫描，间接调用需沿公共组件查找）；--motion 输出逐模块全量动画原语、局部参数候选和 AppMotion 直接引用计数；--review 报告既有候选，--base 报告新增候选。跨行参数及常见泛型调用纳入扫描；计数不是迁移覆盖百分比。新增直接数字 tween 时长、局部 CubicBezierEasing 及直接数字 spring 物理参数由差异门禁拦截；AppMotion 标准定义与有明确原生契约的调用除外。既有命中按语义逐步迁移，不视作已验收。脚本不替代 Kotlin 编译与真机验证，也不是运行时注册表。
 
 公共动效预览沿用 core-designsystem/src/debug 的 FeedbackControlsPreview、InteractionPreview、DsSlidingSelectorPreview 等 Compose Preview；新增预览直接调用生产公共组件，修改标准后重新渲染，禁止复制预览专用动画。预测返回、IME 和窗口生命周期须在真实设备及宿主回归。
 

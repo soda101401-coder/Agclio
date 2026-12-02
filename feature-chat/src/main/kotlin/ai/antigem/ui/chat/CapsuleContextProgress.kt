@@ -10,7 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -33,13 +33,11 @@ internal fun Modifier.capsuleContextProgress(state: ContextWindowState): Modifie
     val reduced = AntiGemDesign.reducedMotion
     val progress by animateFloatAsState(fraction, AppMotion.standardTween(AppMotion.Durations.NORMAL, reduced), label = "capsule_context_progress")
     val color by animateColorAsState(target, AppMotion.standardTween(AppMotion.Durations.FAST, reduced), label = "capsule_context_color")
-    return drawWithContent {
-        drawContent()
-        if (progress <= 0f || size.width <= 0f || size.height <= 0f) return@drawWithContent
+    return drawWithCache {
         val inset = 1.5.dp.toPx()
         val h = size.height - 2 * inset
         val w = size.width - 2 * inset
-        if (h <= 0f || w < h) return@drawWithContent
+        if (h <= 0f || w < h) return@drawWithCache onDrawWithContent { drawContent() }
         val r = h / 2
         val y = inset + h
         val path = Path().apply {
@@ -53,7 +51,15 @@ internal fun Modifier.capsuleContextProgress(state: ContextWindowState): Modifie
         }
         val measure = PathMeasure().apply { setPath(path, false) }
         val part = Path()
-        measure.getSegment(0f, measure.length * progress.coerceIn(0f, 1f), part, true)
-        drawPath(part, color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+        onDrawWithContent {
+            drawContent()
+            val fill = progress.coerceIn(0f, 1f)
+            if (fill > 0f) {
+                part.reset()
+                measure.getSegment(0f, measure.length * fill, part, true)
+                drawPath(part, color, style = stroke)
+            }
+        }
     }
 }
