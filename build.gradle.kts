@@ -9,6 +9,9 @@ plugins {
 
 // Align transitive library versions across all Gradle modules with the app's resolved classpath
 // so every sub-module compiles and runs unit tests cleanly in offline mode.
+val coroutinesCoreVersion = libs.versions.coroutinesCore.get()
+val okhttpVersion = libs.versions.okhttp.get()
+
 subprojects {
   configurations.configureEach {
     resolutionStrategy {
@@ -26,12 +29,12 @@ subprojects {
         "androidx.lifecycle:lifecycle-common-jvm:2.10.0",
         "androidx.navigationevent:navigationevent:1.1.1",
         "androidx.navigationevent:navigationevent-android:1.1.1",
-        "com.squareup.okhttp3:okhttp:4.12.0",
-        "com.squareup.okhttp3:okhttp-android:4.12.0",
+        "com.squareup.okhttp3:okhttp:$okhttpVersion",
+        "com.squareup.okhttp3:okhttp-android:$okhttpVersion",
         "com.squareup.okio:okio:3.18.2",
         "com.squareup.okio:okio-jvm:3.18.2",
-        "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0",
-        "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0"
+        "org.jetbrains.kotlinx:kotlinx-coroutines-core:$coroutinesCoreVersion",
+        "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:$coroutinesCoreVersion"
       )
     }
   }

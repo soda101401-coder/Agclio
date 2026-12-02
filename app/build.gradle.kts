@@ -384,13 +384,6 @@ dependencies {
   implementation(libs.androidx.lifecycle.viewmodel.navigation3)
 }
 
-configurations.all {
-  resolutionStrategy {
-    force("com.squareup.okhttp3:okhttp:4.12.0")
-    force("com.squareup.okhttp3:okhttp-android:4.12.0")
-  }
-}
-
 // Wire Protobuf & gRPC generation now lives in :protocol-agy-proto
 
 // Remove the generated files left in the source tree by older builds before merging assets.

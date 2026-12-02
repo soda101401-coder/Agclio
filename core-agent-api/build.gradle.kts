@@ -27,6 +27,6 @@ kotlin {
 
 dependencies {
     api(project(":core-domain"))
-    api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    api(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
 }
