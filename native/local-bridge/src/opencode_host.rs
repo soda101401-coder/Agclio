@@ -52,6 +52,15 @@ impl Running {
     }
 }
 
+// Startup failure and normal exit use the same process-reaping result.
+fn finish_process(status: io::Result<std::process::ExitStatus>,
+    release: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    if status?.code().is_none_or(|code| code == 125) {
+        return Err(io::Error::other("OpenCode process cleanup not confirmed"));
+    }
+    release()
+}
+
 #[derive(Deserialize)]
 struct Bind {
     runtime_id: String,
@@ -145,10 +154,21 @@ impl Host {
             Ok(publication) => publication,
             Err(error) => {
                 drop(input);
-                terminate(&mut child).await?;
+                let status = terminate(&mut child).await;
                 stdout.abort();
                 stderr.abort();
-                configure(false)?;
+                if let Err(cleanup) = finish_process(status, || configure(false)) {
+                    // Preserve the same failed native instance state used when
+                    // an already-ready process cannot be reaped.
+                    let (stop, _) = watch::channel(true);
+                    let (_, done) = watch::channel(Some(Err(cleanup.to_string())));
+                    *current = Some(Running {
+                        generation: plan.generation, execution_id: plan.execution_id,
+                        executable: plan.executable, port: plan.port, password: plan.password,
+                        version: String::new(), stop, done,
+                    });
+                    return Err(io::Error::other(format!("{error}; cleanup: {cleanup}")));
+                }
                 return Err(error);
             }
         };
@@ -169,10 +189,7 @@ impl Host {
             proxy.unpublish(&generation, &endpoint);
             stdout.abort();
             stderr.abort();
-            let cleanup = status.and_then(|status| {
-                if status.code().is_none_or(|code| code == 125) {
-                    return Err(io::Error::other("OpenCode process cleanup not confirmed"));
-                }
+            let cleanup = finish_process(status, || {
                 if let Some(identity) = plan.termux_home_identity {
                     config.termux_owner(&identity, &plan.execution_id, false)?;
                 }
@@ -381,6 +398,23 @@ mod lifecycle_tests {
         assert_eq!(error.to_string(), "cleanup not confirmed");
         assert!(failed_slot.lock().await.is_some());
         assert!(other_slot.lock().await.is_none());
+    }
+
+    #[test]
+    fn failed_startup_does_not_release_an_unconfirmed_owner() {
+        use std::os::unix::process::ExitStatusExt;
+        let mut released = false;
+        let error = finish_process(Ok(std::process::ExitStatus::from_raw(125 << 8)), || {
+            released = true;
+            Ok(())
+        }).unwrap_err();
+        assert_eq!(error.to_string(), "OpenCode process cleanup not confirmed");
+        assert!(!released);
+        finish_process(Ok(std::process::ExitStatus::from_raw(127 << 8)), || {
+            released = true;
+            Ok(())
+        }).unwrap();
+        assert!(released);
     }
 
     #[tokio::test]
