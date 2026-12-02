@@ -18,8 +18,7 @@ pub(super) struct ImportRequest {
     version: String,
     entry: String,
     generation: String,
-    launcher: Option<String>,
-    active_package: Option<PathBuf>,
+    pub(super) termux: Option<TermuxLauncher>,
 }
 
 #[derive(Deserialize)]
@@ -58,9 +57,33 @@ impl ImportRequest {
             version: release.version,
             entry: release.entry.to_str().ok_or_else(|| invalid("Invalid component entrypoint"))?.to_owned(),
             generation,
-            launcher: None,
-            active_package: None,
+            termux: None,
         })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct TermuxLauncher {
+    shell: PathBuf,
+    loader: PathBuf,
+    library_dir: PathBuf,
+    audit: Option<PathBuf>,
+}
+
+impl TermuxLauncher {
+    pub(super) fn available(&self) -> bool {
+        self.loader.is_file() && self.audit.as_ref().is_none_or(|path| path.is_file())
+    }
+
+    fn script(&self, executable: &Path) -> String {
+        fn quote(value: &Path) -> String {
+            format!("'{}'", value.to_string_lossy().replace('\'', "'\\''"))
+        }
+        let audit = self.audit.as_ref().map(|path|
+            format!("export LD_AUDIT={}; ", quote(path))).unwrap_or_default();
+        format!("#!{}\nunset LD_PRELOAD LD_AUDIT; {audit}exec {} '--library-path' {} {} \"$@\"\n",
+            self.shell.display(), quote(&self.loader), quote(&self.library_dir), quote(executable))
     }
 }
 
@@ -351,18 +374,32 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
     }
 
     let versions = request.home.join(CLI_HOME).join(tool).join(version);
-    // Direct CLI entries can be resolved from the actual environment alias.
-    // Only Android-generated launchers need the caller's package hint.
-    let active_package = if request.launcher.is_some() {
-        request.active_package
-    } else {
-        let entry = Path::new(&request.entry);
-        request.home.join(".local/bin").join(tool).canonicalize().ok()
-            .and_then(|resolved| {
+    let entry = Path::new(&request.entry);
+    if let Some(platform) = &request.termux {
+        require_executable(&platform.shell)?;
+        let elf = super::extract::read_cli_elf(&source.join(entry))?;
+        let loader = super::extract::read_cli_elf(&platform.loader)?;
+        if loader.machine != elf.machine || loader.interpreter.is_some() {
+            return Err(invalid("Termux glibc loader ABI is incompatible"));
+        }
+    }
+    // Both direct binaries and generated launchers are resolved from the
+    // environment's actual alias, without a second Kotlin package lookup.
+    let active_package = request.home.join(".local/bin").join(tool).canonicalize().ok()
+        .and_then(|resolved| {
+            if let Some(platform) = &request.termux {
+                let package = resolved.parent()?.join("package");
+                if resolved.file_name()?.to_str()? != "launcher" ||
+                    require_executable(&resolved).is_err() ||
+                    fs::read_to_string(&resolved).ok()? != platform.script(&package.join(entry)) {
+                    return None;
+                }
+                Some(package)
+            } else {
                 let package = resolved.ancestors().nth(entry.components().count())?;
                 (package.join(entry) == resolved).then(|| package.to_path_buf())
-            })
-    };
+            }
+        });
     if let Some(active) = active_package {
         if active.file_name().and_then(|v| v.to_str()) == Some("package")
             && active.parent().and_then(Path::parent) == Some(versions.as_path())
@@ -391,9 +428,10 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
     let stage = tempfile::Builder::new().prefix(".cli-import-").tempdir_in(&versions)?;
     copy_package(&source, &stage.path().join("package"), &source)?;
     require_executable(&stage.path().join("package").join(&request.entry))?;
-    let relative_entry = if let Some(launcher) = request.launcher {
+    let relative_entry = if let Some(platform) = request.termux {
         let path = stage.path().join("launcher");
-        fs::write(&path, launcher)?;
+        let payload = versions.join(&request.generation).join("package").join(&request.entry);
+        fs::write(&path, platform.script(&payload))?;
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
         PathBuf::from("launcher")
     } else {
@@ -438,36 +476,35 @@ mod tests {
         fs::set_permissions(source.join("opencode"), fs::Permissions::from_mode(0o700))?;
         symlink("../opencode", source.join("helpers/cli"))?;
 
-        let request = |generation: &str, active_package| ImportRequest {
+        let request = |generation: &str| ImportRequest {
             home: home.clone(),
             target: "linux-arm64".into(),
             version: "1.2.3".into(),
             entry: "opencode".into(),
             generation: generation.into(),
-            launcher: None,
-            active_package,
+            termux: None,
         };
         let versions = home.join(CLI_HOME).join("opencode/1.2.3");
         let alias = home.join(".local/bin/opencode");
-        assert!(!import_cli(&store, "opencode", request("first", None))?.reused);
+        assert!(!import_cli(&store, "opencode", request("first"))?.reused);
         let first = versions.join("first/package");
         assert_eq!(alias.canonicalize()?, first.join("opencode"));
         // Rust discovers the active package without an Android-side lookup.
-        let reused = import_cli(&store, "opencode", request("second", None))?;
+        let reused = import_cli(&store, "opencode", request("second"))?;
         assert!(reused.reused);
         assert_eq!(reused.version, "1.2.3");
         assert_eq!(home.join(reused.payload), first.join("opencode"));
         assert!(!versions.join("second").exists());
 
         fs::write(first.join("opencode"), b"edited!")?;
-        assert!(!import_cli(&store, "opencode", request("second", Some(first.clone())))?.reused);
+        assert!(!import_cli(&store, "opencode", request("second"))?.reused);
         let second = versions.join("second/package");
         assert_eq!(alias.canonicalize()?, second.join("opencode"));
         assert_eq!(fs::read(first.join("opencode"))?, b"edited!");
         assert_eq!(fs::read(second.join("helpers/cli"))?, b"release");
 
         symlink(&home, source.join("invalid"))?;
-        assert!(import_cli(&store, "opencode", request("third", None)).is_err());
+        assert!(import_cli(&store, "opencode", request("third")).is_err());
         assert_eq!(alias.canonicalize()?, second.join("opencode"));
         assert!(!versions.join("third").exists());
         Ok(())
@@ -523,7 +560,7 @@ mod tests {
         fs::create_dir(&home)?;
         let request = || ImportRequest {
             home: home.clone(), target: "linux-arm64".into(), version: version.clone(),
-            entry: "bin/codex".into(), generation: "first".into(), launcher: None, active_package: None,
+            entry: "bin/codex".into(), generation: "first".into(), termux: None,
         };
         let release = store.root.join("codex/linux-arm64").join(&version);
         fs::write(release.join("codex-path/rg"), b"tampered")?;
@@ -588,8 +625,7 @@ mod tests {
             version: version.into(),
             entry: "opencode".into(),
             generation: generation.into(),
-            launcher: None,
-            active_package: None,
+            termux: None,
         };
         let alias = ".local/bin/opencode";
         assert!(!import_cli(&store, "opencode", request(&termux, "1.2.3", "first"))?.reused);
