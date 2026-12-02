@@ -158,7 +158,8 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
 @Composable
 fun CodexSettingsScreen(
     backend: CodexChatBackend,
-    page: CodexSettingsPage = CodexSettingsPage.ACCOUNT
+    page: CodexSettingsPage = CodexSettingsPage.ACCOUNT,
+    mcpThreadId: String? = null
 ) {
     if (page == CodexSettingsPage.SIWC) {
         SiwcAccountPage(onBack = {}, embedded = true)
@@ -173,7 +174,7 @@ fun CodexSettingsScreen(
         return
     }
     if (page == CodexSettingsPage.MCP) {
-        CodexMcpPage(backend)
+        CodexMcpPage(backend, mcpThreadId)
         return
     }
     if (page == CodexSettingsPage.PLUGINS) {

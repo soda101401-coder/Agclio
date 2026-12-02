@@ -2952,9 +2952,11 @@ class CodexChatBackend(
 
     private suspend fun mcpBinding(threadId: String?, expectedTarget: String): RustCodexRuntime.Binding? {
         check(threadId == null || threadId in created) { "请先连接 Codex 会话。" }
-        if (threadId == null) check(expectedTarget == mcpSettingsTarget()) { "MCP 设置环境已变化，请刷新。" }
+        if (threadId == null || AuthPreferences.isRemoteEndpoint() || expectedTarget.startsWith("remote:")) {
+            check(expectedTarget == mcpSettingsTarget()) { "MCP 设置环境已变化，请刷新。" }
+        }
         val binding = client.captureLocalBinding(threadId)
-        if (threadId == null) checkMcpSettingsBinding(binding, expectedTarget)
+        if (threadId == null || binding == null) checkMcpSettingsBinding(binding, expectedTarget)
         return binding
     }
 
@@ -3033,8 +3035,8 @@ class CodexChatBackend(
 
     suspend fun mcpServerNames(): Result<Set<String>> = configuredMcpServers().map { it.keys }
 
-    private suspend fun writeMcp(name: String, value: JsonElement, expectedTarget: String): Result<Unit> = runCatching {
-        val binding = mcpBinding(null, expectedTarget)
+    private suspend fun writeMcp(name: String, value: JsonElement, expectedTarget: String, threadId: String?): Result<Unit> = runCatching {
+        val binding = mcpBinding(threadId, expectedTarget)
         client.rpc("config/batchWrite", buildJsonObject {
             put("edits", JsonArray(listOf(buildJsonObject { put("keyPath", "mcp_servers.$name"); put("value", value); put("mergeStrategy", "replace") })))
             put("reloadUserConfig", true)
@@ -3045,25 +3047,25 @@ class CodexChatBackend(
 
     /** Adds (or replaces) a local MCP server (a command Codex starts) for every Codex chat. */
     suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>,
-        expectedTarget: String = mcpSettingsTarget()): Result<Unit> {
+        expectedTarget: String = mcpSettingsTarget(), threadId: String? = null): Result<Unit> {
         if (command.isEmpty()) return Result.failure(IllegalArgumentException("命令为空"))
         return writeMcp(name, buildJsonObject {
             put("command", command.first())
             if (command.size > 1) put("args", JsonArray(command.drop(1).map { JsonPrimitive(it) }))
             if (env.isNotEmpty()) put("env", JsonObject(env.mapValues { JsonPrimitive(it.value) }))
-        }, expectedTarget)
+        }, expectedTarget, threadId)
     }
 
     /** Adds (or replaces) a remote (HTTP) MCP server for every Codex chat. */
     suspend fun addRemoteMcp(name: String, url: String, headers: Map<String, String>,
-        expectedTarget: String = mcpSettingsTarget()): Result<Unit> =
+        expectedTarget: String = mcpSettingsTarget(), threadId: String? = null): Result<Unit> =
         writeMcp(name, buildJsonObject {
             put("url", url)
             if (headers.isNotEmpty()) put("http_headers", JsonObject(headers.mapValues { JsonPrimitive(it.value) }))
-        }, expectedTarget)
+        }, expectedTarget, threadId)
 
-    suspend fun removeMcp(name: String, expectedTarget: String = mcpSettingsTarget()): Result<Unit> =
-        writeMcp(name, JsonNull, expectedTarget)
+    suspend fun removeMcp(name: String, expectedTarget: String = mcpSettingsTarget(), threadId: String? = null): Result<Unit> =
+        writeMcp(name, JsonNull, expectedTarget, threadId)
 
     // ------------------------------------------------------------------ approvals & questions
 

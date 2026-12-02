@@ -105,7 +105,7 @@ private fun stringsOf(o: kotlinx.serialization.json.JsonObject?, key: String): M
  * Codex's own config (~/.codex/config.toml on the server), so the Codex CLI and the VSCode extension see them too.
  */
 @Composable
-fun CodexMcpPage(backend: CodexChatBackend) {
+fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
@@ -114,20 +114,20 @@ fun CodexMcpPage(backend: CodexChatBackend) {
     val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
     val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     val target = remember(runtime.id, remote, endpoint) { backend.mcpSettingsTarget() }
-    var servers by remember(target) { mutableStateOf<List<CodexChatBackend.McpServer>>(emptyList()) }
-    var loading by remember(target) { mutableStateOf(false) }
-    var error by remember(target) { mutableStateOf<String?>(null) }
-    var draft by remember(target) { mutableStateOf<McpDraft?>(null) }
+    var servers by remember(target, threadId) { mutableStateOf<List<CodexChatBackend.McpServer>>(emptyList()) }
+    var loading by remember(target, threadId) { mutableStateOf(false) }
+    var error by remember(target, threadId) { mutableStateOf<String?>(null) }
+    var draft by remember(target, threadId) { mutableStateOf<McpDraft?>(null) }
 
     suspend fun reload() {
         loading = true
-        backend.mcpList(expectedTarget = target).onSuccess { servers = it; error = null }.onFailure { servers = emptyList(); error = it.message }
+        backend.mcpList(threadId = threadId, expectedTarget = target).onSuccess { servers = it; error = null }.onFailure { servers = emptyList(); error = it.message }
         loading = false
     }
-    LaunchedEffect(target) { reload() }
+    LaunchedEffect(target, threadId) { reload() }
     // Completion is a native event; always query the actual auth/connection
     // state again rather than inferring success from opening a browser.
-    LaunchedEffect(backend, target) { backend.mcpAuthEvents.collect { reload() } }
+    LaunchedEffect(backend, target, threadId) { backend.mcpAuthEvents.collect { reload() } }
 
     val deviceId = remember(context) {
         runCatching { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty()
@@ -147,6 +147,9 @@ fun CodexMcpPage(backend: CodexChatBackend) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
+        val targetLabel = if (threadId != null && !remote) backend.nativeRuntimeId(threadId) ?: "会话所属环境" else target
+        Text(if (threadId != null) "会话所属 CLI · $targetLabel" else "当前设置环境 · $targetLabel",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         AgentMcpHeader(servers.size, loading, { scope.launch { reload() } }, { draft = McpDraft() })
         DsGroupedCard {
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
@@ -201,7 +204,7 @@ fun CodexMcpPage(backend: CodexChatBackend) {
                         tint = MaterialTheme.colorScheme.error,
                         onClick = {
                             scope.launch {
-                                backend.removeMcp(srv.name, expectedTarget = target)
+                                backend.removeMcp(srv.name, expectedTarget = target, threadId = threadId)
                                     .onSuccess { AppToastHelper.showToast("${srv.name} 已移除", ChatToastType.SUCCESS) }
                                     .onFailure { AppToastHelper.showToast("无法移除：${it.message}", ChatToastType.ERROR) }
                                 reload()
@@ -215,7 +218,7 @@ fun CodexMcpPage(backend: CodexChatBackend) {
                     DsSettingsRow(title = "授权", trailing = {
                         DsButton(text = "打开浏览器", kind = DsButtonKind.TEXT, onClick = {
                             scope.launch {
-                                backend.startMcpOAuth(srv.name, expectedTarget = target).onSuccess { url ->
+                                backend.startMcpOAuth(srv.name, threadId = threadId, expectedTarget = target).onSuccess { url ->
                                     runCatching {
                                         context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                                             android.net.Uri.parse(url)))
@@ -247,8 +250,8 @@ fun CodexMcpPage(backend: CodexChatBackend) {
     draft?.let { d ->
         AgentMcpServerEditor(d, serverHint = stringResource(R.string.codex_mcp_page_it_runs_on_the_server_in_codex), onDismiss = { draft = null }) { saved, done ->
             scope.launch {
-                val r = if (saved.remote) backend.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'), expectedTarget = target)
-                else backend.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='), expectedTarget = target)
+                val r = if (saved.remote) backend.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'), expectedTarget = target, threadId = threadId)
+                else backend.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='), expectedTarget = target, threadId = threadId)
                 r.onSuccess {
                     AppToastHelper.showToast("${saved.name.trim()} 已保存", ChatToastType.SUCCESS)
                     draft = null

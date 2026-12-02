@@ -201,7 +201,8 @@ fun SettingsDialog(
     onDismiss: () -> Unit,
     isActive: Boolean = true,
     agySettingsUseAcp: Boolean? = null,
-    onPredictiveDismiss: (() -> Unit)? = null
+    onPredictiveDismiss: (() -> Unit)? = null,
+    codexMcpThreadId: String? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val entrySection = when {
@@ -563,7 +564,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.CODEX_PAGE -> if (codex != null) {
-                            ai.antigem.ui.codex.CodexSettingsScreen(codex, codexPage)
+                            ai.antigem.ui.codex.CodexSettingsScreen(codex, codexPage, mcpThreadId = codexMcpThreadId)
                         }
 
                         SettingsSection.OPENCODE_PAGE -> if (openCode != null) {
