@@ -497,6 +497,24 @@ pub async fn tool_main(args: &[String]) -> i32 {
         return 2;
     }
     let tool = &args[1];
+    if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--capture-json=")) {
+        if server_managed || !is_cli_tool(tool) {
+            return 2;
+        }
+        return match serde_json::from_str::<import::CaptureRequest>(body)
+            .map_err(io::Error::other)
+            .and_then(|request| import::capture_cli(&make_store(&args[0]), tool, request))
+        {
+            Ok(version) => {
+                println!("{}", serde_json::json!({"version": version}));
+                0
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                1
+            }
+        };
+    }
     if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--import-json=")) {
         if server_managed || !is_cli_tool(tool) {
             return 2;
