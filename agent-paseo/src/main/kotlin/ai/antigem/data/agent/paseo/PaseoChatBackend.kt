@@ -553,11 +553,19 @@ class PaseoChatBackend(
         val server = client.serverId ?: return
         scope.launch {
             if (!client.connected || client.serverId != server) return@launch
-            runCatching { client.updateAgent(conv.id, settings = settings) }
-                .onSuccess {
-                    if (client.serverId == server) refreshTimeline(conv.id)
+            runCatching {
+                client.updateAgent(conv.id, settings = settings).forEach { response ->
+                    val payload = response.optJSONObject("payload") ?: response
+                    check(payload.optBoolean("accepted")) {
+                        payload.optString("error").takeUnless { it.isBlank() || it == "null" } ?: "Paseo 未接受设置修改"
+                    }
                 }
-                .onFailure { _error.value = it.message ?: "Paseo 会话设置修改失败" }
+                if (client.serverId == server) {
+                    val response = client.request("fetch_agent_request", JSONObject().put("agentId", conv.id))
+                    val agent = (response.optJSONObject("payload") ?: response).optJSONObject("agent")
+                    if (client.serverId == server && agent?.optString("id") == conv.id) applySnapshot(agent)
+                }
+            }.onFailure { _error.value = it.message ?: "Paseo 会话设置修改失败" }
         }
     }
 
