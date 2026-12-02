@@ -393,14 +393,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
-    fun prepareAgyConnection() {
+    fun prepareAgyConnection(selection: String = "") {
         val runtime = RuntimeEnvironments.current(app)
-        if (executionUnavailable(runtime) == null) warmAgyTransport(runtime, "")
+        if (executionUnavailable(runtime) == null) warmAgyTransport(runtime, selection)
     }
 
     private fun warmAgyTransport(runtime: RuntimeEnvironment, selection: String) {
         val key = agyTransportKey(runtime, selection)
-        if (agyTransports[key]?.client?.isOpen == true || agyAuthBusy(runtime.id)) return
+        if (agyAuthBusy(runtime.id)) return
+        if (agyTransports[key]?.client?.isOpen == true && mutableAgyAcpAccount.value?.runtimeId == runtime.id) return
         scope.launch {
             val lock = agyTransportLocks.getOrPut(key) { Mutex() }
             try {
@@ -1915,7 +1916,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 ))
             }
         }
-        open(id)
+        if (session.transcript.provider.id == "agy" && session.transcript.conversation.sessionId.isBlank()) {
+            warmAgyTransport(runtime, selection)
+        } else open(id)
         return null
     }
 
