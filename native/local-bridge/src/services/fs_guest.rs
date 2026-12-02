@@ -182,12 +182,14 @@ fn search(root:&Path,prefix:&Path,rel:&Path,q:&GuestQuery)->io::Result<Value>{
                 let Some(label)=name.to_str() else {continue};
                 if q.hidden!=Some(1)&&label.starts_with('.') {continue}
                 let next=dir.join(&name);
-                let Some(item)=node(&fd,&name,&prefix.join(&next)) else {continue};
-                if item.is_dir && next.components().count()<128 &&
-                    !matches!(label,".git"|".gradle"|"node_modules"|"target"|"build") {stack.push(next.clone());}
                 let matched=if needle.contains('/') {next.strip_prefix(rel).unwrap_or(&next).to_string_lossy().to_lowercase().contains(&needle)}
                     else {label.to_lowercase().contains(&needle)};
-                if matched&&(q.files!=Some(1)||!item.is_dir){items.push(item);}
+                let is_dir=entry.file_type().map(|kind|kind.is_dir()).unwrap_or(false);
+                if is_dir && next.components().count()<128 &&
+                    !matches!(label,".git"|".gradle"|"node_modules"|"target"|"build") {stack.push(next.clone());}
+                if matched&&(q.files!=Some(1)||!is_dir){
+                    if let Some(item)=node(&fd,&name,&prefix.join(&next)) {items.push(item);}
+                }
             }
         }
     }

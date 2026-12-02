@@ -271,6 +271,8 @@ fun FileExplorer(
     var listedConnection by remember { mutableStateOf<String?>(null) }
     var listedMarker by remember { mutableStateOf<String?>(null) }
     var searchGeneration by remember { mutableStateOf(0L) }
+    var listingJob by remember { mutableStateOf<Job?>(null) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     val history = remember { mutableStateListOf<String>() }
 
@@ -326,6 +328,19 @@ fun FileExplorer(
         return false
     }
 
+    suspend fun readListing(target: String, requestedSide: ExplorerSide, connection: String, marker: String?) =
+        kotlinx.coroutines.coroutineScope {
+            listingJob?.cancel()
+            val request = currentCoroutineContext()[Job]
+            listingJob = request
+            try {
+                if (requestedSide == ExplorerSide.BRIDGE) FileExplorerApi.listScoped(target, connection, marker)
+                else PhoneSource.list(target)
+            } finally {
+                if (listingJob === request) listingJob = null
+            }
+        }
+
     suspend fun load(target: String, pushFrom: String?): Boolean {
         if (inDialog && !allowHomeDestination && (target.startsWith("/@agclio-guest/") ||
                 ai.antigem.data.local.RustPublicServices.isReadOnlyTermuxPath(target))) {
@@ -340,8 +355,7 @@ fun FileExplorer(
         loading = true
         refreshing = false
         val res = try {
-            if (requestedSide == ExplorerSide.BRIDGE) FileExplorerApi.listScoped(target, requestedConnection, requestedMarker)
-            else PhoneSource.list(target)
+            readListing(target, requestedSide, requestedConnection, requestedMarker)
         } finally {
             if (generation == listingGeneration) loading = false
         }
@@ -383,16 +397,22 @@ fun FileExplorer(
         return res.isSuccess
     }
 
-    fun go(target: String) {
+    fun invalidateSearch() {
+        searchJob?.cancel()
+        searchJob = null
         searchGeneration++
         deepLoading = false
+    }
+
+    fun go(target: String) {
+        invalidateSearch()
         if (searching) { searching = false; query = ""; deepResults = null }
         scope.launch { load(target, pushFrom = if (loaded) path else null) }
     }
 
     fun reload(silent: Boolean = true) {
         scope.launch {
-            if (loading) return@launch
+            if (loading || listingJob?.isActive == true) return@launch
             val generation = ++listingGeneration
             val requestedSide = side
             val requestedPath = path
@@ -402,9 +422,7 @@ fun FileExplorer(
             if (!silent) refreshing = true
             val keep = selected.keys.toSet()
             try {
-                val result = if (requestedSide == ExplorerSide.BRIDGE)
-                    FileExplorerApi.listScoped(requestedPath, requestedConnection, requestedMarker)
-                else PhoneSource.list(requestedPath)
+                val result = readListing(requestedPath, requestedSide, requestedConnection, requestedMarker)
                 if (generation != listingGeneration || requestedSide != side || requestedPath != path) return@launch
                 if (requestedSide == ExplorerSide.BRIDGE && requestedConnection != ai.antigem.data.local.RustPublicServices.editorConnectionScope()) {
                     entries = emptyList()
@@ -437,8 +455,8 @@ fun FileExplorer(
 
     /** Shows [to] in [folder] (a fresh listing: selection, history and search start over). */
     fun show(to: ExplorerSide, folder: String) {
-        searchGeneration++
-        deepLoading = false
+        invalidateSearch()
+        listingJob?.cancel()
         listingGeneration++
         loading = false
         refreshing = false
@@ -496,8 +514,7 @@ fun FileExplorer(
 
     fun goBack(): Boolean {
         if (busy != null) return true
-        searchGeneration++
-        deepLoading = false
+        invalidateSearch()
         val prev = history.removeLastOrNull() ?: return false
         scope.launch { load(prev, pushFrom = null) }
         return true
@@ -786,7 +803,8 @@ fun FileExplorer(
 
     fun startDeepSearch() {
         if (!checkListing() || query.isBlank()) return
-        val generation = ++searchGeneration
+        invalidateSearch()
+        val generation = searchGeneration
         val directoryGeneration = listingGeneration
         val searchSide = side
         val directory = path
@@ -795,7 +813,7 @@ fun FileExplorer(
         val marker = listedMarker
         val hidden = settings.showHidden
         deepLoading = true
-        scope.launch {
+        searchJob = scope.launch {
             try {
                 val result = if (searchSide == ExplorerSide.BRIDGE)
                     FileExplorerApi.searchScoped(directory, needle, hidden, connection, marker)
@@ -816,10 +834,15 @@ fun FileExplorer(
     val shown = remember(entries, settings, pickingFolder) {
         arrange(entries, if (pickingFolder) settings.copy(foldersFirst = true) else settings)
     }
-    val visible: List<ExplorerEntry> = when {
-        searching && deep -> deepResults.orEmpty()
-        searching && query.isNotBlank() -> shown.filter { it.name.contains(query.trim(), ignoreCase = true) }
-        else -> shown
+    val visible: List<ExplorerEntry> = remember(searching, deep, deepResults, query, shown) {
+        when {
+            searching && deep -> deepResults.orEmpty()
+            searching && query.isNotBlank() -> {
+                val needle = query.trim()
+                shown.filter { it.name.contains(needle, ignoreCase = true) }
+            }
+            else -> shown
+        }
     }
     val cutPaths = if (ExplorerClipboard.move && ExplorerClipboard.side == side && ExplorerClipboard.isCurrent()) ExplorerClipboard.entries.map { it.path }.toSet() else emptySet()
     val crumbs = remember(path, home) { crumbsFor(path, home) }
@@ -885,11 +908,10 @@ fun FileExplorer(
                             query = query,
                             folderName = folderName,
                             deep = deep,
-                            onQuery = { query = it; searchGeneration++; deepLoading = false; if (deep) deepResults = null },
-                            onBack = { searchGeneration++; deepLoading = false; searching = false; query = ""; deepResults = null; deep = false },
+                            onQuery = { query = it; invalidateSearch(); if (deep) deepResults = null },
+                            onBack = { invalidateSearch(); searching = false; query = ""; deepResults = null; deep = false },
                             onDeep = { d ->
-                                searchGeneration++
-                                deepLoading = false
+                                invalidateSearch()
                                 deep = d
                                 deepResults = null
                                 if (d && query.isNotBlank()) startDeepSearch()

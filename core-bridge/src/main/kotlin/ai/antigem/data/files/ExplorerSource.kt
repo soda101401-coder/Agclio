@@ -148,7 +148,11 @@ object PhoneSource : ExplorerSource {
         runCatching { requirePhonePath(d) }.exceptionOrNull()?.let { return@withContext Result.failure(it) }
         if (!d.isDirectory) return@withContext Result.failure(Exception(if (d.exists()) "${d.name} 不是文件夹" else "${d.absolutePath} 不存在"))
         val files = d.listFiles() ?: return@withContext Result.failure(Exception(noAccess(d)))
-        Result.success(ExplorerListing(d.absolutePath, d.parent ?: "/", home, files.filter { runCatching { requirePhonePath(it) }.isSuccess }.map(::entryOf)))
+        val items = files.mapNotNull { file ->
+            coroutineContext.ensureActive()
+            if (runCatching { requirePhonePath(file) }.isSuccess) entryOf(file) else null
+        }
+        Result.success(ExplorerListing(d.absolutePath, d.parent ?: "/", home, items))
     }
 
     override suspend fun roots(): Pair<String, List<ExplorerRoot>> = withContext(Dispatchers.IO) {
@@ -180,6 +184,7 @@ object PhoneSource : ExplorerSource {
         var partial = false
         if (f.isDirectory) {
             for (c in f.walkTopDown().drop(1)) {
+                coroutineContext.ensureActive()
                 if (files + dirs > 20_000) { partial = true; break }
                 if (c.isDirectory) dirs++ else { files++; size += c.length() }
             }

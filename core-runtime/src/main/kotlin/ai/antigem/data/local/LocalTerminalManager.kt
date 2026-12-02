@@ -370,7 +370,8 @@ class LocalPtySession(
                     val wasAttached = hostAttached
                     executionId = observed.executionId ?: executionId
                     hostAttached = observed.phase == RuntimeHostPhase.RUNNING
-                    withContext(Dispatchers.Main.immediate) {
+                    if (gap || bytes.isNotEmpty() || wasAttached != hostAttached ||
+                        suppressHostReplies && next >= checkNotNull(replayUntil) || !observed.phase.active) withContext(Dispatchers.Main.immediate) {
                         if (gap) {
                             terminalSession.emulator?.reset()
                             historyMissing = true
@@ -397,7 +398,6 @@ class LocalPtySession(
                         queueHost(HostAction.Resize(ptyRows, ptyCols))
                     if (!observed.phase.active && next == end) break
                     // Server-side PTY_READ long-polls up to 1.5s and wakes immediately on output.
-                    if (next == end && !observed.phase.active) delay(20)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
                     hostAttached = false
@@ -617,12 +617,9 @@ class LocalPtySession(
 
     private val tmuxParser: TmuxControlParser = TmuxControlParser(
         onPaneOutput = { paneId, data ->
-            val preview =
-                String(data.take(60).toByteArray(), Charsets.ISO_8859_1).replace("\n", "\\n").replace("\r", "\\r")
-            Log.d(
-                TAG,
-                "[$id] onPaneOutput: paneId=$paneId (assigned=$assignedPaneId, histRestored=$isInitialHistoryRestored, bytes=${data.size}) -> \"$preview\""
-            )
+            if (Log.isLoggable(TAG, Log.DEBUG)) {
+                Log.d(TAG, "[$id] pane output: pane=$paneId bytes=${data.size}")
+            }
 
             val targetPane = assignedPaneId
             if (targetPane != null && paneId.trim() != targetPane.trim()) {
@@ -673,9 +670,7 @@ class LocalPtySession(
         onRawFallbackOutput = { data, offset, length ->
             if (!tmuxParser.isControlModeActive) {
                 val chunk = data.copyOfRange(offset, offset + length)
-                val preview =
-                    String(chunk.take(60).toByteArray(), Charsets.ISO_8859_1).replace("\n", "\\n").replace("\r", "\\r")
-                Log.d(TAG, "[$id] FALLBACK -> EMULATOR: len=${chunk.size} -> \"$preview\"")
+                if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "[$id] fallback output: bytes=${chunk.size}")
                 sessionScope.launch(Dispatchers.Main) {
                     terminalSession.emulator?.append(chunk, chunk.size)
                     notifyTextChanged()

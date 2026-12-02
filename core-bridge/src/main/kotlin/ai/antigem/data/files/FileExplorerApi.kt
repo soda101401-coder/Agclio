@@ -181,23 +181,35 @@ object FileExplorerApi {
         }
     }
 
-    private suspend fun get(path: String, c: OkHttpClient = client, scope: String? = null, marker: String? = null): Pair<Int, JSONObject?> = withContext(Dispatchers.IO) {
-        try {
-            c.newCall(Request.Builder().url("$base$path").apply {
+    private suspend fun get(path: String, c: OkHttpClient = client, scope: String? = null, marker: String? = null): Pair<Int, JSONObject?> =
+        suspendCancellableCoroutine { cont ->
+            val call = c.newCall(Request.Builder().url("$base$path").apply {
                 if (marker != null) header("X-Agclio-Home-Mutation", marker)
                 if (scope != null) tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
                     ai.antigem.data.local.RustPublicServices.EditorRequest(scope))
-            }.get().build()).execute().use { resp ->
-                val raw = resp.body?.string()
-                resp.code to (runCatching { JSONObject(raw ?: "") }.getOrNull() ?: JSONObject().put("error", errorOf(resp.code, raw)))
+            }.get().build())
+            fun failure(e: Exception): Pair<Int, JSONObject?> {
+                if (!call.isCanceled()) Log.w(TAG, "GET $path failed: ${e.message}")
+                return 0 to JSONObject().put("error", "IDE 桥接不可达。请确认它正在运行。")
             }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (e: Exception) {
-            Log.w(TAG, "GET $path failed: ${e.message}")
-            0 to JSONObject().put("error", "IDE 桥接不可达。请确认它正在运行。")
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (cont.isActive) cont.resume(failure(e))
+                }
+
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val result = try {
+                        response.use { resp ->
+                            val raw = resp.body?.string()
+                            resp.code to (runCatching { JSONObject(raw ?: "") }.getOrNull()
+                                ?: JSONObject().put("error", errorOf(resp.code, raw)))
+                        }
+                    } catch (e: Exception) { failure(e) }
+                    if (cont.isActive) cont.resume(result)
+                }
+            })
         }
-    }
 
     private fun JSONObject.err(code: Int) = optString("error").ifBlank { errorOf(code, null) }
 
@@ -224,7 +236,9 @@ object FileExplorerApi {
             return Result.failure(Exception(o?.err(code) ?: "无法打开文件夹"))
         }
         val arr = o.optJSONArray("items") ?: JSONArray()
-        val entries = (0 until arr.length()).map { parseEntry(arr.getJSONObject(it)) }
+        val entries = withContext(Dispatchers.Default) {
+            (0 until arr.length()).map { parseEntry(arr.getJSONObject(it)) }
+        }
         return Result.success(ExplorerListing(o.optString("currentPath"), o.optString("parentPath"), o.optString("homePath"), entries))
     }
 
@@ -385,7 +399,9 @@ object FileExplorerApi {
         val (code, o) = get("/api/fs/search?dir=${enc(dir)}&q=${enc(query)}&hidden=${if (includeHidden) 1 else 0}", transferClient, scope, marker)
         if (code != 200 || o == null || !o.optBoolean("success")) return Result.failure(Exception(o?.err(code) ?: "搜索失败"))
         val arr = o.optJSONArray("items") ?: JSONArray()
-        return Result.success((0 until arr.length()).map { parseEntry(arr.getJSONObject(it)) } to o.optBoolean("truncated"))
+        return withContext(Dispatchers.Default) {
+            Result.success((0 until arr.length()).map { parseEntry(arr.getJSONObject(it)) } to o.optBoolean("truncated"))
+        }
     }
 
     /**
