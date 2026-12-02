@@ -1972,14 +1972,14 @@ fun parseHexOrRgbColor(str: String): Color? {
 private val BR_REGEX = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
 
 // Recognize visible references without changing the original message or code blocks.
-private val WEB_LINK = Regex("""(?i)(?<![\w@])(?:https?://|www\.)[^\s<>"`\u3000，。；：！？、]+""")
-private val ARTIFACT_PATH = Regex("""(?<![\w:/@.-])(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*[\w.%~+@-]+\.(?:md|markdown|mdx|pdf|apk|apks|xapk|zip|tar|gz|7z|docx|xlsx|pptx|txt|log|json|jsonl|xml|yaml|yml|toml|ini|cfg|conf|properties|csv|kt|kts|rs|py|js|ts|tsx|html|css|java|sh|png|jpg|jpeg|webp|gif|svg|mp4|mp3|wav|diff|patch)(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)?(?![\w./-])""", RegexOption.IGNORE_CASE)
+internal val WEB_LINK = Regex("""(?i)(?<![\w@])(?:(?:https?://|www\.)[^\s<>"`\u3000，。；：！？、（）【】《》]+|(?:localhost|127\.0\.0\.1):\d{1,5}(?:[/?#][^\s<>"`\u3000，。；：！？、（）【】《》]*)?)(?![\w])""")
+internal val ARTIFACT_PATH = Regex("""(?<![\w:/@.-])(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*[\w.%~+@-]+\.(?:md|markdown|mdx|pdf|apk|apks|xapk|zip|tar|gz|7z|docx|xlsx|pptx|txt|log|json|jsonl|xml|yaml|yml|toml|ini|cfg|conf|properties|csv|kt|kts|rs|py|js|ts|tsx|html|css|java|sh|png|jpg|jpeg|webp|gif|svg|mp4|mp3|wav|diff|patch)(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)?(?![\w./-])""", RegexOption.IGNORE_CASE)
 
 internal fun trimBareWebLink(value: String): String {
     var end = value.length
     while (end > 0) {
         val last = value[end - 1]
-        if (last in ".,;:!?*_~" ||
+        if (last in ".,;:!?" ||
             (last == ')' && value.take(end).count { it == ')' } > value.take(end).count { it == '(' }) ||
             (last == ']' && value.take(end).count { it == ']' } > value.take(end).count { it == '[' })) end--
         else break
@@ -1988,7 +1988,12 @@ internal fun trimBareWebLink(value: String): String {
 }
 
 private fun AnnotatedString.Builder.appendWebLink(label: String, target: String) {
-    pushLink(LinkAnnotation.Url(url = if (target.startsWith("www.", true)) "https://$target" else target))
+    val url = when {
+        target.startsWith("www.", true) -> "https://$target"
+        target.startsWith("localhost:", true) || target.startsWith("127.0.0.1:") -> "http://$target"
+        else -> target
+    }
+    pushLink(LinkAnnotation.Url(url = url))
     pushStyle(SpanStyle(color = AppColors.info, textDecoration = TextDecoration.Underline))
     append(label)
     pop()
@@ -2001,6 +2006,7 @@ private val INLINE_MARKDOWN_PATTERN: Pattern = Pattern.compile(
     "(\\[(.*?)\\]\\(((?:https?|file|conversation)://[^\\s)]+|/[^\\s)]+|(?![A-Za-z][A-Za-z0-9+.\\-]*:)(?=[^\\s)]*[./])[A-Za-z0-9_.~\\-][^\\s)]*)\\))|" +       // 1: Markdown Link [text](url)
     "(<a\\s+href=[\"']((?:https?|file|conversation)://[^\"']+|/[^\"']+)[\"']\\s*>(.*?)</a>)|" + // 4: HTML Link
     "(file:///[a-zA-Z0-9_./\\-#]+)|" +                                                // 7: Bare file link
+    "(?:<(?i:${WEB_LINK.pattern})>)|" +
     "(?i:${WEB_LINK.pattern})|" +
     "(?i:${ARTIFACT_PATH.pattern})|" +
     "(conversation://[a-zA-Z0-9_./\\-#]+)|" +                                         // 8: Bare conversation link
@@ -2325,6 +2331,9 @@ private fun buildRichAnnotatedString(
                 builder.pop()
                 builder.pop()
             }
+        } else if (fullMatch.startsWith("<") && fullMatch.endsWith(">") && WEB_LINK.matches(fullMatch.substring(1, fullMatch.length - 1))) {
+            val target = fullMatch.substring(1, fullMatch.length - 1)
+            builder.appendWebLink(target, target)
         } else if (WEB_LINK.matches(fullMatch)) {
             val target = trimBareWebLink(fullMatch)
             builder.appendWebLink(target, target)
@@ -2355,8 +2364,6 @@ private fun buildRichAnnotatedString(
             builder.pop()
         } else if (fullMatch.startsWith("file:///", ignoreCase = true) || ARTIFACT_PATH.matches(fullMatch)) {
             // Bare file link
-            val cleanPath = fullMatch.removePrefix("file://").substringBefore("#")
-            val fileName = java.io.File(cleanPath).name.ifBlank { cleanPath }
             builder.pushLink(
                 LinkAnnotation.Clickable(
                     tag = fullMatch,
