@@ -115,8 +115,8 @@ internal data class ChatComposerUiState(
     val showModelQuota: Boolean = true,
     val showContextUsage: Boolean = true,
     val contextAtComposerTop: Boolean = false,
-    val draftAgent: AgentKind? = null,
-    val routedControls: ai.antigem.data.agent.AgentChatControls? = null
+    val draftAgent: AgentKind,
+    val routedControls: ai.antigem.data.agent.AgentChatControls?
 )
 
 @Stable
@@ -195,8 +195,7 @@ internal fun ChatComposerArea(
     }
 
     val currentConv = state.currentConv
-    val routedControls by viewModel.activeControls.collectAsState()
-    val activeControls = routedControls?.takeIf { it.conversationId == currentConv?.id }
+    val activeControls = state.routedControls?.takeIf { it.conversationId == currentConv?.id }
     val acpComposerFlow = remember(viewModel, currentConv?.id) {
         val id = currentConv?.id
         viewModel.activeAcp.map { session ->
@@ -211,7 +210,7 @@ internal fun ChatComposerArea(
     val acpQuestion = acpComposer?.first
     val isSiwc = currentConv?.siwcAccountId != null
     val hasBackendControls = isSiwc || activeControls != null || currentConv?.acpProvider != null
-    val draftAgent by viewModel.newChatAgent.collectAsState()
+    val draftAgent = state.draftAgent
     val chatControlQuota by viewModel.activeChatQuota.collectAsState()
     val messages = state.messages
     val attachments = state.attachments
