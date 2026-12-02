@@ -216,7 +216,7 @@ internal fun ChatModelSheetsHost(
         val paseoSelection = paseoConfig.selection
         PaseoModelSelectorSheet(
             providers = paseoProviders.filter { it.id == (currentConv?.paseoProvider ?: paseoSelection.provider) },
-            profiles = paseoProfiles.filter { currentConv?.id?.startsWith("paseo-draft:") == true && it.provider == (currentConv?.paseoProvider ?: paseoSelection.provider) && !it.model.isNullOrBlank() },
+            profiles = paseoProfiles.filter { currentConv?.id?.startsWith("paseo-draft:") == true && it.provider == (currentConv?.paseoProvider ?: paseoSelection.provider) },
             selection = paseoSelection,
             activeProviderId = currentConv?.paseoProvider ?: paseoSelection.provider,
             activeModelId = selectedModelId.takeIf(String::isNotBlank) ?: paseoSelection.model.takeIf { currentConv?.id?.startsWith("paseo-draft:") == true },
@@ -225,7 +225,9 @@ internal fun ChatModelSheetsHost(
                 paseoBackend.selectPaseoProvider(providerId, modelId)
             },
             onSelectProfile = { profile ->
-                paseoBackend.setDefaultPaseoSelection(profile.provider, profile.model, profile.id)
+                paseoBackend.setDefaultPaseoSelection(profile.provider,
+                    profile.model?.takeIf(String::isNotBlank) ?: selectedModelId.takeIf(String::isNotBlank)
+                        ?: paseoSelection.model.takeIf { paseoSelection.provider == profile.provider }, profile.id)
             },
             onRefreshProviders = { paseoBackend.refreshProviders() },
             onOpenSettings = onOpenPaseoSettings,

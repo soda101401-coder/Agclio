@@ -565,7 +565,7 @@ class PaseoChatBackend(
     fun setDefaultPaseoSelection(provider: String?, model: String?, profileId: String?) {
         val profile = profileId?.let { id -> _profiles.value.firstOrNull { it.id == id } }
         val defaultProvider = profile?.provider ?: provider?.takeIf(String::isNotBlank)
-        val defaultModel = profile?.model ?: model?.takeIf(String::isNotBlank)
+        val defaultModel = profile?.model?.takeIf(String::isNotBlank) ?: model?.takeIf(String::isNotBlank)
         persistSelection(
             selection.copy(
                 provider = defaultProvider,
@@ -579,7 +579,7 @@ class PaseoChatBackend(
         store.currentConversation.value?.takeIf { it.paseo && it.id.startsWith("paseo-draft:") }?.let { draft ->
             store.currentConversation.value = draft.copy(
                 paseoProvider = defaultProvider ?: draft.paseoProvider,
-                modelId = defaultModel ?: draft.modelId
+                modelId = defaultModel ?: draft.modelId.takeIf { defaultProvider == null || defaultProvider == draft.paseoProvider }.orEmpty()
             )
         }
     }

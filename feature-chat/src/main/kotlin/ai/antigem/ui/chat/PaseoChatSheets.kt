@@ -119,15 +119,18 @@ fun PaseoModelSelectorSheet(
             items(profiles.size, key = { index -> "profile:${profiles[index].id}" }) { index ->
                 val profile = profiles[index]
                 val provider = providers.firstOrNull { it.id == profile.provider }
-                val model = provider?.models?.firstOrNull { it.id == profile.model }
+                val explicitModel = profile.model?.takeIf(String::isNotBlank)
+                val modelId = explicitModel ?: activeModelId.takeIf { profile.provider == activeProviderId }
+                val model = provider?.models?.firstOrNull { it.id == modelId }
                 val unavailable = when {
                     provider?.available != true -> "Provider 暂不可用"
+                    explicitModel == null && model == null -> "请先选择此 Provider 的模型"
                     model == null -> "模型未在当前目录中返回"
                     else -> null
                 }
                 ai.antigem.ui.models.ModelChoiceRow(
                     title = profile.name,
-                    description = listOfNotNull(profile.provider, profile.model, unavailable).joinToString(" · "),
+                    description = listOfNotNull(profile.provider, explicitModel ?: "沿用当前模型", unavailable).joinToString(" · "),
                     index = index,
                     count = profiles.size,
                     selected = selection.profileId == profile.id,
