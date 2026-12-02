@@ -406,8 +406,7 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
     val effort = str("effortLevel")
     val thinking = (s["alwaysThinkingEnabled"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: true
     val style = str("outputStyle") ?: "default"
-    // no default in settings.json: new chats start in Auto
-    val mode = deps.config.defaultMode()?.takeIf { it != "bypassPermissions" } ?: "auto"
+    val mode = deps.config.defaultMode().orEmpty()
 
     Hint(stringResource(R.string.claude_settings_screen_these_apply_to_new_claude_chats_saved))
 
@@ -440,14 +439,21 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
         }
     }
 
-    SectionTitle(stringResource(R.string.claude_settings_screen_default_permission_mode))
-    val permissionModes = ai.antigem.ui.settings.rememberRustSettingsPermissionModes(
-        source = "claude",
-        fallbackModes = ClaudeChatBackend.PERMISSION_MODES.map { it.first },
-        currentMode = mode
-    )
-    AgentModeSetting(permissionModes, mode,
-        { permissionModeLabel(it) }, { permissionModeDescription(it) }, { deps.config.setDefaultMode(it) })
+    val defaultModelInfo = models.firstOrNull { it.value == model }
+    var permissionModes by remember(settings, model, defaultModelInfo) { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(settings, model, defaultModelInfo) {
+        permissionModes = if (settings == null) emptyList() else
+            ai.antigem.data.local.RustPermissionManager.catalog(
+                source = "claude",
+                claudeContext = org.json.JSONObject().put("currentMode", mode)
+                    .put("supportsAutoMode", defaultModelInfo?.supportsAutoMode == true)
+            )?.options.orEmpty().filter { it.supported }.map { it.id }
+    }
+    if (permissionModes.isNotEmpty()) {
+        SectionTitle(stringResource(R.string.claude_settings_screen_default_permission_mode))
+        AgentModeSetting(permissionModes, mode,
+            { permissionModeLabel(it) }, { permissionModeDescription(it) }, { deps.config.setDefaultMode(it) })
+    }
 
     if (styles.isNotEmpty()) {
         SettingsContentCard {
