@@ -1069,8 +1069,8 @@ object LocalServerManager {
                             ready = true
                         }
                         publishAgyHubPreview(AgyHubPreviewPhase.READY, initial, rpc)
-                    } else if (!ready) {
-                        val phase = if (android.os.SystemClock.elapsedRealtime() >= deadline)
+                    } else {
+                        val phase = if (ready || android.os.SystemClock.elapsedRealtime() >= deadline)
                             AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
                         publishAgyHubPreview(phase, initial, error = observedError)
                     }
