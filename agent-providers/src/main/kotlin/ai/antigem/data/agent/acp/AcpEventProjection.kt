@@ -33,6 +33,12 @@ internal fun stageAcpSetupUpdate(pending: List<JsonObject>, envelope: JsonObject
 internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: JsonObject,
     knownChild: (String) -> Boolean = { false }): ChatMessage {
     val type = event.text("sessionUpdate")
+    val delta = event.obj("content")?.text("text").orEmpty()
+    when (type) {
+        "agent_message_chunk", "agent_thought_chunk" -> if (delta.isEmpty()) return after
+        "tool_call", "tool_call_update", "plan" -> Unit
+        else -> return after
+    }
     val blocks = before.structuredBlocks.toMutableList()
     // Preserve old cached messages when an in-flight legacy transcript is upgraded.
     if (blocks.isEmpty()) {
@@ -61,22 +67,21 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
             else -> Unit
         }
     }
-    val delta = event.obj("content")?.text("text").orEmpty()
     when (type) {
-        "agent_message_chunk" -> if (delta.isNotEmpty()) {
+        "agent_message_chunk" -> {
             val last = blocks.lastOrNull()
             if (last is StructuredBlock.Text && last.isStreaming) {
-                put(last.copy(markdown = last.markdown + delta))
+                blocks[blocks.lastIndex] = last.copy(markdown = last.markdown + delta)
             } else {
                 closeNarration(false)
                 blocks += StructuredBlock.Text(key(), sequence = blocks.size, markdown = delta,
                     isStreaming = true, status = ExecutionState.RUNNING)
             }
         }
-        "agent_thought_chunk" -> if (delta.isNotEmpty()) {
+        "agent_thought_chunk" -> {
             val last = blocks.lastOrNull()
             if (last is StructuredBlock.Thinking && last.isStreaming) {
-                put(last.copy(text = last.text + delta))
+                blocks[blocks.lastIndex] = last.copy(text = last.text + delta)
             } else {
                 closeNarration(true)
                 blocks += StructuredBlock.Thinking(key(), sequence = blocks.size, text = delta,
@@ -147,7 +152,7 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
         }
         else -> return after
     }
-    return after.copy(structuredBlocks = blocks)
+    return if (after.structuredBlocks == blocks) after else after.copy(structuredBlocks = blocks)
 }
 
 /** A preparing request has no foreground assistant; native wake-ups still own their updates. */

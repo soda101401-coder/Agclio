@@ -313,8 +313,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             conversation?.agent == AgentKind.AGY) pending else emptyList()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val isStreaming = routed(agyBackend.isStreaming, claudeBackend.isStreaming, openCodeBackend.isStreaming, codexBackend.isStreaming, paseoBackend.isStreaming, siwc = siwcProvider.streaming, acpFallback = false, acp = { it.generating })
-    private val paseoContextState = combine(store.currentConversation, paseoBackend.usage) { conversation, usage ->
-        val value = conversation?.takeIf { it.paseo }?.id?.let(usage::get)
+    private val focusedPaseoUsage = combine(
+        store.currentConversation.map { it?.takeIf { conversation -> conversation.paseo }?.id }.distinctUntilChanged(),
+        paseoBackend.usage
+    ) { id, usage ->
+        id?.let { it to usage[it] }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val paseoContextState = focusedPaseoUsage.map { focused ->
+        val value = focused?.second
         fun metric(tokens: Long?): ai.antigem.domain.model.MetricValue<Int> =
             tokens?.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.let {
                 ai.antigem.domain.model.MetricValue.exact(it.toInt())
@@ -324,9 +331,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             maxContextTokens = metric(value?.contextMax)
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ai.antigem.domain.model.ContextWindowState.EMPTY)
-    val activeReportedUsage = combine(store.currentConversation, paseoBackend.usage) { conversation, usage ->
-        conversation?.takeIf { it.paseo }?.let { current ->
-            val value = usage[current.id]
+    val activeReportedUsage = focusedPaseoUsage.map { focused ->
+        focused?.let { (_, value) ->
             ai.antigem.domain.model.ReportedTokenUsage(value?.input, value?.output, value?.cacheRead)
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)

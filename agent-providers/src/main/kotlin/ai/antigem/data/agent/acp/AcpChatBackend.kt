@@ -2722,8 +2722,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (message.role != MessageRole.ASSISTANT || !message.isStreaming) return message
         val text = event.obj("content")?.str("text").orEmpty()
         val updated = when (event.str("sessionUpdate")) {
-            "agent_message_chunk" -> message.copy(content = message.content + text)
-            "agent_thought_chunk" -> message.copy(thoughtText = message.thoughtText.orEmpty() + text)
+            "agent_message_chunk" -> if (text.isEmpty()) message else message.copy(content = message.content + text)
+            "agent_thought_chunk" -> if (text.isEmpty()) message else message.copy(thoughtText = message.thoughtText.orEmpty() + text)
             "tool_call", "tool_call_update" -> {
                 val id = event.str("toolCallId") ?: return message
                 val old = message.toolCalls.find { it.id == id }
@@ -2770,7 +2770,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     inputRaw = input?.toString() ?: old?.inputRaw,
                     filePaths = locations ?: old?.filePaths.orEmpty(),
                     interactionType = "acp")
-                message.copy(toolCalls = if (old == null) message.toolCalls + tool
+                if (old == tool) message else message.copy(toolCalls = if (old == null) message.toolCalls + tool
                     else message.toolCalls.map { if (it.id == id) tool else it })
             }
             else -> message
@@ -2896,6 +2896,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         private fun JsonObject.obj(key: String) = get(key) as? JsonObject
         private fun JsonObject.int(key: String) = (get(key) as? JsonPrimitive)?.intOrNull ?: 0
         private fun <T> List<T>.replaceLast(transform: (T) -> T): List<T> =
-            if (isEmpty()) this else transform(last()).let { if (it === last()) this else dropLast(1) + it }
+            if (isEmpty()) this else transform(last()).let { next ->
+                if (next == last()) this else toMutableList().apply { this[lastIndex] = next }
+            }
     }
 }

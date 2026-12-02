@@ -8,12 +8,26 @@ import ai.antigem.domain.model.ToolCall
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AcpEventProjectionTest {
     private fun event(raw: String) = Json.parseToJsonElement(raw).jsonObject
     private fun message() = ChatMessage(conversationId = "session", role = MessageRole.ASSISTANT, content = "", isStreaming = true)
+
+    @Test
+    fun unrelatedEventsAndEmptyChunksRetainMessageIdentity() {
+        val before = message().copy(content = "unchanged")
+        assertSame(before, projectAcpBlocks(before, before,
+            event("""{"sessionUpdate":"usage_update","used":12}""")))
+        assertSame(before, projectAcpBlocks(before, before,
+            event("""{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":""}}""")))
+        val planned = projectAcpBlocks(before, before,
+            event("""{"sessionUpdate":"plan","entries":[{"content":"edit","status":"completed"}]}"""))
+        assertSame(planned, projectAcpBlocks(planned, planned,
+            event("""{"sessionUpdate":"plan","entries":[{"content":"edit","status":"completed"}]}""")))
+    }
 
     @Test
     fun textToolAndFinalTextPreserveNativeOrder() {
