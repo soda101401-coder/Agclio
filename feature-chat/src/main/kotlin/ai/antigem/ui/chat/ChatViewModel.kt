@@ -1019,7 +1019,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         }
         val origin = currentSendOrigin()
-        val pending = uploadJobs.values.toList()
+        val pending = origin.attachmentIds.mapNotNull(uploadJobs::get)
         if (pending.isEmpty() && !_isUploadingAttachment.value) {
             val result = sendNow(content, paseoTurnBehavior, origin)
             onOutcome?.invoke(result)
@@ -1027,7 +1027,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         viewModelScope.launch {
             _isUploadingAttachment.first { !it }
-            for (job in (pending + uploadJobs.values).distinct()) job.join()
+            for (job in (pending + origin.attachmentIds.mapNotNull(uploadJobs::get)).distinct()) job.join()
             val now = currentSendOrigin()
             if (nativeTerminalOpen || !origin.snapshot().matchesDestination(now.snapshot())) {
                 ai.antigem.ui.components.AppToastHelper.showToast(
