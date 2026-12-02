@@ -21,6 +21,12 @@ class LinuxGuestDnsFilesTest {
         assertNull(LinuxGuestDnsFiles.readPolicy(root) { error("must not read legacy preference") })
         LinuxGuestDnsFiles.writePolicy(root, "192.0.2.53")
         assertEquals("192.0.2.53", LinuxGuestDnsFiles.readPolicy(root) { "guest" })
+        assertFalse(LinuxGuestDnsFiles.androidTransportRequested(root))
+        LinuxGuestDnsFiles.writePolicy(root, "android")
+        assertTrue(LinuxGuestDnsFiles.androidTransportRequested(root))
+        assertEquals("android", LinuxGuestDnsFiles.readPolicy(root) { error("must not read legacy preference") })
+        LinuxGuestDnsFiles.writePolicy(root, null)
+        assertFalse(LinuxGuestDnsFiles.androidTransportRequested(root))
     }
 
     @Test fun managedResolverRefreshReopensNewFileByGuestPath() = withRoot { root ->
@@ -30,8 +36,20 @@ class LinuxGuestDnsFilesTest {
         assertEquals(LinuxGuestDnsFiles.Result.MANAGED, LinuxGuestDnsFiles.update(root, listOf("2001:db8::53")))
         assertFalse(resolver.readText().contains("192.0.2.53"))
         assertTrue(resolver.readText().contains("nameserver 2001:db8:"))
+        val before = resolver.readBytes()
         assertEquals(LinuxGuestDnsFiles.Result.MANAGED, LinuxGuestDnsFiles.update(root, emptyList()))
-        assertFalse(resolver.readText().contains("nameserver"))
+        assertArrayEquals(before, resolver.readBytes())
+        assertEquals(LinuxGuestDnsFiles.normalizeServers(listOf("2001:db8::53")), LinuxGuestDnsFiles.configuredServers(root))
+    }
+
+    @Test fun noResolverAddressesDoNotCreateEmptyFileOrBackup() = withRoot { root ->
+        val resolver = root.resolve("etc/resolv.conf")
+        assertEquals(LinuxGuestDnsFiles.Result.MANAGED, LinuxGuestDnsFiles.update(root, emptyList()))
+        assertFalse(resolver.exists())
+        assertFalse(LinuxGuestDnsFiles.hasBackup(root))
+        assertTrue(runCatching { LinuxGuestDnsFiles.takeover(root, emptyList()) }.isFailure)
+        assertFalse(resolver.exists())
+        assertFalse(LinuxGuestDnsFiles.hasBackup(root))
     }
 
     @Test fun modifiedManagedFileIsNeverOverwritten() = withRoot { root ->
