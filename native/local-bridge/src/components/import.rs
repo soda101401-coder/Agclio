@@ -91,21 +91,22 @@ impl ExistingCli {
         if query.version.as_ref().is_some_and(|version| self.version.as_ref() != Some(version)) {
             return false;
         }
+        let standalone = tool == "codex" && self.path.parent().and_then(Path::file_name).is_some_and(|name| name == "bin")
+            && self.path.ancestors().any(|parent| parent.ends_with(".codex/packages/standalone") || parent.ends_with(CLI_HOME));
         let elf = match super::extract::read_cli_elf(&self.path) {
             Ok(elf) => elf,
             Err(_) => {
                 // User-installed CLI scripts are valid external entries, but
                 // an unreadable or incompatible ELF is not a shell script.
                 let mut magic = [0u8; 2];
-                return File::open(&self.path).and_then(|mut file| file.read_exact(&mut magic)).is_ok()
+                return !standalone && File::open(&self.path).and_then(|mut file| file.read_exact(&mut magic)).is_ok()
                     && magic == *b"#!";
             }
         };
         if !elf.compatible(&query.abi, &query.libc, query.allow_glibc_loader && loader_available) {
             return false;
         }
-        if tool == "codex" && self.path.parent().and_then(Path::file_name).is_some_and(|name| name == "bin")
-            && (self.path.ancestors().any(|parent| parent.ends_with(".codex/packages/standalone") || parent.ends_with(CLI_HOME))) {
+        if standalone {
             let Some(package) = self.path.parent().and_then(Path::parent) else { return false; };
             return super::sources::require_codex_package(package, None, elf.codex_target()).is_ok();
         }
@@ -313,8 +314,8 @@ fn retained_import(store: &Store, tool: &str, executable: &Path) -> Option<Strin
         if !target.file_type().is_ok_and(|kind| kind.is_dir()) { continue; }
         let release = target.path().join(version);
         if canonical_directory(&release).is_err()
-            || super::store::checked_marker(&release).is_err()
-            || require_executable(&release.join(&entry)).is_err() {
+            || !super::store::inspect_cli_release(&release, tool, version)
+                .is_some_and(|(selected, _)| selected == entry) {
             continue;
         }
         if identical_package(&release, package).unwrap_or(false) {
