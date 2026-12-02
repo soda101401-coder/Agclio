@@ -107,7 +107,8 @@ class RustAcpSocket private constructor(
     }
 
     companion object {
-        suspend fun open(context: Context, runtime: RuntimeEnvironment, request: RuntimeLaunchRequest): RustAcpSocket =
+        suspend fun open(context: Context, runtime: RuntimeEnvironment, request: RuntimeLaunchRequest,
+            accountAction: String? = null): RustAcpSocket =
             withContext(Dispatchers.IO) {
                 val host = LocalServerManager.ensureRustHost(context)
                 check("acp-stdio-host-v1" in host.capabilities) { "Rust Host 不支持 ACP 标准输入输出。" }
@@ -120,6 +121,7 @@ class RustAcpSocket private constructor(
                         .put("env", JSONObject(plan.environment.associate {
                             it.substringBefore('=') to it.substringAfter('=')
                         }))
+                    if (accountAction != null) launch.put("account_action", accountAction)
                     RustAcpSocket(host, ticket, launch.toString()).also { it.connect() }
                 } catch (failure: Exception) {
                     ticket.close()
