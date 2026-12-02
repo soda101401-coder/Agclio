@@ -348,7 +348,6 @@ dependencies {
   implementation("io.coil-kt:coil-svg:2.7.0")
 
   // Native Android JLaTeXMath / LaTeX Renderer (Pure Android Canvas, Zero WebViews)
-  implementation("io.noties.markwon:ext-latex:4.6.2")
   implementation("ru.noties:jlatexmath-android:0.2.0")
 
   // Pure Java/Kotlin SSH Client (Persistent Termux SSH connection pool)
