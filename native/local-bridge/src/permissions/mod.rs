@@ -332,6 +332,20 @@ mod tests {
     }
 
     #[test]
+    fn codex_inherit_never_overrides_native_permissions() {
+        for for_turn in [false, true] {
+            let result = codex::build_params(
+                "inherit", for_turn, Some("o3"), Some("high"), true, None, &[],
+            ).unwrap();
+            assert_eq!(result["params"], json!({}));
+            if for_turn {
+                assert_eq!(result["collaborationMode"]["mode"], "plan");
+                assert_eq!(result["collaborationMode"]["settings"]["reasoning_effort"], "high");
+            }
+        }
+    }
+
+    #[test]
     fn codex_params_and_effective_parsing_match_protocol() {
         let native_turn = codex::build_params(
             "native::workspace",
