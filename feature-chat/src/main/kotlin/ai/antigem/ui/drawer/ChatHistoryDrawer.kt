@@ -862,7 +862,7 @@ fun ChatHistoryDrawer(
                                         imageVector = when (groupName) {
                                             PINNED_GROUP -> DsRoundedIcons.Pin
                                             NO_WORKSPACE_GROUP -> DsRoundedIcons.FolderOff
-                                            else -> if (isOpenGroup) DsRoundedIcons.FolderOpen else DsRoundedIcons.Folder
+                                            else -> DsRoundedIcons.FolderOpen
                                         },
                                         contentDescription = null,
                                         tint = colors.onSurfaceVariant,
