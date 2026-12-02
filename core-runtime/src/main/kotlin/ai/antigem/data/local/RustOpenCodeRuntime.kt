@@ -68,6 +68,8 @@ object RustOpenCodeRuntime {
         val terminal: TerminalTarget, val serverVersion: String, val ownerRecord: String? = null) {
         val host get() = connection.host
         @Volatile var retiring = false
+        @Volatile var lastHealthCheck = SystemClock.elapsedRealtime()
+        @Volatile var reportedVersion: String? = serverVersion
     }
     private val bindings = java.util.concurrent.ConcurrentHashMap<String, Binding>()
     private val _bindingRevision = MutableStateFlow(0L)
@@ -336,8 +338,16 @@ object RustOpenCodeRuntime {
             val version = if (binding != null) binding.componentVersion else componentVersion(context, runtime)
             val binary = binding?.executable ?: resolve(runtime)
             val running = binding != null
-            val reported = if (binding != null) probeVersion(binding.terminal.serverUrl,
-                checkNotNull(binding.terminal.environment["OPENCODE_PASSWORD"])) else null
+            val reported = binding?.let {
+                synchronized(it) {
+                    if (SystemClock.elapsedRealtime() - it.lastHealthCheck >= 3_000) {
+                        it.reportedVersion = probeVersion(it.terminal.serverUrl,
+                            checkNotNull(it.terminal.environment["OPENCODE_PASSWORD"]))
+                        it.lastHealthCheck = SystemClock.elapsedRealtime()
+                    }
+                    it.reportedVersion
+                }
+            }
             val healthy = running && reported != null && reported == binding?.serverVersion
             Status(binary != null, healthy, binary,
                 reported ?: version.takeIf {

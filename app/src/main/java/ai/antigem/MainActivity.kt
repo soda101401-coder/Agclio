@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
         // ExplorerPrefs initializes on demand in FileExplorer.
         // temporary video / attachment / share copies left from earlier runs
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            runStartupStep("CacheJanitor") { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext, force = true) }
+            runStartupStep("CacheJanitor") { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext, force = false) }
         }
         runStartupStep("resetTerminalLauncherOnce") { resetTerminalLauncherOnce() }
         runStartupStep("AndroidLocalBridgeServer") { ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this) }

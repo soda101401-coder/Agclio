@@ -652,9 +652,7 @@ class OpenCodeChatBackend(
                     for (scope in desired) {
                         if (jobs.keys.none { client.sameServer(it, scope) }) {
                             jobs[scope] = launch { followEvents(scope) }
-                            if (scope.native) launch {
-                                sessionRefreshLock.withLock { refreshSessions(scope) }
-                            }
+
                         }
                     }
                 }
@@ -674,10 +672,8 @@ class OpenCodeChatBackend(
         client.events(
                 onConnected = { scope ->
                     withContext(worker) {
-                        if (!ownsFocusedSession(scope)) {
-                            scheduleRefresh()
-                            return@withContext
-                        }
+                        scheduleHistoryRefresh(scope)
+                        if (!ownsFocusedSession(scope)) return@withContext
                         connected = true
                         _mcpRevision.value += 1
                         _nativePluginRevision.value += 1
@@ -690,7 +686,7 @@ class OpenCodeChatBackend(
                                 refreshSlashCommands()
                             }
                         }
-                        resync()
+                        attachedId?.takeIf { it in created }?.let { reload(it, scope) }
                     }
                 },
                 onDisconnected = { e ->
@@ -726,6 +722,11 @@ class OpenCodeChatBackend(
         loopJob?.cancel(); loopJob = null
         eventsJob?.cancel(); eventsJob = null
         refreshJob?.cancel(); refreshJob = null
+        backendScope.launch(worker) {
+            historyJobs.values.toList().forEach { it.cancel() }
+            historyJobs.clear()
+            historyDirty.clear()
+        }
         emitJob?.cancel(); emitJob = null
         watchdogJob?.cancel(); watchdogJob = null
         connected = false
@@ -780,7 +781,7 @@ class OpenCodeChatBackend(
         else backendScope.launch {
             val selected = ai.antigem.data.local.RuntimeEnvironments.current(application).id
             client.activeLocations().firstOrNull { it.runtimeId == selected }?.let { scope ->
-                sessionRefreshLock.withLock { refreshSessions(scope) }
+                refreshSessions(scope)
             }
         }
     }
@@ -1128,14 +1129,23 @@ class OpenCodeChatBackend(
         }
     }
 
-    private val sessionRefreshLock = Mutex()
+    private val historyLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
     private val sessionListScopes = mutableMapOf<String?, OpenCodeBridgeClient.McpLocation>()
+    private fun historyKey(scope: OpenCodeBridgeClient.McpLocation) =
+        scope.runtimeId ?: "remote:" + AuthPreferences.currentBridgeHttpUrl
 
-    suspend fun refreshSessions() = sessionRefreshLock.withLock {
-        for (scope in client.activeLocations()) refreshSessions(scope)
+    suspend fun refreshSessions() = kotlinx.coroutines.coroutineScope {
+        client.activeLocations().forEach { scope -> launch { refreshSessions(scope) } }
+        Unit
     }
 
-    private suspend fun refreshSessions(scope: OpenCodeBridgeClient.McpLocation) {
+    private suspend fun refreshSessions(scope: OpenCodeBridgeClient.McpLocation) =
+        historyLocks.computeIfAbsent(historyKey(scope)) { Mutex() }.withLock {
+            try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return@withLock }
+            readSessions(scope)
+        }
+
+    private suspend fun readSessions(scope: OpenCodeBridgeClient.McpLocation) {
         // One unfiltered cursor walk includes both root and child sessions.
         // Never infer children from titles or discard older ones on a partial page.
         val snapshot = client.readCursorPages("/session?limit=200&order=desc", scope, 20).getOrElse { return }
@@ -2258,9 +2268,9 @@ class OpenCodeChatBackend(
             "plugin.updated" -> { _nativePluginRevision.value += 1; return }
             "config.updated" -> { refreshConfig(); return }
             "skill.updated", "command.updated" -> refreshSlashCommands()
-            "session.created", "session.deleted", "session.forked", "session.archived", "session.unarchived" -> scheduleRefresh()
+            "session.created", "session.deleted", "session.forked", "session.archived", "session.unarchived" -> scheduleHistoryRefresh(scope)
             "session.moved" -> {
-                scheduleRefresh()
+                scheduleHistoryRefresh(scope)
                 if (sid != null && sid == attachedId) backendScope.launch(worker) { if (attachedId == sid) reload(sid) }
             }
             "session.execution.started", "session.retry.scheduled" -> sid?.let {
@@ -2311,7 +2321,7 @@ class OpenCodeChatBackend(
                 backendScope.launch(worker) {
                     delay(400)
                     if (attachedId == id && !transcript.isTurnActive) reload(id)
-                    scheduleRefresh()
+                    scheduleHistoryRefresh(scope)
                 }
                 return
             }
@@ -2322,6 +2332,30 @@ class OpenCodeChatBackend(
             "session.agent.selected" -> d.str("agent")?.let { _agent.value = it }
         }
         if (changed) emitSoon()
+    }
+
+    private val historyJobs = mutableMapOf<String, Job>()
+    private val historyDirty = mutableSetOf<String>()
+
+    private fun scheduleHistoryRefresh(scope: OpenCodeBridgeClient.McpLocation) {
+        // Run scheduler bookkeeping on the existing serialized event worker.
+        backendScope.launch(worker) {
+            val key = historyKey(scope)
+            historyDirty.add(key)
+            if (historyJobs[key]?.isActive == true) return@launch
+            historyJobs[key] = launch {
+                try {
+                    do {
+                        delay(700)
+                        historyDirty.remove(key)
+                        refreshSessions(scope)
+                    } while (key in historyDirty)
+                } finally {
+                    historyJobs.remove(key)
+                    historyDirty.remove(key)
+                }
+            }
+        }
     }
 
     private fun scheduleRefresh() {

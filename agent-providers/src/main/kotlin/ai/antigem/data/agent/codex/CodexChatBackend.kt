@@ -350,7 +350,7 @@ class CodexChatBackend(
                         val stream = EventStream(binding)
                         eventStreams[binding] = stream
                         jobs[binding] = launch { followEvents(stream) }
-                        if (binding != null) launch { refreshThreads(binding) }
+
                     }
                 }
             }
@@ -389,6 +389,11 @@ class CodexChatBackend(
         eventsJob?.cancel(); eventsJob = null
         refreshJob?.cancel(); refreshJob = null
         emitJob?.cancel(); emitJob = null
+        backendScope.launch(worker) {
+            historyJobs.values.toList().forEach { it.cancel() }
+            historyJobs.clear()
+            historyDirty.clear()
+        }
         detach()
         _conversations.value = emptyList()
         _login.value = null
@@ -831,12 +836,28 @@ class CodexChatBackend(
         }
     }
 
-    suspend fun refreshThreads() {
+    private val historyLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    private fun historyKey(binding: RustCodexRuntime.Binding?) =
+        binding?.runtime?.id ?: "remote:" + AuthPreferences.currentBridgeHttpUrl
+
+    suspend fun refreshThreads() = kotlinx.coroutines.coroutineScope {
         val bindings = if (client.usesRustRuntime()) RustCodexRuntime.activeBindings(application) else listOf(null)
-        for (binding in bindings) refreshThreads(binding)
+        bindings.forEach { binding -> launch { refreshThreads(binding) } }
+        Unit
     }
 
     private suspend fun refreshThreads(binding: RustCodexRuntime.Binding?) {
+        val lock = historyLocks.computeIfAbsent(historyKey(binding)) { kotlinx.coroutines.sync.Mutex() }
+        lock.lock()
+        try {
+            if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return
+            readThreads(binding)
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private suspend fun readThreads(binding: RustCodexRuntime.Binding?) {
         val base = listOf("cli", "vscode", "exec", "appServer")
         // subAgentThreadSpawn: agents a chat spawned, nested under it in the sidebar (review / compact threads stay out).
         // A Codex that does not know that kind yet gets the old list.
@@ -864,7 +885,13 @@ class CodexChatBackend(
             running.removeAll { it !in active && it in listedIds }
             running.addAll(active.intersect(listedIds))
             localConversations.keys.removeAll(listedIds)
-            publishConversations(lastServerList.filterNot { threadOnBinding(it.id, binding) } + scoped)
+            val normalComplete = res.obj().str("nextCursor").isNullOrBlank()
+            val archiveComplete = archived != null && archived.obj().str("nextCursor").isNullOrBlank()
+            val retained = lastServerList.filter { old ->
+                old.id !in listedIds && (!threadOnBinding(old.id, binding) ||
+                    if (old.archived) !archiveComplete else !normalComplete)
+            }
+            publishConversations(retained + scoped)
         }
     }
 
@@ -3190,7 +3217,7 @@ class CodexChatBackend(
                                 publishConversations()
                                 resync(binding)
                             }
-                            scheduleRefresh()
+                            scheduleHistoryRefresh(binding)
                         }
                         if (controlsDefault(binding) && _state.value != CodexState.READY) backendScope.launch { refreshStatus() }
                     }
@@ -3269,7 +3296,7 @@ class CodexChatBackend(
                     emitSoon()
                 }
             }
-            "thread/started", "thread/archived", "thread/unarchived", "thread/deleted" -> scheduleRefresh()
+            "thread/started", "thread/archived", "thread/unarchived", "thread/deleted" -> scheduleHistoryRefresh(binding)
             "skills/changed" -> if (controlsDefault(binding)) refreshSkills(force = false)
             "thread/goal/updated" -> if (tid != null) parseGoal(p.o("goal"))?.let { publishGoal(tid, it) }
             "thread/goal/cleared" -> if (tid != null) publishGoal(tid, null)
@@ -3325,7 +3352,7 @@ class CodexChatBackend(
             backendScope.launch(worker) {
                 delay(500)
                 if (attachedId == id && !transcript.isTurnActive) reload(id)
-                scheduleRefresh()
+                scheduleHistoryRefresh(binding)
             }
             return
         }
@@ -3434,13 +3461,37 @@ class CodexChatBackend(
 
     /** Everything that may have been missed while the event stream was down (on [worker]). */
     private suspend fun resync(binding: RustCodexRuntime.Binding?) {
-        scheduleRefresh()
+        scheduleHistoryRefresh(binding)
         val id = attachedId?.takeIf { threadOnBinding(it, binding) } ?: return
         _effectivePermission.value = null
         scopedNativePermission = null
         nativeChildParents.clear()
         invalidateNativeChildren(wantedId)
         if (id in created) reload(id)
+    }
+
+    private val historyJobs = mutableMapOf<String, Job>()
+    private val historyDirty = mutableSetOf<String>()
+
+    private fun scheduleHistoryRefresh(binding: RustCodexRuntime.Binding?) {
+        // Run scheduler bookkeeping on the existing serialized event worker.
+        backendScope.launch(worker) {
+            val key = historyKey(binding)
+            historyDirty.add(key)
+            if (historyJobs[key]?.isActive == true) return@launch
+            historyJobs[key] = launch {
+                try {
+                    do {
+                        delay(700)
+                        historyDirty.remove(key)
+                        refreshThreads(binding)
+                    } while (key in historyDirty)
+                } finally {
+                    historyJobs.remove(key)
+                    historyDirty.remove(key)
+                }
+            }
+        }
     }
 
     private fun scheduleRefresh() {

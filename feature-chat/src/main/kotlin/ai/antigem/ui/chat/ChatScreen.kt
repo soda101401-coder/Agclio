@@ -190,14 +190,24 @@ fun ChatScreen(
     var scopedOpenCodeState by remember(currentConv?.id) {
         mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeState?>(null)
     }
-    LaunchedEffect(isVisible, currentConv?.id, isCodexChat, isOpenCodeChat) {
+    LaunchedEffect(isVisible, currentConv?.id, isCodexChat, isOpenCodeChat, lifecycleOwner) {
         if (!isVisible) return@LaunchedEffect
         val id = currentConv?.id ?: return@LaunchedEffect
         if (!isCodexChat && !isOpenCodeChat) return@LaunchedEffect
-        while (true) {
-            if (isCodexChat) codexBackend.refreshFocusedNativeAccount(id)
-            if (isOpenCodeChat) scopedOpenCodeState = openCodeBackend.nativeSessionState(id)
-            delay(5_000)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Native binding transitions are already published by the runtime.
+            // Account/health reads remain a recovery fallback, only on screen.
+            if (isCodexChat) launch {
+                while (true) {
+                    codexBackend.refreshFocusedNativeAccount(id)
+                    delay(30_000)
+                }
+            }
+            if (isOpenCodeChat) launch {
+                ai.antigem.data.local.RustOpenCodeRuntime.bindingRevision.collect {
+                    scopedOpenCodeState = openCodeBackend.nativeSessionState(id)
+                }
+            }
         }
     }
     var openCodexSettings by remember { mutableStateOf(false) }
@@ -934,11 +944,6 @@ fun ChatScreen(
     }
     // Fresh LazyListState per conversation — restores saved position if returning, or initializes directly at bottom
     val convKey = currentConv?.id ?: "empty"
-    DisposableEffect(convKey) {
-        onDispose {
-            if (convKey != "empty") ChatFeedCache.evictConversation(convKey)
-        }
-    }
     val defaultFoldMinimum by viewModel.authPreferences.completedToolFoldMinimum.collectAsState(initial = 0)
     val shouldFoldTools = chatDisplayPolicy.mode != ai.antigem.domain.model.ChatDisplayMode.DETAILED
     val foldMinimum = defaultFoldMinimum.takeIf { it >= 2 } ?: 1
@@ -1143,7 +1148,7 @@ fun ChatScreen(
     val isDarkTheme = ai.antigem.theme.isAppInDarkTheme()
 
     // Background prewarm to ensure zero UI-thread lag during scroll (recent window of 12 messages)
-    LaunchedEffect(messages.size, isDarkTheme) {
+    LaunchedEffect(convKey, messages.size, isDarkTheme) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             ChatFeedCache.prewarm(messages, windowSize = 12, isDark = isDarkTheme)
         }

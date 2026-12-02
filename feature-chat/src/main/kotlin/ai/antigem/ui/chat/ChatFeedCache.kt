@@ -286,7 +286,18 @@ object ChatFeedCache {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<ChatFeedItem>>?): Boolean =
             size > MAX_CACHE_ENTRIES
     }
-    private val keysByConversation = HashMap<String, MutableSet<String>>()
+    private val proseCache = object : LinkedHashMap<String, List<MarkdownBlock>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<MarkdownBlock>>?): Boolean =
+            size > 120
+    }
+
+    private fun parseProse(markdown: String): List<MarkdownBlock> {
+        synchronized(lock) { proseCache[markdown]?.let { return it } }
+        val parsed = parseMarkdownBlocks(markdown, emptyList())
+        // Avoid retaining several large revisions of one growing stream.
+        if (markdown.length <= 32_768) synchronized(lock) { proseCache[markdown] = parsed }
+        return parsed
+    }
 
     fun getOrParse(msg: ChatMessage): List<ChatFeedItem> {
         val cacheKey = buildCacheKey(msg)
@@ -298,9 +309,7 @@ object ChatFeedCache {
 
         synchronized(lock) {
             lruCache[cacheKey] = msgItems
-            if (msg.conversationId.isNotBlank()) {
-                keysByConversation.getOrPut(msg.conversationId) { HashSet() }.add(cacheKey)
-            }
+
         }
         return msgItems
     }
@@ -369,7 +378,7 @@ object ChatFeedCache {
                 is StructuredBlock.Text -> {
                     val md = sb.markdown
                     if (md.isNotBlank()) {
-                        val parsed = parseMarkdownBlocks(md, emptyList())
+                        val parsed = parseProse(md)
                         for (i in parsed.indices) {
                             out.add(
                                 ChatFeedItem.AssistantBlock(
@@ -619,14 +628,14 @@ object ChatFeedCache {
     fun evictConversation(conversationId: String) {
         if (conversationId.isBlank()) return
         synchronized(lock) {
-            keysByConversation.remove(conversationId)?.forEach { lruCache.remove(it) }
+            lruCache.keys.removeAll { it.startsWith("$conversationId|") }
         }
     }
 
     fun clear() {
         synchronized(lock) {
             lruCache.clear()
-            keysByConversation.clear()
+            proseCache.clear()
         }
     }
 
