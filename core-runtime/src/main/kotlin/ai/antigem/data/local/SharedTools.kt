@@ -962,7 +962,8 @@ object SharedTools {
                         !line.startsWith("AGCLIO_CLI_DEPLOYMENT ") -> onOutput(line)
                     }
                 })
-            check(result.exitCode == 0) { result.output.takeLast(2048).ifBlank { "CLI 安装失败" } }
+            if (result.exitCode != 0) throw ComponentTasks.CommandFailed(result.exitCode,
+                result.output.takeLast(2048).ifBlank { "CLI 安装失败 (exit ${result.exitCode})" })
             val payload = checkNotNull(result.output.lineSequence().lastOrNull {
                 it.startsWith("AGCLIO_CLI_DEPLOYMENT ")
             }?.substringAfter(' ')) { "CLI 未返回安装结果" }
