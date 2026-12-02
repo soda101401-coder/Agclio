@@ -245,10 +245,16 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
             return runCatching {
                 val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
                 val proxy = cm?.defaultProxy ?: return emptyMap()
-                if (proxy.pacFileUrl != null && proxy.pacFileUrl != android.net.Uri.EMPTY) return emptyMap()
-                directEnvironment(proxy.host.orEmpty(), proxy.port, proxy.exclusionList.toList(), overrides)
+                val pac = proxy.pacFileUrl != null && proxy.pacFileUrl != android.net.Uri.EMPTY
+                // Android publishes its loopback PAC interpreter's port once ready.
+                // Reuse it rather than downloading/evaluating PAC or guessing a port.
+                if (pac) pacEnvironment(proxy.port, overrides)
+                else directEnvironment(proxy.host.orEmpty(), proxy.port, proxy.exclusionList.toList(), overrides)
             }.getOrDefault(emptyMap())
         }
+
+        internal fun pacEnvironment(port: Int, overrides: Map<String, String>): Map<String, String> =
+            directEnvironment("localhost", port, emptyList(), overrides)
 
         internal fun directEnvironment(host: String, port: Int, exclusions: List<String>,
             overrides: Map<String, String>): Map<String, String> {
