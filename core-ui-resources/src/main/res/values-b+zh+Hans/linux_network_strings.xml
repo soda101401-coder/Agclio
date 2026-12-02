@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="linux_dns_title">网络与 DNS</string>
-    <string name="linux_dns_auto">原生自动 DNS</string>
+    <string name="linux_dns_auto">自动继承 Android 网络</string>
     <string name="linux_dns_android_https">Android HTTPS 兼容模式</string>
     <string name="linux_dns_android_https_hint">原生域名解析失败时，可通过本地 HTTPS 代理使用 Android 系统 DNS。仅对新启动的进程生效，不替换 Linux 自身的 resolver。</string>
     <string name="linux_dns_manual">手动 DNS</string>
@@ -13,7 +13,7 @@
     <string name="linux_dns_blocked">网络访问受限</string>
     <string name="linux_dns_details">配置：%1$s · Resolver：%2$s · Private DNS：%3$s · DNS：%4$s</string>
     <string name="linux_dns_listener">默认网络监听不可用。</string>
-    <string name="linux_dns_policy">Linux 原生 DNS 不一定遵循 Android 私人 DNS 或 VPN 策略。有需要时可启用 Android HTTPS 兼容模式。</string>
+    <string name="linux_dns_policy">Linux 原生 DNS 无法直接表达 Android 私人加密 DNS，必要时自动启用 HTTPS 兼容通道。</string>
     <string name="linux_dns_takeover">修复 / 接管 resolver</string>
     <string name="linux_dns_restore">恢复原有 resolver</string>
     <string name="linux_dns_inspect">运行网络诊断</string>
