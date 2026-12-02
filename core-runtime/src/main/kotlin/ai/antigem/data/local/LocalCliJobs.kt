@@ -109,9 +109,10 @@ object LocalCliJobs {
                 val code = when (failure) {
                     null -> 0
                     is CancellationException -> 130
+                    is ComponentTasks.CommandFailed -> failure.exitCode
                     else -> 1
                 }
-                if (failure != null) append(key, if (code == 130) "Cancelled"
+                if (failure != null) append(key, if (failure is CancellationException) "Cancelled"
                     else failure.message ?: "CLI operation failed")
                 finish(key, code)
                 if (failure == null) done?.complete(Unit) else done?.completeExceptionally(failure)
@@ -209,7 +210,8 @@ object LocalCliJobs {
             }
             val path = checkNotNull(imported.executablePath) { "CLI 未返回已安装的执行文件" }
             val result = runtime.executeArgv(listOf(path, "--version"), timeoutSeconds = 30)
-            check(result.exitCode == 0) { "$agent 实际执行失败：${result.output.takeLast(2048)}" }
+            if (result.exitCode != 0) throw ComponentTasks.CommandFailed(result.exitCode,
+                "$agent 实际执行失败：${result.output.takeLast(2048)}")
             synchronized(lock) {
                 _states.value = jobs + (key to jobs.getValue(key).copy(executionVerified = true))
             }
