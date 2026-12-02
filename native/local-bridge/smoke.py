@@ -921,7 +921,43 @@ HTTPServer(("127.0.0.1", int(sys.argv[1])), OpenCode).serve_forever()
             assert request(port, health, headers)[0] == 409
             receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(record)]))
             assert receipt["cleanup_confirmed"] and receipt["lease_inactive"], receipt
-    print("Host OpenCode owned lifecycle passed")
+
+            # A disabled Agent must stop every native instance even when the
+            # Android client has lost its cached binding. Use two environments.
+            stop_all = "/api/local/opencode/stop-all"
+            assert request(port, stop_all, method="POST")[0] == 401
+            active = []
+            for index, distro in enumerate(("test", "second")):
+                (files / "linux-runtimes" / distro / "rootfs/root").mkdir(parents=True, exist_ok=True)
+                next_lease = lease_root / distro / "use.lock"
+                next_lease.parent.mkdir(parents=True, exist_ok=True)
+                next_lease.touch(mode=0o600)
+                next_record = records / (str(index + 2) * 32)
+                next_record.mkdir(mode=0o700)
+                (next_record / "environment-use").write_text(str(next_lease))
+                with socket.socket() as reservation:
+                    reservation.bind(("127.0.0.1", 0))
+                    next_port = reservation.getsockname()[1]
+                next_generation = f"00000000-0000-4000-8000-{index + 1:012d}"
+                next_plan = dict(body, runtime_id=f"app:linux:{distro}", generation=next_generation,
+                                 execution_id=next_record.name, port=next_port,
+                                 argv=[sys.executable, "-u", "-c", cli, str(next_port), native_auth])
+                code, _, response = request(port, bind, headers, "POST", json.dumps(next_plan), timeout=65)
+                assert code == 200, response
+                active.append((next_plan, next_record))
+            code, _, response = request(port, stop_all, headers, "POST", "{}", timeout=15)
+            assert code == 200 and json.loads(response)["success"], response
+            for next_plan, next_record in active:
+                receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(next_record)]))
+                assert receipt["cleanup_confirmed"] and receipt["lease_inactive"], receipt
+                code, _, response = request(port, "/api/local/opencode/binding", headers, "POST",
+                                            json.dumps({"runtime_id": next_plan["runtime_id"]}))
+                assert code == 200 and not json.loads(response)["bound"], response
+                stale = dict(headers, **{"x-agclio-opencode-generation": next_plan["generation"]})
+                assert request(port, health, stale)[0] == 409
+            code, _, response = request(port, stop_all, headers, "POST", "{}", timeout=15)
+            assert code == 200 and json.loads(response)["success"], response
+    print("Host OpenCode owned lifecycle and multi-environment stop-all passed")
 
 
 def main(binary):
