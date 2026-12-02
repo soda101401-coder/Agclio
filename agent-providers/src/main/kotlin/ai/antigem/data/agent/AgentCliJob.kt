@@ -7,6 +7,7 @@ import ai.antigem.data.remote.AgyBridgeService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -69,8 +70,12 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null,
         val header = AuthPreferences.currentFramedHeader
         val base = "$endpoint/api/components"
         val request = if (action == null) {
-            val url = if (expectedId == null) "$base/jobs/$agent"
-                else "$base/jobs/$agent?wait_ms=20000&id=$expectedId"
+            val url = "$base/jobs/$agent".toHttpUrl().newBuilder().apply {
+                if (expectedId != null) {
+                    addQueryParameter("wait_ms", "20000")
+                    addQueryParameter("id", expectedId)
+                }
+            }.build()
             Request.Builder().url(url).get().build()
         } else {
             val body = JSONObject().put("tool", agent).put("action", action).toString()
@@ -87,6 +92,7 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null,
             }
             val job = payload.optJSONObject("job") ?: return@withContext null
             check(job.optString("tool") == agent) { "组件任务身份不匹配。" }
+            if (expectedId != null && job.optString("id") != expectedId) return@withContext null
             val exit = if (job.isNull("exitCode")) null else job.getInt("exitCode")
             AgentCliJob(kind = job.getString("action"), running = job.getBoolean("running"),
                 exit_code = exit, log = job.optString("log"), id = job.optString("id").takeIf { it.isNotBlank() })
@@ -118,11 +124,14 @@ internal suspend fun observeCliJob(
     val verb = if (action == "install") "安装" else "更新"
     val local = !AuthPreferences.isRemoteEndpoint()
     val remoteEndpoint = if (local) null else AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-    state.value = start(action).getOrElse {
+    val started = start(action).getOrElse {
         if (it is CancellationException) throw it
         notify("无法启动${verb}：${it.message}")
         return
     }
+    if (local != !AuthPreferences.isRemoteEndpoint() ||
+        (!local && remoteEndpoint != AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))) return
+    state.value = started
     suspend fun finish(job: AgentCliJob) {
         val ok = job.exit_code == 0
         val outcome = if (ok) {
@@ -134,17 +143,17 @@ internal suspend fun observeCliJob(
     if (local) {
         // The app's existing task store is authoritative; no HTTP or timer polling.
         val key = agent.lowercase(java.util.Locale.ROOT)
-        val started = state.value
-        val terminal = started?.runtime_id?.let { awaitLocalAgentCliJob(it, key, started.id, state) }
+        val terminal = started.runtime_id?.let { awaitLocalAgentCliJob(it, key, started.id, state) }
         if (terminal != null) finish(terminal)
         else notify("CLI 任务已不可用，请刷新状态。")
         return
     }
-    val nativeJobId = state.value?.id
+    val nativeJobId = started.id
     val nativeTool = agent.lowercase(java.util.Locale.ROOT)
     while (currentCoroutineContext().isActive) {
         if (!AuthPreferences.isRemoteEndpoint() || remoteEndpoint != AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) return
         if (nativeJobId == null) delay(1_500)
+        if (!AuthPreferences.isRemoteEndpoint() || remoteEndpoint != AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) return
         val result = if (nativeJobId != null) runCatching {
             remoteComponentJob(nativeTool, expectedId = nativeJobId, expectedEndpoint = remoteEndpoint)
         } else poll()
@@ -158,11 +167,11 @@ internal suspend fun observeCliJob(
                 continue
             }
             if (nativeJobId == null && waitThroughMissing) continue
-            state.value = null
+            if (nativeJobId == null || state.value?.id == nativeJobId) state.value = null
             notify(result.exceptionOrNull()?.message ?: "CLI 任务已不可用，请刷新状态。")
             return
         }
-        state.value = job
+        if (nativeJobId == null || state.value?.id == nativeJobId) state.value = job
         if (!job.running) {
             finish(job)
             return
