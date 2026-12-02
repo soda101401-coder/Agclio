@@ -950,7 +950,6 @@ object SharedTools {
         } else null
         suspend fun deploy(version: String?, operation: String): JSONObject {
             val request = JSONObject().put("home", home.absolutePath)
-                .put("generation", java.util.UUID.randomUUID().toString())
                 .put("query", cliReleaseQuery(target, version))
                 .put("action", operation)
                 .put("preparationLock", env.distro?.let { LinuxPreparationGate.lockFile(app, it).absolutePath })
