@@ -107,6 +107,14 @@ class LinuxHttpsProxyTest {
         assertFalse(TermuxProcessEnvironment.needsLinuxResolver(null))
     }
 
+    @Test fun pacUsesOnlyTheAndroidPublishedLoopbackPort() {
+        assertEquals("http://localhost:7890", LinuxHttpsProxy.pacEnvironment(7890, emptyMap())["HTTPS_PROXY"])
+        assertTrue(LinuxHttpsProxy.pacEnvironment(-1, emptyMap()).isEmpty())
+        assertTrue(LinuxHttpsProxy.pacEnvironment(7890, mapOf("http_proxy" to "custom")).isEmpty())
+        assertEquals("http://[2001:db8::1]:7890",
+            LinuxHttpsProxy.directEnvironment("2001:db8::1", 7890, emptyList(), emptyMap())["HTTP_PROXY"])
+    }
+
     @Test fun androidDirectProxyTranslatesHostPortAndExclusions() {
         val env = LinuxHttpsProxy.directEnvironment("127.0.0.1", 7890, listOf("*.example.org"), emptyMap())
         assertEquals("http://127.0.0.1:7890", env["HTTP_PROXY"])
