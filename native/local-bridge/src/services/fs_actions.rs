@@ -228,11 +228,11 @@ pub(super) fn unique_name(original: &CString, i: usize) -> io::Result<CString> {
 }
 
 pub(super) fn copy_opened(source: File, dest: &File, name: &OsStr, depth: usize, nodes: &mut usize, bytes: &mut u64) -> io::Result<()> {
-    copy_opened_with(source, dest, name, depth, nodes, bytes, &mut |_| Ok(()))
+    copy_opened_with(source, dest, name, depth, nodes, bytes, &mut Vec::new(), &mut |_| Ok(()))
 }
 
 fn copy_opened_with(mut source: File, dest: &File, name: &OsStr, depth: usize,
-    nodes: &mut usize, bytes: &mut u64, progress: &mut impl FnMut(u64) -> io::Result<()>) -> io::Result<()> {
+    nodes: &mut usize, bytes: &mut u64, buffer: &mut Vec<u8>, progress: &mut impl FnMut(u64) -> io::Result<()>) -> io::Result<()> {
     progress(0)?;
     if depth > 128 || *nodes == 0 { return Err(bad("copy entry limit exceeded")); }
     *nodes -= 1;
@@ -244,18 +244,18 @@ fn copy_opened_with(mut source: File, dest: &File, name: &OsStr, depth: usize,
         for entry in fs::read_dir(format!("/proc/self/fd/{}", source.as_raw_fd()))? {
             let name = entry?.file_name();
             let item = open_at(&source, &name, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
-            copy_opened_with(item, &child, &name, depth + 1, nodes, bytes, progress)?;
+            copy_opened_with(item, &child, &name, depth + 1, nodes, bytes, buffer, progress)?;
         }
         child.set_permissions(fs::Permissions::from_mode(meta.mode() & 0o777))?;
     } else if meta.is_file() {
         if meta.len() > *bytes { return Err(bad("copy size limit exceeded")); }
         let mut out = open_at(dest, name, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600)?;
         let mut input = Read::by_ref(&mut source).take(meta.len().saturating_add(1));
-        let mut buffer = vec![0u8; 64 * 1024];
+        buffer.resize(64 * 1024, 0);
         let mut n = 0u64;
         loop {
             progress(0)?;
-            let count = match input.read(&mut buffer) {
+            let count = match input.read(buffer) {
                 Ok(count) => count,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error),
@@ -361,7 +361,7 @@ fn retire_source(parent: &File, shown: &Path, name: &CString, before: &fs::Metad
     }
 }
 
-fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes: &mut usize, bytes: &mut u64,
+fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes: &mut usize, bytes: &mut u64, buffer: &mut Vec<u8>,
     progress: &mut impl FnMut(u64) -> io::Result<()>, validate_target: &impl Fn(&Path) -> io::Result<()>) -> io::Result<serde_json::Value> {
     progress(0)?;
     let (parent, shown, name) = parent_and_name(root, Path::new(source))?;
@@ -380,7 +380,7 @@ fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes
     let payload = CString::new("payload").unwrap();
     if !req.moving {
         let prepared = Stage::new(dest)?;
-        copy_opened_with(input.try_clone()?, &prepared.dir, OsStr::new("payload"), 0, nodes, bytes, progress)?;
+        copy_opened_with(input.try_clone()?, &prepared.dir, OsStr::new("payload"), 0, nodes, bytes, buffer, progress)?;
         stage = Some(prepared);
     }
     for i in 1..=10_000 {
@@ -398,7 +398,7 @@ fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes
             let before = move_file_metadata(&input)?;
             verify_source(&parent, &name, &before, true)?;
             let prepared = Stage::new(dest)?;
-            copy_opened_with(input.try_clone()?, &prepared.dir, OsStr::new("payload"), 0, nodes, bytes, progress)?;
+            copy_opened_with(input.try_clone()?, &prepared.dir, OsStr::new("payload"), 0, nodes, bytes, buffer, progress)?;
             let copied = open_at(&prepared.dir, OsStr::new("payload"), libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
             let meta = copied.metadata()?;
             if meta.uid() != before.uid() || meta.gid() != before.gid() || meta.mode() & 0o777 != before.mode() & 0o777 {
@@ -464,6 +464,7 @@ pub(super) fn transfer_sync(source_root: &Path, target_root: &Path, req: Transfe
     let mut nodes = 100_000;
     let mut bytes = 8u64 << 30;
     let mut copied = 0u64;
+    let mut buffer = Vec::new();
     for source in &req.sources {
         check_connected(sender)?;
         let processed = results.len();
@@ -482,7 +483,7 @@ pub(super) fn transfer_sync(source_root: &Path, target_root: &Path, req: Transfe
             }
             Ok(())
         };
-        let result = transfer_one(source_root, source, &dest, &req, &mut nodes, &mut bytes, &mut progress, &validate_target);
+        let result = transfer_one(source_root, source, &dest, &req, &mut nodes, &mut bytes, &mut buffer, &mut progress, &validate_target);
         check_connected(sender)?;
         match result {
             Ok(value) => results.push(value),

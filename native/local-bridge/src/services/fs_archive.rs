@@ -54,13 +54,14 @@ struct Budget<'a> {
     entries: usize,
     bytes: u64,
     files: usize,
+    buffer: Vec<u8>,
     strict: bool,
     sender: Option<&'a ProgressSender>,
     last: std::time::Instant,
 }
 impl<'a> Budget<'a> {
     fn new(sender: Option<&'a ProgressSender>) -> Self {
-        Self { entries: MAX_ENTRIES, bytes: MAX_BYTES, files: 0, strict: false, sender, last: std::time::Instant::now() }
+        Self { entries: MAX_ENTRIES, bytes: MAX_BYTES, files: 0, buffer: Vec::new(), strict: false, sender, last: std::time::Instant::now() }
     }
     fn checkpoint(&mut self, report: bool) -> io::Result<()> {
         check_connected(self.sender)?;
@@ -84,11 +85,11 @@ impl<'a> Budget<'a> {
         if expected.is_some_and(|n| n > self.bytes) { return Err(invalid("archive size limit exceeded")); }
         let cap = expected.unwrap_or(self.bytes).min(self.bytes);
         let mut input = input.take(cap.saturating_add(1));
-        let mut buffer = vec![0u8; 64 * 1024];
+        self.buffer.resize(64 * 1024, 0);
         let mut n = 0u64;
         loop {
             self.checkpoint(false)?;
-            let count = match input.read(&mut buffer) {
+            let count = match input.read(&mut self.buffer) {
                 Ok(count) => count,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error),
@@ -97,7 +98,7 @@ impl<'a> Budget<'a> {
             if count as u64 > self.bytes || n + count as u64 > cap {
                 return Err(invalid("archive size mismatch or limit exceeded"));
             }
-            output.write_all(&buffer[..count])?;
+            output.write_all(&self.buffer[..count])?;
             n += count as u64;
             self.bytes -= count as u64;
         }

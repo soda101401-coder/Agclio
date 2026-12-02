@@ -753,6 +753,7 @@ pub(super) fn content_search_under(project_root:&Path,root:&Path,displayed:&Path
         let mut pending=vec![root.to_owned()];
         let mut visited=0usize;
         let mut budget=64usize<<20;
+        let mut bytes=Vec::new();
         let mut truncated=false;
         'walk: while let Some(dir)=pending.pop() {
             let fd=match super::fs_actions::open_directory(project_root,&dir) {
@@ -783,7 +784,7 @@ pub(super) fn content_search_under(project_root:&Path,root:&Path,displayed:&Path
                 let Ok(file)=super::fs_stream::open_at(&fd,&name,libc::O_RDONLY|libc::O_NONBLOCK,0) else {continue};
                 if !file.metadata().map(|m|m.is_file()).unwrap_or(false){continue;}
                 let cap=budget.min((1<<20)+1);
-                let mut bytes=Vec::new();
+                bytes.clear();
                 if file.take(cap as u64).read_to_end(&mut bytes).is_err(){continue;}
                 budget=budget.saturating_sub(bytes.len());
                 if bytes.len()==cap {truncated=true;continue;}
