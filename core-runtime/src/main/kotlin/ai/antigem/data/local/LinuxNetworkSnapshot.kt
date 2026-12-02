@@ -20,7 +20,8 @@ data class LinuxNetworkSnapshot(
     val nat64Prefix: String? = null,
     val ipv4: Boolean = false,
     val ipv6: Boolean = false,
-    val excludedServers: Int = 0
+    val excludedServers: Int = 0,
+    val searchDomains: List<String> = emptyList()
 ) : java.io.Serializable {
     val status: LinuxNetworkStatus get() = when {
         present == false -> LinuxNetworkStatus.OFFLINE
@@ -43,10 +44,10 @@ data class LinuxNetworkSnapshot(
     fun capabilities(id: Long, validated: Boolean, transports: Set<LinuxNetworkTransport>) =
         if (network != id) this else copy(validated = validated, transports = transports, capabilitiesKnown = true)
     fun links(id: Long, servers: List<String>, privateDns: LinuxPrivateDns, interfaceName: String?,
-        nat64Prefix: String?, ipv4: Boolean, ipv6: Boolean, excluded: Int) =
+        nat64Prefix: String?, ipv4: Boolean, ipv6: Boolean, excluded: Int, domains: List<String> = emptyList()) =
         if (network != id) this else copy(servers = servers, privateDns = privateDns, linkKnown = true,
             interfaceName = interfaceName, nat64Prefix = nat64Prefix, ipv4 = ipv4, ipv6 = ipv6,
-            excludedServers = excluded)
+            excludedServers = excluded, searchDomains = domains)
     fun blocked(id: Long, blocked: Boolean) = if (network != id) this else copy(blocked = blocked)
     fun directServers(manual: List<String>?) = manual ?: if (directAllowed) servers else emptyList()
 }
