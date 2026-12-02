@@ -2,7 +2,6 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.LocalReducedMotion
 
-import android.graphics.BlurMaskFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.SweepGradient
@@ -31,7 +30,8 @@ import ai.antigem.data.preferences.ComposerGlowConfig
  *
  * - Interleaves translucent tail stops into the rotating [SweepGradient] so light sweeps smoothly
  *   like a glowing beam rather than a heavy solid band.
- * - Combines a soft breathing [BlurMaskFilter] outer halo behind the card with a crisp 1.4dp rim.
+ * - Composites a feathered, hardware-accelerated halo within the composer's available outer spacing,
+ *   keeping the original crisp 1.4dp rim and travelling animation.
  * - Reads animation values exclusively in `drawWithContent` so `BasicTextField` / `TextFieldState`
  *   never recompose on animation frames.
  */
@@ -94,6 +94,9 @@ fun Modifier.composerActiveBorderGlow(
         val borderPaint = remember {
             Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         }
+        // Wide-to-narrow falloff: the outermost layers are nearly transparent, so the
+        // halo fades before reaching the surrounding Surface's rectangular bounds.
+        val haloWeights = remember { floatArrayOf(0.015f, 0.025f, 0.045f, 0.075f, 0.11f, 0.16f, 0.24f, 0.30f) }
         val baseHaloAlpha = if (isDark) 130f else 88f
         val baseBorderAlpha = if (isDark) 235f else 210f
 
@@ -109,33 +112,38 @@ fun Modifier.composerActiveBorderGlow(
             val cy = h * 0.5f
             val angle = angleState?.value ?: 35f
             val breath = breathState?.value ?: 0.9f
-            val radiusPx = cornerRadius.toPx()
             val strokePx = borderWidth.toPx()
-            val haloStrokePx = (borderWidth + 5.dp).toPx()
-            val blurRadiusPx = 11.dp.toPx()
             val inset = strokePx * 0.5f
+            val radiusPx = (cornerRadius.toPx() - inset)
+                .coerceIn(0f, ((minOf(w, h) - strokePx) * 0.5f).coerceAtLeast(0f))
+            // The parent has only 2dp of bottom clearance. Keep the entire feather
+            // inside that space instead of clipping a large blurred layer at a hard edge.
+            val haloSpreadPx = 1.8.dp.toPx()
 
             val shader = SweepGradient(cx, cy, argbStops, null)
             matrix.reset()
             matrix.setRotate(angle, cx, cy)
             shader.setLocalMatrix(matrix)
 
-            // 1. Soft breathing outer halo behind the stationary composer card
+            // 1. Feathered halo, drawn on the exact same rounded outline as the rim.
+            // No BlurMaskFilter: antialiased strokes retain smooth edges on GPU canvases.
             haloPaint.shader = shader
-            haloPaint.strokeWidth = haloStrokePx
-            haloPaint.alpha = (baseHaloAlpha * breath).toInt().coerceIn(0, 255)
-            haloPaint.maskFilter = BlurMaskFilter(blurRadiusPx, BlurMaskFilter.Blur.NORMAL)
-
             drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.drawRoundRect(
-                    inset,
-                    inset,
-                    w - inset,
-                    h - inset,
-                    radiusPx,
-                    radiusPx,
-                    haloPaint
-                )
+                val nativeCanvas = canvas.nativeCanvas
+                haloWeights.forEachIndexed { index, weight ->
+                    val spread = haloSpreadPx * (haloWeights.size - index) / haloWeights.size
+                    haloPaint.strokeWidth = strokePx + 2f * spread
+                    haloPaint.alpha = (baseHaloAlpha * breath * weight).toInt().coerceIn(0, 255)
+                    nativeCanvas.drawRoundRect(
+                        inset,
+                        inset,
+                        w - inset,
+                        h - inset,
+                        radiusPx,
+                        radiusPx,
+                        haloPaint
+                    )
+                }
             }
 
             // 2. Composer card content
@@ -145,7 +153,6 @@ fun Modifier.composerActiveBorderGlow(
             borderPaint.shader = shader
             borderPaint.strokeWidth = strokePx
             borderPaint.alpha = (baseBorderAlpha * (0.88f + 0.12f * breath)).toInt().coerceIn(0, 255)
-            borderPaint.maskFilter = null
 
             drawIntoCanvas { canvas ->
                 canvas.nativeCanvas.drawRoundRect(
