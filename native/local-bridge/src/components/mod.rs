@@ -270,6 +270,7 @@ struct DeployCli {
     home: PathBuf,
     preparation_lock: Option<PathBuf>,
     termux: Option<import::TermuxLauncher>,
+    existing: Option<import::ExistingCli>,
     action: DeployAction,
 }
 
@@ -286,6 +287,7 @@ enum DeployAction {
 #[serde(untagged)]
 enum Deployment {
     Imported(import::ImportedCli),
+    Existing { existing: bool, version: Option<String>, executable: String },
     Missing { missing: bool },
     LoaderRequired {
         #[serde(rename = "needsLoader")]
@@ -299,6 +301,12 @@ async fn deploy_cli<L>(store: &Store, tool: &str, request: DeployCli, mut log: L
 where L: FnMut(&str) {
     // Keep the existing per-tool workspace through selection and publication.
     let work = ToolWorkspace::open_wait(store, tool).map_err(|e| e.to_string())?;
+    if matches!(request.action, DeployAction::Import) {
+        let loader_available = request.termux.as_ref().is_some_and(|platform| platform.available());
+        if let Some(existing) = request.existing.filter(|existing| existing.compatible(tool, &request.query, loader_available)) {
+            return Ok(Deployment::Existing { existing: true, version: existing.version, executable: existing.executable });
+        }
+    }
     let release = if request.query.version.is_some()
         || matches!(request.action, DeployAction::Select | DeployAction::Import) {
         let Some(release) = store.resolve_cli_release(tool, &request.query).map_err(|e| e.to_string())? else {
@@ -1135,7 +1143,7 @@ mod cli_worker_tests {
         fs::write(directory.join(".agclio-source-sha256"), format!("{}\n", "a".repeat(64))).unwrap();
         let request = |version: &str| DeployCli {
             home: home.clone(),
-            preparation_lock: Some(temp.path().join("preparation.lock")), termux: None,
+            preparation_lock: Some(temp.path().join("preparation.lock")), termux: None, existing: None,
             action: DeployAction::Select,
             query: store::CliReleaseQuery {
                 abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false,
