@@ -2116,7 +2116,8 @@ $builtInCase            |    *)
             try {
                 Os.symlink(etcResolv.absolutePath, glibcResolv.absolutePath)
             } catch (_: Exception) {
-                glibcResolv.writeText("nameserver 8.8.8.8\nnameserver 8.8.4.4\nnameserver 1.1.1.1\n")
+                val servers = LinuxGuestDns.initialServers(context)
+                if (servers.isNotEmpty()) glibcResolv.writeText(servers.joinToString("") { "nameserver $it\n" })
             }
         }
 
@@ -2437,8 +2438,11 @@ fi
         // Ensure standard DNS resolution files exist in $PREFIX/etc if missing
         val etcResolv = File(etcDir, "resolv.conf")
         if (!etcResolv.exists()) {
-            etcResolv.writeText("nameserver 8.8.8.8\nnameserver 8.8.4.4\nnameserver 1.1.1.1\n")
-            try { Os.chmod(etcResolv.absolutePath, 420) } catch (_: Exception) {} // 0644
+            val servers = LinuxGuestDns.initialServers(context)
+            if (servers.isNotEmpty()) {
+                etcResolv.writeText(servers.joinToString("") { "nameserver $it\n" })
+                try { Os.chmod(etcResolv.absolutePath, 420) } catch (_: Exception) {}
+            } // 0644
         }
         val etcHosts = File(etcDir, "hosts")
         if (!etcHosts.exists()) {
