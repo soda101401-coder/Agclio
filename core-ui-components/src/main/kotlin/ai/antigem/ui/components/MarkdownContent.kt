@@ -1971,7 +1971,29 @@ fun parseHexOrRgbColor(str: String): Color? {
  */
 private val BR_REGEX = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
 
-private val ABSOLUTE_ARTIFACT_PATH = Regex("""(?<![\w:/])/(?:[\w.%~+@-]+/)*[\w.%~+@-]+\.(?:md|markdown|pdf|apk|apks|xapk|zip|tar|gz|7z|docx|xlsx|pptx|txt|log|json|xml|yaml|yml|csv|kt|kts|rs|py|js|ts|tsx|html|css|java|sh|png|jpg|jpeg|webp|gif|svg|mp4|mp3|wav|diff|patch)(?![\w./-])""", RegexOption.IGNORE_CASE)
+// Recognize visible references without changing the original message or code blocks.
+private val WEB_LINK = Regex("""(?i)(?<![\w@])(?:https?://|www\.)[^\s<>"`\u3000，。；：！？、]+""")
+private val ARTIFACT_PATH = Regex("""(?<![\w:/@.-])(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*[\w.%~+@-]+\.(?:md|markdown|mdx|pdf|apk|apks|xapk|zip|tar|gz|7z|docx|xlsx|pptx|txt|log|json|jsonl|xml|yaml|yml|toml|ini|cfg|conf|properties|csv|kt|kts|rs|py|js|ts|tsx|html|css|java|sh|png|jpg|jpeg|webp|gif|svg|mp4|mp3|wav|diff|patch)(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)?(?![\w./-])""", RegexOption.IGNORE_CASE)
+
+internal fun trimBareWebLink(value: String): String {
+    var end = value.length
+    while (end > 0) {
+        val last = value[end - 1]
+        if (last in ".,;:!?*_~" ||
+            (last == ')' && value.take(end).count { it == ')' } > value.take(end).count { it == '(' }) ||
+            (last == ']' && value.take(end).count { it == ']' } > value.take(end).count { it == '[' })) end--
+        else break
+    }
+    return value.substring(0, end)
+}
+
+private fun AnnotatedString.Builder.appendWebLink(label: String, target: String) {
+    pushLink(LinkAnnotation.Url(url = if (target.startsWith("www.", true)) "https://$target" else target))
+    pushStyle(SpanStyle(color = AppColors.info, textDecoration = TextDecoration.Underline))
+    append(label)
+    pop()
+    pop()
+}
 
 private val INLINE_MARKDOWN_PATTERN: Pattern = Pattern.compile(
     // a link to a file relative to the chat's project folder ([Foo.kt](src/Foo.kt#L42), as VS Code chats write them):
@@ -1979,7 +2001,8 @@ private val INLINE_MARKDOWN_PATTERN: Pattern = Pattern.compile(
     "(\\[(.*?)\\]\\(((?:https?|file|conversation)://[^\\s)]+|/[^\\s)]+|(?![A-Za-z][A-Za-z0-9+.\\-]*:)(?=[^\\s)]*[./])[A-Za-z0-9_.~\\-][^\\s)]*)\\))|" +       // 1: Markdown Link [text](url)
     "(<a\\s+href=[\"']((?:https?|file|conversation)://[^\"']+|/[^\"']+)[\"']\\s*>(.*?)</a>)|" + // 4: HTML Link
     "(file:///[a-zA-Z0-9_./\\-#]+)|" +                                                // 7: Bare file link
-    "(?i:${ABSOLUTE_ARTIFACT_PATH.pattern})|" +
+    "(?i:${WEB_LINK.pattern})|" +
+    "(?i:${ARTIFACT_PATH.pattern})|" +
     "(conversation://[a-zA-Z0-9_./\\-#]+)|" +                                         // 8: Bare conversation link
     "(`([^`\\n]+)`)|" +                                                               // 9: Inline code `code`
     "(<code>(.*?)</code>)|" +                                                         // 11: HTML code <code>code</code>
@@ -2024,7 +2047,7 @@ object MarkdownTextCache {
         inlineAccent: Color? = null
     ): FormattedInlineResult {
         // File callbacks are conversation-scoped: never cache a link closure with another workspace.
-        if (text.contains("file://", true) || text.contains("conversation://", true) || text.contains("](") || text.contains("href=") || text.contains('`') || ABSOLUTE_ARTIFACT_PATH.containsMatchIn(text)) {
+        if (text.contains("file://", true) || text.contains("conversation://", true) || text.contains("](") || text.contains("href=") || text.contains('`') || ARTIFACT_PATH.containsMatchIn(text) || WEB_LINK.containsMatchIn(text)) {
             return buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, inlineAccent = inlineAccent)
         }
         // Fast path for plain text without markdown tokens
@@ -2095,7 +2118,8 @@ private fun appendFormattedContent(
 ) {
     if (depth >= 3 || (!content.contains('[') && !content.contains('<') && !content.contains('`') &&
         !content.contains('$') && !content.contains('*') && !content.contains('_') &&
-        !content.contains("conversation://", ignoreCase = true) && !content.contains("file://", ignoreCase = true))) {
+        !content.contains("conversation://", ignoreCase = true) && !content.contains("file://", ignoreCase = true) &&
+        !WEB_LINK.containsMatchIn(content) && !ARTIFACT_PATH.containsMatchIn(content))) {
         builder.append(content)
         return
     }
@@ -2301,6 +2325,10 @@ private fun buildRichAnnotatedString(
                 builder.pop()
                 builder.pop()
             }
+        } else if (WEB_LINK.matches(fullMatch)) {
+            val target = trimBareWebLink(fullMatch)
+            builder.appendWebLink(target, target)
+            builder.append(fullMatch.substring(target.length))
         } else if (fullMatch.startsWith("conversation://", ignoreCase = true)) {
             // Bare conversation link
             val convId = fullMatch.removePrefix("conversation://").substringBefore("#").substringBefore("/").trim()
@@ -2325,7 +2353,7 @@ private fun buildRichAnnotatedString(
             builder.append(" $displayLabel ")
             builder.pop()
             builder.pop()
-        } else if (fullMatch.startsWith("file:///", ignoreCase = true) || ABSOLUTE_ARTIFACT_PATH.matches(fullMatch)) {
+        } else if (fullMatch.startsWith("file:///", ignoreCase = true) || ARTIFACT_PATH.matches(fullMatch)) {
             // Bare file link
             val cleanPath = fullMatch.removePrefix("file://").substringBefore("#")
             val fileName = java.io.File(cleanPath).name.ifBlank { cleanPath }
@@ -2348,7 +2376,7 @@ private fun buildRichAnnotatedString(
                         textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                 )
             )
-            builder.append(if (inlineAccent == null) " $fileName " else fileName)
+            builder.append(fullMatch)
             builder.pop()
             builder.pop()
         } else if ((fullMatch.startsWith("`") && fullMatch.endsWith("`")) || fullMatch.startsWith("<code", ignoreCase = true)) {
@@ -2356,15 +2384,11 @@ private fun buildRichAnnotatedString(
             val codeContent = if (fullMatch.startsWith("`")) fullMatch.removeSurrounding("`") else fullMatch.replace(Regex("<[^>]+>"), "")
             val parsedColor = parseHexOrRgbColor(codeContent)
             val fileCandidate = codeContent.trim()
-            val isFileReference = fileCandidate.length <= 1024 &&
-                !fileCandidate.contains("://") && !fileCandidate.contains('\n') &&
-                fileCandidate.substringAfterLast('/').substringAfterLast('.', "").lowercase() in setOf(
-                    "md", "markdown", "pdf", "apk", "apks", "xapk", "zip", "tar", "gz", "7z",
-                    "docx", "xlsx", "pptx", "txt", "log", "json", "xml", "yaml", "yml", "csv",
-                    "kt", "kts", "rs", "py", "js", "ts", "tsx", "html", "css", "java", "sh",
-                    "png", "jpg", "jpeg", "webp", "gif", "svg", "mp4", "mp3", "wav", "diff", "patch"
-                ) && !fileCandidate.contains(' ') && !fileCandidate.contains('(')
-            if (isFileReference) {
+            val isFileReference = ARTIFACT_PATH.matches(fileCandidate) ||
+                (fileCandidate.startsWith("file:///", true) && !fileCandidate.any { it.isWhitespace() })
+            if (WEB_LINK.matches(fileCandidate)) {
+                builder.appendWebLink(fileCandidate, fileCandidate)
+            } else if (isFileReference) {
                 builder.pushLink(LinkAnnotation.Clickable(tag = fileCandidate, linkInteractionListener = {
                     (fileLinkHandler ?: ActiveFileLinkHandlerHolder.current)?.onOpenFile?.invoke(fileCandidate)
                 }))
