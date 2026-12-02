@@ -221,8 +221,8 @@ private fun TimelineDot(version: ChangelogVersion, modifier: Modifier) {
     Box(modifier.size(16.dp), contentAlignment = Alignment.Center) {
         if (version.isLatest && !AntiGemDesign.reducedMotion) {
             val pulse = rememberInfiniteTransition(label = "latestPulse")
-            val scale by pulse.animateFloat(1f, 2.1f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "scale")
-            val alpha by pulse.animateFloat(0.45f, 0f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "alpha")
+            val scale by pulse.animateFloat(1f, 2.1f, infiniteRepeatable(tween(AppMotion.Durations.RELEASE_MARKER_CYCLE, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "scale")
+            val alpha by pulse.animateFloat(0.45f, 0f, infiniteRepeatable(tween(AppMotion.Durations.RELEASE_MARKER_CYCLE, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "alpha")
             Box(
                 Modifier.size(16.dp).graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
                     .clip(CircleShape).background(primary)

@@ -4,12 +4,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
@@ -30,7 +24,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsIconButton
 
@@ -61,10 +54,7 @@ fun AgentSheetHeader(
         }
         actions?.invoke()
         if (onRefresh != null) {
-            val angle = if (refreshing && !AntiGemDesign.reducedMotion) {
-                rememberInfiniteTransition(label = "sheet_refresh")
-                    .animateFloat(0f, 360f, infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart), label = "sheet_refresh_angle").value
-            } else 0f
+            val angle = ai.antigem.theme.AppMotion.refreshRotation(refreshing)
             DsIconButton(
                 icon = DsRoundedIcons.Refresh,
                 label = stringResource(R.string.agent_sheet_ui_refresh),

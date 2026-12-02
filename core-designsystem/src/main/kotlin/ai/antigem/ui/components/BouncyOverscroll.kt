@@ -1,7 +1,8 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AppMotion
+
 import ai.antigem.theme.LocalReducedMotion
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalOverscrollFactory
@@ -262,7 +263,7 @@ class BouncyOverscrollEffect constructor(
     /** Springs from [from] back to 0 (with [velocity], if any), never further out than a sixth of the list. */
     private suspend fun springTo0(from: Float, velocity: Float, size: Float, set: (Float) -> Unit) {
         val limit = (if (size > 0f) size else FALLBACK_SIZE) / 6f
-        animate(from, 0f, velocity, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = SPRING_STIFFNESS)) { value, _ ->
+        animate(from, 0f, velocity, AppMotion.Springs.overscrollReturn()) { value, _ ->
             set(value.coerceIn(-maxOf(limit, abs(from)), maxOf(limit, abs(from))))
         }
         set(0f)
@@ -297,8 +298,6 @@ class BouncyOverscrollEffect constructor(
     private companion object {
         /** iOS's rubber-band constant: how strongly the content resists being pulled past its edge. */
         const val RUBBER_BAND = 0.55f
-        /** Critically damped spring, about half a second back from a full pull (like iOS). */
-        const val SPRING_STIFFNESS = 200f
         const val FLING_BOUNCE_VELOCITY = 0.3f
         const val PULL_RELEASE_VELOCITY = 0.3f
         const val MIN_BOUNCE_VELOCITY = 50f

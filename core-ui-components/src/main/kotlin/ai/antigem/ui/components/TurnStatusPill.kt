@@ -5,10 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -79,8 +75,8 @@ private object BreathingArcGeometry {
     const val CENTER = 8.0
     const val RADIUS = 5.8
     const val STROKE_WIDTH = 1.45f
-    const val ROTATION_MS = 1_000L
-    const val BREATHE_MS = 1_600L
+    const val ROTATION_MS = AppMotion.Durations.RUN_ARC_ROTATION_CYCLE
+    const val BREATHE_MS = AppMotion.Durations.RUN_ARC_BREATH_CYCLE
     const val MIN_SWEEP = 0.28
     const val MAX_SWEEP = 0.72
     private const val MID_OFFSET = 0.12
@@ -140,11 +136,11 @@ private class ArcToCheckMorph(pose: SpinnerPose) {
     }
 
     companion object {
-        const val DURATION_MS = 520.0
+        const val DURATION_MS = AppMotion.Durations.RUN_COMPLETION_MORPH
         const val POINT_COUNT = 32
         const val END_STROKE_WIDTH = 1.35f
-        const val POP_LEAD_MS = 110.0
-        const val POP_DURATION_MS = 230.0
+        const val POP_LEAD_MS = AppMotion.Durations.RUN_COMPLETION_POP_LEAD
+        const val POP_DURATION_MS = AppMotion.Durations.RUN_COMPLETION_POP
         const val POP_SCALE = 1.09f
         const val TOTAL_MS = DURATION_MS - POP_LEAD_MS + POP_DURATION_MS
 
@@ -224,19 +220,7 @@ private fun DrawScope.drawNormalizedPolyline(points: List<Offset>, color: Color,
 
 @Composable
 private fun PulsingStatusDot(color: Color, animated: Boolean) {
-    if (!animated) {
-        Box(modifier = Modifier.size(6.dp).background(color, CircleShape))
-        return
-    }
-    val alpha by rememberInfiniteTransition(label = "attention_dot").animateFloat(
-        initialValue = 1f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 850),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "attention_dot_alpha"
-    )
+    val alpha = AppMotion.statusPulseAlpha(animated, minimumAlpha = 0.35f)
     Box(
         modifier = Modifier
             .size(6.dp)

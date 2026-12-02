@@ -604,7 +604,7 @@ internal fun ChatTimeline(
                                             AssistantMessageFooter(
                                                 message = feedItem.message,
                                                 // fades in where the working row fades out (no pop-in at the end of a turn)
-                                                modifier = Modifier.animateItem(fadeInSpec = AppMotion.standardTween(reducedMotion = reducedMotion), placementSpec = null, fadeOutSpec = null),
+                                                modifier = Modifier.animateItem(fadeInSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion), placementSpec = null, fadeOutSpec = null),
                                                 canRetry = !isReadOnlyChat && state.currentConv?.siwcAccountId == null,
                                                 onRetry = { targetMsg ->
                                                     viewModel.retryMessage(targetMsg.id)

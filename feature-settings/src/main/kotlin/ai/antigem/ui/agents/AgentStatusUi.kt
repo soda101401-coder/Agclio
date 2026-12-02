@@ -7,11 +7,6 @@ import ai.antigem.theme.AppColors
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -333,10 +328,7 @@ fun AgentStatusDot(top: Color, bottom: Color?, modifier: Modifier = Modifier, si
  */
 @Composable
 fun AgentStatusDot(colors: List<Color>, modifier: Modifier = Modifier, size: Dp = 11.dp, pulsing: Boolean = false) {
-    val alpha = if (pulsing && !ai.antigem.theme.LocalReducedMotion.current) {
-        val transition = rememberInfiniteTransition(label = "agent_dot")
-        transition.animateFloat(1f, 0.4f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "agent_dot_alpha").value
-    } else 1f
+    val alpha = ai.antigem.theme.AppMotion.statusPulseAlpha(pulsing)
     val slices = colors.ifEmpty { listOf(MaterialTheme.colorScheme.onSurfaceVariant) }
     Canvas(modifier.size(size).graphicsLayer { this.alpha = alpha }) {
         when {

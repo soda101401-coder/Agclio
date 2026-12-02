@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AppMotion
+
 import ai.antigem.theme.LocalReducedMotion
 
 import android.graphics.Matrix
@@ -72,7 +74,7 @@ fun Modifier.composerActiveBorderGlow(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3200, easing = LinearEasing),
+                animation = tween(durationMillis = AppMotion.Durations.COMPOSER_GLOW_ROTATION_CYCLE, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "composer_glow_angle"
@@ -81,7 +83,7 @@ fun Modifier.composerActiveBorderGlow(
             initialValue = 0.78f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = AppMotion.Durations.COMPOSER_GLOW_BREATH_HALF_CYCLE, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "composer_glow_breath"

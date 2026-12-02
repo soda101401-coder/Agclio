@@ -42,7 +42,7 @@ fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Uni
         } catch (cancelled: CancellationException) {
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 if (reducedMotion) progress.snapTo(0f)
-                else progress.animateTo(0f, AppMotion.standardTween(AppMotion.Durations.FAST))
+                else progress.animateTo(0f, AppMotion.standardTween(AppMotion.Durations.PREDICTIVE_BACK_CANCEL))
             }
             throw cancelled
         }

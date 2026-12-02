@@ -124,6 +124,8 @@
 
 缓动由 AppMotion.Easings 提供：Standard（0.2,0,0,1）、EmphasizedDecelerate（0.05,0.7,0.1,1）、EmphasizedAccelerate（0.3,0,0.8,0.15）。弹簧由 Springs.snappy、gentle、pressFeedback 提供；手势进度、物理回弹和连续循环按各自契约，不能套用固定时间替代跟手行为。循环加载的目标周期由[反馈与执行规范](#反馈加载折叠与-agent-执行-v1)定义，现有代码偏差见第 5 节。
 
+循环节奏继续按用途保留，统一由 AppMotion.Durations 提供：刷新图标 800ms/圈，状态圆点 850ms/单程（完整呼吸 1700ms），版本标记 1600ms/圈，输入框流光 3200ms/圈、呼吸 2200ms/单程，运行胶囊弧线旋转 1000ms、呼吸 1600ms、完成变形 640ms（520−110+230ms）。状态圆点及刷新图标分别使用 AppMotion.statusPulseAlpha / refreshRotation，减少动效时静态显示。滚动边缘回弹复用 Springs.overscrollReturn，保留原物理参数。自定义预测返回取消使用 FAST（160ms），系统原生手势与 Navigation 3 的收尾仍由宿主管理。M07 原生与 Compose 窗口同步使用 Standard 淡入及退出曲线、EmphasizedDecelerate 进入缩放曲线。
+
 ### 2. 基础交互动效（14 类）
 
 以下列出当前公共实现的参数和引用入口；尚需校准的动效不视为已通过真机确认。选中反馈包含颜色、勾选和出现/消失。
@@ -185,7 +187,7 @@
 | M17 圆形加载 | 1750ms、四种尺寸、普通加载延迟 150ms | 公共实现已调整为 1750ms、默认 20dp 与 150ms 延迟；既有自定义尺寸、不可见生命周期和实机待核验 |
 | M18 横向未知进度 | 约 1750ms 往复式 | DsIndeterminateTrack 已实现 1750ms 往返圆端条，减少动效静态；待构建与实机核验 |
 | M19 确定圆环 | 统一公共绘制 | DsProgressRing 已提供公共绘制，聊天额度圆环已引用；其余调用与实机待核验 |
-| M20 骨架屏 | 1400ms | SKELETON_CYCLE 为 1100ms |
+| M20 骨架屏 | 1400ms | SKELETON_CYCLE 已为 1400ms；实机核验待完成 |
 | M07/M08/M11/M13 | 完整退出、预测返回与遮罩生命周期 | 原生窗口、通知退出、主工作区及相关浮层需继续实机核验 |
 
 #### 浮层补充动效（已确认）
