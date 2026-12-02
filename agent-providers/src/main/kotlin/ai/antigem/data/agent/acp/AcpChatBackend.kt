@@ -261,7 +261,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private val mutableAgyLoginUrl = MutableStateFlow<String?>(null)
     val agyLoginUrl = mutableAgyLoginUrl.asStateFlow()
     // All credential mutations are serialized on Main, including the interactive PTY.
-    @Volatile private var agyAuthOperation: String? = null
+    @Volatile private var agyAuthOperation: Pair<String, String>? = null
+    private fun agyAuthBusy(runtimeId: String?): Boolean =
+        agyAuthOperation?.let { runtimeId == null || it.first == runtimeId } == true
+    private fun selectedAgyAuthBusy(): Boolean = agyAuthBusy(RuntimeEnvironments.current(app).id)
     data class QuotaState(val loading: Boolean = false, val data: JsonObject? = null, val error: String? = null,
         val runtimeId: String? = null, val accountIdentity: String? = null, val observedAtMs: Long? = null,
         val creditsEnabled: Boolean? = null)
@@ -287,7 +290,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     fun refreshAgyQuota() {
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { message -> mutableQuota.value = QuotaState(error = message); return }
-        if (mutableQuota.value.loading || agyAuthOperation != null) return
+        if (mutableQuota.value.loading || agyAuthBusy(runtime.id)) return
         val account = mutableAgyAcpAccount.value?.takeIf {
             it.runtimeId == runtime.id && it.state == "authenticated"
         }?.email?.takeIf { it.isNotBlank() }
@@ -295,7 +298,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             mutableQuota.value = QuotaState(error = "无法确认 AGY CLI 账号，请先检查登录状态。")
             return
         }
-        fun stillBound(): Boolean = agyAuthOperation == null && !AuthPreferences.currentRemoteMode &&
+        fun stillBound(): Boolean = !agyAuthBusy(runtime.id) && !AuthPreferences.currentRemoteMode &&
             runtime.id == RuntimeEnvironments.current(app).id &&
             mutableAgyAcpAccount.value?.let {
                 it.runtimeId == runtime.id && it.state == "authenticated" && it.email == account
@@ -394,8 +397,6 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             AgyAccounts.state.collect {
                 val account = localAgyAccount()
                 if (account == previous) return@collect
-                quotaJob?.cancel()
-                mutableQuota.value = QuotaState()
                 if (previous != null) {
                     for ((id, executor) in executors) {
                         val provider = stateOrNull(id)?.transcript?.provider ?: continue
@@ -645,7 +646,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     /** Explicit, read-only discovery. Keep app IDs and Hub IDs in separate namespaces. */
     suspend fun syncAgyNativeHistory(): HistorySync = withContext(Dispatchers.Main.immediate) {
-        check(agyAuthOperation == null && !AgyAccounts.busy.value) { "AGY 账号操作正在进行" }
+        check(!selectedAgyAuthBusy()) { "AGY 账号操作正在进行" }
         val (runtimeId, account, entries) = withAgyAuthClient { client, _, runtimeId ->
             check(client.canListSessions && client.canLoadSession) {
                 "当前 AGY CLI 未声明历史列表及加载能力，请更新 CLI 或使用原生终端。"
@@ -804,19 +805,23 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             client.initialization.obj("agentInfo")?.str("version"), verified)
 
     private fun beginAgyAuthentication(): String {
-        check(agyAuthOperation == null && !AgyAccounts.busy.value) { "AGY 账号操作正在进行" }
-        check(!AgyAccounts.replyRunning() && sessions.value.values.none {
-            it.transcript.provider.usesManagedAgyAccount && (it.busy || it.generating)
-        }) { "请先结束正在运行的 AGY 任务" }
+        val runtimeId = RuntimeEnvironments.current(app).id
+        val hubInEnvironment = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value.runtimeId == runtimeId
+        check(agyAuthOperation == null && !(hubInEnvironment && AgyAccounts.busy.value)) { "AGY 账号操作正在进行" }
+        val affected = sessions.value.values.filter {
+            it.transcript.provider.usesManagedAgyAccount && it.transcript.runtimeId == runtimeId
+        }
+        check(!(hubInEnvironment && AgyAccounts.replyRunning()) && affected.none {
+            it.busy || it.generating
+        }) { "请先结束当前环境正在运行的 AGY 任务" }
         val id = UUID.randomUUID().toString()
-        agyAuthOperation = id
-        sessions.value.values.filter { it.transcript.provider.usesManagedAgyAccount }
-            .forEach { disconnect(it.transcript.conversation.id) }
+        agyAuthOperation = runtimeId to id
+        affected.forEach { disconnect(it.transcript.conversation.id) }
         mutableAgyAcpAccount.value = null
         mutableAgyLoginUrl.value = null
         quotaJob?.cancel()
         mutableQuota.value = QuotaState()
-        clearSessionQuota()
+        if (sessionQuota.value.runtimeId == runtimeId) clearSessionQuota()
         return id
     }
 
@@ -838,7 +843,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
 
     fun finishAgyTerminalLogin(id: String) {
-        if (agyAuthOperation != id) return
+        if (agyAuthOperation?.second != id) return
         mutableAgyLoginUrl.value = null
         agyAuthOperation = null
     }
@@ -852,7 +857,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 // Never log or persist the OAuth URL or the callback.
                 googleSignInUrl(line)?.let { url ->
                     scope.launch {
-                        if (agyAuthOperation == operation && RuntimeEnvironments.current(app).id == runtimeId) {
+                        if (agyAuthOperation == (runtimeId to operation) && RuntimeEnvironments.current(app).id == runtimeId) {
                             mutableAgyLoginUrl.value = url
                         }
                     }
@@ -992,10 +997,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val account = owner.email ?: return
         val runtime = runtimeForSession(conversationId) ?: return
         if (runtime.id != owner.runtimeId || executionUnavailable(runtime, session.transcript) != null ||
-            agyAuthOperation != null || AuthPreferences.isRemoteEndpoint()) return
+            agyAuthBusy(runtime.id) || AuthPreferences.isRemoteEndpoint()) return
         fun stillBound(): Boolean {
             val actual = stateOrNull(conversationId)?.let(::sessionAgyAccount)
-            return agyAuthOperation == null && !AuthPreferences.isRemoteEndpoint() &&
+            return !agyAuthBusy(runtime.id) && !AuthPreferences.isRemoteEndpoint() &&
                 actual?.verifiedSession == true && actual.runtimeId == runtime.id && actual.email == account
         }
         val binding = QuotaState(loading = true, runtimeId = runtime.id, accountIdentity = account)
@@ -1064,7 +1069,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val session = stateOrNull(conversationId) ?: return false
         if (session.elicitations.isNotEmpty() || (session.transcript.provider.id == "agy" && session.approvals.isNotEmpty()) ||
             executionUnavailable(conversationId) != null || (content.isBlank() && attachments.isEmpty())) return false
-        if (session.transcript.provider.usesManagedAgyAccount && agyAuthOperation != null) return false
+        if (session.transcript.provider.usesManagedAgyAccount && agyAuthBusy(session.transcript.runtimeId)) return false
         val executor = executors[conversationId]
         if (executor?.cancel?.isActive == true) return false
         if (session.busy) {
@@ -1103,7 +1108,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             fun verify() {
                 val current = stateOrNull(id)?.transcript ?: error("会话已关闭。")
                 check(executors[id] === executor && executor.connectionRevision == revision &&
-                    executor.client === client && client.isOpen && agyAuthOperation == null &&
+                    executor.client === client && client.isOpen && !agyAuthBusy(runtime.id) &&
                     !AuthPreferences.currentRemoteMode && executor.runtime?.id == runtime.id &&
                     current.provider.id == "agy" && current.runtimeId == before.runtimeId &&
                     current.conversation.sessionId == root && current.accountIdentity == account &&
@@ -1481,7 +1486,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val approval = current.approval?.takeIf { it.request === request } ?: return
         if (current.transcript.provider.id == "agy" &&
             (executors[id]?.let { ownsInteraction(it, current, approval.nativeSessionId) } != true ||
-                executionUnavailable(id) != null || agyAuthOperation != null)) {
+                executionUnavailable(id) != null || agyAuthBusy(current.transcript.runtimeId))) {
             approval.reply.complete(permissionResult(null))
             return
         }
@@ -1507,7 +1512,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val projection = executor.subagents ?: error("未收到原生子会话声明")
         checkAccount(id)
         executionUnavailable(id)?.let { error(it) }
-        check(agyAuthOperation == null && executors[id] === executor && executor.client === client &&
+        check(!agyAuthBusy(current.transcript.runtimeId) && executors[id] === executor && executor.client === client &&
             executor.subagents === projection && client.isOpen && projection.registry.canCancel(childId)) {
             "当前子会话未声明取消权限"
         }
@@ -1723,7 +1728,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     /** Global AGY startup settings affect every ACP process. Never interrupt a live turn
      * or a known native background task just to change a preference. */
-    fun canReloadAgyPermissions(): Boolean = agyAuthOperation == null &&
+    fun canReloadAgyPermissions(): Boolean = !selectedAgyAuthBusy() &&
         sessions.value.values.filter { it.transcript.provider.id == "agy" }.none {
             it.busy || it.connecting || it.generating || it.approvals.isNotEmpty() ||
                 it.elicitations.isNotEmpty() || it.runSnapshot().phase.isActive ||
@@ -1784,7 +1789,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             return
         }
         val state = stateOrNull(id) ?: return
-        if (state.transcript.provider.usesManagedAgyAccount && agyAuthOperation != null) {
+        if (state.transcript.provider.usesManagedAgyAccount && agyAuthBusy(state.transcript.runtimeId)) {
             change(id) { it.copy(error = "AGY 正在登录或退出，请完成账号操作后重试") }
             return
         }
@@ -2134,7 +2139,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 val current = stateOrNull(id)
                 val accepted = if (executors[id] !== executor || executor.connectionRevision != revision || current == null ||
                     !ownsInteraction(executor, current, approval.nativeSessionId) ||
-                    (current.transcript.provider.id == "agy" && (executionUnavailable(id) != null || agyAuthOperation != null))
+                    (current.transcript.provider.id == "agy" && (executionUnavailable(id) != null || agyAuthBusy(current.transcript.runtimeId)))
                 ) false
                 else {
                     change(id) { it.copy(approvals = it.approvals + approval) }
@@ -2163,7 +2168,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 val accepted = if (executors[id] !== executor || executor.connectionRevision != revision ||
                     current == null || current.transcript.provider.id != "agy" ||
                 !ownsInteraction(executor, current, pending.nativeSessionId) ||
-                executionUnavailable(id) != null || agyAuthOperation != null ||
+                executionUnavailable(id) != null || agyAuthBusy(current.transcript.runtimeId) ||
                     current.elicitations.size >= 16) false
                 else {
                     change(id) { it.copy(elicitations = it.elicitations + pending) }
@@ -2183,7 +2188,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     fun answerElicitation(conversationId: String, requestId: String, action: String, content: JsonObject? = null): Boolean {
         val current = stateOrNull(conversationId) ?: return false
         val pending = current.elicitations.firstOrNull()?.takeIf { it.id == requestId } ?: return false
-        if (executionUnavailable(conversationId) != null || agyAuthOperation != null ||
+        if (executionUnavailable(conversationId) != null || agyAuthBusy(current.transcript.runtimeId) ||
             executors[conversationId]?.let { ownsInteraction(it, current, pending.nativeSessionId) } != true) {
             pending.reply.complete(elicitationResult("cancel"))
             return false
@@ -2527,7 +2532,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (record.provider.id == "agy") {
             val runtimeId = runtimeForSession(id)?.id
             val previous = mutableAgyAcpAccount.value?.takeIf { it.runtimeId == runtimeId }
-            if (previous != null && agyAuthOperation == null && record.runtimeId == runtimeId) {
+            if (previous != null && !agyAuthBusy(runtimeId) && record.runtimeId == runtimeId) {
                 val authState = auth.str("state")
                 val email = accountIdentity(auth, legacyEmail = true)
                 publishAgyAccount(previous.copy(state = authState, email = email,
@@ -2545,7 +2550,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private suspend fun checkAccount(id: String, refreshAgy: Boolean = false) {
         val transcript = state(id).transcript
-        if (transcript.provider.usesManagedAgyAccount) check(agyAuthOperation == null) { "AGY 账号操作正在进行" }
+        if (transcript.provider.usesManagedAgyAccount) check(!agyAuthBusy(transcript.runtimeId)) { "AGY 账号操作正在进行" }
         if (transcript.provider.usesManagedAgyAccount && transcript.provider.id != "agy") {
             val executor = executors[id] ?: error("ACP 会话已关闭")
             if (refreshAgy) {
