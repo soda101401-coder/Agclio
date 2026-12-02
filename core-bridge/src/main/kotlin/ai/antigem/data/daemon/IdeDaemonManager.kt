@@ -90,6 +90,18 @@ object IdeDaemonManager {
         _sourceLocation.compareAndSet(location, null)
     }
 
+    data class CommitReference(val projectPath: String, val hash: String, val connectionScope: String)
+    private val _commitReference = MutableStateFlow<CommitReference?>(null)
+    val commitReference: StateFlow<CommitReference?> = _commitReference.asStateFlow()
+
+    fun requestCommitReference(projectPath: String, hash: String) {
+        _commitReference.value = CommitReference(projectPath, hash, RustPublicServices.gitConnectionScope())
+    }
+
+    fun dismissCommitReference(reference: CommitReference) {
+        _commitReference.compareAndSet(reference, null)
+    }
+
     private val _openTabs = MutableStateFlow<List<OpenTab>>(emptyList())
     val openTabs: StateFlow<List<OpenTab>> = _openTabs.asStateFlow()
 
