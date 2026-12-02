@@ -276,6 +276,13 @@ internal object LinuxGuestDnsFiles {
         }
     }
 
+    fun configuredServers(root: File): List<String> = runCatching {
+        val p = paths(root) ?: return emptyList()
+        normalizeServers(metadata(p.resolver, MAX_BYTES).orEmpty().lineSequence()
+            .map { it.substringBefore('#').trim().split(Regex("\\s+")) }
+            .filter { it.size == 2 && it[0] == "nameserver" }.map { it[1] }.toList())
+    }.getOrDefault(emptyList())
+
     fun hasBackup(root: File): Boolean = paths(root)?.let {
         Files.isRegularFile(it.backup, NOFOLLOW_LINKS)
     } ?: false
@@ -303,6 +310,8 @@ internal object LinuxGuestDnsFiles {
     fun takeover(root: File, servers: List<String>): Result {
         val p = paths(root) ?: return Result.UNSAFE_PATH
         require(recover(p)) { "Unresolved resolver transaction; preserve guest changes" }
+        val addresses = normalizeServers(servers)
+        require(addresses.isNotEmpty()) { "No usable DNS addresses; enter explicit servers or retain guest DNS" }
         val current = entry(p.resolver)
         if (!receiptMatches(current, metadata(p.receipt))) {
             val saved = metadata(p.backup)
@@ -311,8 +320,6 @@ internal object LinuxGuestDnsFiles {
                 "Guest resolver has changed since the original backup; preserve both before another takeover"
             }
         }
-        val addresses = normalizeServers(servers)
-        require(addresses.isNotEmpty()) { "No usable DNS addresses; enter explicit servers or retain guest DNS" }
         val next = content(addresses)
         transact(p, Change(current, managed(next), next, false))
         return Result.MANAGED
