@@ -563,7 +563,7 @@ fun AgentToolCallCard(
                     } else {
                         androidx.compose.foundation.text.selection.SelectionContainer {
                             Text(
-                                text = toolCall.output,
+                                text = rememberLinkedOutput(toolCall.output),
                                 style = AntiGemDesign.typography.codeBlock,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier
