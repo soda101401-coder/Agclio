@@ -1975,6 +1975,37 @@ private val BR_REGEX = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
 internal val WEB_LINK = Regex("""(?i)(?<![\w@])(?:(?:https?://|www\.)[^\s<>"`\u3000，。；：！？、（）【】《》]+|(?:localhost|127\.0\.0\.1):\d{1,5}(?:[/?#][^\s<>"`\u3000，。；：！？、（）【】《》]*)?)(?![\w])""")
 internal val ARTIFACT_PATH = Regex("""(?<![\w:/@.-])(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*[\w.%~+@-]+\.(?:md|markdown|mdx|pdf|apk|apks|xapk|zip|tar|gz|7z|docx|xlsx|pptx|txt|log|json|jsonl|xml|yaml|yml|toml|ini|cfg|conf|properties|csv|kt|kts|rs|py|js|ts|tsx|html|css|java|sh|png|jpg|jpeg|webp|gif|svg|mp4|mp3|wav|diff|patch)(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)?(?![\w./-])""", RegexOption.IGNORE_CASE)
 
+// Directories with a trailing slash and well-known extensionless project files.
+internal val PROJECT_REFERENCE = Regex("""(?<![\w:/@.-])(?:(?:/|(?:\.\.?/)+)(?:[\w.%~+@-]+/)+|(?:[\w.%~+@-]+/)+(?:[\w.%~+@-]+/)?|(?:[\w.%~+@-]+/)*(?:Dockerfile|Makefile|Jenkinsfile|README|LICENSE|\.gitignore|\.gitattributes|\.editorconfig|\.env|\.npmrc|\.bashrc))(?![\w./-])""", RegexOption.IGNORE_CASE)
+internal val GIT_HASH = Regex("""(?i)(?<![\w#])(?=[a-f0-9]{7,40}(?![\w]))(?=[a-f0-9]*[0-9])(?=[a-f0-9]*[a-f])[a-f0-9]{7,40}(?![\w])""")
+private val OUTPUT_REFERENCE = Regex(
+    "(?:${WEB_LINK.pattern})|(?:${ARTIFACT_PATH.pattern})|(?:${PROJECT_REFERENCE.pattern})",
+    RegexOption.IGNORE_CASE
+)
+
+/** Linkify literal tool/log output without interpreting its Markdown, changing spaces or touching code. */
+@Composable
+fun rememberLinkedOutput(text: String): AnnotatedString {
+    val handler = LocalFileLinkHandler.current
+    val color = MaterialTheme.colorScheme.primary
+    return remember(text, handler, color) {
+        AnnotatedString.Builder(text).apply {
+            OUTPUT_REFERENCE.findAll(text).forEach { match ->
+                val raw = match.value
+                val isWeb = WEB_LINK.matches(raw)
+                val target = if (isWeb) trimBareWebLink(raw) else raw
+                if (target.isNotEmpty()) {
+                    val start = match.range.first
+                    val end = start + target.length
+                    val style = TextLinkStyles(style = SpanStyle(color = color, textDecoration = TextDecoration.Underline))
+                    if (isWeb) addLink(LinkAnnotation.Url(webLinkTarget(target), style), start, end)
+                    else addLink(LinkAnnotation.Clickable(target, style, linkInteractionListener = { handler.onOpenFile(target) }), start, end)
+                }
+            }
+        }.toAnnotatedString()
+    }
+}
+
 internal fun trimBareWebLink(value: String): String {
     var end = value.length
     while (end > 0) {
@@ -1987,13 +2018,14 @@ internal fun trimBareWebLink(value: String): String {
     return value.substring(0, end)
 }
 
-private fun AnnotatedString.Builder.appendWebLink(label: String, target: String) {
-    val url = when {
+private fun webLinkTarget(target: String): String = when {
         target.startsWith("www.", true) -> "https://$target"
         target.startsWith("localhost:", true) || target.startsWith("127.0.0.1:") -> "http://$target"
         else -> target
     }
-    pushLink(LinkAnnotation.Url(url = url))
+
+private fun AnnotatedString.Builder.appendWebLink(label: String, target: String) {
+    pushLink(LinkAnnotation.Url(url = webLinkTarget(target)))
     pushStyle(SpanStyle(color = AppColors.info, textDecoration = TextDecoration.Underline))
     append(label)
     pop()
@@ -2009,6 +2041,8 @@ private val INLINE_MARKDOWN_PATTERN: Pattern = Pattern.compile(
     "(?:<(?i:${WEB_LINK.pattern})>)|" +
     "(?i:${WEB_LINK.pattern})|" +
     "(?i:${ARTIFACT_PATH.pattern})|" +
+    "(?i:${PROJECT_REFERENCE.pattern})|" +
+    "(?i:${GIT_HASH.pattern})|" +
     "(conversation://[a-zA-Z0-9_./\\-#]+)|" +                                         // 8: Bare conversation link
     "(`([^`\\n]+)`)|" +                                                               // 9: Inline code `code`
     "(<code>(.*?)</code>)|" +                                                         // 11: HTML code <code>code</code>
@@ -2053,7 +2087,7 @@ object MarkdownTextCache {
         inlineAccent: Color? = null
     ): FormattedInlineResult {
         // File callbacks are conversation-scoped: never cache a link closure with another workspace.
-        if (text.contains("file://", true) || text.contains("conversation://", true) || text.contains("](") || text.contains("href=") || text.contains('`') || ARTIFACT_PATH.containsMatchIn(text) || WEB_LINK.containsMatchIn(text)) {
+        if (text.contains("file://", true) || text.contains("conversation://", true) || text.contains("](") || text.contains("href=") || text.contains('`') || ARTIFACT_PATH.containsMatchIn(text) || WEB_LINK.containsMatchIn(text) || PROJECT_REFERENCE.containsMatchIn(text) || GIT_HASH.containsMatchIn(text)) {
             return buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, inlineAccent = inlineAccent)
         }
         // Fast path for plain text without markdown tokens
@@ -2125,7 +2159,8 @@ private fun appendFormattedContent(
     if (depth >= 3 || (!content.contains('[') && !content.contains('<') && !content.contains('`') &&
         !content.contains('$') && !content.contains('*') && !content.contains('_') &&
         !content.contains("conversation://", ignoreCase = true) && !content.contains("file://", ignoreCase = true) &&
-        !WEB_LINK.containsMatchIn(content) && !ARTIFACT_PATH.containsMatchIn(content))) {
+        !WEB_LINK.containsMatchIn(content) && !ARTIFACT_PATH.containsMatchIn(content) &&
+        !PROJECT_REFERENCE.containsMatchIn(content) && !GIT_HASH.containsMatchIn(content))) {
         builder.append(content)
         return
     }
@@ -2362,7 +2397,16 @@ private fun buildRichAnnotatedString(
             builder.append(" $displayLabel ")
             builder.pop()
             builder.pop()
-        } else if (fullMatch.startsWith("file:///", ignoreCase = true) || ARTIFACT_PATH.matches(fullMatch)) {
+        } else if (GIT_HASH.matches(fullMatch)) {
+            val handler = fileLinkHandler?.onOpenCommit
+            if (handler == null) builder.append(fullMatch) else {
+                builder.pushLink(LinkAnnotation.Clickable(fullMatch, linkInteractionListener = { handler(fullMatch) }))
+                builder.pushStyle(SpanStyle(color = inlineAccent ?: AppColors.primary, textDecoration = TextDecoration.Underline))
+                builder.append(fullMatch)
+                builder.pop()
+                builder.pop()
+            }
+        } else if (fullMatch.startsWith("file:///", ignoreCase = true) || ARTIFACT_PATH.matches(fullMatch) || PROJECT_REFERENCE.matches(fullMatch)) {
             // Bare file link
             builder.pushLink(
                 LinkAnnotation.Clickable(
@@ -2391,10 +2435,17 @@ private fun buildRichAnnotatedString(
             val codeContent = if (fullMatch.startsWith("`")) fullMatch.removeSurrounding("`") else fullMatch.replace(Regex("<[^>]+>"), "")
             val parsedColor = parseHexOrRgbColor(codeContent)
             val fileCandidate = codeContent.trim()
-            val isFileReference = ARTIFACT_PATH.matches(fileCandidate) ||
+            val isFileReference = ARTIFACT_PATH.matches(fileCandidate) || PROJECT_REFERENCE.matches(fileCandidate) ||
                 (fileCandidate.startsWith("file:///", true) && !fileCandidate.any { it.isWhitespace() })
             if (WEB_LINK.matches(fileCandidate)) {
                 builder.appendWebLink(fileCandidate, fileCandidate)
+            } else if (GIT_HASH.matches(fileCandidate) && fileLinkHandler?.onOpenCommit != null) {
+                val openCommit = fileLinkHandler.onOpenCommit
+                builder.pushLink(LinkAnnotation.Clickable(fileCandidate, linkInteractionListener = { openCommit?.invoke(fileCandidate) }))
+                builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = inlineAccent ?: AppColors.primary, textDecoration = TextDecoration.Underline))
+                builder.append(fileCandidate)
+                builder.pop()
+                builder.pop()
             } else if (isFileReference) {
                 builder.pushLink(LinkAnnotation.Clickable(tag = fileCandidate, linkInteractionListener = {
                     (fileLinkHandler ?: ActiveFileLinkHandlerHolder.current)?.onOpenFile?.invoke(fileCandidate)
