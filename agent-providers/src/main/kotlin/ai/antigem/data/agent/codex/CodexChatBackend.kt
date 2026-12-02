@@ -183,18 +183,26 @@ class CodexChatBackend(
     private val effortSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     /** Reasoning effort of the chat on screen. */
     val effort: StateFlow<String> = _effort.asStateFlow()
-    val permissionMode: StateFlow<String> = prefs.permissionMode
+    private val requestedPermission = MutableStateFlow("inherit")
+    val permissionMode: StateFlow<String> = requestedPermission.asStateFlow()
     private val _effectivePermission = MutableStateFlow<CodexEffectivePermission?>(null)
     val effectivePermission: StateFlow<CodexEffectivePermission?> = _effectivePermission.asStateFlow()
 
-    private fun recordEffectivePermission(threadId: String, raw: JsonObject?, fromSettings: Boolean) {
+    private suspend fun recordEffectivePermission(threadId: String, raw: JsonObject?, fromSettings: Boolean) {
         if (threadId != wantedId || threadId != store.currentConversation.value?.id) return
-        val snapshot = CodexEffectivePermission.parse(threadId, raw, fromSettings)
-        _effectivePermission.value = snapshot
+        val result = RustPermissionManager.codexEffectivePermission(application, threadId, raw?.toString(), fromSettings)
+            ?: return
+        if (threadId == wantedId && threadId == store.currentConversation.value?.id)
+            _effectivePermission.value = CodexEffectivePermission(result.threadId, result.profileId, result.approvalPolicy, result.sandboxType)
     }
     private data class PermissionScope(val conversationId: String, val cwd: String?, val host: String, val generation: Long?)
     private data class ScopedNativePermission(val mode: String, val scope: PermissionScope)
-    @Volatile private var scopedNativePermission: ScopedNativePermission? = null
+    private val sessionPermissionChoices = java.util.concurrent.ConcurrentHashMap<String, ScopedNativePermission>()
+
+    private fun restorePermissionChoice(conv: Conversation) {
+        val choice = sessionPermissionChoices[conv.id]
+        requestedPermission.value = choice?.takeIf { runCatching { it.scope == permissionScope(conv) }.getOrDefault(false) }?.mode ?: "inherit"
+    }
 
     private fun permissionScope(conv: Conversation): PermissionScope = PermissionScope(
         conv.id, executionDirectory(conv),
@@ -205,15 +213,15 @@ class CodexChatBackend(
 
     /** A named profile can mean different permissions on another project or host. */
     fun nativePermissionNeedsReview(): Boolean {
-        val mode = prefs.permissionMode.value
+        val mode = requestedPermission.value
         if (CodexPreferences.nativeProfileId(mode) == null) return false
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return true
-        return !runCatching { scopedNativePermission == ScopedNativePermission(mode, permissionScope(conv)) }.getOrDefault(false)
+        return !runCatching { sessionPermissionChoices[conv.id] == ScopedNativePermission(mode, permissionScope(conv)) }.getOrDefault(false)
     }
 
     private fun permissionScopeError(conv: Conversation, mode: String): String? {
         if (CodexPreferences.nativeProfileId(mode) == null) return null
-        val matches = runCatching { scopedNativePermission == ScopedNativePermission(mode, permissionScope(conv)) }.getOrDefault(false)
+        val matches = runCatching { sessionPermissionChoices[conv.id] == ScopedNativePermission(mode, permissionScope(conv)) }.getOrDefault(false)
         return if (matches) null else "原生权限配置需要在当前会话和工作区重新选择。请打开 Codex 权限设置。"
     }
 
@@ -416,7 +424,7 @@ class CodexChatBackend(
     override fun detach() {
         _effectivePermission.value = null
         nativeChildParents.clear()
-        scopedNativePermission = null
+        requestedPermission.value = "inherit"
         _nativeServiceTierChoice.value = null
         _nativeServiceTiers.value = emptyMap()
         wantedId = null
@@ -942,6 +950,7 @@ class CodexChatBackend(
     // ------------------------------------------------------------------ AgentChatBackend
 
     override fun startNewChat() {
+        requestedPermission.value = "inherit"
         _effectivePermission.value = null
         _nativeServiceTierChoice.value = null
         val id = "codex-new-" + UUID.randomUUID()
@@ -1045,6 +1054,7 @@ class CodexChatBackend(
         val conv = _conversations.value.find { it.id == id }
             ?: Conversation(id = id, title = "Codex 聊天", sessionId = id, agent = AgentKind.CODEX)
         store.currentConversation.value = conv
+        restorePermissionChoice(conv)
         if (conv.modelId.isNotBlank()) { _selectedModelId.value = conv.modelId; syncEfforts() }
         _planMode.value = false
         wantedId = id
@@ -1091,10 +1101,11 @@ class CodexChatBackend(
             if (attachedId == id) _conversationError.value = "无法连接此会话的 Codex 实例：${failure.message}"
             return
         }
-        val read = client.rpc("thread/read", buildJsonObject { put("threadId", id) }, binding = binding).getOrElse { e ->
+        val readResponse = client.rpc("thread/read", buildJsonObject { put("threadId", id) }, binding = binding).getOrElse { e ->
             if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
             return
-        }.obj().o("thread")
+        }.obj()
+        val read = readResponse.o("thread")
         val turns = mutableListOf<JsonObject>()
         var cursor: String? = null
         var pages = 0
@@ -1120,6 +1131,9 @@ class CodexChatBackend(
             _conversationError.value = "Codex 服务实例已变化，请重新加载会话。"
             return
         }
+        recordEffectivePermission(id, readResponse, fromSettings = false)
+        if (_effectivePermission.value?.threadId != id) recordEffectivePermission(id, read, fromSettings = false)
+        if (attachedId != id || wantedId != id) return
         transcript.model = read.str("model")
         transcript.loadHistory(turns.asReversed(), active)
         meta?.let { transcript.applyMeta(it) }
@@ -1163,14 +1177,14 @@ class CodexChatBackend(
             _toasts.tryEmit("Codex 不可用：${_state.value.label}。请检查设置 → Codex。")
             return
         }
-        permissionScopeError(conv, prefs.permissionMode.value)?.let {
+        permissionScopeError(conv, requestedPermission.value)?.let {
             _toasts.tryEmit(it)
             return
         }
         val runtimeId = client.runtimeIdForThread(conv.id)
         val expectedLocal = RustCodexRuntime.managesLocal(application)
         val expectedHost = AuthPreferences.currentBridgeHttpUrl
-        val selectedMode = prefs.permissionMode.value
+        val selectedMode = requestedPermission.value
         store.attachments.value = emptyList()
         val text = content.trim()
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
@@ -1379,8 +1393,8 @@ class CodexChatBackend(
             transcript.threadId = threadId
         }
         if (wantedId == tempId) wantedId = threadId
-        scopedNativePermission?.takeIf { it.scope.conversationId == tempId }?.let {
-            scopedNativePermission = it.copy(scope = it.scope.copy(conversationId = threadId))
+        sessionPermissionChoices.remove(tempId)?.let {
+            sessionPermissionChoices[threadId] = it.copy(scope = it.scope.copy(conversationId = threadId))
         }
         val cur = store.currentConversation.value
         if (cur?.id == tempId) store.currentConversation.value = cur.copy(id = threadId, sessionId = threadId)
@@ -1724,10 +1738,11 @@ class CodexChatBackend(
 
     /** Applies to the chat's next message (every turn carries the mode) and to new chats. */
     fun setPermissionMode(mode: String) {
-        if (mode in CodexPreferences.MODES) {
-            scopedNativePermission = null
-            prefs.setPermissionMode(mode)
-        }
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
+        if (mode == "inherit") sessionPermissionChoices.remove(conv.id)
+        else if (mode in CodexPreferences.MODES) sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, permissionScope(conv))
+        else return
+        requestedPermission.value = mode
     }
 
     /** Select only a server-advertised profile; never replace a rejected profile with a weaker sandbox. */
@@ -1745,8 +1760,8 @@ class CodexChatBackend(
         check(permissionScope(current) == scope) { "当前会话、工作区或服务已切换，请重新选择。" }
         check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { "请在当前轮次及队列结束后切换权限配置。" }
         val mode = CodexPreferences.nativeMode(profile.id)
-        scopedNativePermission = ScopedNativePermission(mode, scope)
-        prefs.setPermissionMode(mode)
+        sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, scope)
+        requestedPermission.value = mode
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     // ------------------------------------------------------------------ commands, skills
@@ -2800,7 +2815,7 @@ class CodexChatBackend(
             _toasts.tryEmit(it)
             return null
         }
-        val mode = prefs.permissionMode.value
+        val mode = requestedPermission.value
         permissionScopeError(conv, mode)?.let {
             _toasts.tryEmit(it)
             return null
@@ -3472,7 +3487,8 @@ class CodexChatBackend(
         scheduleHistoryRefresh(binding)
         val id = attachedId?.takeIf { threadOnBinding(it, binding) } ?: return
         _effectivePermission.value = null
-        scopedNativePermission = null
+        sessionPermissionChoices.remove(id)
+        requestedPermission.value = "inherit"
         nativeChildParents.clear()
         invalidateNativeChildren(wantedId)
         if (id in created) reload(id)
