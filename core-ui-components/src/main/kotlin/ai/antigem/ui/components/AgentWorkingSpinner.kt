@@ -64,7 +64,6 @@ internal fun AgentWorkingGlyph(modifier: Modifier = Modifier, active: Boolean = 
         rotate(phase * 180f, pivot = center) {
             drawPath(path, color)
         }
-    }
 }
 
 /** Fallback for a working turn that has no visible active execution group yet. */
@@ -73,9 +72,8 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
     val active = snapshot?.isActive ?: true
     val label = snapshot?.phase?.compactLabel()
         ?: stringResource(R.string.agent_working_spinner_running)
-    AgentExecutionSurface(active = active, modifier = modifier.padding(horizontal = 16.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(horizontal = 12.dp),
+    Row(
+            modifier = modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(min = 30.dp).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
