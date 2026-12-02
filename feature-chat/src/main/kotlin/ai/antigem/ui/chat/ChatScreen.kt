@@ -1706,11 +1706,15 @@ fun ChatScreen(
         onOpenChatTelemetry = { showSessionStats = true },
         onOpenTerminal = onNavigateToTerminal,
         onOpenAgyPermissions = { useAcp ->
-            requestedAgySettingsProtocol = useAcp
-            requestedAgyConfigRuntimeId = agyAcpSessionRuntimeId.takeIf { useAcp }
-            requestedAgyConfigWorkspace = currentConv?.workspaceUri.takeIf { useAcp }
-            requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.COMMANDS
-            showSettingsDialog = true
+            if (useAcp && currentConv?.sessionId?.isNotBlank() == true && agyAcpSessionRuntimeId == null) {
+                ai.antigem.ui.components.AppToastHelper.showToast("AGY 会话所属运行环境尚未读取。", ai.antigem.ui.components.ChatToastType.INFO)
+            } else {
+                requestedAgySettingsProtocol = useAcp
+                requestedAgyConfigRuntimeId = agyAcpSessionRuntimeId.takeIf { useAcp }
+                requestedAgyConfigWorkspace = currentConv?.workspaceUri.takeIf { useAcp }
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.COMMANDS
+                showSettingsDialog = true
+            }
         },
         onOpenCodexPermissions = {
             requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE
@@ -2309,11 +2313,15 @@ fun ChatScreen(
                 showSettingsDialog = true
             } }
             isAgyChat || (isAgyAcpChat && !AuthPreferences.currentRemoteMode) -> { {
-                requestedAgySettingsProtocol = isAgyAcpChat
-                requestedAgyConfigRuntimeId = agyAcpSessionRuntimeId.takeIf { isAgyAcpChat }
-                requestedAgyConfigWorkspace = currentConv?.workspaceUri.takeIf { isAgyAcpChat }
-                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.MCP
-                showSettingsDialog = true
+                if (isAgyAcpChat && currentConv?.sessionId?.isNotBlank() == true && agyAcpSessionRuntimeId == null) {
+                    ai.antigem.ui.components.AppToastHelper.showToast("AGY 会话所属运行环境尚未读取。", ai.antigem.ui.components.ChatToastType.INFO)
+                } else {
+                    requestedAgySettingsProtocol = isAgyAcpChat
+                    requestedAgyConfigRuntimeId = agyAcpSessionRuntimeId.takeIf { isAgyAcpChat }
+                    requestedAgyConfigWorkspace = currentConv?.workspaceUri.takeIf { isAgyAcpChat }
+                    requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.MCP
+                    showSettingsDialog = true
+                }
             } }
             else -> null
         },
