@@ -282,7 +282,8 @@ internal fun ChatComposerArea(
     val handleCodexCommand = callbacks.handleCodexCommand
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
                 // Agent prompts docked above the input (both agents): permission requests, then questions
-                val approvalItems = remember(activeConversationKey, activeControls?.approval, currentConv?.agent, paseoPermission, isPaseoChat, pendingApprovals, claudePending, openCodePending, codexPending, isClaudeChat, isOpenCodeChat, isCodexChat, context) {
+                val approvalMessages = if (isCodexChat && codexPending.isNotEmpty()) messages else emptyList()
+                val approvalItems = remember(activeConversationKey, activeControls?.approval, currentConv?.agent, paseoPermission, isPaseoChat, pendingApprovals, claudePending, openCodePending, codexPending, approvalMessages, isClaudeChat, isOpenCodeChat, isCodexChat, context) {
                     if (isPaseoChat) {
                         listOfNotNull(paseoPermission?.let { pending ->
                             pending.toApprovalItem(currentConv?.agent ?: AgentKind.AGY) { action ->
@@ -292,7 +293,7 @@ internal fun ChatComposerArea(
                     } else if (activeControls != null && currentConv != null) {
                         listOfNotNull(activeControls?.approval?.toApprovalItem(currentConv.agent, viewModel::answerChatApproval))
                     } else if (isCodexChat) {
-                        ai.antigem.ui.codex.codexApprovalItems(context, codexPending, codexBackend, messages)
+                        ai.antigem.ui.codex.codexApprovalItems(context, codexPending, codexBackend, approvalMessages)
                     } else if (isOpenCodeChat) {
                         ai.antigem.ui.opencode.openCodeApprovalItems(openCodePending, openCodeBackend)
                     } else if (isClaudeChat) {
