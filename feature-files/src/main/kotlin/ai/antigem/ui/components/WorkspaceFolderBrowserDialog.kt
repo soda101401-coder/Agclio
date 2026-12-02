@@ -42,7 +42,6 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.material.icons.outlined.FolderOpen
 import kotlinx.coroutines.launch
 import java.io.File
@@ -86,164 +85,161 @@ fun WorkspaceFolderBrowserDialog(
         loadDir(startPath)
     }
 
-    DsModalDialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
+    DsModalDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier
+            .fillMaxWidth(0.95f)
+            .fillMaxHeight(0.75f)
+    ) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.75f)
+                .fillMaxSize()
+                .padding(AntiGemDesign.spacing.lg)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(AntiGemDesign.spacing.lg)
+            // Header: Back/Up + Path + Refresh
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Header: Back/Up + Path + Refresh
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                DsIconButton(
+                    icon = DsIconKind.Back.vector,
+                    label = stringResource(R.string.file_details_dialog_parent_directory),
+                    onClick = {
+                        if (parentPath.isNotBlank()) {
+                            loadDir(parentPath)
+                        }
+                    },
+                    enabled = parentPath.isNotBlank() && !isLoading,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    iconSize = DsRoundedIcons.toolbarSize
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = AntiGemDesign.spacing.xs)
                 ) {
-                    DsIconButton(
-                        icon = DsIconKind.Back.vector,
-                        label = stringResource(R.string.file_details_dialog_parent_directory),
-                        onClick = {
-                            if (parentPath.isNotBlank()) {
-                                loadDir(parentPath)
-                            }
-                        },
-                        enabled = parentPath.isNotBlank() && !isLoading,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        iconSize = DsRoundedIcons.toolbarSize
+                    Text(
+                        text = stringResource(R.string.workspace_folder_browser_dialog_browse_folders),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = AntiGemDesign.spacing.xs)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.workspace_folder_browser_dialog_browse_folders),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = currentPath,
-                            style = AntiGemDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    DsIconButton(
-                        icon = DsRoundedIcons.Refresh,
-                        label = stringResource(R.string.agent_sheet_ui_refresh),
-                        onClick = { loadDir(currentPath) },
-                        enabled = !isLoading,
-                        iconSize = DsRoundedIcons.toolbarSize
-                    )
-
-                    DsIconButton(
-                        icon = DsRoundedIcons.FolderAdd,
-                        label = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
-                        onClick = {
-                            newFolderName = ""
-                            showNewFolderDialog = true
-                        },
-                        enabled = !isLoading,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        iconSize = DsRoundedIcons.toolbarSize
+                    Text(
+                        text = currentPath,
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.sm))
+                DsIconButton(
+                    icon = DsRoundedIcons.Refresh,
+                    label = stringResource(R.string.agent_sheet_ui_refresh),
+                    onClick = { loadDir(currentPath) },
+                    enabled = !isLoading,
+                    iconSize = DsRoundedIcons.toolbarSize
+                )
 
-                // Body: Directory listing
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    when {
-                        isLoading -> {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
-                            }
+                DsIconButton(
+                    icon = DsRoundedIcons.FolderAdd,
+                    label = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
+                    onClick = {
+                        newFolderName = ""
+                        showNewFolderDialog = true
+                    },
+                    enabled = !isLoading,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    iconSize = DsRoundedIcons.toolbarSize
+                )
+            }
+
+            DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.sm))
+
+            // Body: Directory listing
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when {
+                    isLoading -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
                         }
-                        errorMessage != null -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(AntiGemDesign.spacing.lg),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = errorMessage ?: "",
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = AntiGemDesign.typography.rowSubtitle
-                                    )
-                                    Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
-                                    DsButton(
-                                        text = stringResource(R.string.chat_screen_retry),
-                                        onClick = { loadDir(currentPath) }
-                                    )
-                                }
-                            }
-                        }
-                        directories.isEmpty() -> {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                DsEmptyState(
-                                    icon = DsRoundedIcons.FolderOpen,
-                                    title = stringResource(R.string.workspace_folder_browser_dialog_no_subfolders_found_you_can_select_this)
+                    }
+                    errorMessage != null -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(AntiGemDesign.spacing.lg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = errorMessage ?: "",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = AntiGemDesign.typography.rowSubtitle
+                                )
+                                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
+                                DsButton(
+                                    text = stringResource(R.string.chat_screen_retry),
+                                    onClick = { loadDir(currentPath) }
                                 )
                             }
                         }
-                        else -> {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
-                            ) {
-                                items(directories, key = { it.path }) { dir ->
-                                    DsCompactRow(
-                                        title = dir.name,
-                                        onClick = { loadDir(dir.path) },
-                                        leading = {
-                                            DsIcon(
-                                                kind = DsIconKind.Folder,
-                                                tint = DsRoundedIcons.foreground(),
-                                                size = AntiGemDesign.iconSizes.lg
-                                            )
-                                        },
-                                        modifier = Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-                                    )
-                                }
+                    }
+                    directories.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DsEmptyState(
+                                icon = DsRoundedIcons.FolderOpen,
+                                title = stringResource(R.string.workspace_folder_browser_dialog_no_subfolders_found_you_can_select_this)
+                            )
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+                        ) {
+                            items(directories, key = { it.path }) { dir ->
+                                DsCompactRow(
+                                    title = dir.name,
+                                    onClick = { loadDir(dir.path) },
+                                    leading = {
+                                        DsIcon(
+                                            kind = DsIconKind.Folder,
+                                            tint = DsRoundedIcons.foreground(),
+                                            size = AntiGemDesign.iconSizes.lg
+                                        )
+                                    },
+                                    modifier = Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                                )
                             }
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
-
-                // Bottom Actions
-                DsActionPair(
-                    secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                    primaryLabel = stringResource(R.string.workspace_folder_browser_dialog_choose_this_folder),
-                    onSecondary = onDismiss,
-                    onPrimary = {
-                        val folderName = File(currentPath).name.ifBlank { "Workspace" }
-                        onSelectFolder(ProjectItem(name = folderName, path = currentPath))
-                    },
-                    primaryEnabled = !isLoading && errorMessage == null && currentPath.isNotBlank() && currentPath != "~"
-                )
             }
+
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+
+            // Bottom Actions
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.workspace_folder_browser_dialog_choose_this_folder),
+                onSecondary = onDismiss,
+                onPrimary = {
+                    val folderName = File(currentPath).name.ifBlank { "Workspace" }
+                    onSelectFolder(ProjectItem(name = folderName, path = currentPath))
+                },
+                primaryEnabled = !isLoading && errorMessage == null && currentPath.isNotBlank() && currentPath != "~"
+            )
         }
     }
 

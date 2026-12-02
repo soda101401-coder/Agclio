@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -34,6 +35,8 @@ fun DsLogPanel(
     modifier: Modifier = Modifier,
     minHeight: Dp = 60.dp,
     maxHeight: Dp = 240.dp,
+    containerColor: Color = dsGroupedCanvasColor(),
+    fillAvailableHeight: Boolean = false,
     lineContent: @Composable (String) -> Unit = { line ->
         Text(line, style = AntiGemDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface)
     }
@@ -64,9 +67,11 @@ fun DsLogPanel(
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxWidth().heightIn(min = minHeight, max = maxHeight)
+            modifier = Modifier.fillMaxWidth()
+                .then(if (fillAvailableHeight) Modifier.weight(1f) else Modifier)
+                .heightIn(min = minHeight, max = maxHeight)
                 .clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                .background(dsGroupedCanvasColor())
+                .background(containerColor)
                 .nestedScroll(connection),
             contentPadding = PaddingValues(AntiGemDesign.spacing.sm)
         ) {
