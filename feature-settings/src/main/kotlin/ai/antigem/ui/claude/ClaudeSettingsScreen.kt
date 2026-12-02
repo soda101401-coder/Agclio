@@ -145,6 +145,7 @@ enum class ClaudeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     PLUGINS(R.string.android_dev_screen_plugins, R.string.agent_settings_installed_plugins_catalog_and_marketplaces),
     SKILLS(R.string.agent_settings_skills, R.string.agent_settings_add_skills_from_github_update_or_remove_them),
     MEMORY(R.string.agent_settings_memory, R.string.agent_settings_instructions_claude_md_and_the_notes_claude_saved),
+    HOOKS(R.string.slash_hooks_label, R.string.slash_hooks_description),
     ADVANCED(R.string.agent_settings_advanced, R.string.agent_settings_edit_claude_settings_json_directly)
 }
 
@@ -199,7 +200,8 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
                 row(ClaudeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp.size.takeIf { it > 0 }?.let { "$it 个服务" }),
                 row(ClaudeSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(ClaudeSettingsPage.SKILLS, DsRoundedIcons.Skills),
-                row(ClaudeSettingsPage.MEMORY, DsRoundedIcons.Memory)
+                row(ClaudeSettingsPage.MEMORY, DsRoundedIcons.Memory),
+                row(ClaudeSettingsPage.HOOKS, DsRoundedIcons.Code)
             ),
             listOf(row(ClaudeSettingsPage.ADVANCED, DsRoundedIcons.Code))
         )
@@ -239,6 +241,7 @@ fun ClaudeSettingsScreen(
             ClaudeSettingsPage.PLUGINS -> Unit
             ClaudeSettingsPage.SKILLS -> ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CLAUDE, AppColors.primary)
             ClaudeSettingsPage.MEMORY -> MemoryPage(deps)
+            ClaudeSettingsPage.HOOKS -> HooksPage(deps)
             ClaudeSettingsPage.ADVANCED -> AdvancedPage(deps)
         }
     }
@@ -256,6 +259,65 @@ private fun Hint(text: String) {
 
 private fun activeProjectPath(): String? =
     ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.isNotBlank() }
+
+/** Edit the user-level hooks object through the existing native settings interface. */
+@Composable
+private fun HooksPage(deps: ClaudeSettingsDeps) {
+    val settings by deps.config.settings.collectAsState()
+    val path by deps.config.settingsPath.collectAsState()
+    val error by deps.config.settingsError.collectAsState()
+    val hooks = settings?.get("hooks") ?: JsonObject(emptyMap())
+    val original = prettyJson.encodeToString(JsonElement.serializer(), hooks)
+    var text by remember(settings) { mutableStateOf(original) }
+    var parseError by remember(settings) { mutableStateOf<String?>(null) }
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    LaunchedEffect(deps.config) { deps.config.loadSettings() }
+
+    Hint("仅编辑当前运行环境的 Claude 用户级 settings.json 中的 hooks。项目、插件和托管策略的钩子仍由 Claude 自己加载。")
+    AgentCliPath(path, title = "配置文件路径")
+    error?.let { Text(it, color = QuotaRed, style = AntiGemDesign.typography.rowSubtitle) }
+    if (settings != null && error == null) {
+        val events = (hooks as? JsonObject)?.keys.orEmpty()
+        SettingsContentCard {
+            SectionTitle(stringResource(R.string.slash_hooks_label))
+            Hint(if (events.isEmpty()) "用户配置未声明钩子事件。" else events.joinToString(" · "))
+            DsTextField(
+                value = text,
+                onValueChange = { text = it; parseError = null },
+                singleLine = false,
+                minLines = 12,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
+                isError = parseError != null
+            )
+            parseError?.let { Text(it, color = QuotaRed, style = AntiGemDesign.typography.rowSubtitle) }
+            DsButton(
+                text = stringResource(R.string.claude_settings_screen_validate_save),
+                kind = DsButtonKind.PRIMARY,
+                enabled = text != original,
+                onClick = {
+                    val parsed = runCatching { Json.parseToJsonElement(text) }.getOrElse {
+                        parseError = "JSON 无效：${it.message}"
+                        null
+                    }
+                    if (parsed is JsonObject) deps.config.setValue("hooks", parsed)
+                    else if (parsed != null) parseError = "hooks 必须是 JSON 对象"
+                }
+            )
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DsButton(
+            text = stringResource(R.string.browser_screen_reload),
+            kind = DsButtonKind.OUTLINE,
+            onClick = { text = original; parseError = null; deps.config.loadSettings() }
+        )
+        DsButton(
+            text = "官方文档",
+            kind = DsButtonKind.TEXT,
+            onClick = { uri.openUri("https://code.claude.com/docs/en/hooks") }
+        )
+    }
+}
 
 // ======================================================================== Account & CLI
 
