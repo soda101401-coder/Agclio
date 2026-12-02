@@ -62,34 +62,33 @@ internal object RustAgyHubRuntime {
                 ai.antigem.domain.model.AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(context)
         }
 
-        /** Never populate the legacy/global CSRF cache from a preview.
-         * Uses a single Rust probe (which reuses verified native discovery and
-         * O(depth) parent-PID ownership) followed by one framed-header RPC check. */
+        /** Read the native RPC observation scoped to this Rust binding. */
         fun verifyRpc(includeAccountIdentity: Boolean = true, observation: JSONObject? = null): LocalServerManager.AgyHubRpcBinding? {
             val expectedHeader = AuthPreferences.buildFramedHeader(plan.framedToken)
             if (AuthPreferences.isRemoteEndpoint() ||
                 AuthPreferences.currentFramedHeader != expectedHeader) return null
-            val observed = observation ?: probe()
+            val observed = observation ?: probe(includeAccountIdentity)
             val phase = observed.optString("phase")
             val observedPort = observed.optInt("port", plan.port)
             if ((phase.isNotEmpty() && phase != "starting") || observedPort != plan.port) return null
             val candidate = observed.optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } ?: return null
-            val auth = RuntimeBridgeHooks.verifyAgyHubRpc("http://127.0.0.1:" + plan.port,
-                expectedHeader, candidate, includeAccountIdentity) ?: return null
+            if (!observed.optBoolean("rpcReady")) return null
             if (!session.isAlive || AuthPreferences.isRemoteEndpoint() ||
                 AuthPreferences.currentFramedHeader != expectedHeader) return null
             observed.optString("lsVersion").takeIf {
                 !observed.isNull("lsVersion") && it.isNotBlank()
             }?.let { lsVersion = it }
             return LocalServerManager.AgyHubRpcBinding(session.generation, generation,
-                plan.port, expectedHeader, candidate, auth.loggedIn, auth.accountIdentity, plan.runtime.id)
+                plan.port, expectedHeader, candidate, observed.opt("loggedIn") as? Boolean,
+                observed.opt("accountIdentity") as? String, plan.runtime.id)
         }
 
         fun status(): JSONObject = session.agyHubStatus(plan.runtime.id).also {
             check(it.optLong("generation", -1L) == generation) { "Hub binding changed" }
             plan.observe(it)
         }
-        fun probe(): JSONObject = session.agyHubRequest(plan.runtime.id, "probe", generation).also { plan.observe(it) }
+        fun probe(includeAccountIdentity: Boolean): JSONObject =
+            session.agyHubRequest(plan.runtime.id, "probe", generation, includeAccountIdentity).also { plan.observe(it) }
         fun stop() = session.agyHubRequest(plan.runtime.id, "stop", generation).also {
             plan.observe(it)
             check(it.optString("phase") in setOf("stopped", "exited")) { "Hub stop not confirmed" }

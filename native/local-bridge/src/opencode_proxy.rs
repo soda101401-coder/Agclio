@@ -163,6 +163,35 @@ impl OpenCodeProxy {
     pub(crate) fn manages_instances(&self) -> bool {
         matches!(self.upstream, Upstream::Instances(_))
     }
+
+    pub(crate) async fn startup_version(&self, port: u16, password: &str) -> Option<String> {
+        probe_version(&self.client, &Endpoint { port, password: password.to_owned(), generation: None }).await
+    }
+
+    pub(crate) fn publish(&self, port: u16, password: &str, generation: &str) -> std::io::Result<PathBuf> {
+        use std::io;
+        let Upstream::Instances(directory) = &self.upstream else {
+            return Err(io::Error::other("OpenCode instance directory is unavailable"));
+        };
+        let mut file = tempfile::NamedTempFile::new_in(directory)?;
+        serde_json::to_writer(file.as_file_mut(), &json!({
+            "port": port, "password": password, "generation": generation
+        }))?;
+        let path = directory.join(format!("{generation}.json"));
+        file.persist_noclobber(&path).map_err(|failure| failure.error)?;
+        Ok(path)
+    }
+
+    pub(crate) async fn reload(&self, headers: &HeaderMap) -> Result<(), StatusCode> {
+        let endpoint = self.request_endpoint(headers)?;
+        let response = self.client
+            .post(format!("http://127.0.0.1:{}/api/location/reload", endpoint.port))
+            .basic_auth("opencode", Some(&endpoint.password))
+            .json(&json!({}))
+            .timeout(Duration::from_secs(15))
+            .send().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if response.status().is_success() { Ok(()) } else { Err(response.status()) }
+    }
 }
 
 /// Native Linux server owns the daemon through the existing Runtime stdio supervisor.

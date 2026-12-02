@@ -550,7 +550,7 @@ fn terminate(child: &mut Child) {
 
 const DEFAULT_CSRF_HEADER: &[u8; 20] = b"x-codeium-csrf-token";
 
-fn framed_header(token: &str) -> io::Result<[u8; 20]> {
+pub(crate) fn framed_header(token: &str) -> io::Result<[u8; 20]> {
     if token.len() != 12 || !token.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase()) {
         return Err(io::Error::other("Invalid Hub framed-header token"));
     }

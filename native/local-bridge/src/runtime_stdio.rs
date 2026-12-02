@@ -14,6 +14,11 @@ pub(crate) async fn terminate(child: &mut Child) -> io::Result<std::process::Exi
 }
 
 pub(crate) async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPath>) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,tokio::process::ChildStderr)> {
+    launch_runtime_admitted(core, cwd, frame, record, || Ok(())).await
+}
+
+pub(crate) async fn launch_runtime_admitted(core:&FsPath,cwd:&FsPath,frame:&[u8],record:Option<&FsPath>,
+    admit: impl FnOnce() -> io::Result<()>) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,tokio::process::ChildStderr)> {
         let parent = std::process::id();
         let nonce = format!("{parent:032x}");
         let mut command=Command::new(core);
@@ -30,15 +35,38 @@ pub(crate) async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8],record:O
             let mut received = vec![0; expected.len()];
             reader.read_exact(&mut received).await?;
             if received != expected.as_bytes() { return Err(invalid("Runtime handshake mismatch")); }
+            admit()?;
             input.write_all(&(frame.len() as u32).to_be_bytes()).await?;
             input.write_all(frame).await?;
             Ok::<(),io::Error>(())
         }).await;
-        if !matches!(startup, Ok(Ok(()))) {
+    if let Err(error) = startup.unwrap_or_else(|_| Err(invalid("Runtime startup timed out"))) {
             drop(input);
             let _ = terminate(&mut child).await;
-            return Err(invalid("Runtime startup failed"));
+        return Err(error);
         }
         Ok((child,input,reader,errors))
 }
 
+
+pub(crate) fn fresh_execution_record(id: &str) -> io::Result<std::path::PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    if id.len()!=32 || !id.bytes().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return Err(io::Error::other("invalid execution record ID"));
+    }
+    let leases=std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
+        .map(std::path::PathBuf::from).ok_or_else(||io::Error::other("missing environment lease root"))?;
+    let app=leases.parent().and_then(std::path::Path::parent)
+        .ok_or_else(||io::Error::other("invalid environment lease root"))?;
+    let record=app.join("files/runtime-stdio").join(id);
+    let meta=std::fs::symlink_metadata(&record)?;
+    let marker=record.join("environment-use");
+    if !meta.is_dir() || meta.uid()!=unsafe{libc::geteuid()} || meta.mode()&0o077!=0 ||
+        record.canonicalize()?!=record || !std::fs::symlink_metadata(&marker)?.is_file() ||
+        std::fs::read_dir(&record)?.any(|entry|entry.map_or(true,|e|e.file_name()!="environment-use")) {
+        return Err(io::Error::other("Execution record is not fresh and scoped"));
+    }
+    // Runtime Core validates the exact marker and takes the OFD lock
+    // before sending its handshake or accepting a launch frame.
+    Ok(record)
+}

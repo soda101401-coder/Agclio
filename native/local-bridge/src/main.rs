@@ -1,5 +1,6 @@
 mod auth;
 mod auth_callback;
+mod acp_host;
 mod codex_attachment;
 mod codex_cloud;
 mod runtime_stdio;
@@ -12,12 +13,15 @@ mod agy_hub_image;
 mod agy_hub_feedback;
 mod agy_hub_host;
 mod agy_hub_accounts;
+mod agy_hub_rpc;
 mod codex_turn_meta;
 mod components;
 mod loopback_proxy;
 mod opencode_proxy;
 mod opencode_config;
+mod opencode_host;
 mod opencode_models;
+mod paseo_host;
 mod cli_controls;
 mod permissions;
 mod server_info;
@@ -408,6 +412,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "ws-hub",
     ]);
     if host_core.is_some() {
+        capabilities.push("acp-stdio-host-v1");
         if env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some() { capabilities.extend(["memory-runtime-scope-v1","checkpoint-runtime-scope-v1","checkpoint-restore-idle-v1","termux-persistence-scope-v1","archive-restore-idle-v1"]); }
         capabilities.extend(["codex-stdio", "codex-dynamic-binding", "codex-instances-v1", "git-runtime-binding", "opencode-config-v1", "opencode-termux-config-v1", "opencode-termux-owner-v2"]);
         if env::var_os("AGCLIO_SHARED_MCP_CATALOG").is_some() {
@@ -432,6 +437,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut remote_claude_cleanup = None;
     let mut cloud_cleanup = None;
     let mut agy_hub_cleanup = None;
+    let mut local_opencode_cleanup = None;
+    let mut paseo_cleanup = None;
+    let mut acp_cleanup = None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let mut protected = Router::new()
@@ -439,11 +447,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .merge(permissions::routes())
             .merge(cli_controls::routes())
             .merge(components::ComponentsState::new(components_dir, server_managed).routes());
+        if let Some(core) = host_core.as_ref() {
+            let config = opencode_config::ConfigState::local(home_dir.clone());
+            if let Some(proxy) = opencode.as_ref().filter(|proxy| proxy.manages_instances()) {
+                let host = opencode_host::Host::new(PathBuf::from(core), config.clone(), proxy.clone(), shutdown.clone());
+                protected = protected.merge(host.clone().routes());
+                local_opencode_cleanup = Some(host);
+            }
+            protected = protected.merge(opencode_config::routes(config, opencode.clone()));
+        }
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));
-        }
-        if host_core.is_some() {
-            protected = protected.merge(opencode_config::routes(home_dir.clone()));
         }
         if let Some(config)=remote_opencode_config {protected=protected.merge(config.routes());}
         protected = protected
@@ -504,6 +518,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
         } else if let Some(core) = host_core {
             let core = PathBuf::from(core);
+            let paseo = paseo_host::Host::new(core.clone(), shutdown_requested.subscribe());
+            protected = protected.merge(paseo.clone().routes());
+            paseo_cleanup = Some(paseo);
+            let acp = acp_host::Host::new(core.clone(), shutdown_requested.subscribe());
+            protected = protected.merge(acp.routes());
+            acp_cleanup = Some(acp);
             protected = protected.merge(codex_host::routes(core.clone(), shutdown_requested.subscribe())?);
             if claude_enabled {
                 protected = protected.merge(claude_stdio::routes(core.clone(), shutdown_requested.subscribe())?);
@@ -569,6 +589,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
             Ok(Ok(Ok(()))) => {},
             _ => return Err("Remote OpenCode cleanup not confirmed".into()),
         }
+    }
+    if let Some(host) = local_opencode_cleanup {
+        host.stop_all().await;
+    }
+    if let Some(host) = paseo_cleanup {
+        host.stop_all().await;
+    }
+    if let Some(host) = acp_cleanup {
+        host.wait_idle().await;
     }
     if let Some(cleanup) = remote_claude_cleanup {
         match tokio::time::timeout(Duration::from_secs(12), cleanup).await {

@@ -1,4 +1,5 @@
 pub mod extract;
+mod import;
 pub mod sources;
 pub mod store;
 pub mod workspace;
@@ -461,6 +462,24 @@ pub async fn tool_main(args: &[String]) -> i32 {
         return 2;
     }
     let tool = &args[1];
+    if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--import-json=")) {
+        if server_managed || !is_cli_tool(tool) {
+            return 2;
+        }
+        return match serde_json::from_str::<import::ImportRequest>(body)
+            .map_err(io::Error::other)
+            .and_then(|request| import::import_cli(&make_store(&args[0]), tool, request))
+        {
+            Ok(reused) => {
+                println!("{}", serde_json::json!({"reused": reused}));
+                0
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                1
+            }
+        };
+    }
     let musl = !server_managed && is_cli_tool(tool)
         && args.get(2).is_some_and(|arg| arg == "--target=linux-arm64-musl");
     let store = if musl { Store::for_arm64_musl(args[0].as_str()) } else { make_store(&args[0]) };

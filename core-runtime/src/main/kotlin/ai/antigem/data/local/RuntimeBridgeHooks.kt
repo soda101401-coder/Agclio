@@ -15,7 +15,6 @@ object RuntimeBridgeHooks {
 
     // Read-only native RPC probe. No OAuth tokens or credential files.
     data class AgyAuthObservation(val loggedIn: Boolean?, val accountIdentity: String?)
-    @Volatile var verifyAgyHubRpc: (String, String, String, Boolean) -> AgyAuthObservation? = { _, _, _, _ -> null }
 
     @Volatile var agyTasksRunning: (String) -> Boolean = { true }
     @Volatile var fastHttpClient: () -> OkHttpClient = { OkHttpClient() }

@@ -63,7 +63,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
             hubPort = BuildConfig.HUB_PORT
         )
         ai.antigem.data.local.RuntimeBridgeHooks.apply {
-            verifyAgyHubRpc = ai.antigem.data.remote.services.AgyHubPreviewVerification::verify
             agyTasksRunning = { runtimeId ->
                 ai.antigem.data.remote.AgyAccounts.replyRunningForRuntime(runtimeId) ||
                     ai.antigem.data.remote.AgyAccounts.busyForRuntime(runtimeId)

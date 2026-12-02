@@ -1,6 +1,12 @@
 package ai.antigem.protocol.acp
 
 import java.io.EOFException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -34,7 +40,7 @@ class AcpConnectionTest {
             read -r done
         """)
         val notifications = java.util.concurrent.CopyOnWriteArrayList<String>()
-        AcpConnection(process, { envelope ->
+        connect(process, { envelope ->
             notifications += ((envelope["params"] as JsonObject)["sessionId"] as JsonPrimitive).content
         }, { error("Unexpected permission request") }, {}).use { connection ->
             val client = AcpClient.initialize(connection)
@@ -64,7 +70,7 @@ class AcpConnectionTest {
             printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"sequence":1}}'
         """)
         val notifications = mutableListOf<JsonObject>()
-        AcpConnection(process, { notifications.add(it) }, { error("Unexpected permission request") }, {}).use {
+        connect(process, { notifications.add(it) }, { error("Unexpected permission request") }, {}).use {
             val first = async(start = CoroutineStart.UNDISPATCHED) {
                 it.request("first", JsonObject(emptyMap()), 5_000)
             }
@@ -83,7 +89,7 @@ class AcpConnectionTest {
     @Test
     fun processExitFailsPendingRequest() = runBlocking {
         val process = shell("read -r request; exit 3")
-        AcpConnection(process, {}, { error("Unexpected permission request") }, {}).use {
+        connect(process, {}, { error("Unexpected permission request") }, {}).use {
             val result = runCatching { it.request("initialize", JsonObject(emptyMap()), 5_000) }
             assertTrue(result.exceptionOrNull() is EOFException)
         }
@@ -102,7 +108,7 @@ class AcpConnectionTest {
         """)
         val update = kotlinx.coroutines.CompletableDeferred<Unit>()
         val decision = kotlinx.serialization.json.Json.parseToJsonElement("""{"outcome":{"outcome":"selected","optionId":"allow"}}""") as JsonObject
-        AcpConnection(process, { update.complete(Unit) }, {
+        connect(process, { update.complete(Unit) }, {
             update.await()
             decision
         }, {}).use {
@@ -126,7 +132,7 @@ class AcpConnectionTest {
         """)
         val order = java.util.concurrent.CopyOnWriteArrayList<String>()
         val reply = kotlinx.coroutines.CompletableDeferred<JsonObject>()
-        AcpConnection(process, {
+        connect(process, {
             order += "cancelled"
             reply.complete(kotlinx.serialization.json.Json.parseToJsonElement(
                 """{"outcome":{"outcome":"cancelled"}}""") as JsonObject)
@@ -144,7 +150,7 @@ class AcpConnectionTest {
     @Test
     fun deadlineClosesUnresponsiveConnection() = runBlocking {
         val process = shell("read -r first; read -r second")
-        AcpConnection(process, {}, { error("Unexpected permission request") }, {}).use {
+        connect(process, {}, { error("Unexpected permission request") }, {}).use {
             val result = runCatching { it.request("initialize", JsonObject(emptyMap()), 100) }
             assertTrue(result.exceptionOrNull() is java.io.IOException)
             assertTrue(!it.isOpen)
@@ -162,7 +168,7 @@ class AcpConnectionTest {
                 *'"id":"approval"'*'"code":-32800'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"stopReason":"cancelled"}}' ;;
             esac
         """)
-        AcpConnection(process, {}, { kotlinx.coroutines.awaitCancellation() }, {}).use {
+        connect(process, {}, { kotlinx.coroutines.awaitCancellation() }, {}).use {
             val result = it.request("session/prompt", JsonObject(emptyMap()), 5_000) as JsonObject
             assertEquals(JsonPrimitive("cancelled"), result["stopReason"])
         }
@@ -200,7 +206,7 @@ class AcpConnectionTest {
             val metadata = kotlinx.serialization.json.Json.parseToJsonElement(
                 """{"antigravity":{"disabledTools":["run_command"]}}"""
             ) as JsonObject
-            AcpConnection(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
+            connect(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
                 val client = AcpClient.initialize(connection)
                 assertEquals(JsonPrimitive("s"), client.newSession("/tmp", metadata = metadata)["sessionId"])
                 assertEquals(JsonPrimitive("s"), client.restoreSession("s", "/tmp", metadata = metadata)["sessionId"])
@@ -227,7 +233,7 @@ class AcpConnectionTest {
             esac
             printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{}}'
         """)
-        AcpConnection(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
+        connect(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
             val client = AcpClient.initialize(connection)
             assertTrue(client.supportsAuthentication("oauth-personal"))
             assertTrue(!client.supportsAuthentication("terminal-login"))
@@ -249,7 +255,7 @@ class AcpConnectionTest {
             esac
             printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}'
         """)
-        AcpConnection(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
+        connect(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
             val client = AcpClient.initialize(connection)
             assertEquals(null, client.authenticationStatus())
             assertTrue(!client.canLogout)
@@ -273,7 +279,7 @@ class AcpConnectionTest {
             esac
             printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}'
         """)
-        AcpConnection(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
+        connect(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
             val client = AcpClient.initialize(connection)
             val failure = runCatching { client.authenticate("oauth-personal") }.exceptionOrNull()
             assertTrue(failure is AcpRpcException)
@@ -294,7 +300,7 @@ class AcpConnectionTest {
         """)
         val order = mutableListOf<String>()
         val observed = kotlinx.coroutines.CompletableDeferred<List<String>>()
-        AcpConnection(process, { update ->
+        connect(process, { update ->
             val phase = ((update["params"] as JsonObject)["phase"] as JsonPrimitive).content
             order += phase
             if (phase == "live") observed.complete(order.toList())
@@ -319,7 +325,7 @@ class AcpConnectionTest {
                 printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
                 read -r done
             """)
-            AcpConnection(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
+            connect(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
                 val client = AcpClient.initialize(connection, supportsSubagents = enabled)
                 assertEquals(JsonPrimitive(1), client.initialization["protocolVersion"])
             }
@@ -340,7 +346,7 @@ class AcpConnectionTest {
                 esac
                 read -r done
             """.replace('@', '$'))
-            AcpConnection(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
+            connect(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
                 val client = AcpClient.initialize(connection)
                 assertEquals(advertised, client.canForkSession)
                 if (advertised) assertEquals(JsonPrimitive("forked"), client.forkSession("source", "/workspace")["sessionId"])
@@ -379,7 +385,7 @@ class AcpConnectionTest {
             override fun destroy() { exited.countDown() }
         }
         try {
-            AcpConnection(process, {}, { error("Unexpected permission request") }, {},
+            connect(process, {}, { error("Unexpected permission request") }, {},
                 terminateTree = { throw java.io.IOException("Cleanup not confirmed") }).use { connection ->
                 val failure = kotlinx.coroutines.withTimeout(6_000) {
                     runCatching {
@@ -396,6 +402,60 @@ class AcpConnectionTest {
             retainedWriter.close()
             stdout.close()
         }
+    }
+
+
+    private fun connect(
+        process: Process,
+        onNotification: suspend (JsonObject) -> Unit,
+        onPermission: suspend (JsonObject) -> JsonObject,
+        onDiagnostic: (String) -> Unit,
+        terminateTree: () -> Unit = { process.destroyForcibly() },
+        onOrderedInteraction: (suspend (JsonObject, () -> Unit) -> JsonObject)? = null,
+        terminals: AcpV1TerminalHandler? = null,
+    ): AcpConnection {
+        val io = CoroutineScope(Dispatchers.IO)
+        val writer = process.outputStream.bufferedWriter()
+        val transport = object : AcpConnection.Transport {
+            override val isOpen: Boolean get() = process.isAlive
+
+            override fun send(message: String) {
+                synchronized(writer) {
+                    writer.write(message)
+                    writer.newLine()
+                    writer.flush()
+                }
+            }
+
+            override suspend fun receive(onMessage: suspend (String) -> Unit, onDiagnostic: (String) -> Unit): String {
+                val finished = CompletableDeferred<String>()
+                io.launch {
+                    try {
+                        process.inputStream.bufferedReader().use { reader ->
+                            while (true) onMessage(reader.readLine() ?: break)
+                        }
+                        finished.complete(runCatching { "ACP CLI exited (code ${process.exitValue()})" }
+                            .getOrDefault("ACP CLI closed its protocol output"))
+                    } catch (failure: Exception) {
+                        finished.completeExceptionally(failure)
+                    }
+                }
+                io.launch { process.errorStream.bufferedReader().useLines { it.forEach(onDiagnostic) } }
+                io.launch {
+                    val code = process.waitFor()
+                    delay(2_000)
+                    finished.complete("ACP CLI exited (code $code); protocol drain deadline reached")
+                }
+                return finished.await()
+            }
+
+            override fun close(force: Boolean) {
+                io.cancel()
+                runCatching { terminateTree() }
+            }
+        }
+        return AcpConnection(transport, onNotification, onPermission, onDiagnostic,
+            onOrderedInteraction = onOrderedInteraction, terminals = terminals)
     }
 
     private fun shell(script: String): Process = ProcessBuilder("sh", "-c", script.trimIndent()).start()

@@ -7,22 +7,11 @@ import ai.antigem.data.local.LinuxExecutorPreference
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
-import ai.antigem.data.local.RuntimeExecutionHandle
-import ai.antigem.data.local.RuntimeExecutionPhase
-import ai.antigem.data.local.RuntimeExecutions
 import ai.antigem.data.local.AppRuntimeProcesses
-import ai.antigem.data.local.RuntimeLaunchRequest
 import ai.antigem.data.local.RuntimeLibc
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import org.json.JSONObject
+import ai.antigem.data.local.RustPaseoRuntime
 import java.io.File
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.nio.file.Files
-import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.nio.file.StandardOpenOption.CREATE_NEW
 
 /** Each service installation belongs to its own Linux environment. */
 internal class PaseoGuestService(private val context: Context) {
@@ -43,22 +32,10 @@ internal class PaseoGuestService(private val context: Context) {
         return Location(distro, directory, "/opt/agclio/services/$name")
     }
 
-    // The guest's virtual UID is not the Android kernel UID. Require both
-    // the actual guest UID exported by the same Bash launch and the
-    // app-owned process's exact launch identity plus the live Rust stdio lease.
+    // The guest's virtual UID is not the Android kernel UID.
     fun ownsDaemon(location: Location, lockUid: Int, process: AppRuntimeProcesses.Entry): Boolean {
-        val launch = ownedLaunches[location.home.absolutePath] ?: return false
         if (lockUid < 0 || process.environment("AGCLIO_PASEO_GUEST_UID")?.toIntOrNull() != lockUid) return false
-        if (process.environment("AGCLIO_PASEO_LAUNCH_ID") != launch.launchId) return false
-        val handle = launch.handle
-        val id = handle.persistedId ?: return false
-        val live = RuntimeExecutions.inspect(handle.id) ?: return false
-        if (!handle.process.isAlive || live.phase != RuntimeExecutionPhase.RUNNING ||
-            live.persistedId != id || live.runtimeId != handle.runtimeId) return false
-        val native = RuntimeExecutions.inspectPersistedStdio(context, id) ?: return false
-        return native.id == id && native.phase == RuntimeExecutionPhase.RUNNING &&
-            native.transport == "stdio-v1" && !native.leaseInactive && !native.cleanupConfirmed &&
-            AppRuntimeProcesses.registeredStdioAncestor(context, process.pid, id)
+        return RustPaseoRuntime.owns(location.runtime(context).id, location.home, process.pid)
     }
 
     fun release(location: Location): PaseoManagedInstallation.Release? =
@@ -80,29 +57,16 @@ internal class PaseoGuestService(private val context: Context) {
         }
     }
 
-    suspend fun start(location: Location): RuntimeExecutionHandle {
+    suspend fun <T> start(location: Location, ready: () -> T): T {
         val runtime = location.runtime(context)
         return RuntimeEnvironments.withUse(runtime) {
-        val installed = release(location) ?: error("Linux Paseo service is not installed.")
-        preparePaseoHome(location.home, paseoGuestPort(location.distro))
-        val launchId = UUID.randomUUID().toString()
-        val cli = installed.cli.relativeTo(location.directory).invariantSeparatorsPath
-        val handle = runtime.start(RuntimeLaunchRequest(
-            paseoDaemonArgv("${location.guestRoot}/$cli", location.guestHome),
-            workingDirectory = runtime.homePath,
-            environment = mapOf("PASEO_HOME" to location.guestHome, "AGCLIO_PASEO_LAUNCH_ID" to launchId),
-            redirectErrorStream = true
-        ))
-        try {
-            checkNotNull(handle.persistedId) { "Paseo requires a registered Rust stdio execution" }
-            handle.process.outputStream.close()
-            capturePaseoStartupOutput(context, handle, "guest-${location.distro.container}", outputScope)
-            ownedLaunches[location.home.absolutePath] = OwnedLaunch(launchId, handle)
-            handle
-        } catch (failure: Exception) {
-            handle.terminateTree()
-            throw failure
-        }
+            val installed = release(location) ?: error("Linux Paseo service is not installed.")
+            require(location.home.canonicalFile == location.home.absoluteFile)
+            val cli = installed.cli.relativeTo(location.directory).invariantSeparatorsPath
+            RustPaseoRuntime.start(context, runtime,
+                paseoDaemonArgv("${location.guestRoot}/$cli", location.guestHome),
+                location.home, location.guestHome, paseoStartupLog(context, "guest-${location.distro.container}"),
+                paseoGuestPort(location.distro), ready)
         }
     }
 
@@ -113,12 +77,6 @@ internal class PaseoGuestService(private val context: Context) {
         Os.chmod(directory.absolutePath, 448)
     }
 
-    private data class OwnedLaunch(val launchId: String, val handle: RuntimeExecutionHandle)
-
-    private companion object {
-        val ownedLaunches = ConcurrentHashMap<String, OwnedLaunch>()
-        val outputScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    }
 }
 
 /** The official PID lock is created with open("wx"), so its privacy depends
@@ -134,50 +92,4 @@ internal fun paseoGuestPort(distro: LinuxTerminalRuntime): Int = when (distro) {
     LinuxTerminalRuntime.ALPINE -> 6802
     LinuxTerminalRuntime.FEDORA -> 6803
     LinuxTerminalRuntime.ROCKY -> 6804
-}
-
-/** Create a private config. Migrate only the old managed guest default while stopped. */
-internal fun preparePaseoHome(home: File, defaultPort: Int = 6799) {
-    require(home.canonicalFile == home.absoluteFile)
-    Files.createDirectories(home.toPath())
-    require(home.canonicalFile == home.absoluteFile && home.isDirectory)
-    Os.chmod(home.absolutePath, 448)
-    val config = File(home, "config.json")
-    if (!Files.exists(config.toPath(), NOFOLLOW_LINKS)) {
-        val initial = JSONObject().put("version", 1)
-            .put("daemon", JSONObject().put("listen", "127.0.0.1:$defaultPort")
-                .put("relay", JSONObject().put("enabled", false))
-                .put("mcp", JSONObject().put("enabled", true).put("injectIntoAgents", true)))
-            .put("features", JSONObject().put("webUi", JSONObject().put("enabled", true))
-                .put("voiceMode", JSONObject().put("enabled", false)))
-        Files.writeString(config.toPath(), initial.toString(2) + "\n", CREATE_NEW)
-        Os.chmod(config.absolutePath, 384)
-    }
-    require(config.canonicalFile == config.absoluteFile && config.isFile)
-    if (defaultPort != 6799) {
-        val existing = JSONObject(config.readText())
-        if (migratePaseoGuestPort(existing, defaultPort)) {
-            val lock = File(home, "paseo.pid")
-            if (lock.exists()) {
-                val pid = runCatching { JSONObject(lock.readText()).optInt("pid", -1) }.getOrDefault(-1)
-                check(pid <= 1 || AppRuntimeProcesses.find(pid) == null) {
-                    "请先停止旧版 Paseo Daemon，再迁移当前环境监听端口。"
-                }
-            }
-            val stage = Files.createTempFile(home.toPath(), ".config-", ".json")
-            try {
-                Files.writeString(stage, existing.toString(2) + "\n")
-                Os.chmod(stage.toString(), 384)
-                Files.move(stage, config.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            } finally { Files.deleteIfExists(stage) }
-        }
-    }
-}
-
-internal fun migratePaseoGuestPort(config: JSONObject, defaultPort: Int): Boolean {
-    val daemon = config.optJSONObject("daemon") ?: return false
-    if (defaultPort == 6799 || daemon.optString("listen") !in setOf("127.0.0.1:6799", "localhost:6799")) return false
-    daemon.put("listen", "127.0.0.1:$defaultPort")
-    return true
 }

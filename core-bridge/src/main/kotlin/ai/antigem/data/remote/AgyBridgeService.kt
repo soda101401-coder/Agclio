@@ -122,7 +122,6 @@ class AgyBridgeService(
         .writeTimeout(if (AuthPreferences.isRemoteEndpoint()) 60 else 30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .addInterceptor { chain ->
-            ai.antigem.data.local.LocalCliJobs.handle(chain.request())?.let { return@addInterceptor it }
             ai.antigem.data.local.RustPublicServices.route(chain.request())?.let { return@addInterceptor chain.proceed(it) }
             val b = chain.request().newBuilder()
                 .header(AuthPreferences.currentFramedHeader, "true")
@@ -256,14 +255,20 @@ class AgyBridgeService(
         if (state.optString("phase") != "starting") return null
         val generation = state.getLong("generation")
         val query = JSONObject().put("generation", generation)
-        val candidate = try { remoteHubCall("probe", query).optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { null } ?: return null
+        val probe = remoteHubCall("probe", query)
+        val candidate = probe.optString("csrfCandidate").takeIf { it.isNotBlank() && it != "null" } ?: return null
         val endpoint = AuthPreferences.currentHubUrl
         val framed = AuthPreferences.currentFramedHeader
-        val observation = ai.antigem.data.remote.services.AgyHubPreviewVerification.verify(endpoint, framed, candidate) ?: return null
-        val after = remoteHubCall("probe", query)
-        check(after.optString("csrfCandidate") == candidate && endpoint == AuthPreferences.currentHubUrl &&
+        val observation = if (probe.has("rpcReady")) {
+            if (!probe.optBoolean("rpcReady")) return null
+            ai.antigem.data.local.RuntimeBridgeHooks.AgyAuthObservation(
+                probe.opt("loggedIn") as? Boolean, probe.opt("accountIdentity") as? String)
+        } else {
+            ai.antigem.data.remote.services.AgyHubPreviewVerification.verify(endpoint, framed, candidate).also {
+                check(remoteHubCall("probe", query).optString("csrfCandidate") == candidate) { "远程 Hub 代际已变化" }
+            }
+        }
+        check(endpoint == AuthPreferences.currentHubUrl &&
             framed == AuthPreferences.currentFramedHeader && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
             RemoteServerManager.usesManagedRustAgy()) { "远程 Hub 代际已变化" }
         return RemoteHubBinding(base, framed, endpoint, generation, state.optInt("port").toString(), candidate, observation)

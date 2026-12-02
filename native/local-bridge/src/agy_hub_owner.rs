@@ -46,6 +46,10 @@ impl Identity {
     pub(crate) fn capture(pid: u32) -> io::Result<Self> {
         identity_at(Path::new("/proc"), pid).map(|(_, value)| value)
     }
+
+    pub(crate) fn owns(self, pid: u32) -> io::Result<bool> {
+        is_descendant(Path::new("/proc"), self, pid).map(|identity| identity.is_some())
+    }
 }
 
 fn listener_inodes(table: &str, port: u16) -> BTreeSet<u64> {

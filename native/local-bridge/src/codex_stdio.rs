@@ -153,26 +153,7 @@ pub(crate) struct LaunchPlan {
 
 impl LaunchPlan {
     fn execution_record(&self) -> io::Result<Option<std::path::PathBuf>> {
-        use std::os::unix::fs::MetadataExt;
-        let Some(id) = self.execution_id.as_deref() else { return Ok(None); };
-        if id.len()!=32 || !id.bytes().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-            return Err(io::Error::other("invalid Codex execution record ID"));
-        }
-        let leases=std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
-            .map(std::path::PathBuf::from).ok_or_else(||io::Error::other("missing environment lease root"))?;
-        let app=leases.parent().and_then(std::path::Path::parent)
-            .ok_or_else(||io::Error::other("invalid environment lease root"))?;
-        let record=app.join("files/runtime-stdio").join(id);
-        let meta=std::fs::symlink_metadata(&record)?;
-        let marker=record.join("environment-use");
-        if !meta.is_dir() || meta.uid()!=unsafe{libc::geteuid()} || meta.mode()&0o077!=0 ||
-            record.canonicalize()?!=record || !std::fs::symlink_metadata(&marker)?.is_file() ||
-            std::fs::read_dir(&record)?.any(|entry|entry.map_or(true,|e|e.file_name()!="environment-use")) {
-            return Err(io::Error::other("Codex execution record is not fresh and scoped"));
-        }
-        // Runtime Core validates the exact marker and takes the OFD lock
-        // before sending its handshake or accepting a launch frame.
-        Ok(Some(record))
+        self.execution_id.as_deref().map(crate::runtime_stdio::fresh_execution_record).transpose()
     }
 
     pub(crate) fn direct(binary: &str) -> io::Result<Self> {

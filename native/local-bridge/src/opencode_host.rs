@@ -1,0 +1,208 @@
+//! Own the Android OpenCode serve process through Runtime Core.
+use crate::{
+    opencode_config::ConfigState,
+    opencode_proxy::OpenCodeProxy,
+    runtime_stdio::{fresh_execution_record, launch_runtime_admitted, terminate},
+    wait_for_shutdown,
+};
+use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::post, Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{collections::BTreeMap, io, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
+use tokio::sync::{Mutex as AsyncMutex, watch};
+
+type Slot = Arc<AsyncMutex<Option<Running>>>;
+
+#[derive(Clone)]
+pub(crate) struct Host {
+    core: PathBuf,
+    config: ConfigState,
+    proxy: OpenCodeProxy,
+    shutdown: watch::Receiver<bool>,
+    instances: Arc<Mutex<BTreeMap<String, Slot>>>,
+}
+
+struct Running {
+    generation: String,
+    version: String,
+    stop: watch::Sender<bool>,
+    done: watch::Receiver<Option<Result<(), String>>>,
+}
+
+impl Running {
+    async fn stop(&mut self) -> io::Result<()> {
+        self.stop.send_replace(true);
+        let outcome = self.done.wait_for(Option::is_some).await
+            .map_err(|_| io::Error::other("OpenCode cleanup task ended"))?;
+        outcome.as_ref().expect("completed OpenCode cleanup").clone().map_err(io::Error::other)
+    }
+}
+
+#[derive(Deserialize)]
+struct Bind {
+    runtime_id: String,
+    generation: String,
+    execution_id: String,
+    argv: Vec<String>,
+    cwd: PathBuf,
+    env: BTreeMap<String, String>,
+    port: u16,
+    password: String,
+    termux_home_identity: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Stop {
+    runtime_id: String,
+    generation: String,
+}
+
+impl Host {
+    pub(crate) fn new(core: PathBuf, config: ConfigState, proxy: OpenCodeProxy,
+        shutdown: watch::Receiver<bool>) -> Self {
+        Self { core, config, proxy, shutdown, instances: Arc::default() }
+    }
+
+    async fn bind(&self, plan: Bind) -> io::Result<Value> {
+        if plan.generation.len() != 36
+            || !plan.generation.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+            || plan.port == 0 || plan.password.is_empty() {
+            return Err(io::Error::other("Invalid OpenCode binding"));
+        }
+        let slot = self.instances.lock().unwrap().entry(plan.runtime_id.clone()).or_default().clone();
+        let mut current = slot.lock().await;
+        if *self.shutdown.borrow() {
+            return Err(io::Error::other("Bridge is stopping"));
+        }
+        if let Some(running) = current.as_mut() {
+            if running.generation == plan.generation && running.done.borrow().is_none() {
+                return Ok(json!({"success": true, "version": running.version}));
+            }
+            running.stop().await?;
+            *current = None;
+        }
+        let record = fresh_execution_record(&plan.execution_id)?;
+        self.config.prepare(&plan.runtime_id, plan.termux_home_identity.as_deref())?;
+        let frame = serde_json::to_vec(&json!({"argv": plan.argv, "env": plan.env, "owned_tree": true}))?;
+        let configure = |acquire| match &plan.termux_home_identity {
+            Some(identity) => self.config.termux_owner(identity, &plan.execution_id, acquire),
+            None => Ok(()),
+        };
+        let launched = launch_runtime_admitted(&self.core, &plan.cwd, &frame, Some(&record), || configure(true)).await;
+        let (mut child, input, mut stdout, mut stderr) = match launched {
+            Ok(launched) => launched,
+            Err(error) => {
+                let _ = configure(false);
+                return Err(error);
+            }
+        };
+        let stdout = tokio::spawn(async move { let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await; });
+        let stderr = tokio::spawn(async move { let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await; });
+        let ready = tokio::select! {
+            status = child.wait() => status.and_then(|status|
+                Err(io::Error::other(format!("OpenCode exited during startup: {status}")))),
+            _ = wait_for_shutdown(self.shutdown.clone()) => Err(io::Error::other("Bridge is stopping")),
+            result = tokio::time::timeout(Duration::from_secs(45), async {
+                loop {
+                    if let Some(version) = self.proxy.startup_version(plan.port, &plan.password).await {
+                        return version;
+                    }
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+            }) => result.map_err(|_| io::Error::other("OpenCode native readiness timed out")),
+        };
+        let publication = ready.and_then(|version| self.proxy.publish(plan.port, &plan.password, &plan.generation)
+            .map(|path| (version, path)));
+        let (version, endpoint) = match publication {
+            Ok(publication) => publication,
+            Err(error) => {
+                drop(input);
+                terminate(&mut child).await?;
+                stdout.abort();
+                stderr.abort();
+                configure(false)?;
+                return Err(error);
+            }
+        };
+        let (stop, stopping) = watch::channel(false);
+        let (done, completion) = watch::channel(None);
+        let config = self.config.clone();
+        let shutdown = self.shutdown.clone();
+        tokio::spawn(async move {
+            let status = tokio::select! {
+                status = child.wait() => status,
+                _ = wait_for_shutdown(stopping) => terminate(&mut child).await,
+                _ = wait_for_shutdown(shutdown) => terminate(&mut child).await,
+            };
+            drop(input);
+            let _ = std::fs::remove_file(endpoint);
+            stdout.abort();
+            stderr.abort();
+            let cleanup = status.and_then(|status| {
+                if status.code().is_none_or(|code| code == 125) {
+                    return Err(io::Error::other("OpenCode process cleanup not confirmed"));
+                }
+                if let Some(identity) = plan.termux_home_identity {
+                    config.termux_owner(&identity, &plan.execution_id, false)?;
+                }
+                Ok(())
+            });
+            done.send_replace(Some(cleanup.map_err(|error| error.to_string())));
+        });
+        *current = Some(Running { generation: plan.generation, version: version.clone(), stop, done: completion });
+        Ok(json!({"success": true, "version": version}))
+    }
+
+    async fn stop(&self, request: Stop) -> io::Result<Value> {
+        let slot = self.instances.lock().unwrap().get(&request.runtime_id).cloned();
+        if let Some(slot) = slot {
+            let mut current = slot.lock().await;
+            if let Some(running) = current.as_mut().filter(|running| running.generation == request.generation) {
+                running.stop().await?;
+                *current = None;
+            }
+        }
+        Ok(json!({"success": true}))
+    }
+
+    pub(crate) async fn stop_all(&self) {
+        let slots: Vec<_> = self.instances.lock().unwrap().values().cloned().collect();
+        futures_util::future::join_all(slots.into_iter().map(|slot| async move {
+            if let Some(running) = slot.lock().await.as_mut() {
+                let _ = running.stop().await;
+            }
+        })).await;
+    }
+
+    pub(crate) fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
+        Router::new()
+            .route("/api/local/opencode/bind", post(bind))
+            .route("/api/local/opencode/stop", post(stop))
+            .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
+            .with_state(self)
+    }
+}
+
+fn result(response: io::Result<Value>) -> impl IntoResponse {
+    match response {
+        Ok(value) => (StatusCode::OK, Json(value)),
+        Err(error) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"success": false, "error": error.to_string()}))),
+    }
+}
+
+async fn bind(State(host): State<Host>, Json(plan): Json<Bind>) -> impl IntoResponse {
+    result(tokio::spawn(async move {
+        let id = plan.execution_id.clone();
+        let outcome = host.bind(plan).await;
+        if outcome.is_err() && let Ok(record) = fresh_execution_record(&id) {
+            let _ = tokio::process::Command::new(&host.core).env_clear()
+                .arg("session-seal-unstarted-v1").arg(record).arg("stdio-v1")
+                .output().await;
+        }
+        outcome
+    }).await.map_err(io::Error::other).and_then(|value| value))
+}
+
+async fn stop(State(host): State<Host>, Json(request): Json<Stop>) -> impl IntoResponse {
+    result(tokio::spawn(async move { host.stop(request).await }).await.map_err(io::Error::other).and_then(|value| value))
+}

@@ -11,10 +11,7 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.promptFacts
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeLaunchRequest
-import ai.antigem.data.local.RuntimeExecutionOwner
-import ai.antigem.data.local.RuntimeExecutionRole
-import ai.antigem.data.local.RuntimeExecutionAgent
-import ai.antigem.data.local.RuntimeStdioProcess
+import ai.antigem.data.local.RustAcpSocket
 import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
@@ -330,13 +327,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 transport.feedback = feedback
                 val process = try {
                     launch(runtime, provider, key.mountedWorkspace.orEmpty(),
-                        feedbackEnvironment = feedback?.environment().orEmpty(), sharedTransport = true)
+                        feedbackEnvironment = feedback?.environment().orEmpty())
                 } catch (failure: Throwable) {
                     feedback?.close()
                     throw failure
                 }
                 AcpConnection(
-                    process.process,
+                    process,
                     onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
                         if (agyTransports[key] !== transport) return@withContext
                         if (envelope.str("method") == "auth/status_update") {
@@ -357,7 +354,6 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     onElicitation = { request -> routeAgyInteraction(transport, request) },
                     onOrderedInteraction = { request, registered -> routeAgyInteraction(transport, request, registered) },
                     onDiagnostic = {},
-                    terminateTree = process::terminateTree,
                     onClosed = { scope.launch {
                         feedback?.close()
                         if (agyTransports[key] === transport) agyTransports.remove(key)
@@ -687,9 +683,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return LaunchConfig(command, environment)
     }
 
-    private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String, applyPermissionMode: Boolean = true,
-        feedbackEnvironment: Map<String, String> = emptyMap(), conversationId: String? = null,
-        sharedTransport: Boolean = false): RuntimeStdioProcess {
+    private suspend fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String,
+        applyPermissionMode: Boolean = true,
+        feedbackEnvironment: Map<String, String> = emptyMap()): AcpConnection.Transport {
         require(provider.id == "agy" || !provider.usesManagedAgyAccount) {
             "AGY 账号仅使用官方内置 ACP Provider。"
         }
@@ -721,17 +717,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val opener = runCatching { selected.resolveExecutable("termux-open-url", directory, config.environment) }.getOrNull()
             if (opener != null) config.environment + ("BROWSER" to opener) else config.environment
         } else config.environment
-        val agent = when (provider.id) {
-            "agy" -> RuntimeExecutionAgent.AGY
-            "codex" -> RuntimeExecutionAgent.CODEX
-            "claude" -> RuntimeExecutionAgent.CLAUDE
-            "opencode" -> RuntimeExecutionAgent.OPENCODE
-            else -> RuntimeExecutionAgent.OTHER
+        val socket = RustAcpSocket.open(app, selected, RuntimeLaunchRequest(command, directory,
+            environment + if (provider.id == "agy") feedbackEnvironment else emptyMap()))
+        return object : AcpConnection.Transport {
+            override val isOpen: Boolean get() = socket.isOpen
+            override fun send(message: String) = socket.send(message)
+            override suspend fun receive(onMessage: suspend (String) -> Unit, onDiagnostic: (String) -> Unit): String? =
+                socket.receive(onMessage, onDiagnostic)
+            override fun close(force: Boolean) = socket.close(force)
         }
-        val role = if (conversationId == null && !sharedTransport) RuntimeExecutionRole.ACP_PROBE else RuntimeExecutionRole.ACP_SESSION
-        return selected.start(RuntimeLaunchRequest(command, directory,
-            environment + if (provider.id == "agy") feedbackEnvironment else emptyMap(),
-            owner = RuntimeExecutionOwner(role, agent, conversationId)))
     }
 
     private fun cliRuntime(runtime: RuntimeEnvironment, selection: String): RuntimeEnvironment {
@@ -838,8 +832,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (existing != null) return@withContext useClient(existing)
         val process = launch(runtime, provider, "", applyPermissionMode = false)
         AcpConnection(
-            process.process, onNotification = {}, onPermission = { permissionResult(null) },
-            onDiagnostic = onDiagnostic, terminateTree = process::terminateTree,
+            process, onNotification = {}, onPermission = { permissionResult(null) },
+            onDiagnostic = onDiagnostic,
         ).use { connection ->
             val client = AcpClient.initialize(connection)
             useClient(client)
@@ -1066,7 +1060,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 } catch (_: Exception) {
                     null
                 }
-                accountSnapshot(client, owner, auth, auth?.str("state") ?: "authenticated")
+                accountSnapshot(client, owner, auth, auth?.str("state"))
             }
             account.also(::publishAgyAccount)
         } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
@@ -1080,9 +1074,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtimeId = RuntimeEnvironments.current(app).id
         val operation = beginAgyAuthentication()
         try {
-            withAgyAuthClient(targetRuntimeId = runtimeId, reuseTransport = false) { client, _, _ -> client.logout() }
+            val account = withAgyAuthClient(targetRuntimeId = runtimeId, reuseTransport = false) { client, _, owner ->
+                client.logout()
+                val auth = readAgyAuthStatus(client)
+                accountSnapshot(client, owner, auth, auth?.str("state"))
+            }
             check(RuntimeEnvironments.current(app).id == runtimeId && !AuthPreferences.currentRemoteMode)
-            probeAgyAccount(targetRuntimeId = runtimeId)
+            account.also(::publishAgyAccount)
         } finally {
             finishAgyTerminalLogin(operation)
         }
@@ -1108,11 +1106,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         resolveDirectory(selection, runtime)
         val launch = launch(runtime, provider, selection)
         AcpConnection(
-            launch.process,
+            launch,
             onNotification = {},
             onPermission = { permissionResult(null) },
             onDiagnostic = {},
-            terminateTree = launch::terminateTree,
         ).use { connection ->
             val client = AcpClient.initialize(connection)
             val auth = try { client.authenticationStatus() } catch (_: AcpRpcException) { null }
@@ -1298,10 +1295,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     /** Explicit read-only inspection. Never opens/prompts a child session. */
     suspend fun inspectAgyNativeChildren(id: String, childId: String? = null): AgyNativeChildSnapshot =
-        inspectAgyBoundRecord(id) { runtime, root -> AgyNativeChildHistory.inspect(runtime, root, childId) }
+        inspectAgyBoundRecord(id) { runtime, root -> AgyNativeChildHistory.inspect(app, runtime, root, childId) }
 
     suspend fun inspectAgyNativeTasks(id: String): AgyNativeTaskSnapshot =
-        inspectAgyBoundRecord(id) { runtime, root -> AgyNativeChildHistory.inspectTasks(runtime, root) }
+        inspectAgyBoundRecord(id) { runtime, root -> AgyNativeChildHistory.inspectTasks(app, runtime, root) }
 
     private suspend fun <T> inspectAgyBoundRecord(id: String, reader: suspend (RuntimeEnvironment, String) -> T): T =
         withContext(Dispatchers.Main.immediate) {
@@ -2152,13 +2149,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.feedbackLease = feedback
             val launch = try {
                 launch(runtime, record.provider, selectedDirectory(conversation),
-                    feedbackEnvironment = feedback?.environment().orEmpty(), conversationId = conversation.id)
+                    feedbackEnvironment = feedback?.environment().orEmpty())
             } catch (failure: Throwable) {
                 feedback?.close()
                 throw failure
             }
             AcpConnection(
-                launch.process,
+                launch,
                 onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
                     if (executors[id] === executor && executor.connectionRevision == revision) update(id, executor, envelope)
                 } },
@@ -2173,7 +2170,6 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 },
                 // Diagnostics are not protocol events and can contain credentials.
                 onDiagnostic = {},
-                terminateTree = launch::terminateTree,
                 onClosed = { scope.launch {
                     feedback?.close()
                     if (executors[id] === executor && executor.connectionRevision == revision) {

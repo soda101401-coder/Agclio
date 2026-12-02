@@ -30,13 +30,12 @@ import kotlinx.serialization.json.put
 
 class AcpRpcException(val error: JsonElement) : IOException(error.toString())
 
-/** Owns a single ACP stdio process. Incoming objects retain extension and unknown fields. */
+/** Handles native ACP messages. Incoming objects retain extension and unknown fields. */
 class AcpConnection(
-    private val process: Process,
+    private val transport: Transport,
     private val onNotification: suspend (JsonObject) -> Unit,
     private val onPermission: suspend (JsonObject) -> JsonObject,
     private val onDiagnostic: (String) -> Unit,
-    private val terminateTree: () -> Unit = { if (process.isAlive) process.destroyForcibly() },
     private val onClosed: () -> Unit = {},
     private val onElicitation: (suspend (JsonObject) -> JsonObject)? = null,
     // Optional ordered admission: signal registered immediately after recording
@@ -44,6 +43,12 @@ class AcpConnection(
     private val onOrderedInteraction: (suspend (JsonObject, () -> Unit) -> JsonObject)? = null,
     private val terminals: AcpV1TerminalHandler? = null,
 ) : Closeable {
+    interface Transport {
+        val isOpen: Boolean
+        fun send(message: String)
+        suspend fun receive(onMessage: suspend (String) -> Unit, onDiagnostic: (String) -> Unit): String?
+        fun close(force: Boolean)
+    }
     // A handler alone does not authorize commands until this connection
     // has successfully negotiated v1 and explicitly advertised the capability.
     private val terminalNegotiated = AtomicBoolean(false)
@@ -59,26 +64,13 @@ class AcpConnection(
     private val incoming = ConcurrentHashMap<JsonElement, Job>()
     private val nextId = AtomicLong()
     private val closed = AtomicBoolean()
-    private val writer = process.outputStream.bufferedWriter(Charsets.UTF_8)
-    val isOpen: Boolean get() = !closed.get() && process.isAlive
+    val isOpen: Boolean get() = !closed.get() && transport.isOpen
 
     init {
         scope.launch {
-            process.waitFor()
-            // A surviving child may still hold stdout open after the Agent exits.
-            // Give the reader a bounded chance to consume final protocol responses;
-            // EOF is not a prerequisite for resolving an exited connection.
-            val exit = process.exitValue()
-            requestTreeTermination()
-            delay(2_000)
-            shutdown(force = true, reason = "ACP CLI exited (code $exit); protocol drain deadline reached")
-        }
-        scope.launch {
             var failureReason: String? = null
             try {
-                process.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-                    while (true) receive(reader.readLine() ?: break)
-                }
+                failureReason = transport.receive(::receive, onDiagnostic)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -86,19 +78,7 @@ class AcpConnection(
                 // include credentials) in the chat or diagnostic log.
                 failureReason = "ACP protocol stream failed (${failure.javaClass.simpleName})"
             } finally {
-                val exit = runCatching { process.exitValue() }.getOrNull()
-                val reason = failureReason ?: exit?.let { "ACP CLI exited (code $it)" }
-                    ?: "ACP CLI closed its protocol output"
-                shutdown(force = true, reason = reason)
-            }
-        }
-        scope.launch {
-            try {
-                process.errorStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-                    lines.forEach(onDiagnostic)
-                }
-            } catch (failure: IOException) {
-                if (!closed.get()) onDiagnostic("ACP stderr: ${failure.message}")
+                shutdown(force = true, reason = failureReason ?: "ACP CLI closed its protocol output")
             }
         }
     }
@@ -153,12 +133,8 @@ class AcpConnection(
     }
 
     private suspend fun write(message: JsonObject) = withContext(Dispatchers.IO) {
-        synchronized(writer) {
-            if (closed.get()) throw EOFException("ACP connection is closed")
-            writer.write(message.toString())
-            writer.write("\n")
-            writer.flush()
-        }
+        if (closed.get()) throw EOFException("ACP connection is closed")
+        transport.send(message.toString())
     }
 
     private suspend fun receive(line: String) {
@@ -302,41 +278,13 @@ class AcpConnection(
         }
     }
 
-    private fun requestTreeTermination() {
-        try {
-            terminateTree()
-        } catch (_: Exception) {
-            // A termination request is not confirmation of process exit.
-            // Keep connection shutdown independent of a failed cleanup callback.
-            runCatching { onDiagnostic("ACP process tree termination could not be requested") }
-        }
-    }
-
     override fun close() = shutdown(force = false)
 
     private fun shutdown(force: Boolean, reason: String = "ACP process stopped") {
         if (!closed.compareAndSet(false, true)) return
         pending.values.forEach { it.reply.completeExceptionally(EOFException(reason)) }
         scope.cancel()
-        if (force) {
-            requestTreeTermination()
-        } else {
-            CoroutineScope(Dispatchers.IO).launch {
-                val deadline = launch {
-                    delay(750)
-                    requestTreeTermination()
-                }
-                try {
-                    process.outputStream.close()
-                    process.waitFor()
-                    requestTreeTermination()
-                } catch (_: IOException) {
-                    requestTreeTermination()
-                } finally {
-                    deadline.cancel()
-                }
-            }
-        }
+        runCatching { transport.close(force) }
         // A terminal handler owns its connection-scoped command references.
         // Close must initiate cleanup without waiting on protocol reader jobs.
         runCatching { terminals?.close() }

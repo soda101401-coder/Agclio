@@ -1,10 +1,10 @@
-//! JSON configuration for the explicit local Paseo terminal helper.
+//! JSON configuration for the local Paseo app and terminal helper.
 //! Hashing stays with Paseo's official Node implementation.
 use super::{fs_actions::{rename_entry, Stage}, fs_stream::{c_name, open_at}};
 use serde_json::{json, Map, Value};
 use std::{
     collections::HashSet, ffi::OsStr, fs::{self, File, OpenOptions},
-    io::{self, Read, Write}, os::{fd::AsRawFd, unix::fs::{OpenOptionsExt, PermissionsExt}},
+    io::{self, Read, Write}, os::{fd::AsRawFd, unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt}},
     path::Path,
 };
 const LIMIT: u64 = 2 * 1024 * 1024;
@@ -51,25 +51,60 @@ fn valid_hash(hash: &str) -> bool {
     regex::Regex::new(r"^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$")
         .expect("constant bcrypt pattern").is_match(hash)
 }
-fn init(home: &File, port: u16) -> io::Result<()> {
-    if port == 0 { return Err(bad("Invalid Paseo port")); }
-    let listen = format!("127.0.0.1:{port}");
-    let cfg = match read_config(home)? {
-        Some(cfg) => cfg,
+fn ensure_config(home: &File, listen: &str) -> io::Result<Value> {
+    match read_config(home)? {
+        Some(cfg) => Ok(cfg),
         None => {
             let cfg = json!({"version":1,
                 "daemon":{"listen":listen,"relay":{"enabled":false},"mcp":{"enabled":true,"injectIntoAgents":true}},
                 "features":{"webUi":{"enabled":true},"voiceMode":{"enabled":false}}});
             publish(home, &cfg, false)?;
-            cfg
+            Ok(cfg)
         }
-    };
+    }
+}
+fn listen_address(port: &str) -> io::Result<String> {
+    let port = port.parse::<u16>().ok().filter(|port| *port != 0)
+        .ok_or_else(|| bad("Invalid Paseo port"))?;
+    Ok(format!("127.0.0.1:{port}"))
+}
+fn init(home: &File, port: &str) -> io::Result<()> {
+    let listen = listen_address(port)?;
+    let cfg = ensure_config(home, &listen)?;
     if cfg.pointer("/daemon/listen").and_then(Value::as_str) != Some(listen.as_str())
         || cfg.pointer("/daemon/relay/enabled") != Some(&Value::Bool(false))
         || cfg.pointer("/features/webUi/enabled") != Some(&Value::Bool(true)) {
         return Err(bad("Existing Paseo configuration is not local-only; inspect config.json"));
     }
     Ok(())
+}
+fn prepare(home: &File, port: &str) -> io::Result<()> {
+    let default_listen = listen_address(port)?;
+    let mut cfg = ensure_config(home, &default_listen)?;
+    let configured = cfg.pointer("/daemon/listen").and_then(Value::as_str)
+        .ok_or_else(|| bad("Missing Paseo daemon listen address"))?;
+    if !configured.split_once(':').is_some_and(|(host, port)|
+        matches!(host, "127.0.0.1" | "localhost") && !port.starts_with('0')
+            && port.parse::<u16>().is_ok_and(|port| port > 0)) {
+        return Err(bad("Paseo 监听配置不是受支持的本机地址。"));
+    }
+    if port == "6799" || !matches!(configured, "127.0.0.1:6799" | "localhost:6799") {
+        return Ok(());
+    }
+    match open_at(home, OsStr::new("paseo.pid"), libc::O_RDONLY | libc::O_NONBLOCK, 0) {
+        Ok(file) => {
+            let lock = read_json(file)?;
+            let pid = lock["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 1)
+                .ok_or_else(|| bad("Invalid Paseo daemon PID"))?;
+            if fs::metadata(format!("/proc/{pid}")).is_ok_and(|stat| stat.uid() == unsafe { libc::geteuid() }) {
+                return Err(bad("请先停止旧版 Paseo Daemon，再迁移当前环境监听端口。"));
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+        Err(error) => return Err(error),
+    }
+    cfg["daemon"]["listen"] = json!(default_listen);
+    publish(home, &cfg, true)
 }
 fn read_external(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
@@ -110,7 +145,7 @@ fn import_profiles(cfg: &mut Value, source: Value) -> io::Result<usize> {
 }
 fn run_locked(home: &File, args: &[String]) -> io::Result<bool> {
     match args {
-        [command, port] if command == "init" => init(home, port.parse::<u16>().map_err(|_| bad("Invalid Paseo port"))?)?,
+        [command, port] if command == "init" => init(home, port)?,
         [command] if command == "has-password" => return Ok(read_config(home)?.and_then(|cfg|
             cfg.pointer("/daemon/auth/password").and_then(Value::as_str).map(valid_hash)).unwrap_or(false)),
         [command] if command == "password-hash" => {
@@ -153,9 +188,7 @@ fn run_locked(home: &File, args: &[String]) -> io::Result<bool> {
     }
     Ok(true)
 }
-pub(crate) fn run(args: &[String]) -> io::Result<bool> {
-    let (home, args) = args.split_first().ok_or_else(|| bad("Missing Paseo home"))?;
-    let home = Path::new(home);
+fn with_home<T>(home: &Path, operation: impl FnOnce(&File) -> io::Result<T>) -> io::Result<T> {
     if !home.is_absolute() { return Err(bad("Paseo home must be absolute")); }
     fs::create_dir_all(home)?;
     let home = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(home)?;
@@ -163,7 +196,14 @@ pub(crate) fn run(args: &[String]) -> io::Result<bool> {
     let lock = open_at(&home, OsStr::new(".config.lock"), libc::O_CREAT | libc::O_RDWR | libc::O_NONBLOCK, 0o600)?;
     if !lock.metadata()?.is_file() { return Err(bad("Invalid Paseo config lock")); }
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 { return Err(io::Error::last_os_error()); }
-    run_locked(&home, args)
+    operation(&home)
+}
+pub(crate) fn prepare_app(home: &Path, port: u16) -> io::Result<()> {
+    with_home(home, |home| prepare(home, &port.to_string()))
+}
+pub(crate) fn run(args: &[String]) -> io::Result<bool> {
+    let (home, args) = args.split_first().ok_or_else(|| bad("Missing Paseo home"))?;
+    with_home(Path::new(home), |home| run_locked(home, args))
 }
 #[cfg(test)]
 mod tests {
@@ -172,13 +212,33 @@ mod tests {
     fn initialization_preserves_existing_configuration() {
         let temp = tempfile::tempdir().unwrap();
         let home = File::open(temp.path()).unwrap();
-        init(&home, 6799).unwrap();
+        init(&home, "6799").unwrap();
         let mut cfg = read_config(&home).unwrap().unwrap();
         cfg["unrelated"] = json!({"keep":true});
         publish(&home, &cfg, true).unwrap();
-        init(&home, 6799).unwrap();
+        init(&home, "6799").unwrap();
         assert_eq!(read_config(&home).unwrap().unwrap()["unrelated"]["keep"], true);
-        assert!(init(&home, 6800).is_err());
+        assert!(init(&home, "6800").is_err());
+    }
+    #[test]
+    fn app_preparation_moves_only_the_old_guest_default_and_keeps_other_fields() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = File::open(temp.path()).unwrap();
+        let mut cfg = json!({"daemon":{"listen":"localhost:6799","relay":{"enabled":false}}});
+        publish(&home, &cfg, false).unwrap();
+        prepare_app(temp.path(), 6799).unwrap();
+        assert_eq!(read_config(&home).unwrap().unwrap(), cfg);
+
+        fs::write(temp.path().join("paseo.pid"), json!({"pid":std::process::id()}).to_string()).unwrap();
+        assert!(prepare_app(temp.path(), 6801).is_err());
+        assert_eq!(read_config(&home).unwrap().unwrap(), cfg);
+        fs::remove_file(temp.path().join("paseo.pid")).unwrap();
+
+        prepare_app(temp.path(), 6801).unwrap();
+        cfg["daemon"]["listen"] = json!("127.0.0.1:6801");
+        assert_eq!(read_config(&home).unwrap().unwrap(), cfg);
+        prepare_app(temp.path(), 6800).unwrap();
+        assert_eq!(read_config(&home).unwrap().unwrap(), cfg);
     }
     #[test]
     fn profiles_and_providers_preserve_unrelated_data() {

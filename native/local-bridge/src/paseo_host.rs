@@ -1,0 +1,291 @@
+//! Supervise the official Paseo foreground daemon in its selected environment.
+use crate::{
+    agy_hub_owner::Identity,
+    runtime_stdio::{fresh_execution_record, launch_runtime, terminate},
+    services::paseo_config,
+    wait_for_shutdown,
+};
+use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::post, Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    fs::{self, OpenOptions},
+    io::{self, Read},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWriteExt}, sync::{Mutex as AsyncMutex, watch}};
+
+type Slot = Arc<AsyncMutex<Option<Daemon>>>;
+
+#[derive(Clone)]
+pub(crate) struct Host {
+    core: PathBuf,
+    shutdown: watch::Receiver<bool>,
+    daemons: Arc<Mutex<BTreeMap<String, Slot>>>,
+}
+
+struct Daemon {
+    execution_id: String,
+    home: PathBuf,
+    owner: Identity,
+    stop: watch::Sender<bool>,
+    exit: watch::Receiver<Option<bool>>,
+}
+
+impl Daemon {
+    async fn stop(&mut self) -> io::Result<()> {
+        self.stop.send_replace(true);
+        match *self.exit.wait_for(Option::is_some).await.map_err(io::Error::other)? {
+            Some(true) => Ok(()),
+            _ => Err(io::Error::other("Paseo process cleanup not confirmed")),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Launch {
+    runtime_id: String,
+    execution_id: String,
+    argv: Vec<String>,
+    cwd: PathBuf,
+    env: BTreeMap<String, String>,
+    home: PathBuf,
+    log: PathBuf,
+    default_port: u16,
+}
+
+#[derive(Deserialize)]
+struct Ownership {
+    runtime_id: String,
+    home: PathBuf,
+    pid: u32,
+}
+
+#[derive(Deserialize)]
+struct Stop {
+    runtime_id: String,
+    execution_id: String,
+}
+
+impl Host {
+    pub(crate) fn new(core: PathBuf, shutdown: watch::Receiver<bool>) -> Self {
+        Self { core, shutdown, daemons: Arc::default() }
+    }
+
+    pub(crate) fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
+        Router::new()
+            .route("/api/local/paseo/bind", post(bind))
+            .route("/api/local/paseo/owns", post(owns))
+            .route("/api/local/paseo/wait", post(wait))
+            .route("/api/local/paseo/stop", post(stop))
+            .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
+            .with_state(self)
+    }
+
+    fn slot(&self, runtime_id: &str) -> Option<Slot> {
+        self.daemons.lock().unwrap().get(runtime_id).cloned()
+    }
+
+    async fn seal_unstarted(&self, id: &str) {
+        if let Ok(record) = fresh_execution_record(id) {
+            let _ = tokio::process::Command::new(&self.core).env_clear()
+                .arg("session-seal-unstarted-v1").arg(record).arg("stdio-v1").output().await;
+        }
+    }
+
+    async fn bind(&self, launch: Launch) -> io::Result<Value> {
+        let slot = self.daemons.lock().unwrap().entry(launch.runtime_id.clone()).or_default().clone();
+        let mut current = slot.lock().await;
+        if *self.shutdown.borrow() {
+            return Err(io::Error::other("Bridge is stopping"));
+        }
+        if let Some(daemon) = current.as_mut() {
+            if daemon.exit.borrow().is_none() {
+                return Err(io::Error::other("Paseo is already running in this environment"));
+            }
+            daemon.stop().await?;
+            *current = None;
+        }
+        let record = fresh_execution_record(&launch.execution_id)?;
+        paseo_config::prepare_app(&launch.home, launch.default_port)?;
+        let home = launch.home.canonicalize()?;
+        match fs::remove_file(&launch.log) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => (),
+        }
+        let log = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&launch.log)?;
+        let frame = serde_json::to_vec(&json!({"argv": launch.argv, "env": launch.env, "owned_tree": true}))?;
+        let (mut child, input, stdout, stderr) = launch_runtime(&self.core, &launch.cwd, &frame, Some(&record)).await?;
+        let owner = match child.id().map(Identity::capture).transpose() {
+            Ok(Some(owner)) => owner,
+            _ => {
+                terminate(&mut child).await?;
+                return Err(io::Error::other("Paseo supervisor identity not confirmed"));
+            }
+        };
+        let log_task = tokio::spawn(capture_output(log, stdout, stderr));
+        let ready = tokio::select! {
+            result = child.wait() => result.and_then(|status|
+                Err(io::Error::other(format!("Paseo exited during startup: {status}")))),
+            _ = wait_for_shutdown(self.shutdown.clone()) => Err(io::Error::other("Bridge is stopping")),
+            result = tokio::time::timeout(Duration::from_secs(90), async {
+                loop {
+                    if daemon_ready(owner, &home) { break; }
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+            }) => result.map_err(|_| io::Error::other("Paseo did not publish a matching native daemon lock and local credential")),
+        };
+        if let Err(error) = ready {
+            drop(input);
+            let status = terminate(&mut child).await?;
+            drop(log_task);
+            if !cleanup_confirmed(status) {
+                return Err(io::Error::other("Paseo process cleanup not confirmed"));
+            }
+            return Err(io::Error::other(format!("{error}. Startup log: {}", launch.log.display())));
+        }
+        let (stop, stopping) = watch::channel(false);
+        let (exited, exit) = watch::channel(None);
+        let shutdown = self.shutdown.clone();
+        tokio::spawn(async move {
+            let status = tokio::select! {
+                status = child.wait() => status,
+                _ = wait_for_shutdown(stopping) => terminate(&mut child).await,
+                _ = wait_for_shutdown(shutdown) => terminate(&mut child).await,
+            };
+            drop(input);
+            drop(log_task);
+            exited.send_replace(Some(status.is_ok_and(cleanup_confirmed)));
+        });
+        *current = Some(Daemon { execution_id: launch.execution_id, home, owner, stop, exit });
+        Ok(json!({"success": true}))
+    }
+
+    pub(crate) async fn stop_all(&self) {
+        let slots: Vec<_> = self.daemons.lock().unwrap().values().cloned().collect();
+        futures_util::future::join_all(slots.into_iter().map(|slot| async move {
+            if let Some(daemon) = slot.lock().await.as_mut() {
+                let _ = daemon.stop().await;
+            }
+        })).await;
+    }
+}
+
+fn cleanup_confirmed(status: std::process::ExitStatus) -> bool {
+    status.code().is_some_and(|code| code != 125)
+}
+
+#[derive(Deserialize)]
+struct DaemonLock {
+    pid: u32,
+    listen: Option<String>,
+}
+
+fn daemon_ready(owner: Identity, home: &Path) -> bool {
+    let read = || -> io::Result<bool> {
+        let lock = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(home.join("paseo.pid"))?;
+        let stat = lock.metadata()?;
+        if !stat.is_file() || stat.uid() != unsafe { libc::geteuid() } || stat.mode() & 0o077 != 0 {
+            return Ok(false);
+        }
+        let lock: DaemonLock = serde_json::from_reader(lock.take(4096))?;
+        Ok(lock.listen.is_some_and(|listen| !listen.is_empty())
+            && fs::symlink_metadata(home.join("local-credential"))?.is_file()
+            && owner.owns(lock.pid)?)
+    };
+    read().unwrap_or(false)
+}
+
+async fn capture_output(log: fs::File, mut stdout: impl AsyncRead + Unpin, mut stderr: impl AsyncRead + Unpin) {
+    let mut log = tokio::fs::File::from_std(log);
+    let mut out = [0; 4096];
+    let mut err = [0; 4096];
+    let (mut output, mut errors) = (true, true);
+    let mut remaining = 2 * 1024 * 1024;
+    while output || errors {
+        let data = tokio::select! {
+            count = stdout.read(&mut out), if output => match count {
+                Ok(count) if count > 0 => &out[..count],
+                _ => { output = false; continue; }
+            },
+            count = stderr.read(&mut err), if errors => match count {
+                Ok(count) if count > 0 => &err[..count],
+                _ => { errors = false; continue; }
+            },
+        };
+        if remaining > 0 {
+            let retained = remaining.min(data.len());
+            remaining -= retained;
+            if log.write_all(&data[..retained]).await.is_err() { remaining = 0; }
+            if remaining == 0 && retained < data.len() {
+                let _ = log.write_all(b"\n[Agclio: startup output truncated at 2 MiB]\n").await;
+            }
+        }
+    }
+    let _ = log.flush().await;
+}
+
+fn response(result: io::Result<Value>) -> impl IntoResponse {
+    match result {
+        Ok(value) => (StatusCode::OK, Json(value)),
+        Err(error) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"success":false,"error":error.to_string()}))),
+    }
+}
+
+async fn bind(State(host): State<Host>, Json(launch): Json<Launch>) -> impl IntoResponse {
+    response(tokio::spawn(async move {
+        let id = launch.execution_id.clone();
+        let result = host.bind(launch).await;
+        if result.is_err() {
+            host.seal_unstarted(&id).await;
+        }
+        result
+    }).await.map_err(io::Error::other).and_then(|result| result))
+}
+
+async fn owns(State(host): State<Host>, Json(request): Json<Ownership>) -> impl IntoResponse {
+    let mut found = false;
+    if let Some(slot) = host.slot(&request.runtime_id) {
+        let current = slot.lock().await;
+        if let Some(daemon) = current.as_ref() {
+            found = daemon.exit.borrow().is_none()
+                && request.home.canonicalize().is_ok_and(|home| home == daemon.home)
+                && daemon.owner.owns(request.pid).unwrap_or(false);
+        }
+    }
+    Json(json!({"success": true, "owned": found}))
+}
+
+async fn wait(State(host): State<Host>, Json(request): Json<Stop>) -> Json<Value> {
+    let exit = match host.slot(&request.runtime_id) {
+        Some(slot) => slot.lock().await.as_ref()
+            .filter(|daemon| daemon.execution_id == request.execution_id)
+            .map(|daemon| daemon.exit.clone()),
+        None => None,
+    };
+    let running = if let Some(mut exit) = exit {
+        tokio::time::timeout(Duration::from_secs(55), exit.wait_for(Option::is_some)).await.is_err()
+    } else {
+        false
+    };
+    Json(json!({"success": true, "running": running}))
+}
+
+async fn stop(State(host): State<Host>, Json(request): Json<Stop>) -> impl IntoResponse {
+    response(tokio::spawn(async move {
+        if let Some(slot) = host.slot(&request.runtime_id) {
+            let mut current = slot.lock().await;
+            if let Some(daemon) = current.as_mut().filter(|daemon| daemon.execution_id == request.execution_id) {
+                daemon.stop().await?;
+                *current = None;
+            }
+        }
+        host.seal_unstarted(&request.execution_id).await;
+        Ok(json!({"success": true}))
+    }).await.map_err(io::Error::other).and_then(|result| result))
+}

@@ -55,16 +55,10 @@ class RustLocalBridgeTest {
     @Test
     fun localAgyCliStatusIsServedByTheAppComponentManager() {
         assumeFalse(ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint())
-        val url = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-        val client = ai.antigem.data.remote.AgyBridgeService.instance.client
-        val request = Request.Builder().url("$url/api/agy/cli").build()
-        client.newCall(request).execute().use {
-            assertEquals(200, it.code)
-            val body = JSONObject(checkNotNull(it.body).string())
-            assertEquals("app", body.getString("managed_by"))
-            body.getBoolean("installed")
-            body.getBoolean("deployed")
-        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        LocalCliJobs.initialize(context)
+        val status = LocalCliJobs.agyStatus()
+        assertEquals(status.path.isNotEmpty(), status.installed)
     }
 
 }

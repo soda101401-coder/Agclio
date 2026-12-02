@@ -7,13 +7,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Protocol
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import org.json.JSONObject
 
 /**
  * Local install/update jobs are app-owned, not tied to a Go Bridge generation
@@ -48,16 +41,10 @@ object LocalCliJobs {
         val executionVerified: Boolean = false,
         val runtimeId: String? = null,
         val inventoryRevision: Long = 0L
-    ) {
-        fun json() = JSONObject().put("kind", kind).put("running", running)
-            .put("exit_code", exitCode ?: JSONObject.NULL).put("log", log)
-            .put("downloaded_bytes", downloadedBytes ?: JSONObject.NULL)
-            .put("activation_pending", activationPending)
-            .put("repository_version", repositoryVersion ?: JSONObject.NULL)
-            .put("imported_version", importedVersion ?: JSONObject.NULL)
-            .put("execution_verified", executionVerified)
-            .put("runtime_id", runtimeId ?: JSONObject.NULL)
-    }
+    )
+
+    data class AgyStatus(val installed: Boolean, val path: String, val version: String,
+        val executionVerified: Boolean, val job: JobState?)
 
     fun initialize(context: Context) { app = context.applicationContext }
 
@@ -149,48 +136,11 @@ object LocalCliJobs {
         ComponentTasks.cancel(taskId(key))
     }
 
-    private fun response(request: Request, data: JSONObject): Response = Response.Builder()
-        .request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-        .body(data.toString().toResponseBody("application/json".toMediaType())).build()
+    fun startAgy(action: String): JobState? = app?.let { start(it, "agy", action) }
 
-    /** Only exact local management endpoints. Remote requests keep the server protocol. */
-    fun handle(request: Request): Response? {
-        val context = app ?: return null
-        if (AuthPreferences.isRemoteEndpoint()) return null
-        val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull() ?: return null
-        if (request.url.scheme != configured.scheme || request.url.host != configured.host ||
-            request.url.port != configured.port || request.url.encodedQuery != null) return null
-        val path = request.url.pathSegments
-        if (path.size !in 3..4 || path[0] != "api" || path[2] != "cli" || path[1] !in supportedAgents) return null
-        val agent = path[1]
-        val action = path.getOrNull(3)
-        if (action == null) {
-            if (agent != "agy" || request.method != "GET") return null
-            return response(request, agyStatus(context))
-        }
-        val recognized = (request.method == "GET" && action == "job") ||
-            (request.method == "POST" && action in setOf("install", "update", "cancel"))
-        if (!recognized) return null
-        if (!available(context)) return response(request, JSONObject().put("success", false)
-            .put("error", "本地组件管理器不可用，请检查运行环境。"))
-        if (request.method == "GET" && action == "job") {
-            val job = currentJob(context, agent)
-            return response(request, JSONObject().put("success", true).put("job", job?.json() ?: JSONObject.NULL))
-        }
-        if (request.method == "POST" && action == "cancel") {
-            return response(request, JSONObject().put("success", cancel(RuntimeEnvironments.current(context).id, agent)))
-        }
-        if (request.method != "POST" || action !in setOf("install", "update")) return null
-
-        val initial = start(context, agent, action)
-            ?: return response(request, JSONObject().put("success", false).put("error", "CLI install/update already running"))
-        return response(request, JSONObject().put("success", true).put("managed_by", "app").put("job", initial.json()))
-    }
-
-    private fun agyStatus(context: Context): JSONObject {
+    fun agyStatus(): AgyStatus {
+        val context = checkNotNull(app) { "本地组件管理器不可用" }
         val runtime = RuntimeEnvironments.current(context)
-        val repoVersion = SharedTools.portableCliVersion(context, "agy")
-        val configured = SharedTools.configuredCliVersion(context, "agy")
         val job = jobs[runtime.id to "agy"]
         val envStatus = SharedTools.installedEnvironments(context).firstOrNull { it.id == runtime.id }
             ?.let { SharedTools.inspectEnvironmentCli(context, it, "agy") }
@@ -208,17 +158,7 @@ object LocalCliJobs {
         val verified = hub != null && hub.phase == LocalServerManager.AgyHubPreviewPhase.READY &&
             LocalServerManager.currentAgyHubRpcBinding() != null &&
             hub.cliPath == path && hub.componentVersion == installedVersion
-        return JSONObject().put("success", true).put("managed_by", "app")
-            .put("component_selected", configured ?: JSONObject.NULL)
-            .put("component_installed", repoVersion != null)
-            .put("installed", path != null)
-            .put("deployed", path != null)
-            .put("execution_verified", verified)
-            .put("runtime_id", runtime.identity.id)
-            .put("version", installedVersion.orEmpty()).put("path", path.orEmpty())
-            .put("repository_version", repoVersion ?: JSONObject.NULL)
-            .put("running_version", hub?.componentVersion ?: JSONObject.NULL)
-            .put("job", job?.json() ?: JSONObject.NULL)
+        return AgyStatus(path != null, path.orEmpty(), installedVersion.orEmpty(), verified, job)
     }
 
     private fun append(key: Pair<String, String>, text: String) = synchronized(lock) {

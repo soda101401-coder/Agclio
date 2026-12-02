@@ -546,7 +546,7 @@ for line in sys.stdin:
     print("Independent Codex instances and generation routing passed")
 
 
-def host_opencode_instances(binary):
+def host_opencode_instances(binary, core=None):
     class Upstream(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -561,12 +561,25 @@ def host_opencode_instances(binary):
                     if self.path == "/api/info" else str(self.server.server_port))
             self.wfile.write(body.encode())
 
+        def do_POST(self):
+            if self.headers.get("Authorization") != self.server.authorization:
+                self.send_error(401)
+                return
+            if self.path != "/api/location/reload":
+                self.send_error(404)
+                return
+            self.server.reloads += 1
+            self.send_response(204)
+            self.end_headers()
+
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         token = root / "token"
         token.write_text("Abcd01234567")
         directory = root / "endpoints"
         directory.mkdir(mode=0o700)
+        (root / "linux-runtimes/test/rootfs/root").mkdir(parents=True)
+        env = dict(os.environ, AGCLIO_RUNTIME_CORE=core) if core else None
         auth = {"X-AgABCD01234567_9QX": "1"}
         with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as first, \
                 ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as second:
@@ -578,6 +591,7 @@ def host_opencode_instances(binary):
                     password = f"fixture-{index}"
                     upstream.authorization = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
                     upstream.version = f"2.4.{index}"
+                    upstream.reloads = 0
                     endpoint = directory / f"{generation}.json"
                     endpoint.write_text(json.dumps(dict(generation=generation, port=upstream.server_port, password=password)))
                     endpoint.chmod(0o600)
@@ -585,7 +599,8 @@ def host_opencode_instances(binary):
                     worker = Thread(target=upstream.serve_forever)
                     worker.start()
                     workers.append(worker)
-                with start(binary, "--token-file", str(token), "--opencode-endpoint-file", str(directory)) as (port, _):
+                with start(binary, "--token-file", str(token), "--opencode-endpoint-file", str(directory),
+                           "--home-dir", str(root), env=env) as (port, _):
                     route = "/api/opencode/x/session"
                     health = "/api/opencode/status"
                     inventory = "/api/local/opencode/inventory"
@@ -602,6 +617,15 @@ def host_opencode_instances(binary):
                         status, _, body = request(port, health, headers)
                         assert status == 200 and json.loads(body)["version"] == upstream.version
                     retired, remaining = servers
+                    if core:
+                        headers = {**auth, "Content-Type": "application/json", "x-agclio-opencode-generation": retired}
+                        config = "/api/local/opencode/config"
+                        command = {"distro": "test", "action": "mcp.put", "id": "fixture",
+                                   "value": {"type": "local", "command": ["fixture"]}}
+                        assert request(port, config, headers, "POST", json.dumps(command))[0] == 200
+                        assert (first.reloads, second.reloads) == (1, 0)
+                        assert request(port, config, headers, "POST", json.dumps({"distro": "test", "action": "mcp.list"}))[0] == 200
+                        assert (first.reloads, second.reloads) == (1, 0)
                     servers[retired][1].unlink()
                     assert request(port, route, {**auth, "x-agclio-opencode-generation": retired})[0] == 409
                     assert request(port, health, {**auth, "x-agclio-opencode-generation": retired})[0] == 409
@@ -615,6 +639,63 @@ def host_opencode_instances(binary):
                 for worker in workers:
                     worker.join()
     print("Independent OpenCode upstream routing passed")
+
+
+def host_opencode_lifecycle(binary, core):
+    cli = """import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class OpenCode(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/api/info" or self.headers.get("Authorization") != sys.argv[2]:
+            self.send_error(401)
+            return
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps({"version": "2.4.3"}).encode())
+HTTPServer(("127.0.0.1", int(sys.argv[1])), OpenCode).serve_forever()
+"""
+    with tempfile.TemporaryDirectory() as work:
+        app = Path(work).resolve()
+        files = app / "files"
+        (files / "linux-runtimes/test/rootfs/root").mkdir(parents=True)
+        records = files / "runtime-stdio"
+        records.mkdir()
+        record = records / ("a" * 32)
+        record.mkdir(mode=0o700)
+        lease_root = app / "no_backup/linux-environment-leases-v1"
+        lease = lease_root / "test/use.lock"
+        lease.parent.mkdir(parents=True)
+        lease.touch(mode=0o600)
+        (record / "environment-use").write_text(str(lease))
+        endpoints = files / "endpoints"
+        endpoints.mkdir(mode=0o700)
+        token = files / "token"
+        token.write_text("Abcd01234567")
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            upstream = reservation.getsockname()[1]
+        generation = "00000000-0000-4000-8000-000000000000"
+        native_auth = "Basic " + base64.b64encode(b"opencode:fixture").decode()
+        body = {"runtime_id": "app:linux:test", "generation": generation, "execution_id": record.name,
+                "port": upstream, "password": "fixture", "cwd": str(files), "env": dict(os.environ),
+                "argv": [sys.executable, "-u", "-c", cli, str(upstream), native_auth]}
+        env = dict(os.environ, AGCLIO_RUNTIME_CORE=core, AGCLIO_PERSISTENCE_LEASE_ROOT=str(lease_root))
+        with start(binary, "--token-file", str(token), "--home-dir", str(files),
+                   "--opencode-endpoint-file", str(endpoints), env=env) as (port, _):
+            headers = {"X-AgABCD01234567_9QX": "1", "Content-Type": "application/json",
+                       "x-agclio-opencode-generation": generation}
+            bind = "/api/local/opencode/bind"
+            health = "/api/opencode/status"
+            for _ in range(2):
+                code, _, response = request(port, bind, headers, "POST", json.dumps(body))
+                assert code == 200 and json.loads(response)["version"] == "2.4.3", response
+            assert request(port, health, headers)[0] == 200
+            stop = json.dumps({key: body[key] for key in ("runtime_id", "generation")})
+            assert request(port, "/api/local/opencode/stop", headers, "POST", stop)[0] == 200
+            assert request(port, health, headers)[0] == 409
+            receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(record)]))
+            assert receipt["cleanup_confirmed"] and receipt["lease_inactive"], receipt
+    print("Host OpenCode owned lifecycle passed")
 
 
 def main(binary):
@@ -1117,11 +1198,12 @@ fn main() {
 
 if __name__ == "__main__":
     main(sys.argv[1])
-    host_opencode_instances(sys.argv[1])
+    host_opencode_instances(sys.argv[1], str(Path(sys.argv[2]).resolve()) if len(sys.argv) >= 3 else None)
     server_managed_lifecycle(sys.argv[1])
     if len(sys.argv) >= 3:
         host_codex_instances(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         host_codex_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
+        host_opencode_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         remote_claude_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         remote_opencode_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         remote_agy_rejects_invalid_deployment(sys.argv[1], str(Path(sys.argv[2]).resolve()))

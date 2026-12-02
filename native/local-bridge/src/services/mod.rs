@@ -1,4 +1,5 @@
 pub mod fs;
+mod acp_history;
 mod fs_stream;
 mod fs_actions;
 pub(crate) use fs_actions::rename_entry;
@@ -54,6 +55,7 @@ impl PublicServices {
         let shared_state = mcp_memory::SharedStoreState {
             home_dir: self.home_dir.clone(),
         };
+        let acp_history_router = acp_history::routes(shared_state.clone());
 
         let projects_router = Router::new()
             .route("/api/projects", get(projects::list_projects))
@@ -160,6 +162,7 @@ impl PublicServices {
             .merge(git_router)
             .merge(git_binding_router)
             .merge(shared_router)
+            .merge(acp_history_router)
             .merge(checkpoint_router)
             .merge(checkpoint_binding_router)
             .merge(shared_mcp::routes())

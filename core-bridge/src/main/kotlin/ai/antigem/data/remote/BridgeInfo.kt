@@ -1,6 +1,7 @@
 package ai.antigem.data.remote
 
 import android.content.Context
+import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -10,6 +11,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -87,6 +91,8 @@ object BridgeInfo {
         Job(it.optString("kind"), it.optBoolean("running"), if (it.isNull("exit_code")) null else it.getInt("exit_code"), cleanAgyLog(it.optString("log")))
     }
 
+    private fun LocalCliJobs.JobState.toBridgeJob() = Job(kind, running, exitCode, cleanAgyLog(log))
+
     /**
      * agy writes a startup log line before it is set up, on Android "ERROR: logging before google.Init: I… Initialized
      * Android local timezone…". It is not an error; it is left out of what the app shows.
@@ -116,26 +122,32 @@ object BridgeInfo {
         scope.launch {
             try {
                 val res = runCatching {
-                    val req = Request.Builder().url("$url/api/agy/cli").get().build()
-                    AgyBridgeService.instance.client.newCall(req).execute().use { r ->
-                        when {
-                            r.code == 404 -> error("桥接比应用旧（不支持 agy）。请更新桥接。")
-                            !r.isSuccessful -> error("桥接返回了 HTTP ${r.code}")
-                            else -> JSONObject(r.body?.string().orEmpty())
+                    if (!remote) {
+                        val local = LocalCliJobs.agyStatus()
+                        AgyCli(local.installed, local.path, local.version, local.installed,
+                            local.executionVerified) to local.job?.toBridgeJob()
+                    } else {
+                        val req = Request.Builder().url("$url/api/agy/cli").get().build()
+                        AgyBridgeService.instance.client.newCall(req).execute().use { r ->
+                            when {
+                                r.code == 404 -> error("桥接比应用旧（不支持 agy）。请更新桥接。")
+                                !r.isSuccessful -> error("桥接返回了 HTTP ${r.code}")
+                                else -> {
+                                    val body = JSONObject(r.body?.string().orEmpty())
+                                    AgyCli(body.optBoolean("installed"), body.optString("path"),
+                                        agyVersionOf(body.optString("version"))) to parseJob(body.optJSONObject("job"))
+                                }
+                            }
                         }
                     }
                 }
                 synchronized(agyStatusLock) {
                     if (request != agyStatusRequest || remote != AuthPreferences.isRemoteEndpoint() ||
                         url != base()) return@synchronized
-                    res.onSuccess { o ->
-                        val managed = o.optString("managed_by") == "app"
-                        _agyCli.value = AgyCli(o.optBoolean("installed"), o.optString("path"),
-                            o.optString("version").let { if (managed) it else agyVersionOf(it) },
-                            o.optBoolean("deployed").takeIf { managed },
-                            o.optBoolean("execution_verified").takeIf { managed })
+                    res.onSuccess { (cli, job) ->
+                        _agyCli.value = cli
                         _agyError.value = null
-                        parseJob(o.optJSONObject("job"))?.let { if (_job.value?.running != true) _job.value = it }
+                        if (job != null && _job.value?.running != true) _job.value = job
                     }.onFailure {
                         val reason = it.message ?: it.javaClass.simpleName
                         _agyError.value = if (remote) "无法连接桥接服务：$reason" else "无法查询本地 AGY CLI：$reason"
@@ -180,6 +192,20 @@ object BridgeInfo {
         val label = action.replaceFirstChar { it.uppercase() }
         if (action == "update") _agyUpdatedTo.value = null
         scope.launch {
+            if (!AuthPreferences.isRemoteEndpoint()) {
+                val started = LocalCliJobs.startAgy(action)
+                val runtimeId = started?.runtimeId
+                if (runtimeId == null) {
+                    _agyError.value = "$label 启动失败：本地组件管理器不可用或已有任务正在运行"
+                    return@launch
+                }
+                _agyError.value = null
+                val finished = LocalCliJobs.observeJob(runtimeId, "agy").filterNotNull()
+                    .onEach { _job.value = it.toBridgeJob() }.first { !it.running }
+                refreshAgyCli()
+                onFinished(finished.exitCode == 0)
+                return@launch
+            }
             val started = runCatching {
                 val req = Request.Builder().url("${base()}/api/agy/cli/$action").post("{}".toRequestBody(null)).build()
                 AgyBridgeService.instance.client.newCall(req).execute().use { r ->
@@ -194,19 +220,16 @@ object BridgeInfo {
             }
             _agyError.value = null
             _job.value = parseJob(o.optJSONObject("job"))
-            val managed = o.optString("managed_by") == "app"
             while (true) {
                 delay(1500)
                 val snap = runCatching {
-                    val suffix = if (managed) "/job" else ""
-                    val req = Request.Builder().url("${base()}/api/agy/cli$suffix").get().build()
+                    val req = Request.Builder().url("${base()}/api/agy/cli").get().build()
                     AgyBridgeService.instance.client.newCall(req).execute().use { r -> JSONObject(r.body?.string().orEmpty()) }
                 }.getOrNull() ?: continue
                 val j = parseJob(snap.optJSONObject("job")) ?: continue
                 _job.value = j
                 if (!j.running) {
-                    if (managed) refreshAgyCli()
-                    else _agyCli.value = AgyCli(snap.optBoolean("installed"), snap.optString("path"), agyVersionOf(snap.optString("version")))
+                    _agyCli.value = AgyCli(snap.optBoolean("installed"), snap.optString("path"), agyVersionOf(snap.optString("version")))
                     onFinished(j.exitCode == 0)
                     break
                 }

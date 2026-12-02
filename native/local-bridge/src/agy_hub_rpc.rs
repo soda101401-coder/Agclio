@@ -1,0 +1,84 @@
+//! AGY Hub exposes its native protobuf methods as framed gRPC-Web JSON.
+use reqwest::{header::HeaderName, Client};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{io, sync::OnceLock, time::Duration};
+
+const BODY_LIMIT: usize = 1024 * 1024;
+
+pub(crate) fn header(token: &str) -> io::Result<HeaderName> {
+    HeaderName::from_bytes(&crate::agy_hub::framed_header(token)?).map_err(io::Error::other)
+}
+
+pub(crate) async fn auth(port: u16, framed: HeaderName, csrf: &str, include_identity: bool)
+    -> Result<(Option<bool>, Option<String>), ()> {
+    let status = unary(port, framed.clone(), csrf, "GetAuthStatus", b"{}").await?;
+    let logged_in = status.get("authResult").filter(|value| value.is_object())
+        .map(|result| result["hasValidAuth"].as_bool().unwrap_or(false));
+    let identity = if logged_in == Some(true) && include_identity {
+        unary(port, framed, csrf, "GetUserStatus", br#"{"metadata":{}}"#).await.ok()
+            .and_then(|status| {
+                let email = status["userStatus"]["email"].as_str()?.trim().to_lowercase();
+                (!email.is_empty() && email != "null").then(|| hex::encode(Sha256::digest(email.as_bytes())))
+            })
+    } else { None };
+    Ok((logged_in, identity))
+}
+
+async fn unary(port: u16, framed: HeaderName, csrf: &str, method: &str, json: &[u8]) -> Result<Value, ()> {
+    static CLIENT: OnceLock<Result<Client, reqwest::Error>> = OnceLock::new();
+    let client = CLIENT.get_or_init(crate::loopback_proxy::loopback_client).as_ref().map_err(|_| ())?;
+    let mut frame = Vec::with_capacity(5 + json.len());
+    frame.push(0);
+    frame.extend((json.len() as u32).to_be_bytes());
+    frame.extend(json);
+    let mut response = client
+        .post(format!("http://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/{method}"))
+        .header("content-type", "application/grpc-web+json")
+        .header("x-grpc-web", "1")
+        .header(framed, csrf)
+        .timeout(Duration::from_secs(5))
+        .body(frame).send().await.map_err(|_| ())?.error_for_status().map_err(|_| ())?;
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
+        if body.len() + chunk.len() > BODY_LIMIT { return Err(()); }
+        body.extend_from_slice(&chunk);
+    }
+    decode(&body)
+}
+
+fn decode(mut body: &[u8]) -> Result<Value, ()> {
+    let mut data = None;
+    while let Some(frame) = body.get(..5) {
+        let size = u32::from_be_bytes(frame[1..].try_into().map_err(|_| ())?) as usize;
+        let payload = body.get(5..5 + size).ok_or(())?;
+        body = &body[5 + size..];
+        match frame[0] {
+            0 if data.is_none() => data = Some(serde_json::from_slice(payload).map_err(|_| ())?),
+            128 if body.is_empty() => {
+                let trailers = std::str::from_utf8(payload).map_err(|_| ())?;
+                return trailers.lines().any(|line| line.trim().eq_ignore_ascii_case("grpc-status: 0"))
+                    .then_some(data).flatten().ok_or(());
+            }
+            _ => return Err(()),
+        }
+    }
+    Err(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unary_status_comes_from_the_native_trailer() {
+        let status = br#"{"authResult":{"hasValidAuth":true}}"#;
+        let mut response = vec![0, 0, 0, 0, status.len() as u8];
+        response.extend(status);
+        response.extend(b"\x80\0\0\0\x10grpc-status: 0\r\n");
+        assert_eq!(decode(&response).unwrap()["authResult"]["hasValidAuth"], true);
+        let grpc_status = response.len() - 3;
+        response[grpc_status] = b'7';
+        assert!(decode(&response).is_err());
+    }
+}

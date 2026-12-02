@@ -1168,88 +1168,58 @@ object SharedTools {
         val home = hostHomeDir(app, env)
             ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "目标环境目录不可用：${env.title}")
 
-        fun performInstall(): ImportOutcome {
+        suspend fun performInstall(): ImportOutcome {
             val canonicalHome = home.canonicalFile
-            val binDir = File(canonicalHome, ".local/bin")
-            check(binDir.canonicalFile == binDir.absoluteFile) { "CLI 安装目录被重定向" }
-            Files.createDirectories(binDir.toPath())
-            val destBin = File(binDir, toolId)
-            // A repeated install/update of the identical unmodified package need
-            // not allocate another immutable generation. Do not reuse a Hub-patched
-            // executable, incomplete package, or launcher with stale loader arguments.
+            val versions = File(canonicalHome, ".local/share/agclio/cli/$toolId/$version")
+            val generation = java.util.UUID.randomUUID().toString()
+            val packageDir = File(versions, "$generation/package")
+            val sourceEntry = File(releaseDir, relativeEntry)
+            val sourceElf = checkNotNull(RuntimeElf.read(sourceEntry))
+            val termux = env.id == "app:termux"
+            fun launcher(entry: File): String? {
+                if (!termux) return null
+                val executable = if (sourceElf.libc == RuntimeLibc.GLIBC) entry else sourceEntry
+                val loader = TermuxProcessEnvironment.glibcStdioPlan(app, executable, emptyList(), preReadElf = sourceElf)
+                    ?: return null
+                val shell = File(LocalEnvironmentManager.getBinDir(app), "bash")
+                check(shell.canExecute()) { "Termux shell unavailable" }
+                return "#!${shell.absolutePath}\n" + loader.shellExec(forwardArguments = true) + "\n"
+            }
+
             val activeEntry = SharedCliReuse.resolveInHome(canonicalHome, ".local/bin/$toolId", guest = env.distro != null)
             val active = activeEntry?.let { managedEntry(canonicalHome, toolId, it) }
-            if (active?.version == version && activeEntry != null) {
+            val reusable = if (active?.version == version && activeEntry != null) runCatching {
                 val activePackage = File(active.payload.path.removeSuffix("/$relativeEntry"))
-                val expectedEntry = File(activePackage, relativeEntry)
-                val identical = runCatching {
-                    check(expectedEntry == active.payload && activePackage.name == "package")
-                    check(packageDigest(activePackage) == packageDigest(releaseDir))
-                    if (env.id == "app:termux") {
-                        val loader = TermuxProcessEnvironment.glibcStdioPlan(app, active.payload, emptyList())
-                        if (loader != null) {
-                            val shell = File(LocalEnvironmentManager.getBinDir(app), "bash")
-                            check(shell.canExecute())
-                            val launcher = File(activePackage.parentFile, "launcher")
-                            check(activeEntry == launcher && launcher.canExecute() &&
-                                launcher.readText() == "#!" + shell.absolutePath + "\n" +
-                                    loader.shellExec(forwardArguments = true) + "\n")
-                        } else check(activeEntry == active.payload)
-                    } else check(activeEntry == active.payload)
-                    true
-                }.getOrDefault(false)
-                if (identical) return ImportOutcome(toolId, env.id, env.title, true, version = version,
-                    message = "已复用 ${env.title} 中完整且未修改的 $toolId $version")
-            }
-            val generation = File(canonicalHome,
-                ".local/share/agclio/cli/$toolId/$version/${java.util.UUID.randomUUID()}")
-            check(generation.canonicalFile == generation.absoluteFile)
-            val packageDir = File(generation, "package")
-            val targetEntry = File(packageDir, relativeEntry)
-            var activated = false
-            try {
-                // Copy all package resources into a new generation, never replace a live one.
-                copyDirectoryClean(releaseDir, packageDir)
-                check(targetEntry.isFile && targetEntry.canExecute()) { "发行包缺少可执行入口" }
-                if (toolId == "codex" && relativeEntry == "bin/codex") {
-                    check(completeCodexPackage(packageDir)) { "Codex 发行包不完整" }
-                    if (version.startsWith("local-")) {
-                        check(version == "local-" + packageDigest(packageDir)) { "本地 Codex 整包校验失败" }
-                    }
+                val expected = launcher(active.payload)
+                val validEntry = if (expected == null) activeEntry == active.payload else {
+                    val script = File(activePackage.parentFile, "launcher")
+                    activeEntry == script && script.canExecute() && script.readText() == expected
                 }
-                val terminalEntry = if (env.id == "app:termux") {
-                    val loader = TermuxProcessEnvironment.glibcStdioPlan(app, targetEntry, emptyList())
-                    if (loader != null) {
-                        val shell = File(LocalEnvironmentManager.getBinDir(app), "bash")
-                        check(shell.canExecute()) { "Termux shell unavailable" }
-                        val launcher = File(generation, "launcher")
-                        launcher.writeText("#!${shell.absolutePath}\n" + loader.shellExec(forwardArguments = true) + "\n")
-                        check(launcher.setExecutable(true, true))
-                        launcher
-                    } else targetEntry
-                } else targetEntry
-                val tmpLink = Files.createTempFile(binDir.toPath(), ".$toolId-link-", ".tmp")
-                try {
-                    Files.deleteIfExists(tmpLink)
-                    Files.createSymbolicLink(tmpLink, binDir.toPath().relativize(terminalEntry.toPath()))
-                    Files.move(tmpLink, destBin.toPath(),
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-                    activated = true
-                } finally {
-                    Files.deleteIfExists(tmpLink)
-                }
-                return ImportOutcome(toolId, env.id, env.title, true, version = version,
-                    message = "已导入 $toolId $version 到 ${env.title}")
-            } finally {
-                if (!activated && generation.exists()) generation.deleteRecursively()
+                activePackage.takeIf { validEntry && it.name == "package" && File(it, relativeEntry) == active.payload }
+            }.getOrNull() else null
+            if (toolId == "codex" && relativeEntry == "bin/codex" && version.startsWith("local-")) {
+                check(version == "local-" + packageDigest(releaseDir)) { "本地 Codex 整包校验失败" }
             }
+            val request = JSONObject().put("home", canonicalHome.absolutePath)
+                .put("target", releaseDir.parentFile!!.name).put("version", version)
+                .put("entry", relativeEntry).put("generation", generation)
+                .put("launcher", launcher(File(packageDir, relativeEntry)))
+                .put("active_package", reusable?.absolutePath)
+            val result = ComponentTasks.execute(app, listOf(toolId, "--import-json=$request"), 3600, trimOutput = true)
+            check(result.exitCode == 0) { result.output.ifBlank { "CLI 导入失败" } }
+            val reused = JSONObject(result.output).getBoolean("reused")
+            val message = if (reused) "已复用 ${env.title} 中完整且未修改的 $toolId $version"
+                else "已导入 $toolId $version 到 ${env.title}"
+            return ImportOutcome(toolId, env.id, env.title, true, version = version, message = message)
         }
 
         return@withContext try {
             if (env.distro != null) {
+                val cancellation = currentCoroutineContext().job
                 LinuxPreparationGate.withLock(app, env.distro) {
-                    LinuxEnvironmentLease.use(app, env.distro).use { performInstall() }
+                    LinuxEnvironmentLease.use(app, env.distro).use {
+                        runBlocking(cancellation) { performInstall() }
+                    }
                 }
             } else {
                 LinuxEnvironmentLease.useTermux(app).use { performInstall() }

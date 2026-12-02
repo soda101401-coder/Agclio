@@ -1,21 +1,10 @@
 package ai.antigem.data.agent.paseo
 
 import android.content.Context
-import android.os.SystemClock
-import android.util.Log
-import android.system.Os
-import java.nio.file.Files
-import java.nio.file.StandardOpenOption.CREATE_NEW
-import java.nio.file.StandardOpenOption.WRITE
 import ai.antigem.data.local.AppRuntimeProcesses
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironment
-import ai.antigem.data.local.RuntimeLaunchRequest
-import ai.antigem.data.local.RuntimeExecutionHandle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
+import ai.antigem.data.local.RustPaseoRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -173,29 +162,8 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
 
     private suspend fun startGuestInstallation(guest: PaseoGuestService.Location): RunningDaemon {
         if (wasExplicitlyStopped(guest.home)) error("Paseo Daemon 已由用户停止；请在原 Linux 环境手动重新启动。")
-        val config = File(guest.home, "config.json")
-        if (config.exists()) {
-            require(config.canonicalFile == config.absoluteFile && config.isFile) { "Linux Paseo 配置路径异常。" }
-            configuredTarget(readConfig(guest.home))
-        }
-        val handle = guestService.start(guest)
-        var started = false
-        try {
-            repeat(180) {
-                discoverGuestDaemon(guest)?.let {
-                    if (File(guest.home, "local-credential").isFile && handle.process.isAlive) {
-                        started = true
-                        return it
-                    }
-                }
-                check(handle.process.isAlive) {
-                    "Linux Paseo Daemon 提前退出（exit=${handle.status().exitCode}）；启动输出：${paseoStartupLog(context, "guest-${guest.distro.container}").absolutePath}"
-                }
-                delay(500)
-            }
-            error("Linux Paseo Daemon 启动后未发现匹配的进程锁和本机凭据；启动输出：${paseoStartupLog(context, "guest-${guest.distro.container}").absolutePath}")
-        } finally {
-            if (!started) handle.terminateTree()
+        return guestService.start(guest) {
+            checkNotNull(discoverGuestDaemon(guest)) { "Linux Paseo Daemon 未通过本机实例验证。" }
         }
     }
 
@@ -376,41 +344,10 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         val cli = findPaseoCli()
             ?: error("未找到 Paseo CLI，请在 Paseo 设置中下载本机服务。")
         require(isInsideAndroidHome(paseoHome)) { "Paseo HOME 不在受管理的应用目录内" }
-        preparePaseoHome(paseoHome.canonicalFile)
-        configuredTarget(readConfig(paseoHome))
-        val selected = runtime
-        val startedAt = SystemClock.elapsedRealtime()
-        // Same official foreground mode as the independent Linux launcher.
-        // No detached daemon creation outside Runtime Core's owned tree.
-        var launched: RuntimeExecutionHandle? = null
-        var started = false
-        try {
-            withContext(Dispatchers.IO) {
-                launched = selected.start(RuntimeLaunchRequest(
-                    paseoDaemonArgv(cli.absolutePath, paseoHome.absolutePath),
-                    workingDirectory = selected.homePath,
-                    environment = mapOf("PASEO_HOME" to paseoHome.absolutePath),
-                    redirectErrorStream = true))
-            }
-            val handle = checkNotNull(launched)
-            handle.process.outputStream.close()
-            val startupLog = capturePaseoStartupOutput(context, handle, "host", outputScope)
-            repeat(180) {
-                discoverTermuxDaemon(paseoHome)?.let {
-                    if (File(paseoHome, "local-credential").isFile && handle.process.isAlive) {
-                        started = true
-                        Log.i("PaseoStartup", "Owned daemon ready in ${SystemClock.elapsedRealtime() - startedAt} ms")
-                        return it
-                    }
-                }
-                check(handle.process.isAlive) {
-                    "Paseo Daemon 提前退出（exit=${handle.status().exitCode}）；启动输出：${startupLog.absolutePath}"
-                }
-                delay(500)
-            }
-            error("Paseo Daemon 启动后未发现匹配的进程锁和本机凭据；启动输出：${startupLog.absolutePath}")
-        } finally {
-            if (!started) launched?.terminateTree()
+        return RustPaseoRuntime.start(context, runtime,
+            paseoDaemonArgv(cli.absolutePath, paseoHome.absolutePath),
+            paseoHome.canonicalFile, paseoHome.absolutePath, paseoStartupLog(context, "host")) {
+            checkNotNull(discoverTermuxDaemon(paseoHome)) { "Paseo Daemon 未通过本机实例验证。" }
         }
     }
 
@@ -447,7 +384,6 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     private companion object {
         private val startupLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
         fun startupMutex(runtimeId: String): Mutex = startupLocks.getOrPut(runtimeId) { Mutex() }
-        val outputScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
     private fun normalizeTarget(value: String) = value.replace("localhost", "127.0.0.1")
@@ -459,55 +395,4 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
 internal fun paseoStartupLog(context: Context, label: String): File {
     require(label.matches(Regex("[a-zA-Z0-9_-]+")))
     return File(context.cacheDir, "paseo-$label-startup.log")
-}
-
-internal fun capturePaseoStartupOutput(
-    context: Context, handle: RuntimeExecutionHandle, label: String, scope: CoroutineScope
-): File {
-    val log = paseoStartupLog(context, label)
-    val output = try {
-        Files.deleteIfExists(log.toPath())
-        Files.newOutputStream(log.toPath(), CREATE_NEW, WRITE).also {
-            try { Os.chmod(log.absolutePath, 384) } catch (failure: Exception) {
-                it.close()
-                throw failure
-            }
-        }
-    } catch (failure: Exception) {
-        handle.terminateTree()
-        throw failure
-    }
-    scope.launch {
-        try {
-            output.use { saved ->
-                handle.process.inputStream.use { stream ->
-                    val buffer = ByteArray(8192)
-                    var remaining = 2 * 1024 * 1024
-                    var truncated = false
-                    var writable = true
-                    while (true) {
-                        val count = stream.read(buffer)
-                        if (count < 0) break
-                        if (!writable) continue
-                        try {
-                            val retained = minOf(count, remaining)
-                            if (retained > 0) saved.write(buffer, 0, retained)
-                            remaining -= retained
-                            if (retained < count && !truncated) {
-                                saved.write("\n[Agclio: startup output truncated at 2 MiB]\n".toByteArray())
-                                truncated = true
-                            }
-                            saved.flush()
-                        } catch (_: java.io.IOException) {
-                            writable = false
-                            Log.w("PaseoStartup", "Could not save complete startup output")
-                        }
-                    }
-                }
-            }
-        } catch (_: java.io.IOException) {
-            Log.w("PaseoStartup", "Startup output stream closed")
-        }
-    }
-    return log
 }

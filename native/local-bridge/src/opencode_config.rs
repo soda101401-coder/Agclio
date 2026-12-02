@@ -1,6 +1,7 @@
 //! Environment-local OpenCode v2 overlay. The CLI still owns authentication and execution.
 //! Existing Go-format files are retained; a private redo record makes three-file updates recoverable.
-use axum::{extract::State, http::{header, StatusCode}, response::{IntoResponse, Response}, routing::post, Json, Router};
+use crate::opencode_proxy::OpenCodeProxy;
+use axum::{extract::State, http::{header, HeaderMap, StatusCode}, response::{IntoResponse, Response}, routing::post, Extension, Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{fs::{self, File, OpenOptions}, io::{self, Read, Write}, os::{fd::AsRawFd, unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt}}, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{SystemTime, UNIX_EPOCH}};
@@ -13,11 +14,39 @@ const JOURNAL: &str = ".agclio-config-redo.json";
 const BUILTIN: &[&str] = &["opencode","openrouter","openai","anthropic","google","google-vertex","azure","amazon-bedrock","github-copilot","groq","mistral","deepseek","xai","togetherai","fireworks-ai","cerebras","deepinfra","huggingface","ollama","lmstudio","vercel","zai","moonshotai","alibaba","perplexity","cohere","nvidia","gitlab"];
 
 #[derive(Clone)]
-struct ConfigState {
+pub(crate) struct ConfigState {
     base: PathBuf,
     lock: Arc<Mutex<()>>,
     termux_owner: Arc<Mutex<Option<TermuxOwner>>>,
     remote: Option<(PathBuf,Arc<File>)>,
+}
+
+impl ConfigState {
+    pub(crate) fn local(home: PathBuf) -> Self {
+        Self { base: home.canonicalize().unwrap_or(home).join("linux-runtimes"),
+            lock: Arc::new(Mutex::new(())), termux_owner: Arc::new(Mutex::new(None)), remote: None }
+    }
+
+    pub(crate) fn termux_owner(&self, identity: &str, record: &str, acquire: bool) -> io::Result<()> {
+        let command = Command {
+            distro: String::new(), runtime: "termux".into(), home_identity: identity.into(),
+            owner_record: record.into(), id: String::new(), value: Value::Null,
+            action: if acquire { "owner.acquire" } else { "owner.release" }.into(),
+        };
+        run(self, command).map(|_| ())
+    }
+
+    pub(crate) fn prepare(&self, runtime: &str, identity: Option<&str>) -> io::Result<()> {
+        let (runtime, distro) = match identity {
+            Some(_) if runtime == "app:termux" => ("termux", ""),
+            None => ("linux", runtime.strip_prefix("app:linux:").ok_or_else(|| err("Invalid OpenCode runtime"))?),
+            _ => return Err(err("Invalid OpenCode runtime")),
+        };
+        run(self, Command {
+            distro: distro.into(), runtime: runtime.into(), home_identity: identity.unwrap_or_default().into(),
+            owner_record: String::new(), action: "prepare".into(), id: String::new(), value: Value::Null,
+        }).map(|_| ())
+    }
 }
 struct TermuxOwner {
     identity: String,
@@ -523,7 +552,10 @@ fn model_request(state: &ConfigState, c: Command) -> io::Result<(PathBuf,String,
     }
     Ok((dir,base,key,kind=="anthropic",owner))
 }
-async fn command(State(state): State<ConfigState>, Json(command): Json<Command>) -> Response {
+async fn command(State(state): State<ConfigState>, proxy: Option<Extension<OpenCodeProxy>>,
+    headers: HeaderMap, Json(command): Json<Command>) -> Response {
+    let reload = headers.contains_key("x-agclio-opencode-generation")
+        && matches!(command.action.as_str(), "providers.add" | "providers.update" | "providers.delete" | "mcp.put" | "mcp.delete");
     let result = if command.action=="models.fetch" {
         match tokio::task::spawn_blocking(move || model_request(&state,command)).await {
             Ok(Ok((dir,base,key,anthropic,owner))) => {
@@ -536,7 +568,14 @@ async fn command(State(state): State<ConfigState>, Json(command): Json<Command>)
         }
     } else {tokio::task::spawn_blocking(move || run(&state, command)).await};
     let (code, body) = match result {
-        Ok(Ok(body)) => (StatusCode::OK, body),
+        Ok(Ok(body)) => {
+            if reload && let Some(Extension(proxy)) = proxy
+                && proxy.reload(&headers).await.is_err() {
+                (StatusCode::SERVICE_UNAVAILABLE, json!({"success":false,"error":"配置已保存，但 OpenCode 尚未重新加载；请重启 OpenCode 后检查。"}))
+            } else {
+                (StatusCode::OK, body)
+            }
+        },
         // Do not echo paths, provider credentials or raw JSON in diagnostics.
         Ok(Err(e)) if e.kind()==io::ErrorKind::InvalidData => (StatusCode::BAD_REQUEST, json!({"success":false,"error":e.to_string()})),
         _ => (StatusCode::INTERNAL_SERVER_ERROR, json!({"success":false,"error":"OpenCode config I/O failed; retry to recover pending update"})),
@@ -566,9 +605,13 @@ impl RemoteConfig {
     }
 }
 
-pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home: PathBuf) -> Router<S> {
-    Router::new().route("/api/local/opencode/config", post(command))
-        .with_state(ConfigState { base: home.canonicalize().unwrap_or(home).join("linux-runtimes"), lock: Arc::new(Mutex::new(())), termux_owner: Arc::new(Mutex::new(None)), remote:None })
+pub(crate) fn routes<S: Clone + Send + Sync + 'static>(state: ConfigState, proxy: Option<OpenCodeProxy>) -> Router<S> {
+    let routes = Router::new().route("/api/local/opencode/config", post(command))
+        .with_state(state);
+    match proxy {
+        Some(proxy) => routes.layer(Extension(proxy)),
+        None => routes,
+    }
 }
 
 #[cfg(test)]

@@ -3,9 +3,10 @@
 use crate::agy_hub::{HubLaunchPlan, HubManager, HubPhase, HubStatus};
 use crate::agy_hub_accounts::{self, AccountScope};
 use crate::agy_hub_image::{HubLease, PrivateHubImage};
+use crate::agy_hub_rpc;
 use axum::{
     extract::{DefaultBodyLimit, State},
-    http::{header, StatusCode},
+    http::{header, HeaderName, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -21,7 +22,7 @@ struct Host {
     directory: Arc<PathBuf>,
     guest_scope: Option<String>,
     operations: Arc<Mutex<()>>,
-    account_scope: Arc<Mutex<Option<(u64, AccountScope)>>>,
+    account_scope: Arc<Mutex<Option<(u64, AccountScope, HeaderName)>>>,
     store_reservation: Arc<Mutex<Option<(u64, HubLease)>>>,
     shutdown: watch::Receiver<bool>,
 }
@@ -100,6 +101,8 @@ impl GuestBinding {
 #[serde(deny_unknown_fields)]
 struct Generation {
     generation: u64,
+    #[serde(default)]
+    include_account_identity: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -223,6 +226,7 @@ impl Host {
             home
         };
         let account_scope = AccountScope::new(account_home.clone())?;
+        let framed = agy_hub_rpc::header(&request.framed_token)?;
         if plan.argv.iter().filter(|arg| arg.as_str() == "--hub").count() != 1
             || plan.argv.iter().filter(|arg| arg.starts_with("--hub-port=")).count() != 1
             || !plan.argv.contains(&format!("--hub-port={}", plan.port)) {
@@ -261,7 +265,7 @@ impl Host {
                 .ok_or_else(|| io::Error::other("Invalid Hub executable path"))?.to_owned();
             self.manager.start(plan, lease, image, None, native_record.as_deref(), account_home).await?
         };
-        *self.account_scope.lock().await = Some((status.generation, account_scope));
+        *self.account_scope.lock().await = Some((status.generation, account_scope, framed));
         Ok((status, image_prepare_ms, source_sha256))
     }
 }
@@ -298,11 +302,25 @@ async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Res
         Ok(found) => (found, None),
         Err(err) => (None, Some(err.to_string())),
     };
-    let Some(current) = host.manager.status().await.filter(|s| s.generation == request.generation) else {
+    let Some(mut current) = host.manager.status().await.filter(|s| s.generation == request.generation) else {
         return failure(StatusCode::CONFLICT, "Hub generation changed");
     };
     let (token, version) = candidate.map(|(token, version)| (Some(token), version))
         .unwrap_or((None, None));
+    let framed = host.account_scope.lock().await.as_ref()
+        .filter(|(generation, _, _)| *generation == request.generation)
+        .map(|(_, _, framed)| framed.clone());
+    let auth = match (framed, token.as_deref()) {
+        (Some(framed), Some(csrf)) => {
+            let auth = agy_hub_rpc::auth(current.port, framed, csrf, request.include_account_identity.unwrap_or(true)).await.ok();
+            let Some(observed) = host.manager.status().await.filter(|s| s.generation == request.generation) else {
+                return failure(StatusCode::CONFLICT, "Hub generation changed");
+            };
+            current = observed;
+            auth.filter(|_| matches!(current.phase, HubPhase::Starting))
+        }
+        _ => None,
+    };
     let terminal = !matches!(current.phase, HubPhase::Starting);
     let mut value = snapshot(current);
     if terminal {
@@ -315,6 +333,11 @@ async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Res
     }
     value["csrfCandidate"] = json!(token);
     value["lsVersion"] = json!(version);
+    value["rpcReady"] = json!(auth.is_some());
+    if let Some((logged_in, identity)) = auth {
+        value["loggedIn"] = json!(logged_in);
+        value["accountIdentity"] = json!(identity);
+    }
     if let Some(err) = probe_error {
         value["probeError"] = json!(err);
     }
@@ -329,7 +352,7 @@ async fn accounts(State(host): State<Host>, Json(request): Json<agy_hub_accounts
         let status = host.manager.status().await.filter(|s| s.generation == generation)
             .ok_or_else(|| io::Error::other("Hub generation changed"))?;
         let scope = host.account_scope.lock().await.as_ref()
-            .filter(|(id, _)| *id == generation).map(|(_, scope)| scope.clone())
+            .filter(|(id, _, _)| *id == generation).map(|(_, scope, _)| scope.clone())
             .ok_or_else(|| io::Error::other("Missing account scope"))?;
         let replace = request.replaces_live() && !request.prepare_only;
         if replace {
@@ -452,8 +475,9 @@ impl RemoteDeployment {
         }).await.map_err(|_|io::Error::other("Hub image preparation interrupted"))?
     }
     async fn start(&self,host:&Host,lease:HubLease,image:PrivateHubImage)->io::Result<HubStatus> {
+        let framed = agy_hub_rpc::header(&self.token)?;
         let status=host.manager.start(self.plan.clone(),lease,image,None,None,self.plan.cwd.clone()).await?;
-        *host.account_scope.lock().await=Some((status.generation,self.scope.clone()));
+        *host.account_scope.lock().await=Some((status.generation,self.scope.clone(),framed));
         Ok(status)
     }
 }

@@ -7,7 +7,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -72,29 +71,6 @@ object RustLocalBridge {
                     }
                 }
 
-        @Synchronized
-        internal fun publishOpenCodeEndpoint(port: Int, password: String, generation: String) {
-            check(isAlive)
-            require(port in 1..65535 && password.isNotBlank())
-            require(UUID.fromString(generation).toString() == generation)
-            val directory = checkNotNull(ownedOpenCodeEndpoints)
-            val endpoint = File(directory, "$generation.json")
-            val temporary = Files.createTempFile(directory.toPath(), ".endpoint-", ".json",
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
-            try {
-                Files.writeString(temporary, JSONObject().put("port", port).put("password", password).put("generation", generation).toString())
-                Files.move(temporary, endpoint.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } finally {
-                Files.deleteIfExists(temporary)
-            }
-        }
-
-        @Synchronized
-        internal fun clearOpenCodeEndpoint(generation: String) {
-            require(UUID.fromString(generation).toString() == generation)
-            ownedOpenCodeEndpoints?.let { File(it, "$generation.json").delete() }
-        }
-
         internal fun codexRunning(generation: Long): Boolean =
             call("/api/codex/status", headers = mapOf("x-agclio-codex-generation" to generation.toString()))
                 .let { it.optBoolean("running") && it.optLong("generation", -1L) == generation }
@@ -150,9 +126,12 @@ object RustLocalBridge {
 
         internal fun agyHubStatus(runtimeId: String): JSONObject = call(agyHubPath(runtimeId, "status"))
 
-        internal fun agyHubRequest(runtimeId: String, operation: String, generation: Long): JSONObject {
+        internal fun agyHubRequest(runtimeId: String, operation: String, generation: Long,
+            includeAccountIdentity: Boolean = false): JSONObject {
             require(operation in setOf("stop", "probe", "diagnostics", "begin-login", "reserve-store", "release-store") && generation > 0)
-            return call(agyHubPath(runtimeId, operation), JSONObject().put("generation", generation))
+            val body = JSONObject().put("generation", generation)
+            if (operation == "probe") body.put("include_account_identity", includeAccountIdentity)
+            return call(agyHubPath(runtimeId, operation), body, timeoutSeconds = 12L.takeIf { operation == "probe" })
                 .also { check(it.optLong("generation", -1L) == generation) { "Hub binding changed" } }
         }
 

@@ -1125,7 +1125,7 @@ object LocalServerManager {
                     runCatching { watcher?.attach() }
                     var probeFailure: String? = null
                     val status = try {
-                        initial.probe()
+                        initial.probe(includeAccountIdentity = ready)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (e: Exception) {
@@ -1144,7 +1144,7 @@ object LocalServerManager {
                     val wasReady = ready
                     var rpcFailure: String? = null
                     val rpc = if (terminal == null && status != null) try {
-                        initial.verifyRpc(includeAccountIdentity = wasReady, observation = status)
+                        initial.verifyRpc(observation = status)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (e: Exception) {
