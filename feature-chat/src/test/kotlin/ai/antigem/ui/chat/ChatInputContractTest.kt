@@ -90,6 +90,31 @@ class ChatInputContractTest {
     }
 
     @Test
+    fun submittedDraftPreservesNewEditsAndRejectsEarlierDebouncedWrites() {
+        val store = ChatDraftStore()
+        val key = "conv-1"
+        store.save(key, TextFieldValue("sent"))
+        val oldVersion = store.versionOf(key)
+        assertFalse(store.finishSubmission(key, "sent", TextFieldValue("next", TextRange(4))))
+        assertFalse(store.saveIfVersionMatches(key, TextFieldValue("sent"), oldVersion))
+        assertEquals(TextFieldValue("next", TextRange(4)), store.get(key))
+        assertTrue(store.finishSubmission(key, "next", TextFieldValue("next", TextRange(4))))
+        assertEquals("", store.get(key).text)
+    }
+
+    @Test
+    fun submittedDraftDoesNotEraseNewerOffscreenDraft() {
+        val store = ChatDraftStore()
+        store.save("origin", TextFieldValue("next draft"))
+        store.save("other", TextFieldValue("other draft"))
+        assertFalse(store.finishSubmission("origin", "sent", null))
+        assertEquals("next draft", store.get("origin").text)
+        assertEquals("other draft", store.get("other").text)
+        assertFalse(store.finishSubmission("origin", "next draft", null))
+        assertEquals("", store.get("origin").text)
+    }
+
+    @Test
     fun sendOutcomeContract_onlySubmittedClearsDraft() {
         val store = ChatDraftStore()
         val originKey = "conv-1"
