@@ -46,11 +46,11 @@ class RuntimeStatusPresentationTest {
 
     @Test
     fun localServerStatusMapsConsistentlyToTones() {
-        assertEquals(DsStatusTone.SUCCESS, LocalServerStatus.Running.toDsStatusTone())
+        assertEquals(DsStatusTone.SUCCESS, LocalServerStatus.Running(startTimeMs = 1L).toDsStatusTone())
         assertEquals(DsStatusTone.WARNING, LocalServerStatus.Starting.toDsStatusTone())
         assertEquals(DsStatusTone.WARNING, LocalServerStatus.Stopping.toDsStatusTone())
         assertEquals(DsStatusTone.DANGER, LocalServerStatus.Error("boom").toDsStatusTone())
-        assertEquals(DsStatusTone.NEUTRAL, LocalServerStatus.Stopped.toDsStatusTone())
+        assertEquals(DsStatusTone.NEUTRAL, LocalServerStatus.Stopped(stopTimeMs = 2L).toDsStatusTone())
         assertEquals(DsStatusTone.NEUTRAL, LocalServerStatus.Idle.toDsStatusTone())
     }
 
@@ -68,20 +68,20 @@ class RuntimeStatusPresentationTest {
 
     @Test
     fun fullVisualStatusAndToneHaveOneMapping() {
-        val serverStates = listOf(LocalServerStatus.Idle, LocalServerStatus.Starting, LocalServerStatus.Running,
-            LocalServerStatus.Stopping, LocalServerStatus.Stopped, LocalServerStatus.Error("test"))
+        val serverStates = listOf(LocalServerStatus.Idle, LocalServerStatus.Starting, LocalServerStatus.Running(startTimeMs = 1L),
+            LocalServerStatus.Stopping, LocalServerStatus.Stopped(stopTimeMs = 2L), LocalServerStatus.Error("test"))
         serverStates.forEach { assertEquals(it.toVisualStatus().tone, it.toDsStatusTone()) }
         RuntimeHostPhase.entries.forEach { assertEquals(it.toVisualStatus().tone, it.toDsStatusTone()) }
     }
 
     @Test
     fun workspaceRuntimeDotReflectsCombinedTruthStreams() {
-        assertEquals(DsStatusTone.NEUTRAL, workspaceRuntimeTone(null, LocalServerStatus.Running, true))
+        assertEquals(DsStatusTone.NEUTRAL, workspaceRuntimeTone(null, LocalServerStatus.Running(startTimeMs = 1L), true))
         assertEquals(DsStatusTone.DANGER, workspaceRuntimeTone("app:termux", LocalServerStatus.Error("err"), true))
-        assertEquals(DsStatusTone.SUCCESS, workspaceRuntimeTone("app:termux", LocalServerStatus.Running, true))
-        assertEquals(DsStatusTone.WARNING, workspaceRuntimeTone("app:termux", LocalServerStatus.Running, false))
-        assertEquals(DsStatusTone.WARNING, workspaceRuntimeTone("app:termux", LocalServerStatus.Stopped, true))
-        assertEquals(DsStatusTone.NEUTRAL, workspaceRuntimeTone("app:termux", LocalServerStatus.Stopped, false))
+        assertEquals(DsStatusTone.SUCCESS, workspaceRuntimeTone("app:termux", LocalServerStatus.Running(startTimeMs = 1L), true))
+        assertEquals(DsStatusTone.WARNING, workspaceRuntimeTone("app:termux", LocalServerStatus.Running(startTimeMs = 1L), false))
+        assertEquals(DsStatusTone.WARNING, workspaceRuntimeTone("app:termux", LocalServerStatus.Stopped(stopTimeMs = 2L), true))
+        assertEquals(DsStatusTone.NEUTRAL, workspaceRuntimeTone("app:termux", LocalServerStatus.Stopped(stopTimeMs = 2L), false))
     }
 
     @Test
