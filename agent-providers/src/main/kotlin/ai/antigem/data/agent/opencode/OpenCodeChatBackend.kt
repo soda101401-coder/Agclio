@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.opencode
 
+import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.preferences.AuthPreferences
 
 import android.app.Application
@@ -41,6 +42,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -50,6 +52,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 import java.security.SecureRandom
 
@@ -1403,12 +1406,16 @@ class OpenCodeChatBackend(
                 localConversations[conv.id] = updated
                 running.add(conv.id)
                 publishConversations()
+                val sessionRules = resolveRustPermissionRules(prefs.permissionMode.value, _agent.value).getOrElse { err ->
+                    fail(msgId, "无法解析 OpenCode 权限规则", err)
+                    return@launch
+                }
                 val body = buildJsonObject {
                     put("id", conv.id)
                     workspacePath(conv)?.let { dir -> put("location", buildJsonObject { put("directory", dir) }) }
                     modelRefJson(_selectedModelId.value, _variant.value)?.let { put("model", it) }
                     if (_agent.value.isNotBlank() && _agent.value != "build") put("agent", _agent.value)
-                    rules(prefs.permissionMode.value, _agent.value)?.let { put("permissions", it) }
+                    sessionRules?.let { put("permissions", it) }
                 }
                 val r = client.post("/session", body, slashLocation)
                 if (r.isFailure) {
@@ -1907,6 +1914,11 @@ class OpenCodeChatBackend(
         return client.post("/session/$sessionId/model", buildJsonObject { put("model", ref) }).map { }
     }
 
+    private suspend fun resolveRustPermissionRules(mode: String, agent: String): Result<JsonArray?> =
+        RustPermissionManager.openCodePermissionRules(app, mode, agent).mapCatching { array ->
+            array?.let { Json.parseToJsonElement(it.toString()).jsonArray }
+        }
+
     fun selectAgent(agentId: String) {
         _agent.value = agentId
         prefs.setAgent(agentId)
@@ -1915,16 +1927,32 @@ class OpenCodeChatBackend(
         backendScope.launch {
             client.post("/session/${conv.id}/agent", buildJsonObject { put("agent", agentId) })
                 .onFailure { _toasts.tryEmit("无法切换到 $agentId：${it.message}") }
-            client.api("PATCH", "/session/${conv.id}", buildJsonObject { put("permissions", rules(prefs.permissionMode.value, agentId) ?: JsonArray(emptyList())) })
+            val sessionRules = resolveRustPermissionRules(prefs.permissionMode.value, agentId).getOrElse { err ->
+                _toasts.tryEmit("无法解析 OpenCode 权限规则：${err.message}")
+                return@launch
+            }
+            client.api("PATCH", "/session/${conv.id}", buildJsonObject { put("permissions", sessionRules ?: JsonArray(emptyList())) })
+                .onFailure { _toasts.tryEmit("无法同步审批设置：${it.message}") }
         }
     }
 
     fun setPermissionMode(mode: String) {
-        prefs.setPermissionMode(mode)
-        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE } ?: return
-        if (conv.id !in created) return
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }
+        if (conv == null || conv.id !in created) {
+            backendScope.launch {
+                resolveRustPermissionRules(mode, _agent.value)
+                    .onSuccess { prefs.setPermissionMode(mode) }
+                    .onFailure { _toasts.tryEmit("无法更改审批设置：${it.message}") }
+            }
+            return
+        }
         backendScope.launch {
-            client.api("PATCH", "/session/${conv.id}", buildJsonObject { put("permissions", rules(mode, _agent.value) ?: JsonArray(emptyList())) })
+            val sessionRules = resolveRustPermissionRules(mode, _agent.value).getOrElse { err ->
+                _toasts.tryEmit("无法解析审批规则：${err.message}")
+                return@launch
+            }
+            client.api("PATCH", "/session/${conv.id}", buildJsonObject { put("permissions", sessionRules ?: JsonArray(emptyList())) })
+                .onSuccess { prefs.setPermissionMode(mode) }
                 .onFailure { _toasts.tryEmit("无法更改审批设置：${it.message}") }
         }
     }
@@ -2379,32 +2407,6 @@ class OpenCodeChatBackend(
             val rnd = StringBuilder()
             repeat(14) { rnd.append(BASE62[random.nextInt(BASE62.length)]) }
             return "${prefix}_$hex$rnd"
-        }
-
-        /**
-         * Session permission rules for an approval mode. Session rules are checked after the agent's, so they win;
-         * the plan agent keeps its "no edits" rule.
-         */
-        fun rules(mode: String, agent: String): JsonArray? {
-            fun rule(action: String, effect: String, resource: String = "*") = buildJsonObject {
-                put("action", action); put("resource", resource); put("effect", effect)
-            }
-            val plan = agent == "plan"
-            return when (mode) {
-                OpenCodePreferences.MODE_AUTO -> JsonArray(listOfNotNull(rule("*", "allow"), if (plan) rule("edit", "deny") else null))
-                OpenCodePreferences.MODE_ASK -> JsonArray(listOfNotNull(
-                    rule("shell", "ask"),
-                    if (plan) null else rule("edit", "ask"),
-                    rule("webfetch", "ask"),
-                    rule("websearch", "ask"),
-                    rule("external_directory", "ask"),
-                    // files the app copied for the chat (OpenCode's `*` also matches across folders; last match wins)
-                    rule("external_directory", "allow", "*/.antigem/uploads/*"),
-                    // Agent memory: memory files and past chats it reads when the app tells it about them
-                    rule("external_directory", "allow", "*/.antigem/memory/*")
-                ))
-                else -> null
-            }
         }
     }
 }

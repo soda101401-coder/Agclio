@@ -4,12 +4,6 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /** Codex choices the app remembers: the model and reasoning effort for new chats, and the approval mode. */
 class CodexPreferences(context: Context) {
@@ -65,47 +59,5 @@ class CodexPreferences(context: Context) {
         }
         fun nativeProfileId(mode: String): String? = mode.takeIf { it.startsWith(NATIVE_PREFIX) }
             ?.removePrefix(NATIVE_PREFIX)?.takeIf { it.isNotBlank() }
-
-        /** Named profiles and legacy sandbox overrides are mutually exclusive in the official protocol. */
-        fun putPermissionParams(builder: JsonObjectBuilder, mode: String, forTurn: Boolean) = with(builder) {
-            val profile = nativeProfileId(mode)
-            if (profile != null) {
-                put("permissions", profile)
-                // Do not inherit a prior full-access never-ask override.
-                put("approvalPolicy", "on-request")
-            } else {
-                put("approvalPolicy", approvalPolicy(mode))
-                if (forTurn) put("sandboxPolicy", sandboxPolicy(mode)) else put("sandbox", sandboxMode(mode))
-            }
-        }
-
-        /** `approvalPolicy` of a mode (thread/start, turn/start). */
-        fun approvalPolicy(mode: String): String = when (mode) {
-            MODE_ASK -> "untrusted"
-            MODE_FULL -> "never"
-            else -> "on-request"
-        }
-
-        /** `sandbox` of a mode for thread/start. */
-        fun sandboxMode(mode: String): String = when (mode) {
-            MODE_READ_ONLY -> "read-only"
-            MODE_FULL -> "danger-full-access"
-            else -> "workspace-write"
-        }
-
-        /** `sandboxPolicy` of a mode for turn/start (applies to that turn and the next ones). */
-        fun sandboxPolicy(mode: String): JsonElement = when (mode) {
-            MODE_READ_ONLY -> buildJsonObject { put("type", "readOnly"); put("networkAccess", false) }
-            MODE_FULL -> buildJsonObject { put("type", "dangerFullAccess") }
-            else -> buildJsonObject {
-                put("type", "workspaceWrite")
-                put("writableRoots", JsonArray(emptyList()))
-                put("networkAccess", false)
-                put("excludeTmpdirEnvVar", false)
-                put("excludeSlashTmp", false)
-            }
-        }
-
-        fun approvalPolicyJson(mode: String): JsonElement = JsonPrimitive(approvalPolicy(mode))
     }
 }

@@ -2,6 +2,7 @@ package ai.antigem.data.agent.codex
 
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.chroot.ChrootManager
@@ -50,6 +51,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -57,6 +59,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
 
@@ -1230,10 +1233,14 @@ class CodexChatBackend(
                 localConversations[conv.id] = updated
                 publishConversations()
                 val mode = requestedMode
+                val threadPermParams = resolveRustPermissionParams(mode, forTurn = false).getOrElse { err ->
+                    fail(clientId, "无法解析 Codex 权限参数", err)
+                    return@launch
+                }
                 val r = client.rpc("thread/start", buildJsonObject {
                     executionDirectory(updated)?.let { put("cwd", it) }
                     _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
-                    CodexPreferences.putPermissionParams(this, mode, forTurn = false)
+                    threadPermParams.forEach { (k, v) -> put(k, v) }
                     put("serviceName", "AntiGem")
                 }, binding = binding)
                 val tid = r.getOrNull().obj().o("thread").str("id")
@@ -1255,6 +1262,10 @@ class CodexChatBackend(
             val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text,
                 storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(binding?.runtime?.id))
             val mode = requestedMode
+            val turnPermParams = resolveRustPermissionParams(mode, forTurn = true).getOrElse { err ->
+                fail(clientId, "无法解析 Codex 权限参数", err)
+                return@launch
+            }
             if (!sameService()) {
                 if (attachedId == threadId && wantedId == threadId)
                     fail(clientId, "Codex 服务已切换，消息未发送", null)
@@ -1276,7 +1287,7 @@ class CodexChatBackend(
                             choice.tierId == "default" || tiers.any { it.id == choice.tierId }
                         } == true
                 }?.let { put("serviceTierForTurn", it.tierId) }
-                CodexPreferences.putPermissionParams(this, mode, forTurn = true)
+                turnPermParams.forEach { (k, v) -> put(k, v) }
                 collaborationMode()?.let { put("collaborationMode", it) }
             }, binding = binding)
             if (r.isSuccess && sameService()) onAccepted(threadId)
@@ -1651,6 +1662,11 @@ class CodexChatBackend(
             })
         }
     }
+
+    private suspend fun resolveRustPermissionParams(mode: String, forTurn: Boolean): Result<JsonObject> =
+        RustPermissionManager.codexPermissionParams(app, mode, forTurn).mapCatching { raw ->
+            Json.parseToJsonElement(raw.toString()).jsonObject
+        }
 
     /** Applies to the chat's next message (every turn carries the mode) and to new chats. */
     fun setPermissionMode(mode: String) {
@@ -2735,10 +2751,14 @@ class CodexChatBackend(
             _toasts.tryEmit(it)
             return null
         }
+        val threadPermParams = resolveRustPermissionParams(mode, forTurn = false).getOrElse { err ->
+            _toasts.tryEmit("无法解析 Codex 权限参数：${err.message}")
+            return null
+        }
         val r = client.rpc("thread/start", buildJsonObject {
             executionDirectory(conv)?.let { put("cwd", it) }
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
-            CodexPreferences.putPermissionParams(this, mode, forTurn = false)
+            threadPermParams.forEach { (k, v) -> put(k, v) }
             put("serviceName", "AntiGem")
         }, binding = newSessionBinding)
         val tid = r.getOrNull().obj().o("thread").str("id")

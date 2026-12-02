@@ -32,10 +32,12 @@ import android.util.Log
 import org.json.JSONObject
 import java.util.UUID
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.local.RustPermissionManager
 import kotlinx.coroutines.CoroutineScope
 
-/** Antigravity global security settings, permission grants and project presets. Moved out of ChatViewModel unchanged. */
+/** Antigravity global security settings, permission grants and project presets. */
 class AgySecuritySettingsManager(
+    private val context: Context,
     private val backendScope: CoroutineScope,
     private val agyHubClient: AgyHubClient,
     private val authPrefs: AuthPreferences,
@@ -97,105 +99,98 @@ class AgySecuritySettingsManager(
         }
     }
 
-    fun addGlobalPermissionGrant(action: String, pattern: String, decision: String) {
+    private fun mutateGlobalPermissionGrants(
+        op: String,
+        action: String? = null,
+        pattern: String? = null,
+        rawRule: String? = null,
+        decision: String? = null,
+        errorPrefix: String
+    ) {
         backendScope.launch {
             val hubUrl = AuthPreferences.currentHubUrl
-            val cur = _globalSecuritySettings.value ?: ai.antigem.data.remote.AgyHubClient.GlobalUserSettings()
+            val cur = _globalSecuritySettings.value
+                ?: if (op == "add") AgyHubClient.GlobalUserSettings() else return@launch
             val curGrants = cur.globalPermissionGrants
-
-            val cleanAction = action.trim().lowercase()
-            val cleanPattern = pattern.trim()
-            if (cleanPattern.isBlank()) return@launch
-            val ruleStr = "${cleanAction}($cleanPattern)"
-
-            val newAllow = curGrants.allow.filterNot { it.equals(ruleStr, ignoreCase = true) }.toMutableList()
-            val newDeny = curGrants.deny.filterNot { it.equals(ruleStr, ignoreCase = true) }.toMutableList()
-            val newAsk = curGrants.ask.filterNot { it.equals(ruleStr, ignoreCase = true) }.toMutableList()
-
-            when (decision.uppercase()) {
-                "ALLOW" -> newAllow.add(ruleStr)
-                "DENY" -> newDeny.add(ruleStr)
-                "ASK" -> newAsk.add(ruleStr)
-                else -> newAllow.add(ruleStr)
+            val mutated = RustPermissionManager.agyHubMutateGrants(
+                context = context,
+                op = op,
+                allow = curGrants.allow,
+                deny = curGrants.deny,
+                ask = curGrants.ask,
+                action = action,
+                pattern = pattern,
+                rawRule = rawRule,
+                decision = decision
+            ).getOrElse { err ->
+                _conversationError.value = "$errorPrefix：${err.message}"
+                return@launch
             }
-
-            val updatedGrants = ai.antigem.data.remote.AgyHubClient.GlobalPermissionGrants(
-                allow = newAllow,
-                deny = newDeny,
-                ask = newAsk
+            if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+            val updatedGrants = AgyHubClient.GlobalPermissionGrants(
+                allow = mutated.allow,
+                deny = mutated.deny,
+                ask = mutated.ask
             )
-            _globalSecuritySettings.value = cur.copy(globalPermissionGrants = updatedGrants)
-
             val res = agyHubClient.writeGlobalUserSettings(
                 globalPermissionGrants = updatedGrants,
                 hubUrl = hubUrl
             )
+            if (AuthPreferences.currentHubUrl != hubUrl) return@launch
             if (res.isFailure) {
-                _conversationError.value = "保存权限授权失败：${res.exceptionOrNull()?.message}"
-                loadSecurityAndProjectSettings()
+                _conversationError.value = "$errorPrefix：${res.exceptionOrNull()?.message}"
+                return@launch
             }
+            val confirmed = agyHubClient.fetchGlobalUserSettings(hubUrl)
+            if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+            settingsHub = hubUrl
+            confirmed.getOrNull()?.let { _globalSecuritySettings.value = it }
+            _globalSettingsError.value = confirmed.exceptionOrNull()?.message
         }
+    }
+
+    fun addGlobalPermissionGrant(action: String, pattern: String, decision: String) {
+        if (pattern.trim().isBlank()) return
+        mutateGlobalPermissionGrants(
+            op = "add",
+            action = action,
+            pattern = pattern,
+            decision = decision,
+            errorPrefix = "保存权限授权失败"
+        )
     }
 
     fun removeGlobalPermissionGrant(rawRule: String) {
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-            val cur = _globalSecuritySettings.value ?: return@launch
-            val curGrants = cur.globalPermissionGrants
-
-            val newAllow = curGrants.allow.filterNot { it.equals(rawRule, ignoreCase = true) }
-            val newDeny = curGrants.deny.filterNot { it.equals(rawRule, ignoreCase = true) }
-            val newAsk = curGrants.ask.filterNot { it.equals(rawRule, ignoreCase = true) }
-
-            val updatedGrants = ai.antigem.data.remote.AgyHubClient.GlobalPermissionGrants(
-                allow = newAllow,
-                deny = newDeny,
-                ask = newAsk
-            )
-            _globalSecuritySettings.value = cur.copy(globalPermissionGrants = updatedGrants)
-
-            val res = agyHubClient.writeGlobalUserSettings(
-                globalPermissionGrants = updatedGrants,
-                hubUrl = hubUrl
-            )
-            if (res.isFailure) {
-                _conversationError.value = "移除权限授权失败：${res.exceptionOrNull()?.message}"
-                loadSecurityAndProjectSettings()
-            }
-        }
+        mutateGlobalPermissionGrants(
+            op = "remove",
+            rawRule = rawRule,
+            errorPrefix = "移除权限授权失败"
+        )
     }
 
     fun changeGlobalPermissionGrantDecision(rawRule: String, newDecision: String) {
+        mutateGlobalPermissionGrants(
+            op = "change",
+            rawRule = rawRule,
+            decision = newDecision,
+            errorPrefix = "更新权限授权失败"
+        )
+    }
+
+    fun applySecurityPreset(project: AgyHubClient.ProjectItem?, presetId: String) {
         backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-            val cur = _globalSecuritySettings.value ?: return@launch
-            val curGrants = cur.globalPermissionGrants
-
-            val newAllow = curGrants.allow.filterNot { it.equals(rawRule, ignoreCase = true) }.toMutableList()
-            val newDeny = curGrants.deny.filterNot { it.equals(rawRule, ignoreCase = true) }.toMutableList()
-            val newAsk = curGrants.ask.filterNot { it.equals(rawRule, ignoreCase = true) }.toMutableList()
-
-            when (newDecision.uppercase()) {
-                "ALLOW" -> newAllow.add(rawRule)
-                "DENY" -> newDeny.add(rawRule)
-                "ASK" -> newAsk.add(rawRule)
+            val resolved = RustPermissionManager.agyHubPreset(context, presetId).getOrElse { err ->
+                _conversationError.value = err.message ?: "无法解析 AGY Hub 权限预设"
+                return@launch
             }
-
-            val updatedGrants = ai.antigem.data.remote.AgyHubClient.GlobalPermissionGrants(
-                allow = newAllow,
-                deny = newDeny,
-                ask = newAsk
-            )
-            _globalSecuritySettings.value = cur.copy(globalPermissionGrants = updatedGrants)
-
-            val res = agyHubClient.writeGlobalUserSettings(
-                globalPermissionGrants = updatedGrants,
-                hubUrl = hubUrl
-            )
-            if (res.isFailure) {
-                _conversationError.value = "更新权限授权失败：${res.exceptionOrNull()?.message}"
-                loadSecurityAndProjectSettings()
+            if (resolved.inheritGlobal) {
+                if (project != null) setProjectInheritGlobal(project)
+                return@launch
             }
+            val autoExec = resolved.autoExecutionPolicy ?: return@launch
+            val fileAccess = resolved.nonWorkspaceFileAccessPolicy ?: return@launch
+            if (project != null) updateProjectPreset(project, autoExec, fileAccess)
+            else updateGlobalSecurityPreset(autoExec, fileAccess)
         }
     }
 

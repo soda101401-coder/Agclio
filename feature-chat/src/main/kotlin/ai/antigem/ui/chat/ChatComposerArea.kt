@@ -1013,47 +1013,67 @@ internal fun ChatComposerArea(
                             }
                             permissionTitle = "权限"
                             val policyScope = rememberCoroutineScope()
-                            var nativePolicy by remember(currentConv?.id, currentConv?.workingDirectory) {
-                                mutableStateOf<ai.antigem.data.agent.codex.CodexChatBackend.NativePolicy?>(null)
+                            var codexCatalog by remember(currentConv?.id, currentConv?.workingDirectory) {
+                                mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
                             }
-                            LaunchedEffect(currentConv?.id, currentConv?.workingDirectory, codexState) {
-                                nativePolicy = codexBackend.nativePolicy().getOrNull()
+                            LaunchedEffect(currentConv?.id, currentConv?.workingDirectory, codexState, mode, nativeNeedsReview) {
+                                val policy = codexBackend.nativePolicy().getOrNull()
+                                if (policy == null) {
+                                    codexCatalog = null
+                                } else {
+                                    val ctx = org.json.JSONObject()
+                                        .put("currentMode", mode)
+                                        .put("needsReview", nativeNeedsReview)
+                                        .put("diagnostics", org.json.JSONArray(policy.diagnostics))
+                                        .put(
+                                            "restrictions",
+                                            org.json.JSONObject().apply {
+                                                policy.restrictions.forEach { (k, v) -> put(k, v) }
+                                            }
+                                        )
+                                        .apply {
+                                            policy.profiles?.let { list ->
+                                                put(
+                                                    "profiles",
+                                                    org.json.JSONArray().apply {
+                                                        list.forEach { p ->
+                                                            put(
+                                                                org.json.JSONObject()
+                                                                    .put("id", p.id)
+                                                                    .put("allowed", p.allowed)
+                                                                    .apply { p.description?.let { put("description", it) } }
+                                                            )
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    codexCatalog = ai.antigem.data.local.RustPermissionManager.catalog(
+                                        source = "codex",
+                                        codexContext = ctx
+                                    )
+                                }
                             }
-                            val profiles = nativePolicy?.profiles
-                            permissionSource = if (profiles != null) "codex-native" else "codex-legacy"
-                            permissionOptions = if (profiles != null) {
-                                profiles.filter { it.allowed }.map { profile ->
-                                    ComposerPermissionOption(
-                                        id = profile.id, label = profile.id,
-                                        selected = nativeMode == profile.id && !nativeNeedsReview,
-                                        onSelect = {
+                            val resolvedCodex = codexCatalog
+                            permissionSource = resolvedCodex?.source
+                            permissionOptions = resolvedCodex?.shortcuts.orEmpty().map { opt ->
+                                ComposerPermissionOption(
+                                    id = opt.id,
+                                    label = opt.id,
+                                    selected = opt.selected,
+                                    onSelect = {
+                                        if (resolvedCodex?.source == "codex-native") {
                                             policyScope.launch {
-                                                codexBackend.setNativePermissionProfile(profile.id).onFailure {
+                                                codexBackend.setNativePermissionProfile(opt.id).onFailure {
                                                     showToast(it.message ?: "权限切换失败", ChatToastType.ERROR)
                                                 }
                                             }
+                                        } else {
+                                            codexBackend.setPermissionMode(opt.id)
                                         }
-                                    )
-                                }
-                            } else if (nativePolicy?.diagnostics?.any {
-                                it.startsWith("permissionProfile/list:") &&
-                                    (it.contains("method not found", true) || it.contains("unknown method", true) ||
-                                        it.contains("unsupported", true) || it.contains("-32601"))
-                            } == true) {
-                                // Older server: reuse the legacy contract only after an explicit unsupported-method response.
-                                val prefs = ai.antigem.data.agent.codex.CodexPreferences
-                                val allowedApproval = nativePolicy?.restrictions?.get("allowedApprovalPolicies")
-                                val allowedSandbox = nativePolicy?.restrictions?.get("allowedSandboxModes")
-                                val legacy = listOf(prefs.MODE_READ_ONLY, prefs.MODE_AUTO, prefs.MODE_FULL) +
-                                    listOfNotNull(mode.takeIf { it == prefs.MODE_ASK || nativeMode != null })
-                                legacy.distinct().filter { m ->
-                                    prefs.nativeProfileId(m) == null &&
-                                        (allowedApproval == null || allowedApproval.contains("\"${prefs.approvalPolicy(m)}\"")) &&
-                                        (allowedSandbox == null || allowedSandbox.contains("\"${prefs.sandboxMode(m)}\""))
-                                }.map { m ->
-                                    ComposerPermissionOption(m, m, m == mode) { codexBackend.setPermissionMode(m) }
-                                }
-                            } else emptyList()
+                                    }
+                                )
+                            }
                         }
                         isOpenCodeChat -> {
                             val ocSelected by openCodeBackend.selectedModelId.collectAsState()
@@ -1176,32 +1196,35 @@ internal fun ChatComposerArea(
                             val command = project?.autoExecutionPolicy ?: global?.autoExecutionPolicy
                             val fileAccess = project?.fileAccessPolicy ?: global?.nonWorkspaceFileAccessPolicy
                             val review = project?.artifactReviewMode ?: global?.artifactReviewMode
-                            val off = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
-                            val eager = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
-                            val ask = "AGENT_SETTING_POLICY_ASK"
-                            val allow = "AGENT_SETTING_POLICY_ALLOW"
                             val inherited = project?.isInheritingGlobal == true
+                            var agyCatalog by remember(currentConv?.id, global, project, command, fileAccess, inherited) {
+                                mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
+                            }
+                            LaunchedEffect(currentConv?.id, global, project, command, fileAccess, inherited) {
+                                agyCatalog = if (global == null) null else {
+                                    ai.antigem.data.local.RustPermissionManager.catalog(
+                                        source = "agy-hub",
+                                        agyHubContext = org.json.JSONObject()
+                                            .put("hasGlobal", true)
+                                            .put("hasProject", project != null)
+                                            .put("inherited", inherited)
+                                            .apply {
+                                                command?.let { put("autoExecutionPolicy", it) }
+                                                fileAccess?.let { put("fileAccessPolicy", it) }
+                                            }
+                                    )
+                                }
+                            }
                             permissionSource = "agy-hub"
-                            val presets = listOf(
-                                Triple("manual", off, ask),
-                                Triple("wide", off, allow),
-                                Triple("auto", eager, allow)
-                            )
-                            val customPreset = !inherited && presets.none { (_, auto, file) -> command == auto && fileAccess == file }
+                            val customPreset = agyCatalog?.customPreset == true
                             permissionTitle = if (project != null) {
                                 if (customPreset) "权限 · 自定义" else "权限"
                             } else {
                                 if (customPreset) "权限 · 全局自定义" else "权限 · 全局"
                             }
-                            permissionOptions = if (global == null) emptyList() else buildList {
-                                project?.let { p ->
-                                    add(ComposerPermissionOption("inherit", "inherit", inherited) { manager.setProjectInheritGlobal(p) })
-                                }
-                                presets.forEach { (label, auto, file) ->
-                                    add(ComposerPermissionOption(label, label, !inherited && command == auto && fileAccess == file) {
-                                        if (project != null) manager.updateProjectPreset(project, auto, file)
-                                        else manager.updateGlobalSecurityPreset(auto, file)
-                                    })
+                            permissionOptions = agyCatalog?.shortcuts.orEmpty().map { opt ->
+                                ComposerPermissionOption(opt.id, opt.id, opt.selected) {
+                                    manager.applySecurityPreset(project, opt.id)
                                 }
                             }
                             if (global != null && review != null) {

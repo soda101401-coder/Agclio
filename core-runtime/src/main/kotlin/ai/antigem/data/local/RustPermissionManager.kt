@@ -1,0 +1,304 @@
+package ai.antigem.data.local
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Unified Android client for the Rust CLI permission management endpoints
+ * (`/api/local/permissions/catalog` and `/api/local/permissions/params`).
+ *
+ * All permission presets, native protocol parameter mappings, approval-vs-file-access
+ * metadata, and grant rule mutations are owned by Rust; Kotlin only supplies
+ * already-negotiated adapter capabilities and executes the resulting native payloads.
+ */
+object RustPermissionManager {
+    data class PermissionOption(
+        val id: String,
+        val kind: String,
+        val selected: Boolean,
+        val supported: Boolean,
+        val approvalPolicy: String?,
+        val fileAccessScope: String?,
+        val unadaptedReason: String?,
+    )
+
+    data class CatalogResult(
+        val source: String,
+        val shortcuts: List<PermissionOption>,
+        val options: List<PermissionOption>,
+        val customPreset: Boolean,
+        val inherited: Boolean,
+    )
+
+    data class AgyHubPresetResult(
+        val preset: String,
+        val inheritGlobal: Boolean,
+        val autoExecutionPolicy: String?,
+        val nonWorkspaceFileAccessPolicy: String?,
+    )
+
+    data class AgyHubGrantsResult(
+        val allow: List<String>,
+        val deny: List<String>,
+        val ask: List<String>,
+    )
+
+    data class AcpLaunchPermissionResult(
+        val extraArgs: List<String>,
+        val extraEnv: Map<String, String>,
+        val restoreModeId: String?,
+    )
+
+    data class CodexEffectiveResult(
+        val threadId: String,
+        val profileId: String?,
+        val approvalPolicy: String?,
+        val sandboxType: String?,
+    )
+
+    /**
+     * Resolve quick-panel shortcuts and full-settings options on the already-running Rust host.
+     * Never launches or restarts a service for UI controls.
+     */
+    suspend fun catalog(
+        source: String,
+        ids: List<String> = emptyList(),
+        currentMode: String? = null,
+        codexContext: JSONObject? = null,
+        claudeContext: JSONObject? = null,
+        agyHubContext: JSONObject? = null,
+    ): CatalogResult? = withContext(Dispatchers.IO) {
+        val host = LocalServerManager.activeRustHost() ?: return@withContext null
+        val body = JSONObject().put("source", source)
+        if (ids.isNotEmpty()) body.put("ids", JSONArray(ids))
+        currentMode?.takeIf { it.isNotBlank() }?.let { body.put("currentMode", it) }
+        codexContext?.let { body.put("codex", it) }
+        claudeContext?.let { body.put("claude", it) }
+        agyHubContext?.let { body.put("agyHub", it) }
+        val response = host.call("/api/local/permissions/catalog", body, timeoutSeconds = 3)
+        if (!LocalServerManager.isActiveRustHost(host) || !response.optBoolean("success", false)) {
+            return@withContext null
+        }
+        CatalogResult(
+            source = response.optString("source", source),
+            shortcuts = parseOptions(response.optJSONArray("shortcuts")),
+            options = parseOptions(response.optJSONArray("options")),
+            customPreset = response.optBoolean("customPreset", false),
+            inherited = response.optBoolean("inherited", false),
+        )
+    }
+
+    /** Convenience wrapper returning `(id, kind)` pairs for the quick permission panel. */
+    suspend fun shortcuts(source: String, ids: List<String>): List<Pair<String, String>> {
+        if (ids.isEmpty()) return emptyList()
+        val result = catalog(source = source, ids = ids) ?: return emptyList()
+        return result.shortcuts
+            .mapNotNull { opt -> (opt.id to opt.kind).takeIf { opt.id in ids && opt.kind.isNotBlank() } }
+    }
+
+    /** Build Codex `thread/start` (`forTurn = false`) or `turn/start` (`forTurn = true`) permission JSON params. */
+    suspend fun codexPermissionParams(context: Context, mode: String, forTurn: Boolean): Result<JSONObject> =
+        callParams(
+            context,
+            JSONObject()
+                .put("agent", "codex")
+                .put("mode", mode)
+                .put("forTurn", forTurn),
+        ).mapCatching { data ->
+            data.optJSONObject("params") ?: error("Rust 未返回 Codex 权限参数")
+        }
+
+    /** Parse Codex server-confirmed effective permission payload in Rust. */
+    suspend fun codexEffectivePermission(
+        context: Context,
+        threadId: String,
+        rawJson: String?,
+        fromSettings: Boolean,
+    ): CodexEffectiveResult? = withContext(Dispatchers.IO) {
+        if (threadId.isBlank() || rawJson.isNullOrBlank()) return@withContext null
+        val raw = runCatching { JSONObject(rawJson) }.getOrNull() ?: return@withContext null
+        val data = callParams(
+            context,
+            JSONObject()
+                .put("agent", "codex-effective")
+                .put("threadId", threadId)
+                .put("raw", raw)
+                .put("fromSettings", fromSettings),
+        ).getOrNull() ?: return@withContext null
+        val eff = data.optJSONObject("effective") ?: return@withContext null
+        CodexEffectiveResult(
+            threadId = eff.optString("threadId", threadId),
+            profileId = eff.optNullableString("profileId"),
+            approvalPolicy = eff.optNullableString("approvalPolicy"),
+            sandboxType = eff.optNullableString("sandboxType"),
+        )
+    }
+
+    /** Build OpenCode session `permissions` rule array JSON for `(mode, agent)`. */
+    suspend fun openCodePermissionRules(context: Context, mode: String, agent: String): Result<JSONArray?> =
+        callParams(
+            context,
+            JSONObject()
+                .put("agent", "opencode")
+                .put("mode", mode)
+                .put("agentMode", agent),
+        ).map { data ->
+            if (!data.optBoolean("hasExplicitRules", false)) null
+            else data.optJSONArray("permissions") ?: JSONArray()
+        }
+
+    /** Resolve AGY Hub preset (`inherit`, `manual`, `wide`, `auto`) to native policy enum values. */
+    suspend fun agyHubPreset(context: Context, preset: String): Result<AgyHubPresetResult> =
+        callParams(
+            context,
+            JSONObject()
+                .put("agent", "agy-hub-preset")
+                .put("preset", preset),
+        ).map { data ->
+            AgyHubPresetResult(
+                preset = data.optString("preset", preset),
+                inheritGlobal = data.optBoolean("inheritGlobal", false),
+                autoExecutionPolicy = data.optNullableString("autoExecutionPolicy"),
+                nonWorkspaceFileAccessPolicy = data.optNullableString("nonWorkspaceFileAccessPolicy"),
+            )
+        }
+
+    /** Mutate AGY Hub global permission grants (`add`, `remove`, `change`) in Rust. */
+    suspend fun agyHubMutateGrants(
+        context: Context,
+        op: String,
+        allow: List<String>,
+        deny: List<String>,
+        ask: List<String>,
+        action: String? = null,
+        pattern: String? = null,
+        rawRule: String? = null,
+        decision: String? = null,
+    ): Result<AgyHubGrantsResult> = callParams(
+        context,
+        JSONObject()
+            .put("agent", "agy-hub-grants")
+            .put("op", op)
+            .put(
+                "grants",
+                JSONObject()
+                    .put("allow", JSONArray(allow))
+                    .put("deny", JSONArray(deny))
+                    .put("ask", JSONArray(ask)),
+            )
+            .apply {
+                action?.let { put("action", it) }
+                pattern?.let { put("pattern", it) }
+                rawRule?.let { put("rawRule", it) }
+                decision?.let { put("decision", it) }
+            },
+    ).mapCatching { data ->
+        val grants = data.optJSONObject("grants") ?: error("Rust 未返回更新后的权限规则")
+        AgyHubGrantsResult(
+            allow = grants.optJSONArray("allow").toStringList(),
+            deny = grants.optJSONArray("deny").toStringList(),
+            ask = grants.optJSONArray("ask").toStringList(),
+        )
+    }
+
+    /** Resolve ACP launch permission flags/env and session restore mode synchronously on the active Rust host. */
+    fun acpLaunchPermissionsSync(
+        providerId: String,
+        applyPermissionMode: Boolean,
+        agyFullAccess: Boolean = false,
+        openCodeMode: String? = null,
+        codexMode: String? = null,
+    ): Result<AcpLaunchPermissionResult> = runCatching {
+        val host = LocalServerManager.activeRustHost()
+            ?: error("Rust 宿主服务未运行，无法解析 ACP 权限参数")
+        val body = JSONObject()
+            .put("agent", "acp-launch")
+            .put("providerId", providerId)
+            .put("applyPermissionMode", applyPermissionMode)
+            .put("agyFullAccess", agyFullAccess)
+            .apply {
+                openCodeMode?.let { put("opencodeMode", it) }
+                codexMode?.let { put("codexMode", it) }
+            }
+        val response = host.call("/api/local/permissions/params", body, timeoutSeconds = 3)
+        check(response.optBoolean("success", false)) {
+            response.optString("error").ifBlank { "ACP 权限参数解析失败" }
+        }
+        val data = response.optJSONObject("data") ?: error("Rust 未返回 ACP 权限参数")
+        val envObj = data.optJSONObject("extraEnv")
+        val envMap = buildMap {
+            if (envObj != null) {
+                val keys = envObj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    put(key, envObj.optString(key))
+                }
+            }
+        }
+        AcpLaunchPermissionResult(
+            extraArgs = data.optJSONArray("extraArgs").toStringList(),
+            extraEnv = envMap,
+            restoreModeId = data.optNullableString("restoreModeId"),
+        )
+    }
+
+    /** Validate Paseo permission mode against provider-advertised modes in Rust. */
+    suspend fun paseoValidateMode(
+        context: Context,
+        providerId: String,
+        modeId: String?,
+        availableModes: List<String>,
+    ): Result<String?> = callParams(
+        context,
+        JSONObject()
+            .put("agent", "paseo")
+            .put("providerId", providerId)
+            .apply { modeId?.let { put("modeId", it) } }
+            .put("availableModes", JSONArray(availableModes)),
+    ).map { data ->
+        data.optNullableString("modeId")
+    }
+
+    private suspend fun callParams(context: Context, body: JSONObject): Result<JSONObject> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val host = LocalServerManager.activeRustHost()
+                    ?: LocalServerManager.ensureRustHost(context)
+                val response = host.call("/api/local/permissions/params", body, timeoutSeconds = 5)
+                check(response.optBoolean("success", false)) {
+                    response.optString("error").ifBlank { "Rust 权限参数解析失败" }
+                }
+                response.optJSONObject("data") ?: error("Rust 未返回权限参数数据")
+            }
+        }
+
+    private fun parseOptions(array: JSONArray?): List<PermissionOption> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            val obj = array.optJSONObject(index) ?: return@mapNotNull null
+            val id = obj.optString("id")
+            val kind = obj.optString("kind")
+            if (id.isBlank() || kind.isBlank()) return@mapNotNull null
+            PermissionOption(
+                id = id,
+                kind = kind,
+                selected = obj.optBoolean("selected", false),
+                supported = obj.optBoolean("supported", true),
+                approvalPolicy = obj.optNullableString("approvalPolicy"),
+                fileAccessScope = obj.optNullableString("fileAccessScope"),
+                unadaptedReason = obj.optNullableString("unadaptedReason"),
+            )
+        }
+    }
+
+    private fun JSONObject.optNullableString(key: String): String? =
+        if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
+
+    private fun JSONArray?.toStringList(): List<String> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { index -> optString(index).takeIf { it.isNotBlank() } }
+    }
+}

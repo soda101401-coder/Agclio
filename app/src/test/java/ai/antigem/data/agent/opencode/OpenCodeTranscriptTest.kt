@@ -201,18 +201,6 @@ class OpenCodeTranscriptTest {
     }
 
     @Test
-    fun permissionRulesPerMode() {
-        val ask = OpenCodeChatBackend.rules(OpenCodePreferences.MODE_ASK, "build")!!
-        assertTrue(ask.any { it.jsonObject.str("action") == "shell" && it.jsonObject.str("effect") == "ask" })
-        assertTrue(ask.any { it.jsonObject.str("action") == "edit" })
-        // the plan agent keeps its own "no edits" rule
-        assertFalse(OpenCodeChatBackend.rules(OpenCodePreferences.MODE_ASK, "plan")!!.any { it.jsonObject.str("action") == "edit" })
-        val auto = OpenCodeChatBackend.rules(OpenCodePreferences.MODE_AUTO, "plan")!!
-        assertEquals("deny", auto.last().jsonObject.str("effect"))
-        assertNull(OpenCodeChatBackend.rules(OpenCodePreferences.MODE_DEFAULT, "build"))
-    }
-
-    @Test
     fun appIdsSortLikeOpenCodes() {
         val s1 = OpenCodeChatBackend.newId("ses", descending = true)
         Thread.sleep(3)

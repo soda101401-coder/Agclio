@@ -15,6 +15,7 @@ import ai.antigem.data.local.RuntimeExecutionOwner
 import ai.antigem.data.local.RuntimeExecutionRole
 import ai.antigem.data.local.RuntimeExecutionAgent
 import ai.antigem.data.local.RuntimeStdioProcess
+import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.validateNativeAgyConfig
@@ -473,10 +474,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             first.substringAfterLast('/') == if (provider.id == "codex") "codex-acp" else "agy") {
             listOf(first.substringAfterLast('/')) + configured.drop(1)
         } else configured
+        val rustPerms = RustPermissionManager.acpLaunchPermissionsSync(
+            providerId = provider.id,
+            applyPermissionMode = applyPermissionMode,
+            agyFullAccess = if (provider.id == "agy") AcpPreferences.get(app).agyFullAccess else false,
+            openCodeMode = if (provider.id == "opencode") OpenCodePreferences(app).permissionMode.value else null
+        ).getOrNull()
         val command = when {
             provider.id == "opencode" -> (managed ?: find("opencode") ?: find("$home/.opencode/bin/opencode"))?.let { listOf(it, "acp") } ?: provider.command
-            applyPermissionMode && provider.id == "agy" && AcpPreferences.get(app).agyFullAccess ->
-                commandForRuntime + "--dangerously-skip-permissions"
+            !rustPerms?.extraArgs.isNullOrEmpty() -> commandForRuntime + rustPerms!!.extraArgs
             else -> commandForRuntime
         }
         val environment = buildMap {
@@ -487,10 +493,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 put("OPENCODE_DISABLE_AUTOUPDATE", "1")
                 val config = "$home/.antigem_bridge/opencode/opencode.json"
                 if (runtime.isRegularFile(config)) put("OPENCODE_CONFIG", config)
-                if (applyPermissionMode && OpenCodePreferences(app).permissionMode.value == OpenCodePreferences.MODE_AUTO) {
-                    put("OPENCODE_PERMISSION", """{"*":"allow"}""")
-                }
             }
+            rustPerms?.extraEnv?.let { putAll(it) }
             if (provider.id != "agy") putAll(provider.environment)
             if (provider.id == "codex" && provider.environment["CODEX_PATH"]?.startsWith("/opt/agclio/") == true) {
                 remove("CODEX_PATH")
@@ -2098,10 +2102,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private suspend fun restoreMode(client: AcpClient, record: Transcript, sessionId: String, setup: JsonObject): JsonObject {
-        val preferred = record.selectedMode ?: if (
-            record.provider.id == "codex" &&
-            CodexPreferences(app).permissionMode.value == CodexPreferences.MODE_FULL
-        ) "agent-full-access" else return setup
+        val preferred = record.selectedMode ?: RustPermissionManager.acpLaunchPermissionsSync(
+            providerId = record.provider.id,
+            applyPermissionMode = true,
+            codexMode = if (record.provider.id == "codex") CodexPreferences(app).permissionMode.value else null
+        ).getOrNull()?.restoreModeId ?: return setup
         val config = (setup["configOptions"] as? JsonArray)?.filterIsInstance<JsonObject>()
             ?.firstOrNull { it.str("category") == "mode" || it.str("id") == "mode" }
         if (config != null) {

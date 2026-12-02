@@ -18,7 +18,7 @@ mod loopback_proxy;
 mod opencode_proxy;
 mod opencode_config;
 mod opencode_models;
-mod permission_shortcuts;
+mod permissions;
 mod server_info;
 mod services;
 #[cfg(test)]
@@ -436,7 +436,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some(auth) = auth {
         let mut protected = Router::new()
             .route("/api/shutdown", any(request_shutdown))
-            .route("/api/local/permissions/shortcuts", axum::routing::post(permission_shortcuts::catalog))
+            .merge(permissions::routes())
             .merge(components::ComponentsState::new(components_dir, server_managed).routes());
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));

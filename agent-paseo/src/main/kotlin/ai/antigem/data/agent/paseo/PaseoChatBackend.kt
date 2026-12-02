@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.local.ComponentTasks
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
@@ -502,11 +503,31 @@ class PaseoChatBackend(
     }
 
     fun selectPaseoMode(modeId: String?) {
-        val normalized = modeId?.takeIf(String::isNotBlank)
-        persistSelection(selection.copy(modeId = normalized, profileId = null))
-        val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
-        if (!conv.id.startsWith("paseo-draft:")) {
-            updateAgent(conv.id, settings = selectedSettings(conv.paseoProvider, conv.modelId))
+        val conv = store.currentConversation.value?.takeIf { it.paseo }
+        val providerId = conv?.paseoProvider ?: selection.provider.orEmpty()
+        val availableModes = _providers.value.firstOrNull { it.id == providerId }?.modes?.map { it.id }.orEmpty()
+        scope.launch {
+            val normalized = RustPermissionManager.paseoValidateMode(
+                context = app,
+                providerId = providerId,
+                modeId = modeId,
+                availableModes = availableModes
+            ).getOrElse { err ->
+                _error.value = err.message ?: "Paseo 权限模式不可用"
+                return@launch
+            }
+            val nextSelection = selection.copy(modeId = normalized, profileId = null)
+            if (conv == null || conv.id.startsWith("paseo-draft:")) {
+                persistSelection(nextSelection)
+                return@launch
+            }
+            val nextSettings = selectedSettings(conv.paseoProvider, conv.modelId).copy(modeId = normalized)
+            runCatching { client.updateAgent(conv.id, settings = nextSettings) }
+                .onSuccess {
+                    persistSelection(nextSelection)
+                    syncAgents()
+                }
+                .onFailure { _error.value = it.message ?: "切换 Paseo 权限模式失败" }
         }
     }
 
