@@ -10,7 +10,6 @@ pub(crate) mod agy_hub;
 pub(crate) mod claude;
 pub(crate) mod codex;
 pub(crate) mod opencode;
-pub(crate) mod paseo;
 
 use axum::{Json, Router, routing::post};
 use serde::{Deserialize, Serialize};
@@ -107,14 +106,7 @@ pub(crate) enum ParamsRequest {
     },
     AgyHubGrants(agy_hub::GrantMutationRequest),
     AcpLaunch(acp::AcpLaunchRequest),
-    Paseo {
-        #[serde(rename = "providerId")]
-        provider_id: String,
-        #[serde(default, rename = "modeId")]
-        mode_id: Option<String>,
-        #[serde(default, rename = "availableModes")]
-        available_modes: Vec<String>,
-    },
+
 }
 
 fn default_opencode_agent() -> String {
@@ -182,30 +174,6 @@ pub(crate) fn resolve_catalog(request: &CatalogRequest) -> CatalogResponse {
                 inherited,
             }
         }
-        s if s.starts_with("acp:") => {
-            let (shortcuts, options) =
-                acp::resolve_catalog(s, &request.ids, request.current_mode.as_deref());
-            CatalogResponse {
-                success: true,
-                source: s.to_owned(),
-                shortcuts,
-                options,
-                custom_preset: false,
-                inherited: false,
-            }
-        }
-        s if s.starts_with("paseo:") => {
-            let (shortcuts, options) =
-                paseo::resolve_catalog(s, &request.ids, request.current_mode.as_deref());
-            CatalogResponse {
-                success: true,
-                source: s.to_owned(),
-                shortcuts,
-                options,
-                custom_preset: false,
-                inherited: false,
-            }
-        }
         _ => CatalogResponse {
             success: true,
             source: request.source.clone(),
@@ -265,11 +233,6 @@ pub(crate) fn resolve_params(request: &ParamsRequest) -> Result<Value, String> {
             Ok(json!({ "grants": grants }))
         }
         ParamsRequest::AcpLaunch(launch_req) => Ok(acp::build_launch_params(launch_req)),
-        ParamsRequest::Paseo {
-            provider_id,
-            mode_id,
-            available_modes,
-        } => paseo::validate_mode(provider_id, mode_id.as_deref(), available_modes),
     }
 }
 
