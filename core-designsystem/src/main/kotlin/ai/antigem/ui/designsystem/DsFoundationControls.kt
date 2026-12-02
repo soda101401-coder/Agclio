@@ -52,6 +52,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,19 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.window.DialogProperties
 
+/** M07 native-window bridge: preserve Android window focus, IME, dim and dismissal lifecycle. */
+@Composable
+fun ApplyModalWindowMotion() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    val reduced = AntiGemDesign.reducedMotion
+    SideEffect {
+        window?.setWindowAnimations(
+            if (reduced) 0 else ai.antigem.core.designsystem.R.style.DsModalWindowMotion
+        )
+    }
+}
+
 /** Shared dialog shell for progress, custom forms and multi-action content.
  * Window policy remains with the caller (e.g. non-dismissible installation).
  */
@@ -77,6 +91,7 @@ fun DsContentDialog(
     content: @Composable () -> Unit
 ) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = properties) {
+        ApplyModalWindowMotion()
         DsCard(
             modifier = modifier,
             cornerRadius = AntiGemDesign.radii.sheet,
@@ -108,7 +123,10 @@ fun DsConfirmDialog(
         shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
         containerColor = dsGroupedCardColor(),
         tonalElevation = AntiGemDesign.elevation.flat,
-        title = { Text(title, style = MaterialTheme.typography.titleLarge, color = colors.onSurface) },
+        title = {
+            ApplyModalWindowMotion()
+            Text(title, style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+        },
         text = if (message != null || content != null) {
             {
                 Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {

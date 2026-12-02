@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Native window counterpart of AppMotion.Transitions.modalEnter/modalExit (M07).
+         Keep the scale, durations and easing aligned with the existing Compose standard. -->
+    <style name="DsModalWindowMotion" parent="@android:style/Animation">
+        <item name="android:windowEnterAnimation">@anim/ds_modal_window_enter</item>
+        <item name="android:windowExitAnimation">@anim/ds_modal_window_exit</item>
+    </style>
+</resources>
