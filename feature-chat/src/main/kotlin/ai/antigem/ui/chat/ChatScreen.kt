@@ -517,10 +517,19 @@ fun ChatScreen(
         nativeChildrenConversation = null
         nativeLiveChildId = null
     }
-    LaunchedEffect(currentConv?.id, isAgyAcpChat, agyAcpAccount?.verifiedSession, agyAcpAccount?.runtimeId) {
-        // A successful login starts a fresh ACP connection to the same conversation.
-        if (isAgyAcpChat && agyAcpAccount?.verifiedSession == true) {
-            currentConv?.id?.let(viewModel.acpBackend::ensureConnected)
+    LaunchedEffect(agyAcpMode, agyAcpRuntime.id, agyAcpRuntime.isInstalled,
+        currentConv?.id, observedAgyAcpAccount?.state) {
+        if (!agyAcpMode) return@LaunchedEffect
+        val selection = currentConv?.takeIf {
+            isAgyAcpChat && agyAcpSessionRuntimeId == agyAcpRuntime.id
+        }?.workingDirectory.orEmpty()
+        viewModel.acpBackend.prepareAgyConnection(selection)
+        // A draft needs only the transport. Restore an existing native session
+        // after login, but do not create a session just to verify credentials.
+        if (isAgyAcpChat && currentConv?.sessionId?.isNotBlank() == true &&
+            observedAgyAcpAccount?.state == "authenticated" &&
+            observedAgyAcpAccount?.runtimeId == agyAcpSessionRuntimeId) {
+            viewModel.acpBackend.ensureConnected(currentConv.id)
         }
     }
     val agyHubEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
