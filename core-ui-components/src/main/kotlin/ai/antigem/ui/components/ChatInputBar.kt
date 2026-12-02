@@ -124,9 +124,7 @@ fun ChatInputBar(
     onAttachmentAnchorChanged: ((IntRect) -> Unit)? = null,
     onModelAnchorChanged: ((IntRect) -> Unit)? = null,
     separateWorkspace: Boolean = false,
-    workspaceStatus: (@Composable () -> Unit)? = null,
-    onSlashCommandClick: (() -> Unit)? = null,
-    slashCommandActive: Boolean = false
+    workspaceStatus: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -177,7 +175,7 @@ fun ChatInputBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(Modifier.weight(1f)) { workspaceAction() }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { workspaceAction() }
                     workspaceStatus?.invoke()
                 }
             }
@@ -570,21 +568,10 @@ fun ChatInputBar(
                             }
                         }
 
-                        if (onSlashCommandClick != null) {
-                            DsIconButton(
-                                icon = DsRoundedIcons.Slash,
-                                label = stringResource(R.string.settings_section_slash_commands_title),
-                                onClick = onSlashCommandClick,
-                                modifier = Modifier.size(actionBtnSize),
-                                tint = if (slashCommandActive) AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                iconSize = DsRoundedIcons.fileTreeSize
-                            )
-                        }
-
                         composerActions?.invoke()
                         if (showModelSelector) {
                             Box(
-                                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                                modifier = Modifier.weight(if (workspaceAction != null && !separateWorkspace) 1.6f else 1f).padding(horizontal = 6.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) { modelPicker() }
                         } else if (workspaceAction == null || separateWorkspace) Spacer(Modifier.weight(1f))
