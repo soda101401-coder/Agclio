@@ -1053,10 +1053,9 @@ object LocalServerManager {
                 }
             }
         } catch (failure: Exception) {
-            // Release port reservation whenever no bound instance owns the port.
-            if (!bindAttempted || RustAgyHubRuntime.portAvailable(port)) {
-                instance.port = null
-            }
+            // A lost bind response can leave a Rust-owned instance. Keep the
+            // projection until its owner reports the result.
+            if (!bindAttempted) instance.port = null
             Log.w(TAG, "Rust Hub startup failed", failure)
             publishAgyHubPreview(AgyHubPreviewPhase.FAILED, error = failure.message ?: failure.javaClass.simpleName, instance = instance)
             throw failure
@@ -1195,14 +1194,13 @@ object LocalServerManager {
     ): RustAgyHubRuntime.Binding {
         check(instance.port == previous.plan.port &&
             previous.selectionMatches(context) && isCurrentRustHost(previous.session))
-        val status = previous.status()
-        check(status.optString("phase") in setOf("stopped", "exited"))
-        check(RustAgyHubRuntime.portAvailable(previous.plan.port))
         val runtime = previous.plan.environment
+        val port = RustAgyHubRuntime.selectPort(previous.plan.port)
         val plan = RustAgyHubRuntime.plan(context, runtime,
-            RustAgyHubRuntime.cliName(context, runtime), previous.plan.port)
+            RustAgyHubRuntime.cliName(context, runtime), port)
         val expectedDigest = if (unchangedBinary) previous.bindMetrics.sourceSha256 else ""
         return RustAgyHubRuntime.bind(previous.session, plan, expectedDigest).also {
+            instance.port = port
             instance.binding = it
             publishAgyHubPreview(AgyHubPreviewPhase.STARTING, it, instance = instance)
         }
@@ -1225,54 +1223,35 @@ object LocalServerManager {
     }
 
     private suspend fun stopAgyHubPreviewLocked(instance: HubInstance = foregroundHub) {
-        val port = instance.port ?: return
-        instance.observer?.cancel()
-        instance.observer = null
-        publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance)
+        if (instance.port == null) return
         val binding = instance.binding
-        var stopError: Exception? = null
-        var ownerStopConfirmed = false
-        var finalObservation: JSONObject? = null
-        try {
-            if (binding != null && binding.session.isAlive) {
-                finalObservation = binding.stop()
-                ownerStopConfirmed = true
-            } else {
-                binding?.plan?.abandon()
-                val host = rustHost
-                if (host?.isAlive == true) {
-                    val status = host.agyHubStatus(instance.runtimeId)
-                    if (status.optBoolean("bound")) {
-                        val stopped = host.agyHubRequest(instance.runtimeId, "stop", status.getLong("generation"))
-                        finalObservation = stopped
-                        check(stopped.optString("phase") in setOf("stopped", "exited")) {
-                            "AGY Hub 未确认退出 (${stopped.optString("phase")})"
+        val host = rustHost
+        val finalObservation = when {
+            binding != null && binding.session.isAlive -> binding.stop()
+            host?.isAlive == true -> {
+                val status = host.agyHubStatus(instance.runtimeId)
+                if (status.optBoolean("bound")) {
+                    host.agyHubRequest(instance.runtimeId, "stop", status.getLong("generation")).also {
+                        check(it.optString("phase") in setOf("stopped", "exited")) {
+                            "AGY Hub 未确认退出 (${it.optString("phase")})"
                         }
                     }
-                }
+                } else null
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            stopError = failure
-            Log.w(TAG, "AGY Hub stop request failed", failure)
+            else -> {
+                // Retire the projection of a dead host, not a live CLI.
+                // Runtime Core retains responsibility for its execution lease.
+                check(binding?.session?.processExited != false && host?.processExited != false) {
+                    "AGY Hub 所属 Rust Host 尚未退出"
+                }
+                null
+            }
         }
-        // A generation-scoped stop also attests guest cleanup. A different
-        // process may acquire the released port immediately; it is not our owner.
-        // The next startup selects an available port independently.
-        val portFree = ownerStopConfirmed || withTimeoutOrNull(5_000L) {
-            while (!RustAgyHubRuntime.portAvailable(port)) delay(250)
-            true
-        } == true
-        if (portFree) {
-            instance.binding = null
-            publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance, observation = finalObservation)
-            return
-        }
-        throw IllegalStateException(
-            stopError?.message ?: "AGY Hub 端口 $port 仍被占用，停止尚未确认",
-            stopError
-        )
+        instance.observer?.cancel()
+        instance.observer = null
+        binding?.plan?.abandon()
+        instance.binding = null
+        publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance, observation = finalObservation)
     }
 
     private suspend fun stopLocalAgyHubLocked(instance: HubInstance = foregroundHub) {
