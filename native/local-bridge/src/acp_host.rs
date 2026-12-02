@@ -15,7 +15,7 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{collections::BTreeMap, io, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -39,6 +39,16 @@ struct Launch {
     cwd: PathBuf,
     env: BTreeMap<String, String>,
     execution_id: String,
+    #[serde(default)]
+    account_action: Option<AccountAction>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AccountAction {
+    Status,
+    Login,
+    Logout,
 }
 
 impl Host {
@@ -85,13 +95,14 @@ async fn serve(host: Host, mut socket: WebSocket) {
                 return Err(io::Error::other("ACP launch plan unavailable"));
             }
             launch_runtime(&host.core, &plan.cwd, &frame, Some(&record)).await
+                .map(|child| (child, plan.account_action))
         }.await;
         if result.is_err() {
             seal_failed_unstarted(&host.core, &plan.execution_id).await;
         }
         result
     }.await;
-    let (mut child, mut stdin, stdout, stderr) = match launched {
+    let ((mut child, mut stdin, stdout, stderr), account_action) = match launched {
         Ok(child) => child,
         Err(_) => {
             let _ = timeout(Duration::from_secs(1), socket.send(Message::Close(Some(CloseFrame {
@@ -101,6 +112,44 @@ async fn serve(host: Host, mut socket: WebSocket) {
             return;
         }
     };
+
+    if let Some(action) = account_action {
+        let (mut sender, mut receiver) = socket.split();
+        let mut stderr = BufReader::new(stderr).split(b'\n');
+        let mut diagnostics_open = true;
+        let result = {
+            let account = native_account(action, &mut stdin, stdout);
+            tokio::pin!(account);
+            loop {
+                tokio::select! {
+                    result = &mut account => break Some(result),
+                    line = stderr.next_segment(), if diagnostics_open => {
+                        match line {
+                            Ok(Some(line)) => {
+                                if sender.send(Message::Binary(line.into())).await.is_err() { break None; }
+                            }
+                            _ => diagnostics_open = false,
+                        }
+                    }
+                    message = receiver.next() => {
+                        if !matches!(message, Some(Ok(Message::Ping(_) | Message::Pong(_)))) { break None; }
+                    }
+                    _ = wait_for_shutdown(host.shutdown.clone()) => break None,
+                }
+            }
+        };
+        if let Some(result) = result {
+            let value = match result {
+                Ok(value) => value,
+                Err(error) => json!({"error": error.to_string()}),
+            };
+            let _ = timeout(Duration::from_secs(1), sender.send(Message::Text(value.to_string().into()))).await;
+        }
+        drop(stdin);
+        let _ = terminate(&mut child).await;
+        let _ = timeout(Duration::from_secs(1), sender.send(Message::Close(None))).await;
+        return;
+    }
 
     let (mut sender, mut receiver) = socket.split();
     let exit = {
@@ -169,4 +218,73 @@ async fn serve(host: Host, mut socket: WebSocket) {
         code: close_code::NORMAL,
         reason: reason.into(),
     })))).await;
+}
+
+
+// Account-only ACP calls use the same owned stdio connection. No chat session
+// is created, and no account or token is read from application storage.
+async fn account_rpc<W, R>(input: &mut W, output: &mut tokio::io::Lines<R>, id: u64,
+    method: &str, params: Value) -> io::Result<Value>
+where W: tokio::io::AsyncWrite + Unpin, R: tokio::io::AsyncBufRead + Unpin {
+    let mut message = serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
+    message.push(b'\n');
+    input.write_all(&message).await?;
+    input.flush().await?;
+    while let Some(line) = output.next_line().await? {
+        let value: Value = serde_json::from_str(&line)?;
+        if value.get("method").is_some() {
+            if let Some(request_id) = value.get("id") {
+                let mut response = serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": request_id,
+                    "error": {"code": -32601, "message": "Unsupported account-only client request"}}))?;
+                response.push(b'\n');
+                input.write_all(&response).await?;
+                input.flush().await?;
+            }
+            continue;
+        }
+        if value["id"] == id { return Ok(value); }
+    }
+    Err(io::Error::other("ACP CLI closed before returning the account result"))
+}
+
+async fn native_account<W, R>(action: AccountAction, input: &mut W, output: R) -> io::Result<Value>
+where W: tokio::io::AsyncWrite + Unpin, R: tokio::io::AsyncBufRead + Unpin {
+    let mut output = output.lines();
+    let init = timeout(Duration::from_secs(30), account_rpc(input, &mut output, 1,
+        "initialize", json!({"protocolVersion": 1, "clientCapabilities": {}}))).await??;
+    if let Some(error) = init.get("error") { return Ok(json!({"nativeError": error})); }
+    let initialization = &init["result"];
+    if initialization["protocolVersion"] != 1 {
+        return Err(io::Error::other("Unsupported ACP version"));
+    }
+    let auth = &initialization["agentCapabilities"]["auth"];
+    let mut status_id = 2;
+    match action {
+        AccountAction::Status => {}
+        AccountAction::Login => {
+            let offered = initialization["authMethods"].as_array().is_some_and(|methods|
+                methods.iter().any(|method| method["id"] == "oauth-personal"
+                    && (method.get("type").is_none() || method["type"] == "agent")));
+            if !offered { return Err(io::Error::other("ACP agent does not advertise oauth-personal")); }
+            let reply = account_rpc(input, &mut output, 2, "authenticate", json!({"methodId": "oauth-personal"})).await?;
+            if let Some(error) = reply.get("error") { return Ok(json!({"nativeError": error})); }
+            status_id = 3;
+        }
+        AccountAction::Logout => {
+            if !auth["logout"].is_object() { return Err(io::Error::other("ACP agent does not advertise logout")); }
+            let reply = timeout(Duration::from_secs(30), account_rpc(input, &mut output, 2, "logout", json!({}))).await??;
+            if let Some(error) = reply.get("error") { return Ok(json!({"nativeError": error})); }
+            status_id = 3;
+        }
+    }
+    let status = if auth["status"].is_object() {
+        match timeout(Duration::from_secs(5), account_rpc(input, &mut output, status_id, "auth/status", json!({}))).await {
+            Ok(Ok(reply)) if reply.get("error").is_none() => reply["result"].clone(),
+            Ok(Ok(reply)) if reply["error"]["code"] == -32601 => Value::Null,
+            Ok(Ok(reply)) => return Ok(json!({"initialization": initialization, "nativeError": reply["error"]})),
+            Ok(Err(error)) => return Err(error),
+            Err(error) => return Err(error.into()),
+        }
+    } else { Value::Null };
+    Ok(json!({"initialization": initialization, "authentication": status}))
 }
