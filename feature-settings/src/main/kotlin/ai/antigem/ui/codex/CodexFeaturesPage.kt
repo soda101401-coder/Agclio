@@ -4,6 +4,7 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.rememberSettingsOperation
 import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,24 +22,22 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend) {
     val scope = rememberCoroutineScope()
     var features by remember { mutableStateOf<List<CodexChatBackend.NativeFeature>?>(null) }
     var policy by remember { mutableStateOf<CodexChatBackend.NativePolicy?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    val operation = rememberSettingsOperation(backend)
+    val busy by operation.busy
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeTone by remember { mutableStateOf(DsStatusTone.DANGER) }
     var pending by remember { mutableStateOf<CodexChatBackend.NativeFeature?>(null) }
-    suspend fun reload() {
-        busy = true
+    suspend fun reload() = operation.run {
         notice = null
         noticeTone = DsStatusTone.DANGER
-        try {
-            backend.nativeFeatures().onSuccess { features = it }.onFailure {
-                features = null
-                notice = it.message ?: "无法读取功能开关"
-            }
-            backend.nativePolicy().onSuccess { policy = it }.onFailure {
-                policy = null
-                notice = listOfNotNull(notice, it.message).joinToString("\n")
-            }
-        } finally { busy = false }
+        backend.nativeFeatures().onSuccess { features = it }.onFailure {
+            features = null
+            notice = it.message ?: "无法读取功能开关"
+        }
+        backend.nativePolicy().onSuccess { policy = it }.onFailure {
+            policy = null
+            notice = listOfNotNull(notice, it.message).joinToString("\n")
+        }
     }
     LaunchedEffect(backend) { reload() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
@@ -93,23 +92,20 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend) {
             confirmLabel = if (feature.enabled) "停用" else "启用", dismissLabel = "取消",
             confirmEnabled = !busy, onDismiss = { pending = null }, onConfirm = {
                 pending = null
-                if (!busy) {
-                    busy = true
-                    scope.launch {
-                        try {
-                            notice = null
-                            noticeTone = DsStatusTone.DANGER
-                            backend.setNativeFeature(feature.name, !feature.enabled).onSuccess {
-                                features = it.features
-                                if (it.overridden) {
-                                    noticeTone = DsStatusTone.WARNING
-                                    notice = "已保存，但受到更高优先级配置覆盖。"
-                                }
-                            }.onFailure {
-                                notice = (it.message ?: "写入失败") + "；请刷新确认实际状态后重试。"
-                                features = null
-                            }
-                        } finally { busy = false }
+                scope.launch {
+                    operation.run {
+                    notice = null
+                    noticeTone = DsStatusTone.DANGER
+                    backend.setNativeFeature(feature.name, !feature.enabled).onSuccess {
+                        features = it.features
+                        if (it.overridden) {
+                            noticeTone = DsStatusTone.WARNING
+                            notice = "已保存，但受到更高优先级配置覆盖。"
+                        }
+                    }.onFailure {
+                        notice = (it.message ?: "写入失败") + "；请刷新确认实际状态后重试。"
+                        features = null
+                    }
                     }
                 }
             })

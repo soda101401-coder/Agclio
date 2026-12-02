@@ -5,6 +5,7 @@ import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.rememberSettingsOperation
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -24,13 +25,14 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
     var location by remember(directory) { mutableStateOf<OpenCodeBridgeClient.McpLocation?>(null) }
     var loading by remember(directory) { mutableStateOf(false) }
     var failure by remember(directory) { mutableStateOf<String?>(null) }
-    var busyId by remember(directory) { mutableStateOf<String?>(null) }
+    val operation = rememberSettingsOperation(backend, directory)
+    val busy by operation.busy
     var editing by remember(directory) { mutableStateOf<OpenCodeBridgeClient.OpenCodeSavedPermission?>(null) }
     var removing by remember(directory) { mutableStateOf<OpenCodeBridgeClient.OpenCodeSavedPermission?>(null) }
     var editAction by remember(directory) { mutableStateOf("") }
     var editResource by remember(directory) { mutableStateOf("") }
 
-    suspend fun reload() {
+    suspend fun readPermissions() {
         loading = true
         failure = null
         try {
@@ -49,6 +51,8 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
             loading = false
         }
     }
+
+    suspend fun reload() = operation.run { readPermissions() }
 
     LaunchedEffect(directory, backend) { reload() }
     val canEdit = location?.let {
@@ -70,7 +74,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
             DsIconButton(
                 icon = DsRoundedIcons.Refresh,
                 label = "刷新",
-                enabled = !loading && busyId == null,
+                enabled = !loading && !busy,
                 loading = loading,
                 onClick = { scope.launch { reload() } }
             )
@@ -105,7 +109,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                 DsButton(
                     text = "编辑",
                     kind = DsButtonKind.TEXT,
-                    enabled = busyId == null && canEdit,
+                    enabled = !busy && canEdit,
                     onClick = {
                         editAction = rule.action
                         editResource = rule.resource
@@ -115,7 +119,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                 DsButton(
                     text = "撤销",
                     kind = DsButtonKind.TEXT,
-                    enabled = busyId == null && canRemove,
+                    enabled = !busy && canRemove,
                     onClick = { removing = rule }
                 )
             }
@@ -135,24 +139,21 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
             message = "修改后由 OpenCode 在当前项目中应用。资源留空表示匹配全部资源。",
             confirmLabel = "保存",
             dismissLabel = "取消",
-            confirmEnabled = busyId == null && editAction.isNotBlank(),
-            onDismiss = { if (busyId == null) editing = null },
+            confirmEnabled = !busy && editAction.isNotBlank(),
+            onDismiss = { if (!busy) editing = null },
             onConfirm = {
                 val current = location
                 val action = editAction.trim()
                 val resource = editResource.trim()
-                if (current != null && busyId == null && action.isNotBlank()) {
-                    busyId = rule.id
+                if (current != null && action.isNotBlank()) {
                     scope.launch {
-                        try {
+                        operation.run {
                             backend.client.updateSavedPermission(rule.id, action, resource, current)
                                 .onSuccess {
                                     editing = null
-                                    reload()
+                                    readPermissions()
                                 }
                                 .onFailure { failure = it.message ?: "权限规则更新失败。" }
-                        } finally {
-                            busyId = null
                         }
                     }
                 }
@@ -164,7 +165,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                         onValueChange = { editAction = it },
                         label = "操作",
                         singleLine = true,
-                        enabled = busyId == null
+                        enabled = !busy
                     )
                     DsTextField(
                         value = editResource,
@@ -174,7 +175,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                         singleLine = false,
                         minLines = 2,
                         maxLines = 4,
-                        enabled = busyId == null
+                        enabled = !busy
                     )
                 }
             }
@@ -188,22 +189,19 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
             confirmLabel = "撤销规则",
             dismissLabel = "保留",
             destructive = true,
-            confirmEnabled = busyId == null,
-            onDismiss = { if (busyId == null) removing = null },
+            confirmEnabled = !busy,
+            onDismiss = { if (!busy) removing = null },
             onConfirm = {
                 val current = location
-                if (current != null && busyId == null) {
-                    busyId = rule.id
+                if (current != null) {
                     scope.launch {
-                        try {
+                        operation.run {
                             backend.client.removeSavedPermission(rule.id, current)
                                 .onSuccess {
                                     removing = null
-                                    reload()
+                                    readPermissions()
                                 }
                                 .onFailure { failure = it.message ?: "权限规则撤销失败。" }
-                        } finally {
-                            busyId = null
                         }
                     }
                 }

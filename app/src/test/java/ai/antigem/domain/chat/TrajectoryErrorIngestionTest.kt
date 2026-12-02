@@ -7,6 +7,8 @@ import ai.antigem.ui.components.parseMarkdownBlocks
 import exa.language_server_pb.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -106,6 +108,27 @@ class TrajectoryErrorIngestionTest {
         assertEquals("Schedule Timer", tool.command)
         assertTrue(tool.output.contains("30 seconds have passed"))
         assertTrue(asstMsg.content.contains("<!-- tool_call:notice_1 -->"))
+    }
+
+    @Test
+    fun completedAssistantProjectionIsReusedUntilHistoryReload() {
+        val engine = TrajectoryEngine()
+        val steps = listOf(
+            Step(type = CortexStepType.CORTEX_STEP_TYPE_USER_INPUT,
+                status = CortexStepStatus.CORTEX_STEP_STATUS_DONE,
+                user_input = CortexStepUserInput(query = "Request")),
+            Step(type = CortexStepType.CORTEX_STEP_TYPE_SYSTEM_MESSAGE,
+                status = CortexStepStatus.CORTEX_STEP_STATUS_DONE,
+                system_message = CortexStepSystemMessage(message = "Finished"))
+        )
+        val first = engine.ingestStepsDirect(steps, "cache-test").single { it.role == MessageRole.ASSISTANT }
+        val reused = engine.toChatMessages("cache-test").single { it.role == MessageRole.ASSISTANT }
+        assertSame(first, reused)
+        val reloaded = engine.ingestStepsDirect(steps, "cache-test").single { it.role == MessageRole.ASSISTANT }
+        assertNotSame(first, reloaded)
+        assertEquals(first.content, reloaded.content)
+        val other = engine.toChatMessages("other").single { it.role == MessageRole.ASSISTANT }
+        assertEquals("other", other.conversationId)
     }
 
     @Test
