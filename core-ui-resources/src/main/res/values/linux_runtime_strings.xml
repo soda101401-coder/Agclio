@@ -110,4 +110,6 @@
     <string name="linux_guide_package_queries">Query packages</string>
     <string name="linux_guide_package_actions">Package operations</string>
     <string name="linux_guide_dns_modes">DNS configuration</string>
+    <string name="linux_guide_host_connected">Rust connected</string>
+    <string name="linux_guide_host_disconnected">Rust disconnected</string>
 </resources>

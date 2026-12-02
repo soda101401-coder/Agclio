@@ -110,4 +110,6 @@
     <string name="linux_guide_package_queries">软件包查询</string>
     <string name="linux_guide_package_actions">软件包操作</string>
     <string name="linux_guide_dns_modes">DNS 配置</string>
+    <string name="linux_guide_host_connected">Rust 已连接</string>
+    <string name="linux_guide_host_disconnected">Rust 未连接</string>
 </resources>

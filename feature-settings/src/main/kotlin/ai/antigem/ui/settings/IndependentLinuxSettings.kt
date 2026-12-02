@@ -297,7 +297,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
 
 /** Theme-adaptive distribution marks, sourced from Simple Icons. */
 @Composable
-private fun LinuxDistroLogo(distro: LinuxTerminalRuntime) {
+internal fun LinuxDistroLogo(distro: LinuxTerminalRuntime) {
     val slug = when (distro) {
         LinuxTerminalRuntime.UBUNTU -> "ubuntu"
         LinuxTerminalRuntime.DEBIAN -> "debian"

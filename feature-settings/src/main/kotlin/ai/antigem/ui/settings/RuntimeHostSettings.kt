@@ -129,6 +129,20 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             }
         }
     }
+    FeatureGuideRow(title = stringResource(R.string.linux_guide_host_title),
+        subtitle = stringResource(R.string.linux_guide_host_subtitle), onClick = { showGuide = true })
+    if (showGuide) FeatureGuideDialog(title = stringResource(R.string.linux_guide_host_title),
+        onDismiss = { showGuide = false }) {
+        FeatureGuideSection(stringResource(R.string.linux_settings_background_tasks),
+            stringResource(R.string.runtime_host_boundary),
+            stringResource(R.string.runtime_host_command_hint),
+            stringResource(R.string.runtime_host_stop_hint))
+        FeatureGuideSection(stringResource(R.string.runtime_local_executions_title),
+            stringResource(R.string.runtime_local_executions_boundary))
+        FeatureGuideSection(stringResource(R.string.runtime_native_inventory_title),
+            stringResource(R.string.runtime_native_inventory_boundary),
+            stringResource(R.string.linux_guide_services))
+    }
     if (!status?.sessions.isNullOrEmpty()) DsSectionHeader(stringResource(R.string.linux_settings_background_tasks))
     status?.sessions?.forEach { session ->
         key(session.requestId) {
@@ -249,20 +263,6 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 row.exitCode?.let { "exit=$it" }
             ).joinToString(" · "),
             icon = DsRoundedIcons.Terminal, showChevron = false)
-    }
-    FeatureGuideRow(title = stringResource(R.string.linux_guide_host_title),
-        subtitle = stringResource(R.string.linux_guide_host_subtitle), onClick = { showGuide = true })
-    if (showGuide) FeatureGuideDialog(title = stringResource(R.string.linux_guide_host_title),
-        onDismiss = { showGuide = false }) {
-        FeatureGuideSection(stringResource(R.string.linux_settings_background_tasks),
-            stringResource(R.string.runtime_host_boundary),
-            stringResource(R.string.runtime_host_command_hint),
-            stringResource(R.string.runtime_host_stop_hint))
-        FeatureGuideSection(stringResource(R.string.runtime_local_executions_title),
-            stringResource(R.string.runtime_local_executions_boundary))
-        FeatureGuideSection(stringResource(R.string.runtime_native_inventory_title),
-            stringResource(R.string.runtime_native_inventory_boundary),
-            stringResource(R.string.linux_guide_services))
     }
     target?.let { choice ->
         DsConfirmDialog(title = stringResource(R.string.runtime_host_start), confirmLabel = stringResource(R.string.runtime_host_start),

@@ -544,14 +544,17 @@ internal fun ServersSubScreen(
     val installedDistros = remember(context, linuxStates) {
         LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
     }
-    val linuxModeLabel = stringResource(R.string.runtime_linux_acp)
+    val linuxModeLabel = stringResource(R.string.linux_independent_no_root)
     val runtimeModes = listOf(
         Triple("phone", stringResource(R.string.app_name), if (builtinInstalled) "已安装 · 无需 Root" else "未安装 · 无需 Root"),
         Triple("chroot", "Ubuntu chroot", if (ubuntuInstalls.isNotEmpty()) "已安装 · 需要 Root" else "本机 Ubuntu · 需要 Root"),
         Triple("server", stringResource(R.string.agclio_ui_runtime_server), stringResource(R.string.agclio_ui_runtime_server_detail)),
         Triple("tunnel", stringResource(R.string.agclio_ui_runtime_tunnel), stringResource(R.string.agclio_ui_runtime_tunnel_detail))
     ) + (installedDistros + listOfNotNull(phoneLinux, RuntimeEnvironments.independentDistro(savedEnvironment)))
-        .distinct().map { Triple(RuntimeEnvironments.independentSelection(it), it.title, linuxModeLabel) }
+        .distinct().map { distro ->
+            val status = stringResource(if (distro in installedDistros) R.string.linux_maintenance_installed else R.string.linux_maintenance_absent)
+            Triple(RuntimeEnvironments.independentSelection(distro), distro.title, "$status · $linuxModeLabel")
+        }
     val runtime = when {
         !remote -> phoneLinux?.let(RuntimeEnvironments::independentSelection) ?: if (phoneChroot) "chroot" else "phone"
         tunnel -> "tunnel"
@@ -611,6 +614,13 @@ internal fun ServersSubScreen(
                         }
                     }),
                     icon = if (target != "server" && target != "tunnel") DsRoundedIcons.Terminal else DsRoundedIcons.Server,
+                    leading = when {
+                        target == "phone" -> { @Composable { ai.antigem.ui.components.AppIconImage(contentDescription = null, modifier = Modifier.size(24.dp)) } }
+                        target == "chroot" -> { @Composable { LinuxDistroLogo(LinuxTerminalRuntime.UBUNTU) } }
+                        else -> RuntimeEnvironments.independentDistro(target)?.let { distro ->
+                            @Composable { LinuxDistroLogo(distro) }
+                        }
+                    },
                     trailing = { if (checked) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) })
             }
         }
@@ -643,7 +653,9 @@ internal fun ServersSubScreen(
             } else {
                 val page = pages[index - if (needsInstall) 1 else 0]
                 val value = when (page) {
-                    RuntimePage.CONNECTION -> if (liveHub && liveBridge) "已连接" else "未完全连接"
+                    RuntimePage.CONNECTION -> if (!remote)
+                        stringResource(if (liveBridge) R.string.linux_guide_host_connected else R.string.linux_guide_host_disconnected)
+                    else if (liveHub && liveBridge) "已连接" else "未完全连接"
                     RuntimePage.UBUNTU -> ubuntuInstalls.size.toString()
                     else -> null
                 }
@@ -653,7 +665,7 @@ internal fun ServersSubScreen(
                     else -> page.title
                 }, icon = page.icon, enabled = !applying, showChevron = true,
                     trailing = { if (value != null) Text(value, style = AntiGemDesign.typography.rowSubtitle,
-                        color = if (page == RuntimePage.CONNECTION && liveHub && liveBridge) QuotaGreen else subtle) },
+                        color = if (page == RuntimePage.CONNECTION && liveBridge && (!remote || liveHub)) QuotaGreen else subtle) },
                     onClick = { runtimePage = page })
             }
         }
