@@ -194,7 +194,7 @@ object LocalCliJobs {
                 _states.value = jobs + (key to jobs.getValue(key).copy(repositoryVersion = version))
             }
             val imported = SharedTools.deployCli(context, agent, target, selectedVersion,
-                download = selectedVersion == null, reuseInstalled = action == "install",
+                action = action,
                 onVersion = ::repositoryVersion, onOutput = { append(key, it) })
             append(key, imported.message)
             check(imported.success) { imported.message }
