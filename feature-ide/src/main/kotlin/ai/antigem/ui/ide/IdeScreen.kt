@@ -11,7 +11,6 @@ import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,7 +32,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.WrapText
@@ -46,12 +44,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.data.daemon.DaemonStatus
 import ai.antigem.data.daemon.GitApiClient
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.OpenTab
@@ -78,10 +74,8 @@ import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.data.local.LocalPtySession
 import androidx.compose.ui.zIndex
 import java.io.File
-import java.util.UUID
 
 import ai.antigem.data.daemon.mergeProjects
-import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.Conversation
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -100,7 +94,6 @@ import ai.antigem.data.daemon.TabDiskUpdateResult
 import androidx.compose.ui.draw.clip
 import ai.antigem.data.ide.RunConfigManager
 import ai.antigem.data.ide.RunConfiguration
-import ai.antigem.data.local.LocalTerminalManager
 
 private val EmptyConversationsFlow: StateFlow<List<Conversation>> = MutableStateFlow(emptyList())
 
