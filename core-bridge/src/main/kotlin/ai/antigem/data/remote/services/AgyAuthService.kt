@@ -42,7 +42,7 @@ class AgyAuthService {
             // Login can wait on the browser; preserve native streaming client's
             // existing timeout instead of the short unary management deadline.
             withAgyHubTimeout(hubUrl, 120) { it.Login().execute(req).auth_result }.also {
-                if (it.isFailure || it.getOrNull()?.has_valid_auth == true)
+                if (it.getOrNull()?.has_valid_auth == true)
                     AgyBridgeService.instance.clearNativeLoginFeedback()
             }
         } catch (cancelled: CancellationException) {

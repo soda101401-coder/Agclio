@@ -78,7 +78,7 @@ impl Feedback {
         }
     }
 
-    /// One-shot delivery; caller binds it to the current login flow.
+    /// Keep the URL available for the current attempt until it expires.
     pub(crate) fn begin_login(&mut self) -> u64 {
         self.login_attempt = self.login_attempt.wrapping_add(1).max(1);
         self.login = None;
@@ -86,13 +86,13 @@ impl Feedback {
         self.login_attempt
     }
 
-    pub(crate) fn take_login(&mut self, attempt: u64) -> Option<String> {
+    pub(crate) fn login_url(&self, attempt: u64) -> Option<String> {
         if attempt != self.login_attempt ||
             !self.login_deadline.is_some_and(|deadline| Instant::now() < deadline) {
             return None;
         }
-        self.login.take().and_then(|(url, observed)| {
-            (observed.elapsed() <= URL_TTL).then_some(url)
+        self.login.as_ref().and_then(|(url, observed)| {
+            (observed.elapsed() <= URL_TTL).then(|| url.clone())
         })
     }
 
@@ -166,15 +166,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_only_google_login_origin_and_consumes_once() {
+    fn login_url_survives_retrieval_and_is_scoped_to_attempt() {
         let mut feedback = Feedback::default();
         let attempt = feedback.begin_login();
         feedback.line(b"Sign in: https://accounts.google.com/o/oauth2/auth?state=example");
-        assert_eq!(feedback.take_login(attempt).as_deref(),
-            Some("https://accounts.google.com/o/oauth2/auth?state=example"));
-        assert!(feedback.take_login(attempt).is_none());
+        let url = Some("https://accounts.google.com/o/oauth2/auth?state=example");
+        assert_eq!(feedback.login_url(attempt).as_deref(), url);
+        assert_eq!(feedback.login_url(attempt).as_deref(), url);
+        let next = feedback.begin_login();
+        assert!(feedback.login_url(attempt).is_none());
         feedback.line(b"https://accounts.google.com.evil.invalid/login");
-        assert!(feedback.take_login(attempt).is_none());
+        assert!(feedback.login_url(next).is_none());
         feedback.line(b"fatal error: example");
         assert_eq!(feedback.diagnostic, Some(Diagnostic::Fatal));
     }

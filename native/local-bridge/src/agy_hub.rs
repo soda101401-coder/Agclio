@@ -353,8 +353,8 @@ impl HubManager {
         if instance.done.borrow().is_some() || *instance.stop.borrow() {
             return Ok(None);
         }
-        let mut feedback = instance.feedback.lock().await;
-        Ok(feedback.take_login(attempt))
+        let feedback = instance.feedback.lock().await;
+        Ok(feedback.login_url(attempt))
     }
 
     pub(crate) async fn diagnostics(&self, generation: u64) -> io::Result<(Option<Diagnostic>, u64, u64)> {

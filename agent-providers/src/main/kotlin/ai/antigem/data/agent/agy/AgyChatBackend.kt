@@ -477,16 +477,9 @@ class AgyChatBackend(
                 try {
                     val result = agyHubClient.login(hubUrl)
                     if (!current() || !_isAuthBusy.value) return@launch
-                    val failure = result.exceptionOrNull()
-                    if (failure != null && ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
-                        _pendingLoginUrl.value == null) {
-                        loginPollJob?.cancel()
-                        _isAuthBusy.value = false
-                        agyBridgeService.clearNativeLoginFeedback()
-                        agyBridgeService.updateAuthChecking(false)
-                        _agyLoginIssue.value = AgyLoginIssue(failure.message ?: "原生登录请求未获确认。")
-                        return@launch
-                    }
+                    // An interrupted RPC is not an authentication rejection. Keep
+                    // the original URL feedback and GetAuthStatus running to completion.
+                    if (result.isFailure) return@launch
                     val authResult = result.getOrNull()
                     if (authResult?.has_valid_auth == true) {
                         finishHubLogin(hubUrl, ::current)
@@ -507,6 +500,7 @@ class AgyChatBackend(
                             loginPollJob?.cancel()
                             _isAuthBusy.value = false
                             _pendingLoginUrl.value = null
+                            agyBridgeService.clearNativeLoginFeedback()
                             agyBridgeService.updateAuthChecking(false)
                             _agyLoginIssue.value = AgyLoginIssue(
                                 message = reason ?: "需要验证账号后才能登录。",

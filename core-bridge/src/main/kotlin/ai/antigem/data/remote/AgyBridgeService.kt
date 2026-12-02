@@ -362,6 +362,7 @@ class AgyBridgeService(
                 while (true) {
                     val url = try { remoteHubCall("login-url", query).optString("url").takeIf { it.isNotBlank() && it != "null" } }
                     catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: java.io.IOException) { null }
                     catch (_: Exception) { return@withTimeoutOrNull }
                     if (url != null) { _loginUrlEvents.emit(url); return@withTimeoutOrNull }
                     kotlinx.coroutines.delay(500)
@@ -380,6 +381,7 @@ class AgyBridgeService(
                 while (true) {
                     val url = try { LocalServerManager.pollAgyHubLogin(attempt) }
                     catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: java.io.IOException) { null }
                     catch (_: Exception) { return@withTimeoutOrNull }
                     if (!url.isNullOrBlank()) {
                         _loginUrlEvents.emit(url)

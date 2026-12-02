@@ -100,6 +100,7 @@ struct Login {
     method:String,
     proc:Option<Instance>,
     state:&'static str,
+    error:Option<String>,
     manual:String,
     automatic:String,
     started:Instant,
@@ -107,7 +108,7 @@ struct Login {
 }
 impl Login {
     fn value(&self)->Value {
-        json!({"login_id":self.id.to_string(),"method":self.method,"state":self.state,
+        json!({"login_id":self.id.to_string(),"method":self.method,"state":self.state,"error":self.error,
             "manual_url":if self.state=="pending" {self.manual.as_str()} else {""},
             "automatic_url":if self.state=="pending" {self.automatic.as_str()} else {""}})
     }
@@ -179,11 +180,11 @@ async fn start_login(host:ControlHost,req:LoginStart)->io::Result<Value> {
         Ok::<_,io::Error>((manual,automatic))
     }.await;
     let (manual,automatic)=match result {Ok(v)=>v,Err(e)=>{
-        if let Err(cleanup)=proc.stop().await {host.gate.close();return Err(cleanup);}
+        if proc.stop().await.is_err() {host.gate.close();}
         return Err(e)
     }};
     let id=generation();
-    let entry=Login{id,method:req.method,proc:Some(proc.clone()),state:"pending",manual,automatic,started:Instant::now(),code_sent:false};
+    let entry=Login{id,method:req.method,proc:Some(proc.clone()),state:"pending",error:None,manual,automatic,started:Instant::now(),code_sent:false};
     let value=entry.value();
     *host.login.lock().await=Some(entry);
     tokio::spawn(async move {
@@ -191,7 +192,9 @@ async fn start_login(host:ControlHost,req:LoginStart)->io::Result<Value> {
         let cleanup=proc.stop().await;
         if let Some(login)=host.login.lock().await.as_mut().filter(|v|v.id==id) {
             if login.state=="pending" {
-                login.state=if result.is_ok() && cleanup.is_ok() {"success"} else {"error"};
+                // Authentication and process cleanup are separate outcomes.
+                login.state=if result.is_ok() {"success"} else {"error"};
+                login.error=result.err().map(|e|e.to_string());
             }
             login.manual.clear();
             login.automatic.clear();
