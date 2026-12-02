@@ -613,6 +613,7 @@ class RuntimeHostService : Service() {
                             "prepare" -> LinuxGuestDns.prepare(this@RuntimeHostService, distro)
                             "configure" -> LinuxGuestDns.configure(this@RuntimeHostService, distro, servers)
                             "guest" -> LinuxGuestDns.guest(this@RuntimeHostService, distro)
+                            "android" -> LinuxGuestDns.guest(this@RuntimeHostService, distro, androidTransport = true)
                             "takeover" -> LinuxGuestDns.takeover(this@RuntimeHostService, distro, servers)
                             "restore" -> LinuxGuestDns.restore(this@RuntimeHostService, distro)
                             else -> error("Unknown DNS operation")
