@@ -162,10 +162,6 @@ internal object LinuxCompatibility {
     // guest entrypoints; an environment change invalidates the result. Actual
     // launches still use the normal supervisor and report their real failures.
     // Never persist a failed or incompletely reaped probe.
-    internal fun <T> preferredFirst(candidates: List<T>, hint: T?): List<T> =
-        if (hint != null && hint in candidates) listOf(hint) + candidates.filterNot { it == hint }
-        else candidates
-
     private fun resultFile(context: Context, distro: LinuxTerminalRuntime?, kind: String): File? {
         require(kind in setOf("host-crest", "host-proot", "crest", "proot", "node"))
         if (distro == null && !kind.startsWith("host-")) return null
