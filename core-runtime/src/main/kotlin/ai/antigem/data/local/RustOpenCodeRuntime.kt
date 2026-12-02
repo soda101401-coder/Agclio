@@ -7,6 +7,9 @@ import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,6 +69,8 @@ object RustOpenCodeRuntime {
         @Volatile var retiring = false
     }
     private val bindings = java.util.concurrent.ConcurrentHashMap<String, Binding>()
+    private val _bindingRevision = MutableStateFlow(0L)
+    val bindingRevision = _bindingRevision.asStateFlow()
     // Retain identity if startup fails after admission; never silently retry through Go.
     private class PendingOwner(val runtime: RuntimeEnvironment.Termux, val host: RustLocalBridge.Session, val record: String)
     private var pendingOwner: PendingOwner? = null
@@ -281,6 +286,7 @@ object RustOpenCodeRuntime {
     private fun stopLocked(runtimeId: String) {
         val binding = bindings[runtimeId] ?: return
         binding.retiring = true
+        _bindingRevision.update { it + 1 }
         val termux = binding.terminal.runtime as? RuntimeEnvironment.Termux
         if (termux != null && binding.ownerRecord != null) {
             pendingOwner = PendingOwner(termux, binding.host, binding.ownerRecord)
@@ -459,6 +465,7 @@ object RustOpenCodeRuntime {
                         mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))
                     val binding = Binding(runtime.identity, version, executable, connection, handle, terminal, checkNotNull(serverVersion), record)
                     bindings[id] = binding
+                    _bindingRevision.update { it + 1 }
                     if (runtime is RuntimeEnvironment.Termux) pendingOwner = null
                     scope.launch {
                         val hostWatcher = scope.launch {
