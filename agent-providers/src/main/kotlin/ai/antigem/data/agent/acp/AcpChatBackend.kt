@@ -917,8 +917,17 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         HistorySync(imported.size, existing, skipped)
     }
 
-    suspend fun probeAgyAccount(targetRuntimeId: String? = null): AgyAcpAccount =
-        withAgyAuthClient(targetRuntimeId = targetRuntimeId) { client, _, runtimeId ->
+    suspend fun probeAgyAccount(targetRuntimeId: String? = null): AgyAcpAccount {
+        val owner = targetRuntimeId ?: RuntimeEnvironments.current(app).id
+        val hasTransport = withContext(Dispatchers.Main.immediate) {
+            agyTransports.values.any { it.key.runtimeId == owner && it.client?.isOpen == true }
+        }
+        // Use native account-only RPCs for a cold account read. Reuse a
+        // connected conversation transport when one already owns the CLI.
+        if (!hasTransport) {
+            return nativeAgyAccount(owner, "status").also(::publishAgyAccount)
+        }
+        return withAgyAuthClient(targetRuntimeId = owner) { client, _, runtimeId ->
             var verificationError: String? = null
             val auth = try { readAgyAuthStatus(client) } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -944,6 +953,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
             accountSnapshot(client, runtimeId, auth, state, verified).copy(verificationError = verificationError)
         }.also { publishAgyAccount(it) }
+    }
 
     private fun publishAgyAccount(next: AgyAcpAccount) {
         // This flow is the selected environment's settings/account view, not a
@@ -1063,7 +1073,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             AgyAcpAccount(runtimeId, state,
                 auth?.takeIf { state != "unauthenticated" }?.let { accountIdentity(it, legacyEmail = true) },
                 offersLogin, init.obj("agentCapabilities")?.obj("auth")?.obj("logout") != null,
-                init.obj("agentInfo")?.str("version"))
+                init.obj("agentInfo")?.str("version"),
+                verificationError = result["statusError"]?.let {
+                    (it as? JsonObject)?.str("message") ?: (it as? JsonPrimitive)?.contentOrNull
+                })
         } finally {
             connection.close(force = true)
         }
