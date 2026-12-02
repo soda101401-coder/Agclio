@@ -33,6 +33,7 @@ object RustCodexRuntime {
         val generation: Long,
         val bindingId: String = java.util.UUID.randomUUID().toString(),
         internal val terminal: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(),
+        internal val observationEnded: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(),
     )
 
     @Volatile private var enabled = false
@@ -163,7 +164,8 @@ object RustCodexRuntime {
             val instance = instances[id] ?: error("Codex is not running. Open Codex first.")
             instance.lock.withLock {
                 val current = existingBinding(context, id) ?: error("Codex is not running. Open Codex first.")
-                check(isActiveBinding(context, current)) {
+                check(isActiveBinding(context, current) &&
+                    (!current.observationEnded.get() || current.session.codexRunning(current.generation))) {
                     "Codex runtime binding changed. Reopen Codex and refresh."
                 }
                 action(current)
@@ -190,7 +192,8 @@ object RustCodexRuntime {
                 if (!managesLocal(context)) return@start null
                 check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
                 instance.binding?.let { binding ->
-                    if (!restart && isActiveBinding(context, binding)) {
+                    if (!restart && isActiveBinding(context, binding) &&
+                        (!binding.observationEnded.get() || binding.session.codexRunning(binding.generation))) {
                         return@start binding
                     }
                     stopLocked(instance)
@@ -248,6 +251,7 @@ object RustCodexRuntime {
                     val session = LocalServerManager.ensureRustHost(context)
                     val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
                     val terminal = java.util.concurrent.atomic.AtomicBoolean()
+                    val observationEnded = java.util.concurrent.atomic.AtomicBoolean()
                     val generation = try {
                         ticket.arm()
                         val instanceId = java.util.UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8)).toString()
@@ -257,10 +261,15 @@ object RustCodexRuntime {
                         // Rust generation remains authoritative on each real call.
                         ticket.watchUntilReaped(session, "codex-stdio-lease", onTerminal = {
                             if (terminal.compareAndSet(false, true)) _bindingRevision.update { it + 1 }
+                        }, onObservationEnded = {
+                            // An uncertain/missing receipt is not proof of exit.
+                            // Only this exceptional case falls back to real status.
+                            observationEnded.set(true)
                         })
                     }
                     Binding(session, runtime, executable, environment, componentVersion,
-                        sharedSocket?.let { "unix://$it" }, generation, terminal = terminal).also {
+                        sharedSocket?.let { "unix://$it" }, generation, terminal = terminal,
+                        observationEnded = observationEnded).also {
                         instance.binding = it
                         _bindingRevision.update { revision -> revision + 1 }
                     }
