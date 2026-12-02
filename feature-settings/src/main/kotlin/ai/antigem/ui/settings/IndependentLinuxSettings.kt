@@ -24,8 +24,10 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
-import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.components.BrandLogo
+import ai.antigem.ui.components.BrandMarkSpec
+import androidx.compose.ui.unit.dp
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.Arrangement
@@ -56,10 +58,11 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
     val canInstall = LinuxEnvironmentManager.canInstall()
     val scope = rememberCoroutineScope()
     var selected by remember {
-        mutableStateOf(RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context).id)
+        mutableStateOf(RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context))
             ?: LinuxTerminalRuntime.UBUNTU)
     }
     var page by remember { mutableStateOf<LinuxDetailPage?>(null) }
+    var chooseDistro by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxEnvironmentManager.EnvironmentReport>?>(null) }
     var diagnosticError by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
@@ -85,22 +88,6 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
         Text(stringResource(R.string.linux_independent_detail),
             style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!supported) DsHintBanner(text = stringResource(R.string.linux_independent_unavailable), tone = DsStatusTone.WARNING)
-        DsSettingsGroup(1, containerColor = cardBg) {
-            DsAnchoredChoiceRow(
-                title = stringResource(R.string.linux_settings_distribution),
-                selected = selected,
-                options = LinuxTerminalRuntime.entries.map { distro ->
-                    val state = states[distro]
-                    val label = when {
-                        state?.phase?.busy == true -> stringResource(R.string.linux_maintenance_working)
-                        LinuxEnvironmentManager.installed(context, distro) -> stringResource(R.string.linux_maintenance_installed)
-                        else -> stringResource(R.string.linux_maintenance_absent)
-                    }
-                    DsSegmentOption(distro, "${distro.title} · $label", enabled = !backupBusy)
-                },
-                onSelect = { selected = it; last = null; refresh++ }
-            )
-        }
         val inspected = report?.takeIf { it.first == selected }?.second
         diagnosticError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val status = inspected?.let { info ->
@@ -128,9 +115,33 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             else -> status
         }
         DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(title = selected.title, subtitle = statusLabel, icon = DsRoundedIcons.Runtime,
+            DsSettingsRow(title = selected.title, subtitle = statusLabel,
+                leading = { LinuxDistroLogo(selected) }, showChevron = true,
+                onClick = { if (!backupBusy) chooseDistro = true },
                 trailing = { DsIconButton(icon = DsRoundedIcons.Refresh,
                     label = stringResource(R.string.runtime_host_refresh), onClick = { refresh++ }) })
+        }
+        if (chooseDistro) DsBottomSheet(onDismiss = { chooseDistro = false }, skipPartiallyExpanded = true) {
+            DsSectionHeader(stringResource(R.string.linux_settings_distribution))
+            DsSettingsGroup(LinuxTerminalRuntime.entries.size, containerColor = cardBg) { index ->
+                val distro = LinuxTerminalRuntime.entries[index]
+                val state = states[distro]
+                val label = when {
+                    state?.phase?.busy == true -> stringResource(R.string.linux_maintenance_working)
+                    LinuxEnvironmentManager.installed(context, distro) -> stringResource(R.string.linux_maintenance_installed)
+                    else -> stringResource(R.string.linux_maintenance_absent)
+                }
+                DsSettingsRow(title = distro.title, subtitle = label,
+                    leading = { LinuxDistroLogo(distro) },
+                    trailing = {
+                        if (selected == distro) androidx.compose.material3.Icon(DsRoundedIcons.Check, contentDescription = null)
+                    }, enabled = !backupBusy, onClick = {
+                        chooseDistro = false
+                        selected = distro
+                        last = null
+                        refresh++
+                    })
+            }
         }
         inspected?.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val busy = selectedStatus?.phase?.busy == true || backupBusy
@@ -280,4 +291,17 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
         }
         }
     }
+}
+
+/** Theme-adaptive distribution marks, sourced from Simple Icons. */
+@Composable
+private fun LinuxDistroLogo(distro: LinuxTerminalRuntime) {
+    val slug = when (distro) {
+        LinuxTerminalRuntime.UBUNTU -> "ubuntu"
+        LinuxTerminalRuntime.DEBIAN -> "debian"
+        LinuxTerminalRuntime.ALPINE -> "alpinelinux"
+        LinuxTerminalRuntime.FEDORA -> "fedora"
+        LinuxTerminalRuntime.ROCKY -> "rockylinux"
+    }
+    BrandLogo(BrandMarkSpec("linux-$slug"), size = 24.dp)
 }
