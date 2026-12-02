@@ -61,6 +61,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.domain.model.AiModel
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.theme.*
@@ -83,6 +84,10 @@ import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsConfirmDialog
 
 enum class ScrollDirection { UP, DOWN }
+
+/** ACP/SIWC and Paseo own their controls; a new native chat defaults to AGY. */
+internal fun nativeChatAgent(agent: AgentKind?, acp: Boolean, paseo: Boolean): AgentKind? =
+    if (acp || paseo) null else agent ?: AgentKind.AGY
 
 
 
@@ -156,11 +161,12 @@ fun ChatScreen(
     val backendControls by viewModel.activeControls.collectAsStateWithLifecycle()
     val isSiwcChat = currentConv?.siwcAccountId != null
     val isAcpChat = isSiwcChat || currentConv?.acpProvider != null || backendControls?.conversationId?.let { it == currentConv?.id } == true
-    val isClaudeChat = !isAcpChat && !isPaseoChat && currentConv?.agent == ai.antigem.domain.model.AgentKind.CLAUDE
-    val isOpenCodeChat = !isAcpChat && !isPaseoChat && currentConv?.agent == ai.antigem.domain.model.AgentKind.OPENCODE
-    val isCodexChat = !isAcpChat && !isPaseoChat && currentConv?.agent == ai.antigem.domain.model.AgentKind.CODEX
+    val nativeAgent = nativeChatAgent(currentConv?.agent, isAcpChat, isPaseoChat)
+    val isClaudeChat = nativeAgent == AgentKind.CLAUDE
+    val isOpenCodeChat = nativeAgent == AgentKind.OPENCODE
+    val isCodexChat = nativeAgent == AgentKind.CODEX
     /** The chat on screen is Antigravity's (its hub, bridge banners and sign-in apply). */
-    val isAgyChat = !isAcpChat && !isPaseoChat && !isClaudeChat && !isOpenCodeChat && !isCodexChat
+    val isAgyChat = nativeAgent == AgentKind.AGY
     val openCodeBackend = viewModel.openCodeBackend
     val openCodePending = if (isOpenCodeChat) openCodeBackend.pendingPermissions.collectAsStateWithLifecycle().value else emptyList()
     val openCodeState by openCodeBackend.state.collectAsStateWithLifecycle()
