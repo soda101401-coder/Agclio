@@ -249,19 +249,54 @@ fn codex_metadata_target(target: &str) -> &'static str {
     }
 }
 
+// An unchanged managed import is already a repository release. Capture it by
+// identity rather than copying the same package into a second local-* release.
+fn retained_import(store: &Store, tool: &str, executable: &Path) -> Option<String> {
+    let entry = if tool == "codex" && executable.parent()?.file_name()? == "bin" {
+        PathBuf::from("bin/codex")
+    } else { PathBuf::from(tool) };
+    let package = executable.ancestors().nth(entry.components().count())?;
+    if package.file_name()? != "package" || package.join(&entry) != executable {
+        return None;
+    }
+    let version_dir = package.parent()?.parent()?;
+    let version = version_dir.file_name()?.to_str()?;
+    if !is_valid_segment(version) || version_dir.parent()?.file_name()? != tool
+        || !version_dir.parent()?.parent()?.ends_with(CLI_HOME) {
+        return None;
+    }
+    let component = store.root.join(tool).canonicalize().ok()?;
+    for target in fs::read_dir(&component).ok()?.flatten() {
+        if !target.file_type().is_ok_and(|kind| kind.is_dir()) { continue; }
+        let release = target.path().join(version);
+        if canonical_directory(&release).is_err()
+            || super::store::checked_marker(&release).is_err()
+            || require_executable(&release.join(&entry)).is_err() {
+            continue;
+        }
+        if identical_package(&release, package).unwrap_or(false) {
+            return Some(version.to_owned());
+        }
+    }
+    None
+}
+
 /// Capture executable content only. The repository lock and immutable release
 /// layout are shared with normal downloads; capture never changes selection.
 pub(super) fn capture_cli(store: &Store, tool: &str, request: CaptureRequest) -> io::Result<String> {
     let executable = request.source.canonicalize()?;
     let elf = super::extract::read_cli_elf(&executable)?;
     let target = elf.repository_target();
+    let work = ToolWorkspace::open_wait(store, tool)?;
+    if let Some(version) = retained_import(store, tool, &executable) {
+        return Ok(version);
+    }
     let source = if tool == "codex" {
         executable.parent().filter(|dir| dir.file_name().is_some_and(|name| name == "bin"))
             .and_then(Path::parent).ok_or_else(|| invalid("Expected standalone Codex package"))?.to_path_buf()
     } else {
         executable
     };
-    let work = ToolWorkspace::open_wait(store, tool)?;
     let stage = work.create_stage_dir()?;
     let package = stage.join("package");
     let result = (|| {
@@ -531,6 +566,33 @@ mod tests {
         elf[56..58].copy_from_slice(&1u16.to_le_bytes());
         elf[64..68].copy_from_slice(&1u32.to_le_bytes());
         elf
+    }
+
+    #[test]
+    fn capture_reuses_unchanged_managed_release_without_creating_local_copy() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let store = Store::new(temp.path().join("components"));
+        let release = store.root.join("opencode/linux-arm64/1.2.3");
+        fs::create_dir_all(&release)?;
+        fs::write(release.join("opencode"), static_arm64())?;
+        fs::set_permissions(release.join("opencode"), fs::Permissions::from_mode(0o700))?;
+        fs::write(release.join(SOURCE_MARKER), format!("{}\n", "a".repeat(64)))?;
+        let home = temp.path().join("home");
+        fs::create_dir(&home)?;
+        let imported = import_cli(&store, "opencode", ImportRequest {
+            home: home.clone(), target: "linux-arm64".into(), version: "1.2.3".into(),
+            entry: "opencode".into(), generation: "first".into(), termux: None,
+        })?;
+        let executable = home.join(imported.payload);
+        let capture = || CaptureRequest { source: executable.clone() };
+        assert_eq!(capture_cli(&store, "opencode", capture())?, "1.2.3");
+        assert_eq!(fs::read_dir(release.parent().unwrap())?.count(), 1);
+        let mut modified = static_arm64();
+        modified[119] = 1;
+        fs::write(&executable, modified)?;
+        assert!(capture_cli(&store, "opencode", capture())?.starts_with("local-"));
+        assert_eq!(fs::read(release.join("opencode"))?, static_arm64());
+        Ok(())
     }
 
     #[test]
