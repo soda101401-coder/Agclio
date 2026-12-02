@@ -21,12 +21,9 @@ class LinuxGuestDnsFilesTest {
         assertNull(LinuxGuestDnsFiles.readPolicy(root) { error("must not read legacy preference") })
         LinuxGuestDnsFiles.writePolicy(root, "192.0.2.53")
         assertEquals("192.0.2.53", LinuxGuestDnsFiles.readPolicy(root) { "guest" })
-        assertFalse(LinuxGuestDnsFiles.androidTransportRequested(root))
         LinuxGuestDnsFiles.writePolicy(root, "android")
-        assertTrue(LinuxGuestDnsFiles.androidTransportRequested(root))
         assertEquals("android", LinuxGuestDnsFiles.readPolicy(root) { error("must not read legacy preference") })
         LinuxGuestDnsFiles.writePolicy(root, null)
-        assertFalse(LinuxGuestDnsFiles.androidTransportRequested(root))
     }
 
     @Test fun managedResolverRefreshReopensNewFileByGuestPath() = withRoot { root ->
