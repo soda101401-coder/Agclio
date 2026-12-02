@@ -470,6 +470,24 @@ object LocalServerManager {
             version?.takeIf { isCurrentRustHost(session) }
         }
 
+    /** Resolve quick permission options on the existing host; never launch or restart a service for UI controls. */
+    suspend fun permissionShortcuts(source: String, ids: List<String>): List<Pair<String, String>> =
+        withContext(Dispatchers.IO) {
+            if (ids.isEmpty()) return@withContext emptyList()
+            val host = rustHost?.takeIf(::isCurrentRustHost) ?: return@withContext emptyList()
+            val response = host.call("/api/local/permissions/shortcuts",
+                JSONObject().put("source", source).put("ids", org.json.JSONArray(ids)),
+                timeoutSeconds = 3)
+            val rows = response.optJSONArray("shortcuts") ?: return@withContext emptyList()
+            if (!isCurrentRustHost(host)) return@withContext emptyList()
+            (0 until rows.length()).mapNotNull { index ->
+                val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                val id = row.optString("id")
+                val kind = row.optString("kind")
+                (id to kind).takeIf { id in ids && kind.isNotBlank() }
+            }
+        }
+
     /** Query only the existing authenticated host. Do not invoke ensureRustHost,
      * acquire the launch lock, or touch native session streams. */
     suspend fun nativeServiceInventory(): NativeServiceInventory = withContext(Dispatchers.IO) {

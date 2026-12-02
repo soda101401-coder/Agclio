@@ -762,6 +762,7 @@ internal fun ChatComposerArea(
                     val tierOptions: List<ComposerTierOption>
                     val permissionOptions: List<ComposerPermissionOption>
                     var permissionTitle: String? = null
+                    var permissionSource: String? = null
                     var additionalOptions: List<ComposerOptionGroup> = emptyList()
 
                     when {
@@ -779,6 +780,7 @@ internal fun ChatComposerArea(
                         }
                         hasBackendControls && activeControls != null -> {
                             val controls = activeControls
+                            permissionSource = currentConv?.acpProvider?.let { "acp:$it" }
                             // ACP reports account quota groups, not a native ModelQuota per model.
                             // Retain the server group names rather than guessing which group a model belongs to.
                             quotaWindows = emptyList()
@@ -824,6 +826,8 @@ internal fun ChatComposerArea(
                                 val category = opt.category.orEmpty().lowercase()
                                 val id = opt.id.lowercase()
                                 opt != effortControl && !id.contains("permission") && !id.contains("approval") &&
+                                    // Mixed ACP execution/permission modes are handled by the Rust shortcut catalog.
+                                    opt.choices.none { it.id in setOf("accept-edits", "acceptEdits", "agent-full-access", "auto", "dontAsk") } &&
                                     (category == "mode" || opt.choices.any { it.id.equals("plan", true) || it.id.endsWith("-plan", true) })
                             }
                             workModes = workMode?.choices?.map { choice ->
@@ -912,6 +916,7 @@ internal fun ChatComposerArea(
                                     claudeBackend.setEffort(level)
                                 }
                             } else emptyList()
+                            permissionSource = "claude"
                             permissionOptions = ai.antigem.data.agent.claude.ClaudeChatBackend.PERMISSION_MODES
                                 .filter { (value, _) -> value != "auto" || (!custom && info?.supportsAutoMode == true) }
                                 .map { (value, _) ->
@@ -948,6 +953,7 @@ internal fun ChatComposerArea(
                                     viewModel.paseoBackend.selectPaseoThinking(option.id)
                                 }
                             }
+                            permissionSource = provider?.id?.let { "paseo:$it" }
                             permissionOptions = provider?.modes.orEmpty().map { option ->
                                 ComposerPermissionOption(option.id, option.label, option.id == modeId) {
                                     viewModel.paseoBackend.selectPaseoMode(option.id)
@@ -1014,16 +1020,11 @@ internal fun ChatComposerArea(
                                 nativePolicy = codexBackend.nativePolicy().getOrNull()
                             }
                             val profiles = nativePolicy?.profiles
+                            permissionSource = if (profiles != null) "codex-native" else "codex-legacy"
                             permissionOptions = if (profiles != null) {
                                 profiles.filter { it.allowed }.map { profile ->
-                                    val label = when (profile.id.removePrefix(":").lowercase()) {
-                                        "read-only" -> "只读"
-                                        "default", "workspace-write" -> "默认"
-                                        "full-access", "danger-full-access" -> "全访问"
-                                        else -> profile.id
-                                    }
                                     ComposerPermissionOption(
-                                        id = profile.id, label = label,
+                                        id = profile.id, label = profile.id,
                                         selected = nativeMode == profile.id && !nativeNeedsReview,
                                         onSelect = {
                                             policyScope.launch {
@@ -1050,14 +1051,7 @@ internal fun ChatComposerArea(
                                         (allowedApproval == null || allowedApproval.contains("\"${prefs.approvalPolicy(m)}\"")) &&
                                         (allowedSandbox == null || allowedSandbox.contains("\"${prefs.sandboxMode(m)}\""))
                                 }.map { m ->
-                                    val label = when (m) {
-                                        prefs.MODE_READ_ONLY -> "只读"
-                                        prefs.MODE_ASK -> "手动"
-                                        prefs.MODE_AUTO -> "默认"
-                                        prefs.MODE_FULL -> "完全授权"
-                                        else -> m
-                                    }
-                                    ComposerPermissionOption(m, label, m == mode) { codexBackend.setPermissionMode(m) }
+                                    ComposerPermissionOption(m, m, m == mode) { codexBackend.setPermissionMode(m) }
                                 }
                             } else emptyList()
                         }
@@ -1092,14 +1086,15 @@ internal fun ChatComposerArea(
                                     onSelect = { openCodeBackend.setVariant(v) }
                                 )
                             }
+                            permissionSource = "opencode"
                             permissionOptions = listOf(
-                                ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_ASK to "手动确认",
-                                ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_DEFAULT to "默认权限",
-                                ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_AUTO to "自动执行"
-                            ).map { (m, label) ->
+                                ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_ASK,
+                                ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_DEFAULT,
+                                ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_AUTO
+                            ).map { m ->
                                 ComposerPermissionOption(
                                     id = m,
-                                    label = label,
+                                    label = m,
                                     selected = m == mode,
                                     onSelect = { openCodeBackend.setPermissionMode(m) }
                                 )
@@ -1186,10 +1181,11 @@ internal fun ChatComposerArea(
                             val ask = "AGENT_SETTING_POLICY_ASK"
                             val allow = "AGENT_SETTING_POLICY_ALLOW"
                             val inherited = project?.isInheritingGlobal == true
+                            permissionSource = "agy-hub"
                             val presets = listOf(
-                                Triple("默认", off, ask),
-                                Triple("全机", off, allow),
-                                Triple("Turbo", eager, allow)
+                                Triple("manual", off, ask),
+                                Triple("wide", off, allow),
+                                Triple("auto", eager, allow)
                             )
                             val customPreset = !inherited && presets.none { (_, auto, file) -> command == auto && fileAccess == file }
                             permissionTitle = if (project != null) {
@@ -1199,7 +1195,7 @@ internal fun ChatComposerArea(
                             }
                             permissionOptions = if (global == null) emptyList() else buildList {
                                 project?.let { p ->
-                                    add(ComposerPermissionOption("inherit", "继承", inherited) { manager.setProjectInheritGlobal(p) })
+                                    add(ComposerPermissionOption("inherit", "inherit", inherited) { manager.setProjectInheritGlobal(p) })
                                 }
                                 presets.forEach { (label, auto, file) ->
                                     add(ComposerPermissionOption(label, label, !inherited && command == auto && fileAccess == file) {
@@ -1272,6 +1268,11 @@ internal fun ChatComposerArea(
                         })
                     }
 
+                    val shortcutOptions = rememberRustPermissionShortcuts(
+                        source = permissionSource,
+                        conversationId = currentConv?.id,
+                        nativeOptions = permissionOptions,
+                    )
                     ComposerModelCardPopover(
                         currentModel = currentModel,
                         composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
@@ -1283,7 +1284,7 @@ internal fun ChatComposerArea(
                         executionModes = executionModes,
                         workModes = if (isPaseoChat || isSiwc) emptyList() else workModes,
                         tierOptions = tierOptions,
-                        permissionOptions = permissionOptions,
+                        permissionOptions = shortcutOptions,
                         permissionTitle = permissionTitle,
                         additionalOptions = additionalOptions,
                         onOpenFullPicker = { callbacks.onOpenModelSelector() },

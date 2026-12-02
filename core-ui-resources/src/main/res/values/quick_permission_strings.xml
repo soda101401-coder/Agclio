@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quick_permission_read_only">Read</string>
+    <string name="quick_permission_manual">Ask</string>
+    <string name="quick_permission_auto">Auto</string>
+    <string name="quick_permission_edit">Edit</string>
+    <string name="quick_permission_smart">Smart</string>
+    <string name="quick_permission_full_access">Access</string>
+    <string name="quick_permission_full_authority">Full</string>
+    <string name="quick_permission_default">Default</string>
+    <string name="quick_permission_inherit">Inherit</string>
+    <string name="quick_permission_plan">Plan</string>
+    <string name="quick_permission_build">Build</string>
+</resources>
