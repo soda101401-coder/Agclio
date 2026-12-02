@@ -208,3 +208,79 @@ async fn bind(State(host): State<Host>, Json(plan): Json<Bind>) -> impl IntoResp
 async fn stop(State(host): State<Host>, Json(request): Json<Stop>) -> impl IntoResponse {
     result(tokio::spawn(async move { host.stop(request).await }).await.map_err(io::Error::other).and_then(|value| value))
 }
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+
+    fn test_host(root: &std::path::Path) -> Host {
+        let (_, shutdown) = watch::channel(false);
+        Host::new(root.join("runtime-core"), ConfigState::local(root.to_owned()),
+            OpenCodeProxy::published(root.join("endpoint.json")).unwrap(), shutdown)
+    }
+
+    fn insert_running(host: &Host, runtime: &str, generation: &str)
+        -> (watch::Receiver<bool>, watch::Sender<Option<Result<(), String>>>) {
+        let (stop, stopping) = watch::channel(false);
+        let (done, completion) = watch::channel(None);
+        let running = Running { generation: generation.into(), version: "test".into(), stop, done: completion };
+        host.instances.lock().unwrap().insert(runtime.into(), Arc::new(AsyncMutex::new(Some(running))));
+        (stopping, done)
+    }
+
+    #[tokio::test]
+    async fn stale_stop_does_not_stop_replacement_or_another_environment() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = test_host(temp.path());
+        let (mut current_stop, current_done) = insert_running(&host, "app:termux", "new");
+        let (other_stop, _other_done) = insert_running(&host, "app:linux:ubuntu", "other");
+        host.stop(Stop { runtime_id: "app:termux".into(), generation: "old".into() }).await.unwrap();
+        assert!(!*current_stop.borrow());
+        assert!(!*other_stop.borrow());
+
+        let stop_host = host.clone();
+        let stop_task = tokio::spawn(async move {
+            stop_host.stop(Stop { runtime_id: "app:termux".into(), generation: "new".into() }).await
+        });
+        tokio::time::timeout(Duration::from_secs(5), current_stop.wait_for(|stopping| *stopping))
+            .await.unwrap().unwrap();
+        assert!(!stop_task.is_finished());
+        assert!(!*other_stop.borrow());
+        current_done.send_replace(Some(Ok(())));
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), stop_task)
+            .await.unwrap().unwrap().unwrap()["success"], true);
+
+        let (current, other) = {
+            let slots = host.instances.lock().unwrap();
+            (slots["app:termux"].clone(), slots["app:linux:ubuntu"].clone())
+        };
+        assert!(current.lock().await.is_none());
+        assert_eq!(other.lock().await.as_ref().unwrap().generation, "other");
+    }
+
+    #[tokio::test]
+    async fn failed_cleanup_is_not_reported_as_success_or_forgotten() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = test_host(temp.path());
+        let (_stop, done) = insert_running(&host, "app:termux", "current");
+        done.send_replace(Some(Err("cleanup not confirmed".into())));
+        let error = tokio::time::timeout(Duration::from_secs(5),
+            host.stop(Stop { runtime_id: "app:termux".into(), generation: "current".into() }))
+            .await.unwrap().unwrap_err();
+        assert_eq!(error.to_string(), "cleanup not confirmed");
+        let slot = host.instances.lock().unwrap()["app:termux"].clone();
+        assert_eq!(slot.lock().await.as_ref().unwrap().generation, "current");
+    }
+
+    #[tokio::test]
+    async fn lost_cleanup_supervisor_is_not_reported_as_success() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = test_host(temp.path());
+        let (_stop, done) = insert_running(&host, "app:termux", "current");
+        drop(done);
+        let error = tokio::time::timeout(Duration::from_secs(5),
+            host.stop(Stop { runtime_id: "app:termux".into(), generation: "current".into() }))
+            .await.unwrap().unwrap_err();
+        assert_eq!(error.to_string(), "OpenCode cleanup task ended");
+    }
+}
