@@ -549,7 +549,12 @@ pub(super) fn require_codex_package(root: &Path, expected_version: Option<&str>,
         #[serde(alias = "Entrypoint")]
         entrypoint: String,
     }
-    let raw = fs::read(root.join("codex-package.json"))?;
+    let manifest = root.join("codex-package.json");
+    let info = fs::symlink_metadata(&manifest)?;
+    if !info.is_file() || !(1..=64 * 1024).contains(&info.len()) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid Codex standalone package metadata"));
+    }
+    let raw = fs::read(manifest)?;
     let metadata: CodexMeta = serde_json::from_slice(&raw)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
     if !is_valid_segment(&metadata.version)
@@ -560,7 +565,11 @@ pub(super) fn require_codex_package(root: &Path, expected_version: Option<&str>,
         return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid Codex standalone package metadata"));
     }
     for entry in ["bin/codex", "codex-path/rg", "codex-resources/bwrap"] {
-        require_executable(&root.join(entry))?;
+        let path = root.join(entry);
+        require_executable(&path)?;
+        if fs::metadata(&path)?.len() == 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "empty Codex package resource"));
+        }
     }
     Ok(())
 }
