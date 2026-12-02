@@ -9,6 +9,7 @@ import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
 import ai.antigem.data.local.AppRuntimeProcesses
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeLaunchRequest
 import ai.antigem.data.local.RuntimeExecutionHandle
 import kotlinx.coroutines.CoroutineScope
@@ -53,70 +54,65 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         startIfMissing: Boolean = true
     ): Connection {
         if (config.mode == PaseoConnectionMode.MANUAL) return manualConnection(config)
-        if (!startIfMissing) {
-            val daemon = discoverRunningDaemon() ?: error("未发现运行中的本机 Paseo Daemon。")
-            return connectionFor(daemon)
-        }
+        val target = RuntimeEnvironments.current(context)
         return startupMutex.withLock {
-            val daemon = discoverRunningDaemon() ?: if (guestService.pinned) {
-                val guest = guestService.pinnedLocation() ?: error("Paseo 原有 Linux 环境不可用，请恢复该环境。")
+            val existing = discoverRunningDaemon(target)
+            val daemon = existing ?: if (!startIfMissing) {
+                error("当前运行环境未发现 Paseo Daemon。")
+            } else if (target.id == "app:termux") {
+                startOfficialInstallation(findConfiguredHome() ?: defaultHome)
+            } else {
+                val guest = guestService.locationFor(target) ?: error("当前运行环境不支持本机 Paseo。")
                 startGuestInstallation(guest)
-            } else startOfficialInstallation(findConfiguredHome() ?: defaultHome)
+            }
             connectionFor(daemon)
         }
     }
 
     suspend fun installationStatus(): PaseoLocalServiceStatus = withContext(Dispatchers.IO) {
-        if (guestService.pinned) {
-            val guest = guestService.pinnedLocation()
+        val target = RuntimeEnvironments.current(context)
+        if (target.id != "app:termux") {
+            val guest = guestService.locationFor(target)
             return@withContext PaseoLocalServiceStatus(version = guest?.let { guestService.release(it)?.version },
                 prerequisitesReady = guest?.let(guestService::prerequisitesReady) == true)
         }
         val version = PaseoManagedInstallation.resolve(managedRoot)?.version
-        val prerequisites = PaseoManagedInstallation.prerequisitesReady(runtime)
-        val legacy = version == null && findPaseoCli() != null
-        val guest = guestInstallTarget(PaseoManagedInstallation.hasSelection(managedRoot) || version != null || legacy)
-        PaseoLocalServiceStatus(version = version, legacyInstalled = legacy,
-            prerequisitesReady = if (guest != null) guestService.prerequisitesReady(guest) else prerequisites)
+        PaseoLocalServiceStatus(version = version, legacyInstalled = version == null && findPaseoCli() != null,
+            prerequisitesReady = PaseoManagedInstallation.prerequisitesReady(runtime))
     }
 
-    fun installedVersions(): List<String> =
-        if (guestService.pinned) guestService.pinnedLocation()?.let {
-            PaseoManagedInstallation.installedVersions(it.directory)
-        }.orEmpty() else PaseoManagedInstallation.installedVersions(managedRoot)
+    fun installedVersions(): List<String> {
+        val target = RuntimeEnvironments.current(context)
+        return if (target.id == "app:termux") PaseoManagedInstallation.installedVersions(managedRoot)
+        else guestService.locationFor(target)?.let { PaseoManagedInstallation.installedVersions(it.directory) }.orEmpty()
+    }
 
     suspend fun installManaged(origin: ai.antigem.data.local.RuntimeEnvironmentIdentity, requestedVersion: String, onOutput: (String) -> Unit) = withContext(Dispatchers.IO) {
         startupMutex.withLock {
-            check(RuntimeEnvironments.current(context).identity == origin) { "Runtime changed; reopen Paseo settings." }
-            check(discoverRunningDaemon() == null) { "Stop the local Paseo daemon before changing its installation." }
-            val guest = if (guestService.pinned) {
-                guestService.pinnedLocation() ?: error("Paseo 原有 Linux 环境不可用，请恢复该环境。")
-            } else guestInstallTarget(PaseoManagedInstallation.hasSelection(managedRoot) || findPaseoCli() != null)
-            if (guest != null) {
+            val target = RuntimeEnvironments.byId(context, origin.id)
+            check(target != null && target.identity == origin && target.isInstalled) { "目标运行环境不可用。" }
+            check(discoverRunningDaemon(target) == null) { "请先停止目标环境的 Paseo Daemon。" }
+            if (target.id != "app:termux") {
+                val guest = guestService.locationFor(target) ?: error("目标运行环境不支持本机 Paseo。")
                 guestService.install(guest, requestedVersion, onOutput)
                 return@withLock
             }
             val dataHome = findConfiguredHome() ?: managedHome
             PaseoManagedInstallation.install(
-                context, runtime, managedRoot, managedRoot.absolutePath, dataHome.absolutePath,
+                context, target, managedRoot, managedRoot.absolutePath, dataHome.absolutePath,
                 context.cacheDir.canonicalFile, context.cacheDir.canonicalPath, requestedVersion, onOutput,
             )
         }
     }
 
-    // Preserve existing host installations and their data; a new installation
-    // may instead use the explicitly selected independent Linux environment.
-    private fun guestInstallTarget(hasHostInstallation: Boolean): PaseoGuestService.Location? =
-        if (hasHostInstallation || findConfiguredHome() != null) null else guestService.selectedLocation()
+    /** Existing clients keep their connection; a new connection uses its selected environment. */
+    fun hasRunningDaemon(): Boolean = discoverRunningDaemon(RuntimeEnvironments.current(context)) != null
 
-    /** On-demand startup may attach to an existing service, but never launch it passively. */
-    fun hasRunningDaemon(): Boolean = discoverRunningDaemon() != null
+    private fun discoverRunningDaemon(target: RuntimeEnvironment): RunningDaemon? =
+        if (target.id == "app:termux") discoverTermuxDaemon()
+        else guestService.locationFor(target)?.let(::discoverGuestDaemon)
 
-    private fun discoverRunningDaemon(expectedHome: File? = null): RunningDaemon? {
-        if (guestService.pinned) {
-            val guest = guestService.pinnedLocation() ?: return null
-            return discoverGuestDaemon(guest)
-        }
+    private fun discoverTermuxDaemon(expectedHome: File? = null): RunningDaemon? {
         val found = mutableListOf<RunningDaemon>()
         val seenHomes = mutableSetOf<String>()
 
@@ -401,7 +397,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
             handle.process.outputStream.close()
             val startupLog = capturePaseoStartupOutput(context, handle, "host", outputScope)
             repeat(180) {
-                discoverRunningDaemon(paseoHome)?.let {
+                discoverTermuxDaemon(paseoHome)?.let {
                     if (File(paseoHome, "local-credential").isFile && handle.process.isAlive) {
                         started = true
                         Log.i("PaseoStartup", "Owned daemon ready in ${SystemClock.elapsedRealtime() - startedAt} ms")

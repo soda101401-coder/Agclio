@@ -24,14 +24,8 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardOpenOption.CREATE_NEW
 
-/**
- * The selected service environment is pinned on installation, independent of
- * later Agent runtime selections. Android and Linux native npm trees must
- * never be reused across ABI boundaries.
- */
+/** Each service installation belongs to its own Linux environment. */
 internal class PaseoGuestService(private val context: Context) {
-    private val preferences = context.getSharedPreferences("paseo_service_runtime", Context.MODE_PRIVATE)
-
     data class Location(val distro: LinuxTerminalRuntime, val directory: File, val guestRoot: String) {
         val home: File get() = File(directory, "state")
         val guestHome: String get() = "$guestRoot/state"
@@ -39,12 +33,8 @@ internal class PaseoGuestService(private val context: Context) {
             RuntimeEnvironments.independentLinux(context, distro, LinuxExecutorPreference.AUTO)
     }
 
-    val pinned: Boolean get() = preferences.contains("linux")
-    fun pinnedLocation(): Location? =
-        preferences.getString("linux", null)?.let(RuntimeEnvironments::independentDistro)?.let(::location)
-
-    fun selectedLocation(): Location? =
-        RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context))?.let(::location)
+    fun locationFor(runtime: RuntimeEnvironment): Location? =
+        RuntimeEnvironments.independentDistro(runtime)?.let(::location)
 
     private fun location(distro: LinuxTerminalRuntime): Location? {
         if (distro.libc != RuntimeLibc.GLIBC) return null
@@ -87,9 +77,6 @@ internal class PaseoGuestService(private val context: Context) {
             location.guestRoot, location.guestHome,
             location.directory, location.guestRoot, requestedVersion, onOutput,
         )
-        check(preferences.edit().putString("linux", RuntimeEnvironments.independentSelection(location.distro)).commit()) {
-            "Unable to save the Paseo service environment."
-        }
         }
     }
 
