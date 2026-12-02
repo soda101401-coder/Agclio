@@ -1347,12 +1347,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private fun checkpointKey(conversation: Conversation, message: ChatMessage): String? =
         if (conversation.acpProvider != null) message.checkpointKey else backendOf(conversation.agent).checkpointKey(message)
 
-    private fun checkpointStorage(conversation: Conversation): String? {
-        if (conversation.siwcAccountId != null || conversation.isCloud || conversation.paseo) return null
-        val checkpoints = ai.antigem.data.checkpoint.ProjectCheckpoints
-        if (AuthPreferences.isRemoteEndpoint()) return checkpoints.storageScope()
+    /** Existing local owner only: a missing binding must not be displayed as the default runtime. */
+    internal fun workspaceRuntimeId(conversation: Conversation): String? {
+        if (conversation.siwcAccountId != null || conversation.isCloud || conversation.paseo ||
+            AuthPreferences.isRemoteEndpoint()) return null
         val app = getApplication<Application>()
-        val runtimeId = when {
+        return when {
             conversation.acpProvider != null -> acpBackend.sessions.value[conversation.id]?.let {
                 it.transcript.runtimeId ?: RuntimeEnvironments.appRuntime(app).id
             }
@@ -1362,7 +1362,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(app, conversation.id)
             }.getOrNull()
             else -> agyBackend.nativeRuntimeId(conversation.id)
-        } ?: return null
+        }?.takeIf { it.isNotBlank() }
+    }
+
+    private fun checkpointStorage(conversation: Conversation): String? {
+        if (conversation.siwcAccountId != null || conversation.isCloud || conversation.paseo) return null
+        val checkpoints = ai.antigem.data.checkpoint.ProjectCheckpoints
+        if (AuthPreferences.isRemoteEndpoint()) return checkpoints.storageScope()
+        val runtimeId = workspaceRuntimeId(conversation) ?: return null
         return checkpoints.storageScope(runtimeId).takeIf {
             ai.antigem.data.local.RustPublicServices.isPersistenceScopeCurrent(it)
         }
