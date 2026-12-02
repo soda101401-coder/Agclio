@@ -1040,87 +1040,88 @@ object LinuxEnvironmentManager {
             !LinuxGuestDns.requiresAndroidHttps(context, distro)) null else try {
             if (RuntimeHostService.isRuntimeProcess(context))
                 LinuxGuestDns.prepareLaunchProxy(context, distro)
-            else RuntimeHostClient.dnsCall(context, distro, "prepare-launch").getString("https_proxy")
+            else RuntimeHostClient.termuxHttpsProxy(context)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             android.util.Log.w("LinuxEnvironmentManager", "Guest network integration unavailable: " + failure.javaClass.simpleName)
             null
         }
-        return LinuxPreparationGate.withLock(context, distro) {
-            val root = rootfs(context, distro)
-            val workspace = request.workspace?.canonicalFile?.also {
-                require(it.parentFile != null && it.isDirectory && it.canExecute() &&
-                    ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
-            }?.path.orEmpty()
-            val projects = sharedProjects(context)
-            val guestEnv = buildMap {
-                putAll(systemProxy)
-                putAll(LinuxHttpsProxy.environment(httpsProxy, request.environment))
-                try {
-                    putAll(LinuxGuestCertificates.launchEnvironment(root, request.environment))
-                } catch (failure: Exception) {
-                    android.util.Log.w("LinuxEnvironmentManager", "Guest CA fallback unavailable: " + failure.javaClass.simpleName)
-                }
-                put("HOME", "/root")
-                put("PATH", tools.path(GUEST_PATH))
-                put("TERM", "xterm-256color")
-                put("TMPDIR", "/tmp")
-                tools.guestRoot(SharedTool.JAVA).takeIf(String::isNotEmpty)?.let { put("JAVA_HOME", it) }
-                tools.guestRoot(SharedTool.GIT).takeIf(String::isNotEmpty)?.let {
-                    put("GIT_EXEC_PATH", "$it/libexec/git-core")
-                    put("GIT_TEMPLATE_DIR", "$it/share/git-core/templates")
-                    put("GIT_SSL_CAINFO", "$it/ssl/cacert.pem")
-                }
-                tools.sdk?.let { sdk ->
-                    put("ANDROID_HOME", sdk.guestRoot)
-                    put("ANDROID_SDK_ROOT", sdk.guestRoot)
-                    sdk.guestNdkBuild?.let { put("ANDROID_NDK_HOME", it) }
-                }
-            }
-            // Use the same guest identity for both executors. IndependentLinux exposes
-            // /root as its HOME; explicit per-launch overrides still take precedence.
-            val identity = LinuxSystemBindings.guestIdentity(root, guestEnv + request.environment)
-            val browserDirectory = try {
-                val home = checkNotNull(LinuxRootfsIdentity.resolve(root, "/root"))
-                val guestDirectory = File(home, LinuxBrowserBridge.GUEST_DIR.substringAfterLast('/'))
-                if (Files.notExists(guestDirectory.toPath(), NOFOLLOW_LINKS)) guestDirectory.mkdir()
-                check(Files.isDirectory(guestDirectory.toPath(), NOFOLLOW_LINKS))
-                LinuxBrowserBridge.directory(context, distro)
+        // The launch reads environment-owned paths and immutable component snapshots.
+        // Small browser/proc compatibility files are published atomically. Do not
+        // queue a normal launch behind a package install or executor diagnostic.
+        val root = rootfs(context, distro)
+        val workspace = request.workspace?.canonicalFile?.also {
+            require(it.parentFile != null && it.isDirectory && it.canExecute() &&
+                ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
+        }?.path.orEmpty()
+        val projects = sharedProjects(context)
+        val guestEnv = buildMap {
+            putAll(systemProxy)
+            putAll(LinuxHttpsProxy.environment(httpsProxy, request.environment))
+            try {
+                putAll(LinuxGuestCertificates.launchEnvironment(root, request.environment))
             } catch (failure: Exception) {
-                android.util.Log.w("LinuxEnvironmentManager", "Linux browser opener unavailable", failure)
-                null
+                android.util.Log.w("LinuxEnvironmentManager", "Guest CA fallback unavailable: " + failure.javaClass.simpleName)
             }
-            val finalIdentity = if (browserDirectory == null) identity else identity + mapOf(
-                "PATH" to (LinuxBrowserBridge.GUEST_DIR + ":" + identity.getValue("PATH")),
-                "BROWSER" to (identity["BROWSER"] ?: LinuxBrowserBridge.GUEST_DIR + "/open-url")
-            )
-            val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
-            if (mode == LinuxExecutorMode.PROOT_NORMAL || mode == LinuxExecutorMode.PROOT_COMPATIBLE) {
-                return@withLock prootPlan(context, root, request.argv, workspace, projects, guestCwd,
-                    finalIdentity, mode == LinuxExecutorMode.PROOT_COMPATIBLE, distro.libc,
-                    browserDirectory = browserDirectory)
+            put("HOME", "/root")
+            put("PATH", tools.path(GUEST_PATH))
+            put("TERM", "xterm-256color")
+            put("TMPDIR", "/tmp")
+            tools.guestRoot(SharedTool.JAVA).takeIf(String::isNotEmpty)?.let { put("JAVA_HOME", it) }
+            tools.guestRoot(SharedTool.GIT).takeIf(String::isNotEmpty)?.let {
+                put("GIT_EXEC_PATH", "$it/libexec/git-core")
+                put("GIT_TEMPLATE_DIR", "$it/share/git-core/templates")
+                put("GIT_SSL_CAINFO", "$it/ssl/cacert.pem")
             }
-            val crest = distro.crestExecutable(context)
-            fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
-                val args = buildList {
-                    add(crest.absolutePath)
-                    if (mode == LinuxExecutorMode.CREST_FILE_BACKED) add("--file-backed")
-                    addAll(listOf("--work-dir", cwd))
-                    environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
-                    addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
-                    if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
-                    browserDirectory?.let { addAll(listOf("--bind", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
-                    (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
-                    add(root.absolutePath)
-                    addAll(argv)
-                }
-                val hostEnvironment = AndroidHostRuntime.environment(context) +
-                    ("TMPDIR" to LinuxSystemBindings.executorScratch(context.cacheDir, distro.container).absolutePath)
-                return LocalPtyLaunch(crest.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),
-                    hostEnvironment.map { "${it.key}=${it.value}" }.toTypedArray())
+            tools.sdk?.let { sdk ->
+                put("ANDROID_HOME", sdk.guestRoot)
+                put("ANDROID_SDK_ROOT", sdk.guestRoot)
+                sdk.guestNdkBuild?.let { put("ANDROID_NDK_HOME", it) }
             }
-            crestPlan(guestArgv(request.argv), finalIdentity, guestCwd, workspace)
         }
+        // Use the same guest identity for both executors. IndependentLinux exposes
+        // /root as its HOME; explicit per-launch overrides still take precedence.
+        val identity = LinuxSystemBindings.guestIdentity(root, guestEnv + request.environment)
+        val browserDirectory = try {
+            val home = checkNotNull(LinuxRootfsIdentity.resolve(root, "/root"))
+            val guestDirectory = File(home, LinuxBrowserBridge.GUEST_DIR.substringAfterLast('/'))
+            if (Files.notExists(guestDirectory.toPath(), NOFOLLOW_LINKS)) guestDirectory.mkdir()
+            check(Files.isDirectory(guestDirectory.toPath(), NOFOLLOW_LINKS))
+            LinuxBrowserBridge.directory(context, distro)
+        } catch (failure: Exception) {
+            android.util.Log.w("LinuxEnvironmentManager", "Linux browser opener unavailable", failure)
+            null
+        }
+        val finalIdentity = if (browserDirectory == null) identity else identity + mapOf(
+            "PATH" to (LinuxBrowserBridge.GUEST_DIR + ":" + identity.getValue("PATH")),
+            "BROWSER" to (identity["BROWSER"] ?: LinuxBrowserBridge.GUEST_DIR + "/open-url")
+        )
+        val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
+        if (mode == LinuxExecutorMode.PROOT_NORMAL || mode == LinuxExecutorMode.PROOT_COMPATIBLE) {
+            return prootPlan(context, root, request.argv, workspace, projects, guestCwd,
+                finalIdentity, mode == LinuxExecutorMode.PROOT_COMPATIBLE, distro.libc,
+                browserDirectory = browserDirectory)
+        }
+        val crest = distro.crestExecutable(context)
+        fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
+            val args = buildList {
+                add(crest.absolutePath)
+                if (mode == LinuxExecutorMode.CREST_FILE_BACKED) add("--file-backed")
+                addAll(listOf("--work-dir", cwd))
+                environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
+                addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
+                if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
+                browserDirectory?.let { addAll(listOf("--bind", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
+                (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
+                add(root.absolutePath)
+                addAll(argv)
+            }
+            val hostEnvironment = AndroidHostRuntime.environment(context) +
+                ("TMPDIR" to LinuxSystemBindings.executorScratch(context.cacheDir, distro.container).absolutePath)
+            return LocalPtyLaunch(crest.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),
+                hostEnvironment.map { "${it.key}=${it.value}" }.toTypedArray())
+        }
+        return crestPlan(guestArgv(request.argv), finalIdentity, guestCwd, workspace)
     }
 }
