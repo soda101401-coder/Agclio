@@ -72,6 +72,20 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun switchesHideLiveThoughtAndOutputButKeepActiveToolAndFinalText() {
+        val thought = ChatFeedItem.AssistantThinking("reply", "thought", null, true)
+        val running = tool(0, status = "RUNNING")
+        val intermediate = ChatFeedItem.AssistantBlock("reply", 1, MarkdownBlock.Paragraph("Checking"), false, false, true)
+        val final = ChatFeedItem.AssistantBlock("reply", 2, MarkdownBlock.Paragraph("Done"), false, true)
+        val policy = ChatDisplayPolicy.forMode(ChatDisplayMode.DETAILED).copy(
+            showThinking = false, showToolResults = false, showIntermediateText = false)
+        val result = display(listOf(thought, running, intermediate, final), ChatDisplayMode.DETAILED, true, policy = policy)
+        assertEquals(2, result.size)
+        assertEquals("", ((result.first() as ChatFeedItem.AssistantBlock).block as MarkdownBlock.AgentTool).toolCall.output)
+        assertEquals(final, result.last())
+    }
+
+    @Test
     fun structuredFailedNoticeDoesNotLoseItsStatus() {
         val message = ChatMessage(id = "reply", conversationId = "conversation", role = MessageRole.ASSISTANT,
             content = "", structuredBlocks = listOf(StructuredBlock.SystemNotice(

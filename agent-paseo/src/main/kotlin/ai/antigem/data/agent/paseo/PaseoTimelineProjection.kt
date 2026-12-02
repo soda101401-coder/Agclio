@@ -8,6 +8,7 @@ import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
+import ai.antigem.domain.model.toSemanticCategory
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -28,6 +29,41 @@ internal fun projectPaseoRow(
         messages += ChatMessage(id = block.id, conversationId = conversationId,
             role = MessageRole.ASSISTANT, content = text, createdAt = time, structuredBlocks = listOf(block))
     }
+    // Simple native events retain their chronology within the same message; special
+    // notice/plan records keep their existing independent identity.
+    fun lastSimple() = messages.lastOrNull()?.takeIf { message ->
+        message.role == MessageRole.ASSISTANT && message.structuredBlocks.all {
+            it is StructuredBlock.Text || it is StructuredBlock.Thinking || it is StructuredBlock.ToolExecution
+        }
+    }
+    fun toolBlock(tool: ToolCall, sequence: Int) = StructuredBlock.ToolExecution(
+        id = "paseo:tool:${tool.id}", sequence = sequence, timestampMs = time,
+        nativeEventId = tool.id, status = ExecutionState.fromLegacyStatus(tool.status),
+        toolCallId = tool.id, toolCall = tool, argumentsRaw = tool.inputRaw
+    )
+    fun blocksOf(message: ChatMessage): List<StructuredBlock> {
+        if (message.structuredBlocks.isNotEmpty()) return message.structuredBlocks
+        // Compatibility for already-projected legacy records: keep uncertain prose visible.
+        return buildList {
+            message.thoughtText?.takeIf { it.isNotBlank() }?.let {
+                add(StructuredBlock.Thinking("${message.id}:legacy-thought", sequence = size, text = it))
+            }
+            if (message.content.isNotBlank()) add(StructuredBlock.Text(
+                "${message.id}:legacy-text", sequence = size, markdown = message.content))
+            message.toolCalls.forEach { add(toolBlock(it, size)) }
+        }
+    }
+    fun closeTail(blocks: MutableList<StructuredBlock>, intermediate: Boolean = false) {
+        val tail = blocks.lastOrNull() ?: return
+        when (tail) {
+            is StructuredBlock.Text -> blocks[blocks.lastIndex] = tail.copy(isStreaming = false,
+                status = ExecutionState.SUCCESS, isIntermediate = tail.isIntermediate || intermediate)
+            is StructuredBlock.Thinking -> blocks[blocks.lastIndex] = tail.copy(isStreaming = false,
+                status = ExecutionState.SUCCESS)
+            else -> Unit
+        }
+    }
+    val liveState = if (live) ExecutionState.RUNNING else ExecutionState.SUCCESS
     when (item.optString("type")) {
         "user_message" -> {
             val id = item.optString("clientMessageId").ifBlank { msgId }
@@ -37,28 +73,62 @@ internal fun projectPaseoRow(
         }
         "assistant_message" -> {
             val text = item.optString("text")
-            val last = messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT && it.structuredBlocks.isEmpty() }
+            val last = lastSimple()
             val sameMessage = last != null && (last.id == msgId ||
                 (live && last.isStreaming && (last.content.isEmpty() || item.optString("messageId").isBlank())) ||
                 (row.overlaps && item.optString("messageId").isBlank() && text.startsWith(last.content)))
             if (sameMessage && last != null) {
                 val merged = if (!live || text.startsWith(last.content)) text else last.content + text
-                messages[messages.lastIndex] = last.copy(content = merged, isStreaming = live)
+                val blocks = blocksOf(last).toMutableList()
+                val tail = blocks.lastOrNull() as? StructuredBlock.Text
+                if (tail != null && !tail.isIntermediate) {
+                    val delta = if (merged.startsWith(last.content)) merged.removePrefix(last.content) else null
+                    val markdown = when {
+                        merged == last.content -> tail.markdown
+                        blocks.count { it is StructuredBlock.Text } == 1 -> merged
+                        delta != null -> tail.markdown + delta
+                        else -> text
+                    }
+                    blocks[blocks.lastIndex] = tail.copy(markdown = markdown, isStreaming = live, status = liveState)
+                } else {
+                    closeTail(blocks)
+                    val delta = merged.removePrefix(last.content)
+                    if (delta.isNotBlank()) blocks += StructuredBlock.Text(
+                        "$msgId:text:${blocks.size}", sequence = blocks.size, timestampMs = time,
+                        markdown = delta, isStreaming = live, status = liveState)
+                }
+                messages[messages.lastIndex] = last.copy(content = merged, isStreaming = live, structuredBlocks = blocks)
             } else {
                 messages += ChatMessage(id = msgId, conversationId = conversationId, role = MessageRole.ASSISTANT,
-                    content = text, isStreaming = live, createdAt = time)
+                    content = text, isStreaming = live, createdAt = time,
+                    structuredBlocks = listOf(StructuredBlock.Text("$msgId:text:0", timestampMs = time,
+                        markdown = text, isStreaming = live, status = liveState)))
             }
         }
         "reasoning" -> {
             val text = item.optString("text")
-            val last = messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT && it.structuredBlocks.isEmpty() }
+            val last = lastSimple()
             if (last != null) {
                 val before = last.thoughtText.orEmpty()
-                messages[messages.lastIndex] = last.copy(thoughtText =
-                    if ((live || row.overlaps) && text.startsWith(before)) text else listOf(before, text).filter(String::isNotEmpty).joinToString("\n"))
+                val merged = if ((live || row.overlaps) && text.startsWith(before)) text
+                    else listOf(before, text).filter(String::isNotEmpty).joinToString("\n")
+                val blocks = blocksOf(last).toMutableList()
+                val tail = blocks.lastOrNull() as? StructuredBlock.Thinking
+                if (tail != null) {
+                    val update = if ((live || row.overlaps) && text.startsWith(tail.text)) text
+                        else listOf(tail.text, text).filter(String::isNotEmpty).joinToString("\n")
+                    blocks[blocks.lastIndex] = tail.copy(text = update, isStreaming = live, status = liveState)
+                } else {
+                    closeTail(blocks)
+                    blocks += StructuredBlock.Thinking("$msgId:thought:${blocks.size}", sequence = blocks.size,
+                        timestampMs = time, text = text, isStreaming = live, status = liveState)
+                }
+                messages[messages.lastIndex] = last.copy(thoughtText = merged, structuredBlocks = blocks)
             } else {
                 messages += ChatMessage(id = msgId, conversationId = conversationId, role = MessageRole.ASSISTANT,
-                    content = "", thoughtText = text, isStreaming = live, createdAt = time)
+                    content = "", thoughtText = text, isStreaming = live, createdAt = time,
+                    structuredBlocks = listOf(StructuredBlock.Thinking("$msgId:thought:0", timestampMs = time,
+                        text = text, isStreaming = live, status = liveState)))
             }
         }
         "tool_call" -> {
@@ -68,12 +138,24 @@ internal fun projectPaseoRow(
             val tool = projectPaseoTool(item, callId, current)
             if (index >= 0) {
                 val message = messages[index]
-                messages[index] = message.copy(toolCalls = message.toolCalls.map { if (it.id == callId) tool else it })
+                val blocks = blocksOf(message).map {
+                    if (it is StructuredBlock.ToolExecution && it.toolCallId == callId)
+                        it.copy(status = ExecutionState.fromLegacyStatus(tool.status), toolCall = tool,
+                            argumentsRaw = tool.inputRaw, argumentsSummary = tool.command, category = tool.toolType.toSemanticCategory(tool.name, tool.command))
+                    else it
+                }
+                messages[index] = message.copy(toolCalls = message.toolCalls.map { if (it.id == callId) tool else it },
+                    structuredBlocks = blocks)
             } else {
-                val last = messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT && it.structuredBlocks.isEmpty() }
-                if (last != null) messages[messages.lastIndex] = last.copy(toolCalls = last.toolCalls + tool)
-                else messages += ChatMessage(id = msgId, conversationId = conversationId, role = MessageRole.ASSISTANT,
-                    content = "", toolCalls = listOf(tool), isStreaming = live, createdAt = time)
+                val last = lastSimple()
+                if (last != null) {
+                    val blocks = blocksOf(last).toMutableList()
+                    closeTail(blocks, intermediate = true)
+                    blocks += toolBlock(tool, blocks.size)
+                    messages[messages.lastIndex] = last.copy(toolCalls = last.toolCalls + tool, structuredBlocks = blocks)
+                } else messages += ChatMessage(id = msgId, conversationId = conversationId, role = MessageRole.ASSISTANT,
+                    content = "", toolCalls = listOf(tool), isStreaming = live, createdAt = time,
+                    structuredBlocks = listOf(toolBlock(tool, 0)))
             }
         }
         "todo" -> {
@@ -165,7 +247,8 @@ internal fun projectPaseoTool(item: JSONObject, id: String, previous: ToolCall?)
         "completed" -> "SUCCESS"
         "failed" -> "FAILED"
         "canceled" -> "TERMINATED"
-        "running", "pending" -> "RUNNING"
+        "running" -> "RUNNING"
+        "pending" -> "QUEUED"
         else -> previous?.status ?: "RUNNING"
     }
     return ToolCall(

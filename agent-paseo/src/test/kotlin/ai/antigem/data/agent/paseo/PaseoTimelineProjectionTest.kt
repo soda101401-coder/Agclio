@@ -33,6 +33,22 @@ class PaseoTimelineProjectionTest {
     }
 
     @Test
+    fun nativeTextToolAndResultPreserveOrderAndIntermediateFlag() {
+        val messages = mutableListOf<ChatMessage>()
+        fun row(seq: Long, payload: String) = projectPaseoRow(messages, "session",
+            PaseoTimelineRow(PaseoTimelinePosition("epoch", seq), JSONObject(payload), "2026-01-01T00:00:00Z"), live = true)
+        row(1, """{"type":"assistant_message","messageId":"reply","text":"Checking"}""")
+        row(2, """{"type":"tool_call","callId":"a","status":"running","detail":{"type":"shell","command":"pwd"}}""")
+        row(3, """{"type":"tool_call","callId":"a","status":"completed","detail":{"type":"shell","output":"/workspace","exitCode":0}}""")
+        row(4, """{"type":"assistant_message","messageId":"reply","text":"Done"}""")
+        val blocks = messages.single().structuredBlocks
+        assertTrue((blocks[0] as StructuredBlock.Text).isIntermediate)
+        assertEquals("/workspace", (blocks[1] as StructuredBlock.ToolExecution).toolCall.output)
+        assertEquals("Done", (blocks[2] as StructuredBlock.Text).markdown)
+        assertTrue(!(blocks[2] as StructuredBlock.Text).isIntermediate)
+    }
+
+    @Test
     fun historicalReasoningAndNativeNoticesAreRetained() {
         val messages = mutableListOf<ChatMessage>()
         fun row(seq: Long, payload: String) = projectPaseoRow(messages, "session",
@@ -48,6 +64,6 @@ class PaseoTimelineProjectionTest {
         assertEquals(ExecutionState.FAILED, error.status)
         assertEquals("command failed", error.userMessage)
         assertEquals("result", messages.last().content)
-        assertTrue(messages.last().structuredBlocks.isEmpty())
+        assertEquals("result", (messages.last().structuredBlocks.single() as StructuredBlock.Text).markdown)
     }
 }

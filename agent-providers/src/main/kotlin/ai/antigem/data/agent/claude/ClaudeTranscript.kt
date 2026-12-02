@@ -746,10 +746,12 @@ class ClaudeTranscript {
                 }
                 is Part.Text -> part.text.toString().trim().takeIf { it.isNotBlank() }?.let { text ->
                     contentParts.add(text)
+                    val intermediate = turn.parts.drop(index + 1).any { it is Part.Tool }
                     val streaming = turn.isStreaming && index == turn.parts.lastIndex
                     blocks += StructuredBlock.Text(blockId, sequence = index,
                         status = if (streaming) ExecutionState.RUNNING else ExecutionState.SUCCESS,
-                        markdown = text, isStreaming = streaming)
+                        markdown = text, isStreaming = streaming, isIntermediate = intermediate,
+                        isFinal = !turn.isStreaming && !intermediate && index == turn.parts.indexOfLast { it is Part.Text })
                 }
                 is Part.Tool -> {
                     val tool = tools[part.toolUseId] ?: continue
