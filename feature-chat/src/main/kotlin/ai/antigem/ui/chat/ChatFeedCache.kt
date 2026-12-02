@@ -567,14 +567,23 @@ object ChatFeedCache {
         messages: List<ChatMessage>,
         selectedModelId: String,
         dividers: Boolean = false,
-        modelName: (String) -> String = { it },
-        parser: SessionParser? = null
+        modelName: (String) -> String = { it }
+    ): List<ChatFeedItem> = buildFeedItems(messages, selectedModelId, dividers, ::dayLabel, modelName)
+
+    fun buildFeedItems(
+        messages: List<ChatMessage>, selectedModelId: String, dividers: Boolean,
+        modelName: (String) -> String, parser: SessionParser
     ): List<ChatFeedItem> = buildFeedItems(messages, selectedModelId, dividers, ::dayLabel, modelName, parser)
 
     internal fun buildFeedItems(
         messages: List<ChatMessage>, selectedModelId: String, dividers: Boolean,
+        formatDay: (Long) -> String, modelName: (String) -> String
+    ): List<ChatFeedItem> = buildFeedItems(messages, selectedModelId, dividers, formatDay, modelName, null)
+
+    private fun buildFeedItems(
+        messages: List<ChatMessage>, selectedModelId: String, dividers: Boolean,
         formatDay: (Long) -> String, modelName: (String) -> String,
-        parser: SessionParser? = null
+        parser: SessionParser?
     ): List<ChatFeedItem> {
         parser?.retain(messages)
         val result = ArrayList<ChatFeedItem>(messages.size * 3)
