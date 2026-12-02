@@ -342,6 +342,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         if (envelope.str("method") == "auth/status_update") {
                             transport.authentication = envelope.obj("params")
                             transportMembers(transport).forEach { (id, member) -> update(id, member.first, envelope) }
+                            transport.client?.let { publishTransportAccount(transport, it) }
                         } else {
                             val owner = transportOwner(transport, envelope)
                             if (owner != null) update(owner.key, owner.value.first, envelope)
@@ -409,11 +410,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     val transport = getAgyTransport(runtime, key)
                     val client = checkNotNull(transport.client)
                     if (transport.authentication == null) transport.authentication = readAgyAuthStatus(client)
-                    val auth = transport.authentication
-                    val verified = transportMembers(transport).keys.any { id ->
-                        stateOrNull(id)?.let(::sessionAgyAccount)?.verifiedSession == true
-                    }
-                    publishAgyAccount(accountSnapshot(client, runtime.id, auth, auth?.str("state"), verified))
+                    publishTransportAccount(transport, client)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -422,6 +419,21 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
         }
     }
+    private fun publishTransportAccount(transport: AgyTransport, client: AcpClient) {
+        val auth = transport.authentication
+        val runtimeId = transport.key.runtimeId
+        val email = auth?.let { accountIdentity(it, legacyEmail = true) }
+        val verified = auth?.str("state") == "authenticated" && email != null &&
+            transportMembers(transport).keys.any { id ->
+                stateOrNull(id)?.let(::sessionAgyAccount)?.let {
+                    it.verifiedSession && it.email == email
+                } == true
+            }
+        if (!agyAuthBusy(runtimeId)) publishAgyAccount(
+            accountSnapshot(client, runtimeId, auth, auth?.str("state"), verified)
+        )
+    }
+
     private val mutableAgyAcpAccount = MutableStateFlow<AgyAcpAccount?>(null)
     val agyAcpAccount = mutableAgyAcpAccount.asStateFlow()
     private val mutableAgyLoginUrl = MutableStateFlow<String?>(null)
@@ -920,6 +932,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             } catch (_: Exception) {
                 verificationError = "无法查询 AGY 账号状态，可以重试登录。"
                 null
+            }
+            if (auth != null) withContext(Dispatchers.Main.immediate) {
+                agyTransports.values.firstOrNull { it.client === client }?.let { transport ->
+                    transport.authentication = auth
+                    transportMembers(transport).keys.forEach { id -> updateAuth(id, auth) }
+                }
             }
             val state = auth?.str("state")
             val email = auth?.let { accountIdentity(it, legacyEmail = true) }
