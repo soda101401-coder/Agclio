@@ -7,8 +7,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -44,13 +42,14 @@ private fun AgentExecutionPreview() {
                     if (stage != 0) {
                         Text("我先检查公共组件及各业务模块的调用情况。")
                         AgentExecutionGroup("工具调用", tools, { tools = !tools }, summary = if (stage == 1) "2 / 3" else "3 项") {
-                            listOf("检查设计系统", "扫描重复组件", "验证组件依赖").forEachIndexed { index, title ->
-                                AgentExecutionStepRow(title, if (index == 2 && stage == 1) "正在执行" else "检查结束", status = {
-                                    if (index == 2 && stage == 1 && !AntiGemDesign.reducedMotion) {
-                                        CircularProgressIndicator(Modifier.size(AntiGemDesign.iconSizes.sm),
-                                            strokeWidth = AntiGemDesign.borders.strong)
-                                    } else Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                })
+                            listOf("cat design-system.md", "rg 'DsSettingsRow' .", "./gradlew :core-ui-components:compileDebugKotlin").forEachIndexed { index, command ->
+                                AgentToolCallCard(
+                                    toolCall = ai.antigem.domain.model.ToolCall(
+                                        id = "preview-tool-$index",
+                                        command = command,
+                                        status = if (index == 2 && stage == 1) "RUNNING" else "SUCCESS"
+                                    )
+                                )
                             }
                         }
                     }

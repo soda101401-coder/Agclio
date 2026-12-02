@@ -4,13 +4,9 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** Neutral foreground for thinking and the animated working row, independent of accent color. */
@@ -76,37 +72,5 @@ fun AgentThinkingDisclosure(
         headerContentColor = foreground
     ) {
         content()
-    }
-}
-
-/** Concise operation row for the grouped view. Detail can open the existing tool record. */
-@Composable
-fun AgentExecutionStepRow(
-    title: String,
-    detail: String?,
-    status: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    onOpen: (() -> Unit)? = null
-) {
-    val colors = MaterialTheme.colorScheme
-    if (onOpen != null) {
-        DsCompactRow(
-            title = title, subtitle = detail, onClick = onOpen, modifier = modifier,
-            leading = status, trailing = { DsIcon(DsIconKind.More, tint = colors.onSurfaceVariant) }
-        )
-    } else {
-        Row(
-            modifier.fillMaxWidth().heightIn(min = AntiGemDesign.sizes.touchTarget)
-                .padding(horizontal = AntiGemDesign.spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.size(AntiGemDesign.iconSizes.lg), contentAlignment = Alignment.Center) { status() }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)) {
-                Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!detail.isNullOrBlank()) Text(detail, style = AntiGemDesign.typography.rowSubtitle,
-                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
     }
 }

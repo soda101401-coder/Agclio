@@ -15,7 +15,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,9 +40,6 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -426,39 +422,6 @@ fun AgentStatusRow(entry: AgentStatusEntry, modifier: Modifier = Modifier, onAct
                 onActionDone()
             })
         }
-    }
-}
-
-/**
- * Top-bar status: the (split) dot; tapping opens each agent's state with its fix (sign in, set up, restart)
- * and the server logs.
- */
-@Composable
-fun AgentStatusIndicator(
-    entries: List<AgentStatusEntry>,
-    onOpenServerLogs: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var open by remember { mutableStateOf(false) }
-    val agy = entries.find { it.agent == AgentKind.AGY }
-    val claude = entries.find { it.agent == AgentKind.CLAUDE }
-    val openCode = entries.find { it.agent == AgentKind.OPENCODE }
-    val codex = entries.find { it.agent == AgentKind.CODEX }
-    val neutralColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-    // Normal/ready states stay monochrome; semantic colors appear only for offline/attention states.
-    val colors = listOfNotNull(agy, claude, openCode, codex).map { entry ->
-        if (entry.isReady || entry.pending) neutralColor else entry.color
-    }
-    Box(
-        modifier = modifier.size(36.dp).clip(CircleShape).clickable { open = true },
-        contentAlignment = Alignment.Center
-    ) {
-        AgentStatusDot(
-            colors = colors,
-            size = if (colors.distinct().size > 1) 12.dp else 11.dp,
-            pulsing = entries.any { it.pending }
-        )
-        AgentStatusMenu(entries, expanded = open, onDismiss = { open = false }, onOpenServerLogs = onOpenServerLogs)
     }
 }
 

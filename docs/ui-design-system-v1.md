@@ -438,7 +438,7 @@ Agent、模型及 Provider 的品牌标识默认使用已有品牌彩色 SVG，�
 | 下拉刷新 | DsPullToRefresh（原生 Material3） |
 | 折叠区域 | DsDisclosureHeader + DsExpandableContent |
 | Agent 思考摘要 | AgentThinkingDisclosure |
-| 连续工具记录 | AgentExecutionGroup + AgentExecutionStepRow / 原有详细工具卡 |
+| 连续工具记录 | AgentExecutionGroup + AgentToolCallCard |
 | Agent 当前状态与耗时 | 保留 TurnStatusPill(AgentRunSnapshot)，原有呼吸弧线及完成勾选变形 |
 
 ### 交互与动效
