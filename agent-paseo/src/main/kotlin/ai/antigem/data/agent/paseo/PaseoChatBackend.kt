@@ -1543,34 +1543,17 @@ class PaseoChatBackend(
     }
 
     private suspend fun loadProvidersSnapshot(cwd: String? = providerWorkspaceCwd()): List<PaseoProvider> {
-        val snapshot = runCatching { client.getProvidersSnapshot(cwd) }.getOrNull()
-        if (snapshot != null) {
+        if (client.serverInfo?.features?.contains("providersSnapshot") == true) {
+            val snapshot = client.getProvidersSnapshot(cwd)
             val payload = snapshot.optJSONObject("payload") ?: snapshot
-            val entries = payload.optJSONArray("entries") ?: JSONArray()
-            val mapped = (0 until entries.length()).mapNotNull { index ->
+            val entries = payload.optJSONArray("entries")
+                ?: error("Paseo 未返回 Provider 快照")
+            return (0 until entries.length()).mapNotNull { index ->
                 entries.optJSONObject(index)?.let(PaseoProvider::fromSnapshot)
-            }
-            if (mapped.isNotEmpty()) {
-                return mapped.map { provider ->
-                    if (provider.available && provider.models.isEmpty()) {
-                        val fetched = runCatching {
-                            val response = client.request(
-                                "list_provider_models_request",
-                                JSONObject().put("provider", provider.id).apply {
-                                    if (!cwd.isNullOrBlank()) put("cwd", cwd)
-                                }
-                            )
-                            val modelEntries = (response.optJSONObject("payload") ?: response).optJSONArray("models") ?: JSONArray()
-                            (0 until modelEntries.length()).mapNotNull { modelIndex ->
-                                modelEntries.optJSONObject(modelIndex)?.let(PaseoModel::from)
-                            }
-                        }.getOrDefault(emptyList())
-                        if (fetched.isNotEmpty()) provider.copy(models = fetched) else provider
-                    } else provider
-                }
             }
         }
 
+        // Older daemons without snapshot support use their native list methods.
         val providerResponse = client.request("list_available_providers_request")
         val providerPayload = providerResponse.optJSONObject("payload") ?: providerResponse
         val providers = providerPayload.optJSONArray("providers") ?: JSONArray()
