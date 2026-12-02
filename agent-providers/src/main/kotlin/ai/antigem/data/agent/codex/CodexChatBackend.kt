@@ -471,8 +471,7 @@ class CodexChatBackend(
 
     override fun onAppForegrounded() {
         backendScope.launch {
-            if (_state.value != CodexState.READY &&
-                (!client.usesRustRuntime() || RustCodexRuntime.existingBinding(application) != null)) refreshStatus()
+            if (!client.usesRustRuntime() || RustCodexRuntime.existingBinding(application) != null) refreshStatus()
             refreshThreads()
             backendScope.launch(worker) { attachedId?.takeIf { it in created }?.let { reload(it) } }
         }
@@ -537,8 +536,7 @@ class CodexChatBackend(
                 val next = acc?.let { CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType")) }
                 if (_account.value != next) _rateLimits.value = null
                 _account.value = next
-                val needsAuth = o?.get("requiresOpenaiAuth")?.toString() == "true"
-                _state.value = if (acc == null && needsAuth) CodexState.SIGNED_OUT else CodexState.READY
+                _state.value = nativeAccountState(o)
                 if (acc != null) refreshRateLimitsOn(binding, origin, next)
             }
             .onFailure { e ->
@@ -547,6 +545,13 @@ class CodexChatBackend(
                 _state.value = CodexState.ERROR
                 _status.value = (_status.value ?: CodexStatus()).copy(error = e.message)
             }
+    }
+
+    private fun nativeAccountState(response: JsonObject?): CodexState = when {
+        response?.o("account") != null -> CodexState.READY
+        response?.str("requiresOpenaiAuth") == "true" -> CodexState.SIGNED_OUT
+        response?.str("requiresOpenaiAuth") == "false" -> CodexState.READY
+        else -> CodexState.CHECKING
     }
 
     private var limitsJob: Job? = null
@@ -646,7 +651,7 @@ class CodexChatBackend(
                         val completion = earlyLoginCompletions.remove(binding to id)
                         if (completion != null) {
                             completeLogin(id, completion, binding)
-                        } else watchLoginAccount(login)
+                        } else expireLoginAttempt(login)
                     }
                     .onFailure { _toasts.tryEmit("无法启动登录：${it.message}") }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -660,35 +665,15 @@ class CodexChatBackend(
         }
     }
 
-    // The account can change while Android has paused the app or its event socket is reconnecting.
-    private fun watchLoginAccount(login: CodexLogin) {
+    // Only the matching native login completion can confirm this attempt.
+    // Do not treat an already signed-in account as completion of a new login.
+    private fun expireLoginAttempt(login: CodexLogin) {
         backendScope.launch(worker) {
-            repeat(180) {
-                delay(5_000)
-                if (_login.value != login) return@launch
-                if (login.binding != null && !RustCodexRuntime.isActiveBinding(application, login.binding)) {
-                    if (_login.value == login) {
-                        _login.value = null
-                        _toasts.tryEmit("Codex 登录服务已重启，请重新登录。")
-                    }
-                    return@launch
-                }
-                val result = client.rpc("account/read", buildJsonObject { put("refreshToken", false) },
-                    binding = login.binding).getOrNull()
-                if (result.obj().o("account") != null && _login.value == login) {
-                    finishSuccessfulLogin(login.binding)
-                    return@launch
-                }
-            }
-            if (_login.value == login) {
-                // Do not leave the account UI permanently locked after an expired attempt.
-                client.rpc("account/login/cancel", buildJsonObject { put("loginId", login.loginId) },
-                    binding = login.binding)
-                if (_login.value == login) {
-                    _login.value = null
-                    _toasts.tryEmit("Codex 登录等待超时，请重新登录。")
-                }
-            }
+            delay(15 * 60_000L)
+            if (_login.value != login) return@launch
+            _login.value = null
+            _toasts.tryEmit("Codex 未返回此次登录结果，请刷新账号状态。")
+            if (controlsDefault(login.binding)) refreshAccount()
         }
     }
 
@@ -1502,7 +1487,7 @@ class CodexChatBackend(
             timeoutMs = 3_000, binding = binding).getOrNull()?.obj()?.o("rateLimits")?.let(::limitsOf) else null
         if (!RustCodexRuntime.isActiveBinding(application, binding) || nativeRuntimeId(threadId) != runtimeId) return offline
         return NativeThreadAccount(
-            if (account == null && response.str("requiresOpenaiAuth") == "true") CodexState.SIGNED_OUT else CodexState.READY,
+            nativeAccountState(response),
             account, limits
         )
     }
