@@ -6,6 +6,9 @@ import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -18,6 +21,8 @@ object RustCodexRuntime {
         @Volatile var binding: Binding? = null
     }
     private val instances = java.util.concurrent.ConcurrentHashMap<String, Instance>()
+    private val _bindingRevision = MutableStateFlow(0L)
+    val bindingRevision = _bindingRevision.asStateFlow()
     class Binding internal constructor(
         val session: RustLocalBridge.Session,
         val runtime: RuntimeEnvironment,
@@ -119,6 +124,7 @@ object RustCodexRuntime {
         val binding = instance.binding
         if (binding?.session?.isAlive == true) binding.session.stopCodex(binding.generation)
         instance.binding = null
+        if (binding != null) _bindingRevision.update { it + 1 }
     }
 
     suspend fun stop() = withContext(Dispatchers.IO) {
@@ -249,7 +255,10 @@ object RustCodexRuntime {
                         ticket.watchUntilReaped(session, "codex-stdio-lease")
                     }
                     Binding(session, runtime, executable, environment, componentVersion,
-                        sharedSocket?.let { "unix://$it" }, generation).also { instance.binding = it }
+                        sharedSocket?.let { "unix://$it" }, generation).also {
+                        instance.binding = it
+                        _bindingRevision.update { revision -> revision + 1 }
+                    }
                 }
             }
         }
