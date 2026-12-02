@@ -738,16 +738,13 @@ internal fun ChatTimeline(
                                         viewModel.sendMessage(item.command) { result ->
                                             if (result == SendMessageResult.SUBMITTED) {
                                                 callbacks.onUserSentMessage()
-                                                if (latestConversationKey == originKey) {
-                                                    if (inputState.text.toString() == originalText) {
-                                                        viewModel.clearDraft(originKey)
-                                                        inputState.clearText()
-                                                        focusManager.clearFocus(force = true)
-                                                        keyboardController?.hide()
-                                                    } else {
-                                                        viewModel.setDraft(originKey, androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection))
-                                                    }
-                                                } else viewModel.clearDraft(originKey)
+                                                val liveDraft = if (latestConversationKey == originKey)
+                                                    androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
+                                                if (viewModel.finishSubmittedDraft(originKey, originalText, liveDraft)) {
+                                                    inputState.clearText()
+                                                    focusManager.clearFocus(force = true)
+                                                    keyboardController?.hide()
+                                                }
                                             }
                                         }
                                     }
