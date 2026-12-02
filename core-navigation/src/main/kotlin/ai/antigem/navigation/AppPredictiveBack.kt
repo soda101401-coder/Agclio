@@ -2,6 +2,7 @@ package ai.antigem.navigation
 
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
+import ai.antigem.theme.rememberDevicePageShape
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
@@ -12,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -53,10 +55,15 @@ fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Uni
     return progress.asState()
 }
 
-fun Modifier.appPredictiveBackForeground(progress: Float): Modifier = graphicsLayer {
-    val fraction = progress.coerceIn(0f, 1f)
-    val scale = 1f + (AppMotion.PredictiveBackTargetScale - 1f) * AppMotion.Easings.PredictiveBackScale.transform(fraction)
-    scaleX = scale
-    scaleY = scale
-    alpha = 1f - AppMotion.Easings.PredictiveBackFade.transform(fraction)
+fun Modifier.appPredictiveBackForeground(progress: Float): Modifier = composed {
+    val pageShape = rememberDevicePageShape()
+    graphicsLayer {
+        val fraction = progress.coerceIn(0f, 1f)
+        val scale = 1f + (AppMotion.PredictiveBackTargetScale - 1f) * AppMotion.Easings.PredictiveBackScale.transform(fraction)
+        scaleX = scale
+        scaleY = scale
+        alpha = 1f - AppMotion.Easings.PredictiveBackFade.transform(fraction)
+        shape = pageShape
+        clip = fraction > 0f
+    }
 }

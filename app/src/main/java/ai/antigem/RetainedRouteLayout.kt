@@ -14,7 +14,7 @@ internal fun Modifier.placeRouteContent(
     backProgress: Float = 0f
 ): Modifier = this
     .zIndex(if (preview && !visible) -1f else 0f)
-    .then(if (visible && backProgress > 0f) Modifier.appPredictiveBackForeground(backProgress) else Modifier)
+    .then(if (visible) Modifier.appPredictiveBackForeground(backProgress) else Modifier)
     .layout { measurable, constraints ->
         val content = measurable.measure(constraints)
         layout(content.width, content.height) {

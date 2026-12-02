@@ -2,10 +2,14 @@ package ai.antigem.navigation
 
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
+import ai.antigem.theme.rememberDevicePageShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 
@@ -23,6 +27,7 @@ fun <T : Any> AppPageNavDisplay(
 ) {
     val reducedMotion = LocalReducedMotion.current
     val latestContent by rememberUpdatedState(content)
+    val pageShape = rememberDevicePageShape()
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
@@ -30,6 +35,11 @@ fun <T : Any> AppPageNavDisplay(
         transitionSpec = { AppMotion.Transitions.horizontalPush(forward = true, reducedMotion = reducedMotion) },
         popTransitionSpec = { AppMotion.Transitions.horizontalPush(forward = false, reducedMotion = reducedMotion) },
         predictivePopTransitionSpec = { _ -> AppMotion.Transitions.predictivePop(reducedMotion) },
-        entryProvider = { route -> NavEntry(route) { latestContent(route) } }
+        entryProvider = { route ->
+            NavEntry(route) {
+                // Clip each destination before NavDisplay applies its scale transition.
+                Box(Modifier.fillMaxSize().clip(pageShape)) { latestContent(route) }
+            }
+        }
     )
 }
