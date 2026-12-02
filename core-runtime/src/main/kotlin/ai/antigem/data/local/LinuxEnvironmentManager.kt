@@ -960,16 +960,9 @@ object LinuxEnvironmentManager {
 
     internal fun launchPlan(
         context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
-        policy: LinuxExecPolicy, tools: SharedTools.Binding,
-        requirements: LinuxExecutorRequirements = LinuxExecutorRequirements(),
-        pinnedMode: LinuxExecutorMode? = null,
+        mode: LinuxExecutorMode, tools: SharedTools.Binding,
     ): LocalPtyLaunch = LinuxPreparationGate.withLock(context, distro) {
         val root = rootfs(context, distro)
-        val mode = pinnedMode ?: run {
-            val preflight = selectExecutor(context, distro, LinuxExecutorSelector.preference(policy),
-                requirements)
-            checkNotNull(preflight.selected?.mode) { preflight.reason }
-        }
         val workspace = request.workspace?.canonicalFile?.also {
             require(it.parentFile != null && it.isDirectory && it.canExecute() &&
                 ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
@@ -977,7 +970,7 @@ object LinuxEnvironmentManager {
         val projects = sharedProjects(context)
         // Network integration is optional for process creation. A resolver or
         // proxy failure must not prevent even an offline CLI from starting.
-        val httpsProxy = try {
+        val httpsProxy = if (LinuxHttpsProxy.hasExplicitProxy(request.environment)) null else try {
             if (RuntimeHostService.isRuntimeProcess(context))
                 LinuxGuestDns.prepareLaunchProxy(context, distro)
             else RuntimeHostClient.dnsCall(context, distro, "prepare-launch").getString("https_proxy")
@@ -1014,7 +1007,7 @@ object LinuxEnvironmentManager {
         // /root as its HOME; explicit per-launch overrides still take precedence.
         val finalIdentity = LinuxSystemBindings.guestIdentity(root, guestEnv + request.environment)
         val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
-        if (policy == LinuxExecPolicy.KERNEL_EXEC) {
+        if (mode == LinuxExecutorMode.PROOT_NORMAL || mode == LinuxExecutorMode.PROOT_COMPATIBLE) {
             return@withLock prootPlan(context, root, request.argv, workspace, projects, guestCwd,
                 finalIdentity, mode == LinuxExecutorMode.PROOT_COMPATIBLE, distro.libc)
         }
