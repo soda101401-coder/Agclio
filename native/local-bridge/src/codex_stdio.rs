@@ -63,7 +63,7 @@ struct Session {
     next_seq: u64,
     events: VecDeque<(u64, Utf8Bytes)>,
     event_bytes: usize,
-    calls: BTreeMap<u64, oneshot::Sender<Value>>,
+    calls: BTreeMap<u64, (String, oneshot::Sender<Value>)>,
     pending: BTreeMap<String, (Value, Value)>,
     // Keep correlation for replies admitted to the writer, without presenting
     // them as pending or permitting a second answer.
@@ -71,6 +71,8 @@ struct Session {
     subscribed: BTreeSet<String>,
     // Keep the native completion across UI reconnects and normal event-buffer eviction.
     login_completion: Option<Value>,
+    account: Option<Value>,
+    rate_limits: Option<Value>,
 }
 
 impl Session {
@@ -424,7 +426,7 @@ impl Codex {
             session.next_id += 1;
             let id = session.next_id;
             let (tx, rx) = oneshot::channel();
-            session.calls.insert(id, tx);
+            session.calls.insert(id, (method.to_owned(), tx));
             (id, rx)
         };
         // A disconnected HTTP client must not interrupt a partial stdio write.
@@ -514,13 +516,31 @@ impl Codex {
     async fn receive(&self, mut value: Value) {
         let mut session = self.inner.lock().await;
         let Some(method) = value["method"].as_str() else {
-            if let Some(tx) = value["id"]
+            if let Some((method, tx)) = value["id"]
                 .as_u64()
                 .and_then(|id| session.calls.remove(&id))
             {
                 // Capture the notification boundary at the native stdio
                 // reader, not later when the HTTP task resumes.
                 value["_agclio_event_next_seq"] = json!(session.next_seq);
+                if let Some(result) = value.get("result") {
+                    match method.as_str() {
+                        "account/read" => {
+                            if session.account.as_ref().and_then(|v| v.get("account")) != result.get("account") {
+                                session.rate_limits = None;
+                            }
+                            session.account = Some(result.clone());
+                        }
+                        "account/rateLimits/read" => {
+                            session.rate_limits = result.get("rateLimits").cloned();
+                        }
+                        "account/logout" => {
+                            session.account = None;
+                            session.rate_limits = None;
+                        }
+                        _ => {}
+                    }
+                }
                 let _ = tx.send(value);
             }
             return;
@@ -558,6 +578,11 @@ impl Codex {
             if let Some(key) = session.resolve_request(id) {
                 frame["key"] = json!(key);
             }
+        } else if method == "account/updated" {
+            session.account = None;
+            session.rate_limits = None;
+        } else if method == "account/rateLimits/updated" {
+            session.rate_limits = value["params"].get("rateLimits").cloned();
         } else if method == "account/login/completed" {
             session.login_completion = Some(value["params"].clone());
         } else if method == "thread/started" {
@@ -586,6 +611,8 @@ impl Codex {
             "buffer_start": state.buffer_start(),
             "pending": state.pending_snapshot(),
             "login_completion": state.login_completion,
+            "account": state.account,
+            "rate_limits": state.rate_limits,
         }})
         .to_string()
         .into()
