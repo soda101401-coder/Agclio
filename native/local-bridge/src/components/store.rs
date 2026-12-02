@@ -160,7 +160,7 @@ fn read_small(path: &Path, max: u64) -> io::Result<String> {
     Ok(value)
 }
 
-fn checked_marker(release: &Path) -> io::Result<()> {
+pub(super) fn checked_marker(release: &Path) -> io::Result<()> {
     let value = read_small(&release.join(".agclio-source-sha256"), 65)?;
     if !is_valid_sha256(value.trim()) {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid component checksum"));
