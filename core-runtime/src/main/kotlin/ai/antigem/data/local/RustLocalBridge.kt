@@ -204,14 +204,24 @@ object RustLocalBridge {
             }
         }
 
+        /** A zero exit after native shutdown attests the shared Host's cleanup. */
         @Synchronized
-        override fun close() {
-            if (!closing.compareAndSet(false, true) && processExited) return
+        internal fun shutdown(): Boolean {
+            if (isAlive) runCatching { call("/api/shutdown", JSONObject(), timeoutSeconds = 3) }
+            return closeProcess()
+        }
+
+        @Synchronized
+        override fun close() { closeProcess() }
+
+        private fun closeProcess(): Boolean {
+            if (!closing.compareAndSet(false, true) && processExited) return false
             try {
                 handle.process.outputStream.close()
-                // Rust Hub shutdown may wait for owned-tree reaping after HTTP closes.
-                val timeoutSeconds = 8L
-                if (handle.process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) return
+                // Native owners close in parallel. Allow their longest existing
+                // cleanup window (12s), plus HTTP teardown and supervisor reaping.
+                if (handle.process.waitFor(15, TimeUnit.SECONDS)) return handle.process.exitValue() == 0
+                return false
             } finally {
                 try {
                     if (handle.process.isAlive) {

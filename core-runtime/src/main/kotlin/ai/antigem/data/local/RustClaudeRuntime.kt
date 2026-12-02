@@ -159,13 +159,10 @@ object RustClaudeRuntime {
         generation != null && (retiredHosts(context).getBoolean(generation, false) ||
             recordCleanupConfirmed(context, runtime, id, generation))
 
-    // Called before the shared Host is closed. No gate acquisition here: the
-    // caller holds the Host lock, and native quiesce itself seals new binds.
-    internal fun confirmHostRetirement(host: RustLocalBridge.Session) {
+    // The shared Host now awaits the same native Claude cleanup used by
+    // quiesce. Only a successful native shutdown may record retirement.
+    internal fun recordHostRetirement(host: RustLocalBridge.Session) {
         val context = app ?: return
-        if (!host.isAlive) return
-        val receipt = host.call("/api/local/claude/quiesce", JSONObject(), 20)
-        check(receipt.optBoolean("sealed") && receipt.optBoolean("reaped"))
         check(retiredHosts(context).edit().putBoolean(host.generation, true).commit())
     }
 

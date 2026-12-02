@@ -561,17 +561,12 @@ object LocalServerManager {
                     val codexRuntimes = if (recovering) RustCodexRuntime.recoveryRuntimeIds(previousHost) else emptySet()
                     val openCodeRuntimes = if (recovering) RustOpenCodeRuntime.recoveryRuntimeIds(previousHost) else emptySet()
                     val hubRuntimes = if (recovering) {
-                        rustHostLock.withLock { rustHostPaused = true }
-                        val previous = hubInstances.values.filter { it.port != null }.map { it.runtimeId }.toSet()
-                        runCatching { stopAllAgyHubs() }
-                            .onFailure { Log.w(TAG, "AGY Hub stop before host restart failed; continuing host restart", it) }
-                        previous
+                        hubInstances.values.filter { it.port != null }.map { it.runtimeId }.toSet()
                     } else emptySet()
+                    if (recovering || rustHost?.let { !it.isAlive && !it.processExited } == true) {
+                        shutdownSharedHost()
+                    }
                     rustHostLock.withLock {
-                        if (restart || rustHost?.let { !it.isAlive && !it.processExited } == true) {
-                            rustHostPaused = true
-                            stopRustHostLocked()
-                        }
                         rustHostPaused = false
                         startRustHostLocked(app)
                     }
@@ -604,13 +599,7 @@ object LocalServerManager {
         managerScope.launch {
             operationLock.withLock {
                 try {
-                    rustHostLock.withLock { rustHostPaused = true }
-                    runCatching { stopAllAgyHubs() }
-                        .onFailure { Log.w(TAG, "AGY Hub stop before host shutdown failed; continuing host shutdown", it) }
-                    rustHostLock.withLock {
-                        rustHostPaused = true
-                        stopRustHostLocked()
-                    }
+                    shutdownSharedHost()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -618,6 +607,34 @@ object LocalServerManager {
                     _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host shutdown failed")
                 }
             }
+        }
+    }
+
+    private suspend fun shutdownSharedHost() {
+        // Block new launches before asking the native owners to stop.
+        val stoppedHost = rustHostLock.withLock {
+            rustHostPaused = true
+            val session = rustHost
+            stopRustHostLocked()
+            session
+        }
+        // These are Android projections, not additional native stop requests.
+        // Do not hold the Host lock while acquiring an instance operation lock.
+        coroutineScope {
+            hubInstances.values.toList().map { instance ->
+                async {
+                    instance.operation.withLock {
+                        val binding = instance.binding
+                        if (binding != null && binding.session !== stoppedHost && binding.session.isAlive) return@withLock
+                        instance.observer?.cancel()
+                        instance.observer = null
+                        binding?.plan?.abandon()
+                        instance.binding = null
+                        instance.port = null
+                        publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance)
+                    }
+                }
+            }.awaitAll()
         }
     }
 
@@ -629,12 +646,16 @@ object LocalServerManager {
         }
         _rustHostStatus.value = LocalServerStatus.Stopping
         try {
-            runCatching { RustClaudeRuntime.confirmHostRetirement(session) }
-                .onFailure { Log.w(TAG, "Claude cleanup receipt unavailable", it) }
-            session.close()
+            val clean = session.shutdown()
             check(session.processExited) { "Rust host process exit is not confirmed" }
             rustHost = null
-            _rustHostStatus.value = LocalServerStatus.Stopped()
+            if (clean) {
+                runCatching { RustClaudeRuntime.recordHostRetirement(session) }
+                    .onFailure { Log.w(TAG, "Claude cleanup receipt unavailable", it) }
+                _rustHostStatus.value = LocalServerStatus.Stopped()
+            } else {
+                _rustHostStatus.value = LocalServerStatus.Error("Rust host exited without a successful native cleanup result")
+            }
         } catch (failure: Exception) {
             // Retain the exact session so a retry cannot launch another owner.
             _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host shutdown failed")
@@ -925,24 +946,9 @@ object LocalServerManager {
 
     /** Explicit full stop, not a Hub-only selection update. */
     private suspend fun stopNativeServicesLocked() {
-        rustHostLock.withLock { rustHostPaused = true }
-        runCatching { stopServerInternal() }
-            .onFailure { Log.w(TAG, "AGY Hub stop during native shutdown failed; continuing host shutdown", it) }
-        rustHostLock.withLock {
-            rustHostPaused = true
-            stopRustHostLocked()
-        }
-    }
-
-    private suspend fun stopServerInternal() {
         _status.value = LocalServerStatus.Stopping
-        try {
-            stopAllAgyHubs()
-            _status.value = LocalServerStatus.Stopped(exitCode = 0)
-        } catch (failure: Exception) {
-            _status.value = LocalServerStatus.Error(failure.message ?: "Local Hub shutdown failed")
-            throw failure
-        }
+        shutdownSharedHost()
+        _status.value = _rustHostStatus.value
     }
 
     /** Select the default for future executions; existing handles keep their runtime. */
