@@ -652,6 +652,53 @@ async fn wait_oauth_status(proxy: &OpenCodeProxy, endpoint: &Endpoint, target: U
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn native_oauth_start_reuses_attempt_and_cancel_releases_it() {
+        use std::sync::atomic::AtomicUsize;
+        use axum::{body::Body, routing::{post, get}};
+        let starts = Arc::new(AtomicUsize::new(0));
+        let native_starts = starts.clone();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let native = Router::new()
+            .route("/api/integration/github/connect/oauth", post(move || {
+                let count = native_starts.fetch_add(1, Ordering::SeqCst) + 1;
+                async move { Json(json!({"data":{"attemptID":format!("attempt-{count}"),"url":"https://example.test"}})) }
+            }))
+            .route("/api/integration/github/connect/oauth/{id}",
+                get(|| async { Json(json!({"data":{"status":"pending"}})) })
+                    .delete(|| async { Json(json!({"data":true})) }));
+        let task = tokio::spawn(async move { axum::serve(listener, native).await.unwrap(); });
+        let proxy = OpenCodeProxy::with_upstream(Upstream::Fixed(Arc::new(Endpoint {
+            port, password: "test".into(), generation: None,
+        }))).unwrap();
+        let start = |method: &str| {
+            Request::builder().method("POST")
+                .uri("/api/opencode/x/integration/github/connect/oauth?location%5Bdirectory%5D=%2Froot")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"methodID":method}).to_string())).unwrap()
+        };
+        let first = forward(State(proxy.clone()), start("browser"));
+        let duplicate = forward(State(proxy.clone()), start("browser"));
+        let (first, duplicate) = tokio::join!(first, duplicate);
+        for response in [first, duplicate] {
+            assert!(response.status().is_success());
+            let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(oauth_data(&body)["attemptID"], "attempt-1");
+        }
+        assert_eq!(starts.load(Ordering::SeqCst), 1);
+        let other = forward(State(proxy.clone()), start("device")).await;
+        assert_eq!(other.status(), StatusCode::CONFLICT);
+        let cancel = Request::builder().method("DELETE")
+            .uri("/api/opencode/x/integration/github/connect/oauth/attempt-1?location%5Bdirectory%5D=%2Froot")
+            .body(Body::empty()).unwrap();
+        assert!(forward(State(proxy.clone()), cancel).await.status().is_success());
+        assert!(forward(State(proxy), start("device")).await.status().is_success());
+        assert_eq!(starts.load(Ordering::SeqCst), 2);
+        task.abort();
+    }
+
     #[test]
     fn callback_matches_native_redirect_and_state() {
         let attempt = json!({"data":{"url":"https://example.test/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&state=abc"}});
