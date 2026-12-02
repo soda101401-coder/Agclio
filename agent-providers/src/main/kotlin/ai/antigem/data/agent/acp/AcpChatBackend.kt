@@ -22,6 +22,8 @@ import ai.antigem.data.agent.agy.validateNativeAgyConfig
 import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.agent.AgentChatControlBackend
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.checkpoint.ProjectCheckpoints
 import ai.antigem.data.remote.AgyAccounts
@@ -961,7 +963,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     override fun controls(conversationId: String) = stateOrNull(conversationId)?.let { state ->
-        state.mapControls(state.connected).controls
+        val native = state.mapControls(state.connected).controls
+        if (state.transcript.provider.id != "agy") native else native.copy(options = listOf(
+            AgentControl("agy-tool-approval", "工具审批",
+                if (AcpPreferences.get(app).agyFullAccess) "agy-auto-approve" else "agy-ask",
+                listOf(AgentControlChoice("agy-auto-approve", "自动"), AgentControlChoice("agy-ask", "手动")),
+                category = "permission")
+        ) + native.options)
     }?.let { controls ->
         if (executionUnavailable(conversationId) == null) controls else controls.copy(canSend = false)
     }
@@ -1057,7 +1065,19 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     override fun selectOption(conversationId: String, optionId: String, choiceId: String) {
-        val mapping = stateOrNull(conversationId)?.mapControls(false) ?: return
+        val state = stateOrNull(conversationId) ?: return
+        if (state.transcript.provider.id == "agy" && optionId == "agy-tool-approval") {
+            val automatic = when (choiceId) {
+                "agy-auto-approve" -> true
+                "agy-ask" -> false
+                else -> return
+            }
+            if (!reloadAgyPermissions(automatic)) {
+                change(conversationId) { it.copy(error = "AGY 正在运行，请在任务空闲后切换工具审批模式。") }
+            }
+            return
+        }
+        val mapping = state.mapControls(false)
         if (optionId == LEGACY_MODE) {
             if (mapping.controls.options.any { it.id == optionId && it.choices.any { item -> item.id == choiceId } }) {
                 setLegacyOption(conversationId, false, choiceId)
@@ -1746,7 +1766,6 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     fun reloadAgyPermissions(fullAccess: Boolean? = null): Boolean {
         if (!canReloadAgyPermissions()) return false
         val preferences = AcpPreferences.get(app)
-        if (fullAccess != null && preferences.agyFullAccess == fullAccess) return true
         if (fullAccess != null) preferences.agyFullAccess = fullAccess
         val connected = sessions.value.values.filter { it.transcript.provider.id == "agy" && it.connected }
             .map { it.transcript.conversation.id }
@@ -2152,7 +2171,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     (current.transcript.provider.id == "agy" && (executionUnavailable(id) != null || agyAuthBusy(current.transcript.runtimeId)))
                 ) false
                 else {
-                    change(id) { it.copy(approvals = it.approvals + approval) }
+                    // The user-selected AGY automatic mode also covers native ACP requests
+                    // that still arrive after session restoration. Use only an offered allow option.
+                    val automatic = current.transcript.provider.id == "agy" && AcpPreferences.get(app).agyFullAccess
+                    val options = (request.obj("params")?.get("options") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+                    val allow = if (automatic) (options.firstOrNull { it.str("kind") == "allow_once" }
+                        ?: options.firstOrNull { it.str("kind") == "allow_always" })?.str("optionId") else null
+                    if (!allow.isNullOrBlank()) reply.complete(permissionResult(allow))
+                    else change(id) { it.copy(approvals = it.approvals + approval) }
                     true
                 }
                 registered()
