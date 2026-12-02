@@ -1242,7 +1242,7 @@ fun ChatScreen(
         enabledModels.find { it.id == selectedModelId } ?: AiModel(selectedModelId, "选择模型")
     } else if (isPaseoChat) {
         val activeProvider = currentConv?.paseoProvider ?: paseoSelection.provider
-        val activeModel = selectedModelId.ifBlank { paseoSelection.model.orEmpty() }
+        val activeModel = selectedModelId.ifBlank { paseoSelection.model.orEmpty().takeIf { currentConv?.id?.startsWith("paseo-draft:") == true }.orEmpty() }
         AiModel(
             id = activeModel.ifBlank { activeProvider.orEmpty() },
             displayName = paseoProviders.firstOrNull { it.id == activeProvider }?.models
