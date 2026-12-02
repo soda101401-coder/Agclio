@@ -82,7 +82,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
     val currentEnvDevTools by produceState<Map<SharedTool, SharedTools.EnvToolStatus>>(emptyMap(), revisions, inventoryRetry, runtime.id) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val currentId = runtime.id
-            val env = SharedTools.installedEnvironments(context).firstOrNull { it.id == currentId }
+            val env = SharedTools.installedEnvironment(context, currentId)
                 ?: return@withContext emptyMap()
             SharedTool.entries.filterNot { it.sdkData }.associateWith { tool ->
                 SharedTools.inspectEnvironmentDevTool(context, env, tool)
