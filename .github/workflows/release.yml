@@ -19,131 +19,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  rust-runtime:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.source_sha || github.sha }}
-      - name: Restore Rust compilation cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/target
-          key: core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
-          restore-keys: |
-            core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-
-      - name: Build and test Rust execution core
-        run: |
-          set -euo pipefail
-          rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal --target aarch64-linux-android
-          target_dir=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path native/Cargo.toml | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
-          cargo test --locked --manifest-path native/Cargo.toml --workspace
-          cargo build --locked --manifest-path native/Cargo.toml --workspace
-          python3 native/runtime-core/smoke.py "$target_dir/debug/agclio-runtime-core"
-          python3 native/local-bridge/smoke.py "$target_dir/debug/agclio-local-bridge" "$target_dir/debug/agclio-runtime-core"
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          "$sdkmanager" "ndk;28.2.13676358"
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          rustc --version
-          bash scripts/build-rust-android.sh core "$RUNNER_TEMP/agclio-rust-jni"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rust-runtime-jni
-          path: ${{ runner.temp }}/agclio-rust-jni/
-          if-no-files-found: error
-
-  executors:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.source_sha || github.sha }}
-      - name: Install pinned Android NDK
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
-
-      - name: Resolve Crest compiler identity
-        id: crest-toolchain
-        run: |
-          set -euo pipefail
-          if ! command -v aarch64-linux-gnu-gcc >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y gcc-aarch64-linux-gnu
-          fi
-          digest=$({ aarch64-linux-gnu-gcc --version; aarch64-linux-gnu-gcc -dumpmachine; aarch64-linux-gnu-ld --version; make --version; } | sha256sum)
-          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
-      - name: Restore Crest launcher cache
-        id: crest-cache
-        uses: actions/cache@v4
-        with:
-          path: app/build/crest
-          key: crest-arm64-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.crest-toolchain.outputs.digest }}-${{ hashFiles('scripts/build-crest-executor.sh', 'native/runtime-core/verify_elf.py') }}
-      - name: Build or verify pinned Crest-Chroot launcher
-        run: |
-          set -euo pipefail
-          if [[ "${{ steps.crest-cache.outputs.cache-hit }}" != true ]]; then
-            crest="$RUNNER_TEMP/crest-chroot"
-            git init "$crest"
-            git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
-            git -C "$crest" checkout --detach FETCH_HEAD
-            bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
-          fi
-          bash scripts/build-crest-executor.sh --verify "$PWD/app/build/crest"
-      - name: Restore locked PRoot source bundle
-        id: proot-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ${{ runner.temp }}/agclio-proot-source
-            ${{ runner.temp }}/proot-provenance.sha256
-          key: proot-enhanced-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('native/proot/source-lock.json', 'native/proot/talloc-cross-answers.txt', 'native/proot/patches/**', 'scripts/build-proot-source.py', 'scripts/verify-proot-bundle.py', 'scripts/proot_source_identity.py', 'native/runtime-core/verify_elf.py') }}
-      - name: Restore Termux JNI cache
-        id: termux-jni-cache
-        uses: actions/cache@v4
-        with:
-          path: app/build/termux-jni
-          key: termux-jni-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('native/termux-jni/**', 'scripts/build-termux-jni.sh') }}
-
-      - name: Build or verify locked PRoot source bundle
-        run: |
-          set -euo pipefail
-          proot="$RUNNER_TEMP/agclio-proot-source"
-          if [[ "${{ steps.proot-cache.outputs.cache-hit }}" != true ]]; then
-            python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "${AGCLIO_NATIVE_JOBS:-$(nproc)}"
-            (cd "$proot" && sha256sum assets/proot/provenance.json) > "$RUNNER_TEMP/proot-provenance.sha256"
-          fi
-          read -r digest _ < "$RUNNER_TEMP/proot-provenance.sha256"
-          python3 scripts/verify-proot-bundle.py "$proot" --profile enhanced --provenance-sha256 "$digest"
-
-      - name: Build Termux JNI library
-        if: steps.termux-jni-cache.outputs.cache-hit != 'true'
-        run: bash scripts/build-termux-jni.sh "$ANDROID_HOME/ndk/28.2.13676358" "$PWD/app/build/termux-jni"
-
-      - name: Package native executor bundle
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/native-bundle"
-          tar -czf "$RUNNER_TEMP/native-bundle/crest.tar.gz" -C app/build crest
-          tar -czf "$RUNNER_TEMP/native-bundle/termux-jni.tar.gz" -C app/build termux-jni
-          tar -czf "$RUNNER_TEMP/native-bundle/proot.tar.gz" -C "$RUNNER_TEMP" agclio-proot-source
-          cp "$RUNNER_TEMP/proot-provenance.sha256" "$RUNNER_TEMP/native-bundle/proot-provenance.sha256"
-
-      - name: Upload native executors artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: native-executors-bundle
-          path: ${{ runner.temp }}/native-bundle/
-          retention-days: 1
-          if-no-files-found: error
+  native-inputs:
+    uses: ./.github/workflows/android-native-inputs.yml
+    with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      release_validation: true
 
   release:
-    needs: [rust-runtime, executors]
+    needs: native-inputs
     permissions:
       contents: write
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || (!inputs.publish && contains(fromJSON('["refactor/rust-local-backend","staging/go-free-apk-packaging","integrate/build-source-closure"]'), github.ref_name))
