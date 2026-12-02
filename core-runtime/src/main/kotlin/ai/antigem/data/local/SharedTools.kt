@@ -329,6 +329,49 @@ object SharedTools {
     suspend fun cliInventories(context: Context): Map<String, SharedToolInventory> =
         componentInventory(context).filterKeys { id -> cliTools.any { it.id == id } }
 
+    /** Explicit update check: no download, activation, or runtime startup. */
+    suspend fun latestCliVersion(context: Context, agent: String): String {
+        require(cliTools.any { it.id == agent } && supported(context))
+        val output = componentCommand(context, agent, "--latest-version")
+        return output.lineSequence().firstOrNull { it.startsWith("AGCLIO_TOOL_VERSION ") }
+            ?.substringAfter(' ')?.trim()?.takeIf(segment::matches)
+            ?: throw IOException("CLI publisher did not return a version")
+    }
+
+    /** Compare release numbers, ignoring build metadata. Null means not comparable. */
+    fun compareCliVersions(latest: String, installed: String): Int? {
+        val pattern = Regex("""^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$""")
+        val a = pattern.matchEntire(latest) ?: return null
+        val b = pattern.matchEntire(installed) ?: return null
+        for (i in 1..3) {
+            val x = a.groupValues[i].toLongOrNull() ?: return null
+            val y = b.groupValues[i].toLongOrNull() ?: return null
+            val cmp = x.compareTo(y)
+            if (cmp != 0) return cmp
+        }
+        val preA = a.groupValues[4]
+        val preB = b.groupValues[4]
+        if (preA == preB) return 0
+        if (preA.isEmpty()) return 1
+        if (preB.isEmpty()) return -1
+        val partsA = preA.split('.')
+        val partsB = preB.split('.')
+        for (i in 0 until minOf(partsA.size, partsB.size)) {
+            val x = partsA[i]
+            val y = partsB[i]
+            val nx = x.toLongOrNull()
+            val ny = y.toLongOrNull()
+            val cmp = when {
+                nx != null && ny != null -> nx.compareTo(ny)
+                nx != null -> -1
+                ny != null -> 1
+                else -> x.compareTo(y)
+            }
+            if (cmp != 0) return cmp
+        }
+        return partsA.size.compareTo(partsB.size)
+    }
+
     internal suspend fun selectPortableCli(context: Context, agent: String, version: String) {
         require(agent in setOf("agy", "codex", "claude", "opencode") && segment.matches(version))
         componentCommand(context, agent, "--select=$version")

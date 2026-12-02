@@ -456,7 +456,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
     }
     if args.len() < 2 || args.len() > 3 || !known_tool(&args[1]) || !Path::new(&args[0]).is_absolute() {
         eprintln!(
-            "usage: component-tool [--server-managed] <absolute-store> <tool> [--active-path|--accept-android-sdk-license|--clear-cache|--list-versions|--version=VERSION|--select=VERSION|--deactivate] or component-tool [--server-managed] <absolute-store> --inventory"
+            "usage: component-tool [--server-managed] <absolute-store> <tool> [--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate] or component-tool [--server-managed] <absolute-store> --inventory"
         );
         return 2;
     }
@@ -513,6 +513,31 @@ pub async fn tool_main(args: &[String]) -> i32 {
                 return 1;
             }
         }
+    }
+
+    // Query the same publisher metadata used by installation, without downloading or changing the store.
+    if args.len() == 3 && args[2] == "--latest-version" {
+        if !is_cli_tool(tool) {
+            eprintln!("latest-version is only supported for Agent CLI components");
+            return 2;
+        }
+        let client = match build_http_client() {
+            Ok(client) => client,
+            Err(error) => {
+                eprintln!("{error}");
+                return 1;
+            }
+        };
+        return match latest_tool(&client, tool, store.target_for(tool)).await {
+            Ok(release) => {
+                println!("AGCLIO_TOOL_VERSION {}", release.version);
+                0
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                1
+            }
+        };
     }
 
     if args.len() == 3 && args[2] == "--list-versions" {

@@ -21,6 +21,8 @@ import ai.antigem.data.local.SharedTools
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButton
+import androidx.compose.runtime.mutableStateMapOf
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -337,6 +339,13 @@ private fun CliRepositoryImportSection(
     }
     val cliInventories = cliInventoryResult?.getOrNull().orEmpty()
     val currentStatuses = envStatuses?.get(runtime.id).orEmpty().associateBy { it.toolId }
+    val checks = remember(runtime.identity, revisions, refreshTick, refreshRevision) {
+        mutableStateMapOf<String, Result<String>>()
+    }
+    val checking = remember(runtime.identity, revisions, refreshTick, refreshRevision) {
+        mutableStateMapOf<String, Boolean>()
+    }
+    val jobBusy = cliJobs.values.any { it.running }
     var showImportSheet by remember { mutableStateOf(false) }
     var showCaptureSheet by remember { mutableStateOf(false) }
     var selectedTools by remember { mutableStateOf(setOf("agy", "codex")) }
@@ -363,6 +372,13 @@ private fun CliRepositoryImportSection(
         val cachedVersions = inv?.releases?.map { it.version }.orEmpty()
         val downloaded = job?.downloadedBytes
         val installed = currentStatuses[tool.id]
+        val checkResult = checks[tool.id]
+        val latest = checkResult?.getOrNull()
+        val comparison = latest?.let { version ->
+            installed?.version?.let { SharedTools.compareCliVersions(version, it) }
+        }
+        val hasUpdate = comparison != null && comparison > 0
+        val isChecking = checking[tool.id] == true
         val installedLabel = when {
             installed?.installed == true -> installed.version ?: "版本未知"
             envStatuses == null -> "读取中"
@@ -372,24 +388,56 @@ private fun CliRepositoryImportSection(
         val subtitle = when {
             running && downloaded != null ->
                 "正在下载：${Formatter.formatFileSize(context, downloaded)}"
-            running -> "正在处理…"
-            installed?.installed == true && !installed.compatible -> "当前环境：不兼容 · $installedLabel"
-            cliInventoryResult == null -> "当前环境：$installedLabel · 正在读取仓库"
-            cliInventoryResult?.isFailure == true -> "当前环境：$installedLabel · 仓库读取失败"
-            inv?.active != null -> "仓库：${inv.active}"
-            cachedVersions.isNotEmpty() -> "仓库缓存：${cachedVersions.joinToString(", ")}"
-            else -> "仓库未缓存"
+            running -> if (job?.kind == "install") "正在安装…" else "正在更新…"
+            installed?.installed == true && !installed.compatible -> "$installedLabel · 不兼容"
+            isChecking -> "$installedLabel · 检查中…"
+            checkResult?.isFailure == true -> "$installedLabel · 检查失败：${checkResult.exceptionOrNull()?.message.orEmpty()}"
+            hasUpdate -> "$installedLabel → $latest"
+            comparison == 0 -> "$installedLabel · 已是最新版"
+            comparison != null && comparison < 0 -> "$installedLabel · 当前版本较新"
+            latest != null -> "$installedLabel · 最新可用 $latest"
+            else -> installedLabel
+        }
+        val actionLabel = when {
+            running -> "进行中"
+            installed == null -> "读取中"
+            !installed.installed -> "安装"
+            !installed.compatible -> "重新安装"
+            hasUpdate -> "更新"
+            else -> "检查更新"
         }
         DsSettingsRow(
             title = tool.title,
             subtitle = subtitle,
-            trailingText = when {
-                running -> "进行中"
-                else -> installedLabel
-            },
-            enabled = !running && LocalCliJobs.available(context),
-            onClick = {
-                LocalCliJobs.start(context, tool.id, if (cachedVersions.isEmpty()) "install" else "update")
+            trailing = {
+                DsButton(
+                    text = actionLabel,
+                    kind = if (hasUpdate || installed?.installed == false) DsButtonKind.PRIMARY else DsButtonKind.TEXT,
+                    loading = isChecking || running,
+                    enabled = installed != null && runtime.isInstalled && LocalCliJobs.available(context) &&
+                        !jobBusy && !isChecking,
+                    onClick = {
+                        if (installed == null || ai.antigem.data.local.RuntimeEnvironments.current(context).identity != runtime.identity)
+                            return@DsButton
+                        if (!installed.installed || !installed.compatible || hasUpdate) {
+                            LocalCliJobs.start(context, tool.id, if (installed.installed) "update" else "install")
+                        } else {
+                            checking[tool.id] = true
+                            checks.remove(tool.id)
+                            scope.launch {
+                                try {
+                                    checks[tool.id] = Result.success(SharedTools.latestCliVersion(context, tool.id))
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    checks[tool.id] = Result.failure(failure)
+                                } finally {
+                                    checking.remove(tool.id)
+                                }
+                            }
+                        }
+                    }
+                )
             },
         )
     }

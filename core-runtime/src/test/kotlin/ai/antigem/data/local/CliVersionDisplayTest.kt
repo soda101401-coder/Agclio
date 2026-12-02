@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CliVersionDisplayTest {
+    @Test fun comparesUpdateVersionsWithoutDowngrading() {
+        assertTrue(SharedTools.compareCliVersions("1.10.0", "1.9.0")!! > 0)
+        assertEquals(0, SharedTools.compareCliVersions("v1.5.18", "1.5.18"))
+        assertTrue(SharedTools.compareCliVersions("1.5.17", "1.5.18")!! < 0)
+        assertTrue(SharedTools.compareCliVersions("1.5.18", "1.5.18-beta.2")!! > 0)
+        assertTrue(SharedTools.compareCliVersions("1.5.18-beta.10", "1.5.18-beta.2")!! > 0)
+        assertNull(SharedTools.compareCliVersions("1.5.18", "local-abcdef"))
+    }
+
     @Test fun readsNativeVersionOutput() {
         assertEquals("0.169.0", SharedTools.parseCliVersionOutput("codex-cli 0.169.0"))
         assertEquals("1.5.18", SharedTools.parseCliVersionOutput("agy version 1.5.18"))
