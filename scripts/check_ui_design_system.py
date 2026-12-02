@@ -129,6 +129,19 @@ EMOJI_PATTERN = re.compile(
 NATIVE_REASON = re.compile(r"//\s*ui-native:\s*\S")
 LOG_PATTERN = re.compile(r"\b(?:Log\.[vdiew]|logger\.\w+)\s*\(")
 
+# Review-only: specialized feature compositions and native renderers can be legitimate.
+# Report local composite declarations and direct semantic color assignments so migration
+# candidates remain visible beyond raw Material3 calls.
+COMPOSITE_REVIEW_PATTERN = re.compile(
+    r"\bfun\s+([A-Z]\w*(?:Card|Dialog|Sheet|Selector|StatusPill|Badge|Progress|Spinner|Indicator|Popover|Toolbar|Header))\s*\("
+)
+SEMANTIC_REVIEW_PATTERN = re.compile(
+    r"\b(?:AppColors\.(?:success|danger|warning|error)|QuotaGreen|"
+    r"(?:AgentRunPhase|ExecutionState|LocalServerStatus|RuntimeHostPhase|ToolSemanticCategory)\.\w+"
+    r"[^\n]*->[^\n]*(?:Color|colorScheme|\.success|\.error|\.warning|\.interaction))\b"
+)
+CANONICAL_STATUS_FILES = {"RuntimeStatusPresentation.kt", "AgentExecutionGroup.kt"}
+
 
 def source_kind(path: str) -> str | None:
     if "/src/main/" not in path:
@@ -160,6 +173,12 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
                     if re.search(r"\bfun\s*$", code[:match.start()]):
                         continue
                     result.append(("component:" + match.group(1), stripped, number))
+            if not path.startswith("core-navigation/"):
+                for match in COMPOSITE_REVIEW_PATTERN.finditer(code):
+                    result.append(("review:composite:" + match.group(1), stripped, number))
+                if pathlib.PurePosixPath(path).name not in CANONICAL_STATUS_FILES:
+                    if SEMANTIC_REVIEW_PATTERN.search(code) or COLOR_REVIEW_PATTERN.search(code):
+                        result.append(("review:semantic-color", stripped, number))
         # Backend strings may be protocol data, raw logs or generated messages;
         # report separately rather than treating them as known UI violations.
         if EMOJI_PATTERN.search(line) and not LOG_PATTERN.search(line) and not native:
@@ -201,7 +220,7 @@ def check_regressions(base: str) -> int:
             raise RuntimeError(f"Cannot read baseline: {path}")
         for kind, line, number in new_findings(path, old.stdout.decode("utf-8"),
                                                file.read_text(encoding="utf-8")):
-            review = kind == "emoji:backend"
+            review = kind == "emoji:backend" or kind.startswith("review:")
             print(f"{'REVIEW' if review else 'FAIL'} {path}:{number}: {kind}: {line}")
             if not review:
                 failures += 1
@@ -219,7 +238,7 @@ def scan_extended() -> None:
             if not source_kind(path):
                 continue
             for kind, line, number in findings(path, file.read_text(encoding="utf-8")):
-                if kind.startswith("emoji:") or kind in (
+                if kind.startswith(("emoji:", "review:")) or kind in (
                     "component:Surface", "component:Card", "component:ElevatedCard",
                     "component:OutlinedCard", "component:Dialog", "component:Popup"
                 ):
@@ -237,6 +256,10 @@ def self_test() -> None:
     assert len(findings(path, 'Text("💬 Conversation")')) == 1
     assert not new_findings(path, "Button(onClick = action) {}", "\nButton(onClick = action) {}")
     assert len(new_findings(path, "", "Card() {}")) == 1
+    assert findings(path, "private fun LocalStatusCard() {}")[0][0] == "review:composite:LocalStatusCard"
+    assert findings(path, "val color = AppColors.success")[0][0] == "review:semantic-color"
+    assert not new_findings(path, "val color = AppColors.success", "val color = AppColors.success")
+    assert not findings(path, "// ui-native: preserve ANSI palette\nval color = AppColors.success")
     resource = "core-ui-resources/src/main/res/values/strings.xml"
     assert len(findings(resource, '<string name="example">✅ Done</string>')) == 1
     assert findings("agent-providers/src/main/kotlin/Backend.kt", 'val text = "⚠️ Error"')[0][0] == "emoji:backend"
@@ -247,12 +270,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="Fail on newly introduced UI violations relative to this Git commit")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--review", action="store_true", help="Report existing composite and semantic review candidates without failing")
     args = parser.parse_args()
     if args.self_test:
         self_test()
     if args.base:
         sys.exit(check_regressions(args.base))
-    if not args.self_test:
+    if args.review:
+        scan_extended()
+    elif not args.self_test:
         scan()
         scan_extended()
 

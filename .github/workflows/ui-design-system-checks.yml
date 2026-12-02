@@ -2,9 +2,9 @@ name: UI design system checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, staging/go-free-apk-packaging]
   push:
-    branches: [main]
+    branches: [main, staging/go-free-apk-packaging]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +19,8 @@ jobs:
           fetch-depth: 0
       - name: Verify UI check logic
         run: python3 scripts/check_ui_design_system.py --self-test
+      - name: Review existing UI migration candidates
+        run: python3 scripts/check_ui_design_system.py --review
       - name: Check newly introduced UI violations
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
