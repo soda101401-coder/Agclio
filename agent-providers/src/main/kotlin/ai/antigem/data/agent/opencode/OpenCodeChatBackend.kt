@@ -521,45 +521,62 @@ class OpenCodeChatBackend(
     private val _slashCommands = MutableStateFlow<List<ai.antigem.data.remote.SlashCommandItem>>(emptyList())
     /** OpenCode's commands (/init, /review…) and skills for the "/" menu, of the open chat's folder. */
     val slashCommands: StateFlow<List<ai.antigem.data.remote.SlashCommandItem>> = _slashCommands.asStateFlow()
-    @Volatile private var commandNames: Set<String> = emptySet()
-    @Volatile private var skillIds: Set<String> = emptySet()
     private var slashJob: Job? = null
 
-    /**
-     * Reads OpenCode's commands and skills for the open chat's folder (else the active project). OpenCode builds its skill
-     * list a few seconds after it starts, so an empty answer is asked again.
-     */
+    private data class SlashInventory(
+        val items: List<ai.antigem.data.remote.SlashCommandItem>,
+        val commandNames: Set<String>,
+        val skillIds: Set<String>
+    )
+
+    private suspend fun readSlashInventory(location: OpenCodeBridgeClient.McpLocation): SlashInventory {
+        val commands = client.get("/command", location).getOrThrow().obj()?.a("data")
+            ?: error("OpenCode 未返回命令列表。")
+        val skills = client.get("/skill", location).getOrThrow().obj()?.a("data")
+            ?: error("OpenCode 未返回技能列表。")
+        val cmdItems = commands.mapNotNull { it.obj() }.mapNotNull { c ->
+            val n = c.str("name") ?: return@mapNotNull null
+            ai.antigem.data.remote.SlashCommandItem(n, "/$n", c.str("description").orEmpty(), type = "command")
+        }
+        val skillItems = skills.mapNotNull { it.obj() }.mapNotNull { sk ->
+            val id = sk.str("id") ?: return@mapNotNull null
+            if (cmdItems.any { it.name == id }) return@mapNotNull null
+            ai.antigem.data.remote.SlashCommandItem(id, "/$id",
+                sk.str("description").orEmpty().lines().firstOrNull { it.isNotBlank() }.orEmpty(),
+                type = "skill", argumentHint = "要做什么")
+        }
+        return SlashInventory(cmdItems + skillItems.sortedBy { it.name.lowercase() },
+            cmdItems.map { it.name }.toSet(), skillItems.map { it.name }.toSet())
+    }
+
+    private suspend fun slashLocation(conv: Conversation?): OpenCodeBridgeClient.McpLocation {
+        val sessionId = conv?.id?.takeIf { it in created }
+        val binding = client.catalogLocation(sessionId)
+        val dir = conv?.let { workspacePath(it) }
+            ?: defaultWorkspaceUri().removePrefix("file://").takeIf { it.startsWith("/") }
+        return OpenCodeBridgeClient.McpLocation(dir, binding.base, binding.native, binding.runtimeId, binding.connection)
+    }
+
     fun refreshSlashCommands() {
         slashJob?.cancel()
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }
+        _slashCommands.value = emptyList()
         slashJob = backendScope.launch {
-            delay(300) // a burst of skill.updated / command.updated events makes one read
-            val dir = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }?.let { workspacePath(it) }
-                ?: defaultWorkspaceUri().removePrefix("file://").takeIf { it.startsWith("/") }
-            val q = dir?.let { "?directory=" + java.net.URLEncoder.encode(it, "UTF-8") }.orEmpty()
-            for (attempt in 0 until 4) {
-                val commands = client.get("/command$q").getOrNull()?.obj()?.a("data").orEmpty().mapNotNull { it.obj() }
-                val skills = client.get("/skill$q").getOrNull()?.obj()?.a("data").orEmpty().mapNotNull { it.obj() }
-                if (skills.isEmpty() && attempt < 3) {
-                    delay(3_000)
-                    continue
-                }
-                val cmdItems = commands.mapNotNull { c ->
-                    val n = c.str("name") ?: return@mapNotNull null
-                    ai.antigem.data.remote.SlashCommandItem(n, "/$n", c.str("description").orEmpty(), type = "command")
-                }
-                val skillItems = skills.mapNotNull { sk ->
-                    val id = sk.str("id") ?: return@mapNotNull null
-                    if (cmdItems.any { it.name == id }) return@mapNotNull null
-                    ai.antigem.data.remote.SlashCommandItem(
-                        id, "/$id",
-                        (sk.str("description").orEmpty()).lines().firstOrNull { it.isNotBlank() }.orEmpty(),
-                        type = "skill", argumentHint = "要做什么"
-                    )
-                }
-                commandNames = cmdItems.map { it.name }.toSet()
-                skillIds = skillItems.map { it.name }.toSet()
-                _slashCommands.value = cmdItems + skillItems.sortedBy { it.name.lowercase() }
-                break
+            delay(300)
+            try {
+                val location = slashLocation(conv)
+                val inventory = readSlashInventory(location)
+                client.verifyLocation(location)
+                val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }
+                if (current?.id != conv?.id || current?.workspaceUri != conv?.workspaceUri) return@launch
+                val compact = if (conv != null && conv.id in created && location.isNativeConnected)
+                    listOf(ai.antigem.data.remote.SlashCommandItem("compact", "/compact", "原生上下文压缩", "command"))
+                    else emptyList()
+                _slashCommands.value = (compact + inventory.items).distinctBy { it.command }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Do not advertise stale commands after a failed native catalogue read.
             }
         }
     }
@@ -1288,8 +1305,17 @@ class OpenCodeChatBackend(
             _toasts.tryEmit("OpenCode 不可用：${_state.value.label}。请检查设置 → OpenCode。")
             return
         }
-        store.attachments.value = emptyList()
         val text = content.trim()
+        // Match the wire text, not collapsed custom prompt expansions.
+        val slashName = Regex("""^/([A-Za-z0-9_.:-]+)(?=\s|$)""").find(text)?.groupValues?.get(1)
+        if (slashName == "compact" && text == "/compact" && atts.isEmpty()) {
+            backendScope.launch {
+                readNativeContext(conv.id).onSuccess { requestNativeCompaction(it) }
+                    .onFailure { _toasts.tryEmit("无法压缩：" + it.message) }
+            }
+            return
+        }
+        store.attachments.value = emptyList()
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
             val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { "Attachment" }).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
             first.take(40) + if (first.length > 40) "..." else ""
@@ -1300,6 +1326,39 @@ class OpenCodeChatBackend(
         _conversationError.value = null
         val msgId = newId("msg", descending = false)
         backendScope.launch(worker) {
+            val slashLocation = if (slashName != null) try {
+                slashLocation(conv)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _toasts.tryEmit("无法连接原生命令服务：" + failure.message)
+                if (store.currentConversation.value?.id == conv.id) {
+                    store.attachments.value = atts
+                    _isStreaming.value = false
+                    _conversationError.value = failure.message
+                }
+                return@launch
+            } else null
+            val inventory = if (slashLocation != null) try {
+                readSlashInventory(slashLocation).also {
+                    require(slashName != null && (slashName in it.commandNames || slashName in it.skillIds)) {
+                        "当前 OpenCode 会话不支持 /$slashName"
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _toasts.tryEmit(failure.message ?: "原生命令不可用")
+                if (store.currentConversation.value?.id == conv.id) {
+                    store.attachments.value = atts
+                    _isStreaming.value = false
+                    _conversationError.value = failure.message
+                }
+                return@launch
+            } else null
+            if (slashLocation != null && store.currentConversation.value?.let {
+                    it.id == conv.id && it.workspaceUri == conv.workspaceUri
+                } != true) return@launch
             if (attachedId != conv.id) {
                 attachedId = conv.id
                 permissionScope = null
@@ -1326,7 +1385,7 @@ class OpenCodeChatBackend(
                     if (_agent.value.isNotBlank() && _agent.value != "build") put("agent", _agent.value)
                     rules(prefs.permissionMode.value, _agent.value)?.let { put("permissions", it) }
                 }
-                val r = client.post("/session", body)
+                val r = client.post("/session", body, slashLocation)
                 if (r.isFailure) {
                     fail(msgId, "无法启动 OpenCode 聊天", r.exceptionOrNull())
                     return@launch
@@ -1349,19 +1408,18 @@ class OpenCodeChatBackend(
             val promptText = (listOf(text) + notes).filter { it.isNotBlank() }.joinToString("\n\n")
             // "/name …" picked from the "/" menu: one of OpenCode's commands runs through its command call (OpenCode
             // stores the command's own prompt as the message, so the typed one is dropped); a skill is attached
-            val typed = ai.antigem.data.remote.PromptExpansion.collapse(text).trim()
-            val slashName = Regex("^/([A-Za-z0-9_.:-]+)(\\s|$)").find(typed)?.groupValues?.get(1)
-            if (slashName != null && slashName in commandNames) {
-                val args = typed.removePrefix("/$slashName").trim()
+            if (slashName != null && inventory?.commandNames?.contains(slashName) == true) {
+                val args = text.removePrefix("/$slashName").trim()
                 val r = client.post("/session/${conv.id}/command", buildJsonObject {
                     put("name", slashName)
                     put("text", (listOf(args) + notes).filter { it.isNotBlank() }.joinToString("\n\n"))
                     if (files.isNotEmpty()) put("files", JsonArray(files))
-                })
+                }, slashLocation)
                 if (r.isFailure) fail(msgId, "OpenCode 没能执行 /$slashName", r.exceptionOrNull())
                 else {
                     transcript.dropLocal(msgId)
                     emitNow()
+                    if (!busy) onAccepted(conv.id)
                 }
                 return@launch
             }
@@ -1369,8 +1427,8 @@ class OpenCodeChatBackend(
                 put("id", msgId)
                 put("text", promptText.ifBlank { "See the attached file." })
                 if (files.isNotEmpty()) put("files", JsonArray(files))
-                if (slashName != null && slashName in skillIds) put("skills", buildJsonArray { add(buildJsonObject { put("id", slashName) }) })
-            })
+                if (slashName != null && inventory?.skillIds?.contains(slashName) == true) put("skills", buildJsonArray { add(buildJsonObject { put("id", slashName) }) })
+            }, slashLocation)
             if (r.isFailure) fail(msgId, "OpenCode 没有接收这条消息", r.exceptionOrNull())
             else if (!busy) onAccepted(conv.id)
         }
