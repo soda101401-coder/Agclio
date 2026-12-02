@@ -465,10 +465,15 @@ object LocalServerManager {
     private val _agyHubPreviewStatus = MutableStateFlow(AgyHubPreviewStatus())
     val agyHubPreviewStatus: StateFlow<AgyHubPreviewStatus> = _agyHubPreviewStatus.asStateFlow()
 
-    // Host ownership is independent of the selected guest and Agent. Existing
-    // legacy status remains separate until its remaining callers are migrated.
+    // Host ownership is independent of the selected guest and Agent. The
+    // existing connection flow also projects SSH-managed remote status.
     private val _rustHostStatus = MutableStateFlow<LocalServerStatus>(LocalServerStatus.Idle)
     val rustHostStatus: StateFlow<LocalServerStatus> = _rustHostStatus.asStateFlow()
+
+    private fun publishRustHostStatus(value: LocalServerStatus) {
+        _rustHostStatus.value = value
+        if (!AuthPreferences.isRemoteEndpoint()) _status.value = value
+    }
 
     // A successful request from a retired host is not proof of the current connection.
     internal fun ownsRustHostProcess(session: RustLocalBridge.Session): Boolean =
@@ -578,7 +583,7 @@ object LocalServerManager {
                 } catch (failure: Exception) {
                     Log.e(TAG, "Rust host could not start", failure)
                     if (_rustHostStatus.value !is LocalServerStatus.Running) {
-                        _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host startup failed")
+                        publishRustHostStatus(LocalServerStatus.Error(failure.message ?: "Rust host startup failed"))
                     }
                 }
             }
@@ -594,7 +599,7 @@ object LocalServerManager {
                     throw cancelled
                 } catch (failure: Exception) {
                     Log.e(TAG, "Rust host could not stop", failure)
-                    _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host shutdown failed")
+                    publishRustHostStatus(LocalServerStatus.Error(failure.message ?: "Rust host shutdown failed"))
                 }
             }
         }
@@ -646,10 +651,10 @@ object LocalServerManager {
     private fun stopRustHostLocked() {
         val session = rustHost
         if (session == null) {
-            _rustHostStatus.value = LocalServerStatus.Stopped()
+            publishRustHostStatus(LocalServerStatus.Stopped())
             return
         }
-        _rustHostStatus.value = LocalServerStatus.Stopping
+        publishRustHostStatus(LocalServerStatus.Stopping)
         try {
             val clean = session.shutdown()
             check(session.processExited) { "Rust host process exit is not confirmed" }
@@ -657,13 +662,13 @@ object LocalServerManager {
             if (clean) {
                 runCatching { RustClaudeRuntime.recordHostRetirement(session) }
                     .onFailure { Log.w(TAG, "Claude cleanup receipt unavailable", it) }
-                _rustHostStatus.value = LocalServerStatus.Stopped()
+                publishRustHostStatus(LocalServerStatus.Stopped())
             } else {
-                _rustHostStatus.value = LocalServerStatus.Error("Rust host exited without a successful native cleanup result")
+                publishRustHostStatus(LocalServerStatus.Error("Rust host exited without a successful native cleanup result"))
             }
         } catch (failure: Exception) {
             // Retain the exact session so a retry cannot launch another owner.
-            _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host shutdown failed")
+            publishRustHostStatus(LocalServerStatus.Error(failure.message ?: "Rust host shutdown failed"))
             throw failure
         }
     }
@@ -672,7 +677,7 @@ object LocalServerManager {
         check(rustHostAvailable(context)) { "Rust host is unavailable for this connection" }
         check(rustHost?.let { !it.isAlive && !it.processExited } != true) { "Previous Rust host has not exited; explicitly retry stop" }
         rustHost?.takeIf { it.isAlive }?.let {
-            _rustHostStatus.value = LocalServerStatus.Running()
+            publishRustHostStatus(_rustHostStatus.value as? LocalServerStatus.Running ?: LocalServerStatus.Running())
             return it
         }
         // Keep the dead Host identity until its replacement exists. Recovery
@@ -683,17 +688,17 @@ object LocalServerManager {
             .mapTo(mutableSetOf()) { it.runtimeId } else emptySet()
         val codexRuntimes = retired?.let { RustCodexRuntime.recoveryRuntimeIds(it) }.orEmpty()
         val openCodeRuntimes = retired?.let { RustOpenCodeRuntime.recoveryRuntimeIds(it) }.orEmpty()
-        _rustHostStatus.value = LocalServerStatus.Starting
+        publishRustHostStatus(LocalServerStatus.Starting)
         try {
             retired?.close()
             val session = RustLocalBridge.startHost(context.applicationContext)
             rustHost = session
-            _rustHostStatus.value = LocalServerStatus.Running()
+            publishRustHostStatus(LocalServerStatus.Running())
             managerScope.launch {
                 session.awaitExit()
                 rustHostLock.withLock {
                     if (rustHost === session && session.processExited) {
-                        _rustHostStatus.value = LocalServerStatus.Error("Rust host exited unexpectedly")
+                        publishRustHostStatus(LocalServerStatus.Error("Rust host exited unexpectedly"))
                     }
                 }
             }
@@ -706,7 +711,7 @@ object LocalServerManager {
             runCatching { rustHost?.close() }
                 .onFailure { failure.addSuppressed(it) }
             if (rustHost?.processExited != false) rustHost = retired
-            _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host startup failed")
+            publishRustHostStatus(LocalServerStatus.Error(failure.message ?: "Rust host startup failed"))
             throw failure
         }
     }
@@ -836,7 +841,6 @@ object LocalServerManager {
             rustHostLock.withLock {
                 rustHostPaused = false
                 startRustHostLocked(context.applicationContext, RuntimeEnvironments.current(context).id)
-                _status.value = _rustHostStatus.value
             }
             val runtime = RuntimeEnvironments.current(context)
             // One-shot async cleanup of retired legacy Go binaries so startup never blocks.
@@ -990,9 +994,7 @@ object LocalServerManager {
 
     /** Explicit full stop, not a Hub-only selection update. */
     private suspend fun stopNativeServicesLocked() {
-        _status.value = LocalServerStatus.Stopping
         shutdownSharedHost()
-        _status.value = _rustHostStatus.value
     }
 
     /** Select the default for future executions; existing handles keep their runtime. */
