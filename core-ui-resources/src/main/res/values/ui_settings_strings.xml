@@ -906,7 +906,7 @@
     <string name="agclio_workspace_layout">Workspace layout</string>
     <string name="agclio_workspace_layout_compact">Compact</string>
     <string name="agclio_workspace_layout_separate">Separate row</string>
-    <string name="agclio_ui_message_display">Message display</string>
+    <string name="agclio_ui_message_display">Execution process display</string>
     <string name="agclio_ui_display_concise">Concise</string>
     <string name="agclio_ui_display_standard">Standard</string>
     <string name="agclio_ui_display_detailed">Detailed</string>
@@ -1193,7 +1193,7 @@
     <string name="agclio_paseo_diag_error">Reason: %1$s</string>
     <string name="agclio_paseo_tools_timeout">Reading or saving Paseo tool settings timed out.</string>
     <string name="agclio_paseo_tools_error">Cannot read or save Paseo tool settings.</string>
-    <string name="agclio_chat_style">Chat style</string>
+    <string name="agclio_chat_style">Final response style</string>
     <string name="agclio_chat_style_minimal">Minimal</string>
     <string name="agclio_chat_style_standard">Standard</string>
     <string name="agclio_chat_style_engineering">Engineering</string>
