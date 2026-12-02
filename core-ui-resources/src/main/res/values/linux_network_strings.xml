@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="linux_dns_title">Network and DNS</string>
-    <string name="linux_dns_auto">Android automatic DNS</string>
+    <string name="linux_dns_auto">Automatic native DNS</string>
+    <string name="linux_dns_android_https">Android HTTPS compatibility</string>
+    <string name="linux_dns_android_https_hint">Use Android system DNS through a local HTTPS proxy for programs that cannot resolve names natively. Applies to new processes; does not replace the guest resolver.</string>
     <string name="linux_dns_manual">Manual DNS</string>
     <string name="linux_dns_guest">Guest-managed DNS</string>
     <string name="linux_dns_unknown">Unknown / unavailable</string>
@@ -11,7 +13,7 @@
     <string name="linux_dns_blocked">Network access blocked</string>
     <string name="linux_dns_details">Configuration: %1$s · Resolver: %2$s · Private DNS: %3$s · Servers: %4$s</string>
     <string name="linux_dns_listener">Default network listener unavailable.</string>
-    <string name="linux_dns_policy">Android DNS policy is not available to Guest direct DNS. No system forwarding endpoint is enabled.</string>
+    <string name="linux_dns_policy">Native Linux DNS may not follow Android Private DNS or VPN policy. Use Android HTTPS compatibility if needed.</string>
     <string name="linux_dns_takeover">Repair / take over resolver</string>
     <string name="linux_dns_restore">Restore original resolver</string>
     <string name="linux_dns_inspect">Run network diagnostics</string>
