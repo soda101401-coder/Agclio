@@ -321,6 +321,7 @@ class AgyChatBackend(
 
     /** [accountChanged]: the agy login was swapped; quotas and models are reloaded for the new account. */
     fun checkAgyAuthStatus(userInitiated: Boolean = false, accountChanged: Boolean = false) {
+        if (_isAuthBusy.value) return
         if (ai.antigem.data.local.LocalServerManager.ownsAgyHub() && !userInitiated &&
             ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding() == null) return
         val origin = queueOrigin()
@@ -481,17 +482,16 @@ class AgyChatBackend(
 
             _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_login_starting))
 
-            // Poll only the native authentication state while Login waits for the browser.
-            startLoginPoll(hubUrl)
-
-            // 2. Kick off login RPC on daemon (Login RPC opens browser / triggers auth flow)
+            // Native Login owns the result. Read native status only if Login returns without confirmation.
             launch {
                 try {
                     val result = agyHubClient.login(hubUrl)
                     if (!current() || !_isAuthBusy.value) return@launch
-                    // An interrupted RPC is not an authentication rejection. Keep
-                    // the original URL feedback and GetAuthStatus running to completion.
-                    if (result.isFailure) return@launch
+                    // An interrupted RPC is not an authentication rejection.
+                    if (result.isFailure) {
+                        startLoginPoll(hubUrl)
+                        return@launch
+                    }
                     val authResult = result.getOrNull()
                     if (authResult?.has_valid_auth == true) {
                         finishHubLogin(hubUrl, ::current)
@@ -518,12 +518,15 @@ class AgyChatBackend(
                                 message = reason ?: "需要验证账号后才能登录。",
                                 verificationUrl = verificationUrl
                             )
+                            return@launch
                         }
                     }
+                    if (current() && _isAuthBusy.value) startLoginPoll(hubUrl)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
                     android.util.Log.d("ChatViewModel", "Hub login RPC finished/interrupted: ${e.javaClass.simpleName}")
+                    if (current() && _isAuthBusy.value) startLoginPoll(hubUrl)
                 }
             }
         }
