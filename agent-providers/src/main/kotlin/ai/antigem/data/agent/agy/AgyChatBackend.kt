@@ -201,6 +201,9 @@ class AgyChatBackend(
     val bridgeStatusMessage: StateFlow<String?> = _bridgeStatusMessage.asStateFlow()
 
     private val knownDaemonCascadeIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    // Creation is a lifecycle fact, not a conversation title. Retain drafts
+    // across a failed first send until the Hub confirms creation.
+    private val unstartedCascadeIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     // Native cascade ownership survives Hub replacement and app restart. A
     // summary from another guest must not silently migrate a known cascade.
     private val cascadeOwners = application.getSharedPreferences("agy_hub_cascade_owners_v1", Context.MODE_PRIVATE)
@@ -1169,6 +1172,7 @@ class AgyChatBackend(
             workspaceUri = if (cloudProject != null) "" else defaultWorkspaceUri,
             cloudProjectId = cloudProject
         )
+        unstartedCascadeIds.add(newConv.id)
         _currentConversation.value = newConv
         trajectoryEngine.reset(newConv.id, force = true)
         uiHooks.onChatFocusChanged(newConv.id)
@@ -1581,6 +1585,7 @@ class AgyChatBackend(
             }
             _conversations.value = _conversations.value.filter { it.id != id }
             knownDaemonCascadeIds.remove(id)
+            unstartedCascadeIds.remove(id)
             if (_currentConversation.value?.id == id) {
                 val remaining = _conversations.value
                 if (remaining.isNotEmpty()) {
@@ -1727,7 +1732,7 @@ class AgyChatBackend(
 
         val conv = _currentConversation.value ?: return
         val pinned = try {
-            checkCascadeOwner(conv, newAllowed = !knownDaemonCascadeIds.contains(conv.id) && conv.title == "New Chat")
+            checkCascadeOwner(conv, newAllowed = conv.id in unstartedCascadeIds && conv.id !in knownDaemonCascadeIds)
             AgyHubPinnedOperation.capture()
         } catch (failure: Exception) {
             android.widget.Toast.makeText(application, failure.message ?: "AGY 会话连接不可用。",
@@ -2044,13 +2049,15 @@ class AgyChatBackend(
             val defaultWorkspaceUri = if (defaultProjPath.isNotBlank()) {
                 if (defaultProjPath.startsWith("file://")) defaultProjPath else "file://$defaultProjPath"
             } else ""
-            _currentConversation.value = Conversation(
+            val draft = Conversation(
                 id = UUID.randomUUID().toString(),
                 title = "New Chat",
                 modelId = modelToUse,
                 sessionId = UUID.randomUUID().toString(),
                 workspaceUri = defaultWorkspaceUri
             )
+            unstartedCascadeIds.add(draft.id)
+            _currentConversation.value = draft
         }
 
         backendScope.launch(Dispatchers.IO) {
@@ -2155,17 +2162,23 @@ class AgyChatBackend(
         val thinkingBudget = if (supportsThinking) 8192 else 0
 
         val convWorkspace = conv.workspaceUri
-        val workspaceUri = if (convWorkspace.isNotBlank()) {
-            if (convWorkspace.startsWith("file://")) convWorkspace else "file://$convWorkspace"
-        } else ""
 
         val isKnownOnDaemon = knownDaemonCascadeIds.contains(conv.id) ||
-                (totalStepsCount > 0 && conv.title != "New Chat" && conv.title != "Antigravity Chat" && conv.title.isNotBlank())
+                (conv.id !in unstartedCascadeIds && conv.stepCount > 0)
 
         backendScope.launch(Dispatchers.IO + pinned) {
             try {
                 pinned.verify()
-                checkCascadeOwner(conv, newAllowed = !isKnownOnDaemon && pinnedOperation != null)
+                checkCascadeOwner(conv, newAllowed = !isKnownOnDaemon && conv.id in unstartedCascadeIds && pinnedOperation != null)
+                val workspaceUri = if (convWorkspace.isBlank() || conv.isCloud) "" else {
+                    val path = convWorkspace.removePrefix("file://")
+                    val runtime = hubRuntimeId()?.let {
+                        ai.antigem.data.local.RuntimeEnvironments.byId(application, it)
+                    }
+                    val mapped = if (runtime == null) path else
+                        ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(application, runtime, path)
+                    "file://$mapped"
+                }
                 // If brand new conversation not yet on daemon, call startCascade FIRST and await it!
                 if (!isKnownOnDaemon) {
                     val startRes = agyHubClient.startCascade(
@@ -2210,6 +2223,7 @@ class AgyChatBackend(
                         check(rememberCascadeOwner(conv.id, hubRuntimeId())) { "无法确认新 AGY 会话所属环境。" }
                     }
                     knownDaemonCascadeIds.add(conv.id)
+                    unstartedCascadeIds.remove(conv.id)
                     if (workspaceUri.isNotBlank()) {
                         val projName = java.io.File(workspaceUri.removePrefix("file://")).name
                         agyHubClient.updateProjectSettings(
