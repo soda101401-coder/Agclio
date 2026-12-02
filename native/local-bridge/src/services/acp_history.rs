@@ -88,7 +88,7 @@ fn root_dir(home: &Path, id: &str) -> io::Result<PathBuf> {
     found.ok_or_else(|| invalid("未找到当前会话的原生记录。"))
 }
 
-fn json_files(path: &Path) -> io::Result<impl Iterator<Item = PathBuf>> {
+fn json_files(path: &Path) -> io::Result<impl Iterator<Item = PathBuf> + use<>> {
     let entries = if directory(path)? {
         Some(fs::read_dir(path).map_err(|_| invalid("无法读取 AGY 原生目录。"))?)
     } else { None };
