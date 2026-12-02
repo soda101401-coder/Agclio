@@ -766,7 +766,8 @@ class CodexChatBackend(
                 client.rpc("model/list", buildJsonObject { put("limit", 100) }, binding = binding)
                     .onSuccess { res ->
                         if (!current()) return@onSuccess
-                        val raw = res.obj().a("data").orEmpty().mapNotNull { it.obj() }.filter { it.str("hidden") != "true" }
+                        val raw = res.obj().a("data").orEmpty().mapNotNull { it.obj() }
+                            .filter { it.str("hidden") != "true" && !it.str("id").isNullOrBlank() }
                         val nextEfforts = raw.associate { m ->
                             m.str("id").orEmpty() to m.a("supportedReasoningEfforts").orEmpty().mapNotNull { it.obj().str("reasoningEffort") }
                         }
@@ -796,7 +797,7 @@ class CodexChatBackend(
                             val conv = store.currentConversation.value
                             if (conv?.agent != AgentKind.CODEX || conv.id !in created) {
                                 _selectedModelId.value = prefs.model.value.takeIf { p -> list.any { it.id == p } }
-                                    ?: list.firstOrNull { it.isDefault }?.id ?: list.firstOrNull()?.id.orEmpty()
+                                    ?: list.firstOrNull { it.isDefault }?.id.orEmpty()
                             }
                         }
                         syncEfforts()
@@ -822,7 +823,7 @@ class CodexChatBackend(
         val model = _selectedModelId.value
         val list = modelEfforts[model].orEmpty()
         _efforts.value = list
-        if (_effort.value.isNotBlank() && _effort.value !in list) {
+        if (model in modelEfforts && _effort.value.isNotBlank() && _effort.value !in list) {
             _effort.value = modelDefaultEffort[model]?.takeIf { it in list }.orEmpty()
         }
     }
@@ -983,9 +984,10 @@ class CodexChatBackend(
         _nativeServiceTierChoice.value = null
         val id = "codex-new-" + UUID.randomUUID()
         client.pinDraftRuntime(id)
-        _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } }
-            ?: _availableModels.value.firstOrNull { it.isDefault }?.id.orEmpty()
-        _effort.value = prefs.effort.value
+        val draftCatalog = _availableModels.value.takeIf { modelCatalogOwner == defaultAccountScope() }.orEmpty()
+        _selectedModelId.value = prefs.model.value.takeIf { p -> draftCatalog.any { it.id == p } }
+            ?: draftCatalog.firstOrNull { it.isDefault }?.id.orEmpty()
+        _effort.value = prefs.effort.value.takeIf { _selectedModelId.value.isNotBlank() }.orEmpty()
         syncEfforts()
         store.currentConversation.value = Conversation(
             id = id, title = "New Chat", modelId = _selectedModelId.value, sessionId = id,
