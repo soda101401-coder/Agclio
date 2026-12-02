@@ -46,4 +46,18 @@
     <string name="runtime_native_live">传输在线</string>
     <string name="runtime_native_reaped">进程已回收</string>
     <string name="runtime_native_pending_turns">待完成回合：%1$d</string>
+    <string name="workspace_runtime_tab">运行环境</string>
+    <string name="workspace_runtime_terminal_service">终端服务</string>
+    <string name="workspace_runtime_connected">已连接</string>
+    <string name="workspace_runtime_not_connected">未连接</string>
+    <string name="workspace_runtime_reconnect">重连</string>
+    <string name="workspace_runtime_connecting">连接中…</string>
+    <string name="workspace_runtime_sessions">终端会话</string>
+    <string name="workspace_runtime_no_sessions">当前环境没有终端会话</string>
+    <string name="workspace_runtime_session_alive">尚未退出</string>
+    <string name="workspace_runtime_owner_unknown">会话所属环境尚未确认</string>
+    <string name="workspace_runtime_shared">本地共享基础服务</string>
+    <string name="workspace_runtime_open_terminal">打开终端</string>
+    <string name="workspace_runtime_exit_code">退出码：%1$d</string>
+    <string name="workspace_runtime_connection_unconfirmed">连接尚未确认</string>
 </resources>
