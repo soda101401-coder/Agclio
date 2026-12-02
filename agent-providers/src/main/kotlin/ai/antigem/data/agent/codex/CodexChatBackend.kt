@@ -412,6 +412,7 @@ class CodexChatBackend(
         loopJob?.cancel(); loopJob = null
         eventsJob?.cancel(); eventsJob = null
         refreshJob?.cancel(); refreshJob = null
+        limitsJob?.cancel(); limitsJob = null
         messagePublisher.cancel()
         historyRefreshQueue.cancel()
         lastHistoryRead.clear()
@@ -664,6 +665,7 @@ class CodexChatBackend(
             if (origin != defaultAccountScope()) return@launch
             if (!startingLogin.add(origin)) return@launch
             var owner: RustCodexRuntime.Binding? = null
+            var dispatched = false
             try {
                 val type = if (deviceCode) "chatgptDeviceCode" else "chatgpt"
                 val binding = client.captureLocalBinding()
@@ -673,6 +675,7 @@ class CodexChatBackend(
                     publishLogin()
                     return@launch
                 }
+                dispatched = true
                 client.rpc("account/login/start", buildJsonObject { put("type", type) }, binding = binding)
                     .onSuccess { res ->
                         val login = nativeLogin(res.obj(), binding)
@@ -693,7 +696,7 @@ class CodexChatBackend(
                 _toasts.tryEmit("无法启动登录：${failure.message}")
             } finally {
                 startingLogin.remove(origin)
-                earlyLoginCompletions.keys.removeAll { it.first === owner }
+                if (dispatched) earlyLoginCompletions.keys.removeAll { it.first === owner }
             }
         }
     }
@@ -3474,7 +3477,9 @@ class CodexChatBackend(
             "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { limits ->
                 if (controlsDefault(binding)) _rateLimits.value = limits
                 val current = _focusedNativeAccount.value
-                if (current != null && binding != null && nativeRuntimeId(current.first) == binding.runtime.id) {
+                if (current != null && binding != null &&
+                    RustCodexRuntime.isActiveBinding(application, binding) &&
+                    nativeRuntimeId(current.first) == binding.runtime.id) {
                     _focusedNativeAccount.compareAndSet(current, current.first to current.second.copy(limits = limits))
                 }
             }
