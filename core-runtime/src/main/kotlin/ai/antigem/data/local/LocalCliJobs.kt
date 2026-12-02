@@ -25,6 +25,9 @@ object LocalCliJobs {
     fun currentJob(context: Context, agent: String): JobState? =
         jobs[RuntimeEnvironments.current(context).id to agent]
 
+    /** The application's selected environment, independent of running jobs. */
+    fun selectedRuntimeId(): String? = app?.let { RuntimeEnvironments.current(it).id }
+
     data class JobState(
         val kind: String,
         val running: Boolean = true,
