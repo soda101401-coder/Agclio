@@ -26,8 +26,6 @@
     <string name="chat_screen_unable_to_load_chat">"无法加载聊天"</string>
     <string name="chat_screen_failed_to_load_conversation_messages">"无法加载对话消息。"</string>
     <string name="chat_screen_retry">"重试"</string>
-    <string name="chat_screen_how_can_i_help_you_today">"今天我能为你提供什么帮助？"</string>
-    <string name="chat_screen_ask_a_question_brainstorm_ideas_or_start">"提出问题、集思广益或开始编码"</string>
     <string name="chat_screen_jump_to_top">"跳至顶部"</string>
     <string name="chat_screen_jump_to_bottom">"跳至底部"</string>
     <string name="chat_screen_connecting_to_antigravity">"正在连接到 Antigravity …"</string>
@@ -130,4 +128,66 @@
     <string name="agclio_connection_missing_service">未检测到 %1$s 服务</string>
     <string name="agclio_connection_install_guide">安装方式</string>
     <string name="agclio_connection_connecting">连接中…</string>
+    <string-array name="chat_welcome_morning">
+        <item>今天，从一个好点子开始。</item>
+        <item>灵感已上线。</item>
+        <item>新的开始，从一个想法起步。</item>
+        <item>今天想创造点什么？</item>
+    </string-array>
+    <string-array name="chat_welcome_noon">
+        <item>代码可以等，午饭不行。</item>
+        <item>当然，有新想法也可以告诉我。</item>
+        <item>该给自己充充电了。</item>
+        <item>再好的代码，也需要一点休息。</item>
+    </string-array>
+    <string-array name="chat_welcome_afternoon">
+        <item>把想法变成现实。</item>
+        <item>今天还有很多可能。</item>
+        <item>离想法落地，又近了一点。</item>
+        <item>把下午留给值得做的事。</item>
+    </string-array>
+    <string-array name="chat_welcome_evening">
+        <item>夜色渐深，灵感正好。</item>
+        <item>还有什么值得探索？</item>
+        <item>给想象力留一点空间。</item>
+        <item>顺着好奇心，继续走。</item>
+    </string-array>
+    <string-array name="chat_welcome_night">
+        <item>世界休眠，灵感没有。</item>
+        <item>夜间开发者模式，已悄悄开启。</item>
+        <item>还醒着？灵感也是。</item>
+        <item>好点子，也可以留到明天。</item>
+    </string-array>
+    <string-array name="chat_welcome_midnight">
+        <item>新的一天，从第一个 Prompt 开始。</item>
+        <item>时钟刚刚重置。</item>
+    </string-array>
+    <string-array name="chat_welcome_not_found">
+        <item>Sleep Not Found.</item>
+        <item>错误 404：睡眠未找到。</item>
+    </string-array>
+    <string-array name="chat_welcome_wish">
+        <item>许个愿，或者写个需求。</item>
+        <item>11:11，一点恰好的对称。</item>
+    </string-array>
+    <string-array name="chat_welcome_hacker">
+        <item>Hello, Hacker.</item>
+        <item>13:37，你发现了它。</item>
+    </string-array>
+    <string-array name="chat_welcome_friday">
+        <item>今天适合提交，不适合部署。</item>
+        <item>周五快乐。</item>
+    </string-array>
+    <string-array name="chat_welcome_leap_day">
+        <item>这一天，四年才运行一次。</item>
+        <item>闰日快乐。</item>
+    </string-array>
+    <string-array name="chat_welcome_year_end">
+        <item>今年的最后一次 Commit？</item>
+        <item>下一次迭代见。</item>
+    </string-array>
+    <string-array name="chat_welcome_hello_world">
+        <item>Hello, World.</item>
+        <item>你发现了这个小秘密。</item>
+    </string-array>
 </resources>

@@ -321,17 +321,16 @@ internal fun ChatTimeline(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                AppIconImage(
-                                    contentDescription = null,
-                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
+                                val showGreeting = engineStatus == null && loadError == null && !state.connectingAcp
+                                if (showGreeting) {
+                                    ChatWelcome()
+                                } else {
+                                    AppIconImage(
+                                        contentDescription = null,
+                                        modifier = Modifier.size(64.dp),
+                                        showBackground = false
+                                    )
+                                }
                                 Spacer(Modifier.height(AntiGemDesign.spacing.lg))
 
                                 if (!isNetworkConnected) {
@@ -364,19 +363,6 @@ internal fun ChatTimeline(
                                     DsEmptyState(
                                         icon = DsRoundedIcons.Refresh,
                                         title = stringResource(R.string.notification_connecting)
-                                    )
-                                } else if (engineStatus == null) {
-                                    Text(
-                                        text = stringResource(R.string.chat_screen_how_can_i_help_you_today),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        text = stringResource(R.string.chat_screen_ask_a_question_brainstorm_ideas_or_start),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center
                                     )
                                 }
                             }
