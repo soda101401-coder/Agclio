@@ -234,7 +234,8 @@ fun AgentToolCallCard(
                     else -> null
                 }
                 Box(Modifier.size(AntiGemDesign.iconSizes.sm), contentAlignment = Alignment.Center) {
-                    if (statusIcon != null) {
+                    if (isRunning) AgentWorkingGlyph()
+                    else if (statusIcon != null) {
                         Icon(statusIcon, contentDescription = null, tint = statusColor)
                     }
                 }
@@ -246,7 +247,7 @@ fun AgentToolCallCard(
                         Text(
                             text = actionPrefix,
                             style = if (attention) AntiGemDesign.typography.sectionTitle else AntiGemDesign.typography.rowSubtitle,
-                            color = if (attention) actionColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (attention || isRunning) actionColor.takeUnless { isRunning } ?: agentThinkingForeground(true) else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

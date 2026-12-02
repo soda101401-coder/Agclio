@@ -498,7 +498,7 @@ FeedbackControlsPreview 与 AgentExecutionPreview 提供浅色、深色和交互
 
 ### 正式聊天接入与可选编辑器
 
-结构化事件及历史 Markdown 思考统一进入 ThinkingAccordion → AgentThinkingDisclosure，默认折叠，用户可展开并选择文本。已完成工具组保持原 LazyColumn 顺序及展开后的普通工具卡，组头复用 AgentExecutionGroup；不在预览层虚构执行进度。工具卡默认保留，按需展开显示协议实际报告的输入、输出及明确文件路径；缺失参数不从命令摘要或输出推测。Codex、Claude、OpenCode 转录补充原生参数/路径（其余 Provider 尚需核验）。Codex 已报告的 FileDiff 可从原卡片打开 IDE 的事件快照 Diff 标签，区别于 Git 工作树/提交 Diff；不提供虚假的 HEAD 历史版本，不自动修改文件。点击打开文件复用已有文件处理及编辑链路。跨环境文件访问仍受既有桥接与权限约束，构建及真机待验证。
+结构化执行卡默认单行折叠头（30dp 最低高度），标题、实际状态或计数、公共矢量图标与展开箭头；任务计划的进度和步骤、子 Agent 的原始任务与结果及查看子对话入口在展开内容内。后台任务使用单行公共执行表面，保留实际入口与触控尺寸；压缩与模型切换使用无分隔线的中性内联通知；失败、待审批和待回复保留语义色。工具运行图标复用原 A 型星标，不改变动画几何或周期。结构化事件及历史 Markdown 思考统一进入 ThinkingAccordion → AgentThinkingDisclosure，默认折叠，用户可展开并选择文本。已完成工具组保持原 LazyColumn 顺序及展开后的普通工具卡，组头复用 AgentExecutionGroup；不在预览层虚构执行进度。工具卡默认保留，按需展开显示协议实际报告的输入、输出及明确文件路径；缺失参数不从命令摘要或输出推测。Codex、Claude、OpenCode 转录补充原生参数/路径（其余 Provider 尚需核验）。Codex 已报告的 FileDiff 可从原卡片打开 IDE 的事件快照 Diff 标签，区别于 Git 工作树/提交 Diff；不提供虚假的 HEAD 历史版本，不自动修改文件。点击打开文件复用已有文件处理及编辑链路。跨环境文件访问仍受既有桥接与权限约束，构建及真机待验证。
 
 
 产物卡片打开实际 URI；Markdown 文件引用及工具文件路径统一交给当前会话的文件路由。文件类型识别决定预览、编辑、系统打开或分享。PDF 与单 APK 支持原生预览，安装需用户主动选择系统安装入口；远端文件使用新下载副本，避免同大小旧版本缓存。Office、音频及其他未内置渲染格式使用系统应用。普通卡片始终保留。
@@ -516,7 +516,7 @@ FeedbackControlsPreview 与 AgentExecutionPreview 提供浅色、深色和交互
 | 场景 | 实现归属与迁移入口 |
 | --- | --- |
 | 审批、提问 | AgentRequestFrame + DsActionPair / DsButton；接入 AgentApprovalPanel、AgentQuestionPanel、ChoiceQuestionnaireCard |
-| 任务计划、子 Agent、Diff、产物 | StructuredBlockViews 中现有 PlanProgressCard、SubagentActivityCard、FileDiffCard、ArtifactDeliveryCard；组合 DsGroupedCard、DsDisclosureHeader、DsExpandableContent、DsProgress、DsCompactRow |
+| 任务计划、子 Agent、Diff、产物 | StructuredBlockViews 中现有 PlanProgressCard、SubagentActivityCard、FileDiffCard、ArtifactDeliveryCard；共用 AgentExecutionSurface / AgentExecutionGroup、DsProgress、DsCompactRow |
 | 正文与回复操作 | 现有 MarkdownContent、CodeBlock、MessageBubble、AssistantMessageFooter、SelectTextSheet |
 | 数字与额度 | DsMetricTile、DsMetricBar、DsProgress；数据继续来自 TokenUsageDetailsSheet、ContextUsageStrip、QuotaGroupUi 及 Provider |
 
