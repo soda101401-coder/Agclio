@@ -1,17 +1,8 @@
 package ai.antigem.data.remote.dto
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 // ==================== BUILD WITH GOOGLE PLUGINS ====================
-
-@Serializable
-class GetBuildWithGooglePluginsRequestDto
-
-@Serializable
-data class GetBuildWithGooglePluginsResponseDto(
-    val plugins: List<BuildWithGooglePluginItemDto> = emptyList()
-)
 
 @Serializable
 data class BuildWithGooglePluginItemDto(
@@ -71,41 +62,7 @@ data class PluginRemoteTemplateDto(
     val serverUrl: String = ""
 )
 
-// ==================== DOWNLOAD PLUGIN ====================
-
-@Serializable
-data class DownloadBuildWithGooglePluginRequestDto(
-    val pluginId: String = ""
-)
-
-@Serializable
-data class DownloadBuildWithGooglePluginResponseDto(
-    val success: Boolean = true,
-    val message: String = ""
-)
-
-// ==================== DELETE PLUGIN ====================
-
-@Serializable
-data class DeletePluginRequestDto(
-    val pluginId: String = ""
-)
-
-@Serializable
-data class DeletePluginResponseDto(
-    val success: Boolean = true,
-    val message: String = ""
-)
-
 // ==================== GET ALL PLUGINS ====================
-
-@Serializable
-class GetAllPluginsRequestDto
-
-@Serializable
-data class GetAllPluginsResponseDto(
-    val plugins: List<InstalledPluginDto> = emptyList()
-)
 
 @Serializable
 data class InstalledPluginDto(
@@ -130,16 +87,6 @@ data class InstalledSkillDto(
 )
 
 // ==================== GET ALL SKILLS ====================
-
-@Serializable
-data class GetAllSkillsRequestDto(
-    val workspaceUris: List<String> = emptyList()
-)
-
-@Serializable
-data class GetAllSkillsResponseDto(
-    val skills: List<SkillDefinitionDto> = emptyList()
-)
 
 @Serializable
 data class SkillDefinitionDto(
@@ -172,17 +119,6 @@ data class WorkspaceScopeDto(
 )
 
 // ==================== AVAILABLE CASCADE PLUGINS ====================
-
-@Serializable
-data class GetAvailableCascadePluginsRequestDto(
-    val os: String = "linux",
-    val searchQuery: String = ""
-)
-
-@Serializable
-data class GetAvailableCascadePluginsResponseDto(
-    val plugins: List<AvailableCascadePluginDto> = emptyList()
-)
 
 @Serializable
 data class AvailableCascadePluginDto(
@@ -223,15 +159,3 @@ data class CascadePluginRemoteTemplateDto(
     val serverUrl: String = "",
     val authProviderType: String = ""
 )
-
-// ==================== FILE I/O ====================
-
-@Serializable
-data class WriteFileRequestDto(
-    val uri: String = "",
-    val content: String = "",
-    val overwrite: Boolean = true
-)
-
-@Serializable
-class WriteFileResponseDto

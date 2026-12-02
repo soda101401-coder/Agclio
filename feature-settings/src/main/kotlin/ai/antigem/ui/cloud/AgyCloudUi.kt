@@ -106,26 +106,6 @@ private val subtleAlpha = 0.6f
 @Composable
 private fun subtle() = MaterialTheme.colorScheme.onSurface.copy(alpha = subtleAlpha)
 
-/** Opens the page that connects [pluginId] to the cloud agents, as the Antigravity app does (see [AgyCloud.connectUrl]). */
-private fun openConnect(
-    scope: kotlinx.coroutines.CoroutineScope,
-    uri: androidx.compose.ui.platform.UriHandler,
-    pluginId: String,
-    // shown in the dialog itself: the app's toasts are drawn under these full-screen dialogs
-    onError: (String) -> Unit,
-    onOpened: () -> Unit = {}
-) {
-    scope.launch {
-        AgyCloud.connectUrl(pluginId)
-            .onSuccess { url ->
-                runCatching { uri.openUri(url) }
-                    .onSuccess { onOpened() }
-                    .onFailure { onError("无法打开浏览器：${it.message}") }
-            }
-            .onFailure { onError(it.message ?: "无法获取连接链接") }
-    }
-}
-
 /** Runs [onResume] when the app comes back to the front (e.g. from the browser after connecting a service). */
 @Composable
 private fun OnAppResume(onResume: () -> Unit) {

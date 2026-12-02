@@ -228,13 +228,6 @@ fun GroupMoveButton(
     }
 }
 
-@Composable
-private fun CheckSlot(on: Boolean, accent: Color) {
-    Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-        if (on) Icon(DsRoundedIcons.Check, null, tint = accent, modifier = Modifier.size(18.dp))
-    }
-}
-
 /** "✓ Active" badge on the selected model. */
 @Composable
 fun ActiveModelBadge(accent: Color) {
