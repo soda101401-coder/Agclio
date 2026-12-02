@@ -392,15 +392,16 @@ object LinuxEnvironmentManager {
             LinuxSystemBindings.prepareGuestDevices(guest)
             prepareCertificates(guest)
             LinuxGuestDnsFiles.writePolicy(guest, null)
-            val servers = LinuxGuestDns.initialServers(context)
+            val network = LinuxGuestDns.initialNetwork(context)
+            val servers = network.directServers(null)
             if (servers.isNotEmpty()) {
                 // A freshly extracted official image has no user DNS choice.
                 // Adopt its resolver once, saving the original entry for restore.
                 when (LinuxGuestDnsFiles.resolver(guest)) {
-                    LinuxGuestDnsFiles.Resolver.MISSING -> LinuxGuestDnsFiles.update(guest, servers)
+                    LinuxGuestDnsFiles.Resolver.MISSING -> LinuxGuestDnsFiles.update(guest, servers, network.searchDomains)
                     LinuxGuestDnsFiles.Resolver.FILE, LinuxGuestDnsFiles.Resolver.LINK,
                     LinuxGuestDnsFiles.Resolver.BROKEN_LINK, LinuxGuestDnsFiles.Resolver.SYSTEMD_STUB ->
-                        LinuxGuestDnsFiles.takeover(guest, servers)
+                        LinuxGuestDnsFiles.takeover(guest, servers, network.searchDomains)
                     LinuxGuestDnsFiles.Resolver.UNSAFE -> Unit
                     else -> Unit
                 }
