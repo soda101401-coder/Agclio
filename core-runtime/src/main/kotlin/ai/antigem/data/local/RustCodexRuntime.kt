@@ -32,6 +32,7 @@ object RustCodexRuntime {
         val sharedServerUrl: String? = null,
         val generation: Long,
         val bindingId: String = java.util.UUID.randomUUID().toString(),
+        internal val terminal: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(),
     )
 
     @Volatile private var enabled = false
@@ -82,7 +83,7 @@ object RustCodexRuntime {
     fun isActiveBinding(context: Context, binding: Binding): Boolean =
         managesLocal(context) && isAgentEnabled(context) &&
             instances[binding.runtime.identity.id]?.binding === binding &&
-            LocalServerManager.ownsRustHostProcess(binding.session)
+            !binding.terminal.get() && LocalServerManager.ownsRustHostProcess(binding.session)
 
     fun runtimeForPaths(context: Context, runtimeId: String? = null): RuntimeEnvironment? {
         if (!enabled || AuthPreferences.currentRemoteMode) return null
@@ -162,7 +163,7 @@ object RustCodexRuntime {
             val instance = instances[id] ?: error("Codex is not running. Open Codex first.")
             instance.lock.withLock {
                 val current = existingBinding(context, id) ?: error("Codex is not running. Open Codex first.")
-                check(current.session.codexRunning(current.generation) && isActiveBinding(context, current)) {
+                check(isActiveBinding(context, current)) {
                     "Codex runtime binding changed. Reopen Codex and refresh."
                 }
                 action(current)
@@ -189,8 +190,7 @@ object RustCodexRuntime {
                 if (!managesLocal(context)) return@start null
                 check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
                 instance.binding?.let { binding ->
-                    if (!restart && LocalServerManager.ownsRustHostProcess(binding.session) &&
-                        binding.session.codexRunning(binding.generation)) {
+                    if (!restart && isActiveBinding(context, binding)) {
                         return@start binding
                     }
                     stopLocked(instance)
@@ -247,15 +247,20 @@ object RustCodexRuntime {
                     }
                     val session = LocalServerManager.ensureRustHost(context)
                     val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
+                    val terminal = java.util.concurrent.atomic.AtomicBoolean()
                     val generation = try {
                         ticket.arm()
                         val instanceId = java.util.UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8)).toString()
                         session.bindCodex(plan, executable, codexHome, hostCodexHome, instanceId, ticket.executionId)
                     } finally {
-                        ticket.watchUntilReaped(session, "codex-stdio-lease")
+                        // Reuse the existing execution-receipt observer. The
+                        // Rust generation remains authoritative on each real call.
+                        ticket.watchUntilReaped(session, "codex-stdio-lease", onTerminal = {
+                            if (terminal.compareAndSet(false, true)) _bindingRevision.update { it + 1 }
+                        })
                     }
                     Binding(session, runtime, executable, environment, componentVersion,
-                        sharedSocket?.let { "unix://$it" }, generation).also {
+                        sharedSocket?.let { "unix://$it" }, generation, terminal = terminal).also {
                         instance.binding = it
                         _bindingRevision.update { revision -> revision + 1 }
                     }
