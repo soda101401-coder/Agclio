@@ -1104,7 +1104,11 @@ internal fun ChatComposerArea(
                                 }
                             }
                             quotaWindows = emptyList()
-                            tierOptions = variants.map { v ->
+                            tierOptions = if (variants.isEmpty()) emptyList() else listOf(
+                                ComposerTierOption("default-model-variant", "默认", variant == null) {
+                                    openCodeBackend.setVariant(null)
+                                }
+                            ) + variants.map { v ->
                                 val label = when (v.lowercase()) {
                                     "none" -> "关闭"
                                     "low" -> "Low"
