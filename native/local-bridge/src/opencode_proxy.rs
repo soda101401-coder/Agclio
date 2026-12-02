@@ -432,6 +432,14 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
     let Some(target) = target(&request, endpoint.port) else {
         return failure(StatusCode::BAD_REQUEST, "Invalid OpenCode API path");
     };
+    // Keep the native OAuth status response unchanged. The bridge waits on
+    // the already-selected OpenCode instance instead of waking Android every 3s.
+    if request.method() == axum::http::Method::GET
+        && request.headers().contains_key("x-agclio-opencode-wait")
+        && oauth_status_path(&target)
+    {
+        return wait_oauth_status(&upstream.client, &endpoint, target).await;
+    }
     relay(&upstream.client, request, target, |outbound| {
         outbound.basic_auth("opencode", Some(&endpoint.password))
     })
@@ -439,9 +447,56 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
     .unwrap_or_else(|_| failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer"))
 }
 
+fn oauth_status_path(target: &Url) -> bool {
+    let Some(segments) = target.path_segments() else { return false };
+    let parts: Vec<_> = segments.collect();
+    matches!(parts.as_slice(), ["api", "integration", _, "connect", "oauth", _])
+}
+
+fn oauth_pending(value: &serde_json::Value) -> bool {
+    value.get("data").unwrap_or(value)["status"] == "pending"
+}
+
+async fn wait_oauth_status(client: &Client, endpoint: &Endpoint, target: Url) -> Response {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let response = match client.get(target.clone())
+            .basic_auth("opencode", Some(&endpoint.password))
+            .timeout(Duration::from_secs(8)).send().await {
+            Ok(response) => response,
+            Err(_) => return failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer"),
+        };
+        if !response.status().is_success() {
+            return crate::loopback_proxy::stream_response(response);
+        }
+        let status = response.status();
+        let value: serde_json::Value = match response.json().await {
+            Ok(value) => value,
+            Err(_) => return failure(StatusCode::BAD_GATEWAY, "OpenCode did not return OAuth status"),
+        };
+        if !oauth_pending(&value) || tokio::time::Instant::now() >= deadline {
+            return (status, Json(value)).into_response();
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn oauth_wait_only_observes_native_status() {
+        let url = |path: &str| Url::parse(&format!("http://127.0.0.1:1234{path}")).unwrap();
+        assert!(oauth_status_path(&url("/api/integration/github/connect/oauth/attempt?location%5Bdirectory%5D=%2Froot")));
+        assert!(!oauth_status_path(&url("/api/integration/github/connect/oauth")));
+        assert!(!oauth_status_path(&url("/api/integration/github/connect/oauth/attempt/complete")));
+        assert!(oauth_pending(&json!({"data": {"status": "pending"}})));
+        assert!(oauth_pending(&json!({"status": "pending"})));
+        for status in ["complete", "failed", "expired", "unknown"] {
+            assert!(!oauth_pending(&json!({"data": {"status": status}})));
+        }
+    }
+
     #[test]
     fn readiness_requires_native_v2_identity() {
         assert_eq!(info_version(&json!({"version":"2.1.3-beta.1"})), Some("2.1.3-beta.1"));
