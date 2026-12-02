@@ -34,6 +34,10 @@ data class LinuxNetworkSnapshot(
     val directAllowed: Boolean get() = present == true && linkKnown &&
         blocked != true && privateDns == LinuxPrivateDns.OFF
 
+    /** Only when the app's resolver cannot be translated into ordinary nameservers. */
+    val requiresAndroidHttps: Boolean get() = present == true && linkKnown && blocked != true &&
+        (privateDns == LinuxPrivateDns.STRICT || privateDns == LinuxPrivateDns.OPPORTUNISTIC || servers.isEmpty())
+
     fun available(id: Long) = LinuxNetworkSnapshot(network = id, present = true)
     fun lost(id: Long) = if (network == id) LinuxNetworkSnapshot(present = false) else this
     fun capabilities(id: Long, validated: Boolean, transports: Set<LinuxNetworkTransport>) =
