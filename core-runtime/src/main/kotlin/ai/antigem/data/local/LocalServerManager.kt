@@ -218,7 +218,11 @@ object LocalServerManager {
                     LinuxEnvironmentLease.use(context, it.distro)
                 }
                 try {
-                    val home = runtime.hostFile(runtime.homePath).canonicalFile
+                    val home = when (runtime) {
+                        is RuntimeEnvironment.IndependentLinux -> File(
+                            LinuxEnvironmentManager.rootfs(context, runtime.distro), runtime.homePath.removePrefix("/"))
+                        else -> File(runtime.homePath)
+                    }.canonicalFile
                     check(home.isDirectory) { "AGY environment HOME unavailable" }
                     check(!isBusy()) { "AGY is running a task" }
                     withContext(NonCancellable) {
