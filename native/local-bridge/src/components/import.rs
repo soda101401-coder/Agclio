@@ -41,19 +41,26 @@ impl ImportCommand {
                 let Some(release) = store.resolve_cli_release(tool, &query)? else {
                     return Ok(None);
                 };
-                ImportRequest {
-                    home,
-                    target: release.directory.parent().and_then(Path::file_name)
-                        .and_then(|name| name.to_str()).ok_or_else(|| invalid("Missing component target"))?.to_owned(),
-                    version: release.version,
-                    entry: release.entry.to_str().ok_or_else(|| invalid("Invalid component entrypoint"))?.to_owned(),
-                    generation,
-                    launcher: None,
-                    active_package: None,
-                }
+                ImportRequest::from_release(home, generation, release)?
             }
         };
         import_cli(store, tool, request).map(Some)
+    }
+}
+
+impl ImportRequest {
+    pub(super) fn from_release(home: PathBuf, generation: String,
+        release: super::store::CliRelease) -> io::Result<Self> {
+        Ok(Self {
+            home,
+            target: release.directory.parent().and_then(Path::file_name)
+                .and_then(|name| name.to_str()).ok_or_else(|| invalid("Missing component target"))?.to_owned(),
+            version: release.version,
+            entry: release.entry.to_str().ok_or_else(|| invalid("Invalid component entrypoint"))?.to_owned(),
+            generation,
+            launcher: None,
+            active_package: None,
+        })
     }
 }
 
