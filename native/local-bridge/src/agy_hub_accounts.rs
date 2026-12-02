@@ -32,6 +32,11 @@ impl AccountScope {
         let _ = directory(&self.home, false)?;
         Ok(self.home.join(".gemini"))
     }
+    pub(crate) fn live_token_stamp(&self) -> Option<(u64, i64, i64, u64)> {
+        use std::os::unix::fs::MetadataExt;
+        let meta = fs::symlink_metadata(self.home.join(".gemini").join(LIVE)).ok()?;
+        Some((meta.ino(), meta.mtime(), meta.mtime_nsec(), meta.size()))
+    }
 }
 
 #[derive(Clone, Deserialize)]

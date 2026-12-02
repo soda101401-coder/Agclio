@@ -5,15 +5,19 @@ use crate::agy_hub_accounts::{self, AccountScope};
 use crate::agy_hub_image::{HubLease, PrivateHubImage};
 use crate::agy_hub_rpc;
 use axum::{
-    extract::{DefaultBodyLimit, State},
+    extract::{
+        DefaultBodyLimit, Query, State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
     http::{header, HeaderName, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
+use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{io, path::PathBuf, sync::Arc, time::Instant};
+use std::{io, path::PathBuf, sync::Arc, time::{Duration, Instant}};
 use tokio::sync::{watch, Mutex};
 
 #[derive(Clone)]
@@ -294,54 +298,140 @@ async fn stop(State(host): State<Host>, Json(request): Json<Generation>) -> Resp
     }
 }
 
+impl Host {
+    async fn probe_once(&self, generation: u64, include_account_identity: bool) -> Result<Value, ()> {
+        let (candidate, probe_error) = match self.manager.probe(generation).await {
+            Ok(found) => (found, None),
+            Err(err) => (None, Some(err.to_string())),
+        };
+        let Some(mut current) = self.manager.status().await.filter(|s| s.generation == generation) else {
+            return Err(());
+        };
+        let (token, version) = candidate.map(|(token, version)| (Some(token), version))
+            .unwrap_or((None, None));
+        let framed = self.account_scope.lock().await.as_ref()
+            .filter(|(id, _, _)| *id == generation)
+            .map(|(_, _, framed)| framed.clone());
+        let auth = match (framed, token.as_deref()) {
+            (Some(framed), Some(csrf)) => {
+                let auth = agy_hub_rpc::auth(current.port, framed, csrf, include_account_identity).await.ok();
+                let Some(observed) = self.manager.status().await.filter(|s| s.generation == generation) else {
+                    return Err(());
+                };
+                current = observed;
+                auth.filter(|_| matches!(current.phase, HubPhase::Starting))
+            }
+            _ => None,
+        };
+        let terminal = !matches!(current.phase, HubPhase::Starting);
+        let mut value = snapshot(current);
+        if terminal {
+            if let Ok((diagnostic, lines, oversized, recent)) = self.manager.diagnostics(generation).await {
+                value["diagnostic"] = json!(diagnostic.map(|v| format!("{v:?}")));
+                value["outputLines"] = json!(lines);
+                value["oversizedLines"] = json!(oversized);
+                value["recentDiagnostics"] = json!(recent.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>());
+            }
+        }
+        value["csrfCandidate"] = json!(token);
+        value["lsVersion"] = json!(version);
+        value["rpcReady"] = json!(auth.is_some());
+        if let Some((logged_in, identity)) = auth {
+            value["loggedIn"] = json!(logged_in);
+            value["accountIdentity"] = json!(identity);
+        }
+        if let Some(err) = probe_error {
+            value["probeError"] = json!(err);
+        }
+        Ok(value)
+    }
+}
+
 async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
     // A pending discovery record is normal during CLI startup. Return the
     // actual process state in the same response rather than requiring a
     // second status request or treating not-yet-ready as a transport error.
-    let (candidate, probe_error) = match host.manager.probe(request.generation).await {
-        Ok(found) => (found, None),
-        Err(err) => (None, Some(err.to_string())),
-    };
-    let Some(mut current) = host.manager.status().await.filter(|s| s.generation == request.generation) else {
-        return failure(StatusCode::CONFLICT, "Hub generation changed");
-    };
-    let (token, version) = candidate.map(|(token, version)| (Some(token), version))
-        .unwrap_or((None, None));
-    let framed = host.account_scope.lock().await.as_ref()
-        .filter(|(generation, _, _)| *generation == request.generation)
-        .map(|(_, _, framed)| framed.clone());
-    let auth = match (framed, token.as_deref()) {
-        (Some(framed), Some(csrf)) => {
-            let auth = agy_hub_rpc::auth(current.port, framed, csrf, request.include_account_identity.unwrap_or(true)).await.ok();
-            let Some(observed) = host.manager.status().await.filter(|s| s.generation == request.generation) else {
-                return failure(StatusCode::CONFLICT, "Hub generation changed");
-            };
-            current = observed;
-            auth.filter(|_| matches!(current.phase, HubPhase::Starting))
+    match host.probe_once(request.generation, request.include_account_identity.unwrap_or(true)).await {
+        Ok(value) => reply(StatusCode::OK, value),
+        Err(()) => failure(StatusCode::CONFLICT, "Hub generation changed"),
+    }
+}
+
+#[derive(Deserialize)]
+struct WatchQuery {
+    generation: u64,
+}
+
+async fn watch_hub(State(host): State<Host>, Query(query): Query<WatchQuery>, ws: WebSocketUpgrade) -> Response {
+    if *host.shutdown.borrow() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    ws.on_upgrade(move |socket| serve_watch(host, query.generation, socket))
+}
+
+async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
+    let (mut sender, mut receiver) = socket.split();
+    let scope = host.account_scope.lock().await.as_ref()
+        .filter(|(id, _, _)| *id == generation)
+        .map(|(_, scope, _)| scope.clone());
+    let mut last_stamp = scope.as_ref().and_then(AccountScope::live_token_stamp);
+    let mut ready = false;
+    let shutdown = host.shutdown.clone();
+    loop {
+        if *shutdown.borrow() { break; }
+        let Ok(value) = host.probe_once(generation, ready).await else { break; };
+        let phase = value["phase"].as_str().unwrap_or("");
+        let terminal = matches!(phase, "stopped" | "exited" | "failed");
+        let rpc_ready = value["rpcReady"].as_bool().unwrap_or(false);
+        let was_ready = ready;
+        if !terminal && rpc_ready {
+            ready = true;
         }
-        _ => None,
-    };
-    let terminal = !matches!(current.phase, HubPhase::Starting);
-    let mut value = snapshot(current);
-    if terminal {
-        if let Ok((diagnostic, lines, oversized, recent)) = host.manager.diagnostics(request.generation).await {
-            value["diagnostic"] = json!(diagnostic.map(|v| format!("{v:?}")));
-            value["outputLines"] = json!(lines);
-            value["oversizedLines"] = json!(oversized);
-            value["recentDiagnostics"] = json!(recent.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>());
+        if sender.send(Message::Text(value.to_string().into())).await.is_err() {
+            break;
         }
+        if terminal { break; }
+        if !was_ready && ready && value["loggedIn"].as_bool() == Some(true) {
+            continue;
+        }
+        let interval = if !ready {
+            Duration::from_millis(250)
+        } else if !rpc_ready {
+            Duration::from_secs(1)
+        } else {
+            Duration::from_secs(30)
+        };
+        let deadline = tokio::time::Instant::now() + interval;
+        let mut closed = false;
+        loop {
+            let now = tokio::time::Instant::now();
+            if now >= deadline { break; }
+            let step = (deadline - now).min(Duration::from_millis(700));
+            tokio::select! {
+                _ = tokio::time::sleep(step) => {
+                    if let Some(ref scope) = scope {
+                        let current_stamp = scope.live_token_stamp();
+                        if current_stamp != last_stamp {
+                            last_stamp = current_stamp;
+                            break;
+                        }
+                    }
+                }
+                msg = receiver.next() => {
+                    if matches!(msg, None | Some(Ok(Message::Close(_))) | Some(Err(_))) {
+                        closed = true;
+                        break;
+                    }
+                }
+                _ = crate::wait_for_shutdown(shutdown.clone()) => {
+                    closed = true;
+                    break;
+                }
+            }
+        }
+        if closed { break; }
     }
-    value["csrfCandidate"] = json!(token);
-    value["lsVersion"] = json!(version);
-    value["rpcReady"] = json!(auth.is_some());
-    if let Some((logged_in, identity)) = auth {
-        value["loggedIn"] = json!(logged_in);
-        value["accountIdentity"] = json!(identity);
-    }
-    if let Some(err) = probe_error {
-        value["probeError"] = json!(err);
-    }
-    reply(StatusCode::OK, value)
+    let _ = sender.send(Message::Close(None)).await;
 }
 
 async fn accounts(State(host): State<Host>, Json(request): Json<agy_hub_accounts::Request>) -> Response {
@@ -654,6 +744,7 @@ fn local_routes<S: Clone + Send + Sync + 'static>(host: Host, prefix: &str) -> R
         .route(&format!("{prefix}/stop"), post(stop))
         .route(&format!("{prefix}/status"), get(status))
         .route(&format!("{prefix}/probe"), post(probe))
+        .route(&format!("{prefix}/watch"), get(watch_hub))
         .route(&format!("{prefix}/diagnostics"), post(diagnostics))
         .route(&format!("{prefix}/accounts"), post(accounts))
         .route(&format!("{prefix}/reserve-store"), post(reserve_store))
