@@ -841,12 +841,12 @@ object LocalServerManager {
     private suspend fun startServerSafely(context: Context, forceRestart: Boolean) {
         try {
             check(rustHostAvailable(context)) { "Rust local bridge is unavailable in this APK" }
-            // Start the public Android Rust host independently of any guest or Agent.
+            val runtime = RuntimeEnvironments.current(context)
+            // Use the same selected environment for recovery exclusion and warmup.
             rustHostLock.withLock {
                 rustHostPaused = false
-                startRustHostLocked(context.applicationContext, RuntimeEnvironments.current(context).id)
+                startRustHostLocked(context.applicationContext, runtime.id)
             }
-            val runtime = RuntimeEnvironments.current(context)
             // One-shot async cleanup of retired legacy Go binaries so startup never blocks.
             if (legacyCleanupDispatched.compareAndSet(false, true)) {
                 val app = context.applicationContext
@@ -908,12 +908,19 @@ object LocalServerManager {
         selectedOnly: Boolean = true) {
         if (!runtime.isInstalled || AuthPreferences.isRemoteEndpoint() ||
             !ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) return
-        if (RuntimeExecutionAgent.AGY in services && supportsAgyHub(app, runtime)) ensureAgyHubStarted(app, runtime.id, restart)
+        val host = activeRustHost() ?: return
+        val shouldStart = {
+            !rustHostPaused && isCurrentRustHost(host) &&
+                (!selectedOnly || RuntimeEnvironments.current(app).id == runtime.id)
+        }
+        if (RuntimeExecutionAgent.AGY in services && supportsAgyHub(app, runtime)) {
+            launchAgyHubStart(app, runtime.id, restart, shouldStart)
+        }
         if (!runtime.supportsStdio) return
         if (RuntimeExecutionAgent.CODEX in services && RustCodexRuntime.managesLocal(app) && RustCodexRuntime.isAgentEnabled(app)) {
             managerScope.launch {
                 try {
-                    if ((!selectedOnly || RuntimeEnvironments.current(app).id == runtime.id) && rustHost?.let(::isCurrentRustHost) == true)
+                    if (shouldStart())
                         RustCodexRuntime.bindForRuntime(app, runtime.id, restart)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -929,7 +936,7 @@ object LocalServerManager {
             RustOpenCodeRuntime.isAgentEnabled(app)) {
             managerScope.launch {
                 try {
-                    if ((!selectedOnly || RuntimeEnvironments.current(app).id == runtime.id) && rustHost?.let(::isCurrentRustHost) == true)
+                    if (shouldStart())
                         RustOpenCodeRuntime.bindForRuntime(app, runtime.id, restart)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -942,14 +949,17 @@ object LocalServerManager {
 
     /** Reuse a prewarmed Hub or start it on demand when needed. */
     fun ensureAgyHubStarted(context: Context, runtimeId: String = RuntimeEnvironments.current(context).id,
-        restart: Boolean = false): Job? {
+        restart: Boolean = false): Job? = launchAgyHubStart(context, runtimeId, restart) { true }
+
+    private fun launchAgyHubStart(context: Context, runtimeId: String, restart: Boolean,
+        shouldStart: () -> Boolean): Job? {
         if (!localAgyEnabled(context) || !rustHostAvailable(context)) return null
         val app = context.applicationContext
         return managerScope.launch {
             try {
                 val instance = hubInstance(runtimeId)
                 instance.operation.withLock {
-                    if (!localAgyEnabled(app) || rustHostPaused) return@withLock
+                    if (!shouldStart() || !localAgyEnabled(app) || rustHostPaused) return@withLock
                     val runtime = RuntimeEnvironments.byId(app, runtimeId) ?: return@withLock
                     selectHub(app, runtimeId)
                     if (!restart && recoverPendingHub(instance)) return@withLock
