@@ -92,7 +92,8 @@ object LinuxEnvironmentManager {
         scope.launch {
             RuntimeEnvironments.observeCurrent(app).map { runtime ->
                 RuntimeEnvironments.independentDistro(runtime)?.takeIf { runtime.isInstalled }?.let { distro ->
-                    LinuxMaintenanceTransaction.environmentIdentity(app, distro)?.let { distro to it }
+                    runCatching { LinuxMaintenanceTransaction.environmentIdentity(app, distro) }
+                        .getOrNull()?.let { distro to it }
                 }
             }.distinctUntilChanged().collect { selected ->
                 if (selected != null) try {
@@ -190,7 +191,6 @@ object LinuxEnvironmentManager {
             try {
                 prepare(txn.stage)
                 val root = txn.stage.resolve("rootfs").toFile()
-                LinuxSystemBindings.prepareGuestDevices(root)
                 prepareCertificates(root)
                 require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR)
                 require(rootfsProblem(root, distro) == null) { rootfsProblem(root, distro) ?: "Invalid guest" }
