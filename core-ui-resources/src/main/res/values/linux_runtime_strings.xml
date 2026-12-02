@@ -119,4 +119,13 @@
     <string name="linux_settings_install_builtin">Install built-in environment</string>
     <string name="linux_settings_connection_group">Runtime connection &amp; configuration</string>
     <string name="linux_settings_package_history">Package transactions</string>
+    <string name="linux_install_guide_title">Environment installation guide</string>
+    <string name="linux_install_guide_subtitle">Installation sources, requirements and recovery</string>
+    <string name="linux_install_guide_sources">Installation sources</string>
+    <string name="linux_install_guide_full">Full environment downloads the prepared built-in rootfs. Choose an available mirror if the default source is slow.</string>
+    <string name="linux_install_guide_minimal">Minimal installation prepares a smaller base environment. Install additional tools and CLIs when needed.</string>
+    <string name="linux_install_guide_zip">Local archive import can repair the system while retaining HOME. Complete restoration overwrites HOME; select it only when restoring a trusted backup.</string>
+    <string name="linux_install_guide_logs">If installation fails, open the installation log to inspect the actual error before retrying.</string>
+    <string name="linux_install_root_required">Root required</string>
+    <string name="linux_install_chroot_description">Install or adopt a root-enabled Ubuntu chroot in its own setup page.</string>
 </resources>

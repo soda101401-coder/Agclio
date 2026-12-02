@@ -119,4 +119,13 @@
     <string name="linux_settings_install_builtin">安装内置运行环境</string>
     <string name="linux_settings_connection_group">连接与运行配置</string>
     <string name="linux_settings_package_history">软件包事务记录</string>
+    <string name="linux_install_guide_title">运行环境安装指南</string>
+    <string name="linux_install_guide_subtitle">安装来源、环境要求与恢复说明</string>
+    <string name="linux_install_guide_sources">安装来源</string>
+    <string name="linux_install_guide_full">完整环境下载预制的内置 Rootfs，默认来源较慢时可选择其他镜像。</string>
+    <string name="linux_install_guide_minimal">精简安装提供较小的基础环境，后续按需安装工具和 CLI。</string>
+    <string name="linux_install_guide_zip">本地归档可用于修复系统并保留 HOME；完整恢复会覆盖 HOME，仅在恢复可信备份时选择。</string>
+    <string name="linux_install_guide_logs">安装失败时先查看安装日志中的实际错误，再决定如何重试。</string>
+    <string name="linux_install_root_required">需要 Root</string>
+    <string name="linux_install_chroot_description">在独立安装页面安装或接管需要 Root 的 Ubuntu chroot。</string>
 </resources>
