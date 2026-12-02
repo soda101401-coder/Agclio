@@ -346,23 +346,38 @@ impl HubManager {
         Ok(attempt)
     }
 
-    pub(crate) async fn take_login_url(&self, generation: u64, attempt: u64) -> io::Result<Option<String>> {
-        let active = self.active.lock().await;
-        let instance = active.as_ref().filter(|v| v.generation == generation)
-            .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
-        if instance.done.borrow().is_some() || *instance.stop.borrow() {
-            return Ok(None);
+    pub(crate) async fn take_login_url(&self, generation: u64, attempt: u64, wait: bool) -> io::Result<Option<String>> {
+        let (feedback, mut done, mut stop) = {
+            let active = self.active.lock().await;
+            let instance = active.as_ref().filter(|v| v.generation == generation)
+                .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
+            (instance.feedback.clone(), instance.done.clone(), instance.stop.subscribe())
+        };
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+        loop {
+            if done.borrow().is_some() || *stop.borrow() { return Ok(None); }
+            let event = {
+                let state = feedback.lock().await;
+                let url = state.login_url(attempt);
+                if url.is_some() || !wait { return Ok(url); }
+                state.login_event.clone()
+            };
+            tokio::select! {
+                _ = event.notified() => {},
+                _ = done.changed() => return Ok(None),
+                _ = stop.changed() => return Ok(None),
+                _ = tokio::time::sleep_until(deadline) => return Ok(None),
+            }
         }
-        let feedback = instance.feedback.lock().await;
-        Ok(feedback.login_url(attempt))
     }
 
-    pub(crate) async fn diagnostics(&self, generation: u64) -> io::Result<(Option<Diagnostic>, u64, u64)> {
+    pub(crate) async fn diagnostics(&self, generation: u64) -> io::Result<(Option<Diagnostic>, u64, u64, Vec<Diagnostic>)> {
         let active = self.active.lock().await;
         let instance = active.as_ref().filter(|v| v.generation == generation)
             .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
         let feedback = instance.feedback.lock().await;
-        Ok((feedback.diagnostic, feedback.output_lines, feedback.oversized_lines))
+        Ok((feedback.diagnostic, feedback.output_lines, feedback.oversized_lines,
+            feedback.recent_diagnostics.iter().copied().collect()))
     }
 
     /// A fresh credential candidate for this exact generation only. A TCP

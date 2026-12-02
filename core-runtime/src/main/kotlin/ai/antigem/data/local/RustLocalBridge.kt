@@ -159,7 +159,8 @@ object RustLocalBridge {
         internal fun agyHubLoginUrl(runtimeId: String, generation: Long, attempt: Long): String? {
             require(generation > 0 && attempt > 0)
             val value = call(agyHubPath(runtimeId, "login-url"),
-                JSONObject().put("generation", generation).put("attempt", attempt))
+                JSONObject().put("generation", generation).put("attempt", attempt).put("wait", true),
+                timeoutSeconds = 12)
             check(value.getLong("generation") == generation && value.getLong("attempt") == attempt)
             return value.optString("url").takeIf { !value.isNull("url") && it.isNotBlank() }
         }

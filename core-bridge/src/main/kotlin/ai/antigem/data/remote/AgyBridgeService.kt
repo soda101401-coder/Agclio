@@ -189,11 +189,13 @@ class AgyBridgeService(
         }
     )
     private var nativeLoginFeedback: kotlinx.coroutines.Job? = null
+    private var nativeLoginRuntimeId: String? = null
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun clearNativeLoginFeedback() {
         nativeLoginFeedback?.cancel()
         nativeLoginFeedback = null
+        nativeLoginRuntimeId = null
         _loginUrlEvents.resetReplayCache()
     }
 
@@ -376,6 +378,7 @@ class AgyBridgeService(
         clearNativeLoginFeedback()
         if (RemoteServerManager.usesManagedRustAgy()) { beginRemoteLoginFeedback(); return }
         val attempt = LocalServerManager.beginAgyHubLogin()
+        nativeLoginRuntimeId = attempt.runtimeId
         nativeLoginFeedback = loginFeedbackScope.launch {
             withTimeoutOrNull(120_000L) {
                 while (true) {
@@ -384,10 +387,12 @@ class AgyBridgeService(
                     catch (_: java.io.IOException) { null }
                     catch (_: Exception) { return@withTimeoutOrNull }
                     if (!url.isNullOrBlank()) {
-                        _loginUrlEvents.emit(url)
+                        if (LocalServerManager.agyHubPreviewStatus.value.runtimeId == attempt.runtimeId)
+                            _loginUrlEvents.emit(url)
                         return@withTimeoutOrNull
                     }
-                    kotlinx.coroutines.delay(500)
+                    // The Rust request already waits for native output; delay only between completed requests.
+                    kotlinx.coroutines.delay(100)
                 }
             }
         }
@@ -748,7 +753,7 @@ class AgyBridgeService(
                         if (!LocalServerManager.ownsAgyHub()) return@collect
                         val current = rustHubStatus() ?: return@collect
                         currentAuthState = state.loggedIn == true
-                        if (state.loggedIn == true) clearNativeLoginFeedback()
+                        if (state.loggedIn == true && nativeLoginRuntimeId == state.runtimeId) clearNativeLoginFeedback()
                         if (state.loggedIn != null) currentAuthChecking = false
                         applyHubStatus(current)
                         val bridgeOnline = _systemConnectionState.value.isBridgeOnline

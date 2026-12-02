@@ -2,6 +2,8 @@ package ai.antigem.data.local
 
 import android.content.Context
 import android.util.Log
+import android.os.FileObserver
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -197,7 +199,9 @@ object LocalServerManager {
 
     class AgyHubLoginAttempt internal constructor(
         internal val rpc: AgyHubRpcBinding, internal val attempt: Long,
-    )
+    ) {
+        val runtimeId: String get() = rpc.runtimeId
+    }
 
     suspend fun beginAgyHubLogin(): AgyHubLoginAttempt = withContext(Dispatchers.IO) {
         agyHubLock.withLock {
@@ -210,12 +214,11 @@ object LocalServerManager {
     }
 
     suspend fun pollAgyHubLogin(attempt: AgyHubLoginAttempt): String? = withContext(Dispatchers.IO) {
-        agyHubLock.withLock {
-            check(isCurrentAgyHubRpcBinding(attempt.rpc)) { "Hub login binding changed" }
-            val binding = checkNotNull(hubInstances[attempt.rpc.runtimeId]?.binding)
-            binding.session.agyHubLoginUrl(attempt.rpc.runtimeId, attempt.rpc.generation, attempt.attempt).also {
-                check(isCurrentAgyHubRpcBinding(attempt.rpc))
-            }
+        // The native request waits for output; never hold the shared Hub lock while waiting.
+        check(isCurrentAgyHubRpcBinding(attempt.rpc)) { "Hub login binding changed" }
+        val binding = checkNotNull(hubInstances[attempt.runtimeId]?.binding)
+        binding.session.agyHubLoginUrl(attempt.runtimeId, attempt.rpc.generation, attempt.attempt).also {
+            check(isCurrentAgyHubRpcBinding(attempt.rpc))
         }
     }
 
@@ -1020,6 +1023,38 @@ object LocalServerManager {
         }
     }
 
+    /** Watch only this guest's login file. The CLI remains the authentication authority. */
+    @Suppress("DEPRECATION")
+    private class HubAccountWatch(private val home: File, private val wake: Channel<Unit>) : AutoCloseable {
+        private val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.MOVED_FROM or
+            FileObserver.CREATE or FileObserver.DELETE or FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
+        private var gemini: FileObserver? = null
+        @Volatile private var reattach = true
+        private val parent = object : FileObserver(home.absolutePath, mask) {
+            override fun onEvent(event: Int, path: String?) {
+                if (path == ".gemini") { reattach = true; wake.trySend(Unit) }
+            }
+        }
+        init { parent.startWatching() }
+        fun attach() {
+            if (!reattach && gemini != null) return
+            reattach = false
+            gemini?.stopWatching()
+            gemini = null
+            val dir = File(home, ".gemini")
+            if (!dir.isDirectory) return
+            gemini = object : FileObserver(dir.absolutePath, mask) {
+                override fun onEvent(event: Int, path: String?) {
+                    if (event and (FileObserver.DELETE_SELF or FileObserver.MOVE_SELF) != 0) {
+                        reattach = true
+                        wake.trySend(Unit)
+                    } else if (path == "jetski-standalone-oauth-token") wake.trySend(Unit)
+                }
+            }.also { it.startWatching() }
+        }
+        override fun close() { gemini?.stopWatching(); parent.stopWatching() }
+    }
+
     /** Observe the actual native Hub process and RPC; explicit restart handles failures. */
     private fun observeAgyHubPreview(initial: RustAgyHubRuntime.Binding) {
         val instance = checkNotNull(hubInstances[initial.plan.runtime.id])
@@ -1027,7 +1062,19 @@ object LocalServerManager {
         instance.observer = managerScope.launch {
             val deadline = android.os.SystemClock.elapsedRealtime() + 45_000L
             var ready = false
+            var failedProbes = 0
+            val wake = Channel<Unit>(Channel.CONFLATED)
+            val runtime = initial.plan.environment
+            val home = when (runtime) {
+                is RuntimeEnvironment.IndependentLinux -> File(
+                    LinuxEnvironmentManager.rootfs(checkNotNull(agyHubContext), runtime.distro),
+                    runtime.homePath.removePrefix("/"))
+                else -> File(runtime.homePath)
+            }
+            val watcher = runCatching { HubAccountWatch(home, wake) }.getOrNull()
+            try {
             while (isActive && instance.binding === initial) {
+                watcher?.attach()
                 var probeFailure: String? = null
                 val status = try {
                     initial.probe()
@@ -1077,6 +1124,7 @@ object LocalServerManager {
                         if (terminal == AgyHubPreviewPhase.FAILED) initial.plan.abandon()
                         publishAgyHubPreview(terminal, initial, error = observedError, instance = instance)
                     } else if (rpc != null) {
+                        failedProbes = 0
                         if (!ready) {
                             val totalMs = (android.os.SystemClock.elapsedRealtime() - instance.launchElapsedMs).coerceAtLeast(0L)
                             instance.startupMetrics = instance.startupMetrics?.let { m ->
@@ -1086,14 +1134,30 @@ object LocalServerManager {
                         }
                         publishAgyHubPreview(AgyHubPreviewPhase.READY, initial, rpc, instance = instance)
                     } else {
-                        val phase = if (ready || android.os.SystemClock.elapsedRealtime() >= deadline)
-                            AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
-                        publishAgyHubPreview(phase, initial, error = observedError, instance = instance)
+                        failedProbes++
+                        // Keep a verified binding through transient RPC failures only
+                        // while native ownership and the discovery token still match.
+                        val previous = instance.rpc
+                        val sameNative = previous != null && status?.optString("csrfCandidate") == previous.csrf
+                        if (!ready || !sameNative || failedProbes >= 3) {
+                            val phase = if (ready || android.os.SystemClock.elapsedRealtime() >= deadline)
+                                AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
+                            publishAgyHubPreview(phase, initial, error = observedError, instance = instance)
+                        }
                     }
                 }
                 if (terminal != null) break
                 if (!wasReady && ready && rpc?.loggedIn == true) continue
-                delay(if (ready) 30_000L else 250L)
+                val interval = if (!ready) 250L else if (failedProbes > 0) 1_000L else 30_000L
+                if (withTimeoutOrNull(interval) { wake.receive(); true } == true) {
+                    // Coalesce atomic file replacement and chmod/close bursts.
+                    delay(700L)
+                    while (wake.tryReceive().isSuccess) { }
+                }
+            }
+            } finally {
+                watcher?.close()
+                wake.close()
             }
         }
     }

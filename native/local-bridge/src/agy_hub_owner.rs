@@ -207,6 +207,7 @@ pub(crate) fn private_discovery(owner: Identity, home: &Path, port: u16,
     // Allow 1-second slack for filesystems / PRoot that truncate mtime to whole seconds.
     let freshness_floor = launched.checked_sub(Duration::from_secs(1)).unwrap_or(launched);
     let mut selected: Option<Discovery> = None;
+    let mut rejection = "Native Hub discovery file has not appeared";
     // Desktop AGY uses antigravity; CLI may scope discovery by app_data_dir.
     // Neither path is accepted unless the actual native process wrote a fresh
     // private record matching the selected port and supervisor descendants.
@@ -225,7 +226,12 @@ pub(crate) fn private_discovery(owner: Identity, home: &Path, port: u16,
         let meta = file.metadata()?;
         let modified = meta.modified()?;
         if !meta.is_file() || meta.uid() != uid || meta.mode() & 0o077 != 0 ||
-            meta.nlink() != 1 || meta.len() > 64 * 1024 || modified < freshness_floor {
+            meta.nlink() != 1 || meta.len() > 64 * 1024 {
+            rejection = "Native Hub discovery permissions or metadata rejected";
+            continue;
+        }
+        if modified < freshness_floor {
+            rejection = "Native Hub discovery is older than this launch";
             continue;
         }
         let mut bytes = Vec::new();
@@ -236,8 +242,14 @@ pub(crate) fn private_discovery(owner: Identity, home: &Path, port: u16,
             after.mode() != meta.mode() || after.uid() != uid || after.nlink() != 1 {
             return Err(io::Error::other("Hub discovery changed while reading"));
         }
-        let record = parse_discovery(&bytes, port)?;
-        let Some(process) = is_descendant(proc, owner, record.pid)? else { continue; };
+        let record = match parse_discovery(&bytes, port) {
+            Ok(record) => record,
+            Err(_) => { rejection = "Native Hub discovery is incomplete or has a different port"; continue; }
+        };
+        let Some(process) = is_descendant(proc, owner, record.pid)? else {
+            rejection = "Native Hub discovery PID is not owned by this launch";
+            continue;
+        };
         if Identity::capture(process.pid)? != process || Identity::capture(owner.pid)? != owner {
             return Err(io::Error::other("Hub discovery process changed"));
         }
@@ -248,7 +260,7 @@ pub(crate) fn private_discovery(owner: Identity, home: &Path, port: u16,
         }
         selected = Some(candidate);
     }
-    selected.ok_or_else(|| io::Error::other("No fresh private native Hub discovery for this generation"))
+    selected.ok_or_else(|| io::Error::other(rejection))
 }
 
 /// Return all listeners for the port only when every visible listening

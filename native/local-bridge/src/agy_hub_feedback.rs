@@ -28,6 +28,8 @@ pub(crate) struct Feedback {
     login: Option<(String, Instant)>,
     login_attempt: u64,
     login_deadline: Option<Instant>,
+    pub(crate) login_event: Arc<tokio::sync::Notify>,
+    pub(crate) recent_diagnostics: std::collections::VecDeque<Diagnostic>,
     pub diagnostic: Option<Diagnostic>,
     pub output_lines: u64,
     pub oversized_lines: u64,
@@ -71,9 +73,16 @@ impl Feedback {
         } else if ["SIGSEGV", "SIGBUS", "SIGABRT"].iter().any(|prefix| text.starts_with(prefix)) {
             self.diagnostic = Some(Diagnostic::Signal);
         }
+        if let Some(kind) = self.diagnostic {
+            if self.recent_diagnostics.back() != Some(&kind) {
+                if self.recent_diagnostics.len() == 16 { self.recent_diagnostics.pop_front(); }
+                self.recent_diagnostics.push_back(kind);
+            }
+        }
         if self.login_deadline.is_some_and(|deadline| Instant::now() < deadline) {
             if let Some(url) = login_url(text) {
                 self.login = Some((url, Instant::now()));
+                self.login_event.notify_one();
             }
         }
     }
@@ -83,6 +92,7 @@ impl Feedback {
         self.login_attempt = self.login_attempt.wrapping_add(1).max(1);
         self.login = None;
         self.login_deadline = Some(Instant::now() + URL_TTL);
+        self.login_event.notify_one();
         self.login_attempt
     }
 
@@ -175,6 +185,8 @@ mod tests {
         feedback.line(b"bind: address already in use");
         assert_eq!(feedback.diagnostic, Some(Diagnostic::PortOccupied));
         assert!(feedback.login.is_none());
+        assert_eq!(feedback.recent_diagnostics.iter().copied().collect::<Vec<_>>(),
+            vec![Diagnostic::Dns, Diagnostic::Loader, Diagnostic::PortOccupied]);
     }
 
     #[test]

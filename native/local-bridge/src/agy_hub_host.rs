@@ -107,6 +107,8 @@ struct Generation {
 struct LoginAttempt {
     generation: u64,
     attempt: u64,
+    #[serde(default)]
+    wait: bool,
 }
 
 fn reply(status: StatusCode, body: Value) -> Response {
@@ -303,8 +305,11 @@ async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Res
     let terminal = !matches!(current.phase, HubPhase::Starting);
     let mut value = snapshot(current);
     if terminal {
-        if let Ok((diagnostic, _, _)) = host.manager.diagnostics(request.generation).await {
+        if let Ok((diagnostic, lines, oversized, recent)) = host.manager.diagnostics(request.generation).await {
             value["diagnostic"] = json!(diagnostic.map(|v| format!("{v:?}")));
+            value["outputLines"] = json!(lines);
+            value["oversizedLines"] = json!(oversized);
+            value["recentDiagnostics"] = json!(recent.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>());
         }
     }
     value["csrfCandidate"] = json!(token);
@@ -398,10 +403,11 @@ async fn release_store(State(host): State<Host>, Json(request): Json<Generation>
 
 async fn diagnostics(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
     match host.manager.diagnostics(request.generation).await {
-        Ok((diagnostic, lines, oversized)) => reply(StatusCode::OK, json!({
+        Ok((diagnostic, lines, oversized, recent)) => reply(StatusCode::OK, json!({
             "success": true, "generation": request.generation,
             "diagnostic": diagnostic.map(|v| format!("{v:?}")),
-            "outputLines": lines, "oversizedLines": oversized
+            "outputLines": lines, "oversizedLines": oversized,
+            "recentDiagnostics": recent.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>()
         })),
         Err(_) => failure(StatusCode::CONFLICT, "Hub generation changed"),
     }
@@ -417,7 +423,7 @@ async fn begin_login(State(host): State<Host>, Json(request): Json<Generation>) 
 }
 
 async fn login_url(State(host): State<Host>, Json(request): Json<LoginAttempt>) -> Response {
-    match host.manager.take_login_url(request.generation, request.attempt).await {
+    match host.manager.take_login_url(request.generation, request.attempt, request.wait).await {
         Ok(url) => reply(StatusCode::OK, json!({
             "success": true, "generation": request.generation, "attempt": request.attempt, "url": url
         })),
