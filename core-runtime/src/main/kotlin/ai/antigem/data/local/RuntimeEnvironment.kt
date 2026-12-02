@@ -6,9 +6,16 @@ import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import android.os.Build
+import android.os.FileObserver
 import java.io.File
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -486,6 +493,8 @@ sealed interface RuntimeEnvironmentHealth {
 }
 
 object RuntimeEnvironments {
+    private val receiptObserverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     fun initialize(context: Context) {
         ChrootManager.init(context.applicationContext)
         LinuxEnvironmentManager.observeSelectedNetwork(context)
@@ -579,7 +588,6 @@ object RuntimeEnvironments {
             host: RustLocalBridge.Session,
             threadName: String,
             pollMs: Long = 1000L,
-            isStillLive: (() -> Boolean)? = null,
             tryAbandonUnstarted: (() -> Boolean)? = null,
             onTerminal: (() -> Unit)? = null,
             onObservationEnded: (() -> Unit)? = null,
@@ -590,39 +598,61 @@ object RuntimeEnvironments {
             }
             val app = context.applicationContext
             try {
-                Thread({
-                try {
-                    var uncertain = 0
-                    while (true) {
-                        if (isStillLive != null && host.isAlive && runCatching { isStillLive() }.getOrDefault(false)) {
-                            Thread.sleep(pollMs.coerceAtLeast(1000L))
-                            continue
+                receiptObserverScope.launch(CoroutineName(threadName)) {
+                    val changes = Channel<Unit>(Channel.CONFLATED)
+                    var observer: FileObserver? = null
+                    try {
+                        // Runtime Core publishes status.json by atomic rename.
+                        // Watch the directory, not the replaced file's inode.
+                        observer = object : FileObserver(
+                            File(app.filesDir, "runtime-stdio/$executionId"),
+                            MOVED_TO or CLOSE_WRITE or DELETE or DELETE_SELF or MOVE_SELF
+                        ) {
+                            override fun onEvent(event: Int, path: String?) {
+                                if (path == "status.json" || path == null) changes.trySend(Unit)
+                            }
                         }
-                        val status = runCatching { RustTerminalRuntime.inspectStdio(app, executionId) }.getOrNull()
-                        val code = status?.exitCode
-                        if (status?.phase?.terminal == true) onTerminal?.invoke()
-                        if (code != null && LinuxEnvironmentLease.confirmed(app, executionId, code, true)) {
-                            try { lease.complete(true) } finally { close() }
-                            break
+                        observer.startWatching()
+                        var uncertain = 0
+                        var terminalNotified = false
+                        while (true) {
+                            val status = runCatching { RustTerminalRuntime.inspectStdio(app, executionId) }.getOrNull()
+                            if (status?.phase?.terminal == true && !terminalNotified) {
+                                terminalNotified = true
+                                onTerminal?.invoke()
+                            }
+                            // inspectStdio already reads the native lease and
+                            // cleanup attestation. Do not spawn a second query.
+                            if (status?.confirmsCleanup(executionId, status.exitCode, true) == true) {
+                                try { lease.complete(true) } finally { close() }
+                                break
+                            }
+                            if (status == null && host.isAlive && tryAbandonUnstarted != null &&
+                                runCatching { tryAbandonUnstarted() }.getOrDefault(false)) {
+                                try { lease.abandonClaudeBeforeLaunch(executionId) } finally { close() }
+                                break
+                            }
+                            val settling = !host.isAlive || status == null || status.phase.terminal
+                            if (settling) {
+                                if (++uncertain >= 15) { close(); break }
+                            } else {
+                                uncertain = 0
+                            }
+                            // A supervisor can die without publishing a file.
+                            // Retain a low-frequency native check for that case,
+                            // and the original short retry while cleanup settles.
+                            withTimeoutOrNull(if (settling) pollMs else 15_000L) {
+                                changes.receive()
+                            }
                         }
-                        if (status == null && host.isAlive && tryAbandonUnstarted != null &&
-                            runCatching { tryAbandonUnstarted() }.getOrDefault(false)) {
-                            try { lease.abandonClaudeBeforeLaunch(executionId) } finally { close() }
-                            break
-                        }
-                        if (!host.isAlive || status == null || status.phase.terminal) {
-                            if (++uncertain >= 15) { close(); break }
-                        } else {
-                            uncertain = 0
-                        }
-                        Thread.sleep(pollMs)
+                    } catch (_: Exception) {
+                        close()
+                    } finally {
+                        observer?.stopWatching()
+                        changes.close()
+                        onObservationEnded?.invoke()
                     }
-                } catch (_: Exception) {
-                    close()
-                } finally {
-                    onObservationEnded?.invoke()
                 }
-                }, threadName).apply { isDaemon = true; start() }
             } catch (failure: Throwable) {
                 try { close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
                 throw failure

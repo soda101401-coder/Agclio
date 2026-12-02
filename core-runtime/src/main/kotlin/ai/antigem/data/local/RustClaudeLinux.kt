@@ -131,11 +131,6 @@ printf agclio-boundary
                 host = host,
                 threadName = "claude-stdio-lease",
                 pollMs = 1000L,
-                isStillLive = {
-                    val current = host.call("/api/local/claude/$id/binding")
-                    current.optBoolean("exists") && current.optBoolean("live") &&
-                        current.optLong("generation") == state.optLong("generation")
-                },
             )
             return state
         } catch (failure: Exception) {
