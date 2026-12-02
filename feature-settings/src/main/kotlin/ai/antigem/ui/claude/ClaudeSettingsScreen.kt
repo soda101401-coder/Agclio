@@ -634,10 +634,11 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.model.Conversation?) {
-    val servers by deps.config.mcpServers.collectAsState()
-    val loading by deps.config.mcpLoading.collectAsState()
-    val ops by deps.config.mcpOps.collectAsState()
-    val addError by deps.config.mcpAddError.collectAsState()
+    val cachedServers by deps.config.mcpServers.collectAsState()
+    val cachedLoading by deps.config.mcpLoading.collectAsState()
+    val cachedOps by deps.config.mcpOps.collectAsState()
+    val cachedAddError by deps.config.mcpAddError.collectAsState()
+    val loadedTarget by deps.config.mcpTarget.collectAsState()
     val context = LocalContext.current
     val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     val runtimeId = conversation?.id?.let(deps.backend::nativeRuntimeId)
@@ -648,11 +649,17 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
     val targetRuntimeId = if (remote) null else runtimeId ?: ai.antigem.data.local.RuntimeEnvironments.current(context).id
     val cwd = if (conversation == null) activeProjectPath() else conversation.workingDirectory?.takeIf { it.isNotBlank() }
         ?: conversation.workspaceUri?.removePrefix("file://")?.takeIf { it.isNotBlank() }
-    var addDraft by remember { mutableStateOf<ClaudeMcpAddRequest?>(null) }
-    var toDelete by remember { mutableStateOf<ai.antigem.data.agent.claude.ClaudeMcpServer?>(null) }
-    var expandedTools by remember { mutableStateOf(setOf<String>()) }
-    var expandedErrors by remember { mutableStateOf(setOf<String>()) }
-    LaunchedEffect(cwd, targetRuntimeId) { deps.config.loadMcp(cwd, targetRuntimeId) }
+    val target = deps.config.mcpTargetKey(cwd, targetRuntimeId)
+    val current = loadedTarget == target
+    val servers = if (current) cachedServers else emptyList()
+    val loading = !current || cachedLoading
+    val ops = if (current) cachedOps else emptyMap()
+    val addError = cachedAddError.takeIf { current }
+    var addDraft by remember(target) { mutableStateOf<ClaudeMcpAddRequest?>(null) }
+    var toDelete by remember(target) { mutableStateOf<ai.antigem.data.agent.claude.ClaudeMcpServer?>(null) }
+    var expandedTools by remember(target) { mutableStateOf(setOf<String>()) }
+    var expandedErrors by remember(target) { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(target) { deps.config.loadMcp(cwd, targetRuntimeId) }
 
     Hint(listOfNotNull(targetRuntimeId ?: "远程 CLI", cwd ?: "默认工作区").joinToString(" · "))
     AgentMcpHeader(servers.size, loading, { deps.config.loadMcp(cwd, targetRuntimeId) }, { addDraft = ClaudeMcpAddRequest(name = "") })
