@@ -136,7 +136,8 @@ internal class ChatComposerCallbacks(
     val onUserSentMessage: () -> Unit,
     val onOpenChatTelemetry: () -> Unit = {},
     val onOpenAgyPermissions: (Boolean) -> Unit = {},
-    val onOpenCodexPermissions: () -> Unit = {}
+    val onOpenCodexPermissions: () -> Unit = {},
+    val onOpenTerminal: () -> Unit = {}
 )
 
 /**
@@ -165,6 +166,7 @@ internal fun ChatComposerArea(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var workspaceExpanded by remember { mutableStateOf(false) }
+    var workspaceRuntimeTab by remember { mutableStateOf(false) }
     var workspaceAnchor by remember { mutableStateOf<IntRect?>(null) }
     var modelAnchor by remember { mutableStateOf<IntRect?>(null) }
     val workspaceTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }
@@ -440,6 +442,22 @@ internal fun ChatComposerArea(
                 val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
                 val showBottomWorkspace = !isSiwc && navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
                 val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
+                val showLocalRuntime = showBottomWorkspace && !isPaseoChat && currentConv?.isCloud != true &&
+                    !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+                var workspaceRuntimeId by remember(currentConv?.id, showLocalRuntime) { mutableStateOf<String?>(null) }
+                LaunchedEffect(showLocalRuntime, currentConv?.id, currentConv?.agent, currentConv?.acpProvider,
+                    activeAcp?.transcript?.runtimeId, state.codexState, state.openCodeState, state.claudeState,
+                    systemConnectionState, workspaceExpanded) {
+                    if (!showLocalRuntime) {
+                        workspaceRuntimeId = null
+                        workspaceRuntimeTab = false
+                    } else {
+                        workspaceRuntimeId = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            if (currentConv == null) ai.antigem.data.local.RuntimeEnvironments.current(context).id
+                            else viewModel.workspaceRuntimeId(currentConv)
+                        }
+                    }
+                }
                 val hasWorkspace = if (currentConv?.isCloud == true) currentConv.cloudProjectId != null
                     else !currentConv?.workspaceUri.isNullOrBlank()
                 val separateWorkspace = showBottomWorkspace && hasWorkspace &&
@@ -544,11 +562,6 @@ internal fun ChatComposerArea(
                         {
                             Box {
                                 Surface(
-                                    onClick = {
-                                        focusManager.clearFocus(force = true)
-                                        keyboardController?.hide()
-                                        workspaceExpanded = !workspaceExpanded
-                                    },
                                     modifier = Modifier.dsReportButtonAnchor { workspaceAnchor = it },
                                     shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                                     color = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
@@ -557,19 +570,39 @@ internal fun ChatComposerArea(
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                                 ) {
                                     Row(
-                                        modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.heightIn(min = 32.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(DsRoundedIcons.Folder, bottomWorkspaceName, Modifier.size(18.dp),
-                                            tint = MaterialTheme.colorScheme.onSurface)
-                                        Text(bottomWorkspaceName, fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false))
-                                        Icon(if (workspaceExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                                            contentDescription = null, modifier = Modifier.size(12.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (showLocalRuntime) {
+                                            WorkspaceRuntimeDot(workspaceRuntimeId) {
+                                                focusManager.clearFocus(force = true)
+                                                keyboardController?.hide()
+                                                workspaceExpanded = !workspaceExpanded || !workspaceRuntimeTab
+                                                workspaceRuntimeTab = true
+                                            }
+                                        }
+                                        Row(
+                                            Modifier.weight(1f, fill = false).heightIn(min = 32.dp)
+                                                .clickable {
+                                                    focusManager.clearFocus(force = true)
+                                                    keyboardController?.hide()
+                                                    workspaceExpanded = !workspaceExpanded || workspaceRuntimeTab
+                                                    workspaceRuntimeTab = false
+                                                }
+                                                .padding(start = if (showLocalRuntime) 0.dp else 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(DsRoundedIcons.Folder, bottomWorkspaceName, Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.onSurface)
+                                            Text(bottomWorkspaceName, fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false))
+                                            Icon(if (workspaceExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                                                contentDescription = null, modifier = Modifier.size(12.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                     }
                                 }
                                 val anchor = workspaceAnchor
@@ -594,7 +627,35 @@ internal fun ChatComposerArea(
                                                 cornerRadius = AntiGemDesign.radii.composer,
                                                 backdrop = true
                                             ) {
-                                                workspacePicker { workspaceExpanded = false }
+                                                if (showLocalRuntime) {
+                                                    Column {
+                                                        ai.antigem.ui.designsystem.DsSlidingSelector(
+                                                            options = listOf(
+                                                                ai.antigem.ui.designsystem.DsSegmentOption(false, stringResource(R.string.agy_cloud_ui_projects)),
+                                                                ai.antigem.ui.designsystem.DsSegmentOption(true, stringResource(R.string.workspace_runtime_tab))
+                                                            ),
+                                                            selected = workspaceRuntimeTab,
+                                                            onSelect = { workspaceRuntimeTab = it },
+                                                            modifier = Modifier.fillMaxWidth().padding(8.dp),
+                                                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.Soft,
+                                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                            equalWidth = true,
+                                                            size = ai.antigem.ui.designsystem.DsSlidingSelectorSize.Compact
+                                                        )
+                                                        Box(Modifier.weight(1f, fill = false)) {
+                                                            if (workspaceRuntimeTab) {
+                                                                WorkspaceRuntimePanel(workspaceRuntimeId) {
+                                                                    workspaceExpanded = false
+                                                                    callbacks.onOpenTerminal()
+                                                                }
+                                                            } else {
+                                                                workspacePicker { workspaceExpanded = false }
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
+                                                    workspacePicker { workspaceExpanded = false }
+                                                }
                                             }
                                         }
                                     }
