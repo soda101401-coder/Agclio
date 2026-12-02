@@ -1239,7 +1239,7 @@ internal fun ChatComposerArea(
                                 if (customPreset) "权限 · 全局自定义" else "权限 · 全局"
                             }
                             permissionOptions = agyCatalog?.shortcuts.orEmpty().mapNotNull { opt ->
-                                val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
+                                val label = if (opt.id == "wide") "手动·全盘" else quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
                                 ComposerPermissionOption(opt.id, label, opt.selected,
                                     onSelectWithResult = { done -> manager.applySecurityPreset(project, opt.id, done) }
                                 )
