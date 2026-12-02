@@ -8,6 +8,7 @@ package ai.antigem.ui.chat
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsWorkspaceTopBar
+import ai.antigem.ui.designsystem.dsMaterialCardColor
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -34,7 +35,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -115,31 +115,11 @@ internal fun ChatTopBar(
             recentVisited = ArrayList((listOf(id) + recentVisited.filterNot { it == id }).take(20))
         }
     }
-        // The chat's title on the left, the agents' status dot with the project on the right. A thin line shows
-        // under the bar only once messages scroll beneath it.
-        val scrolledUnder by remember(listState) { derivedStateOf { listState.canScrollBackward } }
-        val topBarLineAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (scrolledUnder && messages.isNotEmpty()) 1f else 0f,
-            animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-            label = "top_bar_line"
-        )
-        val topBarLineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
         val isDark = isAppInDarkTheme()
-        val circleBtnBg = MaterialTheme.colorScheme.surfaceVariant
+        val circleBtnBg = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant)
         val circleBtnBorder = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
         DsWorkspaceTopBar(
             expandedHeight = 60.dp,
-            modifier = Modifier.drawWithContent {
-                drawContent()
-                if (topBarLineAlpha > 0f) {
-                    drawLine(
-                        color = topBarLineColor.copy(alpha = topBarLineColor.alpha * topBarLineAlpha),
-                        start = androidx.compose.ui.geometry.Offset(0f, size.height - 0.5f),
-                        end = androidx.compose.ui.geometry.Offset(size.width, size.height - 0.5f),
-                        strokeWidth = 1f
-                    )
-                }
-            },
             title = {
                 val defaultChatTitle = stringResource(R.string.main_ui_antigravity_chat)
                 val newChatTitle = stringResource(R.string.main_ui_new_chat_title)
@@ -594,6 +574,8 @@ internal fun ChatTopBar(
                             else scope.launch { drawerState.open() }
                         },
                         modifier = Modifier.padding(start = 12.dp, end = 6.dp),
+                        containerColor = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        shadowElevation = if (ThemeManager.cardTransparency > 0 || isDark) 0.dp else 1.dp,
                         onLongClick = openRecent,
                         longClickLabel = stringResource(R.string.agclio_gesture_recent)
                     )
@@ -616,12 +598,14 @@ internal fun ChatTopBar(
                             onClearConversationBackStack()
                             viewModel.startNewChat()
                         },
+                        containerColor = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        shadowElevation = if (ThemeManager.cardTransparency > 0 || isDark) 0.dp else 1.dp,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )
 
                 }
             },
-            containerColor = MaterialTheme.colorScheme.background
+            containerColor = Color.Transparent
         )
 }
 

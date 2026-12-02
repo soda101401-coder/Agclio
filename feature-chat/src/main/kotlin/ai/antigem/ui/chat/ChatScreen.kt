@@ -6,6 +6,7 @@ import ai.antigem.ui.components.LocalChatDisplayMode
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.dsMaterialSource
+import ai.antigem.ui.designsystem.dsTopEdgeMaterial
 import androidx.compose.ui.layout.onSizeChanged
 
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
@@ -1838,9 +1839,21 @@ fun ChatScreen(
             agyBackend = viewModel.agyBackend,
             onForwardLoginCallback = { url, cb -> viewModel.forwardLoginCallback(url, cb) }
         )
+        val overlayHeader = messages.isNotEmpty() &&
+            (!(isPaseoChat || isSiwcChat) || conversationError.isNullOrBlank())
+        // Header and status share the timeline capture; neither overlay is in that source.
+        DsMaterialHost {
         Scaffold(
             snackbarHost = {},
-            topBar = chatTopBar,
+            topBar = {
+                Box {
+                    Box(Modifier.matchParentSize().dsTopEdgeMaterial(
+                        base = MaterialTheme.colorScheme.background,
+                        backdrop = isVisible && overlayHeader
+                    ))
+                    chatTopBar()
+                }
+            },
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.statusBars
         ) { paddingValues ->
@@ -1848,7 +1861,8 @@ fun ChatScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(paddingValues)
+                    .padding(top = if (overlayHeader) 0.dp else paddingValues.calculateTopPadding(),
+                        bottom = paddingValues.calculateBottomPadding())
                     .navigationBarsPadding()
                     .imePadding()
             ) {
@@ -1865,17 +1879,16 @@ fun ChatScreen(
                     with(density) { floatingStatusHeight.toDp() }
                 } else 0.dp
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    // Isolate the timeline's capture from the floating status itself.
-                    DsMaterialHost {
                         ChatTimeline(
-                            modifier = Modifier.matchParentSize().dsMaterialSource(overlayStatus != null),
+                            modifier = Modifier.matchParentSize().dsMaterialSource(isVisible && (overlayHeader || overlayStatus != null)),
                             viewModel = viewModel,
                             listState = listState,
                             emptyScrollState = emptyScrollState,
                             inputState = inputState,
                             state = timelineUiState,
                             callbacks = timelineCallbacks,
-                            bottomOverlayPadding = overlayPadding
+                            bottomOverlayPadding = overlayPadding,
+                            topOverlayPadding = if (overlayHeader) paddingValues.calculateTopPadding() else 0.dp
                         )
                         overlayStatus?.let { snapshot ->
                             ai.antigem.ui.components.TurnStatusPill(
@@ -1887,7 +1900,6 @@ fun ChatScreen(
                                 floatingBackdrop = true
                             )
                         }
-                    }
                 }
                 ChatComposerArea(
                     viewModel = viewModel,
@@ -1917,6 +1929,7 @@ fun ChatScreen(
                     }
                 )
             }
+        }
         }
     }
 

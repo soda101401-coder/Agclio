@@ -559,8 +559,10 @@ internal fun ChatComposerArea(
                                 Surface(
                                     modifier = Modifier.dsReportButtonAnchor { workspaceAnchor = it },
                                     shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                                    color = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
-                                        else MaterialTheme.colorScheme.surfaceVariant,
+                                    color = ai.antigem.ui.designsystem.dsMaterialCardColor(
+                                        if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    ),
                                     border = BorderStroke(AntiGemDesign.borders.hairline,
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                                 ) {

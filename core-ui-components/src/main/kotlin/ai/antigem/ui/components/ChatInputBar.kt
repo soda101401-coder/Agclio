@@ -143,16 +143,12 @@ fun ChatInputBar(
         )
     }
 
-    val bgColor = MaterialTheme.colorScheme.background
-    val composerFill = MaterialTheme.colorScheme.surface
-    val composerControlFill = MaterialTheme.colorScheme.surfaceVariant
+    val composerFill = ai.antigem.ui.designsystem.dsMaterialCardColor(MaterialTheme.colorScheme.surface)
+    val composerControlFill = ai.antigem.ui.designsystem.dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant)
     val composerInk = MaterialTheme.colorScheme.onSurface
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = bgColor
-        ) {
+        Box(Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -200,7 +196,7 @@ fun ChatInputBar(
                     ),
                 shape = RoundedCornerShape(composerRadius),
                 color = composerFill,
-                shadowElevation = if (isDark) 0.dp else 3.dp,
+                shadowElevation = if (isDark || composerFill.alpha < 1f) 0.dp else 3.dp,
                 tonalElevation = 0.dp,
                 border = if (showActiveGlow) null else BorderStroke(
                     1.dp,

@@ -8,6 +8,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
@@ -65,6 +67,35 @@ fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
             state = state,
             retention = HazeSourceRetention.ClearWhenUnavailable
         ),
+        style = style
+    )
+}
+
+/** A single masked backdrop for a separated header. Keep all controls outside its source.
+ * In standard mode the same gradient uses the canvas color without capturing any content.
+ */
+@Composable
+fun Modifier.dsTopEdgeMaterial(base: Color, backdrop: Boolean): Modifier {
+    val state = LocalMaterialBackdrop.current
+    val glass = backdrop && ThemeManager.frostedGlassEnabled && state != null
+    val fade = remember(base) {
+        Brush.verticalGradient(0f to base, 0.72f to base, 1f to base.copy(alpha = 0f))
+    }
+    if (!glass || state == null) return background(fade)
+    val radius = ThemeManager.glassBlurRadius.dp
+    val tintAlpha = dsMaterialCardColor(base).alpha
+    val style = remember(base, radius, tintAlpha) {
+        HazeBlurStyle {
+            backgroundColor(base.copy(alpha = 1f))
+            colorEffects(listOf(HazeColorEffect.tint(base.copy(alpha = tintAlpha))))
+            blurRadius(radius)
+            noiseFactor(0f)
+            mask(Brush.verticalGradient(0f to Color.Black, 0.72f to Color.Black, 1f to Color.Transparent))
+            fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = 1f)))
+        }
+    }
+    return hazeBlur(
+        input = HazeInput.Sources(state = state, retention = HazeSourceRetention.ClearWhenUnavailable),
         style = style
     )
 }

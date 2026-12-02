@@ -467,7 +467,7 @@ fun TurnStatusPill(
     val glass = floatingBackdrop && dsMaterialHasBackdrop()
     val surface = when {
         glass -> Modifier.dsMaterialBackdrop(shape, base.copy(alpha = 0.84f))
-        floatingBackdrop -> Modifier.background(base.copy(alpha = 0.94f), shape)
+        floatingBackdrop -> Modifier.background(ai.antigem.ui.designsystem.dsMaterialCardColor(base), shape)
         else -> Modifier
     }
     Box(
