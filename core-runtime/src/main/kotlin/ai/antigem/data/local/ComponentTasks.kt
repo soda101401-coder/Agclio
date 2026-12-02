@@ -6,7 +6,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 
 /**
  * App-owned component operations. The tool and Agent UI adapters retain their
@@ -30,7 +30,9 @@ object ComponentTasks {
             return@synchronized false
         }
         onStart()
-        val job = scope.launch(start = CoroutineStart.LAZY) { operation() }
+        // Completion is reported to the existing task projection. A failing
+        // component operation must not become an uncaught Android exception.
+        val job = scope.async(start = CoroutineStart.LAZY) { operation() }
         tasks[id] = Task(job, exclusiveGroup)
         job.invokeOnCompletion { failure ->
             synchronized(lock) {
