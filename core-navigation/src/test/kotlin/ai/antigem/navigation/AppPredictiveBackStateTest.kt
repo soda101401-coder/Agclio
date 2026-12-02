@@ -7,7 +7,7 @@ import org.junit.Test
 
 class AppPredictiveBackStateTest {
     @Test
-    fun heldGestureCanReverseAcrossHandoffAndRestartWithoutUnmountingPreview() {
+    fun heldGestureCanReverseAndRestartWithoutUnmountingPreview() {
         val state = AppPredictiveBackState()
         state.seek(0f)
         assertFalse(state.isPreviewActive)
@@ -16,7 +16,13 @@ class AppPredictiveBackStateTest {
             assertEquals(fraction, state.value, 0.0001f)
             assertTrue(state.isPreviewActive)
         }
+        state.direction.floatValue = -1f
+        state.verticalDelta.floatValue = 35f
+        state.completion.floatValue = 0.8f
         state.reset()
+        assertEquals(1f, state.direction.floatValue, 0.0001f)
+        assertEquals(0f, state.verticalDelta.floatValue, 0.0001f)
+        assertEquals(0f, state.completion.floatValue, 0.0001f)
         assertEquals(0f, state.value, 0.0001f)
         assertFalse(state.isPreviewActive)
     }

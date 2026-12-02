@@ -1,6 +1,7 @@
 package ai.antigem.navigation
 
 import ai.antigem.theme.AppMotion
+import androidx.activity.BackEventCompat
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.rememberDevicePageShape
 import androidx.compose.foundation.layout.Box
@@ -34,7 +35,9 @@ fun <T : Any> AppPageNavDisplay(
         onBack = { onBack() },
         transitionSpec = { AppMotion.Transitions.horizontalPush(forward = true, reducedMotion = reducedMotion) },
         popTransitionSpec = { AppMotion.Transitions.horizontalPush(forward = false, reducedMotion = reducedMotion) },
-        predictivePopTransitionSpec = { _ -> AppMotion.Transitions.predictivePop(reducedMotion) },
+        predictivePopTransitionSpec = { edge ->
+            AppMotion.Transitions.predictivePop(reducedMotion, if (edge == BackEventCompat.EDGE_RIGHT) -1 else 1)
+        },
         entryProvider = { route ->
             NavEntry(route) {
                 // Clip each destination before NavDisplay applies its scale transition.

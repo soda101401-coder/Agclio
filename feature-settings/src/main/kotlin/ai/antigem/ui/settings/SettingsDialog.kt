@@ -264,7 +264,7 @@ fun SettingsDialog(
     // every list in settings bounces at its ends like iOS instead of Android's stretch
     ai.antigem.ui.components.ProvideBouncyOverscroll {
         Surface(
-            modifier = Modifier.fillMaxSize().appPredictiveBackForeground(rootBackProgress, overlay = true),
+            modifier = Modifier.fillMaxSize().appPredictiveBackForeground(rootBackProgress),
             color = canvasBg
         ) {
             AppPageNavDisplay(
