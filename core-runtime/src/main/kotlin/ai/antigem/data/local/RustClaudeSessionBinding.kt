@@ -46,6 +46,15 @@ class RustClaudeSessionBinding internal constructor(
         }.toString()
     }
 
+    /** Raw native control reply, resolved by the existing Rust session. */
+    suspend fun requestControl(request: JSONObject, timeoutMs: Long): JSONObject = withContext(Dispatchers.IO) {
+        requireCurrent()
+        host.call("/api/local/claude/$id/control",
+            JSONObject().put("generation", generation).put("request", request).put("timeout_ms", timeoutMs),
+            ((timeoutMs + 999) / 1000 + 15).toInt()
+        ).also { requireCurrent() }
+    }
+
     fun connect(since: Long, listener: WebSocketListener): WebSocket {
         requireCurrent()
         // -1 is the legacy no-replay sentinel. For a fresh Rust generation
