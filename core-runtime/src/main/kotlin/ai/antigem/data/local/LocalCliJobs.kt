@@ -65,7 +65,7 @@ object LocalCliJobs {
     suspend fun installedReleases(context: Context, agent: String): SharedToolInventory {
         require(agent in supportedAgents && available(context))
         val runtime = RuntimeEnvironments.current(context)
-        val target = SharedTools.installedEnvironments(context).firstOrNull { it.id == runtime.id }
+        val target = SharedTools.installedEnvironment(context, runtime.id)
         val active = target?.let { SharedTools.inspectEnvironmentCli(context, it, agent) }
             ?.takeIf { it.installed && it.compatible }?.version
         return SharedTools.cliInventory(context.applicationContext, agent).copy(active = active)
@@ -131,7 +131,7 @@ object LocalCliJobs {
         val context = checkNotNull(app) { "本地组件管理器不可用" }
         val runtime = RuntimeEnvironments.current(context)
         val job = jobs[runtime.id to "agy"]
-        val envStatus = SharedTools.installedEnvironments(context).firstOrNull { it.id == runtime.id }
+        val envStatus = SharedTools.installedEnvironment(context, runtime.id)
             ?.let { SharedTools.inspectEnvironmentCli(context, it, "agy") }
         val path = envStatus?.takeIf { it.installed && it.compatible }?.path ?: if (runtime.isInstalled) runCatching {
             when (runtime) {
