@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       runtime_only:
-        description: Compile the terminal library and test the runtime library without packaging an APK
+        description: Compile runtime-dependent modules and run unit tests without packaging an APK
         type: boolean
         default: false
   push:
@@ -68,10 +68,10 @@ jobs:
         if: ${{ !inputs.chat_previews && !inputs.runtime_only }}
         run: ./gradlew :app:compileDebugKotlin --parallel --max-workers=4 --console=plain
 
-      - name: Compile terminal and test runtime
+      - name: Compile runtime consumers and test runtime
         if: ${{ inputs.runtime_only }}
         run: >-
-          ./gradlew :core-terminal-view:compileDebugKotlin :core-runtime:testDebugUnitTest
+          ./gradlew :core-terminal-view:compileDebugKotlin :feature-settings:compileDebugKotlin :core-runtime:testDebugUnitTest
           --parallel --max-workers=4 --console=plain
 
       - name: Run Markdown regression tests
@@ -109,7 +109,7 @@ jobs:
           if-no-files-found: error
 
   rust-check:
-    if: ${{ !inputs.chat_previews && !inputs.runtime_only }}
+    if: ${{ !inputs.chat_previews }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

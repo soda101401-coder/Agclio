@@ -230,8 +230,10 @@ fun OpenCodeSettingsScreen(
         backend.refreshCliJob()
         reload()
     }
-    val job by backend.cliJob.collectAsState()
-    val nativeJobs by ai.antigem.data.local.LocalCliJobs.states.collectAsState()
+    val observedJob by backend.cliJob.collectAsState()
+    val job = observedJob?.takeIf { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val nativeJobs by remember(context) { ai.antigem.data.local.LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
     val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
     val nativeJob = nativeJobs["opencode"].takeIf { nativeJobsAvailable }
     val jobRunning = nativeJob?.running ?: (job?.running == true)

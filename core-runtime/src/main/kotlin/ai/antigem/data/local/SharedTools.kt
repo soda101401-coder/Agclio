@@ -9,6 +9,8 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 enum class SharedTool(val id: String, val title: String, val source: String, val executable: String = id,
@@ -257,10 +259,12 @@ object SharedTools {
     internal fun portableOpenCodeBinary(context: Context): File? =
         portableCliBinary(context, "opencode", RuntimeLibc.GLIBC)
 
+    private val cliDownloadLocks = listOf("agy", "claude", "codex", "opencode").associateWith { Mutex() }
+
     internal suspend fun installPortableCli(
         context: Context, agent: String, env: EnvironmentTarget,
         reuseInstalled: Boolean, onOutput: (String) -> Unit
-    ): String {
+    ): String = cliDownloadLocks.getValue(agent).withLock {
         // Import can prepare the supported Termux glibc loader on demand.
         val compatibleEnvironment = if (env.id == "app:termux") {
             env.copy(supportsGlibcLoader = true)
@@ -268,19 +272,21 @@ object SharedTools {
         val storeRoot = root(context)
         if (reuseInstalled) resolveCompatibleStoreRelease(storeRoot, agent, compatibleEnvironment)?.let { (release, _) ->
             onOutput("Reusing the app's existing CLI release compatible with ${env.title}.")
-            return release.name
+            return@withLock release.name
         }
         val result = ComponentTasks.execute(context, listOf(agent), 3600, onOutput = { onOutput(it) })
         check(result.exitCode == 0) {
             result.output.takeLast(2048).ifBlank { "CLI installation failed" }
         }
-        val downloadedVersion = checkNotNull(configuredCliVersion(context, agent)) {
+        val downloadedVersion = checkNotNull(result.output.lineSequence().lastOrNull {
+            it.startsWith("AGCLIO_TOOL_VERSION ")
+        }?.substringAfter(' ')?.trim()?.takeIf(segment::matches)) {
             "CLI download did not select a version."
         }
         val (release, _) = checkNotNull(resolveCompatibleStoreRelease(
             storeRoot, agent, compatibleEnvironment, requestedVersion = downloadedVersion
         )) { "CLI $downloadedVersion is incompatible with ${env.title}." }
-        return release.name
+        release.name
     }
 
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
@@ -370,12 +376,6 @@ object SharedTools {
             if (cmp != 0) return cmp
         }
         return partsA.size.compareTo(partsB.size)
-    }
-
-    internal suspend fun selectPortableCli(context: Context, agent: String, version: String) {
-        require(agent in setOf("agy", "codex", "claude", "opencode") && segment.matches(version))
-        componentCommand(context, agent, "--select=$version")
-        check(portableCliVersion(context, agent) == version) { "Selected CLI release is incompatible with this runtime" }
     }
 
     private fun update(tool: SharedTool, state: SharedToolState) = synchronized(lock) {

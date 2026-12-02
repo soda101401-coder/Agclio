@@ -597,8 +597,7 @@ class RuntimeHostService : Service() {
             respond(reply, data) {}
             return
         }
-        clientEnvironments[binder]?.add(distro)
-        reconcileDns()
+        if (clientEnvironments[binder]?.add(distro) == true) reconcileDns()
         if (operation == "inspect") require(inspections.values.sumOf { it.size } < 4) { "Too many inspections" }
         val work = scope.launch(if (operation == "inspect") Dispatchers.IO else dnsDispatcher,
             start = CoroutineStart.LAZY) {

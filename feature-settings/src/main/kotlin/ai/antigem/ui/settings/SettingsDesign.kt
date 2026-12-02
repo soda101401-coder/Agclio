@@ -448,7 +448,7 @@ internal fun managedCliVersion(agent: String, jobRunning: Boolean): String? {
     val context = LocalContext.current
     val runtimeFlow = remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
     val runtime by runtimeFlow.collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    val jobs by LocalCliJobs.states.collectAsState()
+    val jobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
     val revision = jobs[agent]?.inventoryRevision ?: 0L
     val version by produceState<String?>(null, context, agent, jobRunning, runtime, revision) {
         value = withContext(Dispatchers.IO) { LocalCliJobs.installedVersion(context, agent) }
@@ -459,7 +459,7 @@ internal fun managedCliVersion(agent: String, jobRunning: Boolean): String? {
 @Composable
 internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?, log: String, agent: String? = null) {
     val context = LocalContext.current
-    val nativeJobs by LocalCliJobs.states.collectAsState()
+    val nativeJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
     val local = agent?.takeIf { LocalCliJobs.available(context) }?.let { nativeJobs[it] }
     val action = local?.kind ?: kind ?: return
     val active = local?.running ?: running
@@ -475,7 +475,7 @@ internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?
             }
             if (local != null && agent != null) {
                 DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = DsButtonKind.TEXT,
-                    onClick = { LocalCliJobs.cancel(agent) })
+                    onClick = { local.runtimeId?.let { LocalCliJobs.cancel(it, agent) } })
             }
         } else {
             val status = when (result) {

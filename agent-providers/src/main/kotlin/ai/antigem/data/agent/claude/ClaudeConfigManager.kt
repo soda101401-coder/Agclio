@@ -474,7 +474,9 @@ class ClaudeConfigManager(
             if (!response.success) return
             val job = response.job
             _cliJob.value = job
-            if (job?.running == true) awaitLocalAgentCliJob("claude", _cliJob)?.let(::finishCliJob)
+            if (job?.running == true) {
+                job.runtime_id?.let { awaitLocalAgentCliJob(it, "claude", _cliJob) }?.let(::finishCliJob)
+            }
             else if (previous?.running == true && job != null) finishCliJob(job)
             return
         }

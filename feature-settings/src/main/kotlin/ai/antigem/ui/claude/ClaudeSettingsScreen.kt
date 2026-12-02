@@ -265,7 +265,8 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
     val statusError by deps.account.statusError.collectAsState()
     val usage by deps.account.usage.collectAsState()
     val busy by deps.account.isBusy.collectAsState()
-    val job by deps.config.cliJob.collectAsState()
+    val observedJob by deps.config.cliJob.collectAsState()
+    val job = observedJob?.takeIf { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
     val state by deps.account.state.collectAsState()
     var showLogin by remember { mutableStateOf(false) }
 
@@ -296,7 +297,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         }
         Spacer(Modifier.height(8.dp))
         val managed = ai.antigem.data.local.LocalCliJobs.available(LocalContext.current)
-        val nativeJobs by ai.antigem.data.local.LocalCliJobs.states.collectAsState()
+        val nativeJobs by remember(context) { ai.antigem.data.local.LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
         val nativeJob = nativeJobs["claude"].takeIf { managed }
         val running = nativeJob?.running ?: (job?.running == true)
         LaunchedEffect(nativeJob?.running, nativeJob?.exitCode) {

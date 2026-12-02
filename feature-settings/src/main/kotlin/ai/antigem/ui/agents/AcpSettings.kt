@@ -170,7 +170,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
 
                 val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
                     .collectAsState(initial = RuntimeEnvironments.current(context))
-                val cliJobs by LocalCliJobs.states.collectAsState()
+                val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
                 val managedAgy = LocalCliJobs.available(context) &&
                     RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC
                 enabledList.forEachIndexed { index, agent ->

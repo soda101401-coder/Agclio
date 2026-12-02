@@ -5,7 +5,8 @@ import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
@@ -22,10 +23,18 @@ import org.json.JSONObject
 object LocalCliJobs {
     private val lock = ComponentTasks.lock
     @Volatile private var app: Context? = null
-    private val _states = MutableStateFlow<Map<String, JobState>>(emptyMap())
-    val states = _states.asStateFlow()
+    private val _states = MutableStateFlow<Map<Pair<String, String>, JobState>>(emptyMap())
     private val jobs get() = _states.value
     private val supportedAgents = setOf("claude", "codex", "opencode", "agy")
+
+    fun observe(context: Context) = combine(RuntimeEnvironments.observeCurrent(context), _states) { runtime, states ->
+        states.filterKeys { it.first == runtime.id }.mapKeys { it.key.second }
+    }
+
+    fun observeJob(runtimeId: String, agent: String) = _states.map { it[runtimeId to agent] }
+
+    fun currentJob(context: Context, agent: String): JobState? =
+        jobs[RuntimeEnvironments.current(context).id to agent]
 
     data class JobState(
         val kind: String,
@@ -68,7 +77,11 @@ object LocalCliJobs {
     /** Only locally retained, publisher-verified releases are listed. No guessed download URLs. */
     suspend fun installedReleases(context: Context, agent: String): SharedToolInventory {
         require(agent in supportedAgents && available(context))
-        return SharedTools.cliInventory(context.applicationContext, agent)
+        val runtime = RuntimeEnvironments.current(context)
+        val target = SharedTools.installedEnvironments(context).firstOrNull { it.id == runtime.id }
+        val active = target?.let { SharedTools.inspectEnvironmentCli(context, it, agent) }
+            ?.takeIf { it.installed && it.compatible }?.version
+        return SharedTools.cliInventory(context.applicationContext, agent).copy(active = active)
     }
 
     /** Caller owns the Agent's idle-session gate. Serialize with install/update jobs. */
@@ -76,23 +89,23 @@ object LocalCliJobs {
         val app = context.applicationContext
         require(agent in supportedAgents && available(app))
         val origin = RuntimeEnvironments.current(app).identity
+        val key = origin.id to agent
         val done = CompletableDeferred<Unit>()
         var operationFailure: Exception? = null
         check(ComponentTasks.start(
-            id = agent, exclusiveGroup = "agent-cli",
+            id = taskId(key), exclusiveGroup = "agent-cli:${origin.id}",
             onStart = {
-                _states.value = jobs + (agent to JobState("select", runtimeId = origin.id,
-                    inventoryRevision = jobs[agent]?.inventoryRevision ?: 0L))
+                _states.value = jobs + (key to JobState("select", runtimeId = origin.id,
+                    inventoryRevision = jobs[key]?.inventoryRevision ?: 0L))
             },
             onComplete = { failure ->
                 val error = failure ?: operationFailure
-                finish(agent, if (error == null) 0 else if (error is CancellationException) 130 else 1)
+                finish(key, if (error == null) 0 else if (error is CancellationException) 130 else 1)
                 if (error == null) done.complete(Unit) else done.completeExceptionally(error)
             }
         ) {
             try {
                 val envTarget = requireTarget(app, origin)
-                SharedTools.selectPortableCli(app, agent, version)
                 val outcome = SharedTools.importCliToEnvironment(app, agent, envTarget, requestedVersion = version, force = true)
                 check(outcome.success) { outcome.message }
                 verifyExecution(app, origin, agent, version)
@@ -106,27 +119,31 @@ object LocalCliJobs {
     }
 
     /** One app-owned task entry for native UI and the established HTTP compatibility contract. */
-    fun start(context: Context, agent: String, action: String): JobState? {
+    fun start(context: Context, agent: String, action: String,
+        origin: RuntimeEnvironmentIdentity = RuntimeEnvironments.current(context).identity): JobState? {
         val app = context.applicationContext
         if (!available(app) || agent !in supportedAgents || action !in setOf("install", "update")) return null
-        val origin = RuntimeEnvironments.current(app).identity
+        val key = origin.id to agent
         val initial = JobState(action, runtimeId = origin.id)
         val started = ComponentTasks.start(
-            id = agent, exclusiveGroup = "agent-cli",
-            onStart = { _states.value = jobs + (agent to initial.copy(inventoryRevision = jobs[agent]?.inventoryRevision ?: 0L)) },
+            id = taskId(key), exclusiveGroup = "agent-cli:${origin.id}",
+            onStart = { _states.value = jobs + (key to initial.copy(inventoryRevision = jobs[key]?.inventoryRevision ?: 0L)) },
             onComplete = { failure ->
-                if (jobs[agent]?.running == true) {
-                    append(agent, if (failure is CancellationException) "Cancelled" else "CLI operation ended unexpectedly")
-                    finish(agent, if (failure is CancellationException) 130 else 1)
+                if (jobs[key]?.running == true) {
+                    append(key, if (failure is CancellationException) "Cancelled" else "CLI operation ended unexpectedly")
+                    finish(key, if (failure is CancellationException) 130 else 1)
                 }
             }
         ) { runJob(app, origin, agent, action) }
         return initial.takeIf { started }
     }
 
-    fun cancel(agent: String): Boolean = synchronized(lock) {
-        if (jobs[agent]?.running != true) return@synchronized false
-        ComponentTasks.cancel(agent)
+    private fun taskId(key: Pair<String, String>) = "cli:${key.first}:${key.second}"
+
+    fun cancel(runtimeId: String, agent: String): Boolean = synchronized(lock) {
+        val key = runtimeId to agent
+        if (jobs[key]?.running != true) return@synchronized false
+        ComponentTasks.cancel(taskId(key))
     }
 
     private fun response(request: Request, data: JSONObject): Response = Response.Builder()
@@ -154,11 +171,11 @@ object LocalCliJobs {
         if (!available(context)) return response(request, JSONObject().put("success", false)
             .put("error", "本地组件管理器不可用，请检查运行环境。"))
         if (request.method == "GET" && action == "job") {
-            val job = synchronized(lock) { jobs[agent] }
+            val job = currentJob(context, agent)
             return response(request, JSONObject().put("success", true).put("job", job?.json() ?: JSONObject.NULL))
         }
         if (request.method == "POST" && action == "cancel") {
-            return response(request, JSONObject().put("success", cancel(agent)))
+            return response(request, JSONObject().put("success", cancel(RuntimeEnvironments.current(context).id, agent)))
         }
         if (request.method != "POST" || action !in setOf("install", "update")) return null
 
@@ -171,8 +188,9 @@ object LocalCliJobs {
         val runtime = RuntimeEnvironments.current(context)
         val repoVersion = SharedTools.portableCliVersion(context, "agy")
         val configured = SharedTools.configuredCliVersion(context, "agy")
-        val job = synchronized(lock) { jobs["agy"] }
-        val envStatus = SharedTools.inspectCurrentEnvironmentCli(context, "agy")
+        val job = jobs[runtime.id to "agy"]
+        val envStatus = SharedTools.installedEnvironments(context).firstOrNull { it.id == runtime.id }
+            ?.let { SharedTools.inspectEnvironmentCli(context, it, "agy") }
         val path = envStatus?.takeIf { it.installed && it.compatible }?.path ?: if (runtime.isInstalled) runCatching {
             when (runtime) {
                 is RuntimeEnvironment.Termux -> RustAgyHubRuntime.executable(
@@ -183,10 +201,9 @@ object LocalCliJobs {
             }
         }.getOrNull() else null
         val installedVersion = envStatus?.takeIf { it.installed && it.compatible }?.version
-        val hub = LocalServerManager.agyHubPreviewStatus.value
-        val verified = hub.phase == LocalServerManager.AgyHubPreviewPhase.READY &&
+        val hub = LocalServerManager.agyHubPreviewStatus.value.takeIf { it.runtimeId == runtime.id }
+        val verified = hub != null && hub.phase == LocalServerManager.AgyHubPreviewPhase.READY &&
             LocalServerManager.currentAgyHubRpcBinding() != null &&
-            hub.runtimeId == runtime.identity.id &&
             hub.cliPath == path && hub.componentVersion == installedVersion
         return JSONObject().put("success", true).put("managed_by", "app")
             .put("component_selected", configured ?: JSONObject.NULL)
@@ -197,26 +214,27 @@ object LocalCliJobs {
             .put("runtime_id", runtime.identity.id)
             .put("version", installedVersion.orEmpty()).put("path", path.orEmpty())
             .put("repository_version", repoVersion ?: JSONObject.NULL)
-            .put("running_version", hub.componentVersion ?: JSONObject.NULL)
+            .put("running_version", hub?.componentVersion ?: JSONObject.NULL)
             .put("job", job?.json() ?: JSONObject.NULL)
     }
 
-    private fun append(agent: String, text: String) = synchronized(lock) {
-        val job = jobs.getValue(agent)
+    private fun append(key: Pair<String, String>, text: String) = synchronized(lock) {
+        val job = jobs.getValue(key)
         val bytes = ComponentTasks.downloadedBytes(text)
-        _states.value = jobs + (agent to if (bytes != null) job.copy(downloadedBytes = bytes)
+        _states.value = jobs + (key to if (bytes != null) job.copy(downloadedBytes = bytes)
             else job.copy(log = (job.log + text + "\n").takeLast(64 * 1024)))
     }
 
-    private fun finish(agent: String, code: Int, activationPending: Boolean = false) = synchronized(lock) {
-        val job = jobs.getValue(agent)
-        _states.value = jobs + (agent to job.copy(running = false, exitCode = code,
+    private fun finish(key: Pair<String, String>, code: Int, activationPending: Boolean = false) = synchronized(lock) {
+        val job = jobs.getValue(key)
+        _states.value = jobs + (key to job.copy(running = false, exitCode = code,
             activationPending = activationPending, inventoryRevision = job.inventoryRevision + 1))
     }
 
-    fun markAgyActivationApplied() = synchronized(lock) {
-        jobs["agy"]?.takeIf { !it.running && it.activationPending }?.let {
-            _states.value = jobs + ("agy" to it.copy(activationPending = false))
+    fun markAgyActivationApplied(runtimeId: String) = synchronized(lock) {
+        val key = runtimeId to "agy"
+        jobs[key]?.takeIf { !it.running && it.activationPending }?.let {
+            _states.value = jobs + (key to it.copy(activationPending = false))
         }
     }
 
@@ -256,36 +274,37 @@ object LocalCliJobs {
     }
 
     private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
+        val key = origin.id to agent
         try {
             val downloadTarget = requireTarget(context, origin)
             val v = SharedTools.installPortableCli(context, agent, downloadTarget, reuseInstalled = action == "install") { line ->
-                append(agent, line)
+                append(key, line)
             }
             synchronized(lock) {
-                _states.value = jobs + (agent to jobs.getValue(agent).copy(repositoryVersion = v))
+                _states.value = jobs + (key to jobs.getValue(key).copy(repositoryVersion = v))
             }
-            append(agent, "CLI $v saved in the app software repository.")
+            append(key, "CLI $v saved in the app software repository.")
             // Recheck after download: the originating environment may have been removed.
             val envTarget = requireTarget(context, origin)
             val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v, force = action == "update")
-            append(agent, imported.message)
+            append(key, imported.message)
             check(imported.success) { imported.message }
             synchronized(lock) {
-                _states.value = jobs + (agent to jobs.getValue(agent).copy(importedVersion = imported.version ?: v))
+                _states.value = jobs + (key to jobs.getValue(key).copy(importedVersion = imported.version ?: v))
             }
             verifyExecution(context, origin, agent, v)
             synchronized(lock) {
-                _states.value = jobs + (agent to jobs.getValue(agent).copy(executionVerified = true))
+                _states.value = jobs + (key to jobs.getValue(key).copy(executionVerified = true))
             }
-            append(agent, "$agent --version executed successfully in ${envTarget.title}.")
-            finish(agent, 0, activationPending = agent == "agy")
+            append(key, "$agent --version executed successfully in ${envTarget.title}.")
+            finish(key, 0, activationPending = agent == "agy")
         } catch (cancelled: CancellationException) {
-            append(agent, "Cancelled")
-            finish(agent, 130)
+            append(key, "Cancelled")
+            finish(key, 130)
             throw cancelled
         } catch (failure: Exception) {
-            append(agent, failure.message ?: "CLI operation failed")
-            finish(agent, 1)
+            append(key, failure.message ?: "CLI operation failed")
+            finish(key, 1)
         }
     }
 }

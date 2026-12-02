@@ -312,7 +312,7 @@ private fun CliRepositoryImportSection(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val cliJobs by LocalCliJobs.states.collectAsState()
+    val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
     var refreshTick by remember { mutableStateOf(0) }
     val revisions = cliJobs.mapValues { it.value.inventoryRevision }
     val environments by produceState<List<SharedTools.EnvironmentTarget>>(emptyList(), refreshTick, refreshRevision, runtime) {
@@ -433,7 +433,7 @@ private fun CliRepositoryImportSection(
                         if (installed == null || ai.antigem.data.local.RuntimeEnvironments.current(context).identity != runtime.identity)
                             return@DsButton
                         if (!installed.installed || !installed.compatible || hasUpdate) {
-                            LocalCliJobs.start(context, tool.id, if (installed.installed) "update" else "install")
+                            LocalCliJobs.start(context, tool.id, if (installed.installed) "update" else "install", runtime.identity)
                         } else {
                             checking[tool.id] = true
                             checks.remove(tool.id)

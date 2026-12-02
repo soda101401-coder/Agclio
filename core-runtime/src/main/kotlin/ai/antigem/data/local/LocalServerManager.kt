@@ -791,7 +791,6 @@ object LocalServerManager {
                 startRustHostLocked(context.applicationContext)
                 _status.value = _rustHostStatus.value
             }
-            LocalAuthSummary.refreshAsync(context)
             val runtime = RuntimeEnvironments.current(context)
             // One-shot async cleanup of retired legacy Go binaries so startup never blocks.
             if (legacyCleanupDispatched.compareAndSet(false, true)) {

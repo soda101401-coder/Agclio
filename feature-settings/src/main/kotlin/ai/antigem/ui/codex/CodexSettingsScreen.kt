@@ -220,8 +220,9 @@ fun CodexSettingsScreen(
     val limits by backend.rateLimits.collectAsState()
     val login by backend.login.collectAsState()
     val mode by backend.prefs.permissionMode.collectAsState()
-    val job by backend.cliJob.collectAsState()
-    val nativeJobs by ai.antigem.data.local.LocalCliJobs.states.collectAsState()
+    val observedJob by backend.cliJob.collectAsState()
+    val job = observedJob?.takeIf { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
+    val nativeJobs by remember(context) { ai.antigem.data.local.LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
     val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
     val nativeJob = nativeJobs["codex"].takeIf { nativeJobsAvailable }
     val jobRunning = nativeJob?.running ?: (job?.running == true)

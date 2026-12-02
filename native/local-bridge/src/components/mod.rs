@@ -596,7 +596,10 @@ pub async fn tool_main(args: &[String]) -> i32 {
     })
     .await
     {
-        Ok(_) => 0,
+        Ok(version) => {
+            println!("AGCLIO_TOOL_VERSION {version}");
+            0
+        },
         Err(e) => {
             eprintln!("{e}");
             1

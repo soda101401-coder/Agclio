@@ -45,11 +45,13 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     val scope = rememberCoroutineScope()
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
-    val jobs by LocalCliJobs.states.collectAsState()
+    val jobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
     val installJob = jobs["agy"]
     val installing = installJob?.running == true
     val managedInstall = RuntimeEnvironments.supportsManagedAgy(context, runtime)
-    val hub by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val observedHub by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val hub = observedHub.takeIf { it.runtimeId == runtime.id }
+        ?: ai.antigem.data.local.LocalServerManager.AgyHubPreviewStatus()
     var cliAvailable by remember(runtime.id) { mutableStateOf<Boolean?>(null) }
     var account by remember(runtime.id) { mutableStateOf<AcpChatBackend.AgyAcpAccount?>(null) }
     var operation by remember { mutableStateOf<Job?>(null) }
@@ -168,8 +170,8 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     enabled = !busy && terminal == null && !showQuotaTerminal && (installing || cliAvailable != null),
                     destructive = installing,
                     onClick = {
-                        if (installing) LocalCliJobs.cancel("agy")
-                        else if (LocalCliJobs.start(context, "agy", if (cliAvailable == true) "update" else "install") == null)
+                        if (installing) LocalCliJobs.cancel(runtime.id, "agy")
+                        else if (LocalCliJobs.start(context, "agy", if (cliAvailable == true) "update" else "install", runtime.identity) == null)
                             failure = "已有组件任务正在进行，请稍后重试。"
                     })
             }
@@ -189,7 +191,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                         onClick = { run {
                             backend.applySelectedAgyRelease(runtime.identity,
                                 startIfStopped = installJob?.let { it.kind == "install" && it.activationPending } == true)
-                            LocalCliJobs.markAgyActivationApplied()
+                            LocalCliJobs.markAgyActivationApplied(runtime.id)
                             account = backend.probeAgyAccount(verifySession = false)
                         } })
                 }
@@ -346,7 +348,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 run {
                     try {
                         backend.selectInstalledAgyVersion(version)
-                        LocalCliJobs.markAgyActivationApplied()
+                        LocalCliJobs.markAgyActivationApplied(runtime.id)
                         releases = LocalCliJobs.installedReleases(context, "agy")
                         account = backend.probeAgyAccount(verifySession = false)
                     } catch (cancelled: CancellationException) {
