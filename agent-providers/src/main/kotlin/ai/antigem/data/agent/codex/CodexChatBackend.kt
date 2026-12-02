@@ -181,6 +181,7 @@ class CodexChatBackend(
     val efforts: StateFlow<List<String>> = _efforts.asStateFlow()
     private val _effort = MutableStateFlow(prefs.effort.value)
     private val effortSelectionRevision = java.util.concurrent.atomic.AtomicLong()
+    private val modelSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     /** Reasoning effort of the chat on screen. */
     val effort: StateFlow<String> = _effort.asStateFlow()
     private val requestedPermission = MutableStateFlow("inherit")
@@ -776,7 +777,7 @@ class CodexChatBackend(
                                 id = id,
                                 displayName = m.str("displayName")?.ifBlank { null } ?: id,
                                 family = ModelFamily.OTHER,
-                                supportsThinking = true,
+                                supportsThinking = nextEfforts[id].orEmpty().isNotEmpty(),
                                 description = m.str("description").orEmpty(),
                                 isDefault = m.str("isDefault") == "true",
                                 key = id,
@@ -821,8 +822,8 @@ class CodexChatBackend(
         val model = _selectedModelId.value
         val list = modelEfforts[model].orEmpty()
         _efforts.value = list
-        if (list.isNotEmpty() && _effort.value !in list) {
-            _effort.value = prefs.effort.value.takeIf { it in list } ?: modelDefaultEffort[model]?.takeIf { it.isNotBlank() } ?: list.first()
+        if (_effort.value.isNotBlank() && _effort.value !in list) {
+            _effort.value = modelDefaultEffort[model]?.takeIf { it in list }.orEmpty()
         }
     }
 
@@ -983,7 +984,7 @@ class CodexChatBackend(
         val id = "codex-new-" + UUID.randomUUID()
         client.pinDraftRuntime(id)
         _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } }
-            ?: _availableModels.value.firstOrNull { it.isDefault }?.id ?: _selectedModelId.value
+            ?: _availableModels.value.firstOrNull { it.isDefault }?.id.orEmpty()
         _effort.value = prefs.effort.value
         syncEfforts()
         store.currentConversation.value = Conversation(
@@ -1082,7 +1083,9 @@ class CodexChatBackend(
             ?: Conversation(id = id, title = "Codex 聊天", sessionId = id, agent = AgentKind.CODEX)
         store.currentConversation.value = conv
         restorePermissionChoice(conv)
-        if (conv.modelId.isNotBlank()) { _selectedModelId.value = conv.modelId; syncEfforts() }
+        _selectedModelId.value = conv.modelId
+        _effort.value = ""
+        syncEfforts()
         _planMode.value = false
         wantedId = id
         _conversationError.value = null
@@ -1119,6 +1122,7 @@ class CodexChatBackend(
     /** Loads the chat's turns (without loading the thread in Codex: reading needs no subscription). On [worker]. */
     private suspend fun reload(id: String, restoreChoices: Boolean = false): Boolean {
         val effortRevisionAtStart = effortSelectionRevision.get()
+        val modelRevisionAtStart = modelSelectionRevision.get()
         val reloadStartedAt = System.nanoTime()
         val binding = try {
             client.captureLocalBinding(id)
@@ -1167,10 +1171,12 @@ class CodexChatBackend(
             // the picker shows what the chat last ran on: its newest turn's model and effort (the thread's own setting
             // can differ, e.g. changed elsewhere without a message)
             val last = turns.firstNotNullOfOrNull { t -> t.str("id")?.let { meta?.get(it) }?.takeIf { it.model != null } }
-            (last?.model ?: read.str("model"))?.takeIf { it.isNotBlank() }?.let { _selectedModelId.value = it }
+            if (modelSelectionRevision.get() == modelRevisionAtStart) {
+                (read.str("model") ?: readResponse.str("model") ?: last?.model)?.takeIf { it.isNotBlank() }?.let { _selectedModelId.value = it }
+            }
             // A thread read can finish after the user has chosen the effort for the next turn.
             if (effortSelectionRevision.get() == effortRevisionAtStart) {
-                (last?.effort ?: read.str("reasoningEffort"))?.takeIf { it.isNotBlank() }?.let { _effort.value = it }
+                (read.str("reasoningEffort") ?: readResponse.str("reasoningEffort") ?: last?.effort)?.takeIf { it.isNotBlank() }?.let { _effort.value = it }
             }
             syncEfforts()
         }
@@ -1213,13 +1219,20 @@ class CodexChatBackend(
         val expectedLocal = RustCodexRuntime.managesLocal(application)
         val expectedHost = AuthPreferences.currentBridgeHttpUrl
         val selectedMode = requestedPermission.value
+        val selectedModel = _selectedModelId.value
+        val selectedEffort = _effort.value
+        val selectedPlanMode = _planMode.value
+        val selectedTier = _nativeServiceTierChoice.value?.takeIf {
+            it.conversationId == conv.id && it.modelId == selectedModel
+        }
+        val selectedAvailableTiers = _nativeServiceTiers.value[selectedModel]?.map { it.id }.orEmpty()
         store.attachments.value = emptyList()
         val text = content.trim()
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
             val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { "Attachment" }).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
             first.take(40) + if (first.length > 40) "..." else ""
         } else conv.title
-        val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = _selectedModelId.value)
+        val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = selectedModel)
         store.currentConversation.value = updated
         _conversationError.value = null
         val clientId = "agm_" + UUID.randomUUID()
@@ -1261,9 +1274,7 @@ class CodexChatBackend(
                 restoreBeforeSend(it)
                 return@launch
             }
-            val requestedTier = _nativeServiceTierChoice.value?.takeIf {
-                it.conversationId == conv.id && it.modelId == _selectedModelId.value
-            }
+            val requestedTier = selectedTier
             val notes = mutableListOf<String>()
             val inputs = mutableListOf<JsonObject>()
             try {
@@ -1318,7 +1329,7 @@ class CodexChatBackend(
                 }.first
                 val r = client.rpc("thread/start", buildJsonObject {
                     executionDirectory(updated, binding?.runtime)?.let { put("cwd", it) }
-                    _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
+                    selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
                     threadPermParams.forEach { (k, v) -> put(k, v) }
                     put("serviceName", "AntiGem")
                 }, binding = binding)
@@ -1336,21 +1347,20 @@ class CodexChatBackend(
             sentTo.add(threadId)
             publishConversations()
             // the turn runs on the model picked now (its card and the "Switched to" divider show it)
-            _selectedModelId.value.takeIf { it.isNotBlank() }?.let { transcript.model = it }
+            selectedModel.takeIf { it.isNotBlank() }?.let { transcript.model = it }
             // project checkpoint (when on): the files right before Codex gets the message
             val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text,
                 storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(binding?.runtime?.id))
             val mode = requestedMode
-            val requestedTierForModel = requestedTier?.takeIf { it.modelId == _selectedModelId.value }?.tierId
-            val availableTiers = _nativeServiceTiers.value[_selectedModelId.value]?.map { it.id }.orEmpty()
+            val requestedTierForModel = requestedTier?.tierId
             val turnControls = resolveRustTurnControls(
                 mode = mode,
                 forTurn = true,
-                model = _selectedModelId.value,
-                effort = _effort.value,
-                planMode = _planMode.value,
+                model = selectedModel,
+                effort = selectedEffort,
+                planMode = selectedPlanMode,
                 serviceTierForTurn = requestedTierForModel,
-                availableServiceTiers = availableTiers
+                availableServiceTiers = selectedAvailableTiers
             ).getOrElse { err ->
                 fail(clientId, "无法解析 Codex 权限参数", err)
                 return@launch
@@ -1366,8 +1376,8 @@ class CodexChatBackend(
                 if (canChangeWorkingDirectory()) executionDirectory(updated, binding?.runtime)?.let { put("cwd", it) }
                 put("input", input)
                 put("clientUserMessageId", clientId)
-                _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
-                _effort.value.takeIf { it.isNotBlank() }?.let { put("effort", it) }
+                selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
+                selectedEffort.takeIf { it.isNotBlank() }?.let { put("effort", it) }
                 // the model's thinking comes as a summary only when asked for: the chat shows it as the thinking block
                 put("summary", "detailed")
                 turnControls.serviceTierForTurn?.let { put("serviceTierForTurn", it) }
@@ -1660,9 +1670,11 @@ class CodexChatBackend(
     // ------------------------------------------------------------------ chat controls
 
     override fun selectModel(modelId: String) {
+        modelSelectionRevision.incrementAndGet()
         if (_selectedModelId.value != modelId) _nativeServiceTierChoice.value = null
         _selectedModelId.value = modelId
-        prefs.setModel(modelId)
+        val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
+        if (current == null || current.id !in created) prefs.setModel(modelId)
         syncEfforts()
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
         store.currentConversation.value = conv.copy(modelId = modelId)
@@ -1723,7 +1735,8 @@ class CodexChatBackend(
     fun selectEffort(effort: String) {
         effortSelectionRevision.incrementAndGet()
         _effort.value = effort
-        prefs.setEffort(effort)
+        val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
+        if (current == null || current.id !in created) prefs.setEffort(effort)
     }
 
     /** Reasoning efforts [modelId] supports (empty until the models are loaded). */
