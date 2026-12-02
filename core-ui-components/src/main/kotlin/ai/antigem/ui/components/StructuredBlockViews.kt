@@ -195,7 +195,7 @@ fun SubagentActivityCard(
         modifier = modifier, summary = summary, compact = true, active = active,
         headerContentColor = executionStateColor(block.status),
         leading = {
-            if (active) AgentWorkingGlyph()
+            if (active) AgentWorkingGlyph(runPhase = AgentRunPhase.DELEGATING)
             else Icon(DsRoundedIcons.Hub, null, tint = executionStateColor(block.status), modifier = Modifier.size(16.dp))
         }
     ) {
@@ -638,7 +638,7 @@ fun TurnExecutionSummaryCard(
         summary = activePhase?.takeIf { isRunning && it.isActive }?.compactLabel(),
         leading = {
             if (isRunning) {
-                AgentWorkingGlyph()
+                AgentWorkingGlyph(runPhase = activePhase)
             } else {
                 Icon(
                     imageVector = if (stepCount > 0) DsRoundedIcons.List else DsRoundedIcons.Agent,
