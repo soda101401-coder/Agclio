@@ -147,7 +147,6 @@ fun ChatScreen(
         }
     }
     val newChatAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
-    val thinkingPref by viewModel.thinkingPreference.collectAsStateWithLifecycle()
     val isPaseoChat = currentConv?.paseo == true
     val backendControls by viewModel.activeControls.collectAsStateWithLifecycle()
     val isSiwcChat = currentConv?.siwcAccountId != null
@@ -276,7 +275,6 @@ fun ChatScreen(
     val enabledModels by viewModel.enabledModels.collectAsStateWithLifecycle()
     val isRefreshingModels by viewModel.isRefreshingModels.collectAsStateWithLifecycle()
     val quotas by viewModel.quotas.collectAsStateWithLifecycle()
-    val projectId by viewModel.projectId.collectAsStateWithLifecycle()
     val isDevModeEnabled by viewModel.isDevModeEnabled.collectAsStateWithLifecycle()
     val isServerOnline by viewModel.isServerOnline.collectAsStateWithLifecycle()
     val conversationError by viewModel.conversationError.collectAsStateWithLifecycle()

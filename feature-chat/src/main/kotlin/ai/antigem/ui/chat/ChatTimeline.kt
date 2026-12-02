@@ -138,7 +138,6 @@ internal class ChatTimelineCallbacks(
 /**
  * Chat message timeline, empty/welcome state, connection/agent banners, and scroll-to-bottom control.
  * Subscribes directly to timeline-only flows ([ChatViewModel.bridgeStatusMessage], [ChatViewModel.isReconnecting],
- * [ChatViewModel.summarizingModelName], [ChatViewModel.pendingQueuedUserMessage],
  * [ChatViewModel.chatFontScale]) so [ChatScreen] does not capture them.
  */
 @Composable
@@ -166,8 +165,6 @@ internal fun ChatTimeline(
 
     val bridgeStatusMessage by viewModel.bridgeStatusMessage.collectAsState()
     val isReconnecting by viewModel.isReconnecting.collectAsState()
-    val summarizingModelName by viewModel.summarizingModelName.collectAsState()
-    val pendingQueuedUserMessage by viewModel.pendingQueuedUserMessage.collectAsState()
     val chatFontScale by viewModel.chatFontScale.collectAsState(initial = 1.0f)
 
     val currentConv = state.currentConv
@@ -341,8 +338,7 @@ internal fun ChatTimeline(
                                             ) {
                                                 if (feedItem.message.isStreaming) {
                                                     LiveSummarizingCard(
-                                                        modelName = summarizingModelName,
-                                                        pendingQueuedMessage = pendingQueuedUserMessage
+                                                        modelName = feedItem.message.modelId.orEmpty()
                                                     )
                                                 } else {
                                                     ActiveContextSummaryCard(
@@ -564,8 +560,7 @@ internal fun ChatTimeline(
                                                 onSkipChoices = { toolCall, msgId, responses ->
                                                     viewModel.skipUserChoices(toolCall, msgId, responses)
                                                 },
-                                                summarizingModelName = summarizingModelName,
-                                                pendingQueuedUserMessage = pendingQueuedUserMessage,
+                                                summarizingModelName = feedItem.message.modelId.orEmpty(),
                                                 onShowArtifacts = { callbacks.onOpenArtifactsDrawer() },
                                                 artifactsCount = artifacts.size
                                             )

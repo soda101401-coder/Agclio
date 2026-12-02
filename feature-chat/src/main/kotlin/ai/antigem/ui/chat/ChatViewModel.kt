@@ -1453,19 +1453,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
 
-    private val _thinkingPreference = MutableStateFlow(ai.antigem.domain.model.ThinkingPreference())
-    val thinkingPreference: StateFlow<ai.antigem.domain.model.ThinkingPreference> = _thinkingPreference.asStateFlow()
-
     private val _userEmail = store.userEmail
-
-    private val _projectId = MutableStateFlow("rising-fact-p41fc")
-    val projectId: StateFlow<String> = _projectId.asStateFlow()
-
-    private val _summarizingModelName = MutableStateFlow("")
-    val summarizingModelName: StateFlow<String> = _summarizingModelName.asStateFlow()
-
-    private val _pendingQueuedUserMessage = MutableStateFlow<String?>(null)
-    val pendingQueuedUserMessage: StateFlow<String?> = _pendingQueuedUserMessage.asStateFlow()
 
     private val _attachments = store.attachments
     val attachments: StateFlow<List<ai.antigem.domain.model.ChatAttachment>> = _attachments.asStateFlow()
@@ -1792,10 +1780,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         _conversations.updateConversationRow(updatedConv.id) { updatedConv }
     }
 
-    fun setThinkingPreference(pref: ai.antigem.domain.model.ThinkingPreference) {
-        _thinkingPreference.value = pref
-    }
-
 
     private val _isNetworkConnectedState = MutableStateFlow(isNetworkConnected())
     val isNetworkConnectedState: StateFlow<Boolean> = _isNetworkConnectedState.asStateFlow()
@@ -1984,10 +1968,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
 
         viewModelScope.launch {
-            authPrefs.projectId.collect { it?.let { p -> _projectId.value = p } }
-        }
-
-        viewModelScope.launch {
             authPrefs.isDevModeEnabled.collect { _isDevModeEnabled.value = it }
         }
 
@@ -2039,7 +2019,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             authPrefs.clearAuth()
         }
         _userEmail.value = null
-        _projectId.value = "rising-fact-p41fc"
         agyBackend.resetQuotaState()
     }
 
