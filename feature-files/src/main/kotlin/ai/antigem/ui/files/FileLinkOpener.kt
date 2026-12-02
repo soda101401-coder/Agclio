@@ -68,12 +68,12 @@ class FileLinkOpener internal constructor(private val context: Context, private 
     internal data class SheetRequest(val file: FileProbe.Result.Found, val ide: Boolean = true)
 
     /** A tapped path: text opens in the editor, anything else asks how to open it. */
-    fun open(path: String) = start(path, alwaysAsk = false)
+    fun open(path: String, line: Int? = null, column: Int = 1) = start(path, alwaysAsk = false, line = line, column = column)
 
     /** Always shows the choices, text files included ("Open with…"). */
     fun openWith(path: String) = start(path, alwaysAsk = true)
 
-    private fun start(path: String, alwaysAsk: Boolean) {
+    private fun start(path: String, alwaysAsk: Boolean, line: Int? = null, column: Int = 1) {
         if (job?.isActive == true) return
         val name = path.trimEnd('/').substringAfterLast('/').ifBlank { path }
         job = scope.launch {
@@ -87,8 +87,8 @@ class FileLinkOpener internal constructor(private val context: Context, private 
                     val remembered = ExplorerPrefs.rememberedChoice(FileKinds.extOf(r.name))
                     when {
                         alwaysAsk || FileKinds.of(r.name) == FileKind.APK -> sheet = SheetRequest(r)
-                        FileKinds.of(r.name) == FileKind.MARKDOWN && r.textual -> onPreviewMarkdown(r.path)
-                        r.textual -> openInIde(r, force = false)
+                        FileKinds.of(r.name) == FileKind.MARKDOWN && r.textual && line == null -> onPreviewMarkdown(r.path)
+                        r.textual -> openInIde(r, force = false, line = line, column = column)
                         remembered != null && (remembered != OpenChoice.PREVIEW || canPreview(r)) -> performNow(r, remembered)
                         else -> sheet = SheetRequest(r)
                     }
@@ -116,7 +116,7 @@ class FileLinkOpener internal constructor(private val context: Context, private 
                 FileKind.IMAGE -> image = f
                 FileKind.PDF -> previewDocument(f)
                 FileKind.APK -> if (FileKinds.extOf(f.name) == "apk") previewDocument(f) else openExternal(f)
-                else -> archive = f
+                else -> if (f.textual) openInIde(f, force = false) else archive = f
             }
         }
     }
@@ -149,7 +149,7 @@ class FileLinkOpener internal constructor(private val context: Context, private 
         job = scope.launch { block() }
     }
 
-    private suspend fun openInIde(f: FileProbe.Result.Found, force: Boolean) {
+    private suspend fun openInIde(f: FileProbe.Result.Found, force: Boolean, line: Int? = null, column: Int = 1) {
         busy = context.getString(R.string.workspace_file_opening, f.name)
         progress = null
         val outcome = try {
@@ -159,7 +159,10 @@ class FileLinkOpener internal constructor(private val context: Context, private 
             busy = null
         }
         when (outcome) {
-            is IdeFileLauncher.Outcome.Opened -> onOpenedInIde()
+            is IdeFileLauncher.Outcome.Opened -> {
+                if (line != null) ai.antigem.data.daemon.IdeDaemonManager.requestSourceLocation(f.path, line, column)
+                onOpenedInIde()
+            }
             // the bridge read it and found binary content after all
             is IdeFileLauncher.Outcome.NeedsConfirm -> sheet = SheetRequest(f.copy(textual = false))
             is IdeFileLauncher.Outcome.Failed -> {
