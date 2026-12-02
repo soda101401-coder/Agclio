@@ -803,11 +803,40 @@ with HTTPServer(("127.0.0.1", int(port)), Upstream) as server:
             await_health(503)
             fixtures[remaining][0].write_text("2.4.9")
             assert json.loads(await_health(200))["version"] == "2.4.9"
+            # Start Codex beside the remaining OpenCode instance. Leave both
+            # children running, then close the bridge's existing owner pipe.
+            # Successful host exit must include both native cleanup receipts.
             remaining_plan = plans[remaining]
-            assert post(stop, {key: remaining_plan[key] for key in ("runtime_id", "generation")})[0] == 200
-            receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(fixtures[remaining][2])]))
+            codex_record = records / ("c" * 32)
+            codex_record.mkdir(mode=0o700)
+            (codex_record / "environment-use").write_text(
+                (fixtures[remaining][2] / "environment-use").read_text())
+            codex_cli = """import json, sys
+for line in sys.stdin:
+    call = json.loads(line)
+    if "id" in call:
+        print(json.dumps({"id": call["id"], "result": {"fixture": "shutdown-codex"}}), flush=True)
+"""
+            code, _, body = post("/api/local/codex/bind", {
+                "instance_id": "shutdown-codex", "execution_id": codex_record.name,
+                "argv": [sys.executable, "-u", "-c", codex_cli],
+                "cwd": remaining_plan["cwd"], "env": remaining_plan["env"],
+                "label": "shutdown-codex",
+            })
+            assert code == 200, body
+            codex_headers = {**auth, "x-agclio-codex-generation": str(json.loads(body)["generation"])}
+            code, _, body = request(port, "/api/codex/rpc", codex_headers, "POST",
+                                    json.dumps({"method": "account/read"}))
+            assert code == 200 and json.loads(body)["result"]["fixture"] == "shutdown-codex", body
+            assert request(port, health, headers(remaining))[0] == 200
+            shutdown_records = (fixtures[remaining][2], codex_record)
+            for record in shutdown_records:
+                receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(record)]))
+                assert receipt["phase"] == "running" and not receipt["lease_inactive"], receipt
+        for record in shutdown_records:
+            receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(record)]))
             assert receipt["cleanup_confirmed"] and receipt["lease_inactive"], receipt
-    print("Independent owned OpenCode environments, routing, native health and cleanup passed")
+    print("Independent owned OpenCode environments, routing, health and shared host shutdown passed")
 
 
 def host_opencode_lifecycle(binary, core):

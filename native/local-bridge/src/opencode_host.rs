@@ -288,6 +288,26 @@ mod lifecycle_tests {
     }
 
     #[tokio::test]
+    async fn shutdown_waits_for_other_environment_after_cleanup_failure() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = test_host(temp.path());
+        let (mut failed_stop, failed_done) = insert_running(&host, "app:termux", "failed");
+        let (mut other_stop, other_done) = insert_running(&host, "app:linux:ubuntu", "other");
+        failed_done.send_replace(Some(Err("cleanup not confirmed".into())));
+
+        let shutdown = tokio::spawn(async move { host.stop_all().await });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            failed_stop.wait_for(|stopping| *stopping).await.unwrap();
+            other_stop.wait_for(|stopping| *stopping).await.unwrap();
+        }).await.unwrap();
+        assert!(!shutdown.is_finished(), "one failure must not skip another owner");
+        other_done.send_replace(Some(Ok(())));
+        let error = tokio::time::timeout(Duration::from_secs(5), shutdown)
+            .await.unwrap().unwrap().unwrap_err();
+        assert_eq!(error.to_string(), "cleanup not confirmed");
+    }
+
+    #[tokio::test]
     async fn failed_cleanup_is_not_reported_as_success_or_forgotten() {
         let temp = tempfile::tempdir().unwrap();
         let host = test_host(temp.path());
