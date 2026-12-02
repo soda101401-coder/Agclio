@@ -284,7 +284,7 @@ fun ChatScreen(
     val activeInstances by viewModel.activeInstances.collectAsStateWithLifecycle()
     val isActivelyRunning by viewModel.isCurrentChatActivelyRunning.collectAsStateWithLifecycle()
     val isBackgroundActive by viewModel.isCurrentChatBackgroundActive.collectAsStateWithLifecycle()
-    val quotaSummary by viewModel.quotaSummary.collectAsStateWithLifecycle()
+    val quotaSummary = if (isAgyChat) viewModel.quotaSummary.collectAsStateWithLifecycle().value else null
     val preferredModelName by viewModel.preferredModelName.collectAsStateWithLifecycle()
     val isLocalToolsEnabled by viewModel.isLocalToolsEnabled.collectAsStateWithLifecycle(initialValue = false)
     val isLocalToolsInstalled by viewModel.isLocalToolsInstalled.collectAsStateWithLifecycle(initialValue = false)
@@ -1811,8 +1811,8 @@ fun ChatScreen(
             }
             val activeAgent = currentConv?.agent ?: newChatAgent
             val detectedBinary = when (activeAgent) {
-                ai.antigem.domain.model.AgentKind.OPENCODE -> viewModel.openCodeBackend.status.collectAsStateWithLifecycle().value?.binary
-                ai.antigem.domain.model.AgentKind.CODEX -> viewModel.codexBackend.status.collectAsStateWithLifecycle().value?.binary
+                ai.antigem.domain.model.AgentKind.OPENCODE -> openCodeStatus?.binary
+                ai.antigem.domain.model.AgentKind.CODEX -> codexStatus?.binary
                 else -> null
             }
             ai.antigem.ui.components.NativeCliTerminalDialog(
@@ -2000,7 +2000,7 @@ fun ChatScreen(
             selectedModelId = selectedModelId,
             enabledModels = enabledModels,
             quotas = quotas,
-            quotaSummary = quotaSummary.takeIf { isAgyChat },
+            quotaSummary = quotaSummary,
             isRefreshingModels = isRefreshingModels,
             showModelSelector = showModelSelector,
             onRefreshQuotas = { viewModel.refreshQuotas(force = true, showToastFeedback = true) },
