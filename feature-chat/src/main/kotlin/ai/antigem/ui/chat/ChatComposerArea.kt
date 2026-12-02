@@ -811,11 +811,12 @@ internal fun ChatComposerArea(
                                         windows.takeIf { it.isNotEmpty() }?.let { group to it }
                                     } else emptyList()
                             }
-                            val effortControl = controls.options.firstOrNull { opt ->
-                                val id = opt.id.lowercase()
-                                val lbl = opt.label.lowercase()
-                                "effort" in id || "thinking" in id || "reasoning" in id || "推理" in lbl
-                            }
+                            val effortControl = controls.options.firstOrNull { it.category == "thought_level" }
+                                ?: controls.options.firstOrNull { opt ->
+                                    val id = opt.id.lowercase()
+                                    val lbl = opt.label.lowercase()
+                                    "effort" in id || "thinking" in id || "reasoning" in id || "推理" in lbl
+                                }
                             val workMode = controls.options.firstOrNull { opt ->
                                 val category = opt.category.orEmpty().lowercase()
                                 val id = opt.id.lowercase()
@@ -864,7 +865,11 @@ internal fun ChatComposerArea(
                                 .filterNot { it == workMode || it == effortControl || it == modeControl }
                                 .filter { option ->
                                     val id = option.id.lowercase()
-                                    option.choices.isNotEmpty() && (id.contains("permission") || id.contains("approval") || id.contains("review") || id.contains("speed") || id.contains("service_tier"))
+                                    option.choices.isNotEmpty() && (
+                                        option.category in setOf("speed", "model_config", "thought_level") ||
+                                            id.contains("permission") || id.contains("approval") || id.contains("review") ||
+                                            id.contains("speed") || id.contains("service_tier")
+                                        )
                                 }
                                 .map { option ->
                                     ComposerOptionGroup(option.label, option.choices.map { choice ->
